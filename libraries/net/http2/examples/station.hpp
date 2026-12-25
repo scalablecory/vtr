@@ -32,11 +32,12 @@ struct station {
   vtr::task<void> stream(const vtr::http::request_head& request, Body&, Out& out) {
     if (request.method != "GET") {
       out.status = 405;
-      (void)out.add_field("allow", "GET"); // false: not a valid field (it is)
+      (void)out.add_field("allow", "GET"); // false only for a name or value HTTP refuses
       co_return;
     }
     if (request.target == "/reading") {
-      (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n"); // false: the client is gone
+      // False: the client is gone, write_timeout passed, or no response buffer was left.
+      (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
     const std::optional<std::uint64_t> rows = rows_asked(request.target);

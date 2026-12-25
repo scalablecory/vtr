@@ -26,9 +26,13 @@ try:
                         for line in out.rstrip().split('\n')))
 
     print('GET /log?rows=100000, by each version')
+    bodies = []
     for flag, base in (('--http2-prior-knowledge', h2), ('--http1.1', h1)):
-        _, out = curl(flag, '-o', '/dev/null', '-w', '  ' + asked, base + '/log?rows=100000')
-        print(out.rstrip())
+        _, out = curl(flag, '-w', '\n' + '  ' + asked, base + '/log?rows=100000')
+        body, line = out.rstrip().rsplit('\n', 1)
+        bodies.append(body)
+        print(line)
+    print(f'  the same bytes: {"yes" if bodies[0] == bodies[1] else "no"}')
 
     print('GET /log?rows=1000000 and /reading at once, on one HTTP/2 connection')
     _, out = curl('--http2-prior-knowledge', '--parallel', '--parallel-max', '2',

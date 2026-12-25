@@ -80,14 +80,17 @@ int main(int argc, char** argv) {
   executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,
                                   h1_stats, most, stop.token()));
 
-  vtr::http2::server_config h2_config; // 100 streams a connection, 30 s between frames
-  // A whole request within 10 min, as HTTP/1.1's head and body deadlines: none unless set.
-  h2_config.request_timeout = vtr::time::seconds(600);
+  vtr::http2::server_config h2_config; // 100 streams a connection
+  // Each request's head and body within 40 s, as HTTP/1.1's 10 s and 30 s: none unless set.
+  h2_config.request_timeout = vtr::time::seconds(40);
   vtr::http2::server_stats h2_stats;
   vtr::exec::run(executor,
                  vtr::http2::serve(*h2, executor, executor, connections, answers, handler,
                                    h2_config, h2_stats, most, stop.token()),
                  ring);
+  // serve() returns only when it cannot go on: its config is not valid, or accept failed.
+  std::println(stderr, "the HTTP/2 server stopped");
+  return 1;
 }
 ```
 
@@ -116,11 +119,12 @@ struct station {
   vtr::task<void> stream(const vtr::http::request_head& request, Body&, Out& out) {
     if (request.method != "GET") {
       out.status = 405;
-      (void)out.add_field("allow", "GET"); // false: not a valid field (it is)
+      (void)out.add_field("allow", "GET"); // false only for a name or value HTTP refuses
       co_return;
     }
     if (request.target == "/reading") {
-      (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n"); // false: the client is gone
+      // False: the client is gone, write_timeout passed, or no response buffer was left.
+      (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
     const std::optional<std::uint64_t> rows = rows_asked(request.target);
@@ -159,6 +163,7 @@ HTTP/2 GET /log?rows=3
 GET /log?rows=100000, by each version
   2 200 text/csv 1088890 bytes
   1.1 200 text/csv 1088890 bytes
+  the same bytes: yes
 GET /log?rows=1000000 and /reading at once, on one HTTP/2 connection
   the reading ended first: yes
   connections opened: 1
@@ -171,19 +176,22 @@ HTTP/1.1 GET /reading at the HTTP/2 port
 ```
 
 The same log comes back byte for byte from both versions. On one HTTP/2 connection the
-reading, asked after the log of a million rows began, ends first: each stream has its own
-window, and the server sends from the streams that have something to send. A client that
-does not know the port speaks HTTP/1.1 to it, and the server answers with its SETTINGS and
-a GOAWAY (`PROTOCOL_ERROR`) and closes, which curl reads as no HTTP at all: there is no
-upgrade from HTTP/1.1 (RFC 9113 removed it), so a program that wants both versions on one
-port chooses by TLS's ALPN, as `platforms/web-host` does.
+reading, asked together with the log of a million rows, ends first: each stream has its
+own window, and the server sends from the streams that have something to send. A client
+that does not know the port speaks HTTP/1.1 to it, and the server answers with its
+SETTINGS and a GOAWAY (`PROTOCOL_ERROR`) and closes, which curl reads as no HTTP at all:
+there is no upgrade from HTTP/1.1 (RFC 9113 removed it), so a program that wants both
+versions on one port chooses by TLS's ALPN, as `platforms/web-host` does.
 
-What it costs: each connection holds an input buffer of `connections` for its life and
-an output buffer while it has something to write, and each stream with a body up to four
-more while the handler reads it; a streamed response holds one of `answers` at a time.
-The connection's state (100 streams, a 4096-octet HPACK table) is about 54 KiB, in the
-connection's coroutine frame; the frames come from the default pool. A pool that is empty
-is answered at once (below); nothing waits for a buffer.
+What it costs: each connection holds a buffer of `connections` for its input for its life
+and one for its output while it has something to write, and each stream with a body up to
+five more while its handler runs, with no limit for a connection of streaming handlers. A
+streamed response holds two of `answers`: one being sent, one being filled. A connection's
+state (100 streams' slots, a 4096-octet HPACK table) is 115,576 bytes with GCC 14 for this
+program, in the connection's coroutine frame, which comes from the heap. A pool that is
+empty is answered at once, but for one case: a streamed response whose write finds no
+buffer of `answers` is neither answered nor reset (below), so size `answers` for two
+buffers per stream you expect at once.
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -193,13 +201,37 @@ Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`
 ## Ask several things on one connection
 
 This library's client sends a batch of requests on one connection, as many at once as the
-server allows, and collects each answer. Here it asks the station's handler over a
-simulated connection whose clock is virtual, which is also how a program tests its
-handler; over io_uring the stream is a connected socket instead. The world, the server's
-settings and a loop that runs it:
+server allows up to its own 16 slots (`http2::client`'s third argument,
+`connection_storage<16>`), and collects each answer. Here it asks the station's handler
+over a simulated connection whose clock is virtual, which is also how a program tests its
+handler; over io_uring the stream is a connected socket instead. A request is a GET unless
+its `method` says otherwise. The whole test:
 
-<!-- example: examples/http2_test.cpp#world -->
+<!-- example: examples/http2_test.cpp -->
 ```cpp
+// A test of station.hpp's handler over HTTP/2 without a network or a real clock: this
+// library's client asks the server over a simulated connection on virtual time, several
+// requests on one connection at once.
+#include "station.hpp"
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <print>
+#include <string_view>
+#include <vector>
+#include <vtr/arena/arena.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http2/client.hpp>
+#include <vtr/http2/server.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+
+namespace {
+
+namespace http2 = vtr::http2;
+using station_client = http2::client<vtr::sim::legacy::stream, vtr::exec::executor>;
+
 // A simulated network and clock, the server's memory and settings, and the handler.
 struct bench {
   vtr::sim::world world;
@@ -232,13 +264,25 @@ struct bench {
     return true;
   }
 };
-```
 
-The client asks four things in one exchange on one connection, each response into storage
-of its own, then asks again after the server stopped:
+const char* said(http2::outcome result) {
+  switch (result) {
+  case http2::outcome::pending:
+    return "pending";
+  case http2::outcome::complete:
+    return "complete";
+  case http2::outcome::reset:
+    return "reset";
+  case http2::outcome::refused:
+    return "refused";
+  case http2::outcome::too_large:
+    return "too large";
+  case http2::outcome::failed:
+    return "failed";
+  }
+  return "?";
+}
 
-<!-- example: examples/http2_test.cpp#ask -->
-```cpp
 // Asks four things at once on one connection, then asks again after the server stopped.
 vtr::task<void> ask(bench& b, bool& done) {
   auto [ours, server] = vtr::sim::legacy::make_stream_pair(b.network);
@@ -284,7 +328,27 @@ vtr::task<void> ask(bench& b, bool& done) {
   co_await client.close();
   done = true;
 }
+
+} // namespace
+
+int main() {
+  bench b;
+  bool done = false;
+  b.executor.spawn(ask(b, done));
+  if (!b.run_until([&] { return done; })) {
+    std::println("the test did not end");
+    return 1;
+  }
+  if (!b.run_until([&] { return b.executor.stats().live_tasks == 0; })) {
+    std::println("a connection did not end");
+    return 1;
+  }
+  std::println("server: {} requests", b.stats.requests);
+}
 ```
+
+It asks four things in one exchange, each response into storage of its own, then asks
+again after the server stopped:
 
 <!-- output: examples/http2_test.out -->
 ```text
@@ -301,28 +365,33 @@ The log of 100000 rows is 1088890 bytes; its storage took the first 65536 and th
 threw the rest away. After the server's GOAWAY the request is `refused`, which
 says it was not processed and may be sent again on a new connection. The client's buffers
 hold a whole frame and its header (`max_frame_size` plus 9 octets), where the server's
-take a longer frame in pieces. `vtr::simulation` gives the world and the streams; the test
-links it beside the others.
+take a longer frame in pieces. The test links `vtr::http2`, `vtr::http`, `vtr::executor`,
+`vtr::pools`, `vtr::arena` and `vtr::simulation`, which gives the world and the streams.
 
 ## When it goes wrong
 
-The server answers what it can tell from the frames before or without the handler; the
-connection goes on unless the peer broke the protocol:
+The server answers what it can tell from the frames before or without the handler
+(`server_config` holds the settings named, `limits` among them):
 
 | What the client did | What it gets | Counted in `server_stats` |
 |---|---|---|
 | sent a body over `limits.max_body` (`http`'s default unless set) | 413, if the response has not started | `body_too_large` |
-| sent fields over `max_header_list_size` (16384 octets) | 431 | `too_large` |
-| sent a body that stopped arriving for `read_timeout` | 408, if the response has not started | `timeouts` |
-| kept a request open past `request_timeout` (none unless set: the example sets it) | 408 | `request_timeouts` |
-| asked when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
-| opened a stream past the slots or the request buffers | RST_STREAM REFUSED_STREAM: safe to retry | `refused_no_slot`, `refused_no_buffer` |
+| sent fields over `max_header_list_size` (16384 octets), or more than 100 | 431 | `too_large` |
+| stopped sending a body while a streaming handler waits in a read, for `read_timeout` | 408, if the response has not started | `timeouts` |
+| sent nothing for `read_timeout` while no handler runs (`idle_timeout` with no stream open) | GOAWAY, the connection closes | `timeouts` |
+| kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
+| asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
+| met a streaming handler whose write found no buffer of `answers` | nothing: the stream is neither answered nor reset until `read_timeout` closes the connection (a defect) | `timeouts` |
+| opened a stream past the 100 slots | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
+| sent a buffered handler's body past `max_request_buffers` | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
+| sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
 | reset its stream | the handler's body read fails (`connection_reset`), its answer is dropped | |
 | broke the protocol (a bad frame, a field block over 16384 octets) | GOAWAY with the error, the connection closes | `stats.protocol` |
 | sent too many resets, pings, settings or empty frames | GOAWAY ENHANCE_YOUR_CALM | `stats.protocol` |
 | met a handler that threw | 500 before the head went out; after it, RST_STREAM INTERNAL_ERROR | `handler_failures` |
 
-The client says what became of each request in `client_response::result`:
+The client says what became of each request in `client_response::result`; `pending`, the
+value it starts with, is left only when `exchange` refused to begin:
 
 | `result` | It means |
 |---|---|
@@ -330,19 +399,23 @@ The client says what became of each request in `client_response::result`:
 | `refused` | the server did not process it (REFUSED_STREAM, or above its GOAWAY): safe to send again |
 | `reset` | the server reset the stream (`code`), or the response was malformed |
 | `too_large` | the response's fields were over the limit, or its arena refused them |
-| `failed` | the connection failed: every response not complete says so |
+| `failed` | the connection failed while it was pending, or the request itself could not go (64 fields or more, a Host that disagrees with its `authority`) |
 
-`exchange()` returns false only when the connection failed. A response whose body did not
-fit its storage is `complete` with `truncated` set: the rest was read and thrown away.
+`exchange()` returns false when the connection failed, when there are fewer responses than
+requests, when its config is not valid, and when the client's buffers are missing or under
+`max_frame_size` plus 9 octets (then every response stays `pending`). A response whose
+body did not fit its storage is `complete` with `truncated` set: the rest was read and
+thrown away. The client has no deadline for a whole exchange: a server that sends a frame
+before each `read_timeout` keeps it waiting.
 
-Two holds a client can take that no timeout of the defaults ends. Without
-`request_timeout`, a client that keeps a request open and sends a frame before each
-`read_timeout` holds its request buffer as long as it likes; the example sets one. And a
-client that never reopens a stream's window holds a buffered response waiting for it:
-`write_timeout` bounds each write and a streamed piece waiting to be taken, not that.
-While a body's DATA arrives over its stream's buffers (a peer sending before it has
-acknowledged the server's SETTINGS), the connection reads nothing more, and its other
-streams wait up to `read_timeout`.
+Three holds a client can take that the defaults do not end. Without `request_timeout`, a
+client that keeps a request arriving, a frame before each `read_timeout`, holds its
+stream as long as it likes; the example sets one. A client that never reopens a stream's
+window holds the response waiting for it: `write_timeout` bounds each write and a
+streamed piece waiting to be taken, not a buffered response, nor a streamed response's
+last piece once the connection holds it. And while DATA that a peer sent before it
+acknowledged the server's SETTINGS does not fit its stream's buffers, the connection reads
+nothing more, and its other streams wait up to `read_timeout`.
 
 ## Testing your program
 
@@ -382,3 +455,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the client taking frames in pieces as the server does, or a failure that says why.
 - `const char* said(http2::outcome result) {` breaks 2: an outcome has no text of its
   own, so each program writes the switch. Wanted: `to_string(outcome)`.
+- "A streamed write that finds no response buffer is not answered" breaks 5: a defect of
+  the server, which the guide works around by sizing `answers` for two buffers a stream.
+  Wanted: the stream reset (or answered 503 before its head) at once, and counted.

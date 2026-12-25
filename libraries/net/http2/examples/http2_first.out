@@ -9,6 +9,7 @@ HTTP/2 GET /log?rows=3
 GET /log?rows=100000, by each version
   2 200 text/csv 1088890 bytes
   1.1 200 text/csv 1088890 bytes
+  the same bytes: yes
 GET /log?rows=1000000 and /reading at once, on one HTTP/2 connection
   the reading ended first: yes
   connections opened: 1

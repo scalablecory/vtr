@@ -11,6 +11,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   examples/stream_hello.cpp to `tests/http2_hello_server.cpp` and
   `tests/http2_stream_hello_server.cpp` (their targets unchanged); the per-test evidence
   moved from the README to `tests/README.md`.
+- Known hazard named: a streamed write that finds no response buffer is not answered
+  (found by the guide's reader; the stream waits for `read_timeout`).
 - Added: a handler's `response_written(std::uint32_t)` is told each stream once its last
   frame (END_STREAM, or the reset of an orphaned task) has been written to the transport,
   up to eight streams held for one flush (past that they are told a flush early), and
@@ -96,9 +98,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   make one over heap pages); `default_arenas` is gone. A refusal of the memory for a
   request's head or trailers is answered 503 (`server_stats::arena_refusals`); 431
   (`too_large`) is only for fields over the limits.
-- A handler that asks for the connection's peer (`http::peer_handler`, `vtr/http/peer.hpp`)
-  is called as `h(rq, rs, peer)` when the connection's stream knows it, buffered and
-  awaited alike, as the HTTP/1.1 server does.
+- A handler that asks for the connection's peer (`http::peer_handler`,
+  `vtr/http/peer.hpp`) is called as `h(rq, rs, peer)` when the connection's stream knows
+  it, buffered and awaited alike, as the HTTP/1.1 server does.
 - `prepared_head<H>`, the HPACK image of an `http::head_type`: the server sends a
   response that uses `http::prepared_head<H>` as it when its handler lists `H`
   (`prepared_heads`), rather than encoding the lines field by field.

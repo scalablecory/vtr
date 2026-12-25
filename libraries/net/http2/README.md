@@ -6,20 +6,21 @@ Names: target `vtr::http2`, include `<vtr/http2/...>`, namespace `vtr::http2`.
 
 HTTP/2 (RFC 9113) with HPACK (RFC 7541) and extensible priorities (RFC 9218), server and
 client, cleartext with prior knowledge (RFC 9113 3.3, "h2c"). Over TLS, the composition
-chooses it by ALPN and hands it the TLS stream (`platforms/web-host`). Like `http`, it depends only on `http` (for its field type,
-handler types and prepared-set rules), `field-coding` (HPACK's integers, string literals
-and Huffman code, which QPACK shares: decision 0125), `core`, `coro`, `time`, `buffer`,
-`pools`, `charconv` and the `async-io` concepts: no executor, TCP, `uring`, TLS or
-platform code. An application that serves only HTTP/1.1 links none of it, and one that
-serves only HTTP/2 links no HTTP/1.1 parser (the footprint gates below).
-[USAGE.md](USAGE.md) shows it in use.
+chooses it by ALPN and hands it the TLS stream (`platforms/web-host`). Like `http`, it
+depends only on `http` (for its field type, handler types and prepared-set rules),
+`field-coding` (HPACK's integers, string literals and Huffman code, which QPACK shares:
+decision 0125), `core`, `coro`, `time`, `buffer`, `pools`, `charconv` and the `async-io`
+concepts: no executor, TCP, `uring`, TLS or platform code. An application that serves only
+HTTP/1.1 links none of it, and one that serves only HTTP/2 links no HTTP/1.1 parser (the
+footprint gates below). [USAGE.md](USAGE.md) shows it in use.
 
-- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table in caller storage (a FIFO byte region compacted in place,
-  entries addressed through a ring of slots), the decoder and the encoder. The decoder
-  never allocates and does bounded work per octet; a list over its limit is decoded (the
-  table must stay in step) but not stored, and reported. The encoder lowercases names,
-  announces table size changes (the smallest since the last block, then the final, 6.3)
-  and uses a dynamic table only when given one.
+- `vtr/http2/hpack.hpp` (`src/hpack.cpp`): the static table, a dynamic table in caller
+  storage (a FIFO byte region compacted in place, entries addressed through a ring of
+  slots), the decoder and the encoder. The decoder never allocates and does bounded work
+  per octet; a list over its limit is decoded (the table must stay in step) but not
+  stored, and reported. The encoder lowercases names, announces table size changes (the
+  smallest since the last block, then the final, 6.3) and uses a dynamic table only when
+  given one.
 - `vtr/http2/frame.hpp`: frame types, flags, error codes, settings, and writers for the
   control frames.
 - `vtr/http2/priority.hpp`: `parse_priority` reads urgency and incremental from a
@@ -238,6 +239,8 @@ Every limit is a template argument or a config value; the defaults:
   4096-octet decoder table, no encoder table, 16384 octets of field block (HEADERS and
   CONTINUATION together; more is COMPRESSION_ERROR, counted in `oversized_blocks`), 16384
   octets of decoded list (also SETTINGS_MAX_HEADER_LIST_SIZE) and 100 fields. About 54 KiB.
+  A server's connection with it and its 100 stream slots is 115,576 bytes (GCC 14, the
+  usage guide's station handler over a TCP stream), in the connection's coroutine frame.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
   32 CONTINUATION frames per block, a reset budget of 200 peer resets of unfinished
   streams (one earned back per stream answered in full), 1000 control frames without
@@ -273,6 +276,13 @@ Every limit is a template argument or a config value; the defaults:
   reopens a stream's window, and sends a frame before each `read_timeout`, holds that
   response's buffers: `write_timeout` bounds each write to the stream, and a streaming
   handler's piece waiting to be taken, but not a buffered response waiting for window.
+- **A streamed write that finds no response buffer is not answered.** When a streaming
+  handler's `response_stream::write` cannot take a buffer of `resp_pool`, it returns
+  false and marks the stream failed, but the stream is neither ended nor reset: the slot
+  stays held and the client waits until `read_timeout` closes the whole connection
+  (counted in `timeouts`, not `no_response_buffer`). A streamed response holds two
+  `resp_pool` buffers at a time (one being sent, one being filled), so a pool sized for
+  one per stream reaches this.
 
 ## Not supported
 - TLS itself: the server runs over any byte stream, and the composition chooses it on

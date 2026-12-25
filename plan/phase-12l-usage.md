@@ -499,6 +499,25 @@ parts of the same area, each closed as a batch.
           answers 503, the driver spun at end of stream, `send`'s false has three causes,
           the router (not `fetch.hpp`) does no I/O, `ask` leaves out more than it said, and
           `8080x` was taken as a port (in all five servers of the batch).
+    - [x] `http2`: an informed demo. Today: nghttp2, or nginx or a proxy in front of an
+          HTTP/1.1 server; not measured, none compared. Two examples: a weather station
+          served over HTTP/2 and HTTP/1.1 by one streaming handler, asked by curl (the
+          same log byte for byte from both, the reading beside a log of a million rows on
+          one connection ending first), and asked by this library's client over simulated
+          streams. Under `ulimit -n 64` with 200 idle connections on each port the server
+          took no CPU while full and answered both after. Two readers. The newcomer's
+          program did not compile: it guessed the test's headers, the client's type,
+          `said()` and `main`, which were outside the regions shown (the guide now shows
+          the test whole), and found eight unclear sentences, all rewritten. The sceptic's
+          findings, all corrected in the guide: a streamed write that finds no response
+          buffer is neither answered nor reset (a defect: a README hazard and a 12m
+          sub-item), a streamed response holds two `answers` buffers, a connection is
+          115,576 bytes and not 54 KiB, the 408 and REFUSED_STREAM rows were true only of
+          some handler kinds, body buffers are held while the handler runs (five a
+          stream), `exchange` has four ways to return false and `failed` does not cover
+          the others, the client's 16 slots, the log compared by length only, the request
+          timeout comment, and the server's end unreported.
+    - [ ] `http3`: not started in this batch (cut by the brief's order); next batch.
   - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
         client's question and its answer, a server name the certificate does not hold
         (`bad_certificate`) and a port where nobody serves (the handshake's time out);

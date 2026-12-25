@@ -923,6 +923,14 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 5: wanted the client taking frames in pieces as the server does, or a
         failure that says why.
       - `const char* said(http2::outcome result) {` breaks 2: wanted `to_string(outcome)`.
+      - "A streamed write that finds no response buffer is not answered" breaks 5: wanted
+        the stream reset, or answered 503 before its head, at once and counted.
+      - [ ] The defect behind it, `http2`'s own: `response_stream::write` failing to take
+            a `resp_pool` buffer only marks the stream failed, and `answer_ended` neither
+            ends nor resets it, so the client waits for `read_timeout` (the guide's
+            reader's probe: an `answers` pool of 0 buffers, `/reading` failed after
+            30000 ms of virtual time with `no_response_buffer` 0 and `timeouts` 1). A
+            fix with a case in `http2_pool_test`.
       - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
         a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the

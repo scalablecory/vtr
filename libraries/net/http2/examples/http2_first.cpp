@@ -55,12 +55,15 @@ int main(int argc, char** argv) {
   executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,
                                   h1_stats, most, stop.token()));
 
-  vtr::http2::server_config h2_config; // 100 streams a connection, 30 s between frames
-  // A whole request within 10 min, as HTTP/1.1's head and body deadlines: none unless set.
-  h2_config.request_timeout = vtr::time::seconds(600);
+  vtr::http2::server_config h2_config; // 100 streams a connection
+  // Each request's head and body within 40 s, as HTTP/1.1's 10 s and 30 s: none unless set.
+  h2_config.request_timeout = vtr::time::seconds(40);
   vtr::http2::server_stats h2_stats;
   vtr::exec::run(executor,
                  vtr::http2::serve(*h2, executor, executor, connections, answers, handler,
                                    h2_config, h2_stats, most, stop.token()),
                  ring);
+  // serve() returns only when it cannot go on: its config is not valid, or accept failed.
+  std::println(stderr, "the HTTP/2 server stopped");
+  return 1;
 }
