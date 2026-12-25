@@ -217,10 +217,16 @@ Claude's reading, the protocol both leads follow:
   free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
-  `hal/`, `tools/symbolize/` and `trace_names.py`; decision 0257 first (the next free
-  number is 0258). It reaches your files where an image prints its traces: `escaped_detached`
+  `hal/`, `tools/symbolize/` and `trace_names.py`; decision 0257 first. It reaches your files where an image prints its traces: `escaped_detached`
   in `coro`, and hello-web's error page only by calls that stay as they are. What needs
   more than a forced addition there is asked here first.
+- **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
+  background agent work on it"): `plan/phase-12q-website.md`, a new directory for the
+  site's sources and its generator, `examples/theme-studio/` and `hal/wasm/` as far as the
+  site needs, and a new workflow file in `.github/workflows/` beside `ci.yml` and
+  `scheduled.yml`, which stay as they are. It reads and never changes your guides,
+  hello-web's source, its pictures and the README. Decision 0258; the next free number is
+  0259.
 - **PC lead, tools batch 14** (2026-12-25): `plan/tools.md` A70, A71, C78, N76, N77, N78,
   E74, E69 and G74: `mutate.py` and `mutate/`, `commit_checks.py`, `check.py`, `gate.py`,
   `sweep.py`, `source_lint.py`, `usage/`, `footprint/footprint.py`, a new
