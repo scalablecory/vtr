@@ -162,7 +162,7 @@ def symbolize(text, elf_path):
         build_id, image_start = elf_facts(f.read())
     lines = text.splitlines()
     base = None
-    wanted = []  # (line index, ELF address)
+    wanted = []  # (line index, ELF address, or None for one outside the image)
     for i, line in enumerate(lines):
         image = IMAGE.search(line)
         if image:
@@ -175,12 +175,16 @@ def symbolize(text, elf_path):
         if not frame:
             continue
         address = int(frame.group(2), 16)
-        if base is not None:
-            address = address - base + image_start
         if AWAITED not in line:
             address = address - 1 if address else address
+        # Before the image, or no 64-bit address (a damaged log): nothing to look up, and
+        # llvm-symbolizer answers a negative number without the address.
+        if address < (base or 0) or address >= 1 << 64:
+            address = None
+        elif base is not None:
+            address = address - base + image_start
         wanted.append((i, address))
-    names = lookup(elf_path, sorted({a for _, a in wanted}))
+    names = lookup(elf_path, sorted({a for _, a in wanted if a is not None}))
     for i, address in wanted:
         lines[i] = '%s    %s' % (lines[i], describe(names.get(address, [])))
     return '\n'.join(lines) + ('\n' if text.endswith('\n') else ''), None
