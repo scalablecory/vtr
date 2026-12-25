@@ -78,6 +78,14 @@ vtr_fuzz(NAME http_chunked_fuzz SOURCES fuzz/chunked_fuzz.cpp DEPS http CORPUS $
 vtr_fuzz(NAME http_pipeline_fuzz SOURCES fuzz/pipeline_fuzz.cpp DEPS http executor sync async-io CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/pipeline_corpus)
 vtr_benchmark(NAME http_bench SOURCES benchmarks/http_bench.cpp DEPS http)
 vtr_benchmark(NAME http_pipeline_bench SOURCES benchmarks/pipeline_bench.cpp DEPS http executor sync)
+vtr_example(NAME http_first SOURCES examples/http_first.cpp DEPS http uring executor pools
+  OUTPUT examples/http_first.out DRIVER examples/http_first.py)
+vtr_example(NAME http_count_test SOURCES examples/http_count_test.cpp DEPS http executor pools
+  simulation OUTPUT examples/http_count_test.out)
+vtr_example(NAME http_report SOURCES examples/http_report.cpp DEPS http uring executor pools
+  OUTPUT examples/http_report.out DRIVER examples/http_report.py)
+vtr_example(NAME http_fetch SOURCES examples/http_fetch.cpp DEPS http uring executor pools arena
+  OUTPUT examples/http_fetch.out DRIVER examples/http_fetch.py)
 vtr_example(NAME http_hello SOURCES examples/hello.cpp DEPS http uring executor pools FOOTPRINT http)
 # The interop tests run the examples on io_uring: not under qemu-user (VTR_URING_RUNS).
 if(TARGET http_hello AND VTR_BUILD_TESTS AND VTR_URING_RUNS)

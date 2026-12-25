@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: the usage guide, `USAGE.md`, and its examples: `http_first` (a counter of the
+  words of an upload of any size, its body read as it comes), `http_report` (a report of
+  millions of rows written as the client takes it), `http_fetch` (the client against
+  stations that answer, are not there, say nothing or hang up) and `http_count_test` (the
+  first handler tested over simulated streams). The README's per-test evidence moved to
+  `tests/README.md`. New hazard: "A body that the client ends early gets the handler's
+  answer".
+
 - Added: a handler's optional `response_written()`, which `connection` calls after each
   response is written whole, before it reads the next request (an event log ends the
   request when the transport has sent those bytes, decision 0244 A1). A handler without it

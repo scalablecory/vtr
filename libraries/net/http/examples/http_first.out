@@ -1,0 +1,7 @@
+POST /count (a poem of 5 lines)
+  200 5 lines, 14 words, 72 bytes
+POST /count (a text of 100 MiB, sent as it is made)
+  200 2438400 lines, 24384000 words, 104851200 bytes
+  the server's memory at its peak: under 16 MiB: yes
+GET /count
+  404 POST a text to /count
