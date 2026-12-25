@@ -16,28 +16,30 @@ task<void> print_at_once(exec::executor& ex, printer& p, std::string document,
 // guide: test
 using way_to_print = decltype(print)&; // with the lock or without
 
-task<void> morning(exec::executor& ex, sim::world& world, printer& p, way_to_print print) {
+task<void> people_come(exec::executor& ex, sim::world& world, printer& office, way_to_print print,
+                       exec::open_scope& people) {
   const auto a_while = [&] { return time::milliseconds(1 + int(world.random().below(20))); };
-  exec::task_scope people(ex);
   for (const char* document : {"aaaa", "bbb", "cc"}) {
     co_await ex.sleep_for(a_while());
-    people.spawn(print(ex, p, document, a_while()));
+    people.start(print(ex, office, document, a_while()));
   }
-  co_await people.join();
 }
 
-// Of 1000 mornings, those with each document in one piece, in the order they came.
+// Whether each document came out in one piece, in the order they came.
+task<bool> morning(exec::executor& ex, sim::world& world, way_to_print print) {
+  printer office{sync::mutex(ex), {}};
+  co_await exec::with_scope(
+      [&](auto& people) { return people_come(ex, world, office, print, people); });
+  co_return office.paper == "aaaabbbcc";
+}
+
 int right(way_to_print print) {
-  int whole = 0;
+  int mornings = 0;
   for (std::uint64_t seed = 1; seed <= 1000; ++seed) {
     sim::world world(seed);
-    sim::virtual_clock clock(world);
-    exec::executor ex{time::clock_ref(clock)};
-    printer office{sync::mutex(ex), {}};
-    exec::run(ex, morning(ex, world, office, print), world);
-    whole += office.paper == "aaaabbbcc";
+    mornings += exec::run(world, [&](auto& ex) { return morning(ex, world, print); });
   }
-  return whole;
+  return mornings;
 }
 
 int main() {

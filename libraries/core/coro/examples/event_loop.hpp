@@ -1,12 +1,12 @@
-// The event loop and the question of coro_example.cpp, for the other examples. A question
-// here may also fail, or never be answered.
+// The event loop of coro_example.cpp and a question to a service, for the other examples. A
+// question here may also fail.
 #pragma once
 
-#include <coroutine>
 #include <functional>
 #include <map>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/coro/callback.hpp>
 
 struct event_loop {
   int now = 0; // milliseconds
@@ -26,17 +26,16 @@ struct event_loop {
 
 inline constexpr int fails = -1; // an answer: the service is down
 
-struct question {
-  event_loop& loop;
-  int milliseconds, answer;
-
-  bool await_ready() { return false; }
-  void await_suspend(std::coroutine_handle<> waiting) { loop.call_after(milliseconds, waiting); }
-  // guide: failing
-  int await_resume() {
-    if (answer == fails)
-      vtr::raise<vtr::connection_failure>(vtr::errc::connection_refused);
-    return answer;
-  }
-  // guide: end
-};
+// guide: failing
+// No coroutine, so it has no frame: write `co_await ask(...)`.
+inline auto ask(event_loop& loop, int milliseconds, int answer) {
+  return vtr::callback<int>([&](auto done) {
+    loop.call_after(milliseconds, [done, answer] {
+      if (answer == fails)
+        done.fail(vtr::connection_failure(vtr::errc::connection_refused));
+      else
+        done(answer);
+    });
+  });
+}
+// guide: end

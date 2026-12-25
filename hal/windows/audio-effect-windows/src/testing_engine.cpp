@@ -12,6 +12,18 @@ void check(HRESULT got) {
   if (FAILED(got))
     raise<state_conflict>(engine_error::refused);
 }
+// In the finished file, whatever the linker was told.
+bool has_manifest(HMODULE dll) {
+  bool has = false;
+  EnumResourceNamesA(
+      dll, MAKEINTRESOURCEA(24), // RT_MANIFEST
+      [](HMODULE, LPCSTR, LPSTR, LONG_PTR to) -> BOOL {
+        *reinterpret_cast<bool*>(to) = true;
+        return FALSE;
+      },
+      reinterpret_cast<LONG_PTR>(&has));
+  return has;
+}
 } // namespace
 
 engine::inside::inside(HMODULE code, get_class factory, const GUID& whose)
@@ -77,6 +89,8 @@ engine::engine(const char* dll, const char* id) : in_(nullptr) {
   const auto whose = host::read_id(id);
   if (factory == nullptr || !whose)
     raise<invalid_argument>(engine_error::no_effect);
+  if (has_manifest(loaded.at))
+    raise<invalid_argument>(engine_error::manifest);
   in_ = new inside(loaded.at, factory, windows::guid_of(*whose));
   in_->dll = std::exchange(loaded.at, nullptr);
 }
@@ -107,6 +121,7 @@ void engine::start(audio::form like, unsigned most_frames) {
   APO_CONNECTION_DESCRIPTOR to = from, *in = &from, *out = &to;
   check(in_->configuration->LockForProcess(1, &in, 1, &out));
   in_->channels = like.channels;
+  in_->most_frames = most_frames;
 }
 void engine::stop() {
   if (std::exchange(in_->channels, 0) != 0)
@@ -115,6 +130,7 @@ void engine::stop() {
 
 bool engine::process(std::span<float> block, bool silent) {
   VTR_ASSERT(in_->channels != 0 && block.size() % in_->channels == 0);
+  VTR_ASSERT(block.size() / in_->channels <= in_->most_frames);
   APO_CONNECTION_PROPERTY from{.pBuffer = reinterpret_cast<UINT_PTR>(block.data()),
                                .u32ValidFrameCount =
                                    static_cast<UINT32>(block.size() / in_->channels),

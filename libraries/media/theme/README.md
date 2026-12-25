@@ -270,15 +270,15 @@ of about 1:
 
 | Operation | us |
 |---|---|
-| derive, one mode | 113.0 |
-| derive_wide for P3, both modes | 482.6 |
-| derive_wide for Rec. 2020, both modes | 683.2 |
-| check, one mode | 46.4 |
-| derive with a role and 8 categories, both modes | 364.1 |
-| derive_unrounded, both modes | 635.4 |
+| derive, one mode | 114.9 |
+| derive_wide for P3, both modes | 520.9 |
+| derive_wide for Rec. 2020, both modes | 759.3 |
+| check, one mode | 46.6 |
+| derive with a role and 8 categories, both modes | 367.8 |
+| derive_unrounded, both modes | 643.1 |
 
-The two of `derive_wide` were taken before it held the distances where a screen cuts a
-color, which makes them slower.
+`derive_wide` also holds the distances where a screen cuts a color. Without that it took
+482.6 and 683.2.
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC

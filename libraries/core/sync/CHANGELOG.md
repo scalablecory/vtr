@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `const auto turn = co_await site.take(stop);` takes a unit of a `semaphore` that goes back
+  when `turn` ends (decision 0252). `acquire` and `release` stay.
+- `mutex::lock(stop)` can be called off, and a `guard` is `false` when it holds nothing.
+  `io::within` goes around either.
+- `co_await m.lock();`, `co_await s.take();` and `co_await c.send(v);`, whose answer is
+  dropped, are warnings with GCC as with Clang. Where the answer of a send does not matter:
+  `std::ignore = co_await c.send(v);`.
+- Breaking: `channel::try_send` returns `send_outcome::sent`, `full` or `closed` in place of
+  a `bool`, and takes the value by reference: it is moved from only when it was sent. An
+  old `if (c.try_send(v))` does not compile.
+- Breaking: a `channel` of values whose move may throw does not compile. Such a throw ended
+  the program.
 - Fix: a primitive destroyed after it woke a task and before that task ran was used after
   it was freed. It may now be destroyed as soon as nobody waits. A unit or value that was
   handed to a task stays with it, and goes with it if the task never runs; a task handed a
@@ -16,7 +28,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the freed mutex.
 - `channel::lost()` counts the values that were handed to a receiver which was destroyed
   before it ran, and found the channel full. They vanished without a sign.
-- `mutex::guard` is `[[nodiscard]]`: Clang warns about `co_await m.lock();`.
 - `waiter::owner` is now `waiter::ex`, the executor.
 - A usage guide (`USAGE.md`) and six examples whose output is tested, on a simulated clock
   but for the one with threads. The old `sync_example` only exercised what `sync_test`
@@ -24,7 +35,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards, now in the README:
   "A lock without a name ends at once."
   "A semaphore must outlive the units taken from it."
-  "`try_send` is `false` for a full channel and for a closed one"
 - The model checker moved from `tests/` to the test harness, `vtr/testing/model.hpp`, for
   every component's tests, in namespace `vtr::testing::model`. New: `spin_pause()` for a
   loop that waits, so a spin lock can be under test, and threads that wait on each other

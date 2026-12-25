@@ -1,6 +1,6 @@
 # sync
 
-Status: preview (0.4.0). Decisions 0016, 0029.
+Status: preview (0.4.0). Decisions 0016, 0029, 0252.
 
 Names: target `vtr::sync`, include `<vtr/sync/...>`, namespace `vtr::sync`.
 
@@ -11,7 +11,8 @@ freestanding; it allocates nothing.
 [USAGE.md](USAGE.md) shows it in use.
 
 - `event`, `semaphore`, `mutex` (which may be held across `co_await`) and a bounded
-  `channel<T, N>`, each first come, first served.
+  `channel<T, N>`, each first come, first served. A `semaphore::turn` and a `mutex::guard`
+  give back what was taken, and every wait can be called off.
 - `spsc_ring<T, N>` and `mpsc_ring<T, N>`: bounded rings from one core, or from several,
   to one. `try_push` fails when full and `drain` takes a batch; values are moved through,
   a lease included. `mpsc_ring::try_push_with` writes a large value straight into its
@@ -47,21 +48,25 @@ has filled since, it is destroyed and `lost()` counts it. A channel owns queued 
 destroying it destroys them. Nothing allocates: a channel's slots are inline.
 
 A primitive may be destroyed once it has let its waiters go, before they run: `set()` and
-then destroying an event is safe. A unit or value handed to a waiter stays the waiter's; if
-that waiter is then destroyed before it runs, what it was handed goes with it. A task that
-was handed a mutex which is gone when it runs gets an empty guard (`owns_lock()`). The
-executor must outlive them all.
+then destroying an event is safe. A unit or value handed to a waiter stays the waiter's;
+if that waiter is then destroyed before it runs, what it was handed goes with it. A task
+that was handed a mutex or a turn of a semaphore which is gone when it runs gets an empty
+guard or turn, which is `false`. The executor must outlive them all.
 
-Every wait but `mutex::lock` takes an `io::cancel_token`. A canceled semaphore wait
-acquires nothing. What comes first counts: a wait that was granted and then canceled
-succeeds, and one canceled first says `canceled`, also if an event is set before it runs.
+Every wait takes an `io::cancel_token`. A canceled semaphore wait acquires nothing, and a
+canceled `take` or `lock` gives a turn or guard that is `false`. What comes first counts:
+a wait that was granted and then canceled succeeds, and one canceled first says
+`canceled`, also if an event is set before it runs.
 
 ### Errors
 
 Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
-a send to a closed channel returns `error::closed`, and its value is destroyed. A receive
-returns `nullopt` when canceled, and when the channel is closed and empty. Destroying a
-primitive that a task waits on panics, and so does destroying a locked mutex.
+a send to a closed channel returns `error::closed`, and its value is destroyed.
+`try_send` returns `sent`, `full` or `closed`, and moves from the value only when it was
+sent. A receive returns `nullopt` when canceled, and when the channel is closed and empty.
+A channel's values have a `noexcept` move, or it does not compile: a value is moved after
+its receiver was chosen. Destroying a primitive that a task waits on panics, and so does
+destroying a locked mutex.
 
 ### Concurrency
 
@@ -75,8 +80,9 @@ woken for, and waiters are served in arrival order.
 ## Limits and frames
 
 A `channel<T, N>` holds N values, and a ring N, a power of two. Waiters have no limit.
-There are no coroutines: waits are awaiters, which lie in the frame that awaits them (88
-bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit Linux).
+There are no coroutines: waits are awaiters, which lie in the frame that awaits them: 88
+bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 120 for
+`send` and 104 for `receive`, on 64-bit Linux.
 
 ## Known hazards
 
@@ -100,19 +106,19 @@ bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit L
   take two mutexes in opposite orders, or a holder that waits on a task waiting for its
   mutex, wait forever; nothing reports it. Take mutexes in one order.
 - **A lock without a name ends at once.** `co_await m.lock();` drops its guard in the same
-  statement. Clang warns (`[[nodiscard]]`), GCC 14 does not.
-- **A semaphore must outlive the units taken from it.** A task that acquired one and calls
-  `release()` on a destroyed semaphore writes to freed memory; nothing notices.
-- **`try_send` is `false` for a full channel and for a closed one**, and destroys the
-  value in both cases. Ask `closed()` before trying again.
+  statement, and `co_await s.take();` its turn. GCC and Clang warn (`sync_dropped_1` to
+  `_3`). They do not about `auto&& mine = co_await m.lock();`, whose reference dangles:
+  the guard lies in the awaiter, which is what makes GCC warn about the other.
+- **A semaphore must outlive the units taken from it.** A turn that ends, or a
+  `release()`, after the semaphore was destroyed writes to freed memory; nothing notices.
 
 ## Not supported
 
 - Awaiting across cores (the rings are polled and drained by their consumer; an awaitable
   cross-core channel is not provided), and synchronization with interrupt handlers
   (interrupts hand off through `exec::interrupt_source`).
-- Calling off a wait for a `mutex`; a `semaphore` of one can be.
-- Reader-writer locks, condition variables, unbounded channels.
+- Reader-writer locks, condition variables, channels that are unbounded or whose size is
+  known only at run time.
 
 ## Verification
 
@@ -120,6 +126,10 @@ bytes for a semaphore's, 104 for the receive of a `channel<int, 2>`, on 64-bit L
   a channel pipeline with timers, mutex exclusion across suspensions, cancellation of
   each wait before and after its grant, handoff against barging senders and receivers,
   close, and each primitive destroyed after it woke its waiters, under ASan.
+- `sync_take_test` (8 cases): turns and guards, however their task ends, limits around
+  them, and what `try_send` leaves with its caller.
+- `sync_dropped_0` to `_4`: a dropped lock, turn or send is a warning with both compilers,
+  and a channel's value whose move may throw does not compile.
 - `sync_rings_test` (three shards): the real ring and wake-flag code under the model
   checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
   real threads, and under TSan on linux-tsan.

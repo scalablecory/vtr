@@ -3,6 +3,7 @@
 
 #include <cstdio>
 #include <vtr/time/system_clock.hpp>
+#include <vtr/time/text.hpp>
 
 using namespace vtr;
 
@@ -15,5 +16,5 @@ int main() {
     clock.sleep_until(clock.now() + egg.left());
 
   const time::duration took = clock.now() - start;
-  std::printf("the egg is ready, and not too early: %s\n", took >= 30_ms ? "yes" : "no");
+  std::printf("the egg is ready after %s\n", time::text(took).c_str());
 }

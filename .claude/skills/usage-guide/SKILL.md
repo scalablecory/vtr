@@ -221,6 +221,13 @@ component has a `src/`). What stopped it, and each guess it had to make, is fixe
 guide, or becomes a friction when the API is the cause. Record in the batch's notes: the
 component, the task, whether it compiled and what changed.
 
+After a change to the API, one more fresh agent gets the guide with its grade cut out,
+writes programs from it, hunts for results that are wrong (the ends of each range, an empty
+input, other compiler options), and grades it by section 3. It is asked again after each
+change, and told that a lower grade is a fine answer. A call that a reader wishes for is
+checked against the brief and the decision's "Not now" first; what stands there becomes a
+sub-item, not code.
+
 ## 6. Close the component, then the batch
 
 For each component:

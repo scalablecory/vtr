@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `to<Number>(value)`: a built-in or wide integer, or nothing when it does not fit
+  (decision 0253). `to_chars` divides once for 19 digits (9 with 32-bit limbs), not once
+  for each. Numbers as texts are in the new component `wide-text`.
+- A constant next to a `UInt` needs no `u`: `x * 10`, `x == 0`. The compiler checks it: a
+  negative one, or a signed variable, does not compile, and it says why.
 - A usage guide (`USAGE.md`) and three examples in place of `exact_sums.cpp`; the README in
   the common shape.
 - Fixed: `add_overflow(total, x, total)` on `Int` never returned true, nor did

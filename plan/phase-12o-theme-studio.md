@@ -102,8 +102,9 @@ Claude's reading:
         16 at most (2026-12-25, load 10). Before, it was 335 to 490 and 167: the 170 to 190
         that stood here was one field alone, and a load worked out two or three. A strength
         slid from the first moment on misses one frame while the rest is worked out;
-      - [ ] `derive_wide` measured again in a quiet window, now that it keeps the status
-        colors apart after a cut: before that it took 482.6 us for P3 and 683.2 for Rec.
+      - [x] `derive_wide` measured again in a quiet window, now that it keeps the status
+        colors apart after a cut: 520.9 us for P3 and 759.3 for Rec. 2020 (2026-12-25,
+        load 0.96). Before that it took 482.6 us for P3 and 683.2 for Rec.
         2020 (2026-12-25, linux-clang, load about 1), and holding each contrast in the
         bytes of sRGB had made it 11 and 16 % slower.
 

@@ -32,6 +32,12 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
   results of one type, of several and none; a race in a limit; each form with its frames
   in memory that it was given, and with one of them refused; a call that throws before it
   gives a task; the waiting coroutine destroyed.
+- `executor_callback_test.cpp` (8 cases): the answer before the stop, and the stop before
+  the answer, with the undo and a late call; a stop that was there already, and one from
+  within `begin`, before and after an answer; no value, and a failure; an answer that
+  cannot be made; the coroutine destroyed while it waits and between the answer and its
+  turn; a limit, a race and a scope around it. (`coro`'s `coro_callback_test.cpp` has the
+  rest.)
 - `executor_with_scope_test.cpp`: a scope's result, tasks that start tasks, one that ends
   at once, failures of the call, of its task and of a started one, a stop from inside and
   outside, refused frames, the waiting coroutine destroyed while tasks run and while one

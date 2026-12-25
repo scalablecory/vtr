@@ -68,8 +68,10 @@ task<void> keep_shop(exec::executor& ex, net::tcp_listener& door, time::duration
                      const char* price, io::cancel_token stop) {
   while (!stop.requested()) {
     auto customer = co_await door.accept(stop);
-    if (!customer)
+    if (!customer) { // the door is stuck, which may last: not again at once
+      (void)co_await ex.sleep_for(100_ms, stop);
       continue;
+    }
     const auto question = co_await customer->read(empty(), stop);
     if (!question.status || !co_await ex.sleep_for(takes, stop))
       continue;

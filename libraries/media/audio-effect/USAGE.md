@@ -101,6 +101,8 @@ in a cinema: this sound has 16 channels, and there is room for 8
 - **Strength and off come with every effect.** Off leaves the strength as it is.
 - **Beyond its stop a knob stands at the stop.**
 - **A sound that the effect cannot take passes unchanged,** and `refused()` says why.
+- **A sample that cannot be sound is silence:** one that is no number, or beyond 64, where 1
+  is full scale. Otherwise a single wrong one would ring in a filter for seconds.
 
 The `id` is for a system that stores the settings; `uuidgen` makes one. Link
 `vtr::audio-effect`.

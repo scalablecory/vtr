@@ -9,6 +9,8 @@ vtr_test(NAME executor_exception_test SOURCES tests/executor_exception_test.cpp
 vtr_test(NAME executor_run_test SOURCES tests/executor_run_test.cpp DEPS executor simulation)
 vtr_test(NAME executor_launch_test SOURCES tests/executor_launch_test.cpp DEPS executor simulation)
 vtr_test(NAME executor_race_test SOURCES tests/executor_race_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_callback_test SOURCES tests/executor_callback_test.cpp
+  DEPS executor simulation)
 vtr_test(NAME executor_with_scope_test SOURCES tests/executor_with_scope_test.cpp
   DEPS executor simulation)
 if(TARGET executor_test)
@@ -49,6 +51,8 @@ vtr_example(NAME executor_shop SOURCES examples/executor_shop.cpp
 # These run on the simulator's clock, so that their times are the same in each run.
 vtr_example(NAME executor_limit SOURCES examples/executor_limit.cpp examples/valve.hpp
   DEPS executor simulation OUTPUT examples/executor_limit.out)
+vtr_example(NAME executor_gauge SOURCES examples/executor_gauge.cpp DEPS executor simulation
+  OUTPUT examples/executor_gauge.out)
 vtr_example(NAME executor_valve_test SOURCES examples/executor_valve_test.cpp examples/valve.hpp
   DEPS executor simulation OUTPUT examples/executor_valve_test.out)
 vtr_example(NAME executor_beacon SOURCES examples/executor_beacon.cpp DEPS executor simulation

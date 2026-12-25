@@ -37,7 +37,7 @@ void check(const valve_case& c) {
 int main() {
   // guide: cases
   check({"opens in four turns", 4, never, true, 4_s});
-  check({"needs one too many", 5, never, false, 5_s}); // at five seconds sharp, the limit wins
+  check({"needs six turns", 6, never, false, 5_s}); // five would end with the limit: a toss-up
   check({"stopped after two", 3, 2_s, false, 2_s});
   // guide: end
 }

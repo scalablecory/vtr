@@ -31,6 +31,8 @@ int main() {
   // guide: solve
   const auto any = vtr::linalg::lstsq(in_one_gram, label);
   const auto no_less_than_none = vtr::linalg::nnls(in_one_gram, label);
+  if (!any.full_rank || !no_less_than_none.full_rank || !no_less_than_none.converged)
+    return std::puts("these labels do not tell"), 1;
   // guide: end
   print("lstsq:", any.x);
   print("nnls: ", no_less_than_none.x);

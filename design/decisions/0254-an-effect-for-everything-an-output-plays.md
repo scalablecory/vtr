@@ -244,18 +244,21 @@ says which it is.
 - **5. No exception leaves a method.** Each is `noexcept`, with a boundary for what may
   throw (`std::bad_alloc`, from the first call only). A failure is an `HRESULT` from the
   table below. The audio call has no result, so there sound passes through unchanged.
-- **6. Memory.** `LockForProcess` takes one block of pages for the chain (3,560 bytes for
+- **6. Memory.** `LockForProcess` takes one block of pages for the chain (3,584 bytes for
   Contour), locks it in memory, and `UnlockForProcess` gives it back. If Windows does not
   grant the lock, it goes on, and logs it. The whole DLL is locked in the same way while
   an output of it plays, code and data: a section for the code of the audio call alone
   would miss every function of the C++ library and of the chain that the compiler left
   outside. Windows lets a process lock about 200 KB at first, less than the DLL, so the
   effect raises that limit (`SetProcessWorkingSetSize`) when it is in the way. The object
-  itself is on the heap, once. The audio call allocates nothing.
+  itself has a page of its own, which is locked for the same time, because the audio call
+  reads it. The audio call allocates nothing.
 - **7. Formats.** 32-bit floats, 10,000 to 192,000 frames a second and up to 8 channels
   run through the chain.
   - Another number format is answered with "not this, but float32" (`S_FALSE` and a
-    format object of ours). The engine's mix is in float32 already.
+    format object of ours), also when the other side is in integers as well: a refusal
+    there would count towards the ten failures. That object keeps the DLL loaded for as
+    long as the engine has it. The engine's mix is in float32 already.
   - Another rate or more channels are taken, **and pass through unchanged**. The effect
     then shows as off and not to be switched on (`canSetState` false), the log says why,
     and `contour status` says it: "this output has 16 channels: Contour takes 8". This
@@ -273,7 +276,12 @@ says which it is.
     chain gets zeros and its tail is heard. The output is marked silent once a whole
     block is exactly zero and no sound is left in a delay. For Contour that was 9.7 s
     after noise: the last trace of a bass filter gets very small before it is zero.
-  - `BUFFER_INVALID` goes through as it is.
+  - `BUFFER_INVALID` goes through as it is. Of a block that is longer than was agreed, the
+    agreed part is played and reported, and nothing is written behind it.
+  - **A sample beyond 64, or one that is no number,** goes into the chain as silence. A
+    broken program can put any bits into the mix, and one sample of 1e30 would ring in a
+    bass filter for seconds. 64 is 36 dB over full scale, far more than a mix reaches;
+    every sample up to it goes in bit for bit.
   - A tail longer than the stream is cut off when the engine stops: no interface of an
     APO says "I have a tail".
 - **9. Delay** is the chain's `delay()`: 0 for Contour. It is fixed while the format is
@@ -319,6 +327,11 @@ says which it is.
   The chain then glides (20 ms), or settles a filter first (decision 0247 item 13).
   Turning both knobs costs the audio thread 7.6 µs (`contour`'s README), once a block at
   most.
+  - The store, the output and the log are Windows' and may take their time or call back,
+    so the object calls them without its own lock. Each read of the store takes a number
+    when it begins, and one that is older than the newest that counted is dropped.
+  - The store is read again when Windows asks which changes to tell of, and when a format
+    is locked: a change that came in between would not have been told.
 - **13. Strength, and on and off,** are two settings that every effect has beside its
   knobs. Strength goes evenly from 0.0, the sound as it came, bit for bit, to 1.0, all of
   the effect. Off sounds like 0.0 and does not change the strength that is stored: on
@@ -328,7 +341,8 @@ says which it is.
   - Windows' own switch (`SetAudioSystemEffectState`) and the program both end in the
     store, so there is one truth.
   - A stored knob that the effect cannot have at this sample rate leaves all knobs as they
-    were. Strength, on and off still count: "off" must always work.
+    were. Strength, on and off still count: "off" must always work. The object remembers
+    what is stored, so the knob plays at the next rate that can have it.
 
 ### What a programmer writes
 
@@ -392,8 +406,11 @@ says which it is.
   - silence, tail, time stamps, a block marked invalid;
   - settings from another thread while blocks run (also under ThreadSanitizer on Linux,
     for the slots of item 12, which name nothing of Windows);
-  - an allocation, a lock or a system call within the audio call fails the test: `operator
-    new`, and a hook on the DLL's imports;
+  - an allocation, a lock or a system call within the audio call fails the test:
+    `operator new`, a hook on the DLL's imports, and every object that the host gives the
+    effect. Not seen are a function found by `GetProcAddress`, a direct system call, a
+    lock that spins and a page that is read from the disk; for the last one, a test asks
+    Windows which pages are locked;
   - a fuzz target for the format structure and for the property values, which come from
     outside; benchmarks of a 10 ms block.
 - **16. What needs the virtual machine:** that Windows takes the pack and the signature;
@@ -433,18 +450,18 @@ not change while the format is locked. Every method that takes a pointer answers
 | `DllCanUnloadNow` | whether an object is alive | any | | `S_FALSE` |
 | `Initialize` | keeps the output and the store, reads the settings | any | be called twice | `APOERR_ALREADY_INITIALIZED`, `E_INVALIDARG` for a structure that is too short, `APOERR_INVALID_APO_CLSID`. A store that cannot be read is no failure: the defaults, and a line in the log |
 | `GetRegistrationProperties` | our name and connections, in memory that the caller frees | any | | `E_OUTOFMEMORY` |
-| `IsInputFormatSupported`, `IsOutputFormatSupported` | item 7 | any | keep the caller's format without a reference; change while fixed | `S_FALSE` and a format; `APOERR_FORMAT_NOT_SUPPORTED` if the two sides differ in rate or channels |
+| `IsInputFormatSupported`, `IsOutputFormatSupported` | item 7 | any | keep the caller's format without a reference; change while fixed | `S_FALSE` and a format; `APOERR_FORMAT_NOT_SUPPORTED` if the two sides differ in rate or channels, or float32 is asked beside integers |
 | `GetInputChannelCount` | the locked format's | any | | `APOERR_NOT_INITIALIZED` |
 | `GetLatency` | item 9 | any | change while fixed | |
-| `Reset` | nothing: a new lock makes a new chain | any | | |
-| `LockForProcess` | takes the memory, makes the chain, starts the settings | any, never the audio thread | | `APOERR_NOT_INITIALIZED`, `APOERR_APO_LOCKED`, `APOERR_NUM_CONNECTIONS_INVALID`, `APOERR_INVALID_CONNECTION_FORMAT`, `APOERR_INVALID_OUTPUT_MAXFRAMECOUNT`, `E_OUTOFMEMORY` |
+| `Reset` | nothing: a new lock makes a new chain, and the tail of the old sound stays without one | any | block, touch memory that may be paged out | |
+| `LockForProcess` | reads the settings, takes the memory and locks it, makes the chain | any, never the audio thread | | `APOERR_NOT_INITIALIZED`, `APOERR_APO_LOCKED`, `APOERR_NUM_CONNECTIONS_INVALID`, `APOERR_INVALID_CONNECTION_FORMAT`, `APOERR_INVALID_OUTPUT_MAXFRAMECOUNT`, `E_OUTOFMEMORY` |
 | `UnlockForProcess` | gives the memory back | any | free what a notification still uses | `APOERR_ALREADY_UNLOCKED` |
 | `APOProcess` | item 8 | **audio** | allocate, lock, wait, call the system, touch memory that may be paged out | none can be told: sound passes unchanged |
 | `CalcInputFrames`, `CalcOutputFrames` | the same number | **audio** | the same | |
 | `GetEffectsList` | our effect, if it is on | any | | `E_OUTOFMEMORY` |
 | `GetControllableSystemEffectsList` | our effect, its state, whether it can be switched | any | keep the event without a copy of the handle | `E_OUTOFMEMORY` |
-| `SetAudioSystemEffectState` | item 13 | any | | `E_INVALIDARG` for another effect; the store's failure, and then nothing has changed |
-| `GetApoNotificationRegistrationInfo` | asks for changes of our store | any | | `E_OUTOFMEMORY` |
+| `SetAudioSystemEffectState` | item 13 | any | | `E_INVALIDARG` for another effect or a third state; `ERROR_INVALID_STATE` while `canSetState` is false; the store's failure, and then nothing has changed |
+| `GetApoNotificationRegistrationInfo` | asks for changes of our store, and reads it | any | | `E_OUTOFMEMORY` |
 | `HandleNotification` | reads the settings, item 12 | Windows' serial queue; may still run during `UnlockForProcess` | block for long | none can be told: the old settings stay, and a line in the log |
 
 ### What a programmer asks first
@@ -452,7 +469,7 @@ not change while the format is locked. Every method that takes a pointer answers
 | | |
 |---|---|
 | Where does it allocate? | the object when it is made, pages when the format is locked, small answers that COM has the caller free. Never on the audio thread |
-| How large is it? | 240 bytes, and the chain: 3,560 for Contour with room for 8 channels. The DLL is 230 KB, Microsoft's C++ library within it, and needs only kernel32 and ole32 |
+| How large is it? | 280 bytes, and the chain: 3,584 for Contour with room for 8 channels, each in pages of its own. The DLL is 234 KB, Microsoft's C++ library within it, and needs only kernel32 and ole32 |
 | How long does a block take? | 0.01 ms for 10 ms of stereo, by one run on a busy machine; a number to rely on comes with the benchmark |
 | What do errors look like? | the writer of an effect has none to handle. `settings` throws vtr's kinds: no such output, no right to write. A `save` that throws has changed nothing |
 | What can go wrong at run time? | the effect passes the sound through, and `status` says why |
@@ -587,21 +604,29 @@ output that is not taken, and shows as off.
 
 - **Another setting while it plays** comes from another thread. The three slots of item 12
   ran under ThreadSanitizer.
-- **The audio call calls nothing of Windows.** The test host replaces the DLL's imports
-  during the call, and a test shows that it finds an effect that does call.
+- **The audio call calls nothing of Windows** that the watch of item 15 sees. The test
+  host replaces the DLL's imports during the call, its objects ask whether a call is under
+  way, and two tests show that each finds an effect that does call.
 - **Locked memory:** Windows refused to lock the DLL (`ERROR_WORKING_SET_QUOTA`), until
-  the limit was raised. Now Windows' own list of pages shows the code as locked while a
-  sound plays, and not after it.
+  the limit was raised. Now Windows' own list of pages shows the code, the chain and the
+  object as locked while a sound plays, and not after it.
+- **No manifest:** the finished DLLs have no resource at all. The linker's default is one,
+  which our first DLLs had, and with which Windows' engine would not have loaded them.
+- **Rubbish in the mix:** after 10 ms of the worst samples that still count, Contour was
+  over full scale for 85 ms at most. The music was as it would have been, to 1 % of full
+  scale, after 0.56 s, and after 1.4 s where the loud bass is held back.
+- **The outputs of a computer** are found and read, in every state that one computer had.
+  None was active then, so the default output was only seen to be missing.
 
 | | Contour | `night`, with a limiter |
 |---|---|---|
-| what runs, in pages of its own | 3,560 bytes | 35,720 bytes |
-| the object beside it | 240 bytes | 240 bytes |
-| the DLL | 230,400 bytes | 226,816 bytes |
+| what runs, in pages of its own | 3,584 bytes | 35,736 bytes |
+| the object, in a page of its own | 280 bytes | 280 bytes |
+| the DLL | 234,496 bytes | 229,888 bytes |
 
-**Only designed:** the store of a real output (`default_output()`), the program, the INF
-files, and everything about installing. The times above are the prototype's: the
-benchmarks have not run on a quiet machine yet.
+**Only designed:** opening the store of a real output, for which the effect must be
+installed, the INF files, and everything about installing. The times above are the
+prototype's: the benchmarks have not run on a quiet machine yet.
 
 **Windows' own limiter** (the class `CAudioLimiter` of AudioEng.dll) was made in the same
 host, and refused `Initialize`: `E_POINTER` without a structure, although the interface

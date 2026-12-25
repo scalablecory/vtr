@@ -4,6 +4,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `<vtr/linalg/fit.hpp>` (decision 0253): `fit_line`, `fit_polynomial<Degree>` and
+  `fit_linear`, and a fitter for each that takes the points one at a time. A fit is called
+  like a function, or there is none; `typical_miss_below` refuses one that misses its
+  points by too much. Its hazard: "`offset()` and `coefficient(k)` of a fit lose digits"
+  when all points are far from 0. Bodies in `detail/fit_impl.hpp`,
+  `detail/least_squares.hpp`.
+- `nnls_result::full_rank`: false when the answer may not be the only one. It costs one
+  more factorization. This closes the hazard "`converged` does not mean that there is one
+  answer.", which stays true of `converged` alone.
+- Examples of a sensor with a second input, and of `parse`, `charconv` and `linalg` in one
+  program.
 - A usage guide (`USAGE.md`) and two examples in place of `fit_line.cpp`; the README in the
   common shape, with a hazard that was there and not named: "`converged` does not mean that
   there is one answer.".

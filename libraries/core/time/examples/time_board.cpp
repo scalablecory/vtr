@@ -1,6 +1,7 @@
 // A clock made from a chip's counter, which counts 54 million times in a second.
 #include <cstdint>
 #include <cstdio>
+#include <vtr/time/text.hpp>
 #include <vtr/time/tick_scale.hpp>
 #include <vtr/time/time.hpp>
 
@@ -18,7 +19,7 @@ int main() {
   board_clock clock;
   const time::instant start = clock.now();
   counter += 135'000;
-  std::printf("%lld us\n", static_cast<long long>((clock.now() - start).count_us()));
+  std::printf("%s\n", time::text(clock.now() - start).c_str());
 
   // The other way: at which count has a millisecond, 1,000,000 ns, certainly passed?
   std::printf("after %llu counts\n",

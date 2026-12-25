@@ -19,6 +19,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 
 #include <vtr/core/panic.hpp>
 #include <vtr/wide/detail/builtin.hpp>
@@ -215,6 +216,10 @@ public:
         w[i] = static_cast<limb>(v >> (i * limb_bits));
     }
   }
+  // A constant without a `u`: the 10 in `x * 10`. A negative one, or a signed variable, does
+  // not compile.
+  template <detail::builtin_signed T>
+  consteval UInt(T constant) noexcept;
   // Zero-extends or truncates.
   template <std::size_t B2>
   constexpr explicit UInt(const UInt<B2>& o) noexcept {
@@ -428,22 +433,7 @@ constexpr UInt<Bits> isqrt(const UInt<Bits>& n) noexcept;
 
 // Decimal digits into [first, last), unterminated: one past the last, or nullptr if short.
 template <std::size_t Bits>
-constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept {
-  char tmp[Bits / 3 + 2]{};
-  std::size_t n = 0;
-  const UInt<Bits> ten(10u);
-  do {
-    UInt<Bits> q, r;
-    detail::divmod(v.w, ten.w, q.w, r.w);
-    tmp[n++] = static_cast<char>('0' + r.low64());
-    v = q;
-  } while (!v.is_zero());
-  if (static_cast<std::size_t>(last - first) < n)
-    return nullptr;
-  while (n > 0)
-    *first++ = tmp[--n];
-  return first;
-}
+constexpr char* to_chars(char* first, char* last, UInt<Bits> v) noexcept;
 
 // A signed Bits-bit two's complement integer over UInt<Bits>; it wraps like UInt.
 template <std::size_t Bits>
@@ -581,6 +571,14 @@ constexpr char* to_chars(char* first, char* last, const Int<Bits>& v) noexcept {
   }
   return to_chars(first, last, v.magnitude());
 }
+
+// `value` as a `Number`, a built-in integer or another width, or nothing when it does not
+// fit: `to<std::uint64_t>(ticks * 1'000'000'000u / per_second)`. low64() and the conversions
+// between widths cut instead.
+template <detail::any_integer Number, std::size_t Bits>
+[[nodiscard]] constexpr std::optional<Number> to(const UInt<Bits>& value) noexcept;
+template <detail::any_integer Number, std::size_t Bits>
+[[nodiscard]] constexpr std::optional<Number> to(const Int<Bits>& value) noexcept;
 
 using uint128 = UInt<128>;
 using uint256 = UInt<256>;
