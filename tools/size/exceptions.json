@@ -11,7 +11,7 @@
  },
  "files": {
   "hal/virtio/tests/virtio_test.cpp": 1713,
-  "hal/xhci/include/vtr/xhci/testing/sim_xhci.hpp": 1517,
+  "hal/xhci/include/vtr/xhci/testing/detail/sim_xhci_impl.hpp": 1372,
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 1110,
   "libraries/net/http/include/vtr/http/pipeline.hpp": 1293,
   "libraries/net/http/tests/http_test.cpp": 1644,
@@ -23,7 +23,7 @@
  },
  "functions": {
   "hal/cadence/fuzz/gem_fuzz.cpp:run": 154,
-  "hal/dwc2/include/vtr/dwc2/testing/sim_dwc2.hpp:step_channel": 199,
+  "hal/dwc2/include/vtr/dwc2/testing/detail/sim_dwc2_impl.hpp:sim_dwc2::step_channel": 199,
   "hal/rp2350/include/vtr/rp2350/testing/detail/pio_model_impl.hpp:pio_model::execute": 351,
   "libraries/net/http/tests/http_test.cpp:stream": 164,
   "libraries/net/http2/src/hpack.cpp:decoder::decode": 156,

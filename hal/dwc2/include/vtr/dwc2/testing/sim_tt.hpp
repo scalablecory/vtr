@@ -2,7 +2,7 @@
 // split transactions: what the hub has of the packets that start splits handed it, and when
 // it answers complete splits (USB 2.0 11.14 to 11.18). Each hub has one TT with one
 // bulk/control buffer, as a single-TT hub may have (11.14.1), and any number of interrupt
-// packets.
+// packets. Not for images.
 //  - Bulk and control: a start split is taken (ACK) while the buffer is free, else refused (NAK).
 //    One for the endpoint whose packet it has is taken for a repeat: ACK, and the packet stays
 //    what it was. The device's answer is there at the complete split after `slow` microframes;
@@ -52,6 +52,7 @@ inline std::optional<tt_route> route_to(usb::testing::function& from, std::uint8
   return std::nullopt;
 }
 
+// What the translators of all hubs hold (above), and the faults they have.
 struct tt_model {
   // One packet a TT has.
   struct packet {
@@ -84,10 +85,10 @@ struct tt_model {
     const double bits = 3.167 + 8.0 * 7 / 6 * bytes;
     return (low_speed ? 64.06 + 0.67 + 0.67667 * bits : 9.107 + 0.08354 * bits) / 125;
   }
-  void run_periodic(packet& k, std::uint8_t hub, bool low_speed, unsigned bytes) {
+  void run_periodic(packet& taken, std::uint8_t hub, bool low_speed, unsigned bytes) {
     double& free = free_at[hub];
-    free = std::max(free, k.started + 1.0) + duration(low_speed, bytes);
-    k.ready = free;
+    free = std::max(free, taken.started + 1.0) + duration(low_speed, bytes);
+    taken.ready = free;
   }
   // Clear_TT_Buffer to `hub` with wValue `value` (11.24.2.3).
   void clear(std::uint8_t hub, std::uint16_t value) {
