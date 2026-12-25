@@ -394,7 +394,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
-  `web_h2_test`); error pages (27 cases of `web_error_test`); fetching by name.
+  `web_h2_test`); error pages (28 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.

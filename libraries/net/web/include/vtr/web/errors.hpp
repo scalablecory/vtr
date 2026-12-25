@@ -54,8 +54,8 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // (web_host::image_symbols: "build <id> at 0x<start>"), which the page prints as its
 // "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
-// which the page marks: application frames with a `*` (shaded in HTML), the platform's
-// muted.
+// which the page marks: application frames with a `*` (shaded in HTML); in HTML the
+// platform's are muted, and two or more of them in a row folded.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {

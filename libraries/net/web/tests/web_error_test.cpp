@@ -428,6 +428,19 @@ struct classed_symbols : awaited_symbols {
 static_assert(web::symbol_source<classed_symbols>);
 using classed_page_t = web::basic_error_page<classed_symbols>;
 
+// Classes as classed_symbols does, and names every frame of the platform's, which HTML
+// folds, with markup and more than a line holds.
+struct hostile_symbols : classed_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    static const std::string name =
+        "</details><img src=x onerror='a(\"&\")'>" + std::string(200, 'n') + "TAIL";
+    const std::string_view known = classed_symbols::function_at(pc, out, out_offset);
+    return known == "raise_route" ? known : std::string_view(name);
+  }
+};
+using hostile_page_t = web::basic_error_page<hostile_symbols>;
+
 // Symbols that could class frames but cannot here (an image whose table is unclassed).
 struct unclassed_symbols : awaited_symbols {
   static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
@@ -677,6 +690,23 @@ TEST_CASE("web errors: symbols that class frames shade the application's in HTML
   CHECK_EQ(count_of(reply, "<span class=\"platform\">"), 1u);
   CHECK_EQ(count_of(reply, "</span>"), named + 1);
   CHECK(has(reply, "</span>" + std::string(legend) + "</pre></body></html>\n"));
+}
+
+TEST_CASE("web errors: a folded frame's name is escaped and cut as any text is") {
+  fixture f;
+  hostile_page_t page;
+  web::router<api, sleeper, hostile_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  const std::string_view escaped =
+      "&lt;/details&gt;&lt;img src=x onerror=&#39;a(&quot;&amp;&quot;)&#39;&gt;nnn";
+  REQUIRE(has(reply, "<details>"));
+  const std::string fold = reply.substr(reply.find("<details>"));
+  CHECK(has(fold.substr(0, fold.find("</details>")), escaped));
+  CHECK(!has(reply, "<img"));
+  CHECK(!has(reply, "TAIL"));
+  // Only the page's own end tags close a fold.
+  CHECK_EQ(count_of(reply, "</details>"), count_of(reply, "<details>"));
 }
 
 TEST_CASE("web errors: an awaited frame is classed by its coroutine") {
