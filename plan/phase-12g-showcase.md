@@ -1996,24 +1996,32 @@ line), each part's absence still proven by a footprint gate.
             display's by the status bar's corner; the dashboard run waits for the log
             panel's last line to change (it keeps 200). showcases/hello-web.md and the
             README describe the new screen.
-        - [ ] The lead's review of that GIF: (1) almost no concurrency shows, one live
-              HTTP bar and every other operation a 1-pixel tick; (2) the status bar's
-              "requests 3" disagreed with "4 served"; (3) a Time zone label cut mid-word
-              with no ellipsis. Fixed in the tree: a bar is at least `bar_min_width`
-              wide with rounded ends, moved left at the window's right edge; the zoned
-              bar drops the status line's requests' count (zoned_screen::without_requests),
-              leaving "M served"; a label or state past its bytes is cut at a character's
-              boundary and ends in an ellipsis (the label had been cut at 64 bytes); the
-              scenario runs its HTTP/1.1, HTTP/2 and HTTP/3 clients at once
-              (drive_together) over a lab link with `LAB_DELAY_MS` (150 ms) of netem
-              delay, which the captions state. A trial retake (not kept) still showed at
-              most three live at once: every bar of a lane shared one track, so three
-              live HTTP operations drew as one bar; overlapping bars of a lane now stack
-              in up to `lane_slots` (3) sub-rows with a "+N" badge past them, which
-              screen_text's read_waterfall reads back. The TLS handshake's operation spans
-              from the accept to the client's Finished (server_impl's
-              on_client_finished), one round trip: about 150 ms in the trial. To land: the
-              retake.
+        - [x] The lead's review of that GIF, fixed and retaken: it had found (1) almost no
+              concurrency, one live HTTP bar and every other operation a 1-pixel tick; (2)
+              the status bar's "requests 3" disagreed with "4 served"; (3) a Time zone
+              label cut mid-word with no ellipsis. Fixed in the tree: a bar is at least
+              `bar_min_width` wide with rounded ends, moved left at the window's right
+              edge; the zoned bar drops the status line's requests' count
+              (zoned_screen::without_requests), leaving "M served"; a label or state past
+              its bytes is cut at a character's boundary and ends in an ellipsis (the
+              label had been cut at 64 bytes); the scenario runs its HTTP/1.1, HTTP/2 and
+              HTTP/3 clients at once (drive_together) over a lab link with `LAB_DELAY_MS`
+              (150 ms) of netem delay, which the captions state. A trial retake (not kept)
+              still showed at most three live at once: every bar of a lane shared one
+              track, so three live HTTP operations drew as one bar; overlapping bars of a
+              lane now stack in up to `lane_slots` (3) sub-rows with a "+N" badge past
+              them, which screen_text's read_waterfall reads back. The TLS handshake's
+              operation spans from the accept to the client's Finished (server_impl's
+              on_client_finished), one round trip: about 150 ms in the trial. Retaken (90
+              frames, load 0.56): sub-rows used in the HTTP, NTP, mDNS lanes, the HTTP
+              lane in all three with "+4" from frame 76 (frame 78: 16 bars drawn), the TLS
+              bar about 43 px (one round trip), the DNS lookups 150 ms each.
+        - [ ] In the retake a lane with three sub-rows draws 3-pixel bars, hard to see at
+              1280x800: the boot's mDNS claim, live for 2.8 s, shrinks to a line under its
+              two advertisement events' marks, and the NTP lane's simultaneous events take
+              every sub-row ("+3"). Ways out: events (zero-length marks) take no sub-row,
+              or a lane grows taller while it stacks (a layout change screen_text
+              mirrors).
         - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
               a QUIC handshake never shows on the display or the console. An operation
               from the Initial to the handshake's confirmation, like https_server's

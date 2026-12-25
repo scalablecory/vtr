@@ -1,5 +1,5 @@
 {
-  "boot_to_first_request_s": 14.7871924360079,
-  "boot_to_first_response_s": 14.79020148300333,
+  "boot_to_first_request_s": 17.318151555999066,
+  "boot_to_first_response_s": 17.619909896995523,
   "boot_to_ensemble_ready_s": null
 }
