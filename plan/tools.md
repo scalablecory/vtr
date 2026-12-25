@@ -2112,6 +2112,10 @@ Done:
 - [ ] **H63.** `ab_headers.py REV PROGRAM.cpp`: a header library before and after a change, by
   its output, its object file, its compile time and its instructions. Five commands by hand
   for the theme engine's template. (From the 12o theme-studio-two self-review, 2026-12-24.)
+  It also compares the printed lines of a sweep over the same inputs: how many differ, the
+  largest differences, the time. And `precheck` compiles the changed `.cpp` files with
+  Clang (`-fsyntax-only`): a gate of 12 minutes failed on a warning that GCC lacks. (From
+  the 12o wide-themes self-review, 2026-12-25.)
 - [ ] **H62.** `insn.py` has a time limit, five minutes unless `--limit` says otherwise, and
   prints each benchmark as it is counted. At the limit it stops valgrind and names the case
   it was in, with a smaller `--iterations` or an `--exact` as the way on. Without a filter,
