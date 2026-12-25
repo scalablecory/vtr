@@ -263,10 +263,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   those files and the `USAGE.md` output blocks for the numbers they print (frame peaks,
   bytes, counts) first.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
-  file at its first build, before you write mutation entries. After a component's first
-  code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
-  first and stops at a failure there, or at its first failed build (`-k` runs every
-  step); `--only lint` is the same lint without the deps step.
+  file at its first build, before you write mutation entries. A gate stops at the first
+  failure of its lint, deps or a build (`-k` runs every step).
 - A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
   runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
   defects (an object outliving the ring it closes through) that pass elsewhere.
