@@ -3,6 +3,8 @@
 
 usage: check_deps.py <build-dir>   (reads <build-dir>/vtr-manifest.json, and
            windows-clang's components from the CMake files)
+       check_deps.py --commit FILE...   (no build directory: linux-gcc's components from the
+           CMake files too; and names each .cpp of FILE... that nothing builds)
        check_deps.py --self-test   (the OS and hardware spellings it must catch)
 
 Also (phase 13h B8; review AW-24): no file includes another component's `tests/`,
@@ -24,6 +26,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import cmake_tests  # noqa: E402  the Windows components, without a configure
 import registry  # noqa: E402
+import unbuilt  # noqa: E402  beside this file
 
 LIBRARY_AREAS = registry.AREAS  # cmake/registry.json
 # OS and hardware interfaces (decision 0025): only hal/ and composition roots use them.
@@ -188,14 +191,28 @@ def check_foreign_includes(root):
     return errors
 
 
-def libraries(build):
+def libraries(build, windows=None):
     """{name: manifest entry} of the build directory's components and of those that only the
     Windows preset's CMake files define (hal/windows/ is in no Linux build's manifest)."""
     with open(os.path.join(build, 'vtr-manifest.json')) as f:
-        libs = {e['name']: e for e in json.load(f)}
-    for e in cmake_tests.manifest_of(cmake_tests.interpret('windows-clang')):
+        return with_windows(json.load(f), windows or cmake_tests.interpret('windows-clang'))
+
+
+def with_windows(entries, windows):
+    libs = {e['name']: e for e in entries}
+    for e in cmake_tests.manifest_of(windows):
         libs.setdefault(e['name'], e)
     return libs
+
+
+def commit(files, root=ROOT):
+    """`--commit FILE...`: the checks without a build tree, whose manifest is old after a merge,
+    and those of `files` that nothing builds."""
+    linux, windows = map(cmake_tests.interpret, ('linux-gcc', 'windows-clang'))
+    missing = unbuilt.unbuilt(root, files, (linux, windows))
+    for f in missing:
+        print('check-deps: %s: nothing builds it; register it in its CMakeLists.txt' % f)
+    return check(with_windows(cmake_tests.manifest_of(linux), windows)) or int(bool(missing))
 
 
 def system_page_errors(entry, makers, libs):
@@ -232,7 +249,10 @@ def system_page_makers(root):
 
 
 def main(build):
-    libs = libraries(build)
+    return check(libraries(build))
+
+
+def check(libs):
     rules = json.load(open(os.path.join(ROOT, 'tools/check-deps/rules.json')))
     errors = []
 
@@ -392,4 +412,6 @@ def self_test():
 if __name__ == '__main__':
     if sys.argv[1:] == ['--self-test']:
         sys.exit(self_test())
+    if sys.argv[1:2] == ['--commit']:
+        sys.exit(commit(sys.argv[2:]))
     sys.exit(main(sys.argv[1]))

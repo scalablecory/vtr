@@ -230,6 +230,20 @@ class Status(Tree):
         self.ratchet['headings'] = {'held': {'y-lib': ['Old']}}
         self.assertEqual(self.states()['release'], 'ok')
 
+    def test_the_release_step_does_not_wait_for_the_guide(self):
+        self.release['y-lib'] = ['files: no Files section']
+        self.assertEqual(self.states('y-lib'), dict.fromkeys(usage.STEPS, '-') |
+                         {'release': 'FAIL'})
+        self.assertIn('        release: files: no Files section', self.run_status('y-lib')[1])
+
+    def test_a_failure_without_its_reasons_says_how_to_get_them(self):
+        self.complete()
+        hint = 'usage: why a step is FAIL: tools/usage/usage.py status NAME'
+        self.assertNotIn(hint, self.run_status()[1])
+        self.release['x'] = ['tests']
+        self.assertIn(hint, self.run_status()[1])
+        self.assertNotIn(hint, self.run_status('x')[1])
+
     def test_a_check_nobody_has_named_is_one_a_readme_fixes(self):
         self.assertEqual(usage.held({'new': {'held': {'x': ['a']}}}, 'x'), (['new: a'], []))
 

@@ -4,7 +4,8 @@ reason that applies, and is run when one of them is in RUN:
   function        its quoted text, or the function around it, changed
   file scope      code outside functions changed in its file (a macro, a type, an include)
   unknown         a change that cannot be placed: a file that cannot be split, or was renamed
-  build           a CMake file, preset or toolchain its test is built with changed
+  build           a CMake file, preset or toolchain its test is built with changed, and not
+                  only by gaining tests or targets (cmake_added.py)
   case            a test case it can run (its filter counts) changed, went, or is new and
                   matches the filter
   helper          other code of its test files changed, or an addition there may reach the
@@ -29,6 +30,7 @@ import os
 import re
 import sys
 
+from . import cmake_added
 from . import includes
 from . import since
 from . import units
@@ -308,13 +310,14 @@ def commands(text):
 
 def command_changes(old, new):
     """What the difference between two command lists is about: a set of test or target names,
-    with None for a command that may concern any."""
+    with None for a command that may concern any. A block for a test or target that the file only
+    gained (cmake_added.py) is about the names it adds."""
+    new, out = cmake_added.without_added(old, new)
     was, now = list(old), list(new)
     for c in old:
         if c in now:
             now.remove(c)
             was.remove(c)
-    out = set()
     for name, words in list(now):
         for other in was:
             if other[0] == name and subject(other[1]) == subject(words) and \

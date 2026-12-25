@@ -2,7 +2,8 @@
 """Decision records (design/decisions/): what each governs, and its numbered items.
 
     tools/decisions.py check              # every record's Governs line and item citations
-    tools/decisions.py governs [--write]  # the Governs lines the citations imply
+    tools/decisions.py governs [--write] [NNNN ...]  # the Governs lines the citations imply,
+                                          # of these records or of all
     tools/decisions.py items NNNN         # a record's numbered items, one line each
     tools/decisions.py number NNNN ...    # number a record's unnumbered items
     tools/decisions.py renumber RECORD NEW [--base REV] [--write]   # move it to a number
@@ -276,6 +277,11 @@ def number(text):
 
 def cmd_governs(a):
     recs, cited, _, _ = analyse(ROOT)
+    if a.records and not set(a.records) <= set(recs):
+        print('governs: no record %s' % ', '.join(sorted(set(a.records) - set(recs))))
+        return 1
+    if a.records:
+        recs = {n: rel for n, rel in recs.items() if n in a.records}
     changed = []
     for n, rel in recs.items():
         text = read(ROOT, rel)
@@ -409,6 +415,7 @@ def main():
     c = sub.add_parser('check')
     c.add_argument('--limit', type=int, default=20)
     g = sub.add_parser('governs')
+    g.add_argument('records', nargs='*', metavar='NNNN', help='only these (default: every one)')
     g.add_argument('--write', action='store_true', help='rewrite the records')
     g.add_argument('-v', '--verbose', action='store_true', help='print each changed line')
     i = sub.add_parser('items')

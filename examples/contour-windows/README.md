@@ -70,6 +70,9 @@ signature from Microsoft; what it does with bass that gets louder than full scal
 - `contour_effect.hpp`: the effect and its knobs. `contour_effect.cpp`: the DLL.
 - `contour_command.hpp`, `contour_command.cpp`: what the words mean and what is answered,
   without a computer. `contour.cpp`: the program, with this one.
+- `machine/quieter_effect.cpp`, `machine/vendor_effect.cpp`: 6 and 3 dB down and nothing
+  else, for the virtual machine that finds out whether Windows loads an effect of ours
+  (`tools/winvm/README.md`).
 - `contour_windows_test.cpp` (5 cases): the DLL against the enhancer bit for bit, the knobs
   in decibels, every corner of them at the rates of sound cards, 5.1, and 10 ms of rubbish
   from a broken program: the output is below full scale again within a tenth of a second,

@@ -1,8 +1,11 @@
 """tools/check-deps/check_deps.py: includes into another component's tests/, examples/,
 fuzz/ or detail/, as a ratchet (phase 13h B8). Mutations: tools/tests/check_deps_mutations.json."""
+import contextlib
+import io
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest import mock
@@ -11,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'check-deps'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_deps
 from test_docs_check import tree
+import unbuilt
 
 UNITS = {
     'libraries/net/netstack/CMakeLists.txt': '',
@@ -118,6 +122,49 @@ class Libraries(unittest.TestCase):
         self.assertEqual({n: e['kind'] for n, e in libs.items()},
                          {'core': 'portable', 'iocp': 'hosted'})
         read.assert_called_once_with('windows-clang')
+
+
+class Commit(unittest.TestCase):
+    """`--commit FILE...`: no build tree, and the sources that nothing builds."""
+    FILES = {'libraries/core/a/src/a.cpp': '', 'libraries/core/a/tests/a_test.cpp': '',
+             'libraries/core/a/tests/a_refused.cpp': '', 'hal/windows/w/tests/w_test.cpp': '',
+             'libraries/core/a/tests/new_test.cpp': '', 'research/x.cpp': '',
+             'hal/riscv/src/plic.cpp': '', 'hal/riscv/CMakeLists.txt': 'if(X)\n src/plic.cpp\n',
+             'libraries/core/a/tests/a_test.py': 'compile("a_refused.cpp")\n',
+             'tools/tests/test_x.py': 'new_test.cpp\n'}
+
+    @staticmethod
+    def preset(root, sources, library=()):
+        return mock.Mock(sources={'x': [os.path.join(root, f) for f in sources]},
+                         library_sources={'y': [os.path.join(root, f) for f in library]})
+
+    def unbuilt(self, files):
+        with tree(self.FILES) as root:
+            subprocess.run(['git', 'init', '-q'], cwd=root, check=True)
+            linux = self.preset(root, ['libraries/core/a/tests/a_test.cpp'],
+                                ['libraries/core/a/src/a.cpp'])
+            windows = self.preset(root, ['hal/windows/w/tests/w_test.cpp'])
+            return unbuilt.unbuilt(root, files, (linux, windows))
+
+    def test_a_source_that_no_target_has_and_nothing_names_is_unbuilt(self):
+        self.assertEqual(self.unbuilt(list(self.FILES)), ['libraries/core/a/tests/new_test.cpp'])
+
+    def test_a_removed_file_and_a_header_are_not(self):
+        self.assertEqual(self.unbuilt(['libraries/core/a/tests/gone.cpp',
+                                       'libraries/core/a/a.hpp']), [])
+
+    def test_one_fails_the_check_that_else_reads_the_cmake_files(self):
+        for missing, errors, want in (([], 0, 0), (['a.cpp'], 0, 1), ([], 1, 1)):
+            said = io.StringIO()
+            with mock.patch.object(check_deps.cmake_tests, 'interpret', side_effect=str), \
+                    mock.patch.object(check_deps.cmake_tests, 'manifest_of',
+                                      side_effect=lambda p: [{'name': p}]), \
+                    mock.patch.object(check_deps.unbuilt, 'unbuilt', return_value=missing), \
+                    mock.patch.object(check_deps, 'check', return_value=errors) as check, \
+                    contextlib.redirect_stdout(said):
+                self.assertEqual(check_deps.commit(['a.cpp']), want)
+            self.assertEqual(sorted(check.call_args[0][0]), ['linux-gcc', 'windows-clang'])
+            self.assertEqual('a.cpp: nothing builds it' in said.getvalue(), bool(missing))
 
 
 class Includes(unittest.TestCase):

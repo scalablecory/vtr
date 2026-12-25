@@ -42,6 +42,13 @@ class KnownSkips(unittest.TestCase):
             {'disk_test': 'no mkfs', 'web_qemu': 'no curl'}, {'quiet': []}))
         self.assertEqual(known_skips.split('linux', OUT, KNOWN)[0], {'disk_test': 'no mkfs'})
 
+    def test_one_test_of_a_run_with_or_without_ctest(self):
+        self.assertEqual(known_skips.why('kvm-x', 'web_qemu', OUT, KNOWN), 'no curl')
+        self.assertIsNone(known_skips.why('linux', 'web_qemu', OUT, KNOWN))
+        alone = 'skipped: mkfs is not installed\nSKIPPED: case one\n'
+        self.assertEqual(known_skips.why('p', 'disk_test', alone, KNOWN), 'no mkfs')
+        self.assertIsNone(known_skips.why('p', 'disk_test', alone + 'skipped: other\n', KNOWN))
+
     def test_one_reason_that_is_not_known_makes_it_unknown(self):
         self.assertIsNone(known_skips.why_known('p', 'disk_test', ['mkfs', 'no space'], KNOWN))
         self.assertIsNone(known_skips.why_known('p', 'other', ['mkfs'], KNOWN))

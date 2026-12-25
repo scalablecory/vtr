@@ -267,6 +267,69 @@ class Build(Tree):
         self.assertEqual(self.why({self.F: CMAKE + 'add_executable(x_program a.cpp)\n'}),
                          {'build'})
 
+    BLOCK = '''if(VTR_BUILD_TESTS AND TARGET x_test)
+  set(n_flags -DN)
+  list(APPEND n_flags -DM)
+  foreach(n 0 1)
+    if(n)
+      add_test(NAME n_refused_${n} COMMAND cc ${n_flags})
+    else()
+      add_test(NAME n_plain COMMAND cc)
+    endif()
+    set_tests_properties(n_refused_${n} PROPERTIES TIMEOUT 60)
+    set_property(TEST n_refused_${n} APPEND PROPERTY LABELS m)
+  endforeach()
+  vtr_uefi_image(NAME n_image SOURCES n.cpp)
+endif()
+'''
+    IF = 'if(TARGET x)\n  vtr_test(NAME z_test SOURCES tests/z.cpp)\nendif()\n'
+
+    def test_a_block_that_only_adds_tests_is_no_reason(self):
+        tail = 'vtr_test(NAME last SOURCES l.cpp)\n'
+        for old in (CMAKE, CMAKE + self.IF, CMAKE + self.IF + tail, self.IF + CMAKE):
+            for at in {old.index(CMAKE), old.index(CMAKE) + len(CMAKE), len(old), 0}:
+                # The second begins and ends as the block beside it.
+                for block in (self.BLOCK, self.IF.replace('z', 'n')):
+                    with self.subTest(at=at, old=old, block=block):
+                        self.assertEqual(reasons.command_changes(*map(reasons.commands, (
+                            old, old[:at] + block + old[at:]))) & {None, 'x_test'}, set())
+        self.assertEqual(self.why({self.F: CMAKE + self.BLOCK}), set())
+
+    def test_a_block_that_may_reach_an_old_test_is_the_build_s_reason(self):
+        for new in (
+                'if(A)\n' + CMAKE + 'endif()\n',  # around the old commands
+                'if(A)\n' + CMAKE + 'else()\n  vtr_test(NAME n SOURCES n.cpp)\nendif()\n',
+                CMAKE.replace('vtr_test(NAME x', 'foreach(n 0)\nendforeach()\nif(A)\n'
+                              'vtr_test(NAME x') + 'endif()\n',
+                CMAKE + 'if(A)\n  return()\nendif()\n',
+                CMAKE + 'if(A)\n  find_package(P)\nendif()\n',
+                CMAKE + 'include(more.cmake)\n',
+                CMAKE + 'set(CMAKE_CXX_FLAGS -O0)\n',
+                CMAKE + 'set(x_test 1)\n',
+                CMAKE + 'list(GET n_list 0 x)\n',
+                CMAKE + 'file(REMOVE a)\n',
+                CMAKE + 'set_property(GLOBAL PROPERTY N 1)\n',
+                CMAKE + 'set_property(TEST x_test PROPERTY LABELS m)\n',
+                CMAKE + 'foreach(t x_test)\n  set_tests_properties(${t} PROPERTIES A 1)\n'
+                        'endforeach()\n',
+                CMAKE + 'foreach(t test)\n  set_tests_properties(x_${t} PROPERTIES A 1)\n'
+                        'endforeach()\n',
+                CMAKE + 'if(A)\n  target_link_libraries(x PRIVATE y)\nendif()\n',
+                CMAKE + 'if(A)\n  add_test(NAME n COMMAND n)\n'
+                        '  set_tests_properties(n PROPERTIES FIXTURES_SETUP f)\nendif()\n'):
+            with self.subTest(new):
+                self.assertEqual(self.why({self.F: new}), {'build'})
+
+    def test_a_condition_that_is_split_moves_old_tests(self):
+        body = CMAKE.splitlines(True)
+        for more in ('else()\n', 'elseif(B)\n', 'endif()\nif(B)\n'):
+            for at in range(len(body)):
+                old = 'if(A)\n' + CMAKE + 'endif()\n'
+                new = 'if(A)\n' + ''.join(body[:at] + [more] + body[at:]) + 'endif()\n'
+                with self.subTest(new):
+                    self.assertIn(None, reasons.command_changes(*map(reasons.commands,
+                                                                     (old, new))))
+
     def test_a_source_more_is_not_the_build_s_reason(self):
         self.assertEqual(self.why({self.F: ('tests/x_test.cpp', 'tests/x_test.cpp tests/w.cpp')}),
                          set())

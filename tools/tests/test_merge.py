@@ -359,7 +359,7 @@ class Check(Fixture):
     def setUp(self):
         super().setUp()
         for tool in ('tools/plan.py', 'tools/indexes.py', 'tools/usage/usage.py',
-                     'tools/boards.py'):
+                     'tools/boards.py', 'tools/lint/added_lines.py'):
             self.write(tool, CHECK)
         self.commit('checks')
         self.git('push', '-q', 'origin', 'main')
@@ -398,33 +398,6 @@ class Check(Fixture):
             self.assertEqual(self.run_it('check'), 1)
         self.assertIs(self.kept(), False)
 
-    def look(self):
-        return self.run_it('look'), self.said
-
-    def test_the_added_lines_are_read(self):
-        self.write('a.txt', 'fine\n')
-        self.write('fuzz/corpus/x', 'trailing \n')
-        self.commit('fine')
-        self.assertEqual(self.look()[0], 0, self.said)
-        self.write('a.txt', 'trailing \n')
-        self.assertIn('a.txt:1: trailing whitespace', self.look()[1])
-        self.write('a.txt', '<<<<<<< HEAD\n')
-        self.assertIn('a.txt:1: leftover conflict marker', self.look()[1])
-        self.write('a.txt', 'fine\n')
-        self.write('fuzz/corpus/x', '>>>>>>> work\n')
-        code, said = self.look()
-        self.assertEqual(code, 1)
-        self.assertIn('fuzz/corpus/x:1: leftover conflict marker', said)
-
-    def test_a_path_of_the_home_directory_is_named(self):
-        with mock.patch.dict(os.environ, HOME='/home/someone'):
-            self.write('hand.md', 'see /home/someone/x\n')
-            code, said = self.look()
-            self.assertEqual(code, 1)
-            self.assertIn('hand.md: a path of your home directory', said)
-            self.write('hand.md', 'see /home/other/x\n')
-            self.assertEqual(self.look()[0], 0, self.said)
-
 
 DIRS = {'linux-clang': {'arena_test': 'libraries/core/arena', 'late': 'libraries/core/arena',
                         'web_arena': 'examples/web', 'x_test': 'libraries/core/x'},
@@ -455,6 +428,15 @@ class Tests(Fixture):
     def test_a_component_whose_tests_have_other_names_runs_them(self):
         self.assertEqual(self.plan({'board-7': 'libraries/core/arena'}), (
             [('linux-clang', '--component-set board-7', 2)], []))
+
+    def test_a_header_set_runs_the_tests_of_the_component_that_covers_it(self):
+        sets = {'h-set': ('platforms/h', 'arena')}
+        with mock.patch.object(merge_tests.registry, 'header_set', side_effect=sets.get), \
+                mock.patch.object(merge_tests.registry, 'header_sets', return_value=list(sets)):
+            want = [('linux-clang', '--like arena --component-set arena', 3)]
+            self.assertEqual(self.plan({'h-set': 'platforms/h'}), (want, []))
+            self.assertEqual(self.plan({'h-set': 'platforms/h',
+                                        'arena': 'libraries/core/arena'}), (want, []))
 
     def test_one_without_a_test_anywhere_is_said_and_no_failure(self):
         self.assertEqual(self.plan({'y': 'libraries/core/y'}),
@@ -541,26 +523,25 @@ class Tests(Fixture):
         self.assertEqual(self.run_it('tests', '--run', '--words', 'arena'), 1)
         self.assertIn('exit status 2: nothing', self.said)
 
-    def skip(self, reason, more=''):
-        self.write('build/logs/t.log', '    Start 7: arena_test\n7: SKIPPED: a\n7: skipped: %s\n'
-                   % reason)
-        self.script(arena={'status': 1, 'says': (
-            '[FAIL] test linux-clang arena_test: SKIPPED (whole or in part), not passed (1.0 s)\n'
-            '    skipped: x\n    log: build/logs/t.log' + more)})
-        known = [{'test': '^arena_test$', 'reason': 'no tool', 'why': 'no tool here'}]
-        with mock.patch.object(merge_tests.known_skips, 'here', return_value=known):
-            return self.run_it('tests', '--run', '--words', 'arena')
+    def skip(self, status, more=''):
+        self.script(arena={'status': status, 'says': (
+            '[SKIP] test linux-clang arena_test: SKIPPED, not passed; known on this machine: '
+            'no tool here (1.0 s)\n    7: skipped: no tool' + more)})
+        return self.run_it('tests', '--run', '--words', 'arena')
 
     def test_a_skip_known_here_is_no_failure(self):
-        self.assertEqual(self.skip('no tool'), 0, self.said)
+        self.assertEqual(self.skip(4), 0, self.said)
         self.assertRegex(self.said, r'(?m)^\[ok\] linux-clang arena: .*; 1 skipped, as known here$')
         self.assertIn('\nskipped, as known here:\n    linux-clang arena_test: no tool here\n',
                       self.said)
         self.assertEqual(self.results(), {'linux-clang arena': 'known skips'})
 
     def test_another_skip_or_a_failure_beside_it_is_one(self):
-        self.assertEqual(self.skip('no memory'), 1)
-        self.assertEqual(self.skip('no tool', '\n[FAIL] test linux-clang late (1.0 s)'), 1)
+        self.assertEqual(self.skip(4, '\n[FAIL] test linux-clang late: SKIPPED (whole or in part), '
+                                      'not passed (1.0 s)'), 1)
+        self.assertEqual(self.results(), {'linux-clang arena': 'failed'})
+        self.assertEqual(self.skip(1), 1)  # a failure that no line says
+        self.assertIn('exit status 1: ', self.said)
 
     def test_a_preset_that_is_built_already_refuses_and_none_is_built_twice(self):
         self.assertEqual(self.run_it('tests', '--run', '--words', 'arena', '-p',

@@ -1,0 +1,156 @@
+[
+ {
+  "file": "tools/winvm/machine.py",
+  "from": "    if used > most:",
+  "to": "    if used > most * 2:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the machine would take more than it may"
+ },
+ {
+  "file": "tools/winvm/machine.py",
+  "from": "    if free < least:",
+  "to": "    if free < least // 2:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the machine would fill the drive"
+ },
+ {
+  "file": "tools/winvm/machine.py",
+  "from": "        refuse_without_room('the rest', used_bytes(self.home), shutil.disk_usage(PC_DRIVE).free,",
+  "to": "        refuse_without_room('the rest', 0, shutil.disk_usage(PC_DRIVE).free,",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the small files are not counted"
+ },
+ {
+  "file": "tools/winvm/machine.py",
+  "from": "            '-device', 'VGA', '-display', 'none', '-nic', 'none',",
+  "to": "            '-device', 'VGA', '-display', 'none', '-nic', 'user',",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the machine would have a network"
+ },
+ {
+  "file": "tools/winvm/machine.py",
+  "from": "        self.disk.unlink(missing_ok=True)",
+  "to": "        shutil.rmtree(self.disk.parent)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "delete would take what lies beside the disk"
+ },
+ {
+  "file": "tools/winvm/stick.py",
+  "from": "        if not NAME.fullmatch(name.rstrip('/')):",
+  "to": "        if False and not NAME.fullmatch(name.rstrip('/')):",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the guest chooses any file name"
+ },
+ {
+  "file": "tools/winvm/stick.py",
+  "from": "cluster_bytes(image) > MOST_OUT:",
+  "to": "cluster_bytes(image) < 0:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the guest fills the host's disk"
+ },
+ {
+  "file": "tools/winvm/sound.py",
+  "from": "        if amplitude > 3 and own * own > 0.5 * rms * rms:",
+  "to": "        if amplitude > 3:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "another pitch, or a part of the tone, counts as the tone"
+ },
+ {
+  "file": "tools/winvm/sound.py",
+  "from": "            end = min(at + size, len(raw)) if size else len(raw)",
+  "to": "            end = min(at + size, len(raw))",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "a recording whose size was never written is silent"
+ },
+ {
+  "file": "tools/winvm/sound.py",
+  "from": "or frame not in (2 * channels, 4)",
+  "to": "or frame != 2 * channels",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "QEMU's header for six channels is refused"
+ },
+ {
+  "file": "tools/winvm/answer.py",
+  "from": "            'OOBE': {'HideEULAPage': 'true', 'HideOnlineAccountScreens': 'true',",
+  "to": "            'OOBE': {'HideEULAPage': 'true', 'HideOnlineAccountScreens': 'false',",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the setup would ask for a Microsoft account"
+ },
+ {
+  "file": "tools/winvm/answer.py",
+  "from": "            wrong.append(f'{where}/{name}: not documented there')",
+  "to": "            pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the check lets an unknown setting through"
+ },
+ {
+  "file": "tools/winvm/infs.py",
+  "from": "LIST_APPEND = '0x00010008'",
+  "to": "LIST_APPEND = '0x00010000'",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "ours would replace the vendor's effects"
+ },
+ {
+  "file": "tools/winvm/infs.py",
+  "from": "            if not re.fullmatch(r'[A-Za-z0-9_]{1,60}', name):",
+  "to": "            if not name:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the guest writes lines of the INF"
+ },
+ {
+  "file": "tools/winvm/infs.py",
+  "from": "    files = [f'{word}.inf'] if outside else [f'{word}.inf', effect.dll]",
+  "to": "    files = [f'{word}.inf', effect.dll]",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the DLL without a signature would be vouched for by the catalogue"
+ },
+ {
+  "file": "tools/winvm/experiment.py",
+  "from": "            if place not in noise and before.get(place) != after.get(place)}",
+  "to": "            if before.get(place) != after.get(place)}",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "what Windows changes by itself counts as left behind"
+ },
+ {
+  "file": "tools/winvm/experiment.py",
+  "from": "        if name not in self.results:",
+  "to": "        if name:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "after a stop everything is done again"
+ },
+ {
+  "file": "tools/winvm/experiment.py",
+  "from": "            self.vm.secure_boot(False)  # Windows refuses test mode while it is on",
+  "to": "            self.vm.secure_boot(True)",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "test mode is refused while Secure Boot is on"
+ },
+ {
+  "file": "tools/winvm/on_windows.py",
+  "from": "            if not any(each.endswith(tail) for each in read):",
+  "to": "            if not read:",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "a line that Windows reads otherwise is not found"
+ },
+ {
+  "file": "tools/winvm/disc.py",
+  "from": "    good = first['edition'] == 'EnterpriseEval' and first['arch'] == 'x64' \\",
+  "to": "    good = first['arch'] == 'x64' \\",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "a Windows that needs a licence is installed"
+ },
+ {
+  "file": "tools/winvm/disc.py",
+  "from": "        _need(len(raw) == length, 'the image ends too early')",
+  "to": "        pass",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "an unfinished download ends in an exception, or is started"
+ },
+ {
+  "file": "tools/winvm/disc.py",
+  "from": "                at -= min(at, extent)",
+  "to": "                at = 0",
+  "cmd": "python3 -m unittest -q -f tools/tests/test_winvm.py",
+  "why": "the list is read from the wrong part of a file in several parts"
+ }
+]
