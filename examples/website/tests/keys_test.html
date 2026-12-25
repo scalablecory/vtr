@@ -23,7 +23,7 @@ page.scrollTo(0, 0);
 await drawn();
 
 // A name without the sizes in it, which change with the tree.
-const unsized = (name) => name.replace(/\d+(,\d{3})+|\d+(?= KB)/g, "N");
+const unsized = (name) => name.replace(/\d+(,\d{3})+|[\d.]+(?= KB)/g, "N");
 const useful = new Set(["button", "heading", "image", "link", "slider", "table"]);
 const nodes = await tree(page);
 lines.push("what a screen reader gets:");
