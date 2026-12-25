@@ -27,7 +27,16 @@ the lead's messages are lost with it. This file stays.
   minutes for a loop while developing, 20 for the whole end of a batch. A run that would
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
-  tests; gates, mutations, footprints and repeats run once, at the end.
+  tests; mutations, footprints and repeats run once, at the end. A gate too, for up to
+  four components. With more, gate each group when its work is finished, and at the end
+  only what changed since: seven in one gate took 22 minutes. Before a gate, build its
+  presets side by side and run `check.py precheck`, so that small failures don't cost a
+  second one.
+- **Lint early:** `check.py gate NAME --only lint` after a component's first code commit,
+  not at the closing gate.
+- **A component that windows-clang builds** runs its tests there at its first build, and
+  a test whose draws or sizes you cut runs on the preset that uses the cut, before the
+  commit.
 - **Mutations:** new entries, and those whose code or killing test changed in behaviour
   (not in a comment); after a refactoring with the same output to the byte, those whose
   lines changed. Fuzzing: 60 s, always with the target's name (without one, every target
