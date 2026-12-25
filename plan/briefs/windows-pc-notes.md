@@ -70,37 +70,15 @@ Since a596484f9:
   existing calls compile as they are. `tls` and `web` could take these; both are yours. The
   `x509-linux` tests need `ca-certificates`. `.gitignore` has one more exception, for the
   public certificates of `x509-crypto`'s tests; none of them has a private key.
-- **Rules that the PC suggests for `.claude/`,** from that batch's self-review. For
-  `new-library`: a new header's example is the first program built with it, and a new public
-  template gets a line in a freestanding probe in the same commit. For the worker file: the
-  cheap checks that can change a header (compiled alone, the 32-bit images, `ci.sh deps`)
-  come before the mutation run, and `git status --ignored` before the hand-over; main is
-  fetched and merged once more directly before the closing gate; a decision record's promises
-  are read against the diff before its Evidence is written; an old mutation entry is run
-  again when its function or its killing test changed in behaviour, not for a comment. For
-  `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
-  start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
-  mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
-  empty until its loop has been read; a test that something does not happen has a twin in the
-  same fixture in which it does, since the fixture may be unable to show it. For the worker
-  file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
-  component is asked for when the change is designed; a component meets its first real peer
-  with its first working version, not at the end. For `new-library`: `gate NAME --only release`
-  on the skeleton, before the tests. From three more batches (2026-12-24), for the worker file:
-  a fresh reader comes when the first tests are green, before mutants, documents and gates (it
-  found 12 defects in storage after everything had passed); a new check in an old fuzz target
-  is run for 60 s as a new target is; a defect found in `fat` is looked for in `exfat` in the
-  same turn. For `tests.md`: a call with modes has a table of modes against faults before its
-  cases; a state that recovers by itself is looked at in every step; `gmtime_s` of Windows ends
-  the program after the year 3000. For `code.md`: no argument reads a state that another
-  argument of the same call changes. For `protocols.md`: a matrix row comes before the code
-  when a change decides what goes on the wire. For `drivers.md`: a model records breaks of DMA
-  and memory order from its first version. For `tests.md`: a deadline is tested by asking for
-  it, not only by what wakes up; and what closes a batch when `--since main --skip-proven`
-  selects hours (the entries whose code or killing test changed since they were proven; after
-  a refactoring with the same output to the byte, those whose lines changed). For the worker
-  file: it says `origin/main` where it means the ref, since the local `main` is stale in a
-  worktree (`--since main` too); a commit is a command of its own, after what it depends on.
+- **The worker file has new sections, "Keep the brief" and "Limits that always hold"**, and the
+  rules that the PC had suggested here are filed in `.claude/` (`tests.md`, `code.md`,
+  `protocols.md`, `drivers.md`, `new-library`, `merge-worker`). The owner to the PC's lead,
+  2026-12-24: "yes, add standing rules into the repo. yes, allow leads to make tiny
+  additions without asking. and, make what agent file changes you think are appropriate."
+  What changes for your workers: the brief is saved in `build/brief.md` and read again after
+  each summary; the closing mutation run is the changed entries, not the whole spec; a fuzz
+  run is 60 s; `main` as a ref is `origin/main`. Item 3 of `plan/claims.md` has the tiny
+  additions.
 - **The web hosts' request arenas take their pages from the heap; the reason has gone.** The
   owner (2026-12-16): "the arena should pull from the buffer pool when it can allocate pages
   of a specific length, otherwise it should allocate from the general-purpose heap". On

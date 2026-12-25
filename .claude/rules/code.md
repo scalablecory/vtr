@@ -73,6 +73,8 @@ Advice, but for the bullets that name their check.
   (`research/gcc-coawait-operands.md`). Ratcheted (`await-operand`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
+- No argument of a call reads a state that another argument of the same call changes: their
+  order is not fixed.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
 
