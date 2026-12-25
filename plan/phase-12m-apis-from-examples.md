@@ -1188,8 +1188,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] The guides of `flash` and `block` teach no store of their own: `flash` compares
             writing over the settings with `kept`, `block` writes a system image that never
             starts by half (`block_image_test`).
-      - [ ] `kept_bench` was measured beside other builds (a load of 10). Measure it on a quiet
-            machine.
+      - [x] `kept_bench` is measured on a quiet machine (its README, "Benchmarks").
       - [ ] `kept` was run on the devices in memory and on a file on Linux only: not on a
             `spi-nor` chip's model, a card's, or a disk of QEMU's.
       - Holds 2: each failure is thrown, with a text that says what to do.
