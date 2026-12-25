@@ -327,7 +327,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             5.2.2), unpadded, so within 3x (`endpoint::refusal`; `quic_endpoint_test`,
             "a refused client gets CONNECTION_REFUSED in an Initial, within 3x
             (5.2.2)"; matrix `rfc9000.md` row 18a). An endpoint that never fills its
-            slots links it but never runs it: hello_web's .text grew 2352 bytes on
+            slots links it but never runs it: hello_web's .text grew 2368 bytes on
             kvm-x86_64 and 2048 on qemu-aarch64 for the batch, `endpoint::refusal`
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
