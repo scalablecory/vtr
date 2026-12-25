@@ -27,7 +27,7 @@
 ## 3. Inefficiency
 
 - `mutate.py` stopped at 30 of 78 since I had not passed `--yes`, and one INVALID entry
-  stopped another whole run.
+  stopped another whole run. `--keep-going` was there for both; I had not read its help.
 - `theme_refused_13` compiled a set of 60 members and was too slow for a test.
 - The compile-time cases of `theme` lay in several test programs, so three mutants did not
   build instead of failing. They are in `theme_checked_test` now.
@@ -75,7 +75,6 @@
   `cmake_tests.test_dirs` knows them all; `component_tests` finds those whose command names
   a binary. The difference of the two is one line of output. It would have shown the three
   browser tests at the first gate.
-- `mutate.py --keep-going`: an INVALID entry is reported, and the others run.
 - `check.py precheck` does not know the `compiler-contract:` label that
   `tools/ci/tidy_contracts.py` accepts, so an object library that nobody builds was needed.
 - `usage.py sync` rewrites the paragraph "In your own program" and cut a line of mine.
@@ -96,7 +95,7 @@
 ## 8. Recommendations
 
 - script: the gate names the tests of the component's directory that it does not run.
-- script: `mutate.py --keep-going`, and `--build-only`.
+- script: `mutate.py --build-only`.
 - rule (`tests.md`): what shows that start-up code ran must not be computable by the
   compiler: volatile, and a mutant without the start-up call.
 - rule (`tests.md`): a benchmark below 0.3 ns for each operation is taken as empty until its
