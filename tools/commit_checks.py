@@ -16,9 +16,11 @@ renamed file under its old name too). Each check has one line:
   indexes      tools/indexes.py check
   decisions    tools/decisions.py check          always: any file may cite a record
   py_lint      tools/lint/py_lint.py --changed
-  check-spec   tools/mutate.py --check-spec      but for a change of documents alone;
-                                                 with --changed when no test can have
-                                                 another name (include/, src/, a spec)
+  check-spec   tools/mutate.py --check-spec --changed    but for a change of documents alone:
+                                                 the specs changed, those that quote a
+                                                 changed file, and those whose test or
+                                                 case it renamed; every spec after a
+                                                 change to cmake/ or tools/mutate
   usage        tools/usage/usage.py check
   tool-tests   tools/ci/unit_tests.py --of       the tests that import or name a changed
                                                  tool; one that reaches it through another
@@ -44,10 +46,11 @@ def under(*prefixes):
     return lambda f: f.startswith(prefixes)
 
 
-def names_no_test(f):
-    """Whether a change of `f` leaves every test's and TEST_CASE's name as it is, so that only
-    the specs that quote `f` can have gone stale."""
-    return f.endswith(('.md', 'mutations.json')) or '/include/' in f or '/src/' in f
+def for_every_spec(f):
+    """Whether a change of `f` may make any mutation spec stale, or changes how one is checked;
+    of another file `mutate.py --check-spec --changed` finds the specs."""
+    return f in ('CMakeLists.txt', 'CMakePresets.json') or f.endswith('.cmake') or \
+        under('cmake/', 'tools/mutate', 'tools/cmake_tests.py')(f)
 
 
 def shows_usage(f):
@@ -129,7 +132,7 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     whole = a.all or not files
     todo = {name: [w.replace('{rev}', base) for w in cmd] for name, cmd, reads in checks
             if whole or any(map(reads, files))}
-    if 'check-spec' in todo and not whole and all(map(names_no_test, files)):
+    if 'check-spec' in todo and not whole and not any(map(for_every_spec, files)):
         todo['check-spec'] += ['--changed', base]
     for name, _, reads in checks:
         if name in todo and todo[name][-1] == '{files}':

@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `within` takes every call that can say no (decision 0252): a `bool` and a `std::optional`
+  come as the call gave them, and a call that returns nothing gives a `bool`, true when it
+  ended without being asked. An `int` still does not compile, and the message says what to
+  return instead.
+- `no.hpp`: `is_answer(result)` and `can_say_no<R>`, the one rule for a limit and a race of
+  which results are a "no". `outcome_of` moved there from `within.hpp`, which includes it.
 - Added: `make_legacy_block_op`, the old form of one block request, for a device that is
   only referred to (`legacy_block_device` derives from its).
 - Added (decision 0246): `link_change(card, time, stop)` (`link_change.hpp`), the next change

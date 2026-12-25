@@ -1,3 +1,7 @@
+// New code calls exec::with_scope (vtr/exec/with_scope.hpp), which cannot be left with a task
+// running. This older form is for a scope that is a member of an object, and lives longer than
+// one await.
+//
 // Structured concurrency: a task_scope owns a group of child tasks. join() waits for all of
 // them; cancel() requests cancellation through the scope's token, which children receive
 // explicitly. A scope must be joined before it is destroyed (asserted). Children are not

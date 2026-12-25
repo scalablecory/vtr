@@ -46,10 +46,20 @@ vtr::task<void> awaits_children(std::allocator_arg_t, counting_frames& frames, i
   *out_value = v;
 }
 
-vtr::task<void> joins_two(std::allocator_arg_t, counting_frames& frames, bool* out_done) {
-  co_await vtr::when_all(child(std::allocator_arg, frames, 1),
-                         child(std::allocator_arg, frames, 2));
-  *out_done = true;
+vtr::task<void> adds(std::allocator_arg_t, counting_frames&, int x, int* out_sum) {
+  *out_sum += x;
+  co_return;
+}
+
+vtr::task<void> joins_two(std::allocator_arg_t, counting_frames& frames, int* out_sum) {
+  co_await vtr::when_all(adds(std::allocator_arg, frames, 2, out_sum),
+                         adds(std::allocator_arg, frames, 3, out_sum));
+}
+
+vtr::task<void> joins_results(std::allocator_arg_t, counting_frames& frames, int* out_sum) {
+  const auto [a, b] = co_await vtr::when_all(child(std::allocator_arg, frames, 1),
+                                             child(std::allocator_arg, frames, 2));
+  *out_sum = a + b;
 }
 
 // A manual event, so a test suspends a child and destroys its caller meanwhile.
@@ -105,13 +115,15 @@ TEST_CASE("coro: a throw out of an elided child reaches the caller's catch") {
 
 TEST_CASE("coro: when_all's children awaited at once take no frames of their own under optimizing "
           "Clang") {
-  counting_frames frames;
-  bool done = false;
-  vtr::start_detached(joins_two(std::allocator_arg, frames, &done));
-  CHECK(done);
-  // when_all's own wrapper frames come from the default pool and are not counted.
-  CHECK_EQ(frames.allocations, (elides ? std::size_t{1} : std::size_t{3}));
-  CHECK_EQ(frames.frees, frames.allocations);
+  for (const auto joins : {joins_two, joins_results}) {
+    counting_frames frames;
+    int sum = 0;
+    vtr::start_detached(joins(std::allocator_arg, frames, &sum));
+    CHECK_EQ(sum, 5);
+    // when_all's own wrapper frames come from the default pool and are not counted.
+    CHECK_EQ(frames.allocations, (elides ? std::size_t{1} : std::size_t{3}));
+    CHECK_EQ(frames.frees, frames.allocations);
+  }
 }
 
 TEST_CASE("coro: destroying a caller suspended in an elided child destroys the child once") {

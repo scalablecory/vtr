@@ -1,3 +1,7 @@
 to start 1000 tasks:   2000 allocations, 176 bytes for each task
 to wake them 100 times: 0 allocations
+within, of a sleep:    0 allocations
+within, of a task:     1 allocations
+when_all, of 2 tasks:  4 allocations
+when_any, of 2 tasks:  4 allocations
 the executor itself:   176 bytes

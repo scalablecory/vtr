@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A program is its tasks** (decision 0252, its first half): `exec::run(launch)` with the
+  machine's ring or port, `with_scope`, `when_any(calls)`, `first_answer`, `when_all` with
+  results, `io::within` for calls that give a bool, an optional or nothing, and `12_min`,
+  `minutes()`, `system_clock` in `time`. The older forms stay. `hello_web`: +0 bytes. Changed
+  in a file of the web app: `sim/host.hpp`'s own `minutes()` and `hours()` are gone, since
+  they were ambiguous with `time`'s, which mean the same; `m1_sim` passes.
 - **`tools/merge.py` merges a worker's branch in four steps:** `start BRANCH` (regenerates
   the generated files, settles a ratchet that both sides shortened), `check` (35 s),
   `tests --run` (the changed components on their presets, side by side, without the tests

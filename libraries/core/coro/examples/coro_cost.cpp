@@ -15,7 +15,8 @@ using vtr::testing::counting_frames;
 
 namespace {
 
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+vtr::task<int> price(event_loop& loop) { co_return co_await question{loop, 30, 1299}; }
+vtr::task<int> stock(event_loop& loop) { co_return co_await question{loop, 20, 4}; }
 
 // guide: coroutines
 // A leading std::allocator_arg and an allocator say where a coroutine's frame comes from.
@@ -24,9 +25,8 @@ vtr::task<void> one_question(std::allocator_arg_t, counting_frames&, event_loop&
 }
 
 vtr::task<void> product_page(std::allocator_arg_t, counting_frames&, event_loop& loop) {
-  int cents = 0, stock = 0;
-  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
-  co_await question{loop, 15, stock > 0 ? 2 : 14};
+  const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));
+  co_await question{loop, 15, pieces > 0 ? 2 : 14};
 }
 
 vtr::task<void> buffer_inside(std::allocator_arg_t, counting_frames&, event_loop& loop) {

@@ -52,7 +52,8 @@ to 4). This file is how tests are written here.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
 - A test of a sum gives each term a value that changes the answer.
-- A deadline is tested by asking for it, not only by what wakes up.
+- A deadline is tested by asking for it, not only by what wakes up. A test that something
+  ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
   `gmtime_s` ends the program after the year 3000.
 - What shows that start-up code ran is `volatile` (the compiler may run a constructor
@@ -259,11 +260,11 @@ Verification names the file. Where a composition's spec holds a library's mutati
   test checks the state in which its input is cut.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
-- `--quiet` prints only what was not killed and the summary: use it for output an agent
-  reads. `--estimate` says how long a selection takes; `--indices` prints it without
-  running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs
-  what did not pass in the last run; `--show-output` prints a survivor's output. Exit 4
-  is a pass but for entries whose oracle skips on this machine.
+- `--quiet` prints what was not killed, the summary and a line a minute: use it for output
+  an agent reads. `--estimate` says how long a selection takes; `--indices` prints it
+  without running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed`
+  runs what did not pass in the last run; `--show-output` prints a survivor's output. Exit
+  4 is a pass but for entries whose oracle skips on this machine.
 - A run that would take over 10 minutes is refused (exit 2) with the command for a part
   that fits, and one that takes longer than it said stops there (exit 3); `--yes` lifts
   both.

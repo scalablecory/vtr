@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `co_await when_all(price(shop), in_stock(shop))` gives what the tasks returned, a
+  `std::tuple` in their order, with `vtr::nothing` for one that returns none (decision
+  0252). They no longer write into variables of the caller's. When none returns anything
+  the await gives nothing, as before, with the same code and frames. Tasks with results
+  keep them now, 16 bytes a wrapper frame more, also where a caller drops them.
+- `when_all(std::allocator_arg, frames, ...)` takes the frames around the tasks from
+  `frames`.
+- `join.hpp`: what such calls are built from, for the executor's.
 - Destroying a coroutine that waits in a `when_all` destroys the children that have not
   ended, as destroying one that awaits a single task does. It was an assertion that ended
   the program, so a coroutine could be given up or not depending on where it waited. No
