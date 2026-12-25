@@ -188,6 +188,7 @@ TEST_CASE("pci host: a register past the mapped ones reads all ones, and a write
   CHECK_EQ(drive.read<std::uint32_t>(0x2000), ~0u);
   CHECK_EQ(drive.read<std::uint64_t>(0x1ffc), ~std::uint64_t{0});
   CHECK_EQ(drive.read<std::uint32_t>(0xfffffffc), ~0u);
+  CHECK_EQ(pc.open(disk_at, {}).size(), 0x4000u); // all of the BAR, where no limit is given
 
   machine::opened_type never;
   never.start_dma();

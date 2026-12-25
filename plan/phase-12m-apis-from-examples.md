@@ -1696,23 +1696,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 9, platform, the machine
 
-- [ ] `machine` ([guide](../libraries/platform/machine/USAGE.md)): a console in one line,
-      and a mapping that ends itself. Target example: examples/machine_target.cpp (new):
-      the disk driver of `examples/machine_dma.cpp` in six lines, on a model of a cache
-      that the library brings.
-      - `for (const char c : text)` breaks 1: wanted `machine::console_on<uart>`; the four
-        HALs write the same class.
-      - `memory.unmap(buffer, direction);` breaks 1: wanted
-        `const auto mapped = memory.map(buffer);`.
-      - `if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers`
-        breaks 4: wanted a `map` that refuses such a buffer.
-      - `device.read(*address);` breaks 4: wanted a hand-over that has the two barriers,
-        `memory.give(buffer, doorbell)`.
-      - `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
-        breaks 4: wanted `machine::testing::cached_memory<8192>`; the tests of `dwc2` have
-        such a model of their own.
-      - "implements what its compositions use from this list" breaks 2: wanted a type to
-        start from, that names each part still missing.
+- [x] `machine` ([guide](../libraries/platform/machine/USAGE.md)): graded shippable
+      (2026-12-24): a console in one line, and transfers whose buffer stays with the
+      device until the driver says that it is done or stopped (decision 0250). Target
+      example: `examples/machine_dma.cpp`, a disk driver on a model of a cache that the
+      library brings, and a disk that does not answer.
+      - [x] `machine::console_on<uart>`. The four HALs keep theirs, which hold several
+        cores apart.
+      - [x] `transfers_.device_writes(buffer)`, `give`, `received(512)`: the mapping, the
+        two barriers and the refusal of a buffer that shares a cache line.
+      - [x] `machine::testing::cached_memory<8192>`; the tests of `dwc2` keep their own.
+      - [x] `machine::board_check<my_board, machine::has_dma, machine::has_console>`.
+      - [ ] No driver in `hal/` uses `transfers`: each has a ring and its own record of
+        what is in flight. It has run against models only.
       - Holds 3: the board, the port and the domain are types of the user's own.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [x] `regs` ([guide](../libraries/platform/regs/USAGE.md)): graded shippable
@@ -1735,24 +1731,20 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         another bus, and the driver does not change.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/asm_probe.cpp`.
-- [ ] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): the questions
-      that every image asks, answered in one call each. Target example:
-      examples/devicetree_target.cpp (new): what `examples/devicetree_board.cpp` prints,
-      and the free memory, from a boot loader's pointer, in ten lines.
-      - `return property ? property->string().value_or("?") : "?";` breaks 1: wanted
-        `node.text("model")`.
-      - `if (text(node, "device_type") == "memory")` breaks 4: wanted `tree.memory()`,
-        `tree.cpus()` and `tree.console()`.
-      - `if (status != "?" && status != "okay" && status != "ok")` breaks 4: wanted
-        devices in use only, unless asked.
-      - `if (const auto bus = tree.dma_address(port->node, buffer))` breaks 4: wanted
-        `tree.dma_address(node, address, size)`.
-      - `return true; // go on to the next node` breaks 2: wanted
-        `for (dt::node node : tree.nodes())`.
-      - `size = size << 8 | std::to_integer<std::uint32_t>(address[i]);` breaks 1: wanted
-        `dt::blob::at(address, limit)`; the two AArch64 platforms do the same by hand.
-      - "a caller leaves the reserved regions out itself" breaks 4: wanted
-        `tree.usable_memory()`.
+- [x] `devicetree` ([guide](../libraries/platform/devicetree/USAGE.md)): graded shippable
+      (2026-12-24): the questions that every image asks, answered in one call each
+      (decision 0250). Target example: `examples/devicetree_board.cpp`, the free memory
+      too, from a boot loader's pointer.
+      - [x] `node.text("model")`.
+      - [x] `tree.memory()`, `tree.cpus(out)` and `tree.console()`.
+      - [x] Devices in use only, unless asked with `dt::every`.
+      - [x] `tree.dma_address(node, address, size)`.
+      - [x] `for (dt::node node : tree.nodes())`, and the same for `children()` and
+        `compatible(name)`.
+      - [x] `dt::blob::at(address, limit)`.
+      - [x] `tree.usable_memory(also)`, or the reason why there is no answer.
+        - [ ] No image starts by the new calls yet: they are tested on the trees of QEMU's
+          machines and on built ones, not on a real board's.
       - Holds 3: a file, a boot loader's pointer and a fuzzer's bytes go in the same way.
       - Holds 5: an interrupt or a rate that the tree does not say is no answer.
   - [x] Fixed: `blob::interrupt` reads `interrupts-extended`, before `interrupts` when a
@@ -1761,48 +1753,43 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
   - [x] Fixed: `blob::clock_rate` has no answer behind a clock controller; it gave the
         rate of the controller's own clock. `examples/web-app/rpi.cpp` says so on its
         console, and phase 15d has the item for a Pi's own firmware.
-- [ ] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): every table that is there,
-      and the near memory of a processor. Target example: examples/acpi_target.cpp (new):
-      the tables of `examples/q35-tables.bin` by name, and its two nodes with their memory
-      and processors, in one loop each.
-      - `std::vector<piece> memory;` breaks 3: wanted a translation that captures.
-      - `constexpr char names[][5] = {"HPET", "SRAT", "TPM2"};` breaks 4: wanted
-        `for (auto table : pc) std::println("{}", table.name());`.
-      - `void each_entry(std::span<const std::byte> table, std::size_t at, auto f) {`
-        breaks 4: wanted `for (auto entry : acpi::entries(srat))`.
-      - `const auto node = acpi::load<std::uint32_t>(bank.data() + 2);` breaks 1: wanted
-        `pc.memory_nodes()`, which could fill a `topology::machine`.
-      - `for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it`
-        breaks 1: wanted `pc.search(mapped)`.
-      - `const unsigned count = pc.processor_ids(std::span(ids).first(most), boot);`
-        breaks 2: wanted the number that there are, beside the list.
-      - "the first I/O APIC (further I/O APICs, overrides, NMI sources" breaks 4: wanted
-        `pc.interrupt_input(4)`, for a legacy interrupt.
+- [x] `acpi` ([guide](../libraries/platform/acpi/USAGE.md)): graded shippable
+      (2026-12-24): every table that is there, and the near memory of a processor
+      (decision 0250). Target example: `examples/acpi_machine.cpp`, the tables of
+      `examples/q35-tables.bin` by name, and its two nodes with their memory and
+      processors.
+      - [x] A translation that captures, `basic_tables`.
+      - [x] `for (acpi::table table : pc)`, with `table.name()`.
+      - [x] `for (acpi::entry record : acpi::entries(madt))`.
+      - [x] `pc.memory_nodes()` and `pc.processor_nodes()`.
+      - [x] `acpi::search(mapped, address)`.
+      - [x] `pc.list_processors(out, boot)`, which says whether its list is complete.
+      - [x] `pc.interrupt_input(4)`, for a legacy interrupt.
+        - [ ] No image uses the new calls yet: they are tested on the tables of one QEMU
+          machine and on built ones, and `search` has not run on a machine with a BIOS.
       - [x] `init` returns why there are no tables, and `describe` has a text for it.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `pci` ([guide](../libraries/platform/pci/USAGE.md)): from a class of device to its
-      mapped registers and interrupts in one call, and names for what the specification
-      numbers. Target example: examples/pci_target.cpp (new): the board and the disk of
-      `examples/pci_assign.cpp`, the disk started in three lines, and started again after
-      a reset by the same three.
-      - `std::string_view kind(std::uint8_t class_code) {` breaks 4: wanted
-        `device.kind()` and `pci::kind::nvme`.
-      - `std::print(" to bus {}", device.read8(pci::reg::secondary_bus));` breaks 2:
-        wanted `device.bridge()->secondary`.
-      - `if (pci::msix_info vectors; device.read_msix(vectors))` breaks 2: wanted
-        `if (const auto msix = device.msix())`.
-      - `if (!registers || !device.read_msix(msix) || msix.table_bar != 0 || !msix.table_fits(bar))`
-        breaks 1: wanted `pci::open(device, host, map)`, or a reason.
-      - `pci::subtree_restore restoring(b, found, port, b.now);` breaks 4: wanted one
-        reset that saves and restores, with the interrupts too, also where the firmware
-        gave the addresses.
-      - `pci::topology<16> found;` breaks 1: wanted a topology on memory of the caller's,
-        or one that grows.
-      - `pc.snapshot(); // a reset brings back these registers` breaks 5: wanted registers
-        kept from the building.
-      - `pci::enumerate(access, [&](pci::device<pci::ecam_access>& device) {` breaks 4:
-        wanted the first bus as an argument.
+- [x] `pci` ([guide](../libraries/platform/pci/USAGE.md)): graded shippable (2026-12-24):
+      from a kind of device to its mapped registers and interrupts in three calls, and a
+      reset that gives back what the device held (decisions 0246 and 0250). Target
+      example: `examples/pci_start.cpp`, a disk started, and started again after a reset
+      by the same call.
+      - [x] `device.kind()`, `device.is(pci::kind::nvme)` and `pc.first(pci::kind::nvme)`.
+      - [x] `device.bridge()->secondary`, and `if (const auto msix = device.msix())`.
+      - [x] `pc.open(place, {.bar = 0, .least = 0x1000})`, or a reason: batch 15's
+        `pci::host`.
+      - [x] `pci::reset_below(port, storage, now, sleep)`, also where the firmware gave
+        the addresses. The table of MSI-X is not saved: the driver sends its interrupts
+        again, and the result counts who has to.
+        - [ ] `reset_below` has run on the simulated space only: no QEMU machine and no
+          real card has been reset by it, and no driver in `hal/` calls it.
+        - [ ] It does not restore extended capabilities (AER masks, latency tolerance).
+      - [x] A `topology_view` on memory of the caller's.
+      - [x] `sim_config` keeps the registers from before the program's first write.
+      - [x] `pci::enumerate(access, first_bus, visit)`.
+        - [ ] `host::all` begins at bus 0; no platform here has another.
       - Holds 3: a file, a window and a simulated machine are one `config_access` each.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/pcie_test.cpp`, `tests/topology_test.cpp`.
   - [x] Fixed: `secondary_reset` waits for a device whose vendor reads 0000, and
         `subtree_restore` waits for the devices behind a switch, a level at a time;

@@ -5,10 +5,14 @@
 // capabilities from the input and the write masks that decide how BAR sizing and the
 // bridge windows answer. Whatever the registers say, every assignment must stay inside
 // the window or aperture above it, aligned, disjoint from its siblings, no bridge forwards
-// what would turn on a BAR of its own without an address, and every loop must end.
+// what would turn on a BAR of its own without an address, and every loop must end. Then each
+// bridge is reset, and what is behind it restored from the topology and from what was saved.
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <span>
 #include <vtr/pci/pcie.hpp>
+#include <vtr/pci/reset.hpp>
 #include <vtr/pci/testing/sim_config.hpp>
 #include <vtr/pci/topology.hpp>
 
@@ -49,6 +53,42 @@ void each_assigned(F&& f) {
       if (w.present() && w.assigned)
         f(i, w);
   }
+}
+
+constexpr vtr::pci::reset_timing timing{1, 10, 100, 50, 50, 5};
+// The longest that each of the at most eight levels takes: the link, the settle time and the
+// retries.
+constexpr std::uint64_t level_us = 100 + 50 + 50 + 3 * 5;
+std::uint64_t clock_us() { return space.now; }
+void sleep_us(std::uint64_t us) { space.now += us ? us : 1; }
+
+// A reset below bridge i, bounded whatever the devices answer, then restored.
+void reset_with_topology(std::size_t i) {
+  const vtr::pci::device<sim> bridge(space, topo[i].addr);
+  check(vtr::pci::reset_secondary_bus(bridge, clock_us, sleep_us, timing) >=
+        vtr::pci::reset_state::done);
+  const std::uint64_t start = space.now;
+  check(vtr::pci::restore_subtree(space, topo, i, clock_us, sleep_us, timing) <= topo.size() - i);
+  check(space.now - start <= 8 * level_us);
+  check(topo.restore(space, i) <= topo.size() - i);
+}
+
+// The reset that saves for itself is bounded as well, and saving writes nothing. The storage, for
+// the port and eight functions, has its exact size on the heap.
+void reset_with_saved(const vtr::pci::device<sim>& bridge) {
+  const auto places = std::make_unique<vtr::pci::saved_function[]>(9);
+  const std::span storage(places.get(), 9);
+  const std::uint64_t start = space.now;
+  const auto did = vtr::pci::reset_below(bridge, storage, clock_us, sleep_us, timing);
+  check(did.state != vtr::pci::reset_state::no_room);
+  check(did.functions <= 8 && did.missing <= did.functions);
+  check(space.now - start <= 1 + 9 * level_us); // the reset itself is one more
+  const unsigned writes = space.writes;
+  vtr::pci::saved_functions small(storage.first(2));
+  check(small.save(bridge) ? small.size() >= 1 && small.size() <= 2 : small.size() == 0);
+  if (const auto port = vtr::pci::port_above(bridge))
+    check(port->addr().bus < bridge.addr().bus);
+  check(space.writes == writes);
 }
 } // namespace
 
@@ -105,16 +145,8 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     if (d.read_msix(x))
       (void)x.table_fits(d.read_bar(x.table_bar & 7));
     if (n.bridge() && n.secondary) {
-      // A reset below it, bounded whatever the devices answer, then restored.
-      constexpr pci::reset_timing timing{1, 10, 100, 50, 50, 5};
-      const auto clock = [] { return space.now; };
-      const auto sleep = [](std::uint64_t us) { space.now += us ? us : 1; };
-      check(pci::reset_secondary_bus(d, clock, sleep, timing) >= pci::reset_state::done);
-      const std::uint64_t start = space.now;
-      check(pci::restore_subtree(space, topo, i, clock, sleep, timing) <= topo.size() - i);
-      // At each of the at most eight levels: the link, the settle time and the retries.
-      check(space.now - start <= 8 * (100 + 50 + 50 + 3 * 5));
-      check(topo.restore(space, i) <= topo.size() - i);
+      reset_with_topology(i);
+      reset_with_saved(d);
     }
   }
   return 0;
