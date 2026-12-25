@@ -104,7 +104,10 @@ Claude's reading, the protocol both leads follow:
     zoned display (c52321343), also without our merges: `hello_web_footprint_event_log`
     requires `text_grid::marked_log_sink::write`, which the image no longer has, and
     `hello_web_trace_names_size` finds 75,140 bytes of 65,536. No tier before the last line
-    runs them. Both are yours; the PC changes neither limit. In `showcases/hello-web.md`
+    runs them. Both are yours; the PC changes neither limit. On linux-aarch64, built on an
+    x86-64 machine, `host_https_reason_carrier` and `host_https_reason_throwing_refused`
+    (`examples/web-app/cmake/tls.cmake`) fail in their scripts: one runs the program without
+    the Arm system's files, the other compiles without the target. In `showcases/hello-web.md`
     the measured image sizes are written again, as our merges made the code 48 bytes less.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
