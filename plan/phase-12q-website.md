@@ -19,8 +19,8 @@ Claude's reading:
   from it. vtr's own code runs in the visitor's browser where that is honest, the theme
   studio first. What a browser cannot run, such as an image that boots without an operating
   system, is shown by its recorded screen and its source, said to be a recording.
-- **Honest.** The README's notice stands on the first page: written by AI agents, reviewed
-  by no person, an experiment. No number without its machine and date, no claim that the
+- **Honest.** The first page says that this is an experiment, written by AI agents and
+  reviewed by no person, in words made from the owner's (below). No number without its machine and date, no claim that the
   tree does not back, and nothing that reads as an offer to use it: there is no license
   yet (decision 0001).
 - **The page comes before its machinery.** Part 1 is small, by hand where that is quicker,
@@ -55,10 +55,19 @@ Claude's reading:
       is running VTR in wasm. This section should also call out the high fidelity color
       behind it, that it is not just some HSL picker."
     - Claude's reading: a marker in the header, "AI-written experiment", leads to the
-      disclaimer, which alone has the README's words. The recorded screen is bounded by the
+      disclaimer, and only there is it said in full. The recorded screen is bounded by the
       window's height too, and is in sight whenever a line is chosen, from 360 to 1400
       pixels wide and from 600 high. The page says that it runs vtr once the module has
       come. Strips under the slider show how light its colors are and those of HSL.
+  - [x] The owner on the disclaimer (2026-12-25): "the disclaimer reads a bit too strong
+    now. lets soften it. my intent is to show (make better words) "this is made by AI, it's
+    riddled with bugs and its code has not been reviewed by a human. it has been guided (in
+    places) design by an experienced systems engineer but only so much. this isn't intended
+    to be used for professional projects. this is an experiment in long-running, autonomous
+    agentic orchestration against hugely complex code bases and is intentionally hands-off.
+    please don't misuse it." -- the vibe i want is an honest excitement of an experiment
+    with a clear disclaimer that this is not making promises it wasn't intended to keep."
+    Claude's reading: the page has words of its own, no longer the README's, on a quiet tint.
   - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of

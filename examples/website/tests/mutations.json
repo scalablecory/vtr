@@ -90,6 +90,13 @@
     "why": "the page does not say that it runs vtr before the module has come"
   },
   {
+    "file": "examples/website/page/index.html",
+    "from": "    <a class=\"tag\" href=\"#notice\">",
+    "to": "    <a class=\"tag\" href=\"#whole\">",
+    "test": "website_make_test",
+    "why": "the marker in the header leads to the disclaimer"
+  },
+  {
     "file": "examples/website/page/site.js",
     "from": "  if (chosen && oneColumn.matches) chosen.after(answer);",
     "to": "  if (chosen && oneColumn.matches && false) chosen.after(answer);",

@@ -53,12 +53,16 @@ class FromTheTree(unittest.TestCase):
         self.assertIn('the last %d of %d lines' % (len(end.split('\n')), program.count('\n')),
                       self.page)
 
-    def test_the_notice_and_the_license_are_the_readmes_words(self):
-        readme = (make_site.ROOT / 'README.md').read_text(encoding='utf-8')
+    def test_the_disclaimer_is_there_once_and_the_marker_leads_to_it(self):
         text = ' '.join(re.sub(r'<[^>]+>', '', self.page).split())
-        notice = ' '.join(line[2:] for line in readme.split('\n') if line.startswith('> '))
-        self.assertIn('purely vibe-coded', notice)
-        self.assertIn(notice.replace('**', ''), text)
+        for said in ('No human has reviewed the code', "It isn't meant for professional projects"):
+            self.assertEqual(text.count(said), 1)
+        header = self.page[self.page.index('<header'):self.page.index('</header>')]
+        self.assertRegex(header, r'<a class="tag" href="#notice">.*AI-written experiment</a>')
+        self.assertEqual(self.page.count('id="notice"'), 1)
+
+    def test_the_license_is_the_readmes_words(self):
+        text = ' '.join(re.sub(r'<[^>]+>', '', self.page).split())
         self.assertIn('no rights are granted to use, modify or redistribute this work', text)
 
     def test_the_sizes_are_all_there_and_add_up(self):

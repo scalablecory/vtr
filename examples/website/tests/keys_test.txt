@@ -24,7 +24,7 @@ what a screen reader gets:
   image "The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took."
   button "Pause"
   link "Full size"
-  heading "Disclaimer: who wrote it, and who checked it"
+  heading "This is an experiment"
   heading "Exceptions, with no operating system"
   image "500 Internal Server Error for GET /fail. The exception order_failed, "the order could not ship", and the trace of its throw; caused by vtr::state_conflict, "out of range", thrown in take, which ship called."
   heading "One color makes this page's theme"

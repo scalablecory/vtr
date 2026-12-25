@@ -15,6 +15,6 @@ constexpr theme::checked<look> colors;
 int main() {
   constexpr auto sheet = theme::css_sheet<colors, ground, surface, raised, border, outline, text,
                                           text_soft, accent, on_accent, accent_text, accent_tint,
-                                          focus, warning, warning_tint, warning_text>;
+                                          focus, warning_tint, warning_text>;
   std::fwrite(sheet.data(), 1, sheet.size(), stdout);
 }

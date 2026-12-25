@@ -6,7 +6,7 @@ studio beside it.
 
 The target `website` runs it. The studio's DIR is the folder that the target
 theme_studio_site makes. {{name}} in page/index.html stands for a value that is read from the
-tree: hello.cpp, the root README's notice, the showcase's sizes, the recording and what its
+tree: hello.cpp, the root README's license, the showcase's sizes, the recording and what its
 last frame says. Whatever is not found there, or has another shape than expected, ends the
 run with a message, and no site is made. ADDRESS is where the site will be, for the picture
 that a link to it shows elsewhere; nothing on the site depends on it. Tests:
@@ -254,7 +254,6 @@ def values(address):
     screen = Screen(ROOT / DOCS / 'event-log.png')
     rows, block = sizes(showcase)
     app_main, main_lines, explained = options(program, screen, rows)
-    notice, = one(r'((?:^> .*\n)+)', readme, "the README's notice", re.M)
     failure = struct.unpack('>II', (ROOT / DOCS / 'error-page-fail.png').read_bytes()[16:24])
     image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
     if 'adds a round trip of about 150 ms' not in record:
@@ -270,7 +269,6 @@ def values(address):
         'width': str(screen.width), 'height': str(screen.height),
         'recorded': one(r'on (\d{4}-\d\d-\d\d)', record, "the recording's date")[0],
         'boot_speed': boot + '\u00d7', 'request_speed': requests + '\u00d7',
-        'notice': prose(re.sub(r'^> ?', '', notice, flags=re.M)),
         'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
         'image_bytes': image,
         'minimal_bytes': one(r'is \*\*([\d,]+) bytes\*\*\.', block.split('hello_minimal.efi')[1],

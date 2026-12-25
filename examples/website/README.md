@@ -32,7 +32,7 @@ the page is scrolled to them.
 
 ## What is read from the tree
 
-`make_site.py` fills `page/index.html` in: the program, the README's notice and license, the
+`make_site.py` fills `page/index.html` in: the program, the root README's license, the
 image's sizes, the recording's date and speeds. It reads the recording's last frame with
 `tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what it
 says. When something is not there or has changed its shape, it says what and makes nothing.
@@ -61,13 +61,14 @@ Settings, Pages, Source: "GitHub Actions".
 
 ## Tests
 
-- `website_make_test`: the page from this tree has the whole program, the README's words and
-  all sizes; each kind of thing that is missing is refused; the pictures' format.
+- `website_make_test`: the page from this tree has the whole program, all sizes, the license
+  and one disclaimer; each kind of thing that is missing is refused; the pictures' format.
 - `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
 - `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
   chosen, the recording stopped and started, the contrast of every text in light, in dark and
-  over the hues, the way into the studio, a snippet copied and pasted there, 390 and 320
-  pixels wide, what is asked for from where, the links.
+  over the hues, the way into the studio, a snippet copied and pasted there, that a chosen
+  line, its words and the whole screen are seen in 108 windows from 360 to 1400 pixels wide,
+  what is asked for from where, the links.
 - `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
   is seen, and what the browser tells a screen reader.
 
