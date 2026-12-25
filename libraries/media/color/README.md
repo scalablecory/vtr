@@ -128,7 +128,8 @@ overlap (in-place conversion included): convert into a separate buffer.
   the matrices validated protan and deutan vision with observers, not tritan. Two colors
   that stay apart in the simulation are a good sign, not a proof for every person.
 - **`max_chroma` stops where the gamut first ends.** Near blue the edge bends in: at the
-  lightness and hue of `#0000ff` it gives 0.266, though the blue itself has 0.313.
+  lightness and hue of `#0000ff` it gives 0.266, though the blue itself has 0.313
+  ([why](../../../research/blue-edge-in-oklch.md)).
 - **A grey has a hue, and `mix` uses it.** Conversion to LCh gives an achromatic color
   hue 0; to Oklch it leaves greys and white a chroma of a few 1e-8 and hue 89.88. `mix`
   treats only NaN as a missing hue, so set the hue of an achromatic endpoint to NaN to
