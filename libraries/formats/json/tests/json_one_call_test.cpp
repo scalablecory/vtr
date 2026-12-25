@@ -49,6 +49,11 @@ struct empty {
   static constexpr auto json = json::fields();
 };
 
+struct at_most_two {
+  std::span<const int> list;
+  static constexpr auto json = json::members(json::at_most(2, &at_most_two::list));
+};
+
 struct step {
   int number = 0;
   static constexpr auto json = json::fields("n", &step::number);
@@ -137,12 +142,14 @@ TEST_CASE("json-one-call: explain shows the place, and nothing that a terminal o
   };
   CHECK_EQ(explained("[\n\t{\"at\": 5}\r\n]"),
            "2:9: value of the wrong type (/0/at)\n   {\"at\": 5}\n          ^");
-  CHECK_EQ(explained("[\n"), "2:1: unexpected end of text (/0)\n  \n  ^");
+  CHECK_EQ(explained("[\n"),
+           "2:1: unexpected end of text (/0)"); // an empty line has nothing to show
   CHECK_EQ(explained("{}"), "1:1: value of the wrong type\n  {}\n  ^");
   // An escape sequence, DEL, a C1 control, a direction mark, a line separator, a space of no
-  // width, a byte that is no UTF-8; the letter behind them is shown.
-  CHECK_EQ(explained("[ \x1b[31m\x7f\xc2\x9b\xe2\x80\xae\xe2\x80\xa8\xe2\x80\x8b\xff\xc3\xbc"),
-           "1:3: unexpected character (/0)\n  [ ?[31m??????\xc3\xbc\n    ^");
+  // width, a direction's isolate, a byte that is no UTF-8; the letter behind them is shown.
+  CHECK_EQ(explained("[ \x1b[31m\x7f\xc2\x9b\xe2\x80\xae\xe2\x80\xa8\xe2\x80\x8b\xe2\x81\xa6\xff"
+                     "\xc3\xbc"),
+           "1:3: unexpected character (/0)\n  [ ?[31m???????\xc3\xbc\n    ^");
 }
 
 TEST_CASE("json-one-call: explain cleans the member's name too, and cuts a long line") {
@@ -182,6 +189,7 @@ TEST_CASE("json-one-call: read_at follows a JSON Pointer") {
   CHECK_EQ(at<int>(text, "/"), "= 0");
   CHECK_EQ(at<int>(text, "/a~1b"), "= 1");
   CHECK_EQ(at<int>(text, "/m~0n"), "= 8");
+  CHECK_EQ(at<int>(R"({"~1":3,"/":4})", "/~01"), "= 3");
   CHECK_EQ(at<std::vector<int>>(text, "/q\"r/0"), "= [1,2]");
   CHECK_EQ(at<std::vector<int>>("[4,5]", ""), "= [4,5]");
   CHECK_EQ(at<int>("[4,5]", "/1"), "= 5");
@@ -281,7 +289,8 @@ TEST_CASE("json-one-call: a mistake is each's last round, wherever it is") {
 }
 
 TEST_CASE("json-one-call: to_text writes what read reads, on one line or on many") {
-  const everything value{.hours = {{"09:00", -4}, {"12:00", 2.5}}, .none = {}, .name = "n\"", .absent = {}};
+  const everything value{
+      .hours = {{"09:00", -4}, {"12:00", 2.5}}, .none = {}, .name = "n\"", .absent = {}};
   CHECK_EQ(json::to_text(value),
            R"({"hours":[{"at":"09:00","temperature":-4},{"at":"12:00","temperature":2.5}],)"
            R"("none":[],"name":"n\""})");
@@ -482,4 +491,12 @@ TEST_CASE("json-one-call: a list in the store is refused when the store is full,
   REQUIRE(!wrong.has_value());
   CHECK(wrong.error().code == error::wrong_type);
   CHECK_EQ(wrong.error().pointer, "/lines/0"sv);
+  // at_most holds before the store is full.
+  bump third{bytes};
+  const auto two = json::read<at_most_two>("{\"list\":[1,2]}", third);
+  REQUIRE(two.has_value());
+  CHECK_EQ(two->list.size(), 2u);
+  const auto three = json::read<at_most_two>("{\"list\":[1,2,3]}", third);
+  REQUIRE(!three.has_value());
+  CHECK(three.error().code == error::too_long);
 }

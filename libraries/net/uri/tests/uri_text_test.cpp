@@ -45,8 +45,8 @@ TEST_CASE("uri-text: encoding leaves the unreserved characters alone") {
   CHECK_EQ(out.size(), 66u + 3u * (256 - 66));
   CHECK(out.starts_with("%00%01"));
   CHECK(out.ends_with("%FE%FF"));
-  for (const std::string_view kept : {"-.", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "_",
-                                      "abcdefghijklmnopqrstuvwxyz", "~"})
+  for (const std::string_view kept :
+       {"-.", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "_", "abcdefghijklmnopqrstuvwxyz", "~"})
     CHECK(out.find(kept) != std::string::npos);
   CHECK(uri::decode(out) == all);
   CHECK(uri::decode(out, uri::plus::space) == all); // so it is right for both readers
@@ -119,6 +119,10 @@ TEST_CASE("uri-text: the string forms agree with the arena's") {
   CHECK(!uri::resolve("http://a", "c d"));
   CHECK(uri::normalize(".//b") == ".//b");
   CHECK(uri::normalize("x:/.//b") == "x:/.//b"); // longer while it is made
+  CHECK(uri::resolve_same_origin("https://a.example/x/", "../b?c") == "https://a.example/b?c");
+  CHECK(!uri::resolve_same_origin("https://a.example/", "//b.example/"));
+  CHECK(!uri::resolve_same_origin("https://a.example/", "https://ann@a.example/"));
+  CHECK(!uri::resolve_same_origin("https://a.example/", "a b"));
 }
 
 TEST_CASE("uri-text: a form's values") {
@@ -190,16 +194,26 @@ TEST_CASE("uri-text: explain says what a person can look for") {
 
 TEST_CASE("uri-text: explain repeats no name and no password") {
   // The mistake behind them, inside them, and passwords that no parser finds the end of.
-  for (const std::string_view link :
-       {"https://ann:s3cret@example.com/a b", "https://ann:s3cret@exa mple.com/",
-        "https://ann:s3cret@example.com:8x/", "https://ann:s3cret@[::g]/",
-        "https://ann:s3cret@example.com/%zz", "https://ann:s3cret here@example.com/",
-        "https://ann :s3cret@example.com/", "https://ann:s3cret%@example.com/",
-        "https://ann:s3cret/x@example.com/", "https://ann:s3cret?x@example.com/ y",
-        "https://ann:s3cret#x@example.com/ #y", "https://ann:s3cret@x@example.com/",
-        "//ann:s3cret@example.com/a b", "ann:s3cret@example.com/a b", "ann :s3cret@example.com",
-        "1https://ann:s3cret@example.com/", "https:// ann:s3cret@example.com/",
-        "https:/ann:s3cret@example.com/a b", "https://ann:s3cret@example.com/a@b c"}) {
+  for (const std::string_view link : {"https://ann:s3cret@example.com/a b",
+                                      "https://ann:s3cret@exa mple.com/",
+                                      "https://ann:s3cret@example.com:8x/",
+                                      "https://ann:s3cret@[::g]/",
+                                      "https://ann:s3cret@example.com/%zz",
+                                      "https://ann:s3cret here@example.com/",
+                                      "https://ann :s3cret@example.com/",
+                                      "https://ann:s3cret%@example.com/",
+                                      "https://ann:s3cret/x@example.com/",
+                                      "https://ann:s3cret?x@example.com/ y",
+                                      "https://ann:s3cret#x@example.com/ #y",
+                                      "https://ann:s3cret@x@example.com/",
+                                      "//ann:s3cret@example.com/a b",
+                                      "ann:s3cret@example.com/a b",
+                                      "ann :s3cret@example.com",
+                                      "1https://ann:s3cret@example.com/",
+                                      "https:// ann:s3cret@example.com/",
+                                      "https://ann:p@s3cret@example.com/",
+                                      "https:/ann:s3cret@example.com/a b",
+                                      "https://ann:s3cret@example.com/a@b c"}) {
     CHECK(!uri::parse(link));
     const std::string text = uri::explain(link);
     CHECK(text != "nothing");

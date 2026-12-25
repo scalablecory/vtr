@@ -61,8 +61,7 @@ public:
   // bit above it.
   constexpr void string(std::string_view text, string_options how = {}) noexcept {
     VTR_ASSERT(how.prefix >= 1 && how.prefix <= 7);
-    VTR_ASSERT(how.bits >= 0 && how.bits <= 0xff &&
-               (how.bits & ((2 << how.prefix) - 1)) == 0);
+    VTR_ASSERT(how.bits >= 0 && how.bits <= 0xff && (how.bits & ((2 << how.prefix) - 1)) == 0);
     const std::size_t packed = huffman_size(text, how.lowercase);
     const bool pack = how.pack && packed <= text.size();
     const std::uint64_t length = pack ? packed : text.size();
@@ -110,8 +109,8 @@ enum class text_error : std::uint8_t {
 
 // A static English description.
 [[nodiscard]] constexpr const char* describe(text_error why) noexcept {
-  return why ==text_error::too_long ? "a text that is longer than the room for it"
-                                   : "not a whole text";
+  return why == text_error::too_long ? "a text that is longer than the room for it"
+                                     : "not a whole text";
 }
 
 // Reads the string literal at `in[out_at]`, whose length begins in the low `Prefix` bits, into

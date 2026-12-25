@@ -67,10 +67,10 @@ std::size_t link_header(std::string_view link, vtr::alloc::arena& memory, std::s
 }
 } // namespace
 
-extern "C" std::size_t vtr_data_probe(const char* text, std::size_t size,
-                                      vtr::alloc::arena* memory, char* out);
-extern "C" std::size_t vtr_data_probe(const char* text, std::size_t size,
-                                      vtr::alloc::arena* memory, char* out) {
+extern "C" std::size_t vtr_data_probe(const char* text, std::size_t size, vtr::alloc::arena* memory,
+                                      char* out);
+extern "C" std::size_t vtr_data_probe(const char* text, std::size_t size, vtr::alloc::arena* memory,
+                                      char* out) {
   return readings_kept({text, size}, *memory, {out, 256}) +
          link_header({text, size}, *memory, {out, 256});
 }

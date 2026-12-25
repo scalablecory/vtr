@@ -1,25 +1,23 @@
-# uri: take a web address apart, without being fooled by it
+# uri: web addresses, without being fooled by them
 
 `https://www.mybank.example@login.example/account` looks like your bank and goes to
-`login.example`. `/img%2F..%2F..%2Fetc%2Fpasswd` looks like a picture and may be your
-password file. Splitting an address by hand, with a `find('/')` here and a `substr` there,
-gets such cases wrong. Here an address is checked from its first character to its last,
-and then given to you in its parts.
+`login.example`. `/\evil.example` looks like a page of your site, and a browser leaves it
+there. `/img%2F..%2F..%2Fetc%2Fpasswd` looks like a picture and may be your password file.
+Taking an address apart by hand, with a `find('/')` here and a `substr` there, gets such
+cases wrong, and so does putting one together with a `+`.
 
-The parts are views into your text. Nothing is allocated from the heap, nothing is thrown,
-and it runs on a board without an operating system as well.
+Here an address is checked from its first character to its last, and then given to you in
+its parts. A name becomes a safe part of an address in one call, and one more says whether
+a link stays on your site, as a browser would read it.
 
-**On an ordinary computer, look at
-[Boost.URL](https://www.boost.org/doc/libs/release/libs/url/) first.** It follows the same
-standard, RFC 3986, as strictly, and it also does the other half: it puts an address
-together, changes one part of it and writes `fish & chips` as `fish%20%26%20chips`. This
-library has nothing that encodes. And **when you must read an address exactly as a browser
-does, take [ada](https://github.com/ada-url/ada)**. Browsers follow another standard,
-which repairs where this one refuses, and the two can disagree about where a link leads
-([below](#when-it-goes-wrong)).
-
-What is left for this library: a server that answers a request from memory set aside for
-it, a device, or a program that wants three small source files and not Boost.
+**When you must read an address exactly as a browser does, take
+[ada](https://github.com/ada-url/ada)**. Browsers follow another standard, which repairs
+where this one, RFC 3986, refuses.
+[Boost.URL](https://www.boost.org/doc/libs/release/libs/url/) follows the same standard as
+this library, and also changes any one part of an address. What is left for this library:
+the redirect that stays, a server that answers a request from memory set aside for it, a
+device without an operating system, or a program that wants six small source files and not
+Boost.
 
 ## A first program
 
@@ -28,183 +26,97 @@ it, a device, or a program that wants three small source files and not Boost.
 // Says where a link really goes, before anybody follows it.
 #include <print>
 #include <string_view>
-#include <vtr/uri/uri.hpp>
+#include <vtr/uri/text.hpp>
 
 namespace uri = vtr::uri;
 
 void show(std::string_view link) {
-  std::println("{}", link);
   const auto parts = uri::parse(link);
-  if (!parts) {
-    std::println("  not an address");
-    return;
-  }
-  const auto server = uri::parse_authority(parts->authority);
-  if (!server || server->host.empty()) {
-    if (parts->has_scheme)
-      std::println("  {}, and no server", parts->scheme);
-    else if (parts->has_authority)
-      std::println("  broken: no server after the //");
-    else
-      std::println("  a place on the site where it stands");
-    return;
-  }
-  std::println("  goes to {}", server->host);
-  if (server->has_port)
-    std::println("  at port {}", server->port);
-  if (server->has_userinfo) // "name:password"
-    std::println("  as {}", server->userinfo.substr(0, server->userinfo.find(':')));
+  if (!parts)
+    std::println("no address: {}", uri::explain(link));
+  else if (parts->host().empty())
+    std::println("{} names no server", link);
+  else
+    std::println("{} goes to {}", link, parts->host());
 }
 
 int main() {
-  show("https://www.mybank.example@login.example/account?from=mail");
+  show("https://www.mybank.example@login.example/account");
   show("http://[2001:db8::7]:8080/status");
   show("/news/today.html");
   show("mailto:ann@example.com");
   show("https:/login.example/account");
-  show("///login.example/account");
   show("localhost:8080/status");
   show("https://example.com/my report.pdf");
+  show("https://ann:secret@example.com/100%");
 }
 ```
 
 <!-- output: examples/uri_first.out -->
 ```text
-https://www.mybank.example@login.example/account?from=mail
-  goes to login.example
-  as www.mybank.example
-http://[2001:db8::7]:8080/status
-  goes to [2001:db8::7]
-  at port 8080
-/news/today.html
-  a place on the site where it stands
-mailto:ann@example.com
-  mailto, and no server
-https:/login.example/account
-  https, and no server
-///login.example/account
-  broken: no server after the //
-localhost:8080/status
-  localhost, and no server
-https://example.com/my report.pdf
-  not an address
+https://www.mybank.example@login.example/account goes to login.example
+http://[2001:db8::7]:8080/status goes to [2001:db8::7]
+/news/today.html names no server
+mailto:ann@example.com names no server
+https:/login.example/account names no server
+localhost:8080/status names no server
+no address: a space after https://example.com/my
+no address: a % without two hex digits behind it after https://***@example.com/100
 ```
 
-`parse` splits a link into `scheme`, `authority`, `path`, `query` and `fragment`, and
-`parse_authority` splits the second of these into `userinfo`, `host` and `port`. For each
-part but `path` and `host` there is a `has_...` beside it, such as `parts->has_query`,
-because `/find?` with an empty query is not `/find`. `port_number()` gives the port as a
-number, or nothing when there is none or it is over 65535.
+`parse` splits a link into `scheme`, `authority`, `path`, `query` and `fragment`, views
+into your text. `host()`, `port()` and `userinfo()` take the second of these apart;
+`port()` is the usual one, such as 443, when none is written. For the others there is a
+`has_...` beside each, such as `parts->has_query`, because `/find?` with an empty query is
+not `/find`.
 
-Two of these need care:
+`explain` says what is wrong with an address that `parse` refused, for a person or a log.
+It shows 40 characters of it at most, none that a terminal obeys, and `***` for a name and
+password.
 
-- **`https:/login.example/account` and `///login.example/account` have no server, says the
-  standard; a browser can go to `login.example` with both.** This program only reports
-  that. Treat as broken what has the scheme `http` or `https`, in small or capital letters,
-  or begins with `//`, and has no host.
+Two things need care:
+
+- **`https:/login.example/account` names no server, says the standard; a browser goes to
+  `login.example`.** This program only reports that. For a link that you send on, see
+  [below](#send-the-user-to-the-login-and-back).
 - **What a person types is mostly not an address.** `localhost:8080` has the scheme
   `localhost`, and `www.example.com` is a path. If you ask a person for a web address,
   put `https://` in front of what does not begin with a scheme and `://`.
 
-Link `vtr::uri`, and `vtr::arena` for the programs below.
+`<vtr/uri/text.hpp>` has all that this page uses. Link `vtr::uri`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Follow the links of a page
+## Send the user to the login, and back
 
-A page links to `../guide/install.html`, to `./install.html#linux` and to
-`HTTPS://Docs.Example:443/guide/%69nstall.html`. Those are one page. `resolve` puts a link
-together with the address of the page that it stands on, and `normalize` tidies the result
-up. Two small functions around them are all that this program and the next one need:
+Somebody opens a page, has to log in, and is to come back to it. So the page goes into the
+link to the login:
 
-<!-- example: examples/site.hpp#page_of -->
+<!-- example: examples/uri_login.cpp#build -->
 ```cpp
-// The page that `link` leads to when it stands on the page `base`, tidied up by normalize.
-// Empty: it is no address, or a very long one.
-inline std::optional<std::string> page_of(std::string_view base, std::string_view link) {
-  std::byte room[8192];
-  vtr::alloc::arena arena(room);
-  link = link.substr(0, link.find('#')); // the place within the page
-  const auto whole = vtr::uri::resolve(base, link, arena);
-  if (!whole)
-    return std::nullopt;
-  const auto tidy = vtr::uri::normalize(*whole, arena);
-  if (!tidy)
-    return std::nullopt;
-  return std::string(*tidy);
-}
+constexpr std::string_view home = "https://shop.example/";
 
-// Whether `page` is on the server of `home`: same scheme, host and port, and no name and
-// password in front of them. Both are results of page_of.
-inline bool same_site(std::string_view page, std::string_view home) {
-  const auto left = vtr::uri::parse(page), right = vtr::uri::parse(home);
-  if (!left || !right || left->scheme != right->scheme)
-    return false;
-  const auto one = vtr::uri::parse_authority(left->authority);
-  const auto other = vtr::uri::parse_authority(right->authority);
-  return one && other && !one->host.empty() && !one->has_userinfo && one->host == other->host &&
-         one->port == other->port;
+std::string link_to_login(std::string_view page) {
+  return uri::with_query("https://shop.example/login", {{"next", page}});
 }
 ```
 
-The two write into `room`, which goes when the function ends, so the page is returned as a
-`std::string`. `resolve` takes the length of both its texts and 3 bytes of it, `normalize`
-the length of its text and 3 bytes, and the arena itself fewer than 100. When that is too
-much, you get an error and no half address. `<vtr/arena/arena.hpp>` has the arena, and
-`<vtr/uri/normalize.hpp>` both functions.
+`with_query` sets parameters: those that have the same name go, the others stay. Names and
+values are encoded, so `&`, `%` or a space in them does no harm. `with_path` puts names
+behind a path, and a `/` in one is `%2F`, not a new step:
 
-<!-- example: examples/uri_links.cpp#collect -->
+<!-- example: examples/uri_login.cpp#links -->
 ```cpp
-int main() {
-  constexpr std::string_view base = "https://Docs.example/guide/start.html";
-  const auto here = page_of(base, ""); // an empty link leads to the page itself
-  if (!here)
-    return 1;
-  std::set<std::string> pages{*here};
-  for (const std::string_view link :
-       {"install.html", "./install.html#linux", "../guide/install.html",
-        "HTTPS://Docs.Example:443/guide/%69nstall.html", "/", "?lang=fr", "#top",
-        "//cdn.example/logo.svg", "mailto:help@docs.example", "../../../news", "my notes.html"}) {
-    const auto page = page_of(base, link);
-    if (!page)
-      std::println("skipped: {}", link);
-    else if (same_site(*page, *here))
-      pages.insert(*page);
-  }
-  for (const std::string& page : pages)
-    std::println("{}", page);
-}
+std::println("{}", uri::with_query("/find", {{"q", "fish & chips"}, {"page", "2"}}));
+std::println("{}", uri::with_path("https://shop.example/files", {"J\u00fcrgen", "50% off.pdf"}));
+std::println("{}", link_to_login(uri::with_query("/find", {{"q", "fish & chips"}})));
 ```
 
-<!-- output: examples/uri_links.out -->
-```text
-skipped: my notes.html
-https://docs.example/
-https://docs.example/guide/install.html
-https://docs.example/guide/start.html
-https://docs.example/guide/start.html?lang=fr
-https://docs.example/news
-```
+Both throw when the address that you give them is none, and `with_path` also for a name
+that is empty, `.` or `..`. For one part alone there is `uri::encode(text)`.
 
-`normalize` writes the scheme and the host in small letters. It takes out the escapes of
-letters, digits, `-`, `.`, `_` and `~`, and writes the others in capitals, `%2f` as `%2F`.
-Unless the path is a relative one, `.` and `..` go, too. For `http` and `https` it also
-drops the usual port and puts in a missing first `/`. Everything else stays different: `/`
-and `/index.html`, `/a%40b` and `/a@b`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`,
-`example.com` and `example.com.`, two ways to write one IPv6 address. So you may see a
-page twice under two names.
-
-If the links come out of HTML, first turn `&amp;` and its like into characters. If the
-page has a `<base>`, resolve its address against the page's own, `page_of(page, href)`,
-and take the result as `base` for the links; `here` stays the page's own address. The same
-server is not always the same site: with `example.com/~ann/` and `example.com/~bob/`,
-compare the beginning of the path, too.
-
-## Read a form, and send the user on
-
-Somebody opens the cart, has to log in, and is to come back to the cart: the login page
-gets `?user=J%C3%BCrgen+M&next=%2Fcart`. A stranger can write such a link as well, with
-an address of their own in `next`.
+On the way back a stranger may have written the link, with an address of their own in
+`next`:
 
 <!-- example: examples/uri_login.cpp#login -->
 ```cpp
@@ -213,41 +125,29 @@ struct login {
   std::string next; // where to go afterwards, a whole address
 };
 
-// The login in a request for "/login?user=...&next=...". `home` is the address of your site,
-// as page_of gives it. Empty: answer 400.
-std::optional<login> read_login(std::string_view target, const std::string& home) {
-  constexpr std::size_t longest = 2000;
-  if (target.size() > longest)
-    return std::nullopt;
+// The login in a request for "/login?user=...&next=...". Empty: answer 400.
+std::optional<login> read_login(std::string_view target) {
   const auto parts = uri::parse_target(target, "GET");
   if (!parts)
     return std::nullopt;
-  std::byte room[longest + 100];
-  vtr::alloc::arena arena(room);
-  const uri::query_params form(parts->ref.query);
-
-  const auto name = form.find("user");
-  if (!name)
-    return std::nullopt;
-  const auto user = uri::decode(name->value, arena, uri::plus::space);
+  const uri::form sent(parts->ref.query);
+  const auto user = sent.text("user");
   if (!user || user->empty())
     return std::nullopt;
-
-  login wanted{std::string(*user), home};
-  if (const auto next = form.find("next")) {
-    const auto link = uri::decode(next->value, arena, uri::plus::space);
-    const auto page = link ? page_of(home, *link) : std::nullopt;
-    if (page && same_site(*page, home))
-      wanted.next = *page;
-  }
-  return wanted;
+  const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
+  return login{*user, next.value_or(std::string(home))};
 }
 ```
 
+Here are the three links from above, and then what is sent, and where it leads:
+
 <!-- output: examples/uri_login.out -->
 ```text
-/login?user=J%C3%BCrgen+M&next=%2Fcart%3Fpay%3Dnow
-  Jürgen M goes to https://shop.example/cart?pay=now
+/find?q=fish%20%26%20chips&page=2
+https://shop.example/files/J%C3%BCrgen/50%25%20off.pdf
+https://shop.example/login?next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips
+/login?user=J%C3%BCrgen+M&next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips
+  Jürgen M goes to https://shop.example/find?q=fish%20%26%20chips
 /login?user=ann
   ann goes to https://shop.example/
 /login?user=ann&next=https%3A%2F%2Fevil.example%2F
@@ -255,6 +155,8 @@ std::optional<login> read_login(std::string_view target, const std::string& home
 /login?user=ann&next=//evil.example
   ann goes to https://shop.example/
 /login?user=ann&next=%2F%5Cevil.example
+  ann goes to https://shop.example/
+/login?user=ann&next=https%3Aevil.example
   ann goes to https://shop.example/
 /login?user=ann&next=%2F.%2F%2Fevil.example
   ann goes to https://shop.example//evil.example
@@ -266,52 +168,102 @@ std::optional<login> read_login(std::string_view target, const std::string& home
   400
 ```
 
-`home` is made once, when the server starts, with `page_of("https://shop.example/", "")`.
-Write the address of your site there, with `https://`. Stop when you get nothing, or when
-`same_site(*home, *home)` is `false`: that finds `https:/shop.example/` and other mistakes
-that would send everybody to a page that is not there.
+**`resolve_same_origin(home, link)` is the one call to make for a redirect.** It puts the
+link together with your address, and gives a whole address on your site, or nothing. Send
+what it gives, and never `link` itself, which may mean something else to a browser. It
+says no to:
+
+- another scheme, host or port, `//evil.example` among them, and `https:evil.example`,
+  which is a path here and a site to a browser;
+- what is no address, such as `/\evil.example`, which a browser reads as
+  `//evil.example`, or one with a tab or a line break in it;
+- a name and password before the host: `//ann:pw@shop.example` is your server, and would
+  log your user in as somebody else where the browser sends such a name along.
+
+A list of such links was tried in a browser: none that this call lets through leaves the
+site there ([how](README.md#verification)). What it cannot know is what your own pages do:
+if `/out?to=...` sends people on, it has to ask as well.
+
+`home` is your address, with `https://`. When you got it wrong, `https:/shop.example/`,
+every `next` is refused, as `same_origin(home, home)` is `false` then: check that when the
+server starts.
 
 `parse_target` takes what stands after `GET` in a request, and the method, as `*` is for
 `OPTIONS` only, and `example.com:443` names a server only with `CONNECT`. Its `ref` has
-the same five parts as the result of `parse`. A single wrong escape anywhere makes the
-whole target a 400.
+the same parts as the result of `parse`. A single wrong escape anywhere makes the whole
+target a 400.
 
-`query_params`, from `<vtr/uri/percent.hpp>`, splits the query. `find` gives the first
-parameter with that name; `for (const uri::query_param& p : form)` goes through all of
-them, `p.name` and `p.value`. An unticked box of a form is not sent at all, and a field
-that was left empty comes as `page=`.
-
-**Split first, decode afterwards.** `value` is as it was sent, so an `&` that somebody
-typed is still `%26` and does not end it. `decode` then makes the text of it. With
-`uri::plus::space` a `+` becomes a space, which is right for a form and wrong for a path.
-Most texts have nothing to decode; then you get your own text back, and nothing is copied.
-So keep both, the address and the arena, as long as you use the result. A room 100 bytes
-larger than the longest target is enough to decode each of its parameters once.
-
-**`next` is decoded, resolved, compared, and what was compared is sent.** Each step
-counts:
-
-- Not decoded, `%2F%2Fevil.example` is a harmless name on your own site, until somebody
-  decodes it later.
-- Send the address that you compared, not only its path: that of `/.//evil.example` is
-  `//evil.example`, which is another site again.
-- Comparing the first characters by hand, "it begins with `/`", lets `//evil.example` and
-  `/\evil.example` through.
-- `//ann:pw@shop.example` is your server, and would log your user in as somebody else
-  where the browser sends such a name along. `same_site` refuses it.
-
-A `next` that is no correct address, such as `/café` or `/my cart`, leads home as well, if
-it was escaped once; not escaped at all, the whole request is a 400. So your own page has
-to escape the address, `/caf%C3%A9`, and then escape it once more to put it into the
-parameter: `next=%2Fcaf%25C3%25A9`. A `#place` at the end is lost here.
+`form` reads a query, or the body that a form sent. `text` gives the first value with that
+name, decoded, a `+` as a space. It is nothing when there is no such field: an unticked
+box is not sent at all, and a field that was left empty comes as `page=`, which is an
+empty text. `for (const uri::query_param& p : sent)` goes through all of them, `p.name`
+and `p.value` as they were sent, for `uri::decode(p.value, uri::plus::space)`.
 
 What is decoded may hold anything: quotes, line breaks, `<script>`, bytes that are no
-UTF-8. Escape `user` before you write it into a page or a log.
+UTF-8. Escape `user` before you write it into a page or a log. And limit how long a target
+may be, as each text takes as much memory as was sent.
+
+## Follow the links of a page
+
+A page links to `../guide/install.html`, to `./install.html#linux` and to
+`HTTPS://Docs.Example:443/guide/%69nstall.html`. Those are one page. This collects the
+pages of one site, each once:
+
+<!-- example: examples/uri_links.cpp#collect -->
+```cpp
+int main() {
+  constexpr std::string_view base = "https://Docs.example/guide/start.html";
+  std::set<std::string> pages;
+  for (const std::string_view link :
+       {"install.html", "./install.html#linux", "../guide/install.html",
+        "HTTPS://Docs.Example:443/guide/%69nstall.html", "/", "?lang=fr", "#top",
+        "//cdn.example/logo.svg", "mailto:help@docs.example", "../../../news", "my notes.html"}) {
+    const std::string_view page = link.substr(0, link.find('#')); // without the place in the page
+    if (const auto whole = uri::resolve_same_origin(base, page))
+      pages.insert(*whole);
+    else if (!uri::parse(link))
+      std::println("skipped {}: {}", link, uri::explain(link));
+  }
+  for (const std::string& page : pages)
+    std::println("{}", page);
+}
+```
+
+<!-- output: examples/uri_links.out -->
+```text
+skipped my notes.html: a space after my
+https://docs.example/
+https://docs.example/guide/install.html
+https://docs.example/guide/start.html
+https://docs.example/guide/start.html?lang=fr
+https://docs.example/news
+```
+
+What `resolve_same_origin` gives is tidied up, so that one page has one address. For links
+to any site there are its two halves: `uri::resolve(base, link)` puts a link together with
+the address of the page that it stands on, and `uri::normalize(whole)` tidies it up. Both
+give a `std::optional<std::string>`. `uri::same_origin(a, b)` compares two whole addresses
+as RFC 6454 does; it does not look at a name and password, so it is not the check for a
+redirect.
+
+Tidied up, the scheme and the host are in small letters. The escapes of letters, digits,
+`-`, `.`, `_` and `~` are gone, and the others in capitals, `%2f` as `%2F`. Unless the
+path is a relative one, `.` and `..` go, too. For `http` and `https`, so do the usual port
+and a missing first `/`. Everything else stays different: `/` and `/index.html`, `/a%40b`
+and `/a@b`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`, `example.com` and
+`example.com.`, two ways to write one IPv6 address. So you may see a page twice under two
+names.
+
+If the links come out of HTML, first turn `&amp;` and its like into characters. If the
+page has a `<base>`, resolve its address against the page's own, and take the result as
+`base` for the links. The same server is not always the same site: with
+`example.com/~ann/` and `example.com/~bob/`, compare the beginning of the path, too.
 
 ## Find the file for a request
 
 The names in a path come from a stranger, too. Here the path is split at its real slashes,
-each name is decoded, and only a harmless one gets through:
+each name is decoded, and only a harmless one gets through. It decodes into a room of its
+own, which a program without a heap does everywhere:
 
 <!-- example: examples/uri_files.cpp#files -->
 ```cpp
@@ -375,15 +327,23 @@ If you `normalize` a target, check the result and not what came in: `/a/%2e%2e/b
 `/b`. And refuse one that begins with `//` before that: `normalize` takes what follows for
 a server.
 
+**Without a heap,** `encode`, `decode`, `normalize`, `resolve` and `resolve_same_origin`
+take an [arena](../../core/arena/USAGE.md) as their last argument, and give a
+`std::string_view` into it, or `uri::outcome::no_room`. They are in
+`<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose comments
+say how much each takes. Then link `vtr::arena`, too.
+
 ## When it goes wrong
 
 | You get | It means |
 |---|---|
-| nothing from `parse` or `parse_authority` | the text breaks the standard somewhere; it is not said where |
+| nothing from `parse` | the text breaks the standard; `explain` says where |
 | nothing from `parse_target` | the same, or it is no target for this method: `/index.html#top`, or `http:` without a host |
-| `outcome::malformed` from `resolve` or `normalize` | the text breaks the standard; for `resolve` also a base without a scheme |
-| `outcome::invalid_escape` from `decode` | a `%` without two hexadecimal digits behind it; what `parse` or `parse_target` gave you has none |
-| `outcome::no_room` | the arena is too small; nothing was written |
+| nothing from `resolve` or `normalize` | the text breaks the standard; for `resolve` also a base without a scheme |
+| nothing from `resolve_same_origin` | the link leads elsewhere, or is no address, or your `home` is none |
+| nothing from `form::text` or `decode` | no such field, or a `%` without two hexadecimal digits behind it; what `parse` or `parse_target` gave you has none of these |
+| `vtr::malformed_data` from `with_query` or `with_path` | the address that your program gave is none, or a name for `with_path` cannot stand in a path |
+| `outcome::no_room`, with an arena | it is too small; nothing was written |
 
 Refused are, among others, a space, a `\`, an `é` that is not written as `%C3%A9`, and
 `[`, `]`, `|` or `{` in a path or a query. Browsers take most of these, so a link that
@@ -399,14 +359,14 @@ Accepted, and perhaps a surprise:
   address that you are about to connect to, after the name was looked up. And connect to
   the host that you checked; do not give the whole text to a second library, which may
   read it differently.
-- **`host` is as it was written,** `Example.COM` or `ex%61mple.com`. To compare it with a
-  name, `normalize` the whole address first and take the `host` of the result. A host
-  alone does not work: `normalize("Example.COM", arena)` takes it for a path, and gives it
-  back unchanged.
-- **An IPv6 host comes in its brackets,** and `getaddrinfo` wants it without. `kind` is
-  then `uri::host_kind::ipv6`; the others are `ipv4`, `reg_name` for a name, and
-  `ipv_future`, which nobody uses.
-- **A password can stand in `userinfo`.** Do not write a whole address into a log.
+- **`host()` is as it was written,** `Example.COM` or `ex%61mple.com`. To compare it with
+  a name, `normalize` the whole address first and take the `host()` of the result. A host
+  alone does not work: `normalize("Example.COM")` takes it for a path, and gives it back
+  unchanged.
+- **An IPv6 host comes in its brackets,** and `getaddrinfo` wants it without.
+  `uri::parse_authority(parts->authority)` gives its `kind`, `uri::host_kind::ipv6`; the
+  others are `ipv4`, `reg_name` for a name, and `ipv_future`, which nobody uses.
+- **A password can stand in `userinfo()`.** Do not write a whole address into a log.
 
 ## Testing your program
 
@@ -418,27 +378,3 @@ twice.
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
-
-It is ready for the receiving side, and `web`'s router stands on it. It is experimental,
-and not a general address library as long as it cannot encode. A laptop of 2014 took 112
-ns to split an address of 69 characters into its parts ([measured](README.md#benchmarks)).
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- "Encoding (the reverse of decoding)" breaks 4: whoever builds a link from what a person
-  typed has to write it by hand, which is where mistakes are made. Wanted:
-  `uri::encode(words, arena)`, and a way to set the parameters of a query.
-- `const auto server = uri::parse_authority(parts->authority);` breaks 1: `parse` has
-  looked at the host already, and it takes a second call and a second check to get it.
-  Wanted: `parts->host()`.
-- `std::println(" not an address");` breaks 2: nothing better can be said, as `parse` does
-  not tell what is wrong or where. Wanted: `std::expected`, with the place and a text such
-  as "a space at 22".
-- `std::byte room[8192];` breaks 1: a program with a heap would rather have a
-  `std::string` back. Wanted: `uri::normalize(link)`.
-- `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
-  everybody who follows a link or a redirect needs it, and it is easy to get wrong.
-  Wanted: `uri::same_origin(a, b)`.
-- `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1: from
-  the target to the text of a parameter it takes four steps, and `plus::space` is easy to
-  forget. Wanted: `form.text("user", arena)`.

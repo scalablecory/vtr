@@ -65,7 +65,8 @@ consteval bool takes(std::index_sequence<I...>) {
 template <class T, std::size_t... Before, std::size_t... After>
 consteval bool takes_around(std::index_sequence<Before...>, std::index_sequence<After...>) {
   return requires {
-    T{(static_cast<void>(Before), any_member<T>{})..., {},
+    T{(static_cast<void>(Before), any_member<T>{})...,
+      {},
       (static_cast<void>(After), any_member<T>{})...};
   };
 }
@@ -122,7 +123,8 @@ consteval auto address_of_member() {
 
 // The name of the member whose address is `At`, at the end of this signature's text:
 //   Clang: ... [At = address<const int *>{&nowhere.value.workers}]
-//   GCC:   ... [with auto At = address<const int*>{(& nowhere<T>.nowhere_box<T>::value.T::workers)}]
+//   GCC:   ... [with auto At = address<const int*>{(&
+//   nowhere<T>.nowhere_box<T>::value.T::workers)}]
 template <auto At>
 consteval std::string_view member_name() {
   std::string_view text = __PRETTY_FUNCTION__;
@@ -199,8 +201,8 @@ inline constexpr bool speaks_of<T, member_words<W...>> = (speaks_of<T, W> && ...
 
 template <class T, std::size_t I, class... W>
 consteval auto place_field(const std::tuple<W...>& words) {
-  using member =
-      std::remove_reference_t<decltype(std::get<I>(tie_members<members_in<T>>(std::declval<T&>())))>;
+  using member = std::remove_reference_t<decltype(std::get<I>(
+      tie_members<members_in<T>>(std::declval<T&>())))>;
   constexpr const auto& name = kept_name<T, I>;
   bool keeps = false;
   std::size_t limit = no_limit;
@@ -227,8 +229,9 @@ struct member_list {
     static_assert(std::is_aggregate_v<T>,
                   "json::members: the struct has a constructor, or a member that is not public; "
                   "describe it with json::fields");
-    static_assert(!requires { T{detail::any_base<T>{}}; },
-                  "json::members: the struct has a base; describe it with json::fields");
+    static_assert(
+        !requires { T{detail::any_base<T>{}}; },
+        "json::members: the struct has a base; describe it with json::fields");
     static_assert(detail::members_in<T> <= detail::most_members,
                   "json::members: more than 32 members; describe the struct with json::fields");
     static_assert(detail::members_in<T> > detail::most_members || !detail::has_bracket_array<T>(),

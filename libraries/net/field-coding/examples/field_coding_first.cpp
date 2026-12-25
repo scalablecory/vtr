@@ -5,8 +5,7 @@
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/field_coding/huffman.hpp>
-#include <vtr/field_coding/integer.hpp>
+#include <vtr/field_coding/writer.hpp>
 
 namespace fc = vtr::field_coding;
 
@@ -37,17 +36,13 @@ bool print_headers(std::span<const std::byte> in) {
       std::println("{} = {}", found.name, found.value);
       continue;
     }
-    const auto sent = fc::read_string(in, at); // moves `at` behind it
-    if (!sent)
+    char room[256];
+    const auto value = fc::read_text(in, at, room); // moves `at` behind it
+    if (!value)
       return false;
-    char text[256];
-    const auto size = fc::decode_string(*sent, text);
-    if (!size || *size > sizeof text)
-      return false;
-    const std::string_view value(text, *size);
-    if (std::ranges::any_of(value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
+    if (std::ranges::any_of(*value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
       return false; // a line break or the like, which could forge a line
-    std::println("{} = {}", found.name, value);
+    std::println("{} = {}", found.name, *value);
   }
   return true;
 }

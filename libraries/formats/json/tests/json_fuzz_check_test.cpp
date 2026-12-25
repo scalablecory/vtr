@@ -75,7 +75,10 @@ TEST_CASE("json fuzz check: every way to read a text agrees, and is seen to") {
 TEST_CASE("json fuzz check: each goes as deep as read_at of the list") {
   for (std::size_t levels = 60; levels < 100; ++levels) {
     const std::string text = std::string(levels, '[') + std::string(levels, ']');
-    const char* const wrong = vtr::json::fuzz::check_list(text, "no pointer");
+    const char* wrong = vtr::json::fuzz::check_list(text, "no pointer");
+    CHECK_EQ(std::string_view(wrong == nullptr ? "" : wrong), std::string_view());
+    // In a member that is skipped, read takes fewer levels than read_at, and both are right.
+    wrong = vtr::json::fuzz::check_struct(R"({"parts":[{"x":)" + text.substr(40));
     CHECK_EQ(std::string_view(wrong == nullptr ? "" : wrong), std::string_view());
   }
 }

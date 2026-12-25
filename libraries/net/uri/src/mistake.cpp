@@ -31,8 +31,8 @@ std::optional<mistake> bad_authority(std::string_view text, std::size_t from,
                                      std::size_t to) noexcept {
   const std::string_view whole = text.substr(0, to);
   if (const std::size_t at = whole.find('@', from); at != std::string_view::npos) {
-    if (const auto wrong = bad_char(text, from, at,
-                                    detail::unreserved | detail::sub_delim | detail::colon_at))
+    if (const auto wrong =
+            bad_char(text, from, at, detail::unreserved | detail::sub_delim | detail::colon_at))
       return wrong;
     from = at + 1;
   }
@@ -73,8 +73,8 @@ std::optional<mistake> find_mistake(std::string_view text) noexcept {
       return wrong;
     at = end;
   }
-  constexpr std::uint8_t classes = detail::unreserved | detail::sub_delim | detail::colon_at |
-                                   detail::slash_question;
+  constexpr std::uint8_t classes =
+      detail::unreserved | detail::sub_delim | detail::colon_at | detail::slash_question;
   // Path and query have one set of characters here, '?' between them included; the fragment's
   // is the same, so only a second '#' is wrong in it.
   const std::size_t hash = std::min(text.find('#', at), text.size());

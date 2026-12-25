@@ -49,8 +49,8 @@ inline constexpr std::size_t levels_above = 64;
 template <class T, std::size_t Above = levels_above>
 class seeker {
 public:
-  using reader_type = basic_reader<
-      reader_options{.max_depth = Above + depth_of<T>() + extra_depth, .track_path = true}>;
+  using reader_type = basic_reader<reader_options{.max_depth = Above + depth_of<T>() + extra_depth,
+                                                  .track_path = true}>;
 
   // `text` must outlive the seeker.
   seeker(std::string_view text, std::string_view pointer);
@@ -128,8 +128,7 @@ class each {
 public:
   class iterator;
 
-  explicit each(std::string_view text, std::string_view pointer = "")
-      : way_(text, pointer) {
+  explicit each(std::string_view text, std::string_view pointer = "") : way_(text, pointer) {
     detail::check_one_call<T>();
   }
   // A text that ends with this line: the loop would read what is gone.
@@ -185,7 +184,8 @@ private:
 // The text may be a stranger's: at most 72 characters of its line are shown, those around
 // the mistake, and 72 of the pointer; whatever is not printable is a "?" (a tab a space), so
 // nothing in it can speak to a terminal. The mark is under the right character where each is
-// one column wide. `text` is the text that was read.
+// one column wide. A line that is empty is not shown, nor a mark under it. `text` is the text
+// that was read.
 [[nodiscard]] std::string explain(std::string_view text, const mistake& why);
 
 } // namespace vtr::json

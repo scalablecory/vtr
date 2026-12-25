@@ -140,9 +140,8 @@ inline std::string shown_before(std::string_view link, std::size_t offset) {
   if (const std::size_t at = link.rfind('@'); at != std::string_view::npos) {
     const std::size_t slashes = link.find("//");
     const std::size_t delim = link.find_first_of(":/?#");
-    const bool has_authority =
-        slashes != std::string_view::npos && slashes < at &&
-        (delim == slashes || (delim + 1 == slashes && link[delim] == ':'));
+    const bool has_authority = slashes != std::string_view::npos && slashes < at &&
+                               (delim == slashes || (delim + 1 == slashes && link[delim] == ':'));
     out = link.substr(0, has_authority ? slashes + 2 : 0);
     if (offset < out.size()) {
       out.resize(offset);

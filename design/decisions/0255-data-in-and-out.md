@@ -4,7 +4,7 @@
 - Date: 2026-12-25
 - Phase: 12m (the batch "data in and out")
 - Governs: `libraries/formats/json/`, `libraries/net/uri/`, `libraries/net/field-coding/`,
-  `libraries/net/web-json/`
+  `libraries/net/web-json/`, `tests/freestanding/data_probe.cpp`
 
 ## Context
 
@@ -30,12 +30,11 @@ one.
 
 ## The programs, as their author would write them
 
-They were written before the calls and are the specification:
-`libraries/formats/json/examples/json_target.cpp`,
-`libraries/net/uri/examples/uri_target.cpp`,
-`libraries/net/field-coding/examples/field_coding_target.cpp` and
-`libraries/net/web-json/examples/web_json_target.cpp`. None compiles before the build, and
-no target builds them yet. The heart of each:
+They were written before the calls and are the specification. Now that the calls are
+there, the guides' programs have taken them in: `json_first`, `json_backup`,
+`json_forecast` and `json_board` in `json`, `uri_first` and `uri_login` in `uri`,
+`field_coding_write` in `field-coding`, and `web_json_first` and `web_json_check` with
+their `house.hpp` in `web-json`. The heart of each, as it was written:
 
 **`json`**: settings with their defaults beside them, and a mistake with its place.
 
@@ -193,10 +192,21 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
     check. The list stays for all that 0110 lists: other names, private members, members
     left out.
 - **4. Containers are known by their shape,** without an include: a text (`std::string`),
-  a list (`std::vector`, `std::deque`), and a sorted map with texts as names
-  (`std::map<std::string, T>`), as JSON objects. The `std::pmr` ones have the same shape.
-  Reading only ever appends to the container that the struct was made with, so one that
-  names its memory in the struct keeps it.
+  a list (`std::vector`), and a sorted map with texts as names (`std::map<std::string,
+  T>`), as JSON objects. The `std::pmr` ones have the same shape. Reading fills the
+  container that the struct was made with, emptied first when the text has the member, so
+  one that names its memory in the struct keeps it.
+  - `std::deque` is not taken: it cannot be told how many elements come, so what it asks
+    for has no bound that this record could state (item 9).
+  - **`std::span<const T>` is to a list what `std::string_view` is to a text:** wherever
+    memory is given (`read(text, arena)`, `read_next`, a body in `web`), a list of any
+    length has its elements there, taken once at their exact size, and goes with that
+    memory. Without memory to put them in it does not compile. The elements are not
+    destroyed, so they are of types that need it not. The pair to teach: `std::vector` and
+    `std::string` for what is kept, `std::span` and `std::string_view` for what is only
+    looked at. The owner, 2026-12-13: "every request or response should have an Arena
+    associated with it for any allocations that need to be made. the Arena is specified by
+    the caller, so the caller can control the ultimate lifetime of things."
   - `std::unordered_map` does not compile: its hash has no secret, so a stranger can
     choose names that all collide. The message says so, and names `std::map`.
   - A name twice in a map is `duplicate_member`, as in a struct.
@@ -209,7 +219,8 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
 - **6. `read_at<T>(text, "/now/temperature")`** reads one value by its JSON Pointer (RFC
   6901, sections 3 to 5), the notation that the mistakes already use. The whole text is
   checked, also behind the value, and a name on the way that is there twice is refused. So
-  half an answer is never believed. A value that is not there is `missing_member`.
+  half an answer is never believed. A value that is not there is `missing_member`, and so
+  is a pointer that is none. At most 64 levels lie above the value, or it is `too_deep`.
 - **7. `each<T>(text, "/hours")`** goes through a list of any length with memory for one
   element. Each round gives a `std::expected<T, mistake>`, and one with a mistake is the
   last. When the list has ended, the rest of the text is checked, and a mistake there is
@@ -221,20 +232,23 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
   - `in.more()` says whether the list or object that is open goes on, and is false after
     an error, so that a loop on it always ends;
   - `json::read_next<hour>(in, notes)` reads the value that comes next, with offsets in
-    the whole text. An object is looked at once, not twice as today.
+    the whole text. An object is looked at once, not twice as today. A refusal ends the
+    reader (`in.refuse(code)`, which a program may call too), so the loop ends with it.
 - **9. What a stranger's text can cost** is bounded by its length, and each bound can be
   seen:
   - **Depth**: that of the struct and 16 more, as today. A type that contains itself does
     not compile, so the depth is always known. The stack does not depend on the text.
-  - **Memory**: a text takes at most its own length and one byte, and a list at most three
-    times what its elements take while it grows, because `read` asks for twice the room
-    each time. `json::most_memory<settings>(64 * 1024)` is the largest sum of the bytes
-    asked for at one time, a constant that a `static_assert` can hold.
-  - **The factor is not small.** `[0,0,...]` into a `std::vector<int>` takes 6 bytes for
-    each byte of text, `["","",...]` into strings of 32 bytes takes 32. A list of structs
-    of 1,000 bytes **in which nothing is required** takes 1,000: `[{},{},...]`. One
-    required member mends it, or `at_most`. The guide shows this next to "limit the
-    length".
+  - **Memory**: a list is counted in the text before anything is taken for it, by its
+    commas, and takes its room once, at the exact size. So nothing is copied while it
+    grows, and in an arena nothing is left behind. A text takes at most twice its length.
+    `json::most_memory<settings>(64 * 1024)` is the largest sum of the bytes asked for, a
+    constant that a `static_assert` can hold. It leaves out the struct itself, a
+    refusal's pointer and what an allocator adds to a piece.
+  - **The factor is not small.** Measured with texts of 65,000 bytes: `[0,0,...]` into a
+    `std::vector<int>` takes 2.0 bytes for each byte of text, into `double`s 4.0;
+    `["","",...]` into strings of 32 bytes takes 10.7. A list of structs of 1,012 bytes
+    **in which nothing is required** takes 336: `[{},{},...]`. One required member mends
+    it, or `at_most`. The guide shows this next to "limit the length".
   - **Time**: linear in the text, but for a map, which compares names.
   - The program sets the length of the text, `at_most`, and the memory of a `pmr`
     container. Nothing else is limited, and nothing is limited in silence.
@@ -249,13 +263,17 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
   - A NaN, an infinity or a text that is not UTF-8 throws `vtr::invalid_argument` or
     `vtr::malformed_data` with `json`'s code. They are in the program's own data, and a
     text that nobody checked would be the worse surprise. `json::write` with its
-    `complete()` stays for who wants a value, as a server does.
-- **11. One answer for each number type.** `value()` takes `float`, `double` and `long
-  double`, as today, and types of up to 64 bits that a `double` holds exactly. A
+    `complete()` stays for who wants a value, as a server does. When the heap is full,
+    `to_text` throws `vtr::out_of_space` with `json`'s `overflow`: the writer's sink is
+    `noexcept`, so the `std::bad_alloc` cannot pass through it.
+- **11. One answer for each number type.** `value()` takes `float`, `double` and
+  `long double`, as today, and types of up to 64 bits that a `double` holds exactly. A
   `__float128` or `std::float128_t` does not compile, whatever the compiler's options are:
   the caller writes `static_cast<double>(x)` and sees the rounding. `long double` goes on
   being rounded to a `double`, because refusing it would break programs that compile
-  today. `log` has the same defect and is not in this batch.
+  today. `value(float)` goes on writing the digits of the `double`, for the same reason;
+  `out.single(x)` writes those of the `float`, and a `float` member uses it. `log` has the
+  same defect and is not in this batch.
 
 ### `uri`
 
@@ -299,9 +317,12 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
   it gives `outcome::malformed` for all three.
 - **17. What is wrong with an address:** `explain(link)` says "a space after
   https://example.com/my". Only bytes that were already checked are repeated, at most 40
-  of them, so the text is safe to print. Below it, `find_mistake(link)` gives a place and
-  a code, and `describe(code)` a text, without a heap. All of it is called after a refusal
-  and linked only then.
+  of them, so the text is safe to print. **It never repeats a name or password,** because
+  such a text ends in a log: what stands before the last `@` is `***`, and a mistake
+  inside of it is named without its character. A password with a `/` or an `@` in it ends
+  for no parser where its owner thinks, so nothing before that `@` is shown, whatever it
+  is. Below it, `find_mistake(link)` gives a place and a code, and `describe(code)` a
+  text, without a heap. All of it is called after a refusal and linked only then.
 - **18. Smaller:** `parts->host()`, `parts->port()` (the usual one of the scheme when none
   is written) and `parts->userinfo()`, which are calls and not members, so a `reference`
   stays as large as it is. `normalize(link)`, `resolve(base, link)` and `decode(text)`
@@ -310,11 +331,13 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
   of that name, decoded as a form's. For an arena, `decode(..., plus::space)` stays.
 
 **Where a browser reads otherwise.** The left column is what a stranger may put into
-`next`; `home` is `https://shop.example/`. "WHATWG" is the URL standard.
+`next`; `home` is `https://shop.example/`. "WHATWG" is the URL standard. The rows but the
+last are in `uri_browser_test`, which asks a real browser (Evidence).
 
 | `link` | RFC 3986, and `uri` | A browser (WHATWG) | `resolve_same_origin` |
 |---|---|---|---|
 | `/\evil.example` | no address: `\` is no character of one | goes to evil.example, `\` counts as `/` | nothing |
+| `\\evil.example` | no address | goes to evil.example; Chromium on Windows to its file share, `file://evil.example/` | nothing |
 | `/<tab>/evil.example`, or a line break | no address | removes it, goes to evil.example | nothing |
 | a space before or behind | no address | removes it | nothing |
 | `//evil.example` | another host | the same | nothing |
@@ -362,12 +385,16 @@ its advice to look at the address that one connects to.
 - **23. A body may have standard containers,** by item 4. The router's call is `noexcept`,
   so `web-json` turns a `std::bad_alloc` into a 503, only for types that can throw one.
   The limit of a body is its length (`web::json_limit`, `max_body`), and item 9 gives the
-  factor. `at_most` holds here too, since it is in the struct.
+  factor: the guide has `most_memory` in a `static_assert` beside `json_limit`. `at_most`
+  holds here too, since it is in the struct. A list that is only looked at is a
+  `std::span`, in the request's arena (item 4).
 - **24. `check()`:** a struct that is read from a body may have a member function that
   returns `std::optional<web::problem>`. `web-json` calls it before the handler. A problem
   is answered with 422 and the body of RFC 9457, in the same form as today's 400, and the
   handler is not called. So 95 degrees cannot reach any handler, and no handler has to
-  remember to ask. A struct without a `check()` of exactly that type is read as today.
+  remember to ask. A struct without a `check()` of exactly that type is read as today; one
+  whose `check()` has that type and is not `const` does not compile, because it would be
+  passed over in silence. What a `check()` throws goes where a handler's exception goes.
 - **25. Lists that own their elements are results:** `json::bounded<room, 8>`,
   `std::vector<room>`. A `std::span` stays for what the program keeps, without a copy.
 - **26. `web::testing::ask(app, "PUT", "/rooms/0", json)`,** in
@@ -395,10 +422,31 @@ code, and these calls let it through (decision 0096); only `web-json` answers it
 for one with a container of item 4 it is not.
 
 **What it costs a program that does not use it: nothing,** to be shown by `footprint.py
-diff` of `hello_web` on `kvm-x86_64` and `qemu-aarch64` before the tests are written. The
-sizes of the calls themselves are not estimated here: decision 0253 did so, and was wrong
-by up to twelve times. They are measured at the first build of each and put into this
-record.
+diff` of `hello_web` on `kvm-x86_64` and `qemu-aarch64` (Evidence).
+
+**What it costs one that does:** the bytes that one use adds to a program for Linux with
+strings and vectors already in it, `-Os`, unused functions removed, all of the library
+below the call included. The struct is one of four members with a list of structs in it.
+
+| Call | GCC 14 | Clang 20 |
+|---|---|---|
+| `json::read<settings>(text)` | 14,618 | 15,537 |
+| the same, with `json::explain` | 19,320 | 20,699 |
+| `json::to_text(value)` | 10,592 | 10,892 |
+| `json::to_text(value, json::indented)` | 10,770 | 11,124 |
+| `json::read_at<double>` | 16,954 | 16,526 |
+| `json::each<folder>` | 15,914 | 16,418 |
+| `uri::parse`, for comparison | 3,835 | 3,220 |
+| `uri::encode` | 1,411 | 2,056 |
+| `uri::with_query` | 9,919 | 9,452 |
+| `uri::with_path` | 8,872 | 8,073 |
+| `uri::same_origin` | 5,390 | 4,872 |
+| `uri::resolve_same_origin` | 11,329 | 10,438 |
+| `uri::explain` | 10,120 | 10,572 |
+| `uri::form::text` | 3,040 | 2,891 |
+| `field_coding::writer`, one integer and two texts | 4,366 | 4,860 |
+| the same with `encode_integer` and `encode_string`, unchecked | 2,798 | 2,949 |
+| `field_coding::read_text` | 2,511 | 2,778 |
 
 ## What each friction gets
 
@@ -491,12 +539,14 @@ with other work (load 6 to 9), so the times only indicate:
   of the object that is never defined; the header has to silence it.
 - **Item 4**: the shapes tell `std::string`, `std::vector`, `std::map`, `std::pmr::string`
   and `std::pmr::vector` apart, and refuse `std::vector<char>` as a text and
-  `std::unordered_map`, in a header that includes none of them. Not tried: `std::deque`
-  and `std::pmr::map`.
-- **The programs** of `json`, `uri` and `field-coding` compile against the signatures of
-  this record as bare declarations, with both compilers. In `uri`'s, `parts->host()` was
-  replaced for that. `web-json`'s was not compiled.
-- **Item 9's factors** are calculated: three times the size of an element, over the length
-  of its shortest text and a comma. A test with a counting allocator is to show them.
-- **The table of browsers** is read from the two standards, not tried in a browser. The
-  build's test takes its cases from there.
+  `std::unordered_map`, in a header that includes none of them.
+- **Item 9's factors** are measured, by a program that counts what `operator new` is asked
+  for. `json_memory_test` holds each kind of container to `most_memory`, with texts that
+  take most.
+- **The table of browsers** was tried on 2026-12-25 in Microsoft Edge 159 (Chromium 159)
+  on Windows, headless: 39 links, `new URL(link, home)`. One row was wrong as the
+  standards had it, `\\evil.example`; `resolve_same_origin` refuses it all the same.
+  `uri_browser_test` keeps the table and is skipped where there is no browser;
+  `uri_origin_test` holds the library to the same file.
+- **The fuzzer** found one mistake of the build: `each` could go down one level less than
+  `read_at` of the whole list.

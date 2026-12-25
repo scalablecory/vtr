@@ -58,8 +58,8 @@ struct wish {
 };
 
 struct point {
-  int x = 0, y = 0;
-  static constexpr auto json = json::fields("x", &point::x, "y", &point::y);
+  int across = 0, down = 0;
+  static constexpr auto json = json::fields("x", &point::across, "y", &point::down);
 };
 
 struct looked_at {
@@ -76,17 +76,24 @@ struct kept {
 
 // A check() that never throws, of a type that takes no heap: the binding is noexcept.
 struct quiet {
-  int n = 0;
-  static constexpr auto json = json::fields("n", &quiet::n);
+  int number = 0;
+  static constexpr auto json = json::fields("n", &quiet::number);
   std::optional<web::problem> check() const noexcept {
-    return n < 0 ? std::optional(web::problem{"not below 0", "/n"}) : std::nullopt;
+    return number < 0 ? std::optional(web::problem{"not below 0", "/n"}) : std::nullopt;
   }
+};
+
+// The same of a type that takes heap: it can throw all the same.
+struct named {
+  std::string name;
+  static constexpr auto json = json::members();
+  std::optional<web::problem> check() const noexcept { return std::nullopt; }
 };
 
 // check() of another type is the program's own and is not asked.
 struct other_check {
-  int n = 0;
-  static constexpr auto json = json::fields("n", &other_check::n);
+  int number = 0;
+  static constexpr auto json = json::fields("n", &other_check::number);
   bool check() const { return false; }
 };
 
@@ -116,11 +123,11 @@ point sum(state& s, const looked_at& in) {
   ++s.called;
   point out;
   for (const point& p : in.points) {
-    out.x += p.x;
-    out.y += p.y;
+    out.across += p.across;
+    out.down += p.down;
   }
   for (const std::string_view name : in.names)
-    out.x += static_cast<int>(name.size());
+    out.across += static_cast<int>(name.size());
   return out;
 }
 std::string_view keep(state& s, const kept& in) {
@@ -131,15 +138,15 @@ std::string_view hush(const quiet&) { return "quiet"; }
 std::string_view mine(const other_check&) { return "mine"; }
 std::string_view fails() { throw std::runtime_error("a handler's"); }
 
-using api = web::routes<web::post<"/wishes", add>, web::get<"/wishes", all>,
-                        web::get<"/corners", corners>, web::get<"/both", both>,
-                        web::get<"/points/{n}", found>, web::post<"/sum", sum>,
-                        web::post<"/keep", keep>, web::post<"/quiet", hush>,
-                        web::post<"/mine", mine>, web::get<"/fails", fails>>;
+using api =
+    web::routes<web::post<"/wishes", add>, web::get<"/wishes", all>, web::get<"/corners", corners>,
+                web::get<"/both", both>, web::get<"/points/{n}", found>, web::post<"/sum", sum>,
+                web::post<"/keep", keep>, web::post<"/quiet", hush>, web::post<"/mine", mine>,
+                web::get<"/fails", fails>>;
 
 struct fixture {
-  state s;
-  web::router<api, state> app{s};
+  state kept;
+  web::router<api, state> app{kept};
 };
 
 const std::string big(70000, 'x');
@@ -154,12 +161,11 @@ text small() { return {std::string_view(big).substr(0, 60000)}; }
 
 TEST_CASE("web json containers: a body's strings and lists are its own") {
   fixture f;
-  const auto got =
-      ask(f.app, "POST", "/wishes", R"({"name":"kitchen by the sea","wanted":21})");
+  const auto got = ask(f.app, "POST", "/wishes", R"({"name":"kitchen by the sea","wanted":21})");
   CHECK_EQ(got.status, 200);
   CHECK_EQ(got.body, "added");
-  REQUIRE(f.s.wishes.size() == 1);
-  CHECK_EQ(f.s.wishes[0].name, "kitchen by the sea"); // after the request is gone
+  REQUIRE(f.kept.wishes.size() == 1);
+  CHECK_EQ(f.kept.wishes[0].name, "kitchen by the sea"); // after the request is gone
   const auto list = ask(f.app, "GET", "/wishes");
   CHECK_EQ(list.status, 200);
   CHECK_EQ(list.content_type, "application/json");
@@ -168,11 +174,10 @@ TEST_CASE("web json containers: a body's strings and lists are its own") {
 
 TEST_CASE("web json containers: at_most holds for a body") {
   fixture f;
-  const auto got =
-      ask(f.app, "POST", "/wishes", R"({"name":"a name of 21 letters.","wanted":21})");
+  const auto got = ask(f.app, "POST", "/wishes", R"({"name":"a name of 21 letters.","wanted":21})");
   CHECK_EQ(got.status, 400);
   CHECK(got.body.find(R"("pointer":"/name")") != std::string::npos);
-  CHECK_EQ(f.s.called, 0);
+  CHECK_EQ(f.kept.called, 0);
 }
 
 TEST_CASE("web json containers: a list that is a result is an array") {
@@ -200,7 +205,7 @@ TEST_CASE("web json containers: a full heap is 503, and the next request is answ
   heap_is_full = false;
   CHECK_EQ(got.status, 503);
   CHECK_EQ(got.body, "Service Unavailable\n");
-  CHECK_EQ(f.s.called, 0);
+  CHECK_EQ(f.kept.called, 0);
   CHECK_EQ(f.app.stats().refused, 1u);
   CHECK_EQ(ask(f.app, "POST", "/keep", R"({"numbers":[1,2,3]})").body, "three");
 }
@@ -215,7 +220,7 @@ TEST_CASE("web json containers: what check() finds is a 422, and no handler sees
   CHECK_EQ(ask(f.app, "POST", "/wishes", R"({"name":"","wanted":20})").status, 422);
   // What is no wish at all is refused before check() is asked.
   CHECK_EQ(ask(f.app, "POST", "/wishes", R"({"name":""})").status, 400);
-  CHECK_EQ(f.s.called, 0);
+  CHECK_EQ(f.kept.called, 0);
   CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":-1})").status, 422);
   CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":1})").body, "quiet");
   CHECK_EQ(ask(f.app, "POST", "/mine", R"({"n":1})").body, "mine");
@@ -248,6 +253,7 @@ TEST_CASE("web json containers: only a type that can throw pays for it") {
   CHECK(web::json_detail::binds_without_throw<looked_at>());
   CHECK(!web::json_detail::binds_without_throw<wish>());
   CHECK(!web::json_detail::binds_without_throw<kept>());
+  CHECK(!web::json_detail::binds_without_throw<named>());
 }
 
 TEST_CASE("web json containers: an answer past the test's room is a 500") {

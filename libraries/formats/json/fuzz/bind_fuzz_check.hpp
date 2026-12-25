@@ -95,13 +95,16 @@ inline const char* check_struct(std::string_view text) {
   const auto viewed = read<seen>(text, store);
   if (owned.has_value() != viewed.has_value())
     return "a struct that owns and one that looks differ in what they take";
+  // read_at goes down further than read, so what read finds too deep it may take, or refuse for
+  // what comes later.
+  const bool too_deep = !owned.has_value() && owned.error().code == error::too_deep;
   const auto deep = read_at<kept>(text, "");
-  if (deep.has_value() != owned.has_value())
+  if (deep.has_value() != owned.has_value() && !too_deep)
     return "read_at of the whole text is not read";
   if (!owned.has_value()) {
     if (!same(owned.error(), mistake(text, viewed.error())))
       return "a struct that owns and one that looks are refused differently";
-    if (!same(owned.error(), deep.error()))
+    if (!too_deep && !same(owned.error(), deep.error()))
       return "read_at of the whole text is refused differently";
     return check_mistake(text, owned.error());
   }

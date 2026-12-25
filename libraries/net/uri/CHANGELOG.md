@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Addresses put together, and links kept on a site (decision 0255): `resolve_same_origin`,
+  `same_origin`, `encode`, `find_mistake`, and in `vtr/uri/text.hpp` `with_query`,
+  `with_path`, `form`, `explain` and the arena calls as `std::string`s; `reference::host`,
+  `port` and `userinfo`. `resolve` and `normalize` are as they were. The usage guide is
+  written around them. Known hazards (README): "`same_origin` says no for two spellings of
+  one host that only a browser knows for one", "`same_origin` does not look at a name and
+  password in front of a host".
 - A usage guide, `USAGE.md`, with four programs that a test runs: `uri_first`,
   `uri_links`, `uri_login` and `uri_files`, which replace `uri_example`. Known hazards
   (README): "A browser finds a host where RFC 3986 has none", "`host` is only checked for

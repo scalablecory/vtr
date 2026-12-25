@@ -73,8 +73,8 @@ constexpr std::size_t by_text(std::size_t n) noexcept {
     return std::apply(
         [&](const auto&... f) {
           std::size_t most = 0;
-          ((most = std::max(
-                most, by_text<typename std::remove_cvref_t<decltype(f)>::member_type>(n))),
+          ((most =
+                std::max(most, by_text<typename std::remove_cvref_t<decltype(f)>::member_type>(n))),
            ...);
           return most;
         },
@@ -100,15 +100,15 @@ constexpr std::size_t by_limits(std::size_t n, std::size_t limit) noexcept {
     using E = std::remove_cv_t<typename M::value_type>;
     return limit == no_limit
                ? most
-               : std::min(most, multiply(limit, add_up(element_size<M>(),
-                                                       by_limits<E>(n, no_limit))));
+               : std::min(most,
+                          multiply(limit, add_up(element_size<M>(), by_limits<E>(n, no_limit))));
   } else if constexpr (sorted_map<M>) {
     using E = typename M::mapped_type;
     return limit == no_limit
                ? most
-               : std::min(most, add_up(multiply(2, n), multiply(limit, add_up(element_size<M>(),
-                                                                              by_limits<E>(
-                                                                                  n, no_limit)))));
+               : std::min(most, add_up(multiply(2, n),
+                                       multiply(limit, add_up(element_size<M>(),
+                                                              by_limits<E>(n, no_limit)))));
   } else if constexpr (described<M>) {
     return std::apply(
         [&](const auto&... f) {

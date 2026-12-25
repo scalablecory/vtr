@@ -4,11 +4,26 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- For a program with a heap (decision 0255), in `vtr/json/json.hpp`: `read<T>(text)`,
+  `read_at`, `each`, `explain`, `place_of`, `to_text`, `string_sink` and `most_memory`.
+  Described members may be `std::string`, `std::vector`, `std::map` and `float`;
+  `members()` takes the names from the struct, `or_default` and `at_most` stand around a
+  member. The usage guide is written around them. Known hazards (README): "A short text
+  can fill much memory", "With `members`, renaming a member of the struct renames it in
+  the JSON", "A `std::string_view` or `std::span` member points into the text or the
+  store".
+- Without a heap: `basic_reader::find`, `more`, `refuse` and `rest`; `read_next`;
+  `std::span<const T>` as a member that is read, its elements in the store; `to_float`;
+  `basic_writer::single`; `writer_options::indent`. What the calls that were there read,
+  refuse and write is as it was. `read(text, store)` is `noexcept` for every struct that
+  has no container with memory of its own, and only for those.
+- `basic_writer::value` of a floating type of more than 64 bits but `long double`
+  (`__float128`, `std::float128_t`) does not compile: it was rounded to a `double`.
 - Numbers near the ends of a double's range are read and written as fast as others (see
   `charconv`'s changelog). Known hazards (README): "A long number can be built to be slow
   to read" replaces "The slowest numbers are a hundred times slower than the usual ones".
-- The guide's programs read with an arena over the heap (`alloc::arena_from`), which has no
-  size to guess; the guide says when to give it a room.
+- The guide's programs read with an arena over the heap (`alloc::arena_from`), which has
+  no size to guess; the guide says when to give it a room.
 - A usage guide (`USAGE.md`) and four examples in place of the one that there was. The
   README's list of tests moved to `tests/README.md`, and its stack figures are measured.
 - `basic_reader` no longer hands out a number that ends with the text inside an array or

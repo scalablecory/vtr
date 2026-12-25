@@ -22,19 +22,18 @@ concept growing_text = std::same_as<typename M::value_type, char> &&
 // A list that owns its elements and takes room for a given number of them at once:
 // `std::vector`, `std::pmr::vector`.
 template <class M>
-concept growing_list =
-    !growing_text<M> && !std::same_as<typename M::value_type, char> &&
-    requires(M& m, const M& c, typename M::value_type element, std::size_t n) {
-      m.reserve(n);
-      m.emplace_back();
-      m.push_back(static_cast<typename M::value_type&&>(element));
-      m.clear();
-      m.back();
-      c.begin();
-      c.end();
-      { c.size() } -> std::convertible_to<std::size_t>;
-      { c.capacity() } -> std::convertible_to<std::size_t>;
-    };
+concept growing_list = !growing_text<M> && !std::same_as<typename M::value_type, char> &&
+                       requires(M& m, const M& c, typename M::value_type element, std::size_t n) {
+                         m.reserve(n);
+                         m.emplace_back();
+                         m.push_back(static_cast<typename M::value_type &&>(element));
+                         m.clear();
+                         m.back();
+                         c.begin();
+                         c.end();
+                         { c.size() } -> std::convertible_to<std::size_t>;
+                         { c.capacity() } -> std::convertible_to<std::size_t>;
+                       };
 
 // A map from texts, sorted by them, with each name once: `std::map<std::string, T>`.
 template <class M>

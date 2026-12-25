@@ -26,12 +26,14 @@ vtr_fuzz(NAME json_read_fuzz SOURCES fuzz/read_fuzz.cpp DEPS json
 vtr_fuzz(NAME json_bind_fuzz SOURCES fuzz/bind_fuzz.cpp DEPS json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/bind_corpus)
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
-vtr_example(NAME json_first SOURCES examples/json_first.cpp DEPS json arena
+vtr_example(NAME json_first SOURCES examples/json_first.cpp DEPS json
   OUTPUT examples/json_first.out)
-vtr_example(NAME json_where SOURCES examples/json_where.cpp DEPS json arena
-  OUTPUT examples/json_where.out)
-vtr_example(NAME json_forecast SOURCES examples/json_forecast.cpp DEPS json arena
+vtr_example(NAME json_backup SOURCES examples/json_backup.cpp DEPS json
+  OUTPUT examples/json_backup.out)
+vtr_example(NAME json_forecast SOURCES examples/json_forecast.cpp DEPS json
   OUTPUT examples/json_forecast.out)
+vtr_example(NAME json_board SOURCES examples/json_board.cpp DEPS json arena
+  OUTPUT examples/json_board.out)
 vtr_example(NAME json_write SOURCES examples/json_write.cpp DEPS json
   OUTPUT examples/json_write.out FOOTPRINT json)
 # A description with a name the writer cannot write as is, a name twice, or one member

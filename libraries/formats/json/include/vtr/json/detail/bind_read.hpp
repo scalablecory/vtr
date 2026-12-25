@@ -496,8 +496,7 @@ read_result<T> read(std::string_view text, S& store) noexcept(reads_without_thro
 }
 
 template <readable T, reader_options Options, string_store S>
-read_result<T> read_next(basic_reader<Options>& in,
-                         S& store) noexcept(reads_without_throw<T>) {
+read_result<T> read_next(basic_reader<Options>& in, S& store) noexcept(reads_without_throw<T>) {
   (void)in.next();
   return detail::binder<T, S, basic_reader<Options>&>(in, store).run_here();
 }

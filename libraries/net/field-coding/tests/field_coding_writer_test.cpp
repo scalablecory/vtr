@@ -89,6 +89,12 @@ TEST_CASE("field-coding writer: nothing leaves the span, and there is no hole") 
     CHECK_EQ(out.fits(), size == prepared.size());
     CHECK_EQ(out.written().size(), out.fits() ? prepared.size() : 0);
   }
+  // The byte behind a span that is one short stays as it is.
+  std::array<std::byte, 4> longer{};
+  fc::writer three({longer.data(), 3});
+  three.string("abc", {.pack = false});
+  CHECK(!three.fits());
+  CHECK_EQ(hex(longer), "00000000"sv);
   // A short one behind a long one that did not fit is not written.
   std::array<std::byte, 4> room{};
   fc::writer out(room);
@@ -148,6 +154,10 @@ TEST_CASE("field-coding read_text: what the writer wrote, one after another") {
   REQUIRE(last.has_value());
   CHECK_EQ(*last, "last"sv);
   CHECK_EQ(at, sent.size());
+  std::size_t again = 0;
+  const auto one_short = fc::read_text(sent, again, std::span(room).first(4)); // "first" has 5
+  REQUIRE(!one_short.has_value());
+  CHECK(one_short.error() == fc::text_error::too_long);
   const auto none = fc::read_text(sent, at, room);
   REQUIRE(!none.has_value());
   CHECK(none.error() == fc::text_error::broken);
@@ -157,7 +167,9 @@ TEST_CASE("field-coding read_text: what the writer wrote, one after another") {
 TEST_CASE("field-coding read_text: a broken text leaves the position") {
   std::array<char, 8> room{};
   for (const std::vector<std::byte>& in :
-       {std::vector<std::byte>{}, {std::byte{0x05}, std::byte{'a'}}, {std::byte{0x7f}},
+       {std::vector<std::byte>{},
+        {std::byte{0x05}, std::byte{'a'}},
+        {std::byte{0x7f}},
         {std::byte{0x81}, std::byte{0x00}}}) { // the last: padding that is not all ones
     std::size_t at = 0;
     const auto got = fc::read_text(in, at, room);

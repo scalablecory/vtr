@@ -56,6 +56,7 @@
 #include <utility>
 #include <vtr/http/server.hpp>
 #include <vtr/json/bind.hpp>
+#include <vtr/json/members.hpp>
 #include <vtr/web/bind.hpp>
 #include <vtr/web/results.hpp>
 
@@ -130,12 +131,12 @@ consteval bool binds_without_throw() noexcept {
 
 // A list, not a view, of described elements.
 template <class R>
-concept owning_list = !vtr::json::described<R> && !requires { typename R::element_type; } &&
-                      requires(const R& list) {
-                        requires vtr::json::described<typename R::value_type>;
-                        list.size();
-                        list.begin();
-                      };
+concept owning_list =
+    !vtr::json::described<R> && !requires { typename R::element_type; } && requires(const R& list) {
+      requires vtr::json::described<typename R::value_type>;
+      list.size();
+      list.begin();
+    };
 
 // Answers 413 with its reason phrase (written here: the router's own table has none, so a
 // program without this adapter carries no such phrase).

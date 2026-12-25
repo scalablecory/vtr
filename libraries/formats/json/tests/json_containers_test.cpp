@@ -37,13 +37,13 @@ struct settings {
   std::map<std::string, float> weights;
   std::vector<bool> flags;
   std::array<int, 3> unread{}; // never read, so written only
-  static constexpr auto json = json::fields(
-      "target", &settings::target, "port", json::or_default(&settings::port), "days",
-      json::or_default(&settings::days), "hours", &settings::hours, "ports",
-      json::at_most(3, json::or_default(&settings::ports)), "folders",
-      json::or_default(&settings::folders), "weights",
-      json::or_default(json::at_most(2, &settings::weights)), "flags",
-      json::or_default(&settings::flags));
+  static constexpr auto json =
+      json::fields("target", &settings::target, "port", json::or_default(&settings::port), "days",
+                   json::or_default(&settings::days), "hours", &settings::hours, "ports",
+                   json::at_most(3, json::or_default(&settings::ports)), "folders",
+                   json::or_default(&settings::folders), "weights",
+                   json::or_default(json::at_most(2, &settings::weights)), "flags",
+                   json::or_default(&settings::flags));
 };
 
 template <class T>
@@ -186,8 +186,7 @@ TEST_CASE("json-containers: a refusal inside a container says where") {
   };
   CHECK_EQ(where(R"({"target":"","folders":[{"path":"","skip":[]},{"path":"","skip":[1]}]})"),
            "value of the wrong type /folders/1/skip/0");
-  CHECK_EQ(where(R"({"target":"","weights":{"a":1,"\u0061":2}})"),
-           "member named twice /weights/a");
+  CHECK_EQ(where(R"({"target":"","weights":{"a":1,"\u0061":2}})"), "member named twice /weights/a");
   CHECK_EQ(where(R"({"target":"","weights":{"a/b":true}})"),
            "value of the wrong type /weights/a~1b");
   CHECK_EQ(where(R"({"target":"","weights":{"a":1e39}})"), "number out of range /weights/a");

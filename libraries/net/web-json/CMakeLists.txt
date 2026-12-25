@@ -19,7 +19,7 @@ vtr_example(NAME web_json_first SOURCES examples/web_json_first.cpp examples/hou
   DEPS web-json uring executor pools
   OUTPUT examples/web_json_first.out DRIVER examples/web_json_first.py)
 vtr_example(NAME web_json_check SOURCES examples/web_json_check.cpp examples/house.hpp
-  DEPS web-json pools arena OUTPUT examples/web_json_check.out FOOTPRINT web-json)
+  DEPS web-json OUTPUT examples/web_json_check.out FOOTPRINT web-json)
 # A body parameter on a GET route, or two on one handler, does not compile; case 0 does.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(web_json_refused_includes "")

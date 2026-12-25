@@ -81,7 +81,7 @@ For a program without an operating system, start from a
 
 ### formats
 
-- [json](formats/json/USAGE.md): JSON straight into your struct, from memory that you name. **informed demo**
+- [json](formats/json/USAGE.md): JSON straight into your struct, or the line that is wrong. **informed demo**
 
 ### io
 
@@ -128,7 +128,7 @@ No guide yet: async-io.
 - [qpack](net/qpack/USAGE.md): HTTP/3's header compression, over memory you give it. **informed demo**
 - [tcp](net/tcp/USAGE.md): a connection without a socket. **shippable**
 - [udp](net/udp/USAGE.md): datagrams made and read without a socket. **shippable**
-- [uri](net/uri/USAGE.md): take a web address apart, without being fooled by it. **informed demo**
+- [uri](net/uri/USAGE.md): web addresses, without being fooled by them. **informed demo**
 - [web-json](net/web-json/USAGE.md): a JSON API from structs and plain functions. **informed demo**
 
 No guide yet: http, http2, http3, netstack, quic, web.

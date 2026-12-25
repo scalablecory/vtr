@@ -21,7 +21,7 @@ constexpr std::string_view links_file =
     ;
 
 struct row {
-  std::string link;              // as a stranger wrote it
+  std::string link;             // as a stranger wrote it
   std::string_view goes, stays; // for a browser, and for resolve_same_origin
 };
 
@@ -82,7 +82,8 @@ TEST_CASE("uri-origin: letters that are not ASCII are no address") {
 }
 
 TEST_CASE("uri-origin: a home without an origin keeps nothing") {
-  for (const std::string_view bad : {"", "/", "file:///a", "data:x", "https:///", "https://a:70000"})
+  for (const std::string_view bad :
+       {"", "/", "file:///a", "data:x", "https:///", "https://a:70000"})
     CHECK(!uri::resolve_same_origin(bad, "/cart"));
 }
 
@@ -111,14 +112,15 @@ TEST_CASE("uri-origin: scheme, host and port decide") {
   CHECK(!uri::same_origin("http://ab", "http://a"));
   CHECK(!uri::same_origin("http://a%2F", "http://a%3F"));
   CHECK(!uri::same_origin("http://a%2E", "http://a%21"));
+  CHECK(!uri::same_origin("http://a%24", "http://a$")); // RFC 3986 2.2: not the same
   CHECK(!uri::same_origin("http://a", "http://a:81"));
   CHECK(!uri::same_origin("http://a", "ws://a"));
 }
 
 TEST_CASE("uri-origin: what has no origin is not even its own") {
   for (const std::string_view none :
-       {"", "/a", "//a/", "file:///a", "file://a/b", "data:text/html,x", "urn:x", "http:a", "http://",
-        "http:///a", "http://:80/", "http://a:65536/", "http://a b/", "gopher://a/"})
+       {"", "/a", "//a/", "file:///a", "file://a/b", "data:text/html,x", "urn:x", "http:a",
+        "http://", "http:///a", "http://:80/", "http://a:65536/", "http://a b/", "gopher://a/"})
     CHECK(!uri::same_origin(none, none));
 }
 

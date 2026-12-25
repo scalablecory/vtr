@@ -63,9 +63,8 @@ struct settings {
   std::string target;
   std::vector<folder> folders;
   std::map<std::string, std::vector<int>> numbers;
-  static constexpr auto json = json::members(json::or_default(&settings::target,
-                                                              &settings::folders,
-                                                              &settings::numbers));
+  static constexpr auto json =
+      json::members(json::or_default(&settings::target, &settings::folders, &settings::numbers));
 };
 struct limited {
   std::vector<big> list;
@@ -143,9 +142,8 @@ TEST_CASE("json-memory: the dearest texts take no more than most_memory says") {
     check_bound<std::vector<std::string>>(repeated("[", "\"\"", "]", bytes), "empty strings");
     check_bound<std::vector<std::string>>(repeated("[", "\"sixteen letters.\"", "]", bytes),
                                           "strings just past the string's own room");
-    check_bound<std::vector<std::string>>(repeated("[", R"("\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n")",
-                                                   "]", bytes),
-                                          "escaped strings");
+    check_bound<std::vector<std::string>>(
+        repeated("[", R"("\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n")", "]", bytes), "escaped strings");
     check_bound<std::vector<big>>(repeated("[", "{}", "]", bytes), "empty structs");
     check_bound<std::vector<std::vector<int>>>(repeated("[", "[0]", "]", bytes), "lists");
     check_bound<std::map<std::string, int>>(repeated("{", "\"\":0", "}", 6), "one name");
@@ -160,7 +158,12 @@ TEST_CASE("json-memory: the dearest texts take no more than most_memory says") {
     for (int i = 0; names.size() < bytes; ++i)
       names += (i > 0 ? ",\"" : "\"") + std::to_string(i) + "\":[7]";
     check_bound<settings>(names + "}}", "names");
+    check_bound<std::string>('"' + std::string(bytes, 'x') + '"', "one string");
   }
+  std::string short_names = "{";
+  for (int i = 10; i < 100; ++i)
+    short_names += (i > 10 ? ",\"" : "\"") + std::to_string(i) + "\":0";
+  check_bound<std::map<std::string, int>>(short_names + "}", "short names");
 }
 
 TEST_CASE("json-memory: a text that is refused takes no more either") {

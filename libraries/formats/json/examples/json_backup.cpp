@@ -1,5 +1,4 @@
-// A backup tool: reads its settings and shows the place that is wrong, saves them again, and
-// asks a weather service's answer when it will freeze.
+// A backup tool: reads its settings, shows the place that is wrong, and saves them again.
 #include <cstdint>
 #include <print>
 #include <string>
@@ -9,6 +8,7 @@
 
 namespace json = vtr::json;
 
+// guide: settings
 struct folder {
   std::string path;
   std::vector<std::string> skip;
@@ -33,25 +33,7 @@ void use(std::string_view file, std::string_view text) {
   for (const folder& f : wanted->folders)
     std::println("  {}, without {} kinds of files", f.path, f.skip.size());
 }
-
-struct hour {
-  std::string at;
-  double temperature = 0;
-  static constexpr auto json = json::members();
-};
-
-void frost(std::string_view answer) {
-  if (const auto now = json::read_at<double>(answer, "/now/temperature"))
-    std::println("now {} degrees", *now);
-  for (const auto& next : json::each<hour>(answer, "/hours")) {
-    if (!next) {
-      std::println("no more: {}", json::explain(answer, next.error()));
-      return;
-    }
-    if (next->temperature < 0)
-      std::println("{} degrees at {}", next->temperature, next->at);
-  }
-}
+// guide: end
 
 int main() {
   use("good.json", R"({
@@ -69,15 +51,21 @@ int main() {
   ]
 })");
   use("typo.json", R"({"target": "/mnt/disk", "keep_day": 7, "folders": []})");
-
-  settings mine{.target = "/mnt/disk", .folders = {{"/home", {"*.o"}}}};
-  std::println("{}", json::to_text(mine, json::indented));
-
-  frost(R"({
-  "now": {"sky": "snow", "temperature": -3.5},
-  "hours": [
-    {"at": "09:00", "temperature": -4, "sky": "snow"},
-    {"at": "12:00", "temperature": 2.5, "sky": "clear"}
+  use("missing.json", R"({
+  "target": "/mnt/disk",
+  "folders": [
+    {"path": "/home"}
   ]
 })");
+  use("comma.json", R"({
+  "target": "/mnt/disk"
+  "folders": []
+})");
+  use("half.json", "{\n  \"target\": \"/mnt/disk\",\n  \"fold");
+  use("empty.json", "");
+
+  // guide: save
+  settings mine{.target = "/mnt/disk", .folders = {{"/home", {"*.o"}}}};
+  std::println("{}", json::to_text(mine, json::indented));
+  // guide: end
 }

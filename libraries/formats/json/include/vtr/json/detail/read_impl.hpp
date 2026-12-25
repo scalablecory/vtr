@@ -284,6 +284,8 @@ void each<T>::step() {
     --end;
   const std::string_view line = text.substr(begin, end - begin);
   const std::size_t mark = offset - begin;
+  if (line.empty()) // the place says it all
+    return out;
 
   std::size_t at = 0;
   std::size_t ahead = 0; // characters of the line in front of the mark
