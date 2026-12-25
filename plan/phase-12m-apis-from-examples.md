@@ -1042,8 +1042,10 @@ and is not changed, so nothing that is new here is used by an image yet.
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
         text, as `net::machine_name` throws, with the same conversion.
-      - [ ] Numbers from a quiet machine: `mdns_bench` (a flood of invented services),
-        `net_config_bench` and `net_config_testing_bench`.
+      - [x] Numbers from a quiet machine, in the READMEs: `mdns_bench` (a flood of
+            invented
+        services, 573 ns each), `net_config_bench` and `net_config_testing_bench`
+        (2026-12-25).
       - [ ] The stack tells nobody of an IPv4 address, so a name and a lone browser look each
         second: an event in `netstack` like `set_ipv6_events`, the Linux lead's.
       - [ ] `receive_from` of the native stack with an empty lease takes the datagram, gives no
@@ -2388,7 +2390,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
         them, or encryption here too.
       - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
         network a test may change.
-      - [ ] Numbers from a quiet machine: `dns_windows_bench`.
+      - [x] Numbers from a quiet machine, in the README: `dns_windows_bench` (2026-12-25).
       - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
         code.
       - Holds 1: a line to make, and one for a lookup.
@@ -2408,7 +2410,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
         cluster, so the target example fails there. Waits for the owner (0248 item 10).
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
-      - [ ] Numbers from a quiet machine: `dns_linux_bench`.
+      - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
+      - [ ] A hosts file of 100,000 lines, as those that block advertisements have, keeps
+        the executor's core for 2.65 ms at each lookup (`dns_linux_bench`): wanted an index
+        made when the file is read, or a search in steps.
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that
         names it.

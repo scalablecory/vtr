@@ -116,5 +116,12 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Benchmarks
 
-`dns_windows_bench`: a lookup of `localhost`, and the question to Windows. No numbers yet:
-they need a quiet machine. `iphelper`'s README has 2 ms for the same question.
+`dns_windows_bench`, 2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned),
+Windows 11 with WSL2 on, clang 20 optimized (windows-clang), fastest of 5 runs under the
+measurement lock at a 1-minute load average of 0.90 to 0.97 in WSL (Windows' own load is
+not seen there).
+
+| Benchmark | Time |
+|---|---|
+| resolve `localhost` | 139 ns |
+| ask Windows for the servers and suffixes | 1.89 ms |
