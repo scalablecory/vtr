@@ -17,6 +17,8 @@ vtr_example(NAME theme_first SOURCES examples/theme_first.cpp DEPS theme
   OUTPUT examples/theme_first.out)
 vtr_example(NAME theme_oklch SOURCES examples/theme_oklch.cpp DEPS theme
   OUTPUT examples/theme_oklch.out)
+vtr_example(NAME theme_wide SOURCES examples/theme_wide.cpp DEPS theme
+  OUTPUT examples/theme_wide.out)
 vtr_example(NAME theme_picture SOURCES examples/theme_picture.cpp DEPS theme
   OUTPUT examples/theme_picture.svg)
 vtr_example(NAME theme_brand SOURCES examples/theme_brand.cpp DEPS theme

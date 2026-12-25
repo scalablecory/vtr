@@ -78,6 +78,32 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
 - A text that needs one digit more; a theme with faults; a report that overflowed.
 - The compiler's sheet and the program's; one mode alone; a choice of roles.
 
+## theme_wide_test
+
+- `given_color`: the first gamut that has a color, its digits, the nearest elsewhere.
+- Which themes a recipe has; that the one for sRGB is that of the nearest color.
+- Themes of many seeds beyond sRGB, without a finding, with every contrast measured again
+  on colors cut to each narrower gamut; that a fill keeps the given color and its text
+  moves; that no color differs by less than an eye sees between two gamuts.
+- A wide color for one role in one mode; a wide partner; a set, which has its sRGB colors.
+- The compiler's colors and the program's; the unrounded theme; the fingerprint.
+- Findings and remarks on a wide screen, and `repair` looking at every kind of screen.
+
+## theme_wide_css_test
+
+- What stands in the block of each gamut, and that only colors that differ do; the order
+  of the blocks; both options of `css_options`; a sheet of `unrounded`.
+- The compiler's text and the program's; the calls for a page with a switch of its own;
+  that a theme of sRGB colors has the plain sheet, byte for byte.
+
+## theme_wide_refused_0 to theme_wide_refused_9
+
+`theme_wide_refused.cpp`. 0 to 2 compile: whole sheets with both options, and the most
+demanding themes found for P3 and for Rec. 2020, with clang held to 950,000 steps. 3 to 9
+are a text that is hard to read only on P3 screens, a color that no screen has, seeds that
+changed, two calls that would have written sRGB alone in silence, and two options for a
+theme that has no use for them.
+
 ## theme_refused_0 to theme_refused_15
 
 `theme_refused.cpp` compiled with `VTR_CASE` 0 to 15. 14 is 12 with `unrounded`, and

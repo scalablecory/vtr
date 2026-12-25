@@ -246,6 +246,67 @@ A browser from before 2023 does not know `oklch()` and drops such a color. The p
 takes about twice as long to compile. While it runs, `derive_unrounded(look)` gives both
 modes, for `write_css`.
 
+## Use a color that sRGB does not have
+
+Phones and many monitors show stronger greens, reds and oranges than sRGB has. If the
+green of your brand is one, give it as it is:
+
+<!-- example: examples/theme_wide.cpp#look -->
+```cpp
+constexpr auto look = theme::from(theme::p3(0x00c26e));
+constexpr theme::checked<look> colors;
+```
+
+`p3` takes six digits of Display P3, as a design program shows them for that space.
+`theme::rec2020(0x...)` and `theme::oklch(0.70165, 0.22602, 158.12)` work too, and all of
+them also in `partner` and `with`. You get two themes, one for sRGB screens and one for P3
+screens, or three when a color needs Rec. 2020. Each is checked. The style sheet has all
+of them, and a browser takes what its screen can show:
+
+<!-- example: examples/theme_wide.cpp#sheet -->
+```cpp
+constexpr auto sheet = theme::css_sheet<colors, ground, accent, on_accent>;
+```
+
+<!-- output: examples/theme_wide.out -->
+```text
+:root{color-scheme:light dark;--ground:#f3f7f4;--accent:#00c06f;--on-accent:#071b0f;}
+@media(prefers-color-scheme:dark){:root{--ground:#0a100c;--accent:#00c06f;--on-accent:#071b0f;}}
+@supports(color:oklch(0 0 0)){
+@media(color-gamut:p3)and (prefers-color-scheme:light){:root{--accent:oklch(0.70165 0.22602 158.12);}}
+@media(color-gamut:p3)and (prefers-color-scheme:dark){:root{--accent:oklch(0.70165 0.22602 158.12);}}
+}
+a button is #00c06f, or (0.000 0.761 0.431) of P3
+```
+
+Only the colors that differ are there twice. A page that switches light and dark itself
+writes `write_wide_css_properties` after `write_css_properties`, with the same selector.
+
+Your green stays your green: where a label on it would be hard to read, the label changes.
+Colored text loses a little of its strength instead, because it has to be readable also on
+a screen that says it has P3 and then cuts the color.
+
+On an sRGB screen you cannot see whether this worked. On a P3 screen, Edge and Chrome may
+still show the page in sRGB, until a picture on it has more colors than that. Put
+`theme::css_options{.wide_pixel = true}`, as a `constexpr` variable, among the arguments
+of `css_sheet`, and the sheet brings such a picture, of one pixel. We saw it work in one
+version of Edge on one screen. It uses `:root::after`, and your content security policy
+must allow `data:` for pictures. Many HDR monitors say that they have P3 when they can
+show more; `.rec2020_on_hdr = true` sends them the colors for Rec. 2020.
+
+A program that draws by itself reads the same colors with `on`:
+
+<!-- example: examples/theme_wide.cpp#draw -->
+```cpp
+constexpr auto button = theme::on<vtr::color::display_p3, colors>[accent][theme::light];
+constexpr auto lit = vtr::color::clip(button.as<vtr::color::display_p3, float>());
+std::printf("a button is %s, or (%.3f %.3f %.3f) of P3\n",
+            colors[accent][theme::light].css().c_str(), lit[0], lit[1], lit[2]);
+```
+
+The compiler needs about twice the time for a P3 theme, and nearly three times for one of
+Rec. 2020. A theme of plain colors is the one it always was.
+
 ## Write to a terminal
 
 A terminal takes your color as it is, or has 256 colors, or 16 that its user chose. The
@@ -397,8 +458,9 @@ with `the_theme_has_no_such_role_add_it_to_the_recipe` or `a_color_has_six_digit
 error. A color with three digits does not: C++ cannot see how many there were, so `0xfff`
 is the blue `#000fff`. Write all six.
 
-A theme is in sRGB. A color from outside it, such as the strongest red of a Display P3
-picker, is refused too, and the error has the nearest one that sRGB has.
+A color that not even Rec. 2020 has is refused too, and the error has the nearest one that
+sRGB has. An error about "P3 screens" or "a screen with fewer colors" is about a theme
+that has colors beyond sRGB: the pair is readable in the plain theme, and is not there.
 
 At run time nothing fails or throws: `check` returns the findings, and an editor can offer
 the way out:
@@ -412,7 +474,9 @@ for (const auto& each : theme::check(look, theme::derive(look, theme::light))) {
 }
 
 if (const auto better = theme::repair(look, theme::light, text_soft)) {
-  std::printf("use %s? it is %.2f away\n", better->value.css().c_str(), better->moved);
+  const auto color = better->value.css();
+  std::printf("use %.*s? it is %.2f away\n", static_cast<int>(color.size()), color.data(),
+              better->moved);
   look = look.instead(theme::light, text_soft, better->value);
 }
 ```
