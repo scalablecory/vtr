@@ -90,7 +90,10 @@ Since a596484f9:
   cases; a state that recovers by itself is looked at in every step; `gmtime_s` of Windows ends
   the program after the year 3000. For `code.md`: no argument reads a state that another
   argument of the same call changes. For `protocols.md`: a matrix row comes before the code
-  when a change decides what goes on the wire.
+  when a change decides what goes on the wire. For `drivers.md`: a model records breaks of DMA
+  and memory order from its first version. For `tests.md`: a deadline is tested by asking for
+  it, not only by what wakes up; and what closes a batch when `--since main --skip-proven`
+  selects hours (the entries whose code or killing test changed since they were proven).
 - **Drivers, 12m batch 15** (decision 0246, steps 3 to 6): `nvme::drive`, `e1000::card`,
   `xhci::controller`, `usb::keyboards`, `pci::host`, `exec::on_line`, `io::link_change`, and a
   new component, `hal/raspberry-pi`. `hello_web` has the same sections. For you:
