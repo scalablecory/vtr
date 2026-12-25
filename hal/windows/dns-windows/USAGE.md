@@ -71,6 +71,10 @@ grinder.local: names under .local are asked for on the local network (mdns), not
 - **`full_name()` says which name was found.** A `printer` without a dot is tried with the
   suffixes of your network, and is then `printer.office.example`. A name with a dot is
   never completed, and neither is `printer.` with a dot at its end.
+- **Your company's domain may end in `.local`.** When it is one of the system's suffixes,
+  `files.corp.local` is asked of the servers. `corp.local` itself is refused, as it could
+  be a PC of the local network, and so is `grinder.local`. A
+  [`dns::resolver`](../../../libraries/net/dns/USAGE.md) asks the servers for any name.
 - **`describe` has the words** for each way that a lookup can end. `resolve` throws only
   when there is no memory. For IPv6 ask for `dns::family::ipv6` and read `found.v6(i)`.
 - **The four seconds are your limit.** Without it a lookup ends when the servers have had

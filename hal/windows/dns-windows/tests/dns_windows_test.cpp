@@ -220,6 +220,51 @@ TEST_CASE("dns windows: a name without a dot is found under the system's suffixe
   CHECK_EQ(asked.search()[0], "office.example");
 }
 
+TEST_CASE("dns windows: a name under a system's suffix that ends in .local is asked of the "
+          "servers, short or whole, and the hosts file comes first") {
+  lab t({"corp.local", "lab.example"}, "192.0.2.78 scanner.corp.local\r\n");
+  t.scripts[0].hosts[1] = {"printer.corp.local", found_at(1), 300};
+  t.scripts[0].hosts[2] = {"scanner.corp.local", found_at(3), 300};
+  t.scripts[0].hosts[3] = {"cutter.lab.example", found_at(2), 300};
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  CHECK_EQ(t.say(asked, "scanner"), "scanner.corp.local: 192.0.2.78");
+  CHECK_EQ(t.scripts[0].queries, 0u);
+  CHECK_EQ(t.say(asked, "printer"), "printer.corp.local: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  asked.flush();
+  CHECK_EQ(t.say(asked, "Printer.CORP.local."), "Printer.CORP.local: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 2u);
+  CHECK_EQ(t.resolve(asked, "cutter.corp.local").code, status::no_such_name);
+  CHECK_EQ(t.say(asked, "cutter"), "cutter.lab.example: 192.0.2.2");
+}
+
+TEST_CASE("dns windows: no server hears of a name under .local that is under none of the system's "
+          "suffixes, nor of any for the suffix `local`, and of its neighbor under one it does") {
+  lab t({"local", "cluster.local"});
+  t.scripts[0].hosts[1] = {"db.cluster.local", found_at(1), 300};
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  for (const char* name : {"grinder.local", "db.evilcluster.local", "evilcluster.local",
+                           "cluster.local", "db.cluster.local.grinder.local"}) {
+    CHECK_EQ(t.resolve(asked, name).code, status::local_name);
+    CHECK_EQ(t.scripts[0].queries, 0u);
+  }
+  CHECK_EQ(t.say(asked, "db.cluster.local"), "db.cluster.local: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
+TEST_CASE("dns windows: whether a name under .local is asked for goes by the suffixes as they are "
+          "now, as after a change of the network") {
+  lab t({"cluster.local"});
+  t.scripts[0].hosts[1] = {"db.cluster.local", found_at(1), 300};
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  CHECK_EQ(t.say(asked, "db.cluster.local"), "db.cluster.local: 192.0.2.1");
+  CHECK_EQ(t.scripts[0].queries, 1u);
+  system_now.names.suffixes = {"office.example"};
+  asked.reload();
+  CHECK_EQ(t.resolve(asked, "db.cluster.local").code, status::local_name);
+  CHECK_EQ(t.scripts[0].queries, 1u);
+}
+
 TEST_CASE("dns windows: Windows is asked for other servers and suffixes after ten seconds, and not "
           "before") {
   lab t;
