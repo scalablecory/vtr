@@ -104,6 +104,36 @@ What it shows:
 The text equalled `std::format`'s in 3.8 million comparisons for each compiler, at every
 buffer size from 0 to 12 past the text, with guard bytes, and under ASan and UBSan.
 
+### Counted beside a list of parts
+
+Decision 0253 had a third way to write a line, now withdrawn from it and a candidate for
+item 1: `write(buffer, "GET status=", s, ", bytes=", b, ...)`. Each line becomes a list of
+its parts on the stack, and one shared function adds up the lengths, checks the room and
+writes any list. The rows below count all four forms in one way: every section of code and
+constants in an object file with one, two and five four-`u32` formats, `-O2`, on
+2026-12-25. The two forms of this phase were written anew from "Design" above, since the
+first prototype is not in the tree. So these numbers compare with each other, and not with
+the table above.
+
+| Form | Clang: one, two, five | further | GCC: one, two, five | further | ns a line, Clang, GCC |
+|---|---|---|---|---|---|
+| By hand: `format_integer` and `memcpy` behind a cursor | 613, 1,029, 2,217 | 401 | 883, 1,320, 2,595 | 428 | 63, 56 |
+| A list of parts, one shared writer | 642, 975, 1,954 | 328 | 799, 1,174, 2,279 | 370 | 85, 82 |
+| `format_to`, digit loop, shared writer | 522, 772, 1,522 | 250 | 838, 1,125, 1,980 | 286 | 85, 67 |
+| `format_to`, lengths first, pairs shared, exact buffer | 1,318, 1,736, 2,944 | 407 | 1,303, 1,741, 3,031 | 432 | 17, 19 |
+
+"Further" is a quarter of the way from one to five. The times are for mixed lengths on the
+5950X at a load of about 5, best of 60: they only indicate. Each form's text equalled
+`snprintf`'s in 400,000 comparisons with the room from 2 bytes short to 11 over.
+
+- The digit loop bound to its format is smaller than the list, with both compilers.
+- The list is slower than writing by hand: it counts each number's digits in a loop of its
+  own before it writes them.
+- The pairs cost no more for a further format than writing by hand, and take about a
+  third of its time or less.
+- On AArch64 (Clang, size only) a further format is 447 bytes by hand and 234 as a list;
+  the two `format_to` forms were not counted there.
+
 **Open edges:** `u64`, signed numbers, padding, hex, strings and doubles (a double's
 length is known only after it is rounded). NEON is not written. On AArch64 and RV32 only
 the size is measured, with the scalar fallback: 1,579 then 473 bytes, and 2,619 then 599,
@@ -179,6 +209,9 @@ depend on `charconv`.
   - [ ] The table above again, with the open edges: `u64`, signed, padded, hex and string
         fields, and one line's latency as well as throughput. Read the generated code to
         see whether each compiler interleaves the chunks.
+  - [ ] The list of parts as a third candidate ("Counted beside a list of parts"): it needs
+        no format string, and loses to the digit loop in bytes on x86-64. AArch64 and the
+        32-bit targets are not compared.
   - [ ] The other targets: NEON against the scalar pair, and RV32 and Cortex-M. QEMU
         counts instructions but does not model a pipeline, so what in-order cores gain
         stays unproven until there is hardware; the verdict says so.

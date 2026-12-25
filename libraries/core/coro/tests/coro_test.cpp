@@ -1,3 +1,4 @@
+#include <array>
 #include <cstdint>
 #include <cstring>
 #include <vector>
@@ -198,15 +199,117 @@ TEST_CASE("coro: when_all resumes parent after the last child") {
   CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
 }
 
-TEST_CASE("coro: destroying a coroutine whose when_all still runs panics") {
-  CHECK(vtr::testing::panics([] {
-    manual_event a, b;
-    int counter = 0;
-    bool done = false;
-    const auto waiting = vtr::make_detached(join_three(a, b, counter, done));
+namespace {
+// Counts the objects of it that live, in the frames of tasks that a test destroys.
+struct counted {
+  int& live;
+  explicit counted(int& n) : live(n) { ++live; }
+  counted(const counted&) = delete;
+  counted& operator=(const counted&) = delete;
+  ~counted() { --live; }
+};
+vtr::task<void> holds(manual_event& e, int& live, int& ended) {
+  counted mine(live);
+  co_await e;
+  ++ended;
+}
+vtr::task<void> holds_three(std::array<manual_event, 3>& on, int& live, int& ended) {
+  counted mine(live);
+  co_await vtr::when_all(holds(on[0], live, ended), holds(on[1], live, ended),
+                         holds(on[2], live, ended));
+  ++ended;
+}
+vtr::task<void> holds_nested(std::array<manual_event, 3>& on, manual_event& own, int& live,
+                             int& ended) {
+  co_await vtr::when_all(holds(own, live, ended), holds_three(on, live, ended));
+  ++ended;
+}
+} // namespace
+
+TEST_CASE("coro: destroying a coroutine whose when_all still runs destroys the children that "
+          "have not ended") {
+  // Every set of children that have ended before the coroutine is destroyed, but all three.
+  for (unsigned fired = 0; fired < 7; ++fired) {
+    std::array<manual_event, 3> on;
+    int live = 0, ended = 0;
+    const auto before = vtr::alloc::default_pool::stats();
+    const auto waiting = vtr::make_detached(holds_three(on, live, ended));
     waiting.resume();
+    CHECK_EQ(live, 4);
+    int expected = 0;
+    for (unsigned i = 0; i < 3; ++i)
+      if (fired >> i & 1) {
+        on[i].fire();
+        ++expected;
+      }
+    CHECK_EQ(live, 4 - expected);
     waiting.destroy();
-  }));
+    CHECK_EQ(live, 0);
+    CHECK_EQ(ended, expected); // no child ran on, and nor did the coroutine
+    const auto after = vtr::alloc::default_pool::stats(); // each frame freed, and freed once
+    CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
+  }
+}
+
+TEST_CASE("coro: destroying a coroutine destroys a when_all inside its when_all") {
+  std::array<manual_event, 3> on;
+  manual_event own;
+  int live = 0, ended = 0;
+  const auto before = vtr::alloc::default_pool::stats();
+  const auto waiting = vtr::make_detached(holds_nested(on, own, live, ended));
+  waiting.resume();
+  CHECK_EQ(live, 5);
+  on[1].fire();
+  waiting.destroy();
+  CHECK_EQ(live, 0);
+  CHECK_EQ(ended, 1);
+  const auto after = vtr::alloc::default_pool::stats();
+  CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
+}
+
+namespace {
+// Fires an event when it is destroyed, as a guard that lets the next waiter go on does.
+struct fires_at_end {
+  manual_event& next;
+  explicit fires_at_end(manual_event& e) : next(e) {}
+  fires_at_end(const fires_at_end&) = delete;
+  fires_at_end& operator=(const fires_at_end&) = delete;
+  ~fires_at_end() {
+    if (next.waiter)
+      next.fire();
+  }
+};
+vtr::task<void> holds_and_fires(manual_event& e, manual_event& next, int& live, int& ended) {
+  counted mine(live);
+  fires_at_end at_end(next);
+  co_await e;
+  ++ended;
+}
+vtr::task<void> join_two_linked(manual_event& a, manual_event& b, int& live, int& ended,
+                                bool& resumed) {
+  co_await vtr::when_all(holds_and_fires(a, b, live, ended), holds_and_fires(b, a, live, ended));
+  resumed = true;
+}
+} // namespace
+
+TEST_CASE("coro: a child that ends while its when_all is destroyed is destroyed once, and "
+          "does not resume the coroutine") {
+  manual_event a, b;
+  int live = 0, ended = 0;
+  bool resumed = false;
+  const auto before = vtr::alloc::default_pool::stats();
+  const auto waiting = vtr::make_detached(join_two_linked(a, b, live, ended, resumed));
+  waiting.resume();
+  CHECK_EQ(live, 2);
+  // The child destroyed first fires the other's event. That one then runs to its end, and
+  // must not fire back at a frame that is going: its event has no waiter any more.
+  std::exchange(b.waiter, {}); // the second child's own wait: nobody will fire it
+  waiting.destroy();
+  CHECK_EQ(live, 0);
+  CHECK_EQ(ended, 1);
+  CHECK(!resumed);
+  const auto after = vtr::alloc::default_pool::stats();
+  CHECK_EQ(after.allocations - before.allocations, after.frees - before.frees);
 }
 
 TEST_CASE("coro: a when_all never awaited frees its children") {

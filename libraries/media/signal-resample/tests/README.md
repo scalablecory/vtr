@@ -4,10 +4,12 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## signal_resample_test
 
-`tests/signal_resample_test.cpp`, 14 cases.
+`tests/signal_resample_test.cpp`, 15 cases.
 
-- **The formula:** frames of a noise at six pairs of rates against the sum that the filter's
-  description gives, in `long double` and without a table: within 4e-7.
+- **The formula:** frames of a noise at eight pairs of rates against the sum that the
+  filter's description gives, in `long double` and without a table: within 4e-7. Some 60
+  frames of each pair, and 12 under an emulator (linux-aarch64). At each row of the table
+  the weights are the row itself, and those of a place just after it within 2e-7.
 - **Tones** at ten pairs of rates and four pitches, up to 0.458 of the lower rate: their size
   within 0.001 dB, no delay, and what is left when the tone is taken away under -130 dB.
 - **Pitches that the lower rate cannot hold,** from just above its half: under -130 dB.

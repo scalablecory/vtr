@@ -340,7 +340,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Forks you start share your tree. Give each a set small enough to run its own checks
   (mutation specs included) before it reports, and state the edit rule in its brief:
   files change only through Write and Edit; a script may compute content into the
-  scratchpad, which the fork then Writes. A mutation entry is a claim until `mutate.py`
+  scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
+  (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
   shows it `[killed]`; commit only run entries.
 
 ## Quality

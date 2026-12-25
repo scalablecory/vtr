@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Destroying a coroutine that waits in a `when_all` destroys the children that have not
+  ended, as destroying one that awaits a single task does. It was an assertion that ended
+  the program, so a coroutine could be given up or not depending on where it waited. No
+  frame grows.
 - Fix: a `when_all` whose second or later wrapper frame was refused leaked the wrappers
   made before it, with their tasks. They are freed in the unwinding.
 - An object after `std::allocator_arg`, or from `coroutine_frame_allocator()`, that is no

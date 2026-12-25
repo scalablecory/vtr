@@ -151,14 +151,26 @@ private:
       samples[before + i] = good ? piece[i * apart] : 0;
       highest = good ? std::max(highest, fmath::fabs(sample)) : highest;
     }
+    std::array<double, before + piece_frames> wide; // NOLINT: written before it is read
+    for (std::size_t i = 0; i < before + count; ++i)
+      wide[i] = static_cast<double>(samples[i]);
     for (std::size_t place = stride_; place < detail::peak_places; place += stride_) {
+      // Tap by tap over the piece, and not sample by sample: each sample's sum has the same
+      // terms in the same order, and the compiler can work on several samples at once. Four
+      // taps for each turn, so that the sums are not stored and loaded for each.
       const auto& taps = detail::peak_filter[place - 1];
-      for (std::size_t i = 0; i < count; ++i) {
-        double sum = 0;
-        for (std::size_t tap = 0; tap < detail::peak_taps; ++tap)
-          sum += static_cast<double>(taps[tap]) * static_cast<double>(samples[i + tap]);
-        highest = std::max(highest, fmath::fabs(sum));
+      std::array<double, piece_frames> sums{};
+      for (std::size_t tap = 0; tap < detail::peak_taps; tap += 4) {
+        const double one = static_cast<double>(taps[tap]), two = static_cast<double>(taps[tap + 1]),
+                     three = static_cast<double>(taps[tap + 2]),
+                     four = static_cast<double>(taps[tap + 3]);
+        const double* const from = wide.data() + tap;
+        for (std::size_t i = 0; i < count; ++i)
+          sums[i] = sums[i] + one * from[i] + two * from[i + 1] + three * from[i + 2] +
+                    four * from[i + 3];
       }
+      for (std::size_t i = 0; i < count; ++i)
+        highest = std::max(highest, fmath::fabs(sums[i]));
     }
     peak = highest;
     for (std::size_t i = 0; i < before; ++i)

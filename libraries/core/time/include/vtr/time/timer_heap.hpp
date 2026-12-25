@@ -15,8 +15,13 @@
 namespace vtr::time {
 
 // A node lives in its waiter's frame or operation state; the heap never owns it. Erase
-// it before destroying it.
+// it before destroying it. The heap points at its nodes, so one stays where it was made:
+// it is neither copied nor moved, and nor is a type that derives from it.
 struct timer_node {
+  timer_node() noexcept = default;
+  timer_node(const timer_node&) = delete;
+  timer_node& operator=(const timer_node&) = delete;
+
   instant when{};
   [[nodiscard]] bool armed() const noexcept { return prev_ != nullptr; }
 

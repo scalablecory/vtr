@@ -51,7 +51,11 @@ The order is the close-out's ("Limitations and recommended order of further work
       decimation and delay as separate components, and must oversample the detector,
       the gain calculation and the wet correction. Its latency, startup and drain, and
       storage are queried. Dry and wet paths, and transitioning banks, stay aligned.
-      Choose the factor from measurements. Not an approved deferral.
+      Choose the factor from measurements. Not an approved deferral. The filter
+      component's first users are the loops of `audio-meter` (`loudness.hpp`,
+      `true_peak.hpp`) and `signal-resample`, with their reference tests; what the three
+      share and where they differ is in the self-review
+      `plan/self-reviews/2026-12-24-12m-audio.md`, at its end.
 - [ ] Specify support across 10 to 192 kHz: coefficient generation and behaviour near
       Nyquist. Float32 I/O, binary64 internals, invalid samples and fractional rates are
       tested for the current components; rate-changing composition and the alias gap

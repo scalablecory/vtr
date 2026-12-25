@@ -129,9 +129,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
-      - `running.destroy(); // nobody will call it back: the loop has nothing left` breaks
-        2: wanted a `destroy()` that works wherever the coroutine waits; in a `when_all`
-        it panics.
+  - [x] `running.destroy()` works in a `when_all` as well: the children that have not ended
+        are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
         in a hosted build (decision 0113 item 5; `tests/consumer/`).
 - [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
@@ -392,17 +391,11 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted `time::system_clock`.
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] A copy of an armed `timer_node` copies its links (found with this guide,
-        2026-12-24): after `stove.insert(a); pot b = a;`, `b.armed()` is true,
-        `stove.erase(b)` empties the list while `a` still says that it is in it, and a
-        `std::vector<pot>` that grows leaves the list pointing at freed memory
-        (AddressSanitizer: "heap-use-after-free" in `timer_heap::link`). Wanted: a node
-        that cannot be copied or moved.
-  - [ ] Durations take a floating value and cut it in silence (found by a reader,
-        2026-12-24): `seconds(0.5)` and `seconds(1) * 0.5` are 0, `milliseconds(1.9)` is
-        1 ms. GCC warns only with `-Wconversion`, and Clang by itself only for a literal.
-        The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
-        integers only.
+  - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
+        armed one copied its links, found with this guide, 2026-12-24).
+  - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
+        and `seconds(1) * 0.5` do not compile (decision 0252 item 22; they were cut to
+        whole numbers in silence, found by a reader, 2026-12-24).
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
       one way to say no, and late reads that a debug build shows. Decision 0251. The target
       examples are the guide's own: `arena_example.cpp`, `arena_large.cpp`,
@@ -676,6 +669,14 @@ Each batch of 12l appends its components' items under its own heading below.
         them against an image's size.
       - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
         around.
+  - [ ] The Linux lead's callers may take the one-number texts (decision 0253 item 3) in
+        place of an array, a length and a `string_view`; none has to: `log`
+        (`log/text.hpp`, `detail/text_impl.hpp`), `json` (`detail/writer_impl.hpp`),
+        `color` (`hex.hpp`), `http` (`detail/request_head.hpp`,
+        `detail/server_response.hpp`, `handler.hpp`), `http2` (`detail/server_answer.hpp`),
+        `mdns` (`detail/responder_impl.hpp`, twice) and `web` (`fetch.hpp`,
+        `src/time_page.cpp`). Compare the image's size with each: a text object has a
+        length and a zero that a bare array has not.
 - [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
       bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
       a `run` that decides one thing and returns. `http`'s request head is its only user in
@@ -2189,8 +2190,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `loudness` at 96 kHz takes 809,200 instructions for 10 ms, where it took 3,030,310
             (2026-12-25): the standard's low-pass, several samples at a time and without the
             taps that are 0. The README says why that rate costs more.
-      - [ ] MEASURE: `collect.py --runs 5 --filter loudness audio_meter_bench`, under a
-            minute: the time at 96 kHz in the README is from a busy machine.
+      - [x] `true_peak` takes 599,110 instructions for 10 ms at 48 kHz, where it took
+            1,917,768 (2026-12-25): its sums are made for several samples at a time.
+      - [ ] MEASURE: `collect.py --runs 5 audio_meter_bench signal_resample_bench audio_bench`,
+            about 2 minutes: the times of `loudness` at 96 kHz and `true_peak` are from a busy
+            machine, and those of the resampler and the player are from before it got faster.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2225,6 +2229,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
       - [x] Its times in the README, from a quiet machine (`signal_resample_bench`,
             2026-12-25).
+      - [x] From 192,000 to 48,000 it takes 3,374,087 instructions for 10 ms, where it took
+            5,037,270 (2026-12-25): a place that is a row of the table takes that row. Its new
+            times wait with those of `audio-meter`.
       - [ ] A processor without a floating-point unit wants a shorter filter.
       - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
