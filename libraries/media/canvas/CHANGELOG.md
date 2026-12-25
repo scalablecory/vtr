@@ -1,0 +1,18 @@
+# Changelog: canvas
+
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- The first version: a surface of 0x00RRGGBB pixels with a clip, fills, anti-aliased
+  rounded rectangles, rings, arcs and strokes (a check, a cross), blending in linear
+  light, text in text-grid's vtr-8x16 font, and presenting a rectangle to any GOP pixel
+  format.
+- `zoned_sink`: decision 0244's operations drawn as they live: a status bar, a waterfall
+  of the last seconds and zones of evolving lines, painted by its task only while
+  something moves.
+- `USAGE.md`, the usage guide, with its tested example `zoned_display`.
+- Known hazards: a zone with every slot live counts later operations without a line; an
+  end whose start the sink never saw changes no line; bars of one lane overlap.

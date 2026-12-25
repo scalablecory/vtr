@@ -3,7 +3,7 @@
 Color, text on a framebuffer, and audio signal processing: from section arithmetic up to
 the Contour enhancement profile. Each library's README cites the decision records behind
 it. Every library here is portable and allocates nothing (storage belongs to the caller),
-and all but `text-grid` are header-only.
+and all but `text-grid` and `canvas` are header-only.
 
 | Library | What it is for |
 |---|---|
@@ -11,6 +11,7 @@ and all but `text-grid` are header-only.
 | [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
 | [`signal-filter`](signal-filter/README.md) | Normalized second-order section arithmetic, independent of audio formats and sample rates |
 | [`text-grid`](text-grid/README.md) | A scrolling text grid in the vtr-8x16 font over a caller's framebuffer, any 8-8-8 or bit-mask pixel format |
+| [`canvas`](canvas/README.md) | Anti-aliased shapes, linear-light blending and text on a back buffer, presented to a framebuffer; the zoned display of the log's operations |
 | [`filter-design`](filter-design/README.md) | Preparing section coefficients (the design step), checked before any processing |
 | [`audio-sample`](audio-sample/README.md) | PCM and float sample conversion |
 | [`wav`](wav/README.md) | RIFF/WAVE files, their samples through `audio-sample` |
@@ -35,7 +36,8 @@ gain-curve      <- audio-dynamics
 audio-dynamics  <- contour
 audio-sample    <- wav
 color           <- theme
-audio-meter, text-grid: nothing in the area
+text-grid       <- canvas
+audio-meter: nothing in the area
 ```
 
 The `DEPS` of each `CMakeLists.txt` are the source.

@@ -1,0 +1,337 @@
+// The zoned display (decision 0244's operations on a screen): a log sink that draws `log`'s
+// operations as they live, on a canvas surface (surface.hpp) presented to a framebuffer
+// (present.hpp). A host chooses it at compile time in place of text_grid's log_sink; a
+// program that does not pays nothing for it.
+//
+// The screen, top to bottom: a status bar (the host's text at the left, the operations in
+// flight and served at the right); a waterfall of the last `window` (4 s), a lane per
+// subsystem (a lane is a log category), each operation a bar from its start to its end that
+// grows while it is open; then zones, full-width bands each holding some lanes' operations
+// as lines that evolve: an activity ring while live, a check when done, a cross when
+// failed, a dash when cancelled, a "?" when its end was lost, a dot for a one-shot event;
+// its start time, category, label (the start's message), current state (the last
+// progress's message, then the end's), and its duration, ticking while live. The newest
+// lines fill a zone from its foot; a live line older than those is pinned at the foot until
+// it ends, so nothing in flight scrolls away. Statuses differ in shape and lightness, never
+// only in hue.
+//
+// A drop warning (log::kind::drops, decision 0244 item 9: a core's ring lost records)
+// makes every open line and bar "unknown": its end may be among the lost records. An end
+// that still comes ends it as usual.
+//
+// Painting: write and status change the model only (they run in the log's drain and the
+// host's tasks); paint() draws what changed into the surface and presents only the
+// rectangles it drew. A row is redrawn when what it shows changes (its text, its state, its
+// ring's phase, its ticking duration), the waterfall while a bar is inside the window. The
+// paint task (below) paints every `frame_interval` while something is live or a bar is in
+// the window, and otherwise sleeps until a write or the status is due: a still screen costs
+// nothing.
+//
+// One core, like text_grid's sink: the sink, its surface and the paint task run on one
+// executor. The sink allocates nothing: it holds bounded line slots per zone and bar slots
+// per lane (Limits in the README); the surface's pixels and the framebuffer are the caller's
+// and must outlive it.
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <vtr/canvas/surface.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/timer.hpp>
+#include <vtr/log/console.hpp>
+#include <vtr/log/record.hpp>
+#include <vtr/text_grid/pixel.hpp>
+#include <vtr/time/time.hpp>
+
+namespace vtr::canvas {
+
+// The shortest time between two frames of the paint task while something moves.
+inline constexpr time::duration frame_interval = time::milliseconds(50);
+// How often the paint task asks its status source for the status bar's text.
+inline constexpr time::duration zoned_status_period = time::seconds(1);
+
+// The most lanes, zones, line slots a zone keeps, and bar slots a lane keeps.
+inline constexpr std::size_t max_lanes = 8;
+inline constexpr std::size_t max_zones = 4;
+inline constexpr std::size_t zone_lines = 32;
+inline constexpr std::size_t lane_bars = 48;
+// The bytes a line keeps of its label and of its state; longer texts are cut.
+inline constexpr std::size_t label_bytes = 64;
+inline constexpr std::size_t state_bytes = 48;
+
+// The colours the display draws with, 0xRRGGBB: the host's theme gives them (each a role
+// of vtr::theme in hello-web).
+struct zoned_palette {
+  color ground = 0x0b0e13;      // behind everything
+  color bar = 0x121722;         // the status bar
+  color panel = 0x0f131b;       // a zone's band
+  color track = 0x10151f;       // a lane's track in the waterfall
+  color live_row = 0x141a26;    // a live line's row
+  color border = 0x1e2533;      // rules between parts, a zone's outline, the ring's track
+  color text = 0xf2f5f9;        // names, live durations, counts
+  color text_soft = 0xa9b4c4;   // an ended line's state, the host's status text
+  color text_faint = 0x8794a8;  // times, captions, ended durations
+  color success = 0x5bd19a;     // a done line's check
+  color danger = 0xff7a6b;      // a failed line's cross and bar
+  color danger_text = 0xff9a8e; // a failed line's state
+  color warning = 0xf5b26b;     // an unknown line's mark, state and bar
+};
+
+// A lane: the log category whose operations it shows, its name (at most 6 characters
+// fit), its colour, and the zone its lines go to. `served`: its done operations count as
+// served in the status bar.
+struct lane_spec {
+  std::uint16_t category = 0;
+  std::string_view name;
+  color ink = 0;
+  std::uint8_t zone = 0;
+  bool served = false;
+};
+
+// A zone: its name and its share of the height the zones take (its weight over the sum).
+struct zone_spec {
+  std::string_view name;
+  std::uint8_t weight = 1;
+};
+
+// What the display shows (static: the spans must outlive the sink). Records of a category
+// no lane names are not drawn (the console shows them).
+struct zoned_config {
+  std::span<const lane_spec> lanes;
+  std::span<const zone_spec> zones;
+  zoned_palette palette{};
+  time::duration window = time::seconds(4); // the waterfall's span
+  time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
+
+  // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones, each
+  // lane's zone one of them, a window above zero.
+  [[nodiscard]] bool valid() const noexcept;
+};
+
+// What a line is in now.
+enum class line_state : std::uint8_t {
+  live,      // started, not ended
+  done,      // ended as it should
+  failed,    // ended in a failure
+  cancelled, // ended by its cancellation
+  unknown,   // its end may be among the records a ring dropped
+  event,     // a one-shot record, not an operation
+};
+
+// Counters for the host and the tests: frames drawn, their pixels, what was refused.
+struct zoned_stats {
+  std::uint64_t frames = 0;           // paint() calls that drew anything
+  std::uint64_t still = 0;            // paint() calls that found nothing to draw
+  std::uint64_t rows_drawn = 0;       // zone rows redrawn
+  std::uint64_t pixels_presented = 0; // pixels copied to the framebuffer
+  std::uint64_t untracked = 0;        // operations started when every slot of a zone was live
+  std::uint64_t orphans = 0;          // ends and progress of no line the sink holds
+  std::uint64_t frame_ns_last = 0;    // the paint task's timing of its frames
+  std::uint64_t frame_ns_max = 0;
+  std::uint64_t frame_ns_total = 0;
+};
+
+// A writing log sink (log::writing_sink) that draws operations in zones (the header
+// comment).
+class zoned_sink {
+public:
+  // Over `canvas` (the back buffer, as large as the screen) presented to `screen` (its
+  // pixel (x, y) at the framebuffer's (x, y)); both must outlive the sink, and `config`'s
+  // spans too. An invalid config, or a surface under min_width by min_height, draws nothing.
+  zoned_sink(surface canvas, text_grid::framebuffer_view screen,
+             const zoned_config& config) noexcept;
+  zoned_sink(const zoned_sink&) = delete;
+  zoned_sink& operator=(const zoned_sink&) = delete;
+
+  // The smallest surface the layout fits.
+  static constexpr std::uint32_t min_width = 640;
+  static constexpr std::uint32_t min_height = 400;
+
+  // Takes `rec` into the model (the header comment).
+  void write(const log::record& rec) noexcept;
+  // Sets the status bar's text (its left part).
+  void status(std::string_view text) noexcept;
+  // From `since` on, start times show UTC, as log_sink::set_utc_offset.
+  void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
+    clock_.set(utc_minus_monotonic, false, since);
+  }
+  // From `since` on, start times show UTC marked approximate (`~HH:MM:SS.cc`).
+  void set_approximate_utc_offset(time::duration utc_minus_monotonic,
+                                  time::instant since) noexcept {
+    clock_.set(utc_minus_monotonic, true, since);
+  }
+  // From `since` on, back to uptime.
+  void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
+
+  // Whether paint(now) would draw anything: something changed, or something moves.
+  [[nodiscard]] bool dirty() const noexcept { return changed_ || moving(); }
+  // Whether something on the screen moves with time: a live line, or a bar in the window
+  // of the last frame drawn.
+  [[nodiscard]] bool moving() const noexcept { return live_ != 0 || bars_shown_; }
+  // Draws what changed since the last paint as the screen is at `now` and presents it;
+  // whether it drew anything.
+  bool paint(time::instant now) noexcept;
+  // Records a frame's duration as the paint task timed it.
+  void timed(time::duration took) noexcept;
+
+  // The operations in flight (live lines and untracked ones) and the served count.
+  [[nodiscard]] std::uint32_t in_flight() const noexcept { return live_ + untracked_live_; }
+  [[nodiscard]] std::uint64_t served() const noexcept { return served_; }
+  [[nodiscard]] const zoned_stats& stats() const noexcept { return stats_; }
+  [[nodiscard]] bool drawing() const noexcept { return drawable_; }
+  // How many rows zone `zone` shows (0 for no such zone).
+  [[nodiscard]] std::uint32_t zone_rows(std::size_t zone) const noexcept;
+  // The columns of text the status bar's left part holds.
+  [[nodiscard]] std::uint32_t status_columns() const noexcept { return status_columns_; }
+
+  // One shown row of a zone, as a test reads it: its line's id, state, texts and duration,
+  // or an empty row (id 0). For tests and the screen reader's checks.
+  struct row_view {
+    std::uint32_t id = 0;
+    line_state state = line_state::live;
+    bool pinned = false;
+    std::string_view start, category, label, text;
+  };
+  // Row `row` (0 at the top) of zone `zone` as the last paint showed it.
+  [[nodiscard]] row_view shown(std::size_t zone, std::size_t row) const noexcept;
+
+  // While the paint task sleeps with nothing to paint, a write or a status requests
+  // cancellation of `src` (null: none). For the paint task only.
+  void set_waker(io::cancel_source* src) noexcept { waker_ = src; }
+
+private:
+  struct line {
+    std::uint32_t id = 0;    // its operation's id; 0: a free slot
+    std::uint32_t order = 0; // when it was made, in the sink's count of lines
+    time::instant started{}, ended{};
+    line_state state = line_state::live;
+    std::uint8_t lane = 0;
+    std::uint8_t label_used = 0, text_used = 0, start_used = 0;
+    char label[label_bytes];
+    char text[state_bytes]; // the current state: a progress's or the end's message
+    char start[13];         // the start time as written (`HH:MM:SS.mmm`, `+S.mmm`, ...)
+  };
+  struct bar {
+    std::uint32_t id = 0; // its operation's; 0: a free slot
+    time::instant started{}, ended{};
+    line_state state = line_state::live;
+  };
+  struct zone_rows_t {
+    std::array<line, zone_lines> lines{};
+    std::uint32_t rows = 0;                      // rows shown, from the layout
+    std::array<std::uint64_t, zone_lines> sig{}; // each row's signature as last drawn
+    std::array<std::int16_t, zone_lines> slot{}; // each row's line slot (-1: empty), last paint
+    std::array<bool, zone_lines> pinned{};       // whether that row was pinned
+    std::uint64_t header_sig = 0;
+    rect area{}, header{}, body{};
+  };
+  struct layout_t {
+    std::int32_t scale = 1;
+    rect status{}, waterfall{}, tracks{};
+    std::int32_t lane_top = 0, lane_pitch = 0, lane_height = 0;
+    std::int32_t row_height = 0;
+  };
+
+  [[nodiscard]] int lane_of(std::uint16_t category) const noexcept;
+  line* find(std::uint32_t id) noexcept;
+  bar* find_bar(std::size_t lane, std::uint32_t id) noexcept;
+  line* take(std::size_t zone) noexcept;
+  void begin(const log::record& rec, std::size_t lane, line_state state) noexcept;
+  void end(const log::record& rec, line_state state) noexcept;
+  void lose_open(time::instant at) noexcept;
+  void wake() noexcept;
+  void lay_out() noexcept;
+  void select_rows(std::size_t zone, std::array<std::int16_t, zone_lines>& slots,
+                   std::array<bool, zone_lines>& pinned) const noexcept;
+  void draw_frame() noexcept;
+  void draw_status() noexcept;
+  bool draw_waterfall(time::instant now) noexcept;
+  void draw_zone(std::size_t zone, time::instant now) noexcept;
+  void draw_row(std::size_t zone, std::size_t row, const line* shown, bool pinned,
+                time::instant now) noexcept;
+  void present(const rect& area) noexcept;
+
+  surface canvas_;
+  text_grid::framebuffer_view screen_;
+  zoned_config config_;
+  bool drawable_ = false;
+  layout_t layout_{};
+  std::array<zone_rows_t, max_zones> zones_{};
+  std::array<std::array<bar, lane_bars>, max_lanes> bars_{};
+  std::array<std::uint8_t, max_lanes> next_bar_{};         // each lane's next slot to take
+  std::array<std::uint16_t, max_lanes> lane_live_shown_{}; // live counts as last drawn
+  log::line_clock<true> clock_; // the start times; changed by the setters
+  char status_[160];
+  std::uint8_t status_used_ = 0;
+  std::uint32_t status_columns_ = 0;
+  std::uint32_t lines_made_ = 0;     // every line made, for their order
+  std::uint32_t live_ = 0;           // lines live now
+  std::uint32_t untracked_live_ = 0; // operations started with no slot, not yet ended
+  std::uint64_t served_ = 0;
+  std::uint64_t status_sig_ = 0; // the status bar as last drawn
+  bool changed_ = true;          // something to draw: set by the model, cleared by paint
+  bool painted_ = false;         // the frame (backgrounds, labels) is drawn
+  bool bars_shown_ = false;      // the last frame showed a bar in the window
+  zoned_stats stats_{};
+  io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
+};
+
+// What the paint task asks for the status bar: `refresh(sink, now)` calls sink.status with
+// the host's text. Called on the paint task's core.
+template <class S>
+concept zoned_status_source = requires(S& s, zoned_sink& sink, time::instant now) {
+  { s.refresh(sink, now) } noexcept;
+};
+
+// What the paint task needs from its scheduler: sleeps.
+template <class S>
+concept frame_scheduler = io::timer_service<S>;
+
+namespace detail {
+// Registers the paint task's wake-up source with the sink for one sleep, and takes it back
+// however the sleep ends.
+class frame_waker {
+public:
+  frame_waker(zoned_sink& sink, io::cancel_source& src) noexcept : sink_(&sink) {
+    sink.set_waker(&src);
+  }
+  frame_waker(const frame_waker&) = delete;
+  frame_waker& operator=(const frame_waker&) = delete;
+  ~frame_waker() { sink_->set_waker(nullptr); }
+
+private:
+  zoned_sink* sink_;
+};
+} // namespace detail
+
+// The paint task (the header comment): until `stop`, paints `sink` when it is dirty, at
+// most once per frame_interval, times each frame (zoned_sink::timed), and refreshes the
+// status from `status` every zoned_status_period (the first time at once). With nothing
+// moving and nothing changed it sleeps until a write, a status or the next refresh. Run it
+// as a detached task on the sink's core. Frames: one.
+template <frame_scheduler Timers, zoned_status_source Status>
+vtr::task<void> paint(zoned_sink& sink, Timers& timers, Status& status, io::cancel_token stop) {
+  time::instant status_due = timers.now();
+  while (!stop.requested()) {
+    if (!sink.dirty() && timers.now() < status_due) {
+      io::linked_cancel_source wake(stop);
+      const detail::frame_waker guard(sink, wake.source());
+      co_await io::pause_until(timers, status_due, wake.token());
+      continue;
+    }
+    const time::instant now = timers.now();
+    if (now >= status_due) {
+      status.refresh(sink, now);
+      status_due = now + zoned_status_period;
+    }
+    if (sink.paint(now))
+      sink.timed(timers.now() - now);
+    co_await io::pause_until(timers, now + frame_interval, stop);
+  }
+}
+
+} // namespace vtr::canvas

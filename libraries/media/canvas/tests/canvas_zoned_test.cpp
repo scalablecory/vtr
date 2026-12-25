@@ -1,0 +1,368 @@
+// The zoned display (zoned_sink.hpp): operations into lines (start, progress, done, failed,
+// cancelled, an event, a drop warning), pinning a live line at its zone's foot, a zone with
+// more live operations than slots, the status bar's counts, the pixels a line's mark draws,
+// repainting only what changed (nothing for a still screen), and the paint task's timing.
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/canvas/zoned_sink.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/log/logger.hpp>
+#include <vtr/testing/testing.hpp>
+
+using namespace vtr;
+using namespace vtr::canvas;
+
+namespace {
+
+struct manual_clock {
+  time::instant at{};
+  time::instant now() const noexcept { return at; }
+};
+
+constexpr lane_spec lanes[] = {
+    {.category = log::cat::http.id, .name = "HTTP", .ink = 0x7aaeff, .zone = 0, .served = true},
+    {.category = log::cat::tls.id, .name = "TLS", .ink = 0x6fd6a8, .zone = 0},
+    {.category = log::cat::dns.id, .name = "DNS", .ink = 0x5fd0d8, .zone = 1},
+    {.category = log::cat::ntp.id, .name = "NTP", .ink = 0xb79cff, .zone = 2},
+    {.category = log::cat::dhcp.id, .name = "DHCP", .ink = 0xf5b26b, .zone = 1},
+    {.category = log::cat::mdns.id, .name = "mDNS", .ink = 0xf49ac1, .zone = 1},
+};
+constexpr zone_spec zones[] = {{"Web", 9}, {"Network", 6}, {"Time", 3}};
+constexpr zoned_config config{.lanes = lanes, .zones = zones};
+
+using zoned_logger = log::logger<log::config, log::sinks<zoned_sink&>>;
+
+// A 1024 by 768 screen: the back buffer, the framebuffer (BGR, as QEMU's), the sink and a
+// logger writing to it.
+struct screen {
+  manual_clock clock;
+  std::vector<std::uint32_t> back = std::vector<std::uint32_t>(1024 * 768);
+  std::vector<std::byte> front = std::vector<std::byte>(1024 * 768 * 4);
+  zoned_sink sink{surface(back, 1024, 768, 1024),
+                  {front.data(), 1024, 768, 1024, text_grid::bgrx_8888},
+                  config};
+  zoned_logger lg{time::clock_ref(clock), log::sinks<zoned_sink&>(sink)};
+
+  void drain() { lg.drain_some(256); }
+  void at(std::int64_t ms) { clock.at = time::instant{} + time::milliseconds(ms); }
+  // Drains, then paints at the clock's instant.
+  bool paint() {
+    drain();
+    return sink.paint(clock.at);
+  }
+  // The bottom row of zone `zone`.
+  zoned_sink::row_view foot(std::size_t zone) const {
+    return sink.shown(zone, sink.zone_rows(zone) - 1);
+  }
+  // The front buffer's pixel (x, y) as 0xRRGGBB.
+  std::uint32_t pixel(std::int32_t x, std::int32_t y) const {
+    std::uint32_t v = 0;
+    for (int i = 0; i < 4; ++i)
+      v |= std::uint32_t{static_cast<std::uint8_t>(
+               front[(std::size_t(y) * 1024 + std::size_t(x)) * 4 + std::size_t(i)])}
+           << (8 * i);
+    return v & 0xffffffu;
+  }
+};
+
+std::string text(std::string_view v) { return std::string(v); }
+
+} // namespace
+
+TEST_CASE("zoned: the layout gives each zone rows by its weight; a small surface or an "
+          "invalid config draws nothing") {
+  screen s;
+  REQUIRE(s.sink.drawing());
+  CHECK_EQ(s.sink.zone_rows(0), 9u);
+  CHECK_EQ(s.sink.zone_rows(1), 6u);
+  CHECK_EQ(s.sink.zone_rows(2), 2u);
+  CHECK_EQ(s.sink.zone_rows(3), 0u);
+  std::vector<std::uint32_t> back(639 * 400);
+  zoned_sink small(surface(back, 639, 400, 639), {}, config);
+  CHECK(!small.drawing());
+  const lane_spec stray[] = {{.category = 5, .name = "X", .ink = 1, .zone = 3}};
+  CHECK(!(zoned_config{.lanes = stray, .zones = zones}.valid()));
+  CHECK(!(zoned_config{.lanes = {}, .zones = zones}.valid()));
+  CHECK(!(zoned_config{.lanes = lanes, .zones = {}}.valid()));
+  const zone_spec weightless[] = {{"Web", 0}};
+  const lane_spec one[] = {{.category = 5, .name = "X", .ink = 1, .zone = 0}};
+  CHECK(!(zoned_config{.lanes = one, .zones = weightless}.valid()));
+  CHECK(!(zoned_config{.lanes = one, .zones = zones, .window = time::duration{}}.valid()));
+  CHECK((zoned_config{.lanes = one, .zones = zones}.valid()));
+  std::vector<std::uint32_t> big(1024 * 768);
+  zoned_sink refused(surface(big, 1024, 768, 1024), {},
+                     zoned_config{.lanes = stray, .zones = zones});
+  CHECK(!refused.drawing());
+  CHECK(!refused.paint(time::instant{}));
+}
+
+TEST_CASE("zoned: an operation's line goes live at its zone's foot, takes its progress, and "
+          "ends with its result") {
+  screen s;
+  s.at(1204);
+  auto get = s.lg.start<log::cat::http, "GET {path}">(std::string_view("/now"));
+  s.paint();
+  zoned_sink::row_view row = s.foot(0);
+  CHECK_EQ(row.id, get.id().value);
+  CHECK(row.state == line_state::live);
+  CHECK_EQ(text(row.label), "GET /now");
+  CHECK_EQ(text(row.category), "HTTP");
+  CHECK_EQ(text(row.start), "+1.204");
+  CHECK_EQ(text(row.text), "");
+  CHECK_EQ(s.sink.in_flight(), 1u);
+  CHECK(s.sink.moving());
+  get.progress<"fetching {host}">(std::string_view("upstream.test"));
+  s.paint();
+  CHECK_EQ(text(s.foot(0).text), "fetching upstream.test");
+  s.at(1247);
+  get.done<"{code}">(std::uint16_t{200});
+  s.paint();
+  row = s.foot(0);
+  CHECK(row.state == line_state::done);
+  CHECK_EQ(text(row.text), "200");
+  CHECK_EQ(s.sink.in_flight(), 0u);
+  CHECK_EQ(s.sink.served(), 1u);
+  // Lines of other zones' lanes go to theirs.
+  auto lookup = s.lg.start<log::cat::dns, "A {name}">(std::string_view("up.test"));
+  s.paint();
+  CHECK_EQ(text(s.foot(1).label), "A up.test");
+  CHECK_EQ(s.foot(0).id, get.id().value);
+  lookup.done<"1 answer">();
+}
+
+TEST_CASE("zoned: a failed operation is a cross, a cancelled one a dash, and only a done "
+          "one of a served lane counts as served") {
+  screen s;
+  {
+    auto a = s.lg.start<log::cat::http, "GET /a">();
+    auto b = s.lg.start<log::cat::http, "GET /b">();
+    auto c = s.lg.start<log::cat::tls, "handshake">();
+    a.failed<"upstream timed out">();
+    c.done<"TLS 1.3">();
+    (void)b; // ends cancelled when it goes
+  }
+  s.paint();
+  const std::uint32_t rows = s.sink.zone_rows(0);
+  CHECK(s.sink.shown(0, rows - 3).state == line_state::failed);
+  CHECK_EQ(text(s.sink.shown(0, rows - 3).text), "upstream timed out");
+  CHECK(s.sink.shown(0, rows - 2).state == line_state::cancelled);
+  CHECK(s.sink.shown(0, rows - 1).state == line_state::done);
+  CHECK_EQ(s.sink.served(), 0u); // TLS is not a served lane, and /a failed
+  CHECK_EQ(s.sink.in_flight(), 0u);
+}
+
+TEST_CASE("zoned: an event of a lane's category is a line of its own; records of other "
+          "categories are not drawn") {
+  screen s;
+  s.lg.info<log::cat::mdns, "answer {name}">(std::string_view("vtr.local"));
+  s.lg.info<log::cat::app, "started">();
+  s.paint();
+  CHECK(s.foot(1).state == line_state::event);
+  CHECK_EQ(text(s.foot(1).label), "answer vtr.local");
+  CHECK_EQ(s.foot(0).id, 0u);
+  CHECK(s.foot(0).label.empty());
+  CHECK_EQ(s.sink.in_flight(), 0u);
+  CHECK(s.sink.moving()); // its tick in the waterfall moves until it leaves
+}
+
+TEST_CASE("zoned: a live line older than the zone's newest is pinned at its foot until it "
+          "ends") {
+  screen s;
+  auto stream = s.lg.start<log::cat::http, "GET /log (event stream)">();
+  for (int i = 0; i < 12; ++i) {
+    auto page = s.lg.start<log::cat::http, "GET /{i}">(i);
+    page.done<"200">();
+  }
+  s.paint();
+  const std::uint32_t rows = s.sink.zone_rows(0);
+  const zoned_sink::row_view foot = s.foot(0);
+  CHECK_EQ(foot.id, stream.id().value);
+  CHECK(foot.pinned);
+  CHECK(foot.state == line_state::live);
+  // Above it the newest lines, oldest first: /4 to /11.
+  CHECK_EQ(text(s.sink.shown(0, rows - 2).label), "GET /11");
+  CHECK_EQ(text(s.sink.shown(0, 0).label), "GET /4");
+  CHECK(!s.sink.shown(0, 0).pinned);
+  stream.done<"closed by peer">();
+  s.paint();
+  CHECK_EQ(text(s.foot(0).label), "GET /11"); // ended, it scrolls away with the rest
+  for (std::uint32_t row = 0; row < rows; ++row)
+    CHECK(!s.sink.shown(0, row).pinned);
+}
+
+TEST_CASE("zoned: live lines past a zone's rows are pinned but for its newest row") {
+  screen s;
+  // The Time zone has two rows: three live queries, then a done one.
+  auto q1 = s.lg.start<log::cat::ntp, "query 1">();
+  auto q2 = s.lg.start<log::cat::ntp, "query 2">();
+  auto q3 = s.lg.start<log::cat::ntp, "query 3">();
+  auto q4 = s.lg.start<log::cat::ntp, "query 4">();
+  q4.done<"offset 1 ms">();
+  s.paint();
+  REQUIRE(s.sink.zone_rows(2) == 2u);
+  CHECK_EQ(text(s.sink.shown(2, 0).label), "query 4"); // the newest keeps its row
+  CHECK(!s.sink.shown(2, 0).pinned);
+  CHECK_EQ(text(s.sink.shown(2, 1).label), "query 1"); // the oldest live one pinned
+  CHECK(s.sink.shown(2, 1).pinned);
+  CHECK_EQ(s.sink.in_flight(), 3u);
+  q1.done<"ok">();
+  q2.done<"ok">();
+  q3.done<"ok">();
+}
+
+TEST_CASE("zoned: a zone with every slot live counts the next operations in flight without a "
+          "line, and their ends bring the count back") {
+  screen s;
+  std::vector<decltype(s.lg.start<log::cat::dhcp, "op {i}">(0))> ops;
+  for (int i = 0; i < 40; ++i)
+    ops.push_back(s.lg.start<log::cat::dhcp, "op {i}">(i));
+  s.drain();
+  CHECK_EQ(s.sink.in_flight(), 40u);
+  CHECK_EQ(s.sink.stats().untracked, 8u);
+  for (auto& op : ops)
+    op.done<"ack">();
+  s.drain();
+  CHECK_EQ(s.sink.in_flight(), 0u);
+  CHECK_EQ(s.sink.stats().orphans, 0u);
+}
+
+TEST_CASE("zoned: a ring's drop warning makes open lines unknown; an end that still comes ends "
+          "them") {
+  screen s;
+  auto open = s.lg.start<log::cat::http, "GET /slow">();
+  auto ended = s.lg.start<log::cat::http, "GET /fast">();
+  ended.done<"200">();
+  s.drain();
+  s.lg.refuse(3); // three records lost on this core: the drain reports them
+  s.lg.info<log::cat::app, "after">();
+  s.paint();
+  const std::uint32_t rows = s.sink.zone_rows(0);
+  CHECK(s.sink.shown(0, rows - 2).state == line_state::unknown);
+  CHECK_EQ(text(s.sink.shown(0, rows - 2).text), "unknown: records were lost");
+  CHECK(s.sink.shown(0, rows - 1).state == line_state::done);
+  CHECK_EQ(s.sink.in_flight(), 0u);
+  open.done<"200">();
+  s.paint();
+  CHECK(s.sink.shown(0, rows - 2).state == line_state::done);
+  CHECK_EQ(s.sink.served(), 2u);
+}
+
+TEST_CASE("zoned: a line's mark draws the check, the cross and the ring in their colours") {
+  screen s;
+  auto ok = s.lg.start<log::cat::http, "GET /ok">();
+  auto bad = s.lg.start<log::cat::http, "GET /bad">();
+  auto live = s.lg.start<log::cat::http, "GET /live">();
+  ok.done<"200">();
+  bad.failed<"502">();
+  s.paint();
+  // Count each colour's pixels in the framebuffer: the marks are the only ones drawn in
+  // success and danger, and the live ring's arc in the lane's colour beside its text.
+  std::size_t success = 0, danger = 0;
+  for (std::int32_t y = 0; y < 768; ++y)
+    for (std::int32_t x = 0; x < 1024; ++x) {
+      success += s.pixel(x, y) == config.palette.success ? 1 : 0;
+      danger += s.pixel(x, y) == config.palette.danger ? 1 : 0;
+    }
+  CHECK(success >= 8);
+  CHECK(danger >= 8);
+  // The back buffer reached the framebuffer whole.
+  bool same = true;
+  for (std::size_t i = 0; i < s.back.size(); i += 97)
+    same = same && s.pixel(static_cast<std::int32_t>(i % 1024),
+                           static_cast<std::int32_t>(i / 1024)) == s.back[i];
+  CHECK(same);
+  live.done<"200">();
+}
+
+TEST_CASE("zoned: a still screen paints nothing, a live line repaints its row, and the "
+          "waterfall stops once its bars leave the window") {
+  screen s;
+  CHECK(s.paint()); // the first frame
+  CHECK(!s.sink.dirty());
+  CHECK(!s.paint());
+  CHECK_EQ(s.sink.stats().still, 1u);
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  s.paint();
+  const std::uint64_t rows = s.sink.stats().rows_drawn;
+  const std::uint64_t pixels = s.sink.stats().pixels_presented;
+  s.at(50); // the ring turns and the duration ticks: its row alone, and the waterfall
+  CHECK(s.paint());
+  CHECK_EQ(s.sink.stats().rows_drawn, rows + 1);
+  CHECK(s.sink.stats().pixels_presented - pixels < 1024u * 300u);
+  op.done<"200">();
+  s.at(60);
+  s.paint();
+  CHECK(s.sink.dirty()); // its bar is in the window
+  s.at(4100);
+  CHECK(s.paint()); // the bar leaves: one more frame
+  CHECK(!s.sink.dirty());
+  const std::uint64_t still = s.sink.stats().still;
+  CHECK(!s.paint());
+  CHECK_EQ(s.sink.stats().still, still + 1);
+}
+
+TEST_CASE("zoned: the status bar shows the host's text and the counts") {
+  screen s;
+  s.sink.status("vtr.local 192.168.100.20");
+  auto a = s.lg.start<log::cat::http, "GET /">();
+  s.paint();
+  const std::uint64_t before = s.sink.stats().pixels_presented;
+  s.sink.status("vtr.local 192.168.100.20"); // the same text: nothing to redraw
+  s.at(1);
+  a.done<"200">();
+  s.paint();
+  CHECK(s.sink.stats().pixels_presented > before);
+  CHECK_EQ(s.sink.served(), 1u);
+  CHECK(s.sink.status_columns() >= 60u);
+}
+
+namespace {
+struct counting_status {
+  int calls = 0;
+  void refresh(zoned_sink& sink, time::instant) noexcept {
+    ++calls;
+    sink.status("host");
+  }
+};
+void settle(exec::executor& ex) {
+  for (int i = 0; i < 1000; ++i) {
+    std::size_t n = ex.fire_timers();
+    n += ex.run_ready(1);
+    if (n == 0 && !ex.has_ready())
+      return;
+  }
+  const bool settled = false;
+  CHECK(settled);
+}
+} // namespace
+
+TEST_CASE("zoned: the paint task draws a frame each interval while a line is live, and sleeps "
+          "until the status is due when nothing moves") {
+  screen s;
+  exec::executor ex{time::clock_ref(s.clock)};
+  io::cancel_source stop;
+  counting_status status;
+  ex.spawn(paint(s.sink, ex, status, stop.token()), "paint");
+  settle(ex);
+  CHECK_EQ(status.calls, 1);
+  CHECK_EQ(s.sink.stats().frames, 1u);
+  s.clock.at = s.clock.at + frame_interval;
+  settle(ex);
+  CHECK(ex.next_timer() == time::instant{} + zoned_status_period); // asleep, no poll
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  s.drain();
+  CHECK(ex.has_ready()); // the write woke it
+  settle(ex);
+  const std::uint64_t frames = s.sink.stats().frames;
+  for (int i = 1; i <= 4; ++i) {
+    s.clock.at = s.clock.at + frame_interval;
+    settle(ex);
+  }
+  CHECK_EQ(s.sink.stats().frames, frames + 4);
+  op.done<"200">();
+  s.drain();
+  stop.request_cancel();
+  settle(ex);
+}

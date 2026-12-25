@@ -37,7 +37,7 @@
                  "partition", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "gain-curve", "audio-dynamics",
-                 "audio-meter", "audio-transition", "text-grid", "charconv", "json", "parse"],
+                 "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "parse"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive"],
     "hosted": ["allocators-hosted", "gheap-linux", "log-linux", "malloc-shim", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring", "x509-linux"],

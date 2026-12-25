@@ -1,0 +1,145 @@
+# canvas
+
+Status: experimental (0.1.0). Decision 0244 (the operations the zoned display draws).
+
+Names: target `vtr::canvas`, include `<vtr/canvas/...>`, namespace `vtr::canvas`.
+
+2D drawing on a back buffer in RAM, for a framebuffer someone else found: filled and
+rounded rectangles, anti-aliased rings, arcs with round ends and strokes (a check, a
+cross), alpha blending in linear light, and text in text-grid's vtr-8x16 font; then the
+changed rectangles copied to the framebuffer in its pixel format. On it, the zoned display:
+a log sink that draws `log`'s operations as they live. Portable and freestanding: it
+names no firmware or device, allocates nothing, and draws only when asked. It is not a
+general vector renderer (no paths, curves beyond circles, gradients or images).
+[USAGE.md](USAGE.md) shows it in use.
+
+- A surface: 32-bit 0x00RRGGBB pixels the caller owns, with a clip rectangle that every
+  call respects, whatever coordinates it is given.
+- Shapes covered by the share of each edge pixel they take (a signed distance from the
+  pixel's centre to the outline), blended in linear light.
+- Blending in linear light through two tables made at compile time (light.hpp says why
+  linear light and not Oklab).
+- Text in the text grid's font at integer scales, clipped, cut to a width with an
+  ellipsis; what the font lacks draws as U+FFFD.
+- Presenting a rectangle to any GOP pixel format (a line copy for QEMU's BGR 8:8:8:8),
+  writing the framebuffer once and never reading it.
+- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category, and
+  zones of evolving lines (an activity ring, then a check or a cross); a live line pinned
+  at its zone's foot until it ends; open lines marked unknown after a ring's drops; only
+  what changed repainted, nothing for a still screen.
+
+API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cover`),
+`vtr/canvas/shapes.hpp` (`point`, `fill_rounded`, `arc`, `ring`, `stroke`, `check`,
+`cross`), `vtr/canvas/light.hpp` (`linear_of`, `srgb_of`, `mix_light`),
+`vtr/canvas/text.hpp` (`draw_text`, `draw_glyph`, `text_width`, `glyph_count`,
+`glyph_width`, `glyph_height`, `max_scale`), `vtr/canvas/present.hpp` (`present`),
+`vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `zone_spec`,
+`zoned_palette`, `line_state`, `zoned_stats`, `paint`, `zoned_status_source`,
+`frame_interval`, `zoned_status_period`). The drawing needs `core`, `fmath` and
+text-grid's font; the zoned sink also uses `log` and its timers.
+
+Example: `examples/zoned_display.cpp` (a web server's operations on a 1024 by 768 screen
+in memory, what each zone shows, and the screen saved as an image).
+
+Standards: IEC 61966-2-1 (the sRGB transfer function); UEFI 2.10 12.9 (GOP's pixel
+formats, through text-grid's `pixel_format`).
+
+Untrusted input: log text (peers' names, paths and messages) as UTF-8, and records in any order; fuzzed by `canvas_zoned_fuzz`.
+Footprint gate: `canvas_footprint`.
+
+## Files
+
+- `include/vtr/canvas/surface.hpp`: the surface, rectangles, fills and the one-pixel blend.
+- `include/vtr/canvas/light.hpp`: the sRGB and linear-light tables and the mix.
+- `include/vtr/canvas/shapes.hpp`: rounded rectangles, arcs, rings, strokes, the check and
+  the cross.
+- `include/vtr/canvas/text.hpp`: text in the vtr-8x16 font.
+- `include/vtr/canvas/present.hpp`: the copy of a rectangle to a framebuffer.
+- `include/vtr/canvas/zoned_sink.hpp`: the zoned display's sink, its config and palette,
+  and its paint task.
+- `src/present.cpp`: the copy, one loop per pixel size.
+- `src/zoned_sink.cpp`: the zoned display's model: records into lines and bars.
+- `src/zoned_draw.cpp`: the zoned display's layout and drawing.
+- `tests/canvas_frame.hpp`: a surface framed by guard pixels, for the clipping checks.
+
+## Ownership, cancellation, allocation
+
+The caller owns a surface's pixels and the framebuffer; both must outlive the surface and
+the sink. Nothing allocates. Every drawing call is synchronous and runs to completion.
+One core: a surface or a sink is not for two cores at once nor for an interrupt handler;
+records from several cores reach the sink through `log`'s drain, which serializes them.
+
+`zoned_sink` copies its config; the config's lane and zone spans (and their names) must
+outlive it. The `paint` task is one coroutine frame for the sink's life; it ends at its
+next suspension after `stop`, and its wake-up source is registered with the sink only
+while it sleeps.
+
+### Errors
+
+Nothing throws: every function is `noexcept` and has no failure. Coordinates outside the
+surface are clipped, an invalid surface or config draws nothing (`zoned_sink::drawing()`
+says so), text a peer chose draws as its glyphs or U+FFFD, and records the sink cannot
+place (an end of an operation it never saw, a zone with every slot live) are counted
+(`zoned_stats::orphans`, `untracked`), never refused: they are input a peer controls
+(decision 0096 item 4). No conversion boundaries.
+
+## Limits and frames
+
+A surface's sides are at most `surface::max_side` (32,768); text scales 1 to `max_scale`
+(16); a rounded rectangle with an edge past 2^30 draws nothing. The zoned sink needs at
+least `min_width` by `min_height` (640 by 400), holds at most `max_lanes` (8) lanes and
+`max_zones` (4) zones, `zone_lines` (32) lines per zone and `lane_bars` (48) bars per lane,
+and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state. A zone shows at
+most `zone_lines` rows. The sink's object holds all of it (about 29 KiB on 64-bit); the
+back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a frame at most
+every `frame_interval` (50 ms) while something moves and asks for the status every
+`zoned_status_period` (1 s); a still screen wakes once a second for the status alone.
+
+## Known hazards
+
+- A zone with every slot holding a live line counts later operations in flight without a
+  line (`untracked`); they are not drawn until slots free.
+- Ending an operation whose start the sink never saw changes no line; after a drop warning
+  the lines it left open show "unknown" until their end arrives, if it does.
+- Bars of one lane overlap when their operations do; the waterfall shows the overlap, not
+  each operation apart.
+
+## Not supported
+
+Paths and curves other than circles, gradients, images, sub-pixel text, fonts other than
+vtr-8x16, rotation, reading the framebuffer, big-endian framebuffers (a pixel encoded per
+pixel is still written least significant byte first), more than 8 lanes or 4 zones.
+
+## Verification
+
+- `canvas_test` (22 cases): linear light against the sRGB formula and the round trip of
+  every code, blending at 0, 255 and between, the surface's refusals, fills and text
+  clipped at every edge and at the integer limits, the clip, text pixels per font bit and
+  scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
+  untouched.
+- `canvas_zoned_test` (12 cases): records into lines (start, progress, done, failed,
+  cancelled, event, drops), pinning, slots run out, counts, the marks' pixels, repaint only
+  of what changed, and the paint task's timing.
+- `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding
+  checked.
+
+`tests/README.md` has the evidence per test; the mutations are in `tests/mutations.json`.
+
+## Benchmarks
+
+`canvas_bench`, 1024 by 768 in RAM, BGR 8:8:8:8; linux-clang (Clang 20.1.2, optimized),
+Intel Core i7-4810MQ, 5 runs under the machine lock, 1-minute load 0.09 to 0.53 on 8
+hardware threads; the fastest run's median:
+
+| Benchmark | ns/op |
+|---|---|
+| an activity ring (radius 5.2, 2 wide) and its arc | 3,990 |
+| a rounded rectangle 200 by 10, radius 5, blended at 140 | 17,239 |
+| a line of 74 characters of text | 20,878 |
+| present a whole screen (a line copy) | 263,382 |
+| zoned: the first frame (everything drawn and presented) | 899,617 |
+| zoned: a frame with one live line (its row and the waterfall) | 193,387 |
+| zoned: a still frame (nothing drawn) | 228 |
+
+At one frame per `frame_interval` while something is live, a live line costs about 0.4%
+of a core; a still screen nothing but its once-a-second status.
