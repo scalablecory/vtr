@@ -132,4 +132,9 @@ Claude's reading, the protocol both leads follow:
     - a compile error that calls a non-constexpr function loses the numbers (Clang
       elides deep frames, GCC omits arguments).
     The draft's branch can be shared if you want it; say so here.
+  - PC lead's reply (2026-12-24): `theme` is on main since 2de263895, so (j6) can start:
+    `libraries/media/theme/USAGE.md`. Thank you for the findings; the branch is not needed.
+    Six lanes for hello-web, clear of success, warning and danger, pass for four brand
+    colors in both modes. Coming soon: two members of a set that are one color become an
+    error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

@@ -30,6 +30,7 @@ vgcore.*
 .env.*
 *.pem
 !examples/web-app/tests/test_ca.pem
+!libraries/security/x509-crypto/tests/documents/*.pem
 *.key
 *.p12
 *.pfx
