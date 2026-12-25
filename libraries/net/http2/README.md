@@ -308,12 +308,13 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - HPACK against RFC 7541 Appendix C and the hpack-test-case corpus (`http2_hpack_test`).
 - Framing: 45 frame-error cases, SETTINGS, windows at their limits, CONTINUATION, abuse
   limits, GOAWAY, malformed requests and responses, RFC 9218 ordering
-  (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); prepared sets and
+  (`http2_connection_test`, `http2_priority_test`, `http2_pieces_test`); the edge cases
+  other suites test (10 cases of `http2_edges_test`); prepared sets and
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
   readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
-  window deadline (8 cases of `http2_window_test`); dry
+  window deadline and control frames before DATA (9 cases of `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
   `http2_altsvc_test`) and the written-stream hook (1 case of `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

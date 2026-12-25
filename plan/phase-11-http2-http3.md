@@ -445,6 +445,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             row 2, above); 166 is listed as not supported (13.2.4's "could").
       - [ ] `rfc9000.md` row 178: its PTO-per-space and reset parts are covered; no
             1-RTT PTO before confirmation is the Recovery item's row 8 sub-item above.
+      - [x] The `rfc9113.md` rows but 53: each covered by a case or table entry cited in
+            the survey: 88, 89, 91, 93, 96, 112 rows of `http2_connection_test`'s
+            malformed-request table, 116 and 122 of its response table, 97 a trailer
+            case; 12, 22, 36, 41, 57, 74, 120, 132, 138, 146 in `http2_edges_test` (the
+            connection test was at its 1,500-line limit), 129 in `http2_window_test` (an
+            order of the server's writes). None failed; 22 mutations killed, one
+            defensive survivor (a late response pseudo field refused twice).
+      - [ ] `rfc9113.md` row 53: a client out of stream IDs. `write_request` refuses past
+            2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
+            start its IDs high; a test needs such a constructor argument or a
+            test-only hook.
     - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
           makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
           with a method other than OPTIONS is not refused), 109 (`:authority` with
@@ -460,6 +471,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           in the README's Not supported); `rfc9114.md` 14 (sending grease, a MAY), 24
           (counting abusive frames, a 10.5 MAY), 96 (1xx interim responses, neither
           offered nor listed): each built or listed in its README's Not supported.
+      - [x] `rfc9113.md` 142: a server's stream error on a stream the peer opened whose
+            response has not ended spends `reset_budget` as the peer's reset does
+            (`stream_fail`); one on an answered or refused stream, and a client's, spend
+            none (three `http2_connection_test` cases). 107 and 109: `:path` "*" with a
+            method other than OPTIONS, and userinfo in an http, https or CONNECT
+            `:authority`, are malformed (table rows and accepted twins). 68: the window
+            deadline, `server_config::window_timeout` (the HTTP/2 item above).
       - [x] `rfc9000.md` 162 and 184 are listed in quic's README's Not supported (MAYs:
             an ACK of a packet never sent is still PROTOCOL_VIOLATION; the window stays
             reduced after a spurious loss); 210 is built as `connection::ping()`, driven

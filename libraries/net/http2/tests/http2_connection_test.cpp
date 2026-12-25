@@ -12,6 +12,7 @@ using namespace h2t;
 
 namespace {
 
+// The helpers below are mirrored in http2_edges_test.cpp: change both.
 using server = endpoint<connection_storage<8>>;
 using client = endpoint<connection_storage<8>>;
 
@@ -1075,6 +1076,12 @@ TEST_CASE("h2 client: responses are validated (8.3.2, 8.1.1, 8.6)") {
        true,
        false},
       {"204 with Content-Length", {{":status", "204"}, {"content-length", "3"}}, true, true},
+      {"304 with Content-Length", {{":status", "304"}, {"content-length", "3"}}, true, true},
+      {"two :status", {{":status", "200"}, {":status", "200"}}, true, false},
+      {":status after a regular field",
+       {{":status", "200"}, {"a", "b"}, {":status", "204"}},
+       true,
+       false},
   };
   for (const auto& x : rows) {
     client cl(role::client);

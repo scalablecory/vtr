@@ -68,6 +68,7 @@ struct client_state {
   std::deque<seen> streams;
   io::cancel_source* poke = nullptr;
   bool hold_connection = false; // received DATA is not returned to the connection's window
+  std::vector<http2::frame_header> frames; // every frame received, in order
   bool closed = false;
   void wake() {
     if (poke != nullptr)
@@ -98,7 +99,20 @@ void reopen(client_state& st) {
   st.wake();
 }
 
+// Records the whole frames received, in order (take_events then takes each whole one).
+void note_frames(client_state& st) {
+  const raw_peer& peer = *st.peer;
+  for (std::size_t at = 0; at + http2::frame_header_size <= peer.have;) {
+    const http2::frame_header h = http2::read_frame_header(peer.in.data() + at);
+    if (at + http2::frame_header_size + h.length > peer.have)
+      break;
+    st.frames.push_back(h);
+    at += http2::frame_header_size + h.length;
+  }
+}
+
 void take_events(client_state& st, instant now) {
+  note_frames(st);
   raw_peer& p = *st.peer;
   for (;;) {
     const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
@@ -305,6 +319,29 @@ TEST_CASE("h2 window: a response whose window reopens before each deadline is se
   CHECK_EQ(big.got, 10000u);
   CHECK(big.at - start > seconds(10)); // past five window_timeouts in all
   CHECK_EQ(f.sstats.window_timeouts, 0u);
+}
+
+TEST_CASE("h2 window: a PING answer goes before the DATA its window update lets out") {
+  window_fixture<buffered_h> f(windows(1000));
+  seen& big = get(f.st, "/big");
+  REQUIRE(f.until([&] { return big.got == 1000; }, seconds(1))); // its window spent
+  const std::size_t before = f.st.frames.size();
+  const std::byte opaque[8] = {};
+  raw_peer& p = *f.st.peer;
+  p.used += http2::write_ping(p.spare().data(), opaque, false); // then the WINDOW_UPDATE
+  reopen(f.st);
+  REQUIRE(f.until([&] { return big.got > 1000; }, seconds(1)));
+  std::size_t ack = 0, data = 0;
+  for (std::size_t i = f.st.frames.size(); i-- > before;) {
+    const http2::frame_header& h = f.st.frames[i];
+    if (h.type == http2::frame_type::ping && (h.flags & http2::flags::ack))
+      ack = i;
+    if (h.type == http2::frame_type::data)
+      data = i;
+  }
+  REQUIRE(ack != 0);
+  REQUIRE(data != 0);
+  CHECK(ack < data);
 }
 
 TEST_CASE("h2 window: without window_timeout a closed window holds the response") {

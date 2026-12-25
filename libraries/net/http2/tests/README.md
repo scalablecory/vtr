@@ -13,10 +13,21 @@ What each test checks; the README's Verification is the summary.
 - `http2_connection_test`: 45 frame-error cases, each checked as a connection error
   (GOAWAY with its code) or a stream error (RST_STREAM, no GOAWAY); SETTINGS taking effect
   on acknowledgement; windows at 2^31-1 and one past, negative windows after a SETTINGS
-  change; CONTINUATION in and out; the abuse limits; GOAWAY in both roles; 22 malformed
-  requests and 8 response cases; RFC 9218 ordering; `config::valid` and a connection
-  built with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
+  change; CONTINUATION in and out; the abuse limits (resets the peer's frames make a
+  server send spending the reset budget its own resets spend, CVE-2025-8671, beside
+  streams answered, refused and a client's resets that spend none); GOAWAY in both roles;
+  40 malformed requests (`:path` "*" without OPTIONS, userinfo in `:authority`, empty and
+  colon names, CR, NUL and surrounding whitespace in values, controls, SP and high octets
+  in pseudo fields, differing Content-Length) with their accepted twins, a trailer with a
+  CR, and 11 response cases; RFC 9218 ordering; `config::valid` and a connection built
+  with an invalid config. `http2_priority_test`, `http2_prepared_test` and the
   compile-fail `http2_prepared_refused_*`.
+- `http2_edges_test` (10 cases): survey rows other suites test: HEADERS too short for its
+  pad length or priority fields, an unknown frame inside a field block, a zero-length
+  Huffman value, a RST_STREAM never answered with one, 16 owed RST_STREAM frames held and
+  the 17th ending the connection; in the client role a server's SETTINGS_ENABLE_PUSH of 1,
+  a response over CONTINUATION frames, HEADERS after a response ended, DATA after a 1xx,
+  and frames read after the client's GOAWAY.
 - `http2_heads_test`: a listed `http::prepared_head` goes as its HPACK image, an unlisted
   one field by field (an unlisted head beside a listed one keeps its own fields), and both
   decode to the fields the run-time head has, in order; without an encoder table the image
@@ -56,7 +67,8 @@ What each test checks; the README's Verification is the summary.
   `read_timeout` answered 408 at it for the buffered, streaming and mixed kinds beside
   streams answered as usual, none when unset, a deadline left by an ended request not
   ending the connection, and a negative one refused.
-- `http2_window_test` (8 cases): the window deadline (`window_timeout`), the client driven
+- `http2_window_test` (9 cases): a PING answer written before the DATA its window update
+  lets out (RFC 9113 6.7); the window deadline (`window_timeout`), the client driven
   by hand: a response whose stream window stays closed reset (CANCEL) at the deadline
   while other requests on the connection are answered, two held from different times
   each reset at its own, one held by the connection's window, six on every response

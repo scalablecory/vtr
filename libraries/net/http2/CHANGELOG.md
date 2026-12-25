@@ -14,6 +14,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (RFC 9113 8.3.1); both were accepted.
 Usage guide unchanged: the reset budget and the request checks are below what its
 examples and failure table show.
+- Tests: `http2_edges_test` (10 cases) for the survey rows other suites test, beside new
+  rows of `http2_connection_test`'s request and response tables and a PING-order case in
+  `http2_window_test`.
 - Added: `server_config::window_timeout`, a deadline for a response waiting for
   flow-control window with no DATA of it sent, with no default (zero: none). Past it the
   stream is reset (RST_STREAM CANCEL), a streaming handler still writing stopped, the
