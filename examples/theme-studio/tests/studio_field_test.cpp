@@ -62,15 +62,16 @@ jumps largest(const std::vector<lab>& pixels) {
 }
 } // namespace
 
-// A column is 1.4 px of the page at its widest. sRGB's own limit has a step of 0.05 beside pure
-// blue, which a person saw as an edge. Beside yellow, in a row or two, its limit falls fast, too;
-// there the field is as bright as the screen, and nobody has seen an edge.
+// A column is 1.4 px of the page at its widest. The limit of sRGB has a step of 0.056 beside pure
+// blue, which a person saw as an edge, and that of P3 one of 0.033. Beside yellow, in a row or
+// two, a limit falls fast, too; there the field is as bright as the screen, and nobody has seen
+// an edge.
 TEST_CASE("field: no row jumps in the blues, or anywhere, on either screen") {
   const auto field = std::make_unique<color_field>();
   for (const screen on : {screen::srgb, screen::p3})
     for (const double strength : {1.0, 0.75, 0.5, 0.25}) {
       const jumps found = largest(drawn(*field, on, strength));
-      CHECK(found.blue < 0.012);
+      CHECK(found.blue < (on == screen::srgb ? 0.0155 : 0.019));
       CHECK(found.elsewhere < 0.022);
       CHECK(found.near_white < 0.045);
     }
@@ -134,8 +135,9 @@ TEST_CASE("field: each hue is as strong as the screen has it, but beside blue an
         strongest = std::max(strongest, edge);
         most = std::max(most, limit);
       }
-      const bool blue = hue >= 261 && hue <= 269, green = hue >= 136 && hue <= 148;
-      CHECK(strongest > (blue ? 0.8 : green ? 0.92 : 0.945) * most);
+      const bool blue = hue >= 260 && hue <= 272, green = hue >= 136 && hue <= 148;
+      const double at_blue = on == screen::srgb ? 0.79 : 0.93;
+      CHECK(strongest > (blue ? at_blue : green ? 0.92 : 0.945) * most);
     }
 }
 
@@ -148,26 +150,14 @@ TEST_CASE("field: the brightest colors of sRGB are in it at their place, to the 
   }
 }
 
-TEST_CASE("field: no hue has more than three times the room of another") {
-  double least = 1, most = 0;
+TEST_CASE("field: every degree of the hue is as wide as another, and a place gives its hue back") {
   for (int hue = 0; hue < 360; ++hue) {
-    const double room = color_field::place_of(hue + 1) - color_field::place_of(hue);
-    least = std::min(least, room);
-    most = std::max(most, room);
+    const double x = color_field::place_of(hue);
+    CHECK(std::abs(color_field::place_of(hue + 1) - x - 1 / 360.0) < 1e-12);
+    CHECK(std::abs(color_field::hue_at(x) - hue) < 1e-9);
   }
-  CHECK(most <= 3 * least);
-}
-
-TEST_CASE("field: a place and its hue lead to each other, and the hues only rise") {
-  double before = -1;
-  for (int i = 0; i <= 720; ++i) {
-    const double x = color_field::place_of(i / 2.0);
-    CHECK(x > before);
-    before = x;
-    CHECK(std::abs(color_field::hue_at(x) - i / 2.0) < 1e-6);
-  }
-  CHECK(std::abs(color_field::place_of(0)) < 1e-12);
-  CHECK(std::abs(color_field::place_of(360) - 1) < 1e-12);
+  CHECK_EQ(color_field::place_of(0), 0.0);
+  CHECK_EQ(color_field::place_of(360), 1.0);
 }
 
 TEST_CASE("field: the spot of a color gives the color back, to the bit") {

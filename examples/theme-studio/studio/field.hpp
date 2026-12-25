@@ -4,9 +4,8 @@
 // How strong depends on the screen. The strongest chroma that sRGB has at a lightness nearly
 // jumps at the hue of pure blue, and that is seen as an edge in the field. So the field has an
 // edge of its own, never more than the screen's limit: beside pure blue it climbs over some
-// degrees, which have more room on the hue axis, and elsewhere it is the limit, so that every
-// other hue is as bright as the screen has it. What lies between the edge and the limit is
-// chosen by the strength (`pull`), which goes on to the limit itself.
+// degrees, and elsewhere it is the limit, so that every other hue is as bright as the screen has
+// it. What lies between the edge and the limit is reached by the strength.
 #pragma once
 
 #include <cstddef>
@@ -34,10 +33,12 @@ public:
   static constexpr int wide = 300, high = 90;
   static constexpr double top = 0.98, bottom = 0.14; // the lightness of its first and last rows
 
-  // The hue at a part of the width, 0 to 1, and the way back.
-  [[nodiscard]] static double hue_at(double x) noexcept;
-  [[nodiscard]] static double place_of(double hue) noexcept;
-  [[nodiscard]] static double lightness_at(double y) noexcept { return top - (top - bottom) * y; }
+  // The hue at a part of the width, 0 to 1, and the way back: each degree is as wide as another.
+  [[nodiscard]] static constexpr double hue_at(double x) noexcept { return 360 * x; }
+  [[nodiscard]] static constexpr double place_of(double hue) noexcept { return hue / 360; }
+  [[nodiscard]] static constexpr double lightness_at(double y) noexcept {
+    return top - (top - bottom) * y;
+  }
 
   // The strongest chroma that the screen shows, and whether it shows a color: both to within a
   // difference that no eye sees.

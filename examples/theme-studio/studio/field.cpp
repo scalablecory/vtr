@@ -16,41 +16,41 @@ namespace fmath = vtr::fmath;
 
 constexpr double pi = 3.14159265358979323846;
 
-// The hues that get more room: `more` times the room of the others at `hue`, fading to none
-// `reach` degrees from it.
-struct room {
-  double more, hue, reach;
+// How softly the limit nearly jumps in the field of a screen: the most that the chroma changes in
+// a degree, and how far its creases are rounded off, in samples of the field.
+struct passage {
+  double steepest;
+  int across;
 };
-// Pure blue, where the limit nearly jumps: 2.8 times the room of the others.
-constexpr room rooms[] = {{1.8, 264, 26}};
-constexpr double most_change = 1.9; // of the chroma, as if it went on across the whole width
-constexpr int across = 3;           // how far the smoothing reaches, in samples
+// For each screen, as soft as it takes for no step to be larger than those of other hues: softer
+// than that only makes the blues dull. The limit of P3 falls more gently.
+constexpr passage passages[] = {{0.010, 1}, {0.013, 0}};
 
 double less(double a, double b) noexcept { return a < b ? a : b; }
+
+// The hues of the purest green and blue of a screen, which are not the same for each gamut.
+struct primaries {
+  double green, blue;
+};
+template <class Space>
+constexpr primaries primaries_of() noexcept {
+  const auto hue = [](double green, double blue) {
+    return color::convert<color::oklch>(color::color<Space, double>{0.0, green, blue})[2];
+  };
+  return {hue(1, 0), hue(0, 1)};
+}
+constexpr primaries purest[] = {primaries_of<color::srgb>(), primaries_of<color::display_p3>()};
 
 // Where the limit is smoothed, and how much of that is taken: beside pure blue all, and at the
 // green of the screen, where the slope turns sharply, half. Every other crease of the limit is
 // left as it is: to round it off would take the brightest yellow, pink and cyan away.
-double smoothed_part(double hue) noexcept {
+double smoothed_part(screen on, double hue) noexcept {
   const auto within = [&](double from, double to, double fade) {
     const double out = hue < from ? from - hue : hue > to ? hue - to : 0;
     return out >= fade ? 0 : (1 + fmath::cos(pi * out / fade)) / 2;
   };
-  return within(255, 272, 10) + within(142, 142, 8) / 2;
-}
-
-// The room taken by the hues from 0 to `hue`: each room is half of 1 + cos, whose sum is known.
-double room_up_to(double hue) noexcept {
-  double out = hue;
-  for (const room& each : rooms) {
-    const auto up_to = [&](double at) {
-      const double part = (at - each.hue) / each.reach;
-      const double within = part < -1 ? -1 : part > 1 ? 1 : part;
-      return each.more * each.reach / 2 * (within + 1 + fmath::sin(pi * within) / pi);
-    };
-    out += up_to(hue) - up_to(0);
-  }
-  return out;
+  const auto [green, blue] = purest[static_cast<int>(on)];
+  return within(blue - 9, blue + 12, 10) + within(green, green, 8) / 2;
 }
 
 // Whether the screen's nearest color differs from this one by less than an eye sees. At the hue
@@ -85,7 +85,8 @@ double most_of(double lightness, double hue) noexcept {
 // The values of a row, a circle, without a crease: the least within `across` of each, then a
 // mean over the same reach. Each value that the mean takes is at most the one in its middle, so
 // the result is, too.
-void smooth(const double (&row)[color_field::wide], double (&out)[color_field::wide]) noexcept {
+void smooth(const double (&row)[color_field::wide], int across,
+            double (&out)[color_field::wide]) noexcept {
   constexpr int wide = color_field::wide;
   double least[wide];
   for (int x = 0; x < wide; ++x) {
@@ -104,17 +105,6 @@ void smooth(const double (&row)[color_field::wide], double (&out)[color_field::w
   }
 }
 } // namespace
-
-double color_field::place_of(double hue) noexcept { return room_up_to(hue) / room_up_to(360); }
-
-double color_field::hue_at(double x) noexcept {
-  double low = 0, high_end = 360;
-  for (int i = 0; i < 40; ++i) {
-    const double middle = (low + high_end) / 2;
-    (place_of(middle) < x ? low : high_end) = middle;
-  }
-  return (low + high_end) / 2;
-}
 
 double color_field::limit(screen on, double lightness, double hue) noexcept {
   return on == screen::srgb ? most_of<color::srgb>(lightness, hue)
@@ -137,9 +127,9 @@ void color_field::fill(screen on) noexcept {
   double hues[wide], part[wide];
   for (int x = 0; x < wide; ++x) {
     hues[x] = hue_at((x + 0.5) / wide);
-    part[x] = smoothed_part(hues[x]);
+    part[x] = smoothed_part(on, hues[x]);
   }
-  constexpr double step = most_change / wide;
+  const double step = passages[which].steepest * 360 / wide;
   for (int y = 0; y < high; ++y) {
     double most[wide], row[wide], soft[wide];
     for (int x = 0; x < wide; ++x)
@@ -152,7 +142,7 @@ void color_field::fill(screen on) noexcept {
       row[x % wide] = less(row[x % wide], row[(x - 1) % wide] + step);
     for (int x = 2 * wide; x > 0; --x)
       row[(x - 1) % wide] = less(row[(x - 1) % wide], row[x % wide] + step);
-    smooth(row, soft);
+    smooth(row, passages[which].across, soft);
     for (int x = 0; x < wide; ++x) {
       soft_[which][y][x] = static_cast<float>(soft[x]);
       edge_[which][y][x] = static_cast<float>(most[x] + part[x] * (soft[x] - most[x]));
@@ -162,7 +152,7 @@ void color_field::fill(screen on) noexcept {
 
 double color_field::edge(screen on, double lightness, double hue) noexcept {
   constexpr double least = 1e-4; // where the screen has black or white alone; it is divided by
-  const double part = smoothed_part(hue), most = limit(on, lightness, hue);
+  const double part = smoothed_part(on, hue), most = limit(on, lightness, hue);
   if (part <= 0 || most < least)
     return most < least ? least : most;
   fill(on);

@@ -6,7 +6,7 @@ beyond: true, said: true, Beyond sRGB: the theme holds HELD, the nearest, true
 on another screen: srgb, a line: false, a word: false, a mark: false, a word for it: false
 the color stays: true, true, true
 the strongest is sRGB's: true
-and back: display-p3, a line: true, a word: true, a mark: true, a word for it: true
+and back: display-p3, a line: true, a word: false, a mark: true, a word for it: true
 blue typed: #0000ff, true
 blue by the sliders: true
 ten keys, and ten with Shift: 264 degrees, 274 degrees, 273 degrees

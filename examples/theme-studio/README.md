@@ -36,7 +36,8 @@ code run natively.
 
 - `studio/design.hpp`: the choices of a person, and the changes to them.
 - `studio/field.hpp`: the field of colors, for a screen of sRGB and one of Display P3: how
-  strong it is at each place, without the jump that sRGB has beside pure blue.
+  strong it is at each place, with the edge softened that a screen's limit has beside pure
+  blue.
 - `studio/outline.hpp`: the line in it where sRGB ends.
 - `studio/view.hpp`: the field and the sliders as a color-blind person sees them.
 - `studio/link.hpp`: a design as the last part of an address, and back.
@@ -86,7 +87,7 @@ content security policy allows its own files only.
 
 - `studio_core_test` (15 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures.
-- `studio_field_test` (15 cases): on both screens, a bound on the difference of
+- `studio_field_test` (14 cases): on both screens, a bound on the difference of
   neighboring columns in every row, through the eyes of the color blind too; how strong
   the field is at each hue; that a color comes back from the knob to the bit, and that the
   sliders reach pure blue; the outline of sRGB.
