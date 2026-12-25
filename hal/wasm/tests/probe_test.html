@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The runtime and module.js at their limits</title>
+<script type="module">
+import { report } from "/_test/page.js";
+import { Module, ModuleStopped } from "/module.js";
+
+const lines = [];
+const line = (name, value) => lines.push(`${name}: ${value}`);
+const thrown = (what) => {
+  try { what(); } catch (error) { return `${error.constructor.name}, ${error.message}`; }
+  return "nothing thrown";
+};
+const url = "/wasm_probe.wasm";
+
+let probe = await Module.load(url);
+probe.call("constructed");
+line("constructors ran", probe.call("constructed"));
+line("memory functions", probe.call("memory_fault"));
+line("turned", probe.ask("turned", "abc"));
+line("no text", `[${probe.ask("echo")}]`);
+const full = "é".repeat(31) + "ab"; // 64 bytes, the buffer's size
+line("a full buffer", probe.ask("echo", full) === full);
+line("one byte more", thrown(() => probe.ask("echo", full + "c")));
+line("half a character more", thrown(() => probe.ask("echo", "a".repeat(63) + "é")));
+line("no such export", thrown(() => probe.call("nothing")));
+line("still answers", probe.ask("echo", "yes"));
+
+// The path of the file in a panic is this checkout's.
+const short = (text) => text.replace(/\(.*\/(\w+\.\w+):\d+\)/, "($1)");
+line("panic", short(thrown(() => probe.call("fail"))));
+line("after it", short(thrown(() => probe.ask("echo", "yes"))));
+
+probe = await Module.load(url);
+line("a length past the buffer", short(thrown(() => probe.call("echo", 65))));
+
+probe = await Module.load(url);
+line("a deep call", probe.call("dig", 100) !== undefined);
+const dug = thrown(() => probe.call("dig", 100000));
+line("no more stack", dug.startsWith("ModuleStopped, RuntimeError"));
+line("not loaded", await Module.load("/none.wasm").then(() => "loaded", (e) => e.message));
+line("a stopped module is an Error", new ModuleStopped("x") instanceof Error);
+await report(true, lines.join("\n") + "\n");
+</script>

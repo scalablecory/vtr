@@ -444,11 +444,18 @@ def tested_examples(it):
     (tools/cmake_tests.py) that compares an example's output: the expected output's path, and
     the paths of what it covers, the program's sources and its driver. Then one entry with
     neither test nor output, for the sources of every `vtr_example(... BOARD p)`: a build
-    holds them."""
+    holds them. A page in a browser (tools/browser/run_page.py) has its output after
+    `--expect`, and covers the files that it is given and its modules' sources."""
     board = it.global_properties.get('VTR_BOARD_EXAMPLES', '')
     out = [{'test': None, 'expected': None, 'files': board.split(';')}] if board else []
     for name in it.tests:
         words = it.words[name]
+        if '--expect' in words and any(w.endswith('tools/browser/run_page.py') for w in words):
+            files = [s for t in it.wrapped[name] for s in it.sources.get(t, ())]
+            files += [w.split('=', 1)[1] for w in words if w.startswith('/') and '=' in w]
+            out.append({'test': name, 'expected': words[words.index('--expect') + 1],
+                        'files': files})
+            continue
         at = next((i for i, w in enumerate(words)
                    if w.endswith('tools/usage/run_example.py')), None)
         if at is None or '--' not in words[at:]:

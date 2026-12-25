@@ -1,0 +1,16 @@
+constructors ran: 1
+memory functions: 0
+turned: cba
+no text: []
+a full buffer: true
+one byte more: RangeError, echo: the text is too long for the module
+half a character more: RangeError, echo: the text is too long for the module
+no such export: TypeError, the module has no nothing()
+still answers: yes
+panic: ModuleStopped, asked to fail (probe.cpp)
+after it: ModuleStopped, asked to fail (probe.cpp)
+a length past the buffer: ModuleStopped, assertion failed: length <= Size (module.hpp)
+a deep call: true
+no more stack: true
+not loaded: /none.wasm: status 404
+a stopped module is an Error: true

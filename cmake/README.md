@@ -7,6 +7,7 @@ builds are in `toolchains/`.
 
 - `vtr.cmake`: the compile profile, the component helpers, packaging and the manifest.
 - `vtr-native.cmake`: bootable images and their QEMU tests (freestanding builds only).
+- `vtr-wasm.cmake`: WebAssembly modules and their tests in a browser (the preset `wasm`).
 - `registry.json`: the one list of components, areas and profiles that CMake and the
   tools read (through `tools/registry.py`).
 
@@ -101,6 +102,16 @@ Included by a platform or an image's `CMakeLists.txt` in a freestanding build.
 | `vtr_image` | as above | The platform's kind of image: MCU, kernel or UEFI |
 | `vtr_dtb` | `NAME`, `SOURCE`, `SET` | `NAME.dtb` from a `.dts` by `tools/image-builder/dts2dtb.py` (the machine has no `dtc`), target `NAME_dtb`, its path in `VTR_DTB_<NAME>`; `SET /path:prop=value` makes a variant |
 | `vtr_qemu_test` | `NAME`, `IMAGE`, `EXPECT`, `ARGS`, `TIMEOUT` (120 s) | A ctest test that boots `IMAGE` with [qemu_run.py](../tools/test-runner/README.md): each `EXPECT` regex must appear, `ARGS` are its flags. AArch64 timeouts are tripled (TCG). A kernel image without `--machine` in `ARGS` gets `VTR_KERNEL_DEFAULT_ARGS`. Label `qemu` |
+
+### WebAssembly (`vtr-wasm.cmake`)
+
+`hal/wasm` includes it on the preset `wasm` (decision 0238), which builds and tests the
+components of the registry's `components.wasm` and nothing else.
+
+| Function | Arguments | What it does |
+|---|---|---|
+| `vtr_wasm_module` | `NAME`, `SOURCES`, `DEPS` | The module `NAME.wasm`, whose exports are the functions marked `VTR_WASM_EXPORT` |
+| `vtr_browser_test` | `NAME`, `PAGE`, `MODULES`, `FILES`, `EXPECT` | A ctest test that opens `PAGE` in a headless browser with [run_page.py](../tools/browser/run_page.py), beside its directory's files, each of `MODULES` as `/<target>.wasm`, each of `FILES` by its name and `/module.js`; it compares what the page reports with the file `EXPECT`. Skipped without a browser |
 
 ## Variables set across directories
 

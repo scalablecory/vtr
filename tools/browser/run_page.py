@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Runs a test page in a headless browser and checks what it reports.
+
+    run_page.py --mount /=DIR [--mount /lib=DIR2 ...] [--expect FILE] [--timeout 60]
+                [--shot FILE.png] [--size 1280x900] PAGE
+
+Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a
+frame and waits for its report. The page imports `report` from /_test/page.js (page.js here),
+and an error that it does not catch is a report that failed. Exit status: 0 the page passed,
+and with --expect its text is FILE's; 1 not; 77 no browser on this machine, a skip for ctest.
+Tests: tools/tests/test_browser.py; mutations: tools/tests/browser_mutations.json."""
+import argparse
+import contextlib
+import difflib
+import http.server
+import json
+import os
+import sys
+import threading
+import time
+import urllib.parse
+
+import browser
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
+         '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
+         '.txt': 'text/plain; charset=utf-8'}
+MOST_REPORT = 16 << 20
+NO_BROWSER = 77  # ctest's SKIP_RETURN_CODE (cmake/vtr-wasm.cmake)
+
+# The browser ends when this page has loaded, and /_test/hold, a picture to it, does not
+# answer before the report is there.
+FRAME = ('<!DOCTYPE html><title>test</title><style>body{margin:0}iframe{display:block;border:0;'
+         'width:100vw;height:100vh}img{position:absolute}</style>'
+         '<iframe src="/%s"></iframe><img src="/_test/hold" alt="">')
+
+
+class Site(http.server.ThreadingHTTPServer):
+    """The mounted folders, on a free port, and the report of the one page."""
+    daemon_threads = True
+
+    def __init__(self, mounts, page, timeout):
+        super().__init__(('127.0.0.1', 0), Request)
+        self.mounts = sorted(mounts, key=lambda m: -len(m[0]))
+        self.page = page
+        self.timeout_seconds = timeout
+        self.reached = False  # the browser asked for the frame
+        self.reported = threading.Event()
+        self.report = None
+        self.missing = []  # paths that were asked for and are not there
+
+    def file_of(self, path):
+        """The file that PATH names, or None: never one outside of its mount."""
+        for prefix, target in self.mounts:
+            root = os.path.realpath(target)
+            if os.path.isfile(root):
+                if path == prefix:
+                    return root
+            elif path.startswith(prefix.rstrip('/') + '/'):
+                below = path[len(prefix.rstrip('/')) + 1:]
+                found = os.path.realpath(os.path.join(root, below))
+                if found.startswith(root + os.sep) and os.path.isfile(found):
+                    return found
+        return None
+
+
+class Request(http.server.BaseHTTPRequestHandler):
+    """GET of a file, of the frame or of `hold`; POST of the report."""
+
+    def log_message(self, *_):
+        pass
+
+    def answer(self, status, kind='text/plain', body=b''):
+        with contextlib.suppress(ConnectionError):  # the browser has gone already
+            self.send_response(status)
+            self.send_header('Content-Type', kind)
+            self.send_header('Content-Length', str(len(body)))
+            self.send_header('Cache-Control', 'no-store')
+            self.end_headers()
+            self.wfile.write(body)
+
+    def do_GET(self):
+        site = self.server
+        path = urllib.parse.unquote(urllib.parse.urlsplit(self.path).path)
+        if path == '/_test/frame':
+            site.reached = True
+            self.answer(200, TYPES['.html'], (FRAME % site.page).encode())
+            return
+        if path == '/_test/hold':
+            site.reported.wait(site.timeout_seconds)
+            self.answer(204)
+            return
+        found = os.path.join(HERE, 'page.js') if path == '/_test/page.js' else site.file_of(path)
+        if found is None:
+            if path != '/favicon.ico':  # a browser asks for it on its own
+                site.missing.append(path)
+            self.answer(404)
+            return
+        with open(found, 'rb') as f:
+            self.answer(200, TYPES.get(os.path.splitext(found)[1], 'application/octet-stream'),
+                        f.read())
+
+    def do_POST(self):
+        site = self.server
+        length = int(self.headers.get('Content-Length', 0))
+        if self.path != '/_test/report' or length > MOST_REPORT:
+            self.answer(404)
+            return
+        body = json.loads(self.rfile.read(length))
+        if site.report is None:
+            site.report = body
+        self.answer(204)
+        site.reported.set()
+
+
+def run(mounts, page, timeout, visit, attempts=6):
+    """(report, missing): the page's report, a dict, or None when none came, and the paths that
+    were not there. VISIT(url, seconds) opens a page. Windows learns of a new port in WSL a
+    moment after it is opened, and until then a browser there finds nobody: it tries again."""
+    site = Site(mounts, page, timeout)
+    threading.Thread(target=site.serve_forever, args=(0.05,), daemon=True).start()
+    try:
+        for _ in range(attempts):
+            visit('http://localhost:%d/_test/frame' % site.server_port, timeout + 20)
+            if site.reached:
+                break
+        else:
+            site.missing.append('the server itself, in %d attempts' % attempts)
+        return site.report, site.missing
+    finally:
+        site.shutdown()
+        site.server_close()
+
+
+def judge(report, missing, expected):
+    """(exit status, lines to print) for a REPORT; EXPECTED is a text, or None for any."""
+    not_there = ['not found: ' + path for path in missing]
+    if report is None:
+        return 1, ['no report from the page', *not_there]
+    text = str(report.get('text', ''))
+    if report.get('passed') is not True:
+        return 1, ['the page reports a failure:', text, *not_there]
+    if expected is None:
+        return 0, [text] if text else []
+    if text == expected:
+        return 0, []
+    changes = difflib.unified_diff(expected.splitlines(), text.splitlines(), 'expected',
+                                   'the page', lineterm='', n=0)
+    return 1, ['the page gives another text:', *(line[:200] for line in list(changes)[:20])]
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument('page', metavar='PAGE')
+    parser.add_argument('--mount', action='append', required=True, metavar='/PREFIX=DIR')
+    parser.add_argument('--expect', metavar='FILE')
+    parser.add_argument('--timeout', type=float, default=60, metavar='SECONDS')
+    parser.add_argument('--shot', metavar='PNG')
+    parser.add_argument('--size', default='1280x900')
+    args = parser.parse_args(argv)
+    found = browser.find()
+    if found is None:
+        print("SKIP: no headless browser here (Edge on Windows under WSL, or Playwright's "
+              'Chromium shell)')
+        return NO_BROWSER
+    expected = None
+    if args.expect:
+        with open(args.expect, encoding='utf-8') as f:
+            expected = f.read()
+    width, height = (int(n) for n in args.size.split('x'))
+    begun = time.monotonic()
+    report, missing = run([m.split('=', 1) for m in args.mount], args.page, args.timeout,
+                          lambda url, seconds: browser.visit(found, url, seconds, args.shot,
+                                                             (width, height)))
+    status, lines = judge(report, missing, expected)
+    for line in lines:
+        print(line)
+    print('%s: %s (%.1f s)' % (args.page, 'FAILED' if status else 'passed',
+                               time.monotonic() - begun))
+    return status
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

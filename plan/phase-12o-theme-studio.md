@@ -32,6 +32,18 @@ Claude's reading:
   - what the page may load: its own files only.
 - [ ] The WebAssembly host layer and preset, with `color` and `theme` building and their
   tests running under the preset (a JS engine or headless browser runs them).
+  - [x] The host layer (`hal/wasm`), the preset `wasm`, `vtr_wasm_module` and
+    `vtr_browser_test` (`cmake/vtr-wasm.cmake`), and the runner of a page in a headless
+    browser (`tools/browser/`).
+  - [x] What `fmath`, `color`, `charconv` and `theme` answer in a browser is what they
+    answer natively, bit for bit (`wasm_answers_test` and `wasm_answers_native`, both
+    against `tests/wasm/answers.txt`).
+  - [ ] The test programs of `color` and `theme` themselves do not run under the preset:
+    the harness (`tools/testing`) catches exceptions, so this waits for the next item.
+  - [ ] Exceptions in a module (decision 0238 item 3). A module that throws or catches
+        does
+    not link, and the linker's message names the decision.
+  - [ ] No tier runs the preset: `tools/ci/run.py` has no line for it.
 - [ ] The studio page (`examples/`, an application):
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;
   - seeds, harmony (complementary, analogous, triadic, split-complementary), dark or
@@ -46,6 +58,22 @@ Claude's reading:
   - output: the C++ snippet using `vtr::theme`, and a CSS custom-property sheet;
   - a shareable link that holds the seeds and overrides in the URL (no backend);
   - a pasted snippet loaded back (the grammar of its own output only).
+
+  From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
+  to drag and a page that wears the theme, stays:
+  - a remark stands at what it is about: a small mark at the button in the dark form, in a
+    person's words ("This button is hard to see on this panel"), the numbers after it, and
+    a button that mends it; the snippet then shows the line that this added;
+  - overrides come next after the seed: click a color in the form, move it, and the
+    `.with(...)` line appears; click the line away again. Then the second color's harmony,
+    whose choices are small swatches beside the field;
+  - the color-blind view is one switch over both forms;
+  - more than one form: a page with text and links, and a chart with `distinct`;
+  - small: a slider track that the page draws itself, a disabled button that says that it
+    is one, and a long line of the snippet that wraps between its calls;
+  - the address holds the whole recipe, so a link is a theme;
+  - dragging updates once for each frame, and no frame takes over 16 ms on the machine it
+    is measured on (the rough page's update took 3 to 4 ms).
 - [ ] Tests:
   - the library's checks natively;
   - a headless-browser test that loads the page, sets seeds and reads the snippet back;
