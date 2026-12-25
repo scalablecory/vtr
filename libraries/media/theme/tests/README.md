@@ -34,7 +34,11 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 
 ## theme_checked_test
 
-- Twelve colors that keep clear of eight, by the compiler and as the program runs.
+A program of its own, since a mutant of a rule can keep its themes from compiling.
+
+- A usual theme in both modes and in one alone, by the compiler and as the program runs;
+  a role, a member and a whole set read from it.
+- The same of twelve colors that keep clear of eight.
 
 ## theme_check_test
 
