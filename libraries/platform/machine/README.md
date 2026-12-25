@@ -49,6 +49,9 @@ Footprint gate: `machine_footprint`.
 - `include/vtr/machine/machine.hpp`: the concepts, `linear_dma_domain`.
 - `include/vtr/machine/dma_lines.hpp`: `owns_dma_lines`.
 - `include/vtr/machine/serial_line.hpp`: `serial_line`.
+- `include/vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain over the host's
+  memory for the tests of drivers, which finds a mapping that is not given back as it was
+  taken.
 
 ### HAL concepts
 
@@ -124,6 +127,8 @@ One window per `linear_dma_domain`. `owns_dma_lines` knows cache lines of 64 byt
   when it refuses. `owns_dma_lines` at the last byte inside and the first outside a lease.
 - `tests/machine_serial_line_test.cpp`: 8 cases on a modelled UART at 9,600 baud, stalled,
   and taking a little now and then; the count of what was lost; a panic's second wait.
+- `tests/machine_host_dma_test.cpp`: 4 cases on `testing::host_dma`: what it calls a
+  mismatch, what a device may reach, its faults, and a copy in the buffer's place.
 - On images: AArch64's maintenance (`a64_dma_qemu`), and a console whose reader stops
   (`console_stall_qemu`, `kernel_console_stall_zcu102_qemu`, `cm_console_stall_qemu`,
   `rv_console_stall_qemu`).

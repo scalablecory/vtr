@@ -12,8 +12,9 @@ vtr_test(NAME dwc2_next_port_test SOURCES tests/dwc2_next_port_test.cpp
   DEPS dwc2 executor pools simulation allocators)
 vtr_test(NAME dwc2_root_watch_test SOURCES tests/dwc2_root_watch_test.cpp
   DEPS dwc2 executor pools simulation allocators)
+# A shard for each part of the contract: the model steps through each microframe.
 vtr_test(NAME dwc2_sockets_test SOURCES tests/dwc2_sockets_test.cpp
-  DEPS dwc2 executor pools simulation allocators)
+  DEPS dwc2 executor pools simulation allocators SHARDS 4)
 foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test dwc2_root_watch_test
     dwc2_sockets_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each channel enable (0095)

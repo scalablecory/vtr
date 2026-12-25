@@ -7,46 +7,6 @@
 
 namespace vtr::nvme::testing {
 
-inline std::expected<dma_addr, machine::dma_error> host_dma::map(const lease& buffer,
-                                                                 direction dir) noexcept {
-  if (capacity >= 0 && live >= capacity) {
-    ++refused;
-    return std::unexpected(machine::dma_error::exhausted);
-  }
-  const auto r = machine::dma_range(buffer);
-  if (!held.emplace(r.data(), dir).second)
-    ++mismatched;
-  ++live;
-  if (bounce) {
-    auto& copy = copies[r.data()];
-    copy.assign(r.begin(), r.end());
-    if (dir == direction::from_device)
-      std::ranges::fill(copy, std::byte{0xd3});
-    return dma_addr{reinterpret_cast<std::uintptr_t>(copy.data())};
-  }
-  return dma_addr{reinterpret_cast<std::uintptr_t>(r.data())};
-}
-
-inline void host_dma::unmap(const lease& buffer, direction dir) noexcept {
-  const auto it = held.find(machine::dma_range(buffer).data());
-  if (it == held.end() || it->second != dir)
-    ++mismatched;
-  if (it != held.end())
-    held.erase(it);
-  if (const auto c = copies.find(machine::dma_range(buffer).data()); c != copies.end()) {
-    if (dir != direction::to_device)
-      std::ranges::copy(c->second, machine::dma_range(buffer).data());
-    copies.erase(c);
-  }
-  --live;
-}
-
-inline std::expected<dma_addr, machine::dma_error>
-host_dma::map_static(std::span<const std::byte> memory) noexcept {
-  ++live_static;
-  return dma_addr{reinterpret_cast<std::uintptr_t>(memory.data())};
-}
-
 inline std::uint32_t sim_controller::read32(std::uint32_t off) {
   ++reads;
   if (o_.absent)

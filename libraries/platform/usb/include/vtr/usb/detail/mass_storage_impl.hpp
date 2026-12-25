@@ -136,6 +136,16 @@ task<io::result<void>> disk<H, T>::recover(io::cancel_token stop) {
 }
 
 template <host_controller H, io::timer_service T>
+task<bool> disk<H, T>::present(time::duration limit) {
+  if (busy_ || dev_ == nullptr)
+    co_return false;
+  const running now(*this);
+  const setup_packet status{request_type::in, usb::request::get_status, 0, 0, 2};
+  const auto c = co_await control(*h_, *timers_, dev_->ep0, status, reply_.borrow(), {}, limit);
+  co_return c.status || c.status.error() == io::error::unsupported; // a STALL is an answer too
+}
+
+template <host_controller H, io::timer_service T>
 task<io::result<std::uint32_t>> disk<H, T>::data_in(const request& q, io::cancel_token stop) {
   const std::uint32_t packet = in_.max_packet;
   std::uint32_t moved = 0;

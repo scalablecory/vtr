@@ -252,9 +252,11 @@ claimed.
     an exception across suspensions, and a program whose own stick could not be read would
     get another stick and no word about the first. The next call asks the next stick. An
     `io_failure` of a stick that was pulled out meanwhile is not thrown: `not_connected`.
-  - **A request that fails waits up to `gone_limit` (0.75 s)** to learn whether the stick
-    was pulled out, and says `not_connected` then. A hub reports a pull a moment after the
-    request has failed, and the program would read `io_failure` for a stick in its hand.
+  - **A request that fails says at once why, if the stick still answers a question**
+    (GET_STATUS). Otherwise it waits up to `gone_limit` (0.75 s) to learn whether the
+    stick was pulled out, and says `not_connected` then. A hub reports a pull a moment
+    after the request has failed, and the program would read `io_failure` for a stick in
+    its hand.
   - **What a program can know of the stick that it was started from.** Today only what is
     on it: the start-up file `/EFI/BOOT/BOOTX64.EFI`. The diary leaves each stick with
     that file alone, and so an installer that the person meant as well. The firmware of a

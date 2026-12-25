@@ -44,7 +44,7 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 50 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 51 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
@@ -63,7 +63,7 @@ the simulated host and stick, in virtual time with a bound on the loop's turns:
   status that stalls or is empty once and for ever, one that never comes, a stick that
   stops answering and comes back, a controller that hangs in the recovery, a bus error at
   each stage, a stick pulled out while it reads and while it writes, a canceled request,
-  two requests at once.
+  two requests at once, and `present()` with and without a request on the way.
 
 `dwc2_storage_test` (8 cases) and `xhci_storage_test` (3) run the contract, a stick pulled
 out and a lost status over the register models, the first also 8-byte packets. Their

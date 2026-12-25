@@ -1194,6 +1194,9 @@ Done:
   nothing, names `--only branch`, and does not end with 0.
 - [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
   prints the sizes of named types, and runs it in QEMU with a given amount of memory.
+- [ ] **E79.** `move_entries.py` also moves the entries that name members of a class that is
+  no template, and says which entries it left: those of the register models were moved by
+  hand. (From the device drivers' steps 1 and 2, 2026-12-24.)
 
 Done:
 

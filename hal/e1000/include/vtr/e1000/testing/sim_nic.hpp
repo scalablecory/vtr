@@ -25,7 +25,6 @@
 
 #include <cstring>
 #include <deque>
-#include <map>
 #include <span>
 #include <type_traits>
 #include <vector>
@@ -33,41 +32,12 @@
 #include <vtr/e1000/e1000e.hpp>
 #include <vtr/e1000/igb.hpp>
 #include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/regs/sim.hpp>
 
 namespace vtr::e1000::testing {
 
-// A machine::dma_domain over host memory that keeps the books an IOMMU would: each lease
-// mapping is held with its direction and range until the driver unmaps it.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-  // A lease that is mapped now.
-  struct entry {
-    std::size_t size;
-    direction dir;
-  };
-
-  long live = 0, live_static = 0;
-  long capacity = -1; // lease mappings available (-1: unlimited)
-  long refused = 0, mismatched = 0;
-  bool refuse_static = false;
-  std::uint64_t static_bias = 0; // added to static mappings' addresses (a translating domain)
-  std::map<const std::byte*, entry> held;
-  std::map<const std::byte*, std::size_t> held_static;
-
-  static dma_addr address_of(const void* memory) noexcept;
-  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction dir) noexcept;
-  void unmap(const lease& buffer, direction dir) noexcept;
-  std::expected<dma_addr, machine::dma_error>
-  map_static(std::span<const std::byte> memory) noexcept;
-  // Ends exactly a mapping map_static made: another span (a shorter one) is a mismatch.
-  void unmap_static(std::span<const std::byte> memory) noexcept;
-  // Whether the `size` bytes at `at` lie in one mapping that the device may access in this
-  // direction.
-  bool covers(const std::byte* at, std::size_t size, direction dir) const noexcept;
-};
-static_assert(machine::dma_domain<host_dma>);
+using machine::testing::host_dma;
 
 // The simulated card with the registers of `Chip` (above): the driver gets its bus(), and the
 // test plays the wire.

@@ -175,6 +175,11 @@ public:
   // on a device that is gone ends by itself).
   void detach() noexcept;
 
+  // Whether the device answers a request (GET_STATUS) within `limit`: a failed command alone does
+  // not say whether the device is still plugged in. False too while a request runs, whose buffer
+  // this one needs. Other requests are refused meanwhile.
+  [[gnu::noinline]] task<bool> present(time::duration limit);
+
   [[nodiscard]] bool attached() const noexcept { return dev_ != nullptr; }
   [[nodiscard]] bool ready() const noexcept { return ready_; }
   [[nodiscard]] const storage_info& info() const noexcept { return info_; }

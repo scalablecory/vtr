@@ -13,34 +13,14 @@
 #include <algorithm>
 #include <cstdint>
 #include <cstring>
-#include <expected>
-#include <map>
+#include <span>
 #include <vector>
-#include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/host_dma.hpp>
 #include <vtr/nvme/nvme.hpp>
 
 namespace vtr::nvme::testing {
 
-// A machine::dma_domain over host memory that keeps the books an IOMMU would.
-struct host_dma {
-  static constexpr bool coherent = true;
-  using direction = machine::dma_direction;
-  long live = 0, live_static = 0;
-  long capacity = -1; // lease mappings available (-1: unlimited)
-  long refused = 0, mismatched = 0;
-  std::map<const std::byte*, direction> held;
-  // A lease's mapping is a copy, made at map and written back at unmap, as with a bounce
-  // pool: bytes a from_device mapping covers and the device does not write are lost.
-  bool bounce = false;
-  std::map<const std::byte*, std::vector<std::byte>> copies;
-
-  std::expected<dma_addr, machine::dma_error> map(const lease& buffer, direction dir) noexcept;
-  void unmap(const lease& buffer, direction dir) noexcept;
-  std::expected<dma_addr, machine::dma_error>
-  map_static(std::span<const std::byte> memory) noexcept;
-  void unmap_static(std::span<const std::byte>) noexcept { --live_static; }
-};
-static_assert(machine::dma_domain<host_dma>);
+using machine::testing::host_dma;
 
 // The drive that is simulated, and the faults it has.
 struct sim_options {

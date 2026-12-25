@@ -336,8 +336,9 @@ the hubs and root ports on it, and has no `reset_port`.
   tries, and the second does not give way to that hub's other sockets. A hub that is lost
   and not seen as pulled out within `lost_hub_limit` (1 s) is told as failed. What waits
   for memory is tried again every 250 to 500 ms.
-- Stick: a request that fails waits up to `gone_limit` (750 ms) to learn whether the stick
-  was pulled out. `find_medium()` waits up to `request_limit` for other sticks to be
+- Stick: a request that fails asks the stick whether it is still there, and ends at once if
+  it answers. Otherwise it waits up to `gone_limit` (750 ms) for the hub to say that the
+  stick was pulled out. `find_medium()` waits up to `request_limit` for other sticks to be
   offered after one was given up.
 - Mass storage: one command at a time, on logical unit 0; up to 64 KiB a request
   (`max_transfer_bytes`), in transfers of at most 512 packets; 30 s for a command that
@@ -479,13 +480,13 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (50 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (51 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (10 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. The examples of the usage guide run as tests, and
 `kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`.
 The cases of each test, and which mutation spec is its, are in `tests/README.md`.
