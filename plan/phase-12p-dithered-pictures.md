@@ -88,9 +88,40 @@ the count.
 
 The two level-dependent patterns are tuned for one channel between two levels. That fits
 8-bit sRGB or 5:6:5 exactly: a value lies some fraction of the way, in light, between two
-codes, and the fraction picks the weights. A free palette has no such fraction, so there
-the choice is among fixed patterns, perhaps with a modulated threshold. **"Best" therefore
-has two answers, one per kind of target.**
+codes, and the fraction picks the weights. A free palette has no such fraction ready
+made, so published work uses fixed patterns there, and **"best" has two answers, one per
+kind of target**, unless the next section's idea joins them.
+
+### Patterns that adapt to contrast
+
+The owner (2026-12-24): "brightness-adapted patterns sound interesting. i wonder if that
+could be further generalized in a way that makes it better -- contrast-adapted. vtr has
+some color comparison algorithms in it already."
+
+Claude's reading: there are two contrasts, and both are worth trying.
+
+- **Between the dots.** A pixel of a free palette lies between a few palette colors. Take
+  the two that it mostly mixes: how far it lies from one to the other, in light, is the
+  fraction that a free palette seemed to lack, so the level-dependent weights apply again.
+  How different the two look says how visible the dots are. One 8-bit code step cannot be
+  seen; black on white can. So the contrast decides which colors may be mixed, and how
+  strongly the threshold is modulated against worms. The search found no one doing this
+  for a free palette. The nearest relative is for printers: of the inks that can make a
+  color, use the four whose brightness differs least [10].
+- **Within the picture.** Busy texture hides dots, and a clear sky shows them. Published:
+  weights and threshold looked up by the local contrast, frequency and direction of the
+  picture, which keeps fine detail [11] (abstract only).
+
+What to watch:
+- For two given colors, more contrast makes the same dots easier to see but does not
+  change which arrangement is best. So the weights probably follow the fraction, and
+  contrast the choice of colors and the modulation.
+- `color`'s differences (Delta E 2000, Oklab) were made for large patches. In fine dots the
+  eye sees brightness much better than hue, so brightness has to weigh more. `contrast`
+  (WCAG) sees brightness only, and was made for text.
+- The average light stays right whatever adapts, as long as the weights add up to 1.
+- Differences between palette colors are computed once per palette: 32,640 pairs at 256
+  colors. The contrast within the picture costs work for every pixel.
 
 ### The palette
 
@@ -151,6 +182,11 @@ for (auto row : picture) out2.row(row, indexes);
   - [ ] For separate channels: the patterns above, at 8 bits, 5:6:5 and 1 bit. Channels
     dithered alone against dithered together, which should show less brightness noise.
   - [ ] For a palette: three distances by the patterns, at 16, 64 and 256 colors.
+  - [ ] Patterns that adapt to contrast, each part alone and then together: weights by the
+    fraction between two palette colors, the choice of colors and the modulation by the
+    difference between them, and both by the picture's local contrast. The difference as
+    Oklab's, as Delta E 2000, and with brightness weighing more. A part that does not beat
+    the best fixed pattern is dropped.
   - [ ] Unreachable colors: moved to the hull, a limited error, and both.
   - [ ] The palette fitted for mixtures against k-means, at 16, 64 and 256 colors. If it
     does not win at 256, k-means is the default there.
@@ -227,3 +263,9 @@ measured here.
    (2023).
 9. [Metric divergence in color quantization](https://github.com/Dengyanzhao/color-quantization-metric-divergence),
    its README only.
+10. Shaked and others (Hewlett-Packard),
+    [US patent 5991438](https://www.freepatentsonline.com/5991438.html), from a search
+    summary only.
+11. Chang, Alain and Ostromoukhov,
+    [Structure-aware error diffusion](https://dl.acm.org/doi/10.1145/1618452.1618508)
+    (2009), from a search summary only.
