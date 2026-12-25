@@ -139,16 +139,14 @@ Claude's reading, the protocol both leads follow:
   `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
   `hal/barrier`.
 - **PC lead, 12m batch 1, `arena` and `pools` only** (2026-12-24, the owner's remark on the
-  arena's guide): `libraries/core/arena`, `libraries/core/pools`, `libraries/core/buffer`'s
-  `lease` (one new call, `append(text)`), and the lines that make an arena in the guides of `json`, `uri` and `web-json`; decision 0251 first. `arena_memory` is
-  used in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's twin, which are yours:
-  the old name stays valid there, and nothing of them changes. The next free decision number
-  is 0252.
-- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
-  `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
-  `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their
-  guides ask for (a sound and a file in place of a header and bytes, a filter that keeps its
-  own state), decision 0247 first. Not `color` and `theme` (below), nor `text-grid`, yours.
+  arena's guide): `libraries/core/arena`, `pools` and `buffer`'s `lease`: decision 0251 has
+  landed whole; what stays is later corrections. `arena_memory`, the old name of
+  `page_supply`, stays valid in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's
+  twin, which are yours.
+- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/audio`, `wav`,
+  `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`,
+  `gain-curve`, `signal-envelope`, `signal-filter`, `signal-resample`, `filter-design` and
+  `contour`: decision 0247 has landed whole; what stays is later corrections. Not `color` and `theme` (below), nor `text-grid`, yours.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
   `x509-crypto`, `hal/linux/x509-linux` and `hal/windows/x509-windows`: decision 0242 has
   landed whole; what stays is later corrections.

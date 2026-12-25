@@ -398,6 +398,24 @@ TEST_CASE("paged pools: over the hosted pages, growth and give-back") {
   CHECK_EQ(large.slabs().slabs, 1u);
 }
 
+TEST_CASE("paged pools: a Debug build overwrites a buffer that comes back, in any slab") {
+  vtr::paged_buffer_pool<> pool(2048);
+  auto first = take(pool, pool.buffers_per_slab()); // full, and then not the current slab
+  auto second = take(pool, 1);
+  for (vtr::lease* lent : {&first[0], &second[0]}) {
+    std::byte* const storage = lent->storage();
+    std::memset(storage, 0x5a, 2048);
+    lent->reset();
+#ifdef VTR_DEBUG_FILL
+    constexpr std::byte after{vtr::returned_byte};
+#else
+    constexpr std::byte after{0x5a};
+#endif
+    CHECK(storage[2047] == after);
+    CHECK(storage[64] == after); // past the free list's words
+  }
+}
+
 TEST_CASE("paged pools: over a span provider, growth and give-back") {
   std::vector<std::byte> region(std::size_t{2} * 1024 * 1024);
   vtr::alloc::span_provider provider(region);

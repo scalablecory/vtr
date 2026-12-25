@@ -1,4 +1,4 @@
-// Tests the guest list, and what it does when each of its allocations in turn is refused.
+// Tests the guest list, and what it does when memory runs out at each of its allocations.
 #include "guest_list.hpp"
 
 #include <cstdio>
@@ -7,25 +7,21 @@
 using namespace vtr;
 
 // guide: test
-// Whether "Anna,Ben" is read when the allocation with this number fails. 0: none fails.
-bool reads(alloc::testing::test_memory& memory, std::size_t fails) {
-  memory.takes = 0;
-  memory.fail_at = fails;
+// Whether "Anna,Ben" is read when the memory has this many blocks and no more.
+bool reads(alloc::testing::test_memory& memory, std::size_t blocks) {
+  memory.max_live = blocks;
   alloc::arena notes(memory);
-  const guest* list = nullptr;
-  return read_line(notes, "Anna,Ben", list) && list->name == "Ben" && list->before->name == "Anna";
+  alloc::arena_vector<std::string_view> guests(notes);
+  return read_line(notes, guests, "Anna,Ben") && guests.size() == 2 && guests[0] == "Anna" &&
+         guests[1] == "Ben";
 }
 
 int main() {
   alloc::testing::test_memory memory;
-  const bool right = reads(memory, 0);
-  const std::size_t allocations = memory.takes;
-
-  int refused = 0;
-  for (std::size_t fails = 1; fails <= allocations; ++fails)
-    refused += reads(memory, fails) ? 0 : 1;
-  std::printf("read: %s; without memory, %d of %d said so; blocks left over: %d\n",
-              right ? "yes" : "no", refused, static_cast<int>(allocations),
+  int needed = 0;
+  while (needed < 100 && !reads(memory, static_cast<std::size_t>(needed)))
+    ++needed; // it said that there is no memory, and nothing else happened
+  std::printf("read with %d blocks, refused with fewer; blocks left over: %d\n", needed,
               static_cast<int>(memory.live));
 }
 // guide: end

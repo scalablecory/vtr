@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **An arena says where its memory comes from** (decision 0251, landed whole):
+  `alloc::arena_from(buffers, alloc::then_heap)`, `alloc::only`, `arena_vector`,
+  `arena_array`, and `lease::append(text)`. `arena_memory` is `page_supply` now, with the old
+  name as an alias. When a pool is empty, the heap gives a page of a buffer's size, not a
+  block for each piece. A Debug build overwrites memory that is given back with 0xdd in
+  arenas and pools: 722 tests of the dependents, yours included, read none of it.
+  `hello_web`: -16 bytes on kvm-x86_64. When you write the guides of `http` and `http3`,
+  their examples `pipeline_client.cpp` and `hello.cpp` are the first that the new names help.
+- **A sound at another sample rate** (decision 0247, landed whole): the new library
+  `signal-resample`, and in `audio` a limiter, `duck` and a `player` that converts.
 - **Names from the machine's own settings** (12m batch 5, decision 0248, landed whole): the
   new `dns-linux` and `dns-windows` look a host up as the machine is configured to. `dns` has
   two more enumerators, `connect_status::no_resources` and `status::local_name`; a `switch`

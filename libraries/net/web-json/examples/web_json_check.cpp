@@ -5,7 +5,7 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_from.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/web/router.hpp>
 
@@ -18,8 +18,7 @@ struct reply {
 template <class App>
 reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {
   static vtr::fixed_buffer_pool<4096, 1> buffers;
-  std::byte room[4096];
-  vtr::alloc::arena arena(room);
+  auto arena = vtr::alloc::arena_from(vtr::alloc::default_heap);
   const vtr::http::field type{"Content-Type", "application/json"};
   vtr::http::request_head head{};
   head.method = method;

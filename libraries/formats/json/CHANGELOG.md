@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The guide's programs read with an arena over the heap (`alloc::arena_from`), which has no
+  size to guess; the guide says when to give it a room.
 - A usage guide (`USAGE.md`) and four examples in place of the one that there was. The
   README's list of tests moved to `tests/README.md`, and its stack figures are measured.
 - `basic_reader` no longer hands out a number that ends with the text inside an array or

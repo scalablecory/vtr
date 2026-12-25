@@ -164,6 +164,7 @@ void registered_pool::give_back(void* context, std::byte* storage) noexcept {
   state = free_state;
   self.stats_.live_bytes -= self.size_;
   self.stats_.cached_bytes += self.size_;
+  vtr::fill_returned(storage, self.size_);
   self.push(storage, &state, &home);
 }
 
