@@ -72,11 +72,12 @@ whose rate wanders. A record of two clocks shows mostly the worse of the two at 
 and the lowest point is roughly where to hand over from one to the other.
 
 The two numbers behind it say how sure that is: the true value lies between them 19 times
-in 20 (94 to 100 times in 100 when we counted, over 7000 made-up records). A day has only
-eight and a half times 10,000 seconds, so its last line is far less certain than the
-first. The object finds out for that how the clock wanders. Where the record is too short
-to tell, it takes the case of which the record says least, so the range is rather too
-wide.
+in 20. We counted it on 120,000 made-up records. The one case below that is a record as
+short as 400 readings whose readings jitter: over its shortest span it was 94.5 times in
+100, half a point less. A day has only eight and a half times 10,000 seconds, so its last
+line is far less certain than the first. The object finds out for that how the clock
+wanders. Where the record is too short to tell, it takes the case of which the record says
+least, so the range is rather too wide.
 
 `skip()` is a second of which nothing is known. It costs the three differences in each
 line that need it, and no other. If you leave the call out instead, all that follows is a
