@@ -66,8 +66,8 @@ Footprint gate: `kernel_xhci_footprint`.
 - `include/vtr/xhci/detail/xhci_events.hpp`: the bodies of the event ring's reader, the
   event handlers and the teardown.
 - `include/vtr/xhci/testing/sim_xhci.hpp`, for this library's tests and a program's own
-  (bodies in `testing/detail/`): the register model over host memory with `usb::testing`
-  functions on its ports and behind `hub_model`s.
+  (bodies in `include/vtr/xhci/testing/detail/sim_xhci_impl.hpp`): the register model over
+  host memory with `usb::testing` functions on its ports and behind `hub_model`s.
 - `include/vtr/xhci/testing/host_dma.hpp`: its coherent DMA domain, which gives each
   mapping a bus address of its own and checks every controller access against live
   mappings.
@@ -208,6 +208,8 @@ event ring segment, a non-coherent domain, an IOMMU, the VL805's firmware load (
   what the next port gives: root ports, a hub's, and one after the other.
 - `xhci_shared_bus_test`: 4 cases of two hubs and a root port on one `usb::shared_bus`.
 - `xhci_root_watch_test`: 6 cases of `usb::root_watcher` on three ports, two of them a pair.
+- `xhci_sockets_test`: 2 cases of `usb::sockets` and `usb::stick`: their contract, and a hub
+  of USB 3.
 - `xhci_storage_test`: 3 cases of a USB stick (`usb::msc::disk`) over the same model.
 - `xhci_event_fuzz` and `xhci_caps_fuzz`: hostile events, and hostile capabilities.
 - QEMU's `qemu-xhci` on `virt` (`-p qemu-aarch64-kernel`): the `kernel_xhci_*virt_qemu`

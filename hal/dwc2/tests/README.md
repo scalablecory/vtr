@@ -83,6 +83,14 @@ hub.
 (`vtr/usb/testing/root_watch.hpp`) on the core's one port, with one `run()` and with two.
 The mutation entries are in `libraries/platform/usb/tests/root_watch_mutations.json`.
 
+## dwc2_sockets_test
+
+`tests/dwc2_sockets_test.cpp`: the contract of `usb::sockets` and `usb::stick`
+(`vtr/usb/testing/sockets.hpp`) on the core's one port, a turn each 125 us. A hub is broken
+at every third of its requests, and stopped at every seventh of the moments that the other
+controllers' tests try. The mutation entries are in
+`libraries/platform/usb/tests/sockets_mutations.json`.
+
 ## QEMU
 
 On QEMU raspi3b: `kernel_usb_raspi3b_qemu`, a keyboard on the root port and behind a hub

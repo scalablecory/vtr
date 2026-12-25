@@ -97,6 +97,13 @@ connected. A second try whose device has its address goes on beside another `run
 A hub on the watcher's bus takes turns with the root ports. The mutation entries,
 `host::has`'s among them, are in `libraries/platform/usb/tests/root_watch_mutations.json`.
 
+## xhci_sockets_test
+
+`tests/xhci_sockets_test.cpp`: the contract of `usb::sockets` and `usb::stick`
+(`vtr/usb/testing/sockets.hpp`) on a USB 2 port, and a hub of USB 3 at both halves of a
+socket: the half of USB 2 works, and the other is told as unsupported. The mutation
+entries are in `libraries/platform/usb/tests/sockets_mutations.json`.
+
 ## xhci_storage_test
 
 `tests/xhci_storage_test.cpp`: a USB stick (`usb::msc::disk` over `usb`'s stick model) on

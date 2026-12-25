@@ -20,6 +20,16 @@ converted.
 Untrusted input: what the controller writes (completion entries, identify data, register values), fuzzed by `nvme_fuzz`
 Footprint gate: `nvme_footprint`, `m1_footprint_uefi`
 
+## Files
+
+- `include/vtr/nvme/nvme.hpp`: `device`, its configuration and errors, `pci_registers`,
+  and the parsers of what the controller writes; `include/vtr/nvme/detail/nvme_impl.hpp`
+  has the driver's bodies.
+- `include/vtr/nvme/legacy.hpp`: `legacy::device`, with its failures as codes.
+- `include/vtr/nvme/testing/sim_controller.hpp`: the register model of a controller, for
+  this library's tests and a program's own;
+  `include/vtr/nvme/testing/detail/sim_controller_impl.hpp` has its bodies.
+
 ## Ownership, cancellation, allocation
 
 The DMA memory given to init (`memory_needed` bytes, 4 KiB aligned: the four queues, an

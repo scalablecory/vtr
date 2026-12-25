@@ -511,17 +511,21 @@ void two_sticks(Case& x) {
 }
 
 // `wanted` turns the first stick down, with a throw or without, and takes the second.
+template <class Case, class Disk>
+task<bool> not_the_first(Case& x, Disk& disk, socket at, bool throws) {
+  auto buffer = x.bed->buffer();
+  const auto got = co_await disk.read_blocks(0, 1, std::move(buffer));
+  x.expect(got.status.has_value(), "`wanted` can read the stick");
+  if (at == x.in(1) && throws)
+    vtr::raise<vtr::state_conflict>(errc::exists);
+  co_return at != x.in(1);
+}
 template <class Case>
 void unwanted_stick(Case& x, bool throws) {
   unsigned asked = 0;
-  x.disk.wanted().ask = [&](auto& disk, socket at) -> task<bool> {
+  x.disk.wanted().ask = [&](auto& disk, socket at) {
     ++asked;
-    auto buffer = x.bed->buffer();
-    const auto got = co_await disk.read_blocks(0, 1, std::move(buffer));
-    x.expect(got.status.has_value(), "`wanted` can read the stick");
-    if (at == x.in(1) && throws)
-      vtr::raise<vtr::state_conflict>(errc::exists);
-    co_return at != x.in(1);
+    return not_the_first(x, disk, at, throws);
   };
   x.put(x.hub, 1, &x.one);
   x.start();
@@ -554,7 +558,7 @@ void unwanted_stick(Case& x, bool throws) {
 // Both are there from the start: find_medium() goes from the one to the other by itself.
 template <class Case>
 void unwanted_then_wanted(Case& x) {
-  x.disk.wanted().ask = [&](auto&, socket at) -> task<bool> { co_return at != x.in(1); };
+  x.disk.wanted().ask = [&](auto& disk, socket at) { return not_the_first(x, disk, at, false); };
   x.put(x.hub, 1, &x.one);
   x.put(x.hub, 2, &x.two);
   x.start();
@@ -569,21 +573,23 @@ void unwanted_then_wanted(Case& x) {
 }
 
 // The stick is pulled out while `wanted` reads it.
+template <class Case, class Disk>
+task<bool> read_until_it_fails(Case& x, Disk& disk, bool& out_failed) {
+  for (;;) {
+    auto buffer = x.bed->buffer();
+    try {
+      (void)co_await disk.read_blocks(0, 1, std::move(buffer));
+    } catch (const vtr::io_failure&) {
+      out_failed = true;
+      throw;
+    }
+    co_await x.bed->ex.sleep_for(time::milliseconds(5));
+  }
+}
 template <class Case>
 void pulled_while_asked(Case& x) {
   bool failed = false;
-  x.disk.wanted().ask = [&](auto& disk, socket) -> task<bool> {
-    for (;;) {
-      auto buffer = x.bed->buffer();
-      try {
-        (void)co_await disk.read_blocks(0, 1, std::move(buffer));
-      } catch (const vtr::io_failure&) {
-        failed = true;
-        throw;
-      }
-      co_await x.bed->ex.sleep_for(time::milliseconds(5));
-    }
-  };
+  x.disk.wanted().ask = [&](auto& disk, socket) { return read_until_it_fails(x, disk, failed); };
   x.put(x.hub, 1, &x.one);
   x.start();
   x.bed->plug(0, x.hub);

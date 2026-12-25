@@ -41,12 +41,13 @@ Footprint gate: `cadence_footprint`; the composition's `m1_footprint_kernel`.
 - `include/vtr/cadence/gem_regs.hpp`: the GEM's registers and bits (`gem_reg`,
   `gem_bits`).
 - `include/vtr/cadence/testing/sim_gem.hpp`, for this library's tests and a program's own
-  (bodies in `testing/detail/`): a register model of the GEM as QEMU 11.1.4 behaves (the
-  cached receive descriptor and its stop, the address filter, priority queues that must be
-  parked, MDIO to the `phy` library's PHY model, PHY loopback) and as silicon may (lost
-  transmit starts, a frame that fails with the queue pointer reset, a clear-on-write
-  interrupt status, MDIO frames that take time), with a checking DMA domain whose `on_map`
-  hook lets the device run in the middle of the driver's work.
+  (bodies in `include/vtr/cadence/testing/detail/sim_gem_impl.hpp`): a register model of
+  the GEM as QEMU 11.1.4 behaves (the cached receive descriptor and its stop, the address
+  filter, priority queues that must be parked, MDIO to the `phy` library's PHY model, PHY
+  loopback) and as silicon may (lost transmit starts, a frame that fails with the queue
+  pointer reset, a clear-on-write interrupt status, MDIO frames that take time), with a
+  checking DMA domain whose `on_map` hook lets the device run in the middle of the
+  driver's work.
 
 ## Ownership, cancellation, allocation
 The UART owns no memory: one bus pointer and a dropped-byte counter. The GEM owns every

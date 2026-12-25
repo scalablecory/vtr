@@ -44,7 +44,8 @@ Header-only.
 - `include/vtr/e1000/igb.hpp`: `igb_chip` and `igb_device`, the 82576's advanced
   descriptors, queue enables and MSI-X wiring.
 - `include/vtr/e1000/testing/sim_nic.hpp`: the register models of both chips, for this
-  library's tests and a program's own (bodies in `testing/detail/`).
+  library's tests and a program's own (bodies in
+  `include/vtr/e1000/testing/detail/sim_nic_impl.hpp`).
 - `include/vtr/e1000/pci.hpp`: `pci_function`: BAR0 and the MSI-X table mapped, memory
   decoding and bus mastering enabled.
 
