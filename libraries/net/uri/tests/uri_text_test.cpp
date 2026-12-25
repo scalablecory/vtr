@@ -42,7 +42,7 @@ std::string (*volatile add_path)(std::string_view,
 TEST_CASE("uri-text: encoding leaves the unreserved characters alone") {
   const std::string all = every_byte();
   const std::string out = uri::encode(all);
-  CHECK_EQ(out.size(), 66 + 3 * (256 - 66));
+  CHECK_EQ(out.size(), 66u + 3u * (256 - 66));
   CHECK(out.starts_with("%00%01"));
   CHECK(out.ends_with("%FE%FF"));
   for (const std::string_view kept : {"-.", "0123456789", "ABCDEFGHIJKLMNOPQRSTUVWXYZ", "_",
@@ -59,7 +59,7 @@ TEST_CASE("uri-text: a form's encoding is a browser's") {
            "a+b*-._%7E%2B%26%3D%E2%82%AC"sv);
   const std::string all = every_byte();
   const std::string out = uri::encode(all, uri::plus::space);
-  CHECK_EQ(out.size(), 67 + 3 * (256 - 67)); // the letters, the digits, "*-._" and the space
+  CHECK_EQ(out.size(), 67u + 3u * (256 - 67)); // the letters, the digits, "*-._" and the space
   CHECK(uri::decode(out, uri::plus::space) == all);
 }
 

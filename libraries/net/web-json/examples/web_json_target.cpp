@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <optional>
 #include <print>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -34,6 +35,20 @@ struct room {
   std::string name;
   double wanted = 0;
   std::optional<double> measured;
+  // Named one by one: strangers read these words, and a member renamed must not rename theirs.
+  static constexpr auto json = json::fields("id", &room::id, "name", &room::name, "wanted",
+                                            &room::wanted, "measured", &room::measured);
+};
+
+// What the sensors say, a whole list at once. It is only looked at, so it stays in the
+// request's memory: a span, as a string_view would be for a text.
+struct reading {
+  std::uint32_t room = 0;
+  double celsius = 0;
+  static constexpr auto json = json::members();
+};
+struct readings {
+  std::span<const reading> list;
   static constexpr auto json = json::members();
 };
 
@@ -59,8 +74,16 @@ web::result<room, web::not_found_t> change_room(house& h, std::uint32_t id, cons
   return h.rooms[id];
 }
 
+web::no_content_t take_readings(house& h, const readings& sent) {
+  for (const reading& r : sent.list)
+    if (r.room < h.rooms.size())
+      h.rooms[r.room].measured = r.celsius;
+  return web::no_content();
+}
+
 using house_api = web::routes<web::get<"/rooms", all_rooms>, web::post<"/rooms", add_room>,
-                              web::put<"/rooms/{id}", change_room>>;
+                              web::put<"/rooms/{id}", change_room>,
+                              web::post<"/readings", take_readings>>;
 
 int main() {
   house home;
@@ -74,5 +97,6 @@ int main() {
   talk("PUT", "/rooms/0", R"({"name": "kitchen", "wanted": 95})");
   talk("PUT", "/rooms/0", R"({"name": "kitchen", "wanted": "18.5"})");
   talk("PUT", "/rooms/7", R"({"name": "attic", "wanted": 16})");
+  talk("POST", "/readings", R"({"list": [{"room": 0, "celsius": 19.5}]})");
   talk("GET", "/rooms");
 }

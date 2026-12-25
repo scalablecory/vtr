@@ -109,8 +109,8 @@ enum class text_error : std::uint8_t {
 };
 
 // A static English description.
-[[nodiscard]] constexpr const char* describe(text_error e) noexcept {
-  return e == text_error::too_long ? "a text that is longer than the room for it"
+[[nodiscard]] constexpr const char* describe(text_error why) noexcept {
+  return why ==text_error::too_long ? "a text that is longer than the room for it"
                                    : "not a whole text";
 }
 

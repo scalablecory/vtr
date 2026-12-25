@@ -44,12 +44,13 @@ namespace detail {
 // The text's levels above a T that `read_at` and `each` can go down.
 inline constexpr std::size_t levels_above = 64;
 
-// The reader of `read_at` and `each` on its way to a value and from it to the text's end.
-template <class T>
+// The reader of `read_at` and `each` on its way to a value and from it to the text's end, with
+// at most `Above` levels above a T.
+template <class T, std::size_t Above = levels_above>
 class seeker {
 public:
   using reader_type = basic_reader<
-      reader_options{.max_depth = levels_above + depth_of<T>() + extra_depth, .track_path = true}>;
+      reader_options{.max_depth = Above + depth_of<T>() + extra_depth, .track_path = true}>;
 
   // `text` must outlive the seeker.
   seeker(std::string_view text, std::string_view pointer);
@@ -146,7 +147,7 @@ private:
   void step();
   void end_with(mistake why);
 
-  detail::seeker<T> way_;
+  detail::seeker<T, detail::levels_above + 1> way_; // one for the list itself
   std::expected<T, mistake> now_{}; // the round's element, or the mistake that ends the loop
   state state_ = state::fresh;
 };

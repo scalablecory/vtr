@@ -445,21 +445,21 @@ private:
   // The refusal as a value: its pointer formatted into the store (the reader's path, and
   // for a missing member its name escaped as RFC 6901 3 says).
   read_failure failure() noexcept {
-    read_failure f{code_, r_.offset(), {}, false};
+    read_failure out{code_, r_.offset(), {}, false};
     if constexpr (requires { r_.path(); }) {
       const std::span<const path_element> path = r_.path();
       std::size_t bound = missing_.empty() ? 0 : 1 + 2 * missing_.size();
       for (const path_element& e : path) // "/" and an index's 20 digits, or a name's bytes
         bound += 1 + (e.is_index() ? 20 : 2 * e.key.size()); // each at most "~0" or "~1"
       if (bound == 0)
-        return f;
+        return out;
       char* const at = static_cast<char*>(store_.allocate(bound, 1));
       const auto written =
           at == nullptr ? std::expected<std::string_view, error>(std::unexpected(error::overflow))
                         : format_pointer(path, std::span<char>(at, bound));
       if (!written.has_value()) {
-        f.pointer_lost = true;
-        return f;
+        out.pointer_lost = true;
+        return out;
       }
       std::size_t used = written->size();
       if (!missing_.empty()) {
@@ -473,11 +473,11 @@ private:
           }
         }
       }
-      f.pointer = std::string_view(at, used);
+      out.pointer = std::string_view(at, used);
     } else {
-      f.pointer_lost = true;
+      out.pointer_lost = true;
     }
-    return f;
+    return out;
   }
 
   Reader r_;

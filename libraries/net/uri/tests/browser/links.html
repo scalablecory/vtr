@@ -2,7 +2,8 @@
 <meta charset="utf-8">
 <title>links.inc in a browser</title>
 <!-- Reads each link of links.inc as this browser does, and compares it with the file: the
-second column is where the link leads from https://shop.example/, and the third, what
+second column is where the link leads from https://shop.example/ (two places with "or": the URL
+standard's, and that of Chromium on Windows, which takes \\ for a file share), and the third, what
 uri::resolve_same_origin makes of it (tests/uri_origin_test.cpp checks that), must lead to the
 same place and stay on the site. -->
 <script type="module">
@@ -24,7 +25,7 @@ for (const line of (await (await fetch("/links.inc")).text()).split("\n")) {
   ++rows;
   const [link, goes, stays] = line.split(" | ");
   const here = read(JSON.parse(link));
-  if ((here?.href ?? "none") !== goes) wrong.push(`${link} leads to ${here?.href ?? "none"}`);
+  if (!goes.split(" or ").includes(here?.href ?? "none")) wrong.push(`${link} leads to ${here?.href ?? "none"}`);
   if (stays === "-") continue;
   const kept = read(stays);
   if (kept?.href !== here?.href) wrong.push(`${stays} leads to ${kept?.href}, ${link} not`);

@@ -8,6 +8,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # and its status as described types (decision 0108 amendment A2).
 vtr_library(NAME web-json KIND portable DEPS web json SOURCES src/json.cpp src/time_json.cpp)
 vtr_test(NAME web_json_test SOURCES tests/web_json_test.cpp DEPS web-json)
+vtr_test(NAME web_json_containers_test SOURCES tests/web_json_containers_test.cpp DEPS web-json)
 vtr_test(NAME web_json_time_test SOURCES tests/web_json_time_test.cpp DEPS web-json)
 vtr_test(NAME web_json_serve_test SOURCES tests/web_json_serve_test.cpp
   DEPS web-json http2 executor simulation)
@@ -27,8 +28,9 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     list(APPEND web_json_refused_includes -I${VTR_ROOT}/libraries/${d}/include)
   endforeach()
   set(web_json_refused_expect "compiles" "for a POST, PUT or PATCH route"
-    "reads the request body into one parameter")
-  foreach(n 0 1 2)
+    "reads the request body into one parameter" "check\\(\\) has to be const"
+    "is a coroutine, whose answer needs an")
+  foreach(n RANGE 4)
     add_test(NAME web_json_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_json_refused_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_json_refused.cpp)

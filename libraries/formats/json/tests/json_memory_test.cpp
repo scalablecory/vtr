@@ -51,8 +51,8 @@ struct counting_store {
 
 struct big { // nothing in it is required
   std::array<char, 1000> room{};
-  std::optional<int> n;
-  static constexpr auto json = json::fields("n", &big::n);
+  std::optional<int> number;
+  static constexpr auto json = json::fields("n", &big::number);
 };
 struct folder {
   std::string path;
@@ -195,7 +195,7 @@ TEST_CASE("json-memory: at_most refuses before it takes memory, and lowers the b
 TEST_CASE("json-memory: a bound that no size can hold is the largest size") {
   CHECK_EQ(json::most_memory<std::vector<big>>(~std::size_t{0}), ~std::size_t{0});
   CHECK_EQ(json::most_memory<int>(1000), 0u);
-  CHECK_EQ(json::most_memory<json::bounded<int, 8>>(1000), 0u);
+  CHECK_EQ((json::most_memory<json::bounded<int, 8>>(1000)), 0u);
 }
 
 TEST_CASE("json-memory: a full heap is a std::bad_alloc, wherever it comes, and nothing is lost") {
@@ -245,18 +245,18 @@ struct fragile {
     burn();
     ++alive;
   }
-  fragile(fragile&& other) noexcept(false) : n(other.n) {
+  fragile(fragile&& other) noexcept(false) : number(other.number) {
     burn();
     ++alive;
   }
-  fragile(const fragile& other) : n(other.n) {
+  fragile(const fragile& other) : number(other.number) {
     burn();
     ++alive;
   }
   fragile& operator=(const fragile&) = default;
   ~fragile() { --alive; }
-  int n = 0;
-  static constexpr auto json = json::fields("n", &fragile::n);
+  int number = 0;
+  static constexpr auto json = json::fields("n", &fragile::number);
 };
 struct fragiles {
   std::vector<fragile> list;
@@ -273,7 +273,7 @@ TEST_CASE("json-memory: an element whose constructor or move throws leaves nothi
       const auto got = json::read<fragiles>(text);
       fragile::fuse = 0;
       REQUIRE(got.has_value());
-      CHECK_EQ(got->list[2].n, 3);
+      CHECK_EQ(got->list[2].number, 3);
     } catch (int seven) {
       CHECK_EQ(seven, 7);
       ++throws;

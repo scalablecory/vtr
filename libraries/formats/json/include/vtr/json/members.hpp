@@ -38,12 +38,15 @@ namespace detail {
 inline constexpr std::size_t most_members = 32;
 
 // Converts to whatever a member of `T` may be: used in unevaluated initializers alone, to
-// count them.
+// count them. The body never runs; it is there because a member's own constructor, which is
+// instantiated to see whether it fits, calls it, and Clang warns of a call to no body.
 template <class T>
 struct any_member {
   template <class M>
     requires(!std::same_as<std::remove_cvref_t<M>, T>)
-  constexpr operator M() const noexcept; // NOLINT(google-explicit-constructor)
+  constexpr operator M() const noexcept { // NOLINT(google-explicit-constructor)
+    __builtin_unreachable();
+  }
 };
 // Converts to a base of `T` alone.
 template <class T>

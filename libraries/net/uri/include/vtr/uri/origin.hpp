@@ -21,7 +21,7 @@ namespace vtr::uri {
 // https and wss, 21 for ftp. std::nullopt for any other.
 [[nodiscard]] std::optional<std::uint16_t> usual_port(std::string_view scheme) noexcept;
 
-// Whether `a` and `b` have the same origin (RFC 6454 4 and 5): the same scheme, host and
+// Whether `one` and `other` have the same origin (RFC 6454 4 and 5): the same scheme, host and
 // port. Capitals do not matter in scheme and host, an escaped letter is the letter, and a port
 // that is not written is the scheme's usual one. A name and password before the host are no
 // part of an origin, and do not matter: see `resolve_same_origin` for a link that may not have
@@ -29,7 +29,7 @@ namespace vtr::uri {
 // False for what has no such origin, compared with itself too: a text that is no address,
 // one without a scheme or host, a scheme but http, https, ws, wss and ftp (`file:`, `data:`),
 // and a port over 65535.
-[[nodiscard]] bool same_origin(std::string_view a, std::string_view b) noexcept;
+[[nodiscard]] bool same_origin(std::string_view one, std::string_view other) noexcept;
 
 // Whether `whole`, an address with a scheme, is on `home`'s site: same_origin, and no name and
 // password before its host. What resolve_same_origin asks of the address it has put together;

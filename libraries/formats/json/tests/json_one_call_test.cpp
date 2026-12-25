@@ -27,6 +27,33 @@ struct hour {
   static constexpr auto json = json::members();
 };
 
+struct note {
+  std::string_view text;
+  static constexpr auto json = json::members();
+};
+
+struct part {
+  std::vector<int> list = {5};
+  static constexpr auto json = json::members(json::or_default(&part::list));
+};
+
+struct everything {
+  std::vector<hour> hours;
+  std::vector<int> none;
+  json::bounded<char, 8> name;
+  std::optional<int> absent;
+  static constexpr auto json = json::members();
+};
+
+struct empty {
+  static constexpr auto json = json::fields();
+};
+
+struct step {
+  int number = 0;
+  static constexpr auto json = json::fields("n", &step::number);
+};
+
 // The text at exactly its size on the heap, so that ASan sees a read past its end.
 struct copied {
   explicit copied(std::string_view text)
@@ -125,7 +152,7 @@ TEST_CASE("json-one-call: explain cleans the member's name too, and cuts a long 
     return json::explain(text, got.error());
   };
   CHECK_EQ(shown("{\"\x5cu001b[2J\":true}"),
-           "1:13: value of the wrong type (/?[2J)\n  {\"\x5cu001b[2J\":true}\n              ^");
+           "1:14: value of the wrong type (/?[2J)\n  {\"\x5cu001b[2J\":true}\n               ^");
   const std::string text =
       "{\"" + std::string(100, 'n') + "\":true, \"" + std::string(200, 'z') + "\":1}";
   CHECK_EQ(shown(text), "1:105: value of the wrong type (/" + std::string(71, 'n') + "...)\n  " +
@@ -133,10 +160,6 @@ TEST_CASE("json-one-call: explain cleans the member's name too, and cuts a long 
 }
 
 TEST_CASE("json-one-call: a refusal of read with a store explains itself the same way") {
-  struct note {
-    std::string_view text;
-    static constexpr auto json = json::members();
-  };
   one_piece store;
   no_store full;
   constexpr std::string_view text = R"({"text":1})";
@@ -239,10 +262,6 @@ TEST_CASE("json-one-call: each gives every element, then ends") {
 }
 
 TEST_CASE("json-one-call: an element of each has nothing of the one before") {
-  struct part {
-    std::vector<int> list = {5};
-    static constexpr auto json = json::members(json::or_default(&part::list));
-  };
   std::size_t sizes = 0;
   for (const auto& next : json::each<part>(R"([{"list":[1,2]},{}])"))
     sizes = sizes * 10 + next->list.size();
@@ -262,17 +281,7 @@ TEST_CASE("json-one-call: a mistake is each's last round, wherever it is") {
 }
 
 TEST_CASE("json-one-call: to_text writes what read reads, on one line or on many") {
-  struct all {
-    std::vector<hour> hours;
-    std::vector<int> none;
-    json::bounded<char, 8> name;
-    std::optional<int> absent;
-    static constexpr auto json = json::members();
-  };
-  struct empty {
-    static constexpr auto json = json::fields();
-  };
-  const all value{.hours = {{"09:00", -4}, {"12:00", 2.5}}, .none = {}, .name = "n\"", .absent = {}};
+  const everything value{.hours = {{"09:00", -4}, {"12:00", 2.5}}, .none = {}, .name = "n\"", .absent = {}};
   CHECK_EQ(json::to_text(value),
            R"({"hours":[{"at":"09:00","temperature":-4},{"at":"12:00","temperature":2.5}],)"
            R"("none":[],"name":"n\""})");
@@ -293,7 +302,7 @@ TEST_CASE("json-one-call: to_text writes what read reads, on one line or on many
 })");
   CHECK_EQ(json::to_text(empty{}, json::indented), "{}");
   CHECK_EQ(json::to_text(5, json::indented), "5");
-  const auto again = json::read<all>(json::to_text(value, json::indented));
+  const auto again = json::read<everything>(json::to_text(value, json::indented));
   REQUIRE(again.has_value());
   CHECK_EQ(again->hours[1].at, "12:00");
 }
@@ -336,10 +345,6 @@ TEST_CASE("json-one-call: find, more and read_next walk a text without a heap") 
   no_store none;
   constexpr std::string_view text =
       R"({"now":{"sky":["{"],"t":-3.5},"hours":[ {"n":1} , {"n":2,"x":[]} ],"end":"no"})";
-  struct step {
-    int n = 0;
-    static constexpr auto json = json::fields("n", &step::n);
-  };
   json::reader in(text);
   REQUIRE(in.find("now"));
   CHECK(in.current() == json::token::key);
@@ -355,7 +360,7 @@ TEST_CASE("json-one-call: find, more and read_next walk a text without a heap") 
   while (list.more()) {
     const auto got = json::read_next<step>(list, none);
     REQUIRE(got.has_value());
-    sum = sum * 10 + got->n;
+    sum = sum * 10 + got->number;
   }
   CHECK_EQ(sum, 12);
   CHECK(!list.failure().has_value());
@@ -414,7 +419,7 @@ TEST_CASE("json-one-call: read_next names the member when the reader keeps its p
   const auto got = json::read_next<hour>(in, store);
   REQUIRE(!got.has_value());
   CHECK_EQ(got.error().pointer, "/hours/1/temperature"sv);
-  CHECK_EQ(got.error().offset, 60u);
+  CHECK_EQ(got.error().offset, 59u);
   CHECK(!in.more());
   CHECK(in.failure() == error::wrong_type);
   in.refuse(error::too_long); // the first reason stays

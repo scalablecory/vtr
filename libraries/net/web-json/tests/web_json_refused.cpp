@@ -1,11 +1,15 @@
-// A body parameter only on a POST, PUT or PATCH route, and one per handler (bind.hpp): one
+// A body parameter only on a POST, PUT or PATCH route, and one per handler (bind.hpp); a
+// check() that is not const (json.hpp); web::testing::ask of a coroutine (ask.hpp): one
 // refusal per VTR_CASE, each failing with the diagnostic its CMake test expects
 // (CMakeLists.txt); case 0 must compile.
 #include <cstdint>
+#include <optional>
 #include <string_view>
 #include <vtr/http/server.hpp>
+#include <vtr/web/handler_task.hpp>
 #include <vtr/web/json.hpp>
 #include <vtr/web/router.hpp>
+#include <vtr/web/testing/ask.hpp>
 
 namespace http = vtr::http;
 namespace web = vtr::web;
@@ -25,8 +29,26 @@ using table = web::routes<web::post<"/", one>, web::put<"/p", one>, web::patch<"
 using table = web::routes<web::get<"/", one>>;
 #elif VTR_CASE == 2
 using table = web::routes<web::post<"/", two>>;
+#elif VTR_CASE == 3 // a check() that could not be asked
+struct unasked {
+  std::uint32_t id = 0;
+  static constexpr auto json = vtr::json::fields("id", &unasked::id);
+  std::optional<web::problem> check() { return std::nullopt; }
+};
+std::string_view take(const unasked& posted) { return posted.id == 0 ? "a" : "b"; }
+using table = web::routes<web::post<"/", take>>;
+#elif VTR_CASE == 4 // ask() of a handler that answers later
+web::handler_task<std::string_view> later(web::arena&) { co_return "a"; }
+using table = web::routes<web::get<"/", later>>;
 #endif
 } // namespace
+
+#if VTR_CASE == 4
+int status() {
+  web::router<table> r;
+  return web::testing::ask(r, "GET", "/").status;
+}
+#endif
 
 void serve(const http::request& rq, http::response& rs) {
   web::router<table> r;

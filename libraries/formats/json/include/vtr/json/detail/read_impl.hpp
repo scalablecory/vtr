@@ -63,8 +63,8 @@ std::expected<T, mistake> read_at(std::string_view text, std::string_view pointe
 
 namespace detail {
 
-template <class T>
-seeker<T>::seeker(std::string_view text, std::string_view pointer)
+template <class T, std::size_t Above>
+seeker<T, Above>::seeker(std::string_view text, std::string_view pointer)
     : text_(text), pointer_(pointer), in_(text) {
   names_nothing_ = !pointer.empty() && pointer.front() != '/';
   for (std::size_t i = 0; i < pointer.size() && !names_nothing_; ++i) {
@@ -95,8 +95,8 @@ constexpr std::size_t index_of(std::string_view name) noexcept {
   return index;
 }
 
-template <class T>
-bool seeker<T>::missing(std::size_t offset) {
+template <class T, std::size_t Above>
+bool seeker<T, Above>::missing(std::size_t offset) {
   if (finish()) { // else what is wrong with the text comes first
     missing_ = true;
     missing_at_ = offset;
@@ -104,9 +104,9 @@ bool seeker<T>::missing(std::size_t offset) {
   return false;
 }
 
-template <class T>
-bool seeker<T>::seek() {
-  token t = in_.next();
+template <class T, std::size_t Above>
+bool seeker<T, Above>::seek() {
+  token now = in_.next();
   if (names_nothing_) {
     names_.clear();
     (void)in_.skip();
@@ -114,39 +114,39 @@ bool seeker<T>::seek() {
   }
   for (const std::string& name : names_) {
     const std::size_t here = in_.offset();
-    if (t == token::begin_object) {
+    if (now == token::begin_object) {
       for (;;) {
-        t = in_.next();
-        if (t == token::error)
+        now = in_.next();
+        if (now == token::error)
           return false;
-        if (t == token::end_object)
+        if (now == token::end_object)
           return missing(here);
         if (raw_equals(in_.text(), name))
           break;
         (void)in_.skip(); // an error comes again with the next token
       }
-      t = in_.next();
-    } else if (t == token::begin_array) {
+      now = in_.next();
+    } else if (now == token::begin_array) {
       const std::size_t index = index_of(name);
       for (std::size_t at = 0;; ++at) {
-        t = in_.next();
-        if (t == token::error)
+        now = in_.next();
+        if (now == token::error)
           return false;
-        if (t == token::end_array)
+        if (now == token::end_array)
           return missing(here);
         if (at == index)
           break;
         (void)in_.skip();
       }
     } else {
-      return t != token::error && missing(here);
+      return now != token::error && missing(here);
     }
   }
-  return t != token::error;
+  return now != token::error;
 }
 
-template <class T>
-std::expected<T, mistake> seeker<T>::take() {
+template <class T, std::size_t Above>
+std::expected<T, mistake> seeker<T, Above>::take() {
   std::string pointer;
   string_store_of store(pointer);
   auto got = binder<T, string_store_of, reader_type&>(in_, store).run_here();
@@ -157,8 +157,8 @@ std::expected<T, mistake> seeker<T>::take() {
 
 // Behind the value only containers on the way are open, one for each name: every other is
 // skipped as it begins.
-template <class T>
-bool seeker<T>::finish() {
+template <class T, std::size_t Above>
+bool seeker<T, Above>::finish() {
   for (;;) {
     const token t = in_.next();
     if (t == token::end)
@@ -173,8 +173,8 @@ bool seeker<T>::finish() {
   }
 }
 
-template <class T>
-mistake seeker<T>::why() {
+template <class T, std::size_t Above>
+mistake seeker<T, Above>::why() {
   if (missing_) {
     mistake is(text_, {error::missing_member, missing_at_, pointer_, false});
     return is;

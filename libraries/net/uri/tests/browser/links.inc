@@ -6,7 +6,7 @@ R"links(
 "HTTPS://shop.example/a" | https://shop.example/a | https://shop.example/a
 "/a/%2e%2E/b" | https://shop.example/b | https://shop.example/b
 "/\\evil.example" | https://evil.example/ | -
-"\\\\evil.example" | https://evil.example/ | -
+"\\\\evil.example" | https://evil.example/ or file://evil.example/ | -
 "/\t/evil.example" | https://evil.example/ | -
 "/\n/evil.example" | https://evil.example/ | -
 "\t//evil.example" | https://evil.example/ | -

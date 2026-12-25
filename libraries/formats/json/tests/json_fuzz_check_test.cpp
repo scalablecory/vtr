@@ -5,6 +5,7 @@
 #include "../fuzz/bind_fuzz_check.hpp"
 #include "../fuzz/read_fuzz_skip.hpp"
 #include <cstddef>
+#include <string>
 #include <string_view>
 #include <vector>
 #include <vtr/testing/testing.hpp>
@@ -67,6 +68,14 @@ TEST_CASE("json fuzz check: every way to read a text agrees, and is seen to") {
   }
   for (const std::string_view at : {"/parts", "/weights", "/x", "parts", ""}) {
     const char* const wrong = check_list(good, at);
+    CHECK_EQ(std::string_view(wrong == nullptr ? "" : wrong), std::string_view());
+  }
+}
+
+TEST_CASE("json fuzz check: each goes as deep as read_at of the list") {
+  for (std::size_t levels = 60; levels < 100; ++levels) {
+    const std::string text = std::string(levels, '[') + std::string(levels, ']');
+    const char* const wrong = vtr::json::fuzz::check_list(text, "no pointer");
     CHECK_EQ(std::string_view(wrong == nullptr ? "" : wrong), std::string_view());
   }
 }

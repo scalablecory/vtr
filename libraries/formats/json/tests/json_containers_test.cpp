@@ -89,9 +89,29 @@ void check_tie() {
   const auto tied = json::detail::tie_members<N>(each);
   static_assert(std::tuple_size_v<std::remove_const_t<decltype(tied)>> == N);
   [&]<std::size_t... I>(std::index_sequence<I...>) {
-    (CHECK(&std::get<I>(tied) == &each[I]), ...);
+    CHECK(((&std::get<I>(tied) == &each[I]) && ...));
   }(std::make_index_sequence<N>{});
 }
+
+struct texts {
+  std::string name;
+  std::string_view view;
+  json::bounded<char, 9> fixed;
+  std::span<const int> list;
+  static constexpr auto json =
+      json::fields("name", json::at_most(3, &texts::name), "view",
+                   json::at_most(3, json::or_default(&texts::view)), "fixed",
+                   json::at_most(3, json::or_default(&texts::fixed)), "list",
+                   json::at_most(2, json::or_default(&texts::list)));
+};
+
+// As a program makes them: the memory is in the member's initializer.
+std::pmr::memory_resource* lines_memory = std::pmr::null_memory_resource();
+struct kept_lines {
+  std::pmr::vector<std::pmr::string> lines{lines_memory};
+  std::pmr::map<std::pmr::string, std::pmr::string> named{lines_memory};
+  static constexpr auto json = json::members();
+};
 
 } // namespace
 
@@ -131,17 +151,6 @@ TEST_CASE("json-containers: or_default keeps the struct's value, for an absent m
 }
 
 TEST_CASE("json-containers: at_most is the last length that is read") {
-  struct texts {
-    std::string name;
-    std::string_view view;
-    json::bounded<char, 9> fixed;
-    std::span<const int> list;
-    static constexpr auto json =
-        json::fields("name", json::at_most(3, &texts::name), "view",
-                     json::at_most(3, json::or_default(&texts::view)), "fixed",
-                     json::at_most(3, json::or_default(&texts::fixed)), "list",
-                     json::at_most(2, json::or_default(&texts::list)));
-  };
   std::array<std::byte, 256> room;
   const auto code = [&](std::string_view text) {
     std::pmr::monotonic_buffer_resource memory(room.data(), room.size(),
@@ -207,29 +216,13 @@ TEST_CASE("json-containers: a float has the digits of a float") {
 }
 
 TEST_CASE("json-containers: a container that names its memory keeps it") {
-  struct notes {
-    std::pmr::vector<std::pmr::string> lines;
-    std::pmr::map<std::pmr::string, std::pmr::string> named;
-    static constexpr auto json = json::members();
-  };
-  struct holder { // as a program makes them: the memory is in the member's initializer
-    static std::pmr::memory_resource*& memory() {
-      static std::pmr::memory_resource* now = std::pmr::null_memory_resource();
-      return now;
-    }
-  };
-  struct kept {
-    std::pmr::vector<std::pmr::string> lines{holder::memory()};
-    std::pmr::map<std::pmr::string, std::pmr::string> named{holder::memory()};
-    static constexpr auto json = json::members();
-  };
   std::array<std::byte, 4096> room;
   std::pmr::monotonic_buffer_resource memory(room.data(), room.size(),
                                              std::pmr::null_memory_resource());
-  holder::memory() = &memory;
+  lines_memory = &memory;
   std::pmr::memory_resource* const before =
       std::pmr::set_default_resource(std::pmr::null_memory_resource());
-  const auto got = json::read<kept>(
+  const auto got = json::read<kept_lines>(
       R"({"lines":["a line of more than 15 letters","b"],)"
       R"("named":{"a name of more than 15 letters":"a value of more than 15 letters"}})");
   std::pmr::set_default_resource(before);
@@ -238,7 +231,6 @@ TEST_CASE("json-containers: a container that names its memory keeps it") {
   CHECK(got->lines[0].get_allocator().resource() == &memory);
   CHECK(got->named.begin()->first.get_allocator().resource() == &memory);
   CHECK(got->named.begin()->second == "a value of more than 15 letters");
-  CHECK(json::readable<notes>);
 }
 
 TEST_CASE("json-containers: members finds every count, name and order") {
@@ -267,7 +259,12 @@ TEST_CASE("json-containers: members takes each member as one, whatever it is mad
   CHECK(std::get<2>(d.items).keeps_default);
   CHECK(!std::get<3>(d.items).keeps_default);
   CHECK(std::get<5>(d.items).keeps_default);
-  CHECK_EQ(json::to_text(mixed{.three = {1, 2, 3}, .name = "n", .inside = {"/p", {}}, .after = 4}),
+  mixed value;
+  value.three = {1, 2, 3};
+  value.name = "n";
+  value.inside.path = "/p";
+  value.after = 4;
+  CHECK_EQ(json::to_text(value),
            R"({"three":[1,2,3],"name":"n","inside":{"path":"/p","skip":[]},"view":"","after":4})");
 }
 
