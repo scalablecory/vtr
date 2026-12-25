@@ -78,6 +78,16 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
   vtr_mcu_image(NAME cm_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS mps2-an505)
   vtr_qemu_test(NAME cm_runtime_bench_qemu IMAGE cm_runtime_bench TIMEOUT 120
     EXPECT "clock read" "task switch" "runtime bench ok")
+  # A second of a gpsdo::clock, in instructions, which QEMU counts (--icount): the same in
+  # every run, so the bounds are a tenth above what it took (163,272 and 1,843,318).
+  vtr_require(gpsdo)
+  vtr_mcu_image(NAME cm_gpsdo_second SOURCES benchmarks/gpsdo_second.cpp DEPS mps2-an505 gpsdo)
+  target_include_directories(cm_gpsdo_second PRIVATE
+    ${VTR_ROOT}/libraries/time/gpsdo/benchmarks)
+  vtr_qemu_test(NAME cm_gpsdo_second_qemu IMAGE cm_gpsdo_second TIMEOUT 60
+    ARGS --icount --at-most "^clock, one second +([0-9]+)=180000"
+      --at-most "^ensemble_clock<3>, besides +([0-9]+)=2030000"
+    EXPECT "gpsdo second ok")
   # Footprint gate: the constrained image carries the Cortex-M backend, no other machine,
   # no firmware, no general-purpose heap (frames come from the default pool over the page
   # region: decision 0040), and no static constructors.

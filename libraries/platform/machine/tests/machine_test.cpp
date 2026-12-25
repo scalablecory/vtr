@@ -234,5 +234,5 @@ TEST_CASE("machine: a non-coherent domain cleans before a device reads and inval
 
 TEST_CASE("machine: each reason for no mapping has a text of its own") {
   using machine::dma_error;
-  CHECK_EQ(testing::error_text_fault(dma_error::unaddressable, dma_error::exhausted), "");
+  CHECK_EQ(testing::error_text_fault(dma_error::unaddressable, dma_error::shares_a_line), "");
 }

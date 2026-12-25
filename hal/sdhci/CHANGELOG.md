@@ -12,8 +12,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 - The register model is public, for a program's own tests:
   `vtr/sdhci/testing/sim_sdhci.hpp`.
 - `USAGE.md`, a usage guide whose examples run in the tests: `sdhci_first`,
-  `sdhci_blocks`, `sdhci_log`, `sdhci_faults`, and `sdhci_pi`, booted on QEMU's Pi 3. They
-  replace `sdhci_example`.
+  `sdhci_blocks`, `sdhci_log`, `sdhci_faults`, and `sdhci_pi` and `sdhci_log_pi`, booted on
+  QEMU's Pi 3. They replace `sdhci_example`. Files are kept with `fat::drive`.
 - Fixed: the BCM2835's block could lose a write to Host Control or Clock Control that
   followed another one at once, and with it the bus power or the SD clock. A
   `host<bcm2835_emmc<Bus>>` waits for four SD clocks after each, at least 10 µs. A program

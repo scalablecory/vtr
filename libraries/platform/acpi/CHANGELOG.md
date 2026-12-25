@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The questions of a starting kernel have calls (decision 0250): a loop over the tables,
+  `memory_nodes()` and `processor_nodes()` from the SRAT, `interrupt_input(irq)` with the
+  MADT's overrides, `list_processors`, which says whether its list is complete, and
+  `search` for the root pointer. `entries` goes through the records of a table.
+  `basic_tables` takes a lambda that captures; `tables` is the one with a function, and
+  its calls are as before. `load` is in `entries.hpp`, which `acpi.hpp` includes.
 - `tables::init` returns a `std::expected<void, error>` in place of a `bool`: `error`
   tells no root pointer, a damaged one and a missing or damaged list of tables apart, and
   `describe(error)` says it in words. A caller that returned the `bool` adds

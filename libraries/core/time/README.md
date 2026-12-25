@@ -56,12 +56,8 @@ GHz, and a count that does not wrap. No coroutines, no frames, no allocation.
 
 ## Known hazards
 - **A node destroyed while in the heap corrupts it.** The heap does not own its nodes;
-  owners erase them first (the executor's timers do, in their destructors). Moving one,
-  as a growing `std::vector` does, destroys it too.
-- **A copied node copies its links.** The copy of an armed node says `armed()`, and
-  erasing it empties or breaks the heap that the original is in.
-- **A fraction is cut off.** `seconds(0.5)` and `seconds(1) * 0.5` are 0: the arguments
-  are integers, and a floating one converts without an error.
+  owners erase them first (the executor's timers do, in their destructors). A node cannot
+  be copied or moved, so a container that would move it does not compile.
 - **A repeating timer can keep its loop busy.** One set again to a time not later than
   `now` comes out of the same `pop_expired` loop again, and one set from its old time
   comes out once for each missed turn ([USAGE.md](USAGE.md) has the form that does not).
@@ -77,9 +73,10 @@ GHz, and a count that does not wrap. No coroutines, no frames, no allocation.
 
 ## Verification
 
-- `time_test`: duration and instant arithmetic and saturation; the heap's order, erase
-  and expiry, 100,000 nodes with no recursion, and random operation sequences against a
-  sorted reference model (`tests/heap_model.hpp`); the panics on misuse.
+- `time_test`: duration and instant arithmetic and saturation, and whole numbers of any
+  type taken where floating ones are refused; the heap's order, erase and expiry, 100,000
+  nodes with no recursion, and random operation sequences against a sorted reference model
+  (`tests/heap_model.hpp`); nodes that cannot be copied or moved; the panics on misuse.
 - `timer_heap_fuzz`: the same model driven by the fuzzer's bytes.
 - `tsc_math_test` (`hal/x86_64`): `tick_scale`'s conversions.
 - The examples' output, compared line for line.

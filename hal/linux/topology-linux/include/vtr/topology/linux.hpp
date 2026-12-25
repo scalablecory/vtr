@@ -47,6 +47,24 @@ discovery_stats discover(machine& m) noexcept;
 // be read (machine::allowed then means every CPU).
 cpu_set this_process_affinity() noexcept;
 
+// The time that this process may use, in processors: 1.5 for `docker run --cpus 1.5`, however
+// many processors it may run on. It is the smallest quota on the way from the process's own
+// control group up to the root, so a limit of an outer group counts. Nothing if there is no
+// limit, or none that can be read. The answer is of now; an administrator can change it.
+//
+// `own` names the process's groups (cgroups(7)), and `root` is where the tree is mounted. Both
+// versions are read: `cpu.max` of version 2, and in version 1 `cpu.cfs_quota_us` below
+// `root`/cpu. In a container that sees its own part of the tree only, the limits outside it
+// are not seen.
+std::optional<double> cpu_time(std::string_view own = "/proc/self/cgroup",
+                               std::string_view root = "/sys/fs/cgroup") noexcept;
+
+// The memory node that a network interface ("eth0") is attached to, whose processors reach
+// the card's buffers fastest. Nothing if there is no such interface, if it is not a device
+// (a bridge, a VLAN, `lo`), or if the kernel does not know, as on most machines with one node.
+std::optional<unsigned> node_of_interface(std::string_view name,
+                                          std::string_view root = "/sys/class/net") noexcept;
+
 // Placement (decision 0029): binds the calling thread to logical CPU `cpu`
 // (sched_setaffinity). False when the CPU does not exist or is not allowed here (a
 // cgroup's cpuset): the thread then runs where the kernel puts it.

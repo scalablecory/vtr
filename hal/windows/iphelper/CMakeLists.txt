@@ -3,7 +3,7 @@ project(vtr-iphelper VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME iphelper KIND hosted DEPS core async-io SOURCES src/network.cpp)
-target_link_libraries(vtr_iphelper PUBLIC iphlpapi)
+target_link_libraries(vtr_iphelper PUBLIC iphlpapi advapi32)
 vtr_test(NAME iphelper_test SOURCES tests/iphelper_test.cpp DEPS iphelper iocp)
 vtr_example(NAME iphelper_first SOURCES examples/iphelper_first.cpp DEPS iphelper
   OUTPUT examples/iphelper_first.out)

@@ -36,7 +36,8 @@ while state no test can tell apart is still cheap to remove. Advice; not checked
 - Matrices are in `research/protocols/compliance/`; query them with
   `tools/compliance/compliance.py show SPEC REGEX`, never print one.
 - Rows are written by hand from the code and its tests, one at a time; never generated
-  in bulk.
+  in bulk. When a change decides what goes on the wire, its row is read or written before
+  the code.
 - A matrix the work touches passes `tools/compliance/compliance.py check SPEC`
   (enforced in `ci.sh compliance`: a claim with no test, a test that does not exist, a
   status outside the vocabulary). The cited test cases alone, of the matrices and the

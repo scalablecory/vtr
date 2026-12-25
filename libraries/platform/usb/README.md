@@ -500,12 +500,13 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
-of the usage guide run as tests, and `kernel_guides_raspi3b_qemu`
-(`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`. The cases of each test, and
-which mutation spec is its, are in `tests/README.md`.
+of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and `kernel_guides_note_qemu`
+(`platforms/aarch64-kernel`) type on the two for a Pi. The cases of each test, and which
+mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 
-`usb_bench`: the transfer queue's round trip, `find_ecm` on usb-net's configuration,
-`parse_notification`. Numbers to be recorded on a quiet machine (the development
-machine's load was above 35 when the library landed).
+`usb_bench` (2026-12-25, AMD Ryzen 9 5950X under WSL2, `linux-clang`, not pinned, fastest
+of 5 runs, load average 0.83 to 0.97): a transfer through the queue (submit, start,
+finish, deliver) 14.7 ns; `find_ecm` in usb-net's configuration 31.3 ns;
+`parse_notification` 0.7 ns. What `sockets` costs while it waits is not measured.

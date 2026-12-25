@@ -33,12 +33,15 @@ struct when_all_state : async_join {
 // parent, and a program without throw-trace's capture pays nothing for the chain here
 // (decision 0107 item 1). The task's failure moves to the state without a rethrow, so the
 // body cannot throw and no handler stores an exception.
-// A when_all_child owns its frame, and the task in it, until the awaiter starts it; from
-// then on the frame frees itself when the task ends. So children made before another's
-// frame was refused are freed in the unwinding.
+// A when_all_child owns its frame, and the task in it, until the task ends: then the frame
+// frees itself, and first takes itself out of the awaiter, whose children lie right behind
+// the state (when_all_awaiter). So the awaiter always holds the children that have not
+// ended, and destroying it, in the unwinding after a refused frame or with the coroutine
+// that awaits it, destroys those and no others.
 struct when_all_child {
   struct promise_type : frame_allocation {
     // The state's address plus async_join_tag; set by the awaiter before the child starts.
+    // Made from the awaiter's own address, so that it reaches the children too.
     unsigned char* join = nullptr;
     when_all_state& state() const noexcept {
       return *reinterpret_cast<when_all_state*>(join - async_join_tag);
@@ -51,6 +54,11 @@ struct when_all_child {
       bool await_ready() noexcept { return false; }
       std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> self) noexcept {
         when_all_state& s = self.promise().state();
+        auto* mine = reinterpret_cast<when_all_child*>(self.promise().join - async_join_tag +
+                                                       sizeof(when_all_state));
+        while (mine->h != self)
+          ++mine;
+        mine->h = nullptr;
         self.destroy();
         if (--s.remaining == 0)
           return s.parent;
@@ -72,10 +80,10 @@ struct when_all_child {
     if (h)
       h.destroy();
   }
-  // Runs the child to its first suspension or its end; its frame is its own from here.
-  void start() noexcept { std::exchange(h, {}).resume(); }
+  // Runs the child to its first suspension or its end.
+  void start() noexcept { h.resume(); }
 
-  std::coroutine_handle<promise_type> h; // the unstarted frame; null once started
+  std::coroutine_handle<promise_type> h; // the frame; null once the child has ended
 };
 // The link is where the walk reads a header's continuation (async_frame.hpp).
 static_assert(offsetof(when_all_child::promise_type, join) == offsetof(async_frame, continuation));
@@ -118,18 +126,17 @@ when_all_child when_all_run(task<T> t) {
 
 template <std::size_t N>
 struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
-  std::array<when_all_child, N> children;
   // One extra count is held while starting children, so a child that finishes during
   // start-up can never resume the parent while this loop still touches the awaiter.
   when_all_state state{{N + 1, {}}};
+  // The children that have not ended. Right behind the state, where one that ends finds
+  // itself, and destroyed before it, since a child that ends meanwhile still counts down.
+  // Such a one never resumes the parent: the child being destroyed is never counted.
+  std::array<when_all_child, N> children;
 
   when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(std::move(c)) {}
   when_all_awaiter(const when_all_awaiter&) = delete;
   when_all_awaiter& operator=(const when_all_awaiter&) = delete;
-  // Never awaited (no parent): the children never ran, and they free their frames.
-  // Awaited: each child freed its own frame when it finished. Destroying the parent while
-  // children still run (they would resume it) is a contract violation.
-  ~when_all_awaiter() { VTR_ASSERT(!state.parent || state.remaining == 0); }
   bool await_ready() noexcept { return N == 0; }
   // The parent's promise starts with an async frame, as a task's awaiter requires. Always
   // inline, as task's: the check is compile-time only.
@@ -143,9 +150,12 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
   // From an awaiter that wraps this one and passes the parent on type-erased: not
   // checked, as task's awaiter.
   bool await_suspend(std::coroutine_handle<> parent) noexcept {
+    static_assert(N == 0 || sizeof(when_all_awaiter) ==
+                                sizeof(when_all_state) + N * sizeof(when_all_child),
+                  "nothing lies between the state and the children, or behind them");
     state.parent = parent;
     for (auto& c : children)
-      c.h.promise().join = reinterpret_cast<unsigned char*>(&state) + async_join_tag;
+      c.h.promise().join = reinterpret_cast<unsigned char*>(this) + async_join_tag;
     for (auto& c : children)
       c.start();
     // All finished synchronously: continue without suspending. Otherwise the last child
@@ -160,8 +170,10 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
 } // namespace detail
 
 // An awaitable that runs every task and resumes the awaiter when all have finished; await
-// it at once (`co_await when_all(f(), g())`). The awaiter must not be destroyed while a
-// child still runs (asserted); never awaited, it frees the children unstarted.
+// it at once (`co_await when_all(f(), g())`). Destroying the coroutine that awaits it
+// destroys the tasks that have not ended, the last one first, as destroying a coroutine
+// that awaits one task does; none of them may do it, since it would destroy itself while
+// it runs. Never awaited, it frees the tasks unstarted.
 // Throws: the first exception a child let escape, once all have finished.
 template <class... T>
 detail::when_all_awaiter<sizeof...(T)> when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks) {

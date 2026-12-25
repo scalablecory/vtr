@@ -1,7 +1,6 @@
 // A chat server sends each message to everyone in the room. They read at different speeds,
 // and the message's memory goes back when the last one has it.
 #include <cstdio>
-#include <cstring>
 #include <deque>
 #include <string>
 #include <vtr/buffer/shared.hpp>
@@ -21,7 +20,7 @@ int main() {
   // guide: share
   vtr::lease message(new std::byte[1024], 1024, &free_message, nullptr);
   message.clear(vtr::share_headroom<vtr::local_count>);
-  std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);
+  message.append("anna: lunch at 12");
 
   vtr::local_slice line = vtr::share<vtr::local_count>(std::move(message));
   std::deque<vtr::local_slice> ben{line}, chris{line};

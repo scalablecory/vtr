@@ -13,15 +13,13 @@ unlicensed (decision 0001).
   on its way, or any write on its way to a disk without a cache.
 - New: `memory_device::torn_blocks_fail()`. What a cut has torn fails its reads until it
   is written again, as on most drives, by sectors of one block or of several.
-  Usage guide unchanged: its score is kept by its own code, which cannot hold on such a
-  disk; it says to take `kept`, whose tests use the new form.
 - New: `flush_state.hpp` and `cached_sector::unflushed`: which sectors of a file system's
   cache a failed flush has to have written again, and whether writes are lost (used by
   `fat` and `exfat`; decision 0241). New: `testing/failed_flush.hpp`, sweeps that fail
   each request of a file system's changes, of a mount and of an unmount.
-- A usage guide, `USAGE.md`: a game's score that survives a power cut, on a disk in memory
-  and on a file. It writes only over blocks that hold a score, or that a person gave it by
-  name (`--new`). Its examples replace `block_example`.
+- A usage guide, `USAGE.md`: a system image written so that no half of it ever starts, on a
+  disk in memory with the power cut at each write, and on a file. For a value that is kept
+  through power cuts it points to `kept`. Its examples replace `block_example`.
 - New: `testing/torn_writes.hpp`, sweeps of power cuts that tear the write they interrupt
   (was the `fat` tests' own; used by `fat` and `exfat`).
 - New: `testing/kept_files.hpp`, whether a file system's repair kept the files that the

@@ -23,8 +23,8 @@ CASE = '''
 namespace snippet_%(at)d {
 %(code)s}
 TEST_CASE("%(link)s") {
-  check_colors("%(link)s", decltype(snippet_%(at)d::colors)::in_light.colors,
-               decltype(snippet_%(at)d::colors)::in_dark.colors);
+  check_colors<std::remove_const_t<decltype(snippet_%(at)d::colors)>,
+               snippet_%(at)d::look.widest()>("%(link)s");
 }
 '''
 
@@ -55,14 +55,22 @@ def write(snippets, which, out):
 
 
 def reasons(text):
-    """How many findings a compiler's output names: after "light theme: ", one on each line, up
-    to the line of the source that the compiler shows."""
-    out = 0
-    for found in re.finditer(r'(?:light|dark) theme: (.*(?:\n  [a-z].*)*)', text):
-        lines = found.group(1).split('\n')
-        more = re.fullmatch(r'  and (\d+) more', lines[-1])
-        out += len(lines) - 1 + int(more.group(1)) if more else len(lines)
-    return out
+    """How many findings a compiler's output names: after "light theme: " or "light theme for P3
+    screens: ", one on each line, up to the line of the source that the compiler shows. One that
+    several kinds of screen have is one, as in the studio's notes: the same roles and the same
+    kind of measure, whatever the colors and the numbers."""
+    named = {'light': set(), 'dark': set()}
+    more = {'light': 0, 'dark': 0}
+    pattern = r'(light|dark) theme(?: for [^:\n]+ screens)?: (.*(?:\n  [a-z].*)*)'
+    for form, found in re.findall(pattern, text):
+        for line in found.split('\n'):
+            if rest := re.fullmatch(r'  and (\d+) more', line):
+                more[form] = max(more[form], int(rest.group(1)))
+                continue
+            bare = re.sub(r'#[0-9a-f]{6}|oklch\([^)]*\)|\d+\.\d+', '', line.strip())
+            roles, _, measure = bare.partition(':')
+            named[form].add((' '.join(roles.split()), measure.split()[:1][0] if measure else ''))
+    return sum(len(each) for each in named.values()) + sum(more.values())
 
 
 def compile_alone(command, code):

@@ -26,7 +26,10 @@
 //     io_failure and the others: no answers, or none that make sense. no_buffer_space is not the
 //     device's fault: too little memory, or no address free. It is told once, and tried again
 //     until it goes: connected() may still follow, or was called already, for a hub.
-//   - wish: asked every look_period; what it returns is done once.
+//   - wish: asked every look_period; what it returns is done once. wish::reset is only for a taker
+//     that says so (`static constexpr bool may_wish_reset = true;`): its device then goes, with a
+//     disconnected(), and is met anew behind a reset of its socket, as if somebody had pulled it
+//     out and put it back. A hub that does not carry that out has its device stay: wish again.
 // One whose connected() returns nothing takes nothing: it is told of each device once, wherever it
 // stands in the list, and its disconnected(), optional and not a task, of each that is gone.
 //
@@ -90,7 +93,12 @@ inline constexpr time::duration lost_hub_limit = time::seconds(1);
 enum class wish : std::uint8_t {
   none,
   offers, // offer me again what nobody has
+  reset,  // reset the socket of each device that I have (above)
 };
+
+// A taker that may wish for a reset (above): one that does not costs a program nothing.
+template <class Taker>
+concept reset_wisher = requires { requires Taker::may_wish_reset; };
 
 // Told of each device, and takes none (above).
 template <class Taker>
@@ -175,7 +183,8 @@ private:
     std::uint8_t hungry : 1 = 0;  // the same, once some time has passed
     std::uint8_t starved : 1 = 0; // no_buffer_space was told
     std::uint8_t told : 1 = 0;    // the tellers know of it
-    std::uint8_t busy : 1 = 0;    // offer_again() is at it
+    std::uint8_t busy : 1 = 0;    // offer_again() or renew() is at it
+    std::uint8_t renewed : 1 = 0; // its socket is to be reset
   };
   // A record and where its device is.
   struct spot {
@@ -195,6 +204,7 @@ private:
   struct hub_node;
   // What one hub's ports are told to.
   struct hub_ports {
+    static constexpr bool may_wish_looks = (reset_wisher<Takers> || ...); // renew()
     hub_node* hub;
     task<bool> connected(std::uint8_t port, io::cancel_token stop) {
       return hub->all->meet(*hub, port, stop);
@@ -258,8 +268,29 @@ private:
   void tell_tellers_gone(socket at);
   // It is gone: ends when nobody uses it any more. Called again after vtr::out_of_space.
   [[gnu::noinline]] task<void> part(spot s);
+  // While one lives, part() waits for it, and asks `stop` to end it.
+  struct at_work {
+    sockets* all;
+    record* of;
+    at_work(sockets& a, record& r, io::linked_cancel_source& stop) noexcept : all(&a), of(&r) {
+      of->busy = 1;
+      all->offer_stop_ = &stop;
+    }
+    at_work(const at_work&) = delete;
+    at_work& operator=(const at_work&) = delete;
+    ~at_work() {
+      of->busy = 0;
+      all->offer_stop_ = nullptr;
+    }
+  };
   // Reads what an offer needs from the device again.
   [[gnu::noinline]] task<void> offer_again(spot s);
+  // Turns the device's port off, so that its hub, or the controller's own, tells of it as gone.
+  [[gnu::noinline]] task<void> renew(spot s)
+    requires(reset_wisher<Takers> || ...);
+  // Does so for each device whose taker wished it.
+  [[gnu::noinline]] task<void> renew_all()
+    requires(reset_wisher<Takers> || ...);
 
   // --- hubs ---
   [[nodiscard]] hub_node* node_of(const record* mine) noexcept;
@@ -282,7 +313,7 @@ private:
   buffer_source buffers_;
   std::tuple<Takers&...> takers_;
   io::linked_cancel_source* over_ = nullptr;       // run()'s, while it runs: everything ends
-  io::linked_cancel_source* offer_stop_ = nullptr; // offer_again()'s, while it runs
+  io::linked_cancel_source* offer_stop_ = nullptr; // offer_again()'s or renew()'s, while it runs
   std::exception_ptr failure_{};                   // the first of the takers'
   bool ended_ = false;                             // no other run()
   hub_tasks tasks_{{}, this};

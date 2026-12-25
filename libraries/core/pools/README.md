@@ -16,7 +16,11 @@ use.
   `buffer_pool&` (the stack, the drivers, an arena's memory) takes it unchanged.
 - `object_pool<T, A>`: objects built in place in the slots of a paged pool.
 - `constexpr` constructors, so that a pool with static storage needs no initializer.
-- Statistics: bytes reserved, live and cached, the high water, and refusals.
+- Statistics: bytes reserved, live and cached, the high water, and refusals; `in_use()`
+  counts the buffers that are lent.
+- In a Debug build (CMake's `Debug`, which defines `VTR_DEBUG_FILL`), a buffer that comes
+  back is overwritten with 0xdd (`fill_returned`), and so is the free list's node when a
+  buffer is lent: old bytes do not pass for new ones. Other builds have none of it.
 
 API: `vtr/pools/buffer_pool.hpp`, `vtr/pools/paged_buffer_pool.hpp` (its `source()`
 reaches an allocator with state, which a test makes refuse), `vtr/pools/object_pool.hpp`.
@@ -31,7 +35,8 @@ Footprint gate: `pools_footprint`.
 ## Files
 - `include/vtr/pools/buffer_pool.hpp`: `buffer_pool` (the acquire fast path, the release
   over caller memory, the growth hooks a derived pool sets), `pool_stats`,
-  `fixed_buffer_pool`.
+  `fixed_buffer_pool`, and `fill_returned` with its `returned_byte`, which every provider
+  of buffers calls on memory that comes back.
 - `include/vtr/pools/paged_buffer_pool.hpp`: `paged_buffer_pool<A>` and `slab_stats`.
 - `include/vtr/pools/detail/paged_buffer_pool_impl.hpp`: its members: growth, release,
   slabs and records taken and given back.
@@ -98,9 +103,11 @@ No coroutines, no frames.
 
 ## Known hazards
 
-- **A buffer comes back with its old bytes.** Nothing clears it, so `append` over bytes
-  that are then not written shows, or sends, what the last borrower wrote. A buffer that
-  nobody used yet starts with the free list's addresses.
+- **A buffer comes back with its old bytes.** Nothing clears it, so an `append(n)` whose
+  bytes are then not written shows, or sends, what the last borrower wrote. A buffer that
+  nobody used yet starts with the free list's addresses. A Debug build overwrites both, to
+  find the mistake; it is no protection. A file compiled without `VTR_DEBUG_FILL` in a
+  program that has it elsewhere only loses that diagnostic.
 - **An object pool is slow in random order.** Where the object just given back is taken
   again, it is one and a half to five times as quick as `new`. Where many are alive and
   any of them goes back, it takes up to twice as long as `new` for objects of up to 200
@@ -127,9 +134,10 @@ No coroutines, no frames.
 
 [tests/README.md](tests/README.md) has the evidence, case by case.
 
-- `pools_test` (12 cases): exhaustion, reuse, accounting, and releases that panic.
+- `pools_test` (15 cases): exhaustion, reuse, accounting, a Debug build's overwriting, and
+  releases that panic.
 - `pools_object_test` (8 cases): growth, a refusing allocator, a throwing constructor.
-- `pools_paged_test` (25 cases): slab sizes, growth and give-back, refusals, releases that
+- `pools_paged_test` (26 cases): slab sizes, growth and give-back, refusals, releases that
   panic.
 - The examples' output, compared line for line.
 - Mutations: `tests/mutations.json`, one of which survives by design.
@@ -137,25 +145,25 @@ No coroutines, no frames.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py pools_bench`.
+2026-12-25, Ryzen 9 5950X (32 hardware threads, WSL2, not pinned), linux-clang, the
+fastest of 5 runs under the machine lock, 1-minute load 0.96 to 1.11
+(`tools/bench/collect.py pools_bench`):
 
 | Benchmark | ns/op |
 |---|---|
-| buffer acquire+release | 16.5 |
+| acquire, fill 1460 B, prepend 54 B of headers, release | 13.7 |
+| acquire, move through 4 layers, release | 17.2 |
+| acquire and release, `fixed_buffer_pool` | 4.4 |
+| acquire and release, `paged_buffer_pool` (the current slab has room) | 4.7 |
+| `paged_buffer_pool` takes a slab and gives one back | 61.7 |
+| `object_pool` acquire and release (the current slab has room) | 5.7 |
+| try_acquire on an exhausted pool | 1.5 |
 
-Replaced 2026-12-08 by what callers pay for (pinned to CPU 2, median of 5 runs, load
-about 2; `pools_bench --cpu 2`):
+The rows of 6 ns and less are good to about 1 ns: another build of the same instructions,
+32 bytes further along in the program, measured 3.6, 5.3, 5.3 and 1.3 for them.
 
-| Benchmark | ns/op |
-|---|---|
-| acquire, fill 1460 B, prepend 54 B of headers, release | 38.3 |
-| acquire, move through 4 layers, release | 37.0 |
-| try_acquire on an exhausted pool | 2.5 |
-
-Each move of a lease through a call costs about 5 ns (the moved-from lease is destroyed
-too).
+An object pool whose objects go back in random order is slower than the general heap; the
+usage guide has the numbers, and `research/object-pool-order/` all of them.
 
 Instructions per operation (2026-12-16, `tools/perf/insn.py`, callgrind, linux-clang; a
 count the load does not change):

@@ -93,6 +93,16 @@ void clock_ensemble<N, G>::applied_local(double change) noexcept {
 }
 
 template <std::size_t N, std::size_t G>
+void clock_ensemble<N, G>::zero_moved(double change) noexcept {
+  vec d{};
+  d[0] = change;
+  for (std::size_t i = 0; i < N; ++i)
+    if (own_clock(i))
+      d[block(i)] = change;
+  kf_.shift(d);
+}
+
+template <std::size_t N, std::size_t G>
 void clock_ensemble<N, G>::expect_noise(std::size_t which, double variance,
                                         double bias_allowance) noexcept {
   c_.members[which].variance = variance;

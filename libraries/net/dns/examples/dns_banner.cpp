@@ -20,21 +20,6 @@ namespace io = vtr::io;
 
 namespace {
 
-const char* in_words(dns::connect_status status) {
-  switch (status) {
-  case dns::connect_status::name_not_found:
-    return "there is no such name, or it has no address";
-  case dns::connect_status::resolver_timeout:
-    return "no name server gave a usable answer in time";
-  case dns::connect_status::connect_failed:
-    return "none of its addresses takes the connection";
-  case dns::connect_status::canceled:
-    return "it took too long";
-  default:
-    return "the name servers could not say, or this machine has no socket or memory left";
-  }
-}
-
 // guide: banner
 vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buffer_pool& buffers,
                             const char* host, std::uint16_t port, int seconds) {
@@ -43,7 +28,7 @@ vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buf
 
   auto made = co_await connector.connect(host, port, stop.token());
   if (made.status != dns::connect_status::connected) {
-    std::printf("%s: %s\n", host, in_words(made.status));
+    std::printf("%s: %s\n", host, describe(made.status));
     co_return;
   }
   char address[48] = {};

@@ -1,0 +1,30 @@
+"""For the tests of `check.py gate` that replace its steps with fakes: a gate that neither looks
+at this checkout's files, nor reads or writes what gates here remember (tools/gate_record.py)."""
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gate  # noqa: E402
+
+
+class Alone(unittest.TestCase):
+    """`prechecks`: what the checks of `precheck` say in a gate; a test may replace it."""
+
+    def setUp(self):
+        super().setUp()
+        records = tempfile.TemporaryDirectory()
+        self.addCleanup(records.cleanup)
+        self.prechecks = self.put('prechecks', return_value=[])
+        self.put('Memory', return_value=None)
+        self.put('file_ids', return_value={})
+        one = patch.object(gate.gate_record, 'WHERE', records.name)
+        one.start()
+        self.addCleanup(one.stop)
+
+    def put(self, name, **how):
+        one = patch.object(gate, name, **how)
+        self.addCleanup(one.stop)
+        return one.start()

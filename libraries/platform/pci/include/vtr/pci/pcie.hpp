@@ -235,7 +235,33 @@ enum class reset_state : std::uint8_t {
   no_device, // the port reported no link before the reset, and none after the settle
   link_down, // the link was up before the reset and did not come back within link_us
   timed_out, // device 0 was still absent() after ready_us: no answer, a retry, or vendor 0
+  // Of reset_below (reset.hpp) alone, which has then reset nothing.
+  no_port, // the function is no bridge
+  no_room, // more functions behind the port than the storage has room for
 };
+// `state` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(reset_state state) noexcept {
+  switch (state) {
+  case reset_state::done:
+    return "it answers";
+  case reset_state::no_device:
+    return "no link, and there was none before";
+  case reset_state::link_down:
+    return "the link did not come back";
+  case reset_state::timed_out:
+    return "it never got ready";
+  case reset_state::no_port:
+    return "there is no port to reset";
+  case reset_state::no_room:
+    return "more devices behind the port than there is room to remember: nothing was reset";
+  case reset_state::asserting:
+  case reset_state::link:
+  case reset_state::settling:
+  case reset_state::ready:
+    break;
+  }
+  return "the reset is still going on";
+}
 
 // The CRS Software Visibility of the root port `port`, where it offers it: on, a function
 // that is not ready after a reset reads as vendor 0001 rather than stalling the read. On

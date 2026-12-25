@@ -10,6 +10,68 @@ after it) is the `merge-worker` skill. Rules for one kind of file (code, headers
 drivers, protocols, compositions, CMake, tools, READMEs, the plan) are in `.claude/rules/`
 and load when you read such a file; `.claude/README.md` says which a check enforces.
 
+## Keep the brief
+
+Your conversation is summarized many times in a long task, and details of the brief and of
+the lead's messages are lost with it. This file stays.
+
+- First act: write the brief word for word to `build/brief.md` in your worktree (git
+  ignores it). Add each later message that changes the task, its limits or its order, with
+  "done" beside what is finished.
+- After each summary, and before a gate or the report, read it again, with `git log
+  origin/main..` and `git status`, before you go on. It wins over your memory of it.
+
+## Limits that always hold
+
+- **Time.** The tiers bind your own runs too, mutations, fuzzing and repeats included: 5
+  minutes for a loop while developing, 20 for the whole end of a batch. A run that would
+  take longer is cut or split, not waited for. Independent parts run at the same time.
+- **More changes between tests.** Build all items of the brief against fast, targeted
+  tests, a new mutation entry beside the test that kills it; reruns of older entries,
+  footprints and repeats run once, at the end. So does the gate: one call that names all
+  components, since each call repeats the deps step (100 s and more). With more than four,
+  gate each group as it is finished with `--only lint,tests,release`, and in the closing
+  call whatever changed since. A component in which only `testing/` changed:
+  `--only lint,release`, and its tests on one compiler.
+- **The gate's presets are built side by side** before it. It runs `precheck`'s checks
+  first, says how long it will take, and tests no component twice on the same files.
+- **A finished item is committed** before the next one begins, its tests green, also when
+  one gate comes at the end for all: until then only the working tree holds it.
+- **A size assertion that has to be raised is a question to the design.** Move the bytes to
+  who needs them, or say in the report what a program that does not use the feature gets
+  for them.
+- **Early checks:** `check.py gate NAME --only lint` after a component's first code
+  commit. In the commit that changes a public template: its `_frames` test, and
+  `freestanding_link_probe` on a 32-bit and a 64-bit preset.
+- **When you wait for the lead** and nothing of yours runs, do what is left that needs no
+  answer; then report once, with what you wait for. Not a report before and one after.
+- **A component that windows-clang builds** runs its tests there at its first build, and
+  a test whose draws or sizes you cut runs on the preset that uses the cut, before the
+  commit.
+- **Mutations:** new entries, and those whose code or killing test changed in behaviour
+  (not in a comment); after a refactoring with the same output to the byte, those whose
+  lines changed. Fuzzing: 60 s, always with the target's name (without one, every target
+  is built). Repeats: 5. Never `ci.sh standalone`. No second gate on an unchanged commit.
+- **`main` as a git ref means `origin/main`**, fetched first, here and in the brief: the
+  local `main` of a worktree is stale. So `--since origin/main` too. Never move that ref.
+- **Never two builds of one preset at the same time**; different presets may run together.
+- **Ask the lead before** you install anything, change a setting of the machine, or write
+  anywhere outside the repository and your scratch files. Report nothing to another
+  project.
+- **No committed file** holds the name of a person or a machine, a network address of the
+  place where you work, a path of a home directory, or a private key.
+
+On the Windows PC (`uname -r` says `microsoft`):
+
+- 32 threads, shared by several workers: `nice`, and 2 to 4 jobs. Unset `DEBUGINFOD_URLS`
+  before gates and `ci.sh deps` (74 s, not 15 minutes). QEMU is in
+  `~/.local/opt/qemu-11.1.4/bin`.
+- Nothing may show a window on the desktop. A browser runs through
+  `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
+- Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
+- Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
+  from failures.
+
 ## Before you start
 
 - A scratch plan, when the brief asks for one first, is `plan/adhoc/scratch-<slug>.md`:
@@ -149,8 +211,15 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
   --base-rev` take it by default.
 - When main has moved, merge it before the first full two-compiler run, not after.
-- A changed header (template or inline code) builds on both compilers at its first build,
-  before any mutation run.
+- What can still change a header comes before the mutation run: both compilers, the header
+  compiled alone, the 32-bit images, `ci.sh deps`.
+- A new enumerator changes every `switch` over its type. A line that it forces in a
+  claimed component is planned with the design (`plan/claims.md`, item 3).
+- A component meets its first real peer with its first working version, not at the end.
+  For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
+  the first tests are green, before mutants, documents and gates.
+- A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
+  other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
   spec at once: a moved line makes its entry stale.
 - After the first fix commit, run every changed component's full test list on both
@@ -168,8 +237,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   of NAME's tests on the gate's presets; after a `footprint.py diff` reads +0 for the
   unselected program, its footprint gate tests add nothing until the batch's final gate.
   QEMU runs only when image-specific code changed or the brief names one.
-- One build-heavy agent at a time uses the 8 cores. Build and test only what you touch
-  (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
+- On the 8-core machine one build-heavy agent runs at a time. Build and test only what you
+  touch (`tools/check.py test ...`, `tools/ci.sh inner <component>`, `tools/check.py gate
   <name>`), one target at a time, never the tree: a first build on a preset names its
   targets. Compile and test the first unit before writing the second. Never run
   `tools/ci.sh outer` or `last-line`: the lead runs them on main. Outer builds and tests
@@ -184,11 +253,13 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   launching it; a named test alone does not guarantee a narrow build.
   Use `build-target:TARGET` for a consumed binary and `build-nothing` when the
   script needs no compiled artifact.
-- Build a changed header template on linux-gcc and linux-clang both at its first build:
-  their warnings differ. A new or changed library is also built on a 32-bit preset
+- Build a changed header template, and a changed test file, on linux-gcc and linux-clang
+  both at its first build: their warnings differ. A promise about what somebody sees or
+  receives is tested on the last form that the program gives out (the bytes, not the
+  full-precision value before them). A new or changed library is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
   a header-only template is built there only if a file in `tests/freestanding/`
-  instantiates it: check, and add the instantiation when none does. A test that takes
+  instantiates it (the release check names one that none includes). A test that takes
   memory from `alloc::pages` also runs on linux-asan at its first build (there the pages
   are `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
@@ -200,10 +271,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   those files and the `USAGE.md` output blocks for the numbers they print (frame peaks,
   bytes, counts) first.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
-  file at its first build, before you write mutation entries. After a component's first
-  code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
-  first and stops at a failure there, or at its first failed build (`-k` runs every
-  step); `--only lint` is the same lint without the deps step.
+  file at its first build, before you write mutation entries. A gate stops at the first
+  failure of its lint, deps or a build (`-k` runs every step).
 - A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
   runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
   defects (an object outliving the ring it closes through) that pass elsewhere.
@@ -279,7 +348,8 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - Forks you start share your tree. Give each a set small enough to run its own checks
   (mutation specs included) before it reports, and state the edit rule in its brief:
   files change only through Write and Edit; a script may compute content into the
-  scratchpad, which the fork then Writes. A mutation entry is a claim until `mutate.py`
+  scratchpad, which the fork then Writes. An Edit whose strings end in a space loses it
+  (it broke a mutation entry and two CMake lists): end them at a word. A mutation entry is a claim until `mutate.py`
   shows it `[killed]`; commit only run entries.
 
 ## Quality
@@ -312,7 +382,6 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
 - When requesting a lead-owned generated-file update in your worktree, finish
   active jobs first and start no new job until the lead acknowledges the handoff.
   After the lead updates it, refresh the final report's metadata status before committing.
-- Stage tracked scratch deletions before scans that enumerate `git ls-files`.
 - Replace superseded current-status evidence in place. If retaining chronological
   history, label it as superseded and identify the current observation; do not leave
   contradictory artifact, tool-version or validation claims as current facts.
@@ -345,11 +414,13 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   progress stays visible. Capture aggregate duration with a stopwatch at launch;
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
-- Join `tools/commit_checks.py` to every commit: `tools/commit_checks.py && git commit
-  -F FILE`. It runs the plan, document, index, decision, Python and mutation-spec checks
-  that the change needs (2 s, 11 s with a test file; 2 to 3 minutes when `tools/ci/`
-  changed, since every tool test then runs). Never put a pipe between a check and
-  `&&`: the status is then the last command's.
+- Join `tools/commit_checks.py` to every commit:
+  `tools/commit_checks.py && git commit -F FILE`. It runs the plan, document, index,
+  decision, Python and mutation-spec checks that the change needs (2 s, 11 s with a test
+  file; 2 to 3 minutes when `tools/ci/` changed, since every tool test then runs). Never
+  put a pipe between a check and `&&`: the status is then the last command's. A Write, a
+  `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
+  its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
@@ -357,10 +428,10 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   Every commit, merges included, ends with the attribution lines your session
   gives: a clean merge through `-m`, a conflicted one through `-F FILE`, never
   `--no-edit`. Never push.
-- Run a new fuzz target for real at its first commit, not at the close-out:
-  `tools/fuzz/campaign.py --seconds 120 --jobs 1 TARGET`. Its first run in a worktree
-  builds the targets it names (about 5 minutes for two), and its merge drops hand-written
-  seeds: check that they are still in the corpus. Review specs
+- Run a new fuzz target, or an old one with a new check, for real at its first commit, not
+  at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
+  it found to the committed corpus. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
@@ -370,7 +441,7 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   (`check.py test --component-set NAME`, or `check.py build --all -k`, examples included)
   before the commit. A change to a host template or a name every host offers builds every
   host the target lists (`HOSTS`), not only those edited. A closing mutation run is the
-  whole spec, unless the last run's seconds per entry show it does not fit the tier.
+  entries named under "Limits that always hold", not the whole spec.
 - Gate scope: a removed public name with no callers needs `ci.sh inner` and `ci.sh deps`;
   a changed or added behaviour needs `tools/check.py gate`, and a change to a library's
   public header runs that library's gate before its item is ticked. In a sweep, gate only
@@ -402,15 +473,18 @@ and load when you read such a file; `.claude/README.md` says which a check enfor
   component-wide C++ tidy; the final complete gate is still required. The standalone step
   runs when a file of the component, a CMake file it reads or a tool its build runs
   changed since main (`--standalone` forces it); when it is skipped although a required
-  library changed, the output names the cheaper check. Before the first gate,
-  `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
-  item is gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its
-  log), not only its last lines, and fix them all before the next run.
+  library changed, the output names the cheaper check. While a batch is open,
+  `check.py gate --changed`; a finished item is gated by name. Read a failed gate's every
+  `[FAIL]` line (`grep -n FAIL` on its log), not only its last lines, and fix them all
+  before the next run.
 
 ## Before you report
 
-Merge main into your branch (main gains checks and conventions while you work), then:
+Fetch and merge `origin/main` into your branch directly before the closing gate (main
+gains checks and conventions while you work), then:
 
+- read a decision record's promises against the diff before you write its Evidence;
+- `git status --short --ignored`: no ignored file that the work needs, no stray output;
 - rebuild and retest what the merge touches; after the last merge, run the preset-wide
   checks the brief names (`ci.sh build-test` and the like, its QEMU test,
   `tools/readme_image.py measure --build --check`). A change to `hal/` interrupt, ISR or
@@ -423,9 +497,9 @@ Merge main into your branch (main gains checks and conventions while you work), 
 - `tools/ci.sh compliance` only when your branch or the merge changed a matrix
   (`research/protocols/compliance/`) or a file one cites, or renamed, removed or moved a
   `TEST_CASE` or ctest test;
-- each changed mutation spec with `--estimate` first, then `--since main --skip-proven`
-  (`--all-inputs` when the branch changed a library other components' tests are built
-  from), as `tests.md` says ("Running");
+- each changed mutation spec with `--estimate` first, then `--since origin/main
+  --skip-proven`, as `tests.md` says ("Running"); when that selects more than fits, the
+  entries named under "Limits that always hold";
 - grep again for every API you removed or renamed.
 
 ## Your report

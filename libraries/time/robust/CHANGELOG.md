@@ -1,9 +1,14 @@
 # Changelog: robust
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `outliers<Window>`: throws out readings that cannot be, in standard deviations; it takes
+  doubles and owns its window. `creep`: finds a small change that lasts, in the readings'
+  own unit. Both leave out and count what is no number (decision 0249).
 - A usage guide, `USAGE.md`, and its examples: a sensor's wrong readings, a small step
   found, the slowest hundredth, what refuses too much, and how often. They replace
   `screen_samples.cpp`.

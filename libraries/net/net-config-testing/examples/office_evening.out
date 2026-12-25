@@ -1,4 +1,8 @@
-the server is silent: 0.0.0.0, no server answers
-it is started: 10.0.0.50, nothing is wrong
-the printer: there
-without power: gone
+the DHCP server is off: no network: no server answers
+it is on: no printer
+a printer comes: prints on Laser at 10.0.0.10
+a laptop finds tickets.local: yes
+it is switched off: no printer
+and on: prints on Laser at 10.0.0.10
+a minute after its plug is pulled: prints on Laser at 10.0.0.10
+after two and a half: no printer

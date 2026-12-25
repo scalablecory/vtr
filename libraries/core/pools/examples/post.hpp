@@ -1,8 +1,6 @@
 // Writes letters into envelopes from any pool, for three of the examples.
 #pragma once
 
-#include <cstdint>
-#include <cstring>
 #include <deque>
 #include <string_view>
 #include <utility>
@@ -17,8 +15,7 @@ inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& ma
   vtr::lease letter = envelopes.try_acquire();
   if (!letter)
     return false;
-  const auto length = static_cast<std::uint32_t>(text.size());
-  std::memcpy(letter.append(length).data(), text.data(), length);
+  letter.append(text);
   mailbox.push_back(std::move(letter));
   return true;
 }

@@ -28,6 +28,7 @@
 
 #include <vtr/theme/check.hpp>
 #include <vtr/theme/derive.hpp>
+#include <vtr/theme/detail/wide_checked.hpp>
 #include <vtr/theme/finding.hpp>
 #include <vtr/theme/palette.hpp>
 #include <vtr/theme/recipe.hpp>
@@ -35,38 +36,28 @@
 namespace vtr::theme {
 
 namespace detail {
-// Which theme it is, and every finding on a line of its own. `what` they are is "" or
-// ", a remark".
-constexpr auto explain(const report& found, mode shown, std::string_view what = "") noexcept {
-  bounded_text<4096> out;
-  out.add(shown == mode::light ? "light theme" : "dark theme").add(what).add(": ");
-  for (const finding& each : found)
-    out.add(&each == found.begin() ? "" : "\n  ").add(describe(each).view());
-  if (found.more > 0)
-    out.add("\n  and ").add_number(static_cast<std::uint64_t>(found.more)).add(" more");
-  return out;
-}
-
 // The theme after part `Part`, and the findings. Compilers limit the steps of one constant
-// expression (clang to about a million), so each part is one.
+// expression (clang to about a million), so each part is one. Whatever the type of color, the
+// colors of a set are placed in the theme of hex.
 template <const addition& Set, const palette& Light, const palette& Dark>
 struct placement;
-template <const recipe& Recipe, mode Mode, int Part = derivation<hex>::parts(Recipe) - 1>
-inline constexpr palette derived = [] {
-  using work = derivation<hex>;
-  palette out = derived<Recipe, Mode, Part - 1>;
+template <const recipe& Recipe, mode Mode, int Part = derivation<hex>::parts(Recipe) - 1,
+          class Color = hex>
+inline constexpr basic_palette<Color> derived = [] {
+  using work = derivation<Color>;
+  basic_palette<Color> out = derived<Recipe, Mode, Part - 1, Color>;
   if constexpr (constexpr const addition* set = work::set_of(Recipe, Part); set != nullptr)
     work(Recipe, out)
         .take(*set, placement<*set, derived<Recipe, mode::light, Part - 1>,
-                              derived<Recipe, mode::dark, Part - 1>>::both);
+                              derived<Recipe, mode::dark, Part - 1>>::template both<Color>);
   else
     work(Recipe, out).run(Part);
   return out;
 }();
-template <const recipe& Recipe, mode Mode>
-inline constexpr palette derived<Recipe, Mode, 0> = [] {
-  palette out = nothing_yet<hex>(Recipe, Mode);
-  derivation<hex>(Recipe, out).run(0);
+template <const recipe& Recipe, mode Mode, class Color>
+inline constexpr basic_palette<Color> derived<Recipe, Mode, 0, Color> = [] {
+  basic_palette<Color> out = nothing_yet<Color>(Recipe, Mode);
+  derivation<Color>(Recipe, out).run(0);
   return out;
 }();
 // What category_wheel::choose gives, each attempt an expression of its own.
@@ -113,13 +104,15 @@ struct placement {
     else
       return best_attempt<wide::wheel>().good;
   }
-  static consteval both_sets place() {
+  template <class Color>
+  static consteval basic_both_sets<Color> place() {
     if constexpr (is_wide())
-      return sets_of(Set, wide::wheel, best_attempt<wide::wheel>());
+      return sets_of<Color>(Set, wide::wheel, best_attempt<wide::wheel>());
     else
-      return sets_of(Set, usual::wheel, chosen<usual::wheel>());
+      return sets_of<Color>(Set, usual::wheel, chosen<usual::wheel>());
   }
-  static constexpr both_sets both = place();
+  template <class Color>
+  static constexpr basic_both_sets<Color> both = place<Color>();
 };
 
 template <const recipe& Recipe, const palette& Colors, int Part>
@@ -142,16 +135,31 @@ consteval const palette& from_seeds() {
 template <const recipe& Recipe, int Which>
 inline constexpr const both_sets& probed =
     placement<probes[Which], from_seeds<Recipe, mode::light>(),
-              from_seeds<Recipe, mode::dark>()>::both;
+              from_seeds<Recipe, mode::dark>()>::template both<hex>;
+
+// The fingerprint, going on with the wider themes of the seeds.
+template <const recipe& Recipe, mode Mode, std::uint32_t Sum>
+consteval std::uint32_t with_wider_of() {
+  std::uint32_t sum = Sum;
+  if constexpr (seeds_of<Recipe>.widest() >= gamut::p3)
+    sum = fingerprint_with(
+        sum, themes_for<seeds_of<Recipe>, from_seeds<Recipe, Mode>(), color::display_p3>::colors);
+  if constexpr (seeds_of<Recipe>.widest() >= gamut::rec2020)
+    sum = fingerprint_with(
+        sum, themes_for<seeds_of<Recipe>, from_seeds<Recipe, Mode>(), color::rec2020>::colors);
+  return sum;
+}
 
 template <const recipe& Recipe, const palette& Colors>
 consteval report whole_report() {
   report out = examined<Recipe, Colors, examination<hex>::parts(Recipe) - 1>;
-  if constexpr (Recipe.expected != 0)
-    compare_fingerprint(out, Recipe,
-                        fingerprint_of(from_seeds<Recipe, mode::light>(),
-                                       from_seeds<Recipe, mode::dark>(), probed<Recipe, 0>,
-                                       probed<Recipe, 1>));
+  if constexpr (Recipe.expected != 0) {
+    constexpr std::uint32_t plain =
+        fingerprint_of(from_seeds<Recipe, mode::light>(), from_seeds<Recipe, mode::dark>(),
+                       probed<Recipe, 0>, probed<Recipe, 1>);
+    constexpr std::uint32_t light = with_wider_of<Recipe, mode::light, plain>();
+    compare_fingerprint(out, Recipe, with_wider_of<Recipe, mode::dark, light>());
+  }
   return out;
 }
 
@@ -176,6 +184,17 @@ consteval const palette& passed() {
 }
 #pragma GCC diagnostic pop
 
+template <const recipe& Recipe, mode Mode>
+inline constexpr narrowed_palette narrowed{passed<Recipe, Mode>()};
+// The hexes as a program reads them, of a type that says so when there is more.
+template <const recipe& Recipe, mode Mode>
+consteval const auto& hexes_of() {
+  if constexpr (Recipe.widest() == gamut::srgb)
+    return passed<Recipe, Mode>();
+  else
+    return narrowed<Recipe, Mode>;
+}
+
 // Not constexpr: calling it stops a constant expression, and its name is the message.
 inline void the_theme_has_no_such_role_add_it_to_the_recipe() {}
 } // namespace detail
@@ -189,12 +208,19 @@ struct checked;
 // One mode, and only that one is checked. A role gives a hex.
 template <const recipe& Recipe, mode Mode>
 struct checked<Recipe, Mode> {
-  static constexpr const palette& colors = detail::passed<Recipe, Mode>();
+  static constexpr const auto& colors = detail::hexes_of<Recipe, Mode>();
+  // The screens it has colors for, and those of one kind: for css.hpp and `on` (wide.hpp).
+  static constexpr gamut widest = Recipe.widest();
+  template <class Gamut>
+  using on = detail::themes_for<Recipe, detail::derived<Recipe, Mode>, Gamut>;
   // What is no fault but worth knowing (check.hpp). The compiler prints none of it by itself:
   // recipe::no_remarks makes it do so.
   static constexpr const report& remarks = detail::remarks_of<Recipe, Mode>;
 
-  consteval checked() { (void)detail::passed<Recipe, Mode>(); }
+  consteval checked() {
+    (void)detail::passed<Recipe, Mode>();
+    detail::pass_wider<Recipe, detail::derived<Recipe, Mode>>();
+  }
 
   // The color of a role. A role the theme does not have does not compile.
   consteval hex operator[](const role& who) const {
@@ -224,6 +250,8 @@ struct checked<Recipe> {
   consteval checked() {
     (void)detail::passed<Recipe, mode::light>();
     (void)detail::passed<Recipe, mode::dark>();
+    detail::pass_wider<Recipe, detail::derived<Recipe, mode::light>>();
+    detail::pass_wider<Recipe, detail::derived<Recipe, mode::dark>>();
   }
 
   consteval by_mode<hex> operator[](const role& who) const { return {in_light[who], in_dark[who]}; }

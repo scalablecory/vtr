@@ -291,14 +291,6 @@ TEST_CASE("net-config: a browser believes nobody from another network") {
 }
 
 namespace {
-// A real clock: it has moved on whenever it is read again.
-struct moving_clock {
-  sim::world* world;
-  mutable std::int64_t looks = 0;
-  [[nodiscard]] time::instant now() const noexcept {
-    return world->now() + time::microseconds(++looks);
-  }
-};
 task<void> browse_for(auto& printers, exec::executor& loop, time::duration time) {
   io::cancel_source stop;
   exec::executor::deadline end(loop, stop, loop.now() + time);
@@ -309,13 +301,33 @@ task<void> browse_for(auto& printers, exec::executor& loop, time::duration time)
 TEST_CASE("net-config: a browser whose clock moves on at each look asks, and then sleeps") {
   office o;
   o.give_addresses();
-  moving_clock clock{&o.network.w};
+  sim::virtual_clock clock(o.network.w);
+  clock.move_at_each_reading(time::microseconds(1)); // as a real one does
   exec::executor loop{time::clock_ref(clock)};
   lone_service_browser printers(o.machine, loop, {.seed = secret, .type = "_ipp._tcp"});
   exec::run(loop, browse_for(printers, loop, seconds(5)), o.network.w, o.machine);
   exec::drain(loop, o.network.w, o.machine);
   CHECK_EQ(printers.stats().questions, 3u); // at about 0, 1 and 3 s
-  CHECK(clock.looks < 1000);
+  CHECK(clock.readings() < 1000);
+}
+
+TEST_CASE("net-config: a neighbor's name that would steer a display does not reach the program") {
+  // U+009B, which some terminals take for the start of a command, and U+202E, which turns
+  // the text after it around.
+  constexpr const char* label = "La\xc2\x9b"
+                                "2Jser\xe2\x80\xae";
+  lab t;
+  t.place.give_addresses();
+  t.place.add_neighbor("printer", {.instance = label, .type = "_ipp._tcp", .port = 631});
+  t.start();
+  diary heard;
+  std::string raw;
+  t.place.loop.spawn(keep(t.printers, t.place.loop, heard));
+  t.place.run_for(seconds(5));
+  CHECK(heard.lines == lines{"came La?2Jser? 631"});
+  t.printers.each([&](const mdns::service_news& s) { raw = s.label(); });
+  CHECK_EQ(raw, std::string(label));
+  CHECK(t.end());
 }
 
 TEST_CASE("net-config: another's question counts for a browser only when all hear the answers") {

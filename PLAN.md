@@ -24,7 +24,7 @@ status changed (one short sentence; the detail goes in a line of `plan/history.m
 update the date here, all in the same commit. When a phase is done, its file moves to
 `plan/done/`.
 
-Last updated: 2026-12-23. What changed is in [plan/history.md](plan/history.md).
+Last updated: 2026-12-24. What changed is in [plan/history.md](plan/history.md).
 
 ## Status
 
@@ -61,6 +61,7 @@ Last updated: 2026-12-23. What changed is in [plan/history.md](plan/history.md).
 | [12m](plan/phase-12m-apis-from-examples.md) | APIs from their examples: each component 12l grades informed demo reshaped until its target example is concise and understandable, callers converted, regraded (**M5c**) | Host, QEMU | Defects that the guides found are being fixed (since 2026-12-24); no API reshaped yet (added 2026-12-23, the owner) |
 | [12n](plan/phase-12n-board-support.md) | Board support pages: per board, a generated table of every component it uses and its level (tested, emulated, modeled, unfinished, unstarted), a maturity tracker (**M5c**) | Host | In progress (added 2026-12-23, the owner): all twelve boards have a page, and Hyper-V's has the first runs recorded on a board; the other boards' runs wait for their hardware |
 | [12o](plan/phase-12o-theme-studio.md) | The theme studio: a static page running the theme library as WebAssembly, where a theme is made visually and given as C++ (**M5c**) | Host, browser | Planned (added 2026-12-24, the owner); starts once 12g's theming library lands |
+| [12p](plan/phase-12p-dithered-pictures.md) | Dithered pictures: error diffusion in linear light from any color space, and palettes fitted to be dithered, together a 16-bit XYZ picture as 256 colors (M18) | Host | Not started (researched and planned 2026-12-24, the owner's request) |
 | [12j](plan/phase-12j-number-formatting.md) | Compile-time formats in `charconv`: every length first, then independent writes, two numbers at once, on faster integer and fixed-double writers; from the review of the owner's simd-charconv (**M6**) | Host, QEMU | In progress (2026-12-23): only the uProf tool is built; the formats wait for item 1's experiment |
 | [12k](plan/phase-12k-review-speed-findings.md) | Speed, from the whole-repository review: the missing measurements first, then AES-GCM, the images' memory functions, large answers, idling, signing and smaller costs, each ended by its own number if the gain is not there (**M6**) | Host, QEMU | In progress: AES-GCM on the CPU's instructions (item 2) and Huffman decoding by table (9) landed, signing (6) is next; 3 and 11 wait for M5's last line |
 | [13](plan/phase-13-precision-time.md) | Precision time, the network protocols: a multi-source NTP client that converges like chrony or better, NTP interleaved mode, NTPv5, NTS, PTP (M18) | Host, QEMU | In progress: the full NTP client and oscillator statistics landed; PPS, GNSS and the disciplining twin moved to 13e (2026-12-17) |
@@ -72,7 +73,7 @@ Last updated: 2026-12-23. What changed is in [plan/history.md](plan/history.md).
 | [13j](plan/phase-13j-exceptions.md) | vtr designed around C++ exceptions, with RTTI, in every build: an in-tree no-OS unwinder and runtime with type info and `dynamic_cast`, propagation through coroutines, values kept for non-failures and line-rate input, every library converted by layer (**M8**, first; the traces hello-web needs are in 12g) | Host, QEMU | In progress (added 2026-12-13, the owner): the decision, the in-tree runtime and unwinder, coroutine propagation, the error kinds, E1 to E7 and E8's packet devices landed; E8's streams, the traces T4, T5, T7, T8 and T10 (decision 0107) and E9 open; T1, T2, T3, T6 and T9 moved to 12g (2026-12-17) |
 | [13k](plan/phase-13k-hardware-ready.md) | Hardware-ready: every driver, composition and test phase 15 needs that needs no hardware, written against QEMU or models built from the best references, with each model's uncertain points listed for the board (**M8**; its x86-64 item in 15) | Host, QEMU | Started (added 2026-12-13, the owner's definition of the old M6): the quiet-machine benchmark numbers moved here landed (2026-12-16); the board items are not started |
 | [13c](plan/phase-13c-radio.md) | Radio networks on simulation: a packet-radio contract and simulated medium, MeshCore over LoRa, a Bluetooth LE host stack, Thread, Matter, Zigbee (M18) | Host, QEMU | Not started (added 2026-12-11; Matter and Zigbee added 2026-12-13) |
-| [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets, the owner's listening (M18) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); its open items carried (counts in "What's left") |
+| [13d](plan/phase-13d-audio.md) | Contour audio to a measured product: bass-preset and alias measurements, quiet CPU baselines, the general streaming contracts, listening-selected sound targets, `contour` as an effect in Windows' own audio path (an EFX APO), the owner's listening (M18) | Host | Started: eleven experimental `media` audio components and the `contour-wav` application landed from the ad-hoc branch (2026-12-12); its open items carried (counts in "What's left") |
 | [13e](plan/phase-13e-gpsdo-hat.md) | The GPSDO HAT for the Raspberry Pi: BOM, schematic and routed board ready to order, the RP2350 firmware as a vtr image with its twin, the update paths, the PPS, GNSS and disciplining-twin items from phase 13, then its bring-up on the bench (**M17**) | Host, QEMU, Hardware | Started: the HAT's libraries, drivers, firmware composition and twin, and its schematic and placement, landed from the ad-hoc branch (2026-12-12, incomplete); routing, reviews and the other open items left (counts in "What's left") |
 | [14](plan/phase-14-clouds.md) | Cloud VM service images: decision 0036's Arm items, virtio-console, microvm and the clouds' code (ENA, MANA, images, metadata clients, `uring` NIC features) on QEMU, then AWS and Azure instances and the measurements that need a cloud host's NIC (**M19**) | Host, QEMU, Cloud accounts | Started: one part of decision 0036's items landed in 13g (`pl011` and `gicv2` moved); 13g's clouds section and VM targets moved here (2026-12-17) |
 | [15](plan/phase-15-hardware.md) | Hardware bring-up: the method every target follows, and x86-64 bare metal (a real Intel NIC, the 6c platform checks, NUMA); no new drivers (**M10**) | Hardware | Not started (split per target, 2026-12-17) |
@@ -91,7 +92,7 @@ fails when it is stale. The status sentences above are written by hand; a "Not s
 row over ticked items is marked here.
 
 <!-- generated by tools/plan.py: do not edit by hand -->
-38 phase files open: 638 open, 730 open sub-items, 1511 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
+39 phase files open: 645 open, 770 open sub-items, 1653 ticked. Each lists its first 3 open items (a ticked one has open gaps); `tools/plan.py left [PHASE...] [--depth 2]` lists them all.
 
 - [11](plan/phase-11-http2-http3.md): 4 open, 11 open sub-items, 82 ticked (the first 3 of 4 below)
   - HTTP/2 with HPACK, flow control, stream limits and prioritization. (2 open sub-items)
@@ -117,7 +118,7 @@ row over ticked items is marked here.
   - Zero configuration on the local link (GAP-11, GAP-12, GAP-14). (8 open sub-items)
   - More than one interface (GAP-13): (1 open sub-item)
   - AF_XDP as a packet device in hal/linux (GAP-7).
-- [12d](plan/phase-12d-application-libraries.md): 5 open, 40 open sub-items, 70 ticked (the first 3 of 6 below)
+- [12d](plan/phase-12d-application-libraries.md): 5 open, 40 open sub-items, 71 ticked (the first 3 of 6 below)
   - compress: inflate first (a client must accept what servers send), deflate...
   - (ticked) json: a streaming reader and writer that don't allocate (RFC 8259), useful... (1 open sub-item)
   - charconv (the owner, 2026-12-15): (8 open sub-items)
@@ -141,22 +142,26 @@ row over ticked items is marked here.
   - 1. The collector's source, in examples/collector/, written first as a... (1 open sub-item)
   - 2. A decision record amending decisions 0104 (host options), 0108 (items 8...
   - 3. B1, what is wrong ("B1: fix what is wrong"), each with a test that fails... (5 open sub-items)
-- [12l](plan/phase-12l-usage.md): 7 open, 12 open sub-items, 151 ticked (the first 3 of 12 below)
+- [12l](plan/phase-12l-usage.md): 7 open, 15 open sub-items, 153 ticked (the first 3 of 12 below)
   - (ticked) Batch 0, the machinery: (1 open sub-item)
   - Batch 2, I/O and the runtime's corners: (2 open sub-items)
-  - Batch 3, the web stack:
-- [12m](plan/phase-12m-apis-from-examples.md): 120 open, 108 open sub-items, 232 ticked (the first 3 of 132 below)
+  - Batch 3, the web stack: (1 open sub-item)
+- [12m](plan/phase-12m-apis-from-examples.md): 113 open, 125 open sub-items, 363 ticked (the first 3 of 134 below)
   - One item per component 12l grades "informed demo", added by 12l's batch...
   - Shared: the errors of a small library say what happened. (1 open sub-item)
   - Shared: register models where a user can include them. (2 open sub-items)
 - [12n](plan/phase-12n-board-support.md): 1 open, 4 open sub-items, 8 ticked
   - Batch 1, the machinery and the pages: (4 open sub-items)
-- [12o](plan/phase-12o-theme-studio.md): 5 open, 15 open sub-items, 12 ticked (the first 3 of 5 below)
+- [12o](plan/phase-12o-theme-studio.md): 5 open, 19 open sub-items, 19 ticked (the first 3 of 5 below)
   - The WebAssembly host layer and preset, with color and theme building and... (3 open sub-items)
-  - The studio page (examples/, an application). (9 open sub-items)
+  - The studio page (examples/, an application). (13 open sub-items)
   - Tests: (1 open sub-item)
-- [12j](plan/phase-12j-number-formatting.md): 7 open, 6 open sub-items, 2 ticked (the first 3 of 7 below)
-  - 1. The full experiment, go or no-go, on a quiet machine under the measure... (5 open sub-items)
+- [12p](plan/phase-12p-dithered-pictures.md): 8 open, 15 open sub-items, 0 ticked (the first 3 of 8 below)
+  - 1. The experiment, thrown away afterwards; its numbers go into item 3's record. (6 open sub-items)
+  - 2. The score, as a test tool that both libraries use:
+  - 3. The decision record:
+- [12j](plan/phase-12j-number-formatting.md): 7 open, 7 open sub-items, 3 ticked (the first 3 of 7 below)
+  - 1. The full experiment, go or no-go, on a quiet machine under the measure... (6 open sub-items)
   - 2. The integer writer:
   - 3. The formatter for integers and strings, its decision record, and...
 - [12k](plan/phase-12k-review-speed-findings.md): 9 open, 18 open sub-items, 9 ticked (the first 3 of 12 below)
@@ -195,7 +200,7 @@ row over ticked items is marked here.
   - A decision record for the new library area (radio, or another name), as...
   - Foundations (GAP-21): (4 open sub-items)
   - MeshCore (GAP-25):
-- [13d](plan/phase-13d-audio.md): 33 open, 3 open sub-items, 1 ticked (the first 3 of 33 below)
+- [13d](plan/phase-13d-audio.md): 39 open, 3 open sub-items, 1 ticked (the first 3 of 39 below)
   - Compare the supplied bass preset (120 Hz band, 20 ms detection, 5 ms relief...
   - Prepare the comparative listening of the feedforward dynamic band and onset...
   - Bass dynamics (decision 0085) to implemented:
@@ -383,5 +388,5 @@ How the finished phases were ordered (phase 3 beside 4 and 5, 6b and 6c before 7
 | M15: Raspberry Pi 4B | The same, on the 4B. | 15f |
 | M16: Raspberry Pi 5 | The same, on the 5. | 15g |
 | M17: The GPSDO HAT | The HAT's board and firmware, the precision time it needs from phase 13, then the board on the bench. | 13e |
-| M18: The rest of the libraries | What no earlier milestone takes, placed by dependency, ahead of the clouds. | 11c, 11e, 12b, 12c, 12d, 12e, 12f, 13, 13c, 13d, 13h, 15h |
+| M18: The rest of the libraries | What no earlier milestone takes, placed by dependency, ahead of the clouds. | 11c, 11e, 12b, 12c, 12d, 12e, 12f, 12p, 13, 13c, 13d, 13h, 15h |
 | M19: Cloud VM service images | 13g's clouds (now in 14) on QEMU, then AWS and Azure with the owner's accounts. | 14 |

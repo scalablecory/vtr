@@ -6,6 +6,7 @@
 #include <limits>
 #include <numbers>
 #include <vector>
+#include <vtr/audio_meter/frame_peak.hpp>
 #include <vtr/audio_meter/meter.hpp>
 #include <vtr/audio_meter/true_peak.hpp>
 #include <vtr/testing/testing.hpp>
@@ -123,6 +124,33 @@ TEST_CASE("true peak: each place between two samples has every pitch at its heig
   }
 }
 
+TEST_CASE("true peak: it is that of a program with each tap for each sample, to the bit") {
+  std::uint32_t random = 1;
+  for (const auto& [rate, stride] : {std::pair{48000.0, 1u}, {96000.0, 2u}, {192000.0, 4u}})
+    for (int time = 0; time < 50; ++time) { // short sounds, each with its peak somewhere else
+      constexpr std::size_t before = detail::peak_taps - 1, frames = 100;
+      std::vector<float> noise(before + frames);
+      for (std::size_t i = before; i < noise.size(); ++i) {
+        random = random * 1664525 + 1013904223;
+        noise[i] = static_cast<float>(random >> 8) / (1 << 23) - 1;
+      }
+      double highest = std::fabs(static_cast<double>(noise.back()));
+      for (std::size_t i = 0; i < frames; ++i) {
+        highest = std::max(highest, std::fabs(static_cast<double>(noise[i + before])));
+        for (std::size_t place = stride; place < detail::peak_places; place += stride) {
+          double sum = 0;
+          for (std::size_t tap = 0; tap < detail::peak_taps; ++tap)
+            sum += static_cast<double>(detail::peak_filter[place - 1][tap]) *
+                   static_cast<double>(noise[i + tap]);
+          highest = std::max(highest, std::fabs(sum));
+        }
+      }
+      true_peak heard(mono(rate));
+      heard.process(std::span(noise).subspan(before));
+      CHECK_EQ(heard.read().value, decibels::of(highest).value);
+    }
+}
+
 TEST_CASE("true peak: a constant is what it is, and no sample is above its own peak") {
   true_peak heard(mono(48000));
   const std::vector<float> constant(1000, 0.25f);
@@ -184,6 +212,35 @@ TEST_CASE("true peak: the same sound in any pieces gives the same bits, and NaN 
     CHECK_EQ(replaced, 2u);
     CHECK_EQ(pieces.read(0).value, whole.read(0).value);
     CHECK_EQ(pieces.read(1).value, whole.read(1).value);
+  }
+}
+
+TEST_CASE("frame peak: what true_peak finds, at the frame that it belongs to") {
+  for (const double rate : {44100.0, 96000.0, 192000.0}) {
+    auto sound = sine(0.21, 0.5, 10, 2000);
+    sound[2 * 1000 + 1] = 0.9f; // the right channel, alone
+    frame_peak peaks(stereo(rate));
+    double highest = 0;
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < 2000 + 32; ++i) {
+      std::array<double, 2> frame{};
+      if (i < 2000)
+        frame = {static_cast<double>(sound[2 * i]), static_cast<double>(sound[2 * i + 1])};
+      if (const double size = peaks.follow(frame); size > highest) {
+        highest = size;
+        at = i;
+      }
+    }
+    CHECK(std::fabs(decibels::of(highest).value - peak_of(rate, sound)) < 1e-9);
+    // Between this sample and one of its neighbours.
+    CHECK(at == 1000 + frame_peak<2>::late || at == 999 + frame_peak<2>::late);
+
+    // A click in silence is highest at its own sample: that frame, and no other.
+    frame_peak click(stereo(rate));
+    for (std::size_t i = 0; i < 100; ++i) {
+      const double size = click.follow(std::array{i == 40 ? 0.9 : 0.0, 0.0});
+      CHECK_EQ(size == 0.9, i == 40 + frame_peak<2>::late);
+    }
   }
 }
 

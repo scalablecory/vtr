@@ -14,3 +14,6 @@ clear, once it is dealt with:
   read  +10: 40000008
   write +10: 40000008
   the read error is gone
+channel 3:
+  read  +d0: 00000000
+  write +d0: 00000001

@@ -1,0 +1,8 @@
+minute   0:   -3.3 ms ahead, within 10.0; in truth    0.0
+minute  30:    2.9 ms ahead, within 3.5; in truth    2.7
+minute  60:    5.3 ms ahead, within 2.8; in truth    5.3
+minute  90:    8.1 ms ahead, within 2.7; in truth    8.0
+minute 107: the clock was set
+minute 120: 1010.6 ms ahead, within 5.1; in truth 1010.6
+minute 150: 1011.0 ms ahead, within 3.1; in truth 1013.2
+minute 180: 1016.3 ms ahead, within 2.8; in truth 1015.8

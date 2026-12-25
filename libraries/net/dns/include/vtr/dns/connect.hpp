@@ -35,12 +35,34 @@ namespace vtr::dns {
 // How a connect by name ended.
 enum class connect_status : std::uint8_t {
   connected,
-  name_not_found,   // NXDOMAIN, a name with no A records, or not a valid host name
+  name_not_found,   // NXDOMAIN, no address of the family, not a host name, or status::local_name
   resolver_timeout, // no server answered in time
-  resolver_failure, // the servers failed (SERVFAIL, REFUSED, truncated), none is set, or no socket
+  resolver_failure, // the servers failed (SERVFAIL, REFUSED, truncated), or none is set
   connect_failed,   // every address refused, was unreachable, or timed out
   canceled,         // the caller's token
+  no_resources,     // the lookup found no socket or buffer free here: other servers do not help
 };
+
+// Words for it, for a display or a log.
+[[nodiscard]] constexpr const char* describe(connect_status code) noexcept {
+  switch (code) {
+  case connect_status::connected:
+    return "connected";
+  case connect_status::name_not_found:
+    return "no address was found for the name";
+  case connect_status::resolver_timeout:
+    return "no name server gave a usable answer in time";
+  case connect_status::resolver_failure:
+    return "the name servers could not say, or none is known";
+  case connect_status::connect_failed:
+    return "nothing at the name's addresses took the connection";
+  case connect_status::canceled:
+    return "the connect was given up";
+  case connect_status::no_resources:
+    break;
+  }
+  return "this machine has no socket or buffer free";
+}
 
 // A connection by name: the stream when `status` is connected, else empty. `Endpoint` is
 // the stream source's (io::ipv6_endpoint for a dual-stack one, an IPv4 peer mapped).
@@ -208,14 +230,16 @@ private:
     case status::no_such_name:
     case status::no_data:
     case status::bad_name:
+    case status::local_name:
       return connect_status::name_not_found;
     case status::timed_out:
       return stop.requested() ? connect_status::canceled : connect_status::resolver_timeout;
     case status::canceled:
       return connect_status::canceled;
+    case status::no_resources:
+      return connect_status::no_resources;
     case status::server_failure:
     case status::no_servers:
-    case status::no_resources:
       break;
     }
     return connect_status::resolver_failure;

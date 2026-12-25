@@ -8,10 +8,17 @@ vtr_test(NAME theme_derive_test SOURCES tests/theme_derive_test.cpp DEPS theme)
 vtr_test(NAME theme_checked_test SOURCES tests/theme_checked_test.cpp DEPS theme)
 vtr_test(NAME theme_check_test SOURCES tests/theme_check_test.cpp DEPS theme)
 vtr_test(NAME theme_css_test SOURCES tests/theme_css_test.cpp DEPS theme)
+vtr_test(NAME theme_unrounded_test SOURCES tests/theme_unrounded_test.cpp DEPS theme)
+vtr_test(NAME theme_wide_test SOURCES tests/theme_wide_test.cpp DEPS theme)
+vtr_test(NAME theme_wide_css_test SOURCES tests/theme_wide_css_test.cpp DEPS theme)
 vtr_benchmark(NAME theme_bench SOURCES benchmarks/theme_bench.cpp DEPS theme)
 
 vtr_example(NAME theme_first SOURCES examples/theme_first.cpp DEPS theme
   OUTPUT examples/theme_first.out)
+vtr_example(NAME theme_oklch SOURCES examples/theme_oklch.cpp DEPS theme
+  OUTPUT examples/theme_oklch.out)
+vtr_example(NAME theme_wide SOURCES examples/theme_wide.cpp DEPS theme
+  OUTPUT examples/theme_wide.out)
 vtr_example(NAME theme_picture SOURCES examples/theme_picture.cpp DEPS theme
   OUTPUT examples/theme_picture.svg)
 vtr_example(NAME theme_brand SOURCES examples/theme_brand.cpp DEPS theme
@@ -56,27 +63,41 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "dark theme, a remark: accent #6d28d9 on raised #22202a has contrast 2[.]25, and a mark"
     "no role .*track.* at the place where it is named. add it before that: [.]add.track"
     "compiles"
-    "are one color: there is no room for so many. ask for fewer")
+    "are one color: there is no room for so many. ask for fewer"
+    "compiles"
+    "text-soft #9a9a9a on ground #f6f5fa: contrast 2[.]59, needs 4[.]5. #707070 has it")
   # A tenth less than clang allows in one constant expression, so that a theme does not end
   # just below the limit.
   set(theme_refused_steps)
   if(CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
     set(theme_refused_steps -fconstexpr-steps=950000)
   endif()
-  # Never built: it tells clang-tidy how the file is compiled.
-  add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp)
+  set(theme_wide_refused_expect "compiles" "compiles" "compiles"
+    "dark theme for P3 screens: accent-text oklch.0[.]59863 .*: contrast 4[.]43, needs 4[.]5"
+    "brand: no screen has this color, not even one of Rec[.] 2020. the nearest here is #"
+    "to accept them, [.]expect.0xc8630d9e"
+    "give the whole theme to write_wide_css, or say srgb_alone"
+    "write them with write_wide_css_properties, and these with srgb_alone"
+    "rec2020_on_hdr is for a theme with colors beyond P3, and this one has none"
+    "wide_pixel is for a theme with colors beyond sRGB, and this one has none")
+  # Never built: it tells clang-tidy how the files are compiled.
+  add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp
+    tests/theme_wide_refused.cpp)
   target_link_libraries(theme_refused_flags PRIVATE vtr::theme)
   target_compile_definitions(theme_refused_flags PRIVATE VTR_CASE=0)
-  foreach(n RANGE 13)
-    add_test(NAME theme_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-      -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp)
-    set_tests_properties(theme_refused_${n} PROPERTIES TIMEOUT 60)
-    set_property(TEST theme_refused_${n} APPEND PROPERTY LABELS build-nothing
-      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/theme_refused.cpp")
-    list(GET theme_refused_expect ${n} expect)
-    if(NOT expect STREQUAL "compiles")
-      set_tests_properties(theme_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
-    endif()
+  foreach(file theme_refused theme_wide_refused)
+    set(n 0)
+    foreach(expect IN LISTS ${file}_expect)
+      add_test(NAME ${file}_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+        -fsyntax-only -DVTR_CASE=${n} @${theme_refused_flags} ${theme_refused_steps}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/${file}.cpp)
+      set_tests_properties(${file}_${n} PROPERTIES TIMEOUT 60)
+      set_property(TEST ${file}_${n} APPEND PROPERTY LABELS build-nothing
+        "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/${file}.cpp")
+      if(NOT expect STREQUAL "compiles")
+        set_tests_properties(${file}_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+      endif()
+      math(EXPR n "${n} + 1")
+    endforeach()
   endforeach()
 endif()

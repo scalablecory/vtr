@@ -63,10 +63,11 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
   if (!hw)
     co_return std::unexpected(hw.error());
   const std::uint32_t hw_cfg = (*hw | bits::hw_cfg_bir) & ~(bits::hw_cfg_mef | bits::hw_cfg_bce);
+  using setting = std::pair<std::uint16_t, std::uint32_t>; // a register and its value
   for (auto [r, v] :
-       {std::pair{reg::hw_cfg, hw_cfg}, std::pair{reg::burst_cap, 0u}, std::pair{reg::rx_cfg, 0u},
-        std::pair{reg::int_sts, 0xffffffffu}, std::pair{reg::flow, 0u},
-        std::pair{reg::afc_cfg, bits::afc_default}, std::pair{reg::coe_cr, 0u}})
+       {setting{reg::hw_cfg, hw_cfg}, setting{reg::burst_cap, 0u}, setting{reg::rx_cfg, 0u},
+        setting{reg::int_sts, 0xffffffffu}, setting{reg::flow, 0u},
+        setting{reg::afc_cfg, bits::afc_default}, setting{reg::coe_cr, 0u}})
     if (auto w = co_await write(r, v, stop); !w)
       co_return w;
   id_ = 0;
@@ -102,8 +103,8 @@ task<io::result<void>> device<H, T, Slots>::start(usb::device& d, const function
     co_return std::unexpected(cr.error());
   mac_cr_ = (*cr & ~(bits::mac_cr_prms | bits::mac_cr_rxall)) | bits::mac_cr_mcpas |
             bits::mac_cr_txen | bits::mac_cr_rxen;
-  for (auto [r, v] : {std::pair{reg::mac_cr, mac_cr_}, std::pair{reg::tx_cfg, bits::tx_cfg_on},
-                      std::pair{reg::int_ep_ctl, bits::int_ep_phy}})
+  for (auto [r, v] : {setting{reg::mac_cr, mac_cr_}, setting{reg::tx_cfg, bits::tx_cfg_on},
+                      setting{reg::int_ep_ctl, bits::int_ep_phy}})
     if (auto w = co_await write(r, v, stop); !w)
       co_return w;
   in_ = usb::endpoint_pipe(d.address, f.bulk_in, d.speed);

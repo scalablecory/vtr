@@ -32,6 +32,8 @@ const char* in_words(dns::status code) {
     return "no_resources";
   case dns::status::canceled:
     return "canceled";
+  case dns::status::local_name:
+    return "local_name";
   }
   return "?";
 }

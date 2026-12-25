@@ -1,6 +1,8 @@
 // The bodies of gpsdo::ensemble_clock (ensemble_clock.hpp).
 #pragma once
 
+#include <new>
+
 #include <vtr/gpsdo/ensemble_clock.hpp> // IWYU pragma: keep
 
 namespace vtr::gpsdo {
@@ -17,6 +19,8 @@ constexpr const char* describe(blame who) noexcept {
     return "those under one sky are off";
   case blame::several:
     return "more than one is off";
+  case blame::either:
+    return "two of them part, and too slowly to tell which one is off";
   }
   return "unknown";
 }
@@ -86,13 +90,20 @@ template <std::size_t N>
 void ensemble_clock<N>::begin(const clock& steered) noexcept {
   auto config = filter_.configuration();
   config.local = (*steered.config_.quartz).wanders;
-  filter_ = filter(config);
+  // In its place: a second filter on the stack would be 13 KiB for three members.
+  filter_.~filter();
+  ::new (static_cast<void*>(&filter_)) filter(config);
   second_ = steered.second_ - 1;
   code_ = steered.code_;
   for (kept& member : members_) {
     member.last = 0;
     member.doubted = false;
+    member.missed = 0;
+    member.wild = false;
   }
+  pair_ = {-1, -1};
+  between_.forget();
+  turned_ = 0;
   running_ = true;
 }
 
@@ -124,10 +135,12 @@ void ensemble_clock<N>::weigh(const clock& steered, const clock_reading (&seen)[
       heard = under_its_sky(i, seen);
       common = filter_.configuration().members[i].group < 0 ? 0.0 : together_;
     }
-    const double variance =
-        member.jitter * member.jitter + tick * tick / 12 + own * own + heard * common * common;
+    // Of two that parted each may be the one that is off.
+    const double parted = paired(i) ? halfway() : 0;
+    const double variance = member.jitter * member.jitter + tick * tick / 12 + own * own +
+                            heard * common * common + parted * parted;
     member.allowed = tick / 2 + 3 * fmath::sqrt(own * own + common * common);
-    filter_.expect_noise(i, variance, member.allowed);
+    filter_.expect_noise(i, variance, member.allowed + 2 * parted);
     if (!member.receives || !seen[i].caught || member.doubted ||
         filter_.status(i).state != source_state::healthy)
       continue;
@@ -144,6 +157,69 @@ void ensemble_clock<N>::weigh(const clock& steered, const clock_reading (&seen)[
   unsure_ = own_errors / (weights * weights) + tick * tick / 12;
 }
 
+// If only two receivers have a say, they are compared through the quartz.
+template <std::size_t N>
+void ensemble_clock<N>::compare() noexcept {
+  std::array<int, 2> now{-1, -1};
+  int have = 0;
+  for (std::size_t i = 0; i < N; ++i) {
+    kept& member = members_[i];
+    member.missed = member.phase ? 0 : member.missed + 1;
+    if (!member.receives || member.doubted || member.missed > 10)
+      continue;
+    if (have < 2)
+      now[static_cast<std::size_t>(have)] = static_cast<int>(i);
+    ++have;
+  }
+  if (have != 2)
+    now = {-1, -1};
+  if (now != pair_) {
+    pair_ = now;
+    between_.forget();
+  }
+  if (have != 2)
+    return;
+  const auto first = static_cast<std::size_t>(now[0]), second = static_cast<std::size_t>(now[1]);
+  const auto &a = members_[first].phase, &b = members_[second].phase;
+  if (a && b) {
+    // A jump is not a parting: the filter would believe the one that jumped the more for it.
+    const auto calm = [&](std::size_t which) {
+      const member_status& is = filter_.status(which);
+      return is.kind != fault::outlier && is.state == source_state::healthy;
+    };
+    between_.add(turned_, *a, *b, calm(first) && calm(second));
+  } else {
+    between_.pass(turned_);
+  }
+  const auto noise = [&](std::size_t which) {
+    return members_[which].jitter * members_[which].jitter / detail::third_witness::minute;
+  };
+  between_.judge(filter_.configuration().local, {noise(first), noise(second)});
+}
+
+// Of two that parted by more than both may be off, one is doubted if the quartz says which;
+// if not, neither is.
+template <std::size_t N>
+void ensemble_clock<N>::part() noexcept {
+  if (pair_[1] < 0)
+    return;
+  const auto of = [&](std::size_t which) -> kept& {
+    return members_[static_cast<std::size_t>(pair_[which])];
+  };
+  if (of(0).doubted || of(1).doubted || between_.apart() <= of(0).allowed + of(1).allowed)
+    return;
+  if (of(0).wild || of(1).wild)
+    return; // a jump: the filter decides in some seconds
+  if (between_.guilty() < 0) {
+    fault_ = {.kind = blame::either};
+    return;
+  }
+  kept& guilty = of(static_cast<std::size_t>(between_.guilty()));
+  guilty.doubted = true;
+  guilty.apart = 0;
+  guilty.minute = 0;
+}
+
 // A receiver that was found wrong while another one was right has no say until it agrees with the
 // rest for a minute, on average. Taken back at its new place, as the filter would, one that drifts
 // would pull the others along step by step. When the rest is gone, the ensemble is less and less
@@ -155,8 +231,18 @@ void ensemble_clock<N>::doubt() noexcept {
     if (!member.receives || !member.phase)
       continue;
     if (!member.doubted) {
-      if (filter_.status(i).state == source_state::healthy)
+      if (filter_.status(i).state == source_state::healthy) {
+        member.wild = filter_.status(i).kind == fault::outlier;
         continue;
+      }
+      // One that jumps is found by its jump. Of two that part slowly the filter only knows
+      // which one it was closer to: part() asks the quartz.
+      if (paired(i) && !member.wild) {
+        filter_.watch_again(i);
+        if (fault_.kind == blame::member && fault_.member == static_cast<int>(i))
+          fault_ = {};
+        continue;
+      }
       for (std::size_t j = 0; j < N; ++j)
         member.doubted = member.doubted || (members_[j].receives && filter_.status(j).used);
       member.apart = 0;
@@ -175,6 +261,7 @@ void ensemble_clock<N>::doubt() noexcept {
     member.apart = 0;
     member.minute = 0;
   }
+  part();
   if (fault_.kind != blame::none)
     return;
   // Of those without a say the filter knows nothing.
@@ -203,8 +290,11 @@ void ensemble_clock<N>::second(const clock& steered, const clock_reading (&seen)
   if (!running_)
     begin(steered);
   // Seconds in which nobody called. The clock counts them too, a day of them at most.
-  for (++second_; second_ < steered.second_; ++second_)
+  for (++second_; second_ < steered.second_; ++second_) {
     filter_.update({});
+    between_.pass(turned_);
+    turned_ = 0;
+  }
 
   const std::int64_t hz = steered.hz();
   const double step = steered.step();
@@ -227,6 +317,7 @@ void ensemble_clock<N>::second(const clock& steered, const clock_reading (&seen)
     pulses[i] = {!member.doubted, second_, *member.phase};
   }
   fault_ = filter_.update(pulses).fault;
+  compare();
   doubt();
 
   for (std::size_t i = 0; i < N; ++i)
@@ -237,13 +328,17 @@ void ensemble_clock<N>::second(const clock& steered, const clock_reading (&seen)
   times_.quartz = quality(filter_.time().phase + steered.loop_.output_offset());
   times_.receiver = pulse_of(first_receiver_);
 
-  filter_.applied_local(steered.between(code_, steered.code_).change);
+  turned_ = steered.between(code_, steered.code_).change;
+  filter_.applied_local(turned_);
   code_ = steered.code_;
 }
 
 template <std::size_t N>
 time_quality ensemble_clock<N>::quality(double off) const noexcept {
-  const double spread = fmath::sqrt(filter_.filter().variance(0) + unsure_);
+  // Halfway between two that parted, either may be right.
+  const double parted = halfway() * halfway();
+  const double spread =
+      fmath::sqrt(filter_.filter().variance(0) + (parted > unsure_ ? parted : unsure_));
   return {.off = timebase::ahead(timebase::s(off)),
           .good_to = timebase::s(fmath::fabs(off) + 2 * spread)};
 }

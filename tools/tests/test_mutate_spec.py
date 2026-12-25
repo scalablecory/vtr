@@ -1,8 +1,10 @@
 """tools/mutate/spec.py: the spec check (no build), `--since`, selection, `--append-to`'s
 writing and the check of tests and filters, on specs and files written to a temporary
 directory."""
+import contextlib
 import importlib
 import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -270,6 +272,24 @@ class TestRegistration(unittest.TestCase):
 
     def test_an_unreadable_preset_is_not_checked(self):
         self.assertEqual(self.problems(test='gone', preset='odd'), [])
+
+    def test_check_spec_fails_for_a_preset_whose_tests_cannot_be_read(self):
+        Path(self.root, 'CMakePresets.json').write_text('{"configurePresets": []}')
+        path = Path(self.root, 's.json')
+
+        def check(**kw):
+            path.write_text(json.dumps([{k: v for k, v in entry(**kw).items() if v}]))
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                status = spec.check_specs(['s.json'], self.root, spec.ctest_tables(self.root))
+            return status, out.getvalue()
+        status, out = check(cmd=None, test='t')
+        self.assertEqual(status, 1, out)
+        self.assertRegex(out, r'(?m)^mutate: the tests of linux-gcc cannot be read \(.+\)$')
+        self.assertEqual(out.count('[UNREAD] the tests of linux-gcc (above)'), 1)
+        self.assertIn('1 entries, 1 problem(s)', out)
+        # What names no test of the preset needs no reading of it.
+        self.assertEqual(check()[0], 0)
 
     def test_a_cmd_entry_is_not_looked_up(self):
         p = spec.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)

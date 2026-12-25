@@ -722,12 +722,19 @@ TEST_CASE("exfat: a system cluster the bitmap calls free needs repair before wri
   damaged v;
   v.set_bit(v.geo.root_cluster, false);
   disk d(v.drive.media); // a fresh device: the edit is what it reads
+  {                      // a mount that is not followed by a repair writes nothing
+    fs f(d);
+    REQUIRE(f.mount());
+    REQUIRE(f.unmount());
+    CHECK(d.media == v.drive.media);
+  }
   {
     fs f(d);
     REQUIRE(f.mount());
     CHECK(!f.vol.was_dirty());
     CHECK(f.vol.needs_repair());
     CHECK(f.mkdir("/new").error() == exfat::error::needs_repair);
+    CHECK_EQ(d.dev.stats().writes, 0u);
     exfat::repair_report fixed;
     REQUIRE(f.repair(&fixed));
     CHECK_EQ(fixed.bits_set, 1u);

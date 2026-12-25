@@ -94,7 +94,8 @@ const audio::decibels change = std::min(-16_LUFS - *loudness, -1_dB - peak);
 
 The second limit is for the peaks: what a loudspeaker makes of the samples can swing above
 the highest of them, and `true_peak_of` finds that. A song with one loud clap stays softer
-than the others, and the clap is not cut off.
+than the others, and the clap is not cut off. To make it as loud as the others all the same,
+put a [`limiter`](../audio/USAGE.md#make-it-as-loud-as-the-others) behind the gain.
 
 <!-- output: examples/meter_match.out -->
 ```text

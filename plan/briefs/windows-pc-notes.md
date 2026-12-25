@@ -20,6 +20,40 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What machine this is, and buffers that a device still has** (decision 0250, landed
+  whole): `topology` knows a container's quota and a network card's node, `machine` has
+  `transfers` (a buffer stays with the device until the device is done, also when the wait
+  for it was given up), `console_on` and `board_check`. In `pci`, `register_window::most` is
+  the whole BAR by default; it was 0, which mapped nothing.
+- **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
+  `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
+  `rename()` it leaves no senseless name after a power cut: one flush more now and then, and
+  about 400 bytes in an image that makes files. `sd::high_speed_card` has `find_medium()`;
+  without it a drive said "no card" with the card in its slot.
+- **An arena says where its memory comes from** (decision 0251, landed whole):
+  `alloc::arena_from(buffers, alloc::then_heap)`, `alloc::only`, `arena_vector`,
+  `arena_array`, and `lease::append(text)`. `arena_memory` is `page_supply` now, with the old
+  name as an alias. When a pool is empty, the heap gives a page of a buffer's size, not a
+  block for each piece. A Debug build overwrites memory that is given back with 0xdd in
+  arenas and pools: 722 tests of the dependents, yours included, read none of it.
+  `hello_web`: -16 bytes on kvm-x86_64. When you write the guides of `http` and `http3`,
+  their examples `pipeline_client.cpp` and `hello.cpp` are the first that the new names help.
+- **A sound at another sample rate** (decision 0247, landed whole): the new library
+  `signal-resample`, and in `audio` a limiter, `duck` and a `player` that converts.
+- **Names from the machine's own settings** (12m batch 5, decision 0248, landed whole): the
+  new `dns-linux` and `dns-windows` look a host up as the machine is configured to. `dns` has
+  two more enumerators, `connect_status::no_resources` and `status::local_name`; a `switch`
+  without a `default` over either needs a line, which your two have (`plan/claims.md`, "M5's
+  path"). `local_name` means that a `.local` name is asked by mDNS, not of a name server.
+- **The clock board tells the Pi "PPS was at your clock X"** and obeys the Pi's commands
+  (12m batch 8, decision 0249, landed whole). `gpsdo` says "cannot tell" when two receivers
+  drift apart too slowly for its quartz to judge. `robust`, `stability`, `estimation` and
+  `oscillator` have a call for each task of their guides. Nothing of `ntp` or `hello_web`
+  changes (+0 bytes).
+- **Twelve usage guides are yours to take; the PC does not write them** (the owner's word,
+  2026-12-24): `http`, `http2`, `http3`, `web`, `qpack`, `quic`, `netstack`, `ntp`, `tls`,
+  `tls-stream`, `async-io` and `uring`. `plan/claims.md`, "Free to take", says what a guide
+  includes and how to see what each lacks.
 - **Effects on sound by name** (decision 0247, items 1 to 13): the new library `audio`
   (`high_pass(80_Hz)`, `compressor`, `chain`, `apply`), and `wav::load` and `save`. The seven
   audio libraries are in the Windows preset too. `examples/contour-wav` grew by 272 bytes,
@@ -31,9 +65,10 @@ Since a596484f9:
   `stagger` 0.05 written out keeps the old ones. `.expect` finds it at compile time.
 - **USB devices in any socket, hubs included** (decision 0246, steps 1 and 2):
   `usb::sockets` and `usb::stick`. The drivers' register models are public headers in each
-  driver's `testing/` now, so the web app's twins include them from there. The network driver
-  of a Pi 3B still wants its hub to itself, so a program there has the sockets or the network.
-  The images of `hello_web` and of the Pi's web app: +0 bytes.
+  driver's `testing/` now, so the web app's twins include them from there. With step 7
+  a Pi 3B has the sockets and its network at once: `pi::network_socket` (tried on QEMU with a
+  USB adapter, and with the Pi's own chip on models only). `virtio::timed_disk` ends each
+  request of a disk that has given up. The images of `hello_web` and of the Pi's web app: +0 bytes.
 - **C++ as a WebAssembly module on a web page** (decision 0238): `hal/wasm`, the preset
   `wasm`, `vtr_wasm_module` and `vtr_browser_test`. `fmath`, `color`, `charconv` and `theme`
   answer in a browser as they do natively, to the bit. No tier runs the preset, and
@@ -66,37 +101,15 @@ Since a596484f9:
   existing calls compile as they are. `tls` and `web` could take these; both are yours. The
   `x509-linux` tests need `ca-certificates`. `.gitignore` has one more exception, for the
   public certificates of `x509-crypto`'s tests; none of them has a private key.
-- **Rules that the PC suggests for `.claude/`,** from that batch's self-review. For
-  `new-library`: a new header's example is the first program built with it, and a new public
-  template gets a line in a freestanding probe in the same commit. For the worker file: the
-  cheap checks that can change a header (compiled alone, the 32-bit images, `ci.sh deps`)
-  come before the mutation run, and `git status --ignored` before the hand-over; main is
-  fetched and merged once more directly before the closing gate; a decision record's promises
-  are read against the diff before its Evidence is written; an old mutation entry is run
-  again when its function or its killing test changed in behaviour, not for a comment. For
-  `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
-  start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
-  mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
-  empty until its loop has been read; a test that something does not happen has a twin in the
-  same fixture in which it does, since the fixture may be unable to show it. For the worker
-  file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
-  component is asked for when the change is designed; a component meets its first real peer
-  with its first working version, not at the end. For `new-library`: `gate NAME --only release`
-  on the skeleton, before the tests. From three more batches (2026-12-24), for the worker file:
-  a fresh reader comes when the first tests are green, before mutants, documents and gates (it
-  found 12 defects in storage after everything had passed); a new check in an old fuzz target
-  is run for 60 s as a new target is; a defect found in `fat` is looked for in `exfat` in the
-  same turn. For `tests.md`: a call with modes has a table of modes against faults before its
-  cases; a state that recovers by itself is looked at in every step; `gmtime_s` of Windows ends
-  the program after the year 3000. For `code.md`: no argument reads a state that another
-  argument of the same call changes. For `protocols.md`: a matrix row comes before the code
-  when a change decides what goes on the wire. For `drivers.md`: a model records breaks of DMA
-  and memory order from its first version. For `tests.md`: a deadline is tested by asking for
-  it, not only by what wakes up; and what closes a batch when `--since main --skip-proven`
-  selects hours (the entries whose code or killing test changed since they were proven; after
-  a refactoring with the same output to the byte, those whose lines changed). For the worker
-  file: it says `origin/main` where it means the ref, since the local `main` is stale in a
-  worktree (`--since main` too); a commit is a command of its own, after what it depends on.
+- **The worker file has new sections, "Keep the brief" and "Limits that always hold"**, and the
+  rules that the PC had suggested here are filed in `.claude/` (`tests.md`, `code.md`,
+  `protocols.md`, `drivers.md`, `new-library`, `merge-worker`). The owner to the PC's lead,
+  2026-12-24: "yes, add standing rules into the repo. yes, allow leads to make tiny
+  additions without asking. and, make what agent file changes you think are appropriate."
+  What changes for your workers: the brief is saved in `build/brief.md` and read again after
+  each summary; the closing mutation run is the changed entries, not the whole spec; a fuzz
+  run is 60 s; `main` as a ref is `origin/main`. Item 3 of `plan/claims.md` has the tiny
+  additions.
 - **The web hosts' request arenas take their pages from the heap; the reason has gone.** The
   owner (2026-12-16): "the arena should pull from the buffer pool when it can allocate pages
   of a specific length, otherwise it should allocate from the general-purpose heap". On

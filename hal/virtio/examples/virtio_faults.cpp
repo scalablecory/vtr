@@ -1,19 +1,26 @@
 // The start counter on disks that fail, each in its own way, and what the program does.
 #include "../tests/sim_blk_device.hpp"
 #include "../tests/sim_device.hpp"
-#include "disk_guard.hpp"
+#include "start_counter.hpp"
 
 #include <array>
+#include <cstddef>
 #include <cstdio>
+#include <cstring>
+#include <utility>
+#include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/virtio/blk.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/virtio/timed_disk.hpp>
 
 namespace virtio = vtr::virtio;
 
 namespace {
 
 using hardware = virtio::testing::sim_blk_device;
-using driver = virtio::blk_device<hardware, virtio::testing::host_dma>;
+// guide: timed
+using driver = virtio::timed_disk<hardware, virtio::testing::host_dma, vtr::exec::executor>;
+// guide: end
 
 // guide: bench
 // Time on the bench. The loop calls `wait` when there is nothing to do until the next timer,
@@ -26,34 +33,34 @@ struct bench {
 };
 // guide: end
 
+// guide: life
 vtr::task<void> life(driver& disk, vtr::exec::executor& loop, vtr::lease buffer) {
-  unsigned starts = 0;
   try {
-    co_await careful_count(disk, loop, std::move(buffer), starts);
+    const unsigned starts = co_await count_start(disk, std::move(buffer));
+    if (starts != 0)
+      std::printf("start number %u\n", starts);
+    else
+      std::puts("somebody else's disk, left alone");
   } catch (const vtr::failure& failed) {
     std::printf("%s, after %d s\n", failed.what(), static_cast<int>(loop.now().ns / 1'000'000'000));
-    co_return;
   }
-  if (starts != 0)
-    std::printf("start number %u\n", starts);
-  else
-    std::puts("somebody else's disk, left alone");
 }
+// guide: end
 
 void switch_on(const char* name, hardware& device) {
   std::printf("%-12s ", name);
   virtio::testing::host_dma dma;
   alignas(64) std::array<std::byte, driver::memory_needed(128)> rings{};
-  driver disk;
+  std::array<std::byte, 4096> storage;
+  bench time;
+  vtr::exec::executor loop{vtr::time::clock_ref(time)};
+  driver disk(loop);
   // guide: why
-  if (const auto started = disk.init(device, dma, rings, {}); !started) {
+  if (const auto started = disk.init(device, dma, rings, {.vector = 0}); !started) {
     std::printf("no disk: %s\n", describe(started.error()));
     return;
   }
   // guide: end
-  std::array<std::byte, 4096> storage;
-  bench time;
-  vtr::exec::executor loop{vtr::time::clock_ref(time)};
   vtr::exec::run(loop, life(disk, loop, vtr::lease::borrow(storage)), time, disk);
 }
 

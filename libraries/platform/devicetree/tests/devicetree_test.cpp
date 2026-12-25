@@ -674,4 +674,7 @@ TEST_CASE("devicetree: dma-ranges on two bus levels compose") {
 
 TEST_CASE("devicetree: each error has a text of its own") {
   CHECK_EQ(vtr::testing::error_text_fault(dt::error::too_short, dt::error::unbalanced), "");
+  CHECK_EQ(
+      vtr::testing::error_text_fault(dt::memory_error::too_many, dt::memory_error::bad_reservation),
+      "");
 }

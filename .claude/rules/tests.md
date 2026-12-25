@@ -47,7 +47,15 @@ to 4). This file is how tests are written here.
 - A predicate over addresses or ranges is tested at the last value inside and the first
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
   also run at the smallest accepted value, not only the usual ones.
-- A test that injects a fault also checks something only the fault can cause.
+- A test that injects a fault also checks something only the fault can cause. A test that
+  something does not happen has a twin in the same fixture in which it does.
+- A call with modes has a table of modes against faults before its cases. A state that
+  recovers by itself is checked at every step, not only at the end.
+- A deadline is tested by asking for it, not only by what wakes up.
+- A test that uses today's clock names the date on which it stops being valid. Windows'
+  `gmtime_s` ends the program after the year 3000.
+- What shows that start-up code ran is `volatile` (the compiler may run a constructor
+  itself), with a mutant that leaves the start-up call out.
 - Code that handles a secret: list each named local that holds or derives from one; each
   gets a stack search (`vtr/testing/own_stack.hpp`) and a mutant of its own. Search after
   the smallest function holding it as well as after the whole operation (later frames
@@ -204,6 +212,10 @@ Verification names the file. Where a composition's spec holds a library's mutati
 (`examples/contour-wav/*mutations.json`), the library's `tests/README.md` names it.
 - Format a file before writing its entries, and copy each `from` from the file, never
   retype it.
+- An object over two implementations (two chips behind one socket): try each line of the
+  object with the implementation that does not do the same by itself, or its mutant lives.
+- Before you explain a survivor, print the input that should reach its line: the test may
+  never pass it.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
@@ -236,23 +248,29 @@ Verification names the file. Where a composition's spec holds a library's mutati
   spec per background job, smallest first, QEMU-oracle entries last (`--match`). Run
   `--estimate` first. A batch closes with `--since main --skip-proven`, which runs what
   the batch can affect and is not proven at this code; add `--all-inputs` when it
-  changed a library that other components' tests are built from.
+  changed a library that other components' tests are built from. When that selects more
+  than the tier holds, a batch closes with the entries whose code or killing test changed
+  in behaviour since they were proven.
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
-  leave the path untaken and its mutants alive.
+  leave the path untaken and its mutants alive. The same for work done in steps: the
+  test checks the state in which its input is cut.
+- A mutant that makes code only slower, or lets it take more memory, survives a test of
+  answers: bound the time or count the memory.
 - `--quiet` prints only what was not killed and the summary: use it for output an agent
   reads. `--estimate` says how long a selection takes; `--indices` prints it without
   running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs
   what did not pass in the last run; `--show-output` prints a survivor's output. Exit 4
   is a pass but for entries whose oracle skips on this machine.
-- A run stops itself after 10 minutes (exit 3; `--yes` lifts it). Split a QEMU selection
-  by oracle (`--test NAME`) into runs that `--estimate` puts under 6 minutes.
-- Each run first compiles each mutant's file alone (`[INVALID]` in seconds;
-  `--no-compile` skips it; `--spec F --check --compile` does only that), then runs each
-  oracle on the unmodified tree and refuses to go on if one fails. A script mutant runs
-  at most five times its oracle's baseline (at least 20 s; `--timeout S` or an entry's
-  `timeout` changes it).
+- A run that would take over 10 minutes is refused (exit 2) with the command for a part
+  that fits, and one that takes longer than it said stops there (exit 3); `--yes` lifts
+  both.
+- Each run first compiles each mutant's file alone (`[INVALID]` in seconds, and the others
+  run; `--no-compile` skips it; `--spec F --check --compile` does only that), then runs
+  each oracle on the unmodified tree and refuses to go on if one fails. A script mutant
+  runs at most five times its oracle's baseline (at least 20 s; `--timeout S` or an
+  entry's `timeout` changes it).
 - After a run, rebuild before running a test by hand (`check.py test` does): the last
   mutant's binary is still built, as the run's last lines say.
 - One run at a time per tree: a second refuses and names the running one's PID.
@@ -278,7 +296,12 @@ Search this list before writing a fake, a run loop or an RNG:
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
-- Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`).
+- Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
+  `std::` distribution (`std::normal_distribution`): each standard library gives other
+  numbers for the same seed, so make them from the engine's bits. The bound of a
+  statistical check comes from a run at least ten times as long as the test's.
+- Code that writes a name or a record over several slots of a medium has a case in which
+  it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
   before the second use; a test never includes another component's `tests/` (ratcheted:
   `check_deps.py`).
@@ -328,7 +351,12 @@ accesses outside an object.
 rather than shrink the measured size. Numbers are taken by the `measure` skill.
 
 Before asking for a quiet window, read the measured loop's disassembly: two cases that
-should differ and measure the same are a sign the compiler folded the work away.
+should differ and measure the same are a sign the compiler folded the work away, and one
+below 0.3 ns for each operation counts as empty until its loop has been read.
+
+A benchmark of a state machine asserts the state that its name says ("locked", "steady").
+A class meant for a microcontroller runs once in an image, with the board's own stack,
+before its item is ticked: a hosted test has a stack that hides an overflow.
 
 A contract suite for a memory provider also runs over one whose chunk is larger than its
 page, and on linux-asan at its first build. A tool test never depends on an outside

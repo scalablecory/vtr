@@ -16,12 +16,16 @@ hardware and selects nothing at run time: a backend is a type that the compositi
   ([decision 0039](../../../design/decisions/0039-typed-addresses-and-dma-domains.md)).
 - A portable domain over a platform's memory, with the cache maintenance that a
   non-coherent one asks for.
+- A driver's transfers: who has a buffer from the moment the device is told of it until the
+  device is done or stopped, on each way that the driver can leave
+  ([decision 0250](../../../design/decisions/0250-what-machine-this-is-in-the-words-of-the-question.md)).
 - A check for buffers that share a cache line with other data.
-- A serial line that a far end which stops reading cannot stop.
-- Concepts for mapping registers, for interrupt lines and for consoles.
+- A serial line that a far end which stops reading cannot stop, and a console on it.
+- Concepts for mapping registers, for interrupt lines and for consoles, and a check that
+  says in a sentence what a new board still lacks.
+- For tests: memory behind a cache, and a domain that holds its mappings.
 
-API: `vtr/machine/machine.hpp`, `vtr/machine/dma_lines.hpp`,
-`vtr/machine/serial_line.hpp`.
+API: `vtr/machine/machine.hpp`; the other headers are used one by one (Files).
 
 - `dma_domain`: `map`, `unmap`, `map_static`, `unmap_static`, `coherent`; `dma_direction`,
   `dma_error` and its text (`describe`), `dma_range(lease)`, and
@@ -37,9 +41,19 @@ API: `vtr/machine/machine.hpp`, `vtr/machine/dma_lines.hpp`,
   most `stall_ticks()` in all (100 ms in the HALs), and a 64th of that more for each
   character sent; then text is dropped and counted, at one look at the port for each text,
   until the port takes some again.
+- `console_on<Port>`: `write`, `last_words`, with "[44 characters lost]" when the port takes
+  text again.
+- `transfers<Domain, Order, N>`: `device_writes(buffer)` and `device_reads(buffer)` give a
+  `transfer`, or a `dma_error`; `device_stopped()`, `held_back()`. A `transfer`:
+  `give(start)`, then `received(count)` or `finished()`. `Order` is a `device_order`:
+  `before_device()`, `after_device()`; `vtr::barrier::dma_order` on a board.
+- `board_check<Board, has_dma, has_console, has_mmio>`: true, or it does not compile.
+- `testing::cached_memory<Size>`: `bytes`, `seen_by_device`, `order`, `out_of_order`,
+  `reset`.
 
 Examples: `examples/machine_console.cpp` (a console whose reader goes away),
-`examples/machine_dma.cpp` (a disk driver on a model of a board with a cache).
+`examples/machine_dma.cpp` (a disk driver on a model of a board with a cache, and a disk
+that does not answer), `examples/machine_board.cpp` (what a new board supplies).
 
 Untrusted input: none (concepts, and a serial port's status).
 Footprint gate: `machine_footprint`.
@@ -49,6 +63,11 @@ Footprint gate: `machine_footprint`.
 - `include/vtr/machine/machine.hpp`: the concepts, `linear_dma_domain`.
 - `include/vtr/machine/dma_lines.hpp`: `owns_dma_lines`.
 - `include/vtr/machine/serial_line.hpp`: `serial_line`.
+- `include/vtr/machine/console_on.hpp`: `console_on`.
+- `include/vtr/machine/transfers.hpp`: `transfers`, `device_order`.
+- `include/vtr/machine/board_check.hpp`: `board_check` and its parts.
+- `include/vtr/machine/testing/cached_memory.hpp`: `testing::cached_memory`, a board's
+  memory behind a cache, which counts the barriers that are missing.
 - `include/vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain over the
   host's memory for the tests of drivers, which finds a mapping that is not given back as
   it was taken; `host_dma_ref`, a copyable reference to one.
@@ -84,26 +103,42 @@ window (24 bytes) and no mappings: map and unmap allocate nothing and cannot exh
 `serial_line` holds its port and 24 bytes, allocates nothing, and belongs to one context
 at a time: the HAL serializes its cores.
 
+`transfers` owns the buffers that it takes, `N` at most, and allocates nothing. From `give`
+on a buffer is with the device. A return, an exception or a cancelled coroutine that ends
+the `transfer` then leaves it there, counted by `held_back()`. It goes back to its pool when
+the driver says that the device is done or stopped, and not otherwise: if `transfers` ends
+first, the buffer's memory is lost. Its mapping ends with it. For one context at a time.
+
 ## Limits and frames
 
 One window per `linear_dma_domain`. `owns_dma_lines` knows cache lines of 64 bytes
-(`dma_line_bytes`), those of every CPU here. No frames.
+(`dma_line_bytes`), those of every CPU here. `transfers` looks through its `N` places for a
+free one, and refuses when there is none (`exhausted`): transfers that were given up keep
+theirs until the device is stopped. No frames.
 
 ## Known hazards
 
+- **`transfers` believes the driver.** `received`, `finished` or `device_stopped()` while
+  the device still writes gives away memory that it writes into, and no library can see
+  that. Say `device_stopped()` after a reset that the device's manual calls complete.
+- **A pool that ends after a driver which did not stop its device** misses a buffer, and
+  panics. A driver's destructor stops the device first.
+- **A borrowed buffer has no owner to keep it from**: `lease::borrow` over memory that ends
+  before the device is stopped leaves the device writing there.
 - A `dma_domain` whose `coherent` is false compiles against any driver that does not
   check the trait; drivers whose shared rings assume coherence `static_assert` it
   (`virtio` does).
 - **A device's write into a cache line that the CPU also writes can be lost.** Over a
   domain that is not coherent, a destination whose first or last line also holds bytes of
-  someone else can come back with the CPU's old data. `map` does not refuse it: the driver
-  asks `owns_dma_lines` first.
+  someone else can come back with the CPU's old data. `transfers` refuses it. `map` does
+  not: a driver that maps by itself asks `owns_dma_lines` first.
 - **Ask `owns_dma_lines` for all that `map` covers.** `map` and `unmap` maintain the whole
   room of the lease (`dma_range`); a check of the bytes that the device writes alone
   passes a buffer whose end shares a line. A platform's `invalidate` that writes dirty
   lines back as it drops them (AArch64's here) keeps the neighbour's bytes.
-- **`map` and `unmap` are no barriers** between memory and a device's registers: the
-  driver uses `vtr::barrier`, on coherent boards too.
+- **`map` and `unmap` are no barriers** between memory and a device's registers: a driver
+  that maps by itself uses `vtr::barrier`, on coherent boards too. `transfers` has the
+  barriers, if the `Order` that it is given is the board's.
 - **A `serial_line` needs a fine clock.** A character earns `stall_ticks() / 64` ticks: on
   a clock of 1 ms with a bound of 100 ms that is one tick, and a long text is dropped in
   part on a port at 9,600 baud that works; below 64 ticks it is none.
@@ -118,6 +153,8 @@ One window per `linear_dma_domain`. `owns_dma_lines` knows cache lines of 64 byt
 - IOMMU domains (the concept allows them, with `dma_error::exhausted`; no backend
   implements one).
 - Level-triggered or legacy INTx interrupts.
+- One transfer over several buffers. Rings of descriptors: `map_static`, and the driver's
+  own record of what is in flight, as the drivers in `hal/` have it.
 
 ## Verification
 
@@ -129,6 +166,11 @@ One window per `linear_dma_domain`. `owns_dma_lines` knows cache lines of 64 byt
   and taking a little now and then; the count of what was lost; a panic's second wait.
 - `tests/machine_host_dma_test.cpp`: 4 cases on `testing::host_dma`: what it calls a
   mismatch, what a device may reach, its faults, and a copy in the buffer's place.
+- `tests/machine_transfers_test.cpp`: 15 cases: a doorbell that throws, a cancelled
+  coroutine, more give-ups than places, a stop with and without somebody waiting, a driver
+  that ends first; and `cached_memory`, with and without its barriers.
+- `tests/machine_console_on_test.cpp` (4 cases), `machine_board_refused_*` (each missing
+  part, by its sentence).
 - On images: AArch64's maintenance (`a64_dma_qemu`), and a console whose reader stops
   (`console_stall_qemu`, `kernel_console_stall_zcu102_qemu`, `cm_console_stall_qemu`,
   `rv_console_stall_qemu`).

@@ -390,9 +390,12 @@ each machine has an address and a network card. The guides of
 - **The test never ends.** A task yields for ever or waits again and again, and the clock
   has always somewhere to go. Let your test runner have a time limit.
 - **It works here and not outside.** The world knows latency and loss, and nothing of how
-  long your code computes: a second of work takes no time in it. Two more things are not
-  in it. A real socket may throw a `vtr::failure` when the system reports one, so in a
-  program that must go on, catch it as [`executor`'s
+  long your code computes: a second of work takes no time in it. So two readings of its
+  clock agree where a real clock has moved on, and a loop that needs them to agree works
+  here and spins on a machine. `clock.move_at_each_reading(vtr::time::nanoseconds(1))`
+  makes each reading later than the one before. Two more things are not in it. A real
+  socket may throw a `vtr::failure` when the system reports one, so in a program that must
+  go on, catch it as [`executor`'s
   beacon](../executor/USAGE.md#leave-something-running-and-stop-it-in-the-end) does. And a
   `sim::stream` takes all that you write, however little the other side reads. Code that
   is written for `io::stream`, which is another interface, can have

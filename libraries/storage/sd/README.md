@@ -172,8 +172,9 @@ completes, cancellation), programming errors, and a card pulled and put back; an
 the fall-back; in `sd_exchange_test.cpp` a card exchanged while idle, within a write and
 within the switch. `sd_refused_test`: requests whose coroutine frames are refused;
 `sd_frames`: the frames' sizes. `sd_volume_test`: a FAT volume over either card, through
-`io::legacy_block_device`, one whose card is exchanged within a sync, and a locked card,
-which only a slot that obeys the switch refuses to write. `sdhci_test`
+`io::legacy_block_device`, one whose card is exchanged within a sync, a `fat::drive` that
+looks for either card by itself, and a locked card, which only a slot that obeys the
+switch refuses to write. `sdhci_test`
 runs the same card driver behind the SDHCI register model, and `rpi_3b_sd_qemu` against
 QEMU's card on raspi3b. `sd_response_fuzz` feeds hostile answers. Per-test evidence:
 `tests/README.md`; mutation specs, each killed by the test it names:

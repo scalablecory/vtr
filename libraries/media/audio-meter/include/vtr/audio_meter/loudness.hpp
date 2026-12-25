@@ -161,6 +161,8 @@ private:
   static constexpr double absolute_gate = -70, classes_each_db = 10;
   static constexpr std::size_t classes = 1000;
   static constexpr double nothing = 1e-60; // below it a filter's state is set to zero
+  // A tap below it is 0 but for rounding: every second one at 96 kHz, every fourth at 192.
+  static constexpr double no_tap = 1e-16;
   static constexpr std::size_t half_room = detail::low_pass_half(MostRate);
 
   struct blocks {
@@ -233,13 +235,19 @@ private:
     const std::size_t before = 2 * half_;
     for (std::size_t i = 0; i < samples.size(); ++i)
       past[before + i] = static_cast<float>(samples[i]);
-    for (std::size_t i = 0; i < samples.size(); ++i) {
-      const std::size_t middle = half_ + i;
-      double sum = low_pass_.away[0] * static_cast<double>(past[middle]);
-      for (std::size_t away = 1; away <= half_; ++away)
-        sum += low_pass_.away[away] * (static_cast<double>(past[middle + away]) +
-                                       static_cast<double>(past[middle - away]));
-      samples[i] = sum;
+    // Tap by tap over the piece, and not sample by sample: each sample's sum has the same
+    // terms in the same order, and the compiler can work on several samples at once.
+    const auto middle = past.subspan(half_, samples.size());
+    for (std::size_t i = 0; i < samples.size(); ++i)
+      samples[i] = low_pass_.away[0] * static_cast<double>(middle[i]);
+    for (std::size_t away = 1; away <= half_; ++away) {
+      const double tap = low_pass_.away[away];
+      if (fmath::fabs(tap) < no_tap)
+        continue;
+      const auto after = past.subspan(half_ + away, samples.size());
+      const auto earlier = past.subspan(half_ - away, samples.size());
+      for (std::size_t i = 0; i < samples.size(); ++i)
+        samples[i] += tap * (static_cast<double>(after[i]) + static_cast<double>(earlier[i]));
     }
     for (std::size_t i = 0; i < before; ++i)
       past[i] = past[samples.size() + i];

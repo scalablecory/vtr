@@ -18,19 +18,32 @@ recursive resolver or a server. [USAGE.md](USAGE.md) shows it in use.
 - A connect by name: over IPv4 the name's addresses tried in turn, over a dual-stack
   stream source Happy Eyeballs (RFC 8305: both lookups at once, attempts raced), each
   attempt bounded, the ways it can fail told apart as values.
-- The name servers of a resolv.conf(5) text, and a scripted server for tests and twins.
+- The name servers of a resolv.conf(5) text, the names of a hosts(5) text, the names that
+  no server is asked for, and a scripted server for tests and twins.
+- `dns-linux` and `dns-windows` (`hal/`) put these together for a program on Linux and on
+  Windows, and `net-config`'s `net::resolver` for a machine on the native stack. What the
+  three share is here too: the lookup, short names, and a machine without IPv6.
 
 API:
 
-- `vtr/dns/resolver.hpp`: `dns::resolver<Sockets, Timers, Slots, Frames, Streams>`,
+- `vtr/dns/resolver.hpp`: `dns::resolver<Sockets, Timers, Slots, Frames, Streams, Order>`,
+  `status` with `describe`, `family`,
   `named_endpoint` (a service's endpoint by name), `named_pool` (every address of a name,
   an NTP pool's), `located_set`, `dns::build_query`, `dns::parse_response`.
+- `vtr/dns/server_order.hpp`: `as_given` and `silent_last`, the resolver's `Order`.
+- `vtr/dns/hosts.hpp`: `find_in_hosts`, `known_here`. `vtr/dns/hosts_table.hpp`:
+  `hosts_table`, for a long text.
+- `vtr/dns/search_list.hpp`: `search_list`. `vtr/dns/either_family.hpp`:
+  `either_family_sockets`, `either_family_streams`.
+- For who makes another finished form: `vtr/dns/machine_resolver.hpp`,
+  `vtr/dns/searching_resolver.hpp` (`system_result`, `system_files_stats`),
+  `vtr/dns/followed_hosts.hpp`, `vtr/dns/files_error.hpp`.
 - `vtr/dns/connect.hpp`: `dns::connector<Resolver, Streams, Timers, Frames>`,
   `connect_status`, `connection`, `connect_config`.
 - `vtr/dns/happy_eyeballs.hpp`: `dns::happy_eyeballs`, RFC 8305's decisions with the time
   passed in, `happy_eyeballs_config`, `destination_precedence`, `destination_scope`.
-- `vtr/dns/message.hpp`: the codec. `vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`.
-  `vtr/dns/testing/server.hpp`: the scripted server.
+- `vtr/dns/message.hpp`: the codec. `vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`,
+  `parse_search_line`, `parse_ndots`. `vtr/dns/testing/server.hpp`: the scripted server.
 - Socket sources: `net::udp_socket_source`, `net::udp6_socket_source`,
   `uring::udp_socket_source`, `uring::udp6_socket_source` (contract
   `vtr/io/testing/socket_source_contract.hpp`); stream sources: `net::tcp_stream_source`,
@@ -38,7 +51,7 @@ API:
   (contract `vtr/io/testing/stream_source_contract.hpp`). The resolver takes each through
   its form in `net::legacy` or `uring::legacy`.
 
-Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`
+Untrusted input: DNS responses from the network, fuzzed by its own target (`dns_message_fuzz`); resolver configuration text, fuzzed by `dns_resolv_conf_fuzz`; hosts files, fuzzed by `dns_hosts_fuzz`
 Footprint gate: `dns_footprint`
 Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.md`, `rfc9520.md`.
 
@@ -48,6 +61,26 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   stream source concepts, `named_endpoint`, `named_pool`, declared with their contracts.
 - `include/vtr/dns/detail/resolver_impl.hpp`: the bodies of `parse_response` and of
   `resolver`'s, `named_endpoint`'s and `named_pool`'s member functions.
+- `include/vtr/dns/detail/in_turn_impl.hpp`: the round over the servers of a resolver with
+  `silent_last`.
+- `include/vtr/dns/server_order.hpp`: `silent_last`, which of its servers were silent.
+- `include/vtr/dns/host_text.hpp`: `host_text`, a name copied at the call, or made of a
+  short one and a suffix.
+- `include/vtr/dns/hosts.hpp`: `find_in_hosts`, the addresses of a name in a hosts(5)
+  text, and `known_here`, the names that are answered without a server.
+- `include/vtr/dns/hosts_table.hpp`: `hosts_table`, the same answers from a long text, by
+  a table made in steps.
+- `include/vtr/dns/followed_hosts.hpp`: `followed_hosts`, a hosts file that is read anew
+  in steps while its old names hold.
+- `include/vtr/dns/search_list.hpp`: the suffixes of short names, and which names they
+  complete.
+- `include/vtr/dns/either_family.hpp`: sockets and connections that are IPv6 ones where
+  there is IPv6, and IPv4 ones elsewhere.
+- `include/vtr/dns/machine_resolver.hpp`: what the three finished forms share: a resolver
+  with its sockets and buffers, the calls, and the count of lookups under way.
+- `include/vtr/dns/searching_resolver.hpp`: what `dns-linux` and `dns-windows` share
+  beyond it: the order in which a name is looked for.
+- `include/vtr/dns/files_error.hpp`: what keeps one of those two from being made.
 - `include/vtr/dns/connect.hpp`: `connector`, a connection by name, over IPv4 or
   dual-stack streams; the IPv4 connect's body.
 - `include/vtr/dns/detail/connect_impl.hpp`: the dual-stack connect's bodies: the driver
@@ -57,7 +90,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
 - `include/vtr/dns/happy_eyeballs.hpp`: RFC 8305's decisions with the time passed in,
   and RFC 6724's precedence and scope of a destination.
 - `include/vtr/dns/resolv_conf.hpp`: `parse_resolv_conf`, the name servers of a
-  resolv.conf text.
+  resolv.conf text, `parse_search_line`, its suffixes, and `parse_ndots`.
 - `include/vtr/dns/testing/server.hpp`: a scripted server over any datagram socket, for
   tests and simulated twins, which answers A and AAAA records and can answer a name as a
   rotating pool (`answer_max`, `rotate`).
@@ -79,7 +112,10 @@ A resolver and a connector serve any number of coroutines of one thread at once,
 no locks for a second one.
 
 ### A lookup
-`resolve(host, type)` asks for A or AAAA records.
+`resolve(host, family)` asks for A or AAAA records. It copies the name at the call and
+takes a limit, a cancel token or both; `timed_out` is the limit's end.
+`resolve(host, type, token)` is the form that `connector` calls: it reads the name at the
+`co_await`.
 
 - An address as the host ("192.0.2.1", "2001:db8::1") is its own answer for its type,
   `max_ttl` long, and no data for the other (RFC 1123 2.1): no server is asked, or needed.
@@ -116,6 +152,35 @@ no locks for a second one.
   remembered is a lookup of which no query left the host. A failure takes the entry of
   another failure before an answer's, so names that fail, whoever chose them, push out one
   answer at most.
+
+With `silent_last` as its `Order` a resolver asks the servers in another order when one is
+dead: after two questions in a row without a reply a server is asked last for five
+minutes, then one lookup tries it in its place. "No such name" from a server that stands
+in for a silent earlier one is given and not remembered, because the earlier one may know
+more. When all are silent the order is the given one. A server that no query can be sent
+to, for want of a way there, costs no time: the next one is asked at once. Only a round of
+which no query could leave takes its 2 or 4 s. `set_servers` and `flush` forget it.
+With `as_given`, the default, none of this is in the program.
+
+`known_here(name, family, hosts, now)` answers what no server is asked for, in this order:
+`localhost` and the names under it (127.0.0.1 and ::1, RFC 6761 6.3), the names of a
+hosts(5) text, `.local` (`local_name`: RFC 6762 22.1), `.invalid` and `.onion` (no such
+name: RFC 6761 6.4, RFC 7686 2). It gives nothing for the rest, an address as text
+included. The resolver does not call it: the finished forms do.
+
+`find_in_hosts` reads the text through at each call. `hosts_table` owns a text and says
+the same of it. One of up to 4 KiB it reads through too, and has no memory besides. For a
+longer one its `step`, called until `ready`, makes a table of 16 bytes for each name. A
+step reads 16 KiB, takes 256 names or makes 16 KiB of the table, whichever ends first:
+some ten microseconds. The table's hash is keyed, as a blocking list is written by
+strangers.
+
+`system_resolver` completes a name without a dot: each suffix of its `search_list` in
+turn, in the hosts file and at the servers, then the name as it is. Only "no such name"
+leads on to the next. A name with a dot is whole (RFC 1535), unless the system's settings
+want more dots than it has (`ndots`, `search_order`). `resolver` and `net::resolver` never
+complete one. With a suffix under `.local`, as some companies' `corp.local`, only the
+hosts file is looked at, and no server hears of the name.
 
 A truncated answer (TC set) is asked again over TCP when the resolver has a stream source
 (RFC 7766 5, RFC 1123 6.1.3.2), and is a failure of that server without one. The retry is
@@ -162,14 +227,14 @@ chosen at compile time) it is Happy Eyeballs (RFC 8305):
 ### Errors
 `resolver::resolve` returns every outcome as a `status` in its `result`, and
 `connector::connect` as a `connect_status`: `connected` (the stream and the peer),
-`name_not_found` (NXDOMAIN, no data, an answer with no address, or a name that is not
-valid), `resolver_timeout`, `resolver_failure` (SERVFAIL, REFUSED, a truncated answer
-without TCP, no servers, no socket or buffer), `connect_failed` (every address refused,
-unreachable or past its bound) or `canceled`. They are values because a server, or whoever
-answers for it, chooses how often they come. `timed_out` means that no usable answer came
-in time: also where answers came and were ignored, or no query could leave (an interface
-that is down). `bad_name` is also the answer for a record type other than `type_a` and
-`type_aaaa`.
+`name_not_found` (NXDOMAIN, no data, an answer with no address, a name that is not valid
+or one under `.local`), `resolver_timeout`, `resolver_failure` (SERVFAIL, REFUSED, a
+truncated answer without TCP, no servers), `no_resources` (no socket or buffer for the
+lookup), `connect_failed` (every address refused, unreachable or past its bound) or
+`canceled`. They are values because a server, or whoever answers for it, chooses how often
+they come. `timed_out` means that no usable answer came in time: also where answers came
+and were ignored, or no query could leave (an interface that is down). `bad_name` is also
+the answer for a record type other than `type_a` and `type_aaaa`.
 
 The resolver's constructor throws `invalid_argument` with a `dns::config_error`, which
 names the field, for a config outside its ranges.
@@ -216,8 +281,9 @@ child's own body records no chain at the child and gets the connect's chain at i
 - **Lookups must end before their resolver.** It does not count those under way. One that
   outlives it, a task spawned and not waited for, uses freed memory; the buffer pool's
   assertion at its end (`stats_.live_bytes == 0`) usually finds it first.
-- **A name is read when its lookup starts**, at the `co_await` and not at the call of
-  `resolve`: a task kept for later must not outlive the text.
+- **A name is read when its lookup starts** in `resolve(host, type)`, at the `co_await`
+  and not at the call: a task kept for later must not outlive the text. The forms with a
+  `family` copy it at the call.
 - **No TCP without a stream source.** A resolver built with the default `no_streams`
   cannot resolve a name whose answer does not fit in 512 bytes; the servers' truncated
   answers count as failures. With one, an answer over TCP is bounded by the pool's lease
@@ -229,22 +295,23 @@ child's own body records no chain at the child and gets the connect's chain at i
   go on failing that long. And a remembered failure comes at once: a loop that repeats the
   lookup pauses first.
 - **A silent first server delays every lookup** that the cache does not answer: the
-  servers are always asked in the order given.
+  servers are always asked in the order given, unless the resolver has `silent_last`.
 - **The cache is flushed by `set_servers`.**
 
 ## Not supported
 
 TCP for anything but a truncated answer's retry (no TCP-first queries, no pipelining or
 connection reuse, RFC 7766 6.2.1: each retry opens its own connection), EDNS (RFC 6891),
-DNSSEC validation, record types other than A and AAAA, search lists, `/etc/hosts` (nor
-`localhost`, which goes to the name server as any name), merging concurrent identical
-lookups (each asks on its own), and more than `max_addresses` (4) addresses per answer
-(the rest are counted in `response::dropped`, which `result` does not carry). Of Happy
-Eyeballs (RFC 8305, `research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that
-need each destination's source address (1 to 5, 7 and 9: no stream source gives it),
-answers processed after the connect for the cache (section 5's 1 s), servers ordered by
-family or more than three (section 3.1), NAT64 and DNS64 (section 7), and a First Address
-Family Count other than one.
+DNSSEC validation, record types other than A and AAAA, the options of resolv.conf but
+`ndots`, short names, a hosts file or `localhost` in `resolver` itself (`system_resolver`
+has them), merging concurrent identical lookups (each asks on its own), and more than
+`max_addresses` (4) addresses per answer (the rest are counted in `response::dropped`,
+which `result` does not carry). Of Happy Eyeballs (RFC 8305,
+`research/protocols/compliance/rfc8305.md`): RFC 6724 6's rules that need each
+destination's source address (1 to 5, 7 and 9: no stream source gives it), answers
+processed after the connect for the cache (section 5's 1 s), servers ordered by family or
+more than three (section 3.1), NAT64 and DNS64 (section 7), and a First Address Family
+Count other than one.
 
 ## Verification
 `dns_test` runs scripted servers over a simulated segment: caching, CNAME chains, negative
@@ -254,14 +321,19 @@ the buffers and sockets away at each step of a lookup, and makes resolvers witho
 their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
-`dns_connect_test` connects by name over IPv4, `dns_connect_dual_test` (25 cases) over
-dual-stack streams, with the races over timed lookups and simulated connections;
+`dns_order_test` (20 cases) lets servers die and come back under `silent_last`,
+`dns_search_test` (10 cases) checks the search line, `ndots` and completed names,
+`dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
+outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
+`dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
+(17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack
+streams, with the races over timed lookups and simulated connections;
 `dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`
 (2 cases) what a child's exception records, `dns_resolv_conf_test` the resolv.conf texts.
 `dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
-resolv.conf parser. The examples run against kernel sockets and on the simulated network,
-`examples/sntp-tool` against dnsmasq and in its twin `sntp_sim`. Evidence:
-`tests/README.md`; mutations: `tests/mutations.json`.
+resolv.conf parser, `dns_hosts_fuzz` the hosts reader. The examples run against kernel
+sockets and on the simulated network, `examples/sntp-tool` against dnsmasq and in its twin
+`sntp_sim`. Evidence: `tests/README.md`; mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

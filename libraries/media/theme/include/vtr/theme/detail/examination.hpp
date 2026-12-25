@@ -37,7 +37,10 @@ constexpr int avoided_by(const rule& how, const basic_palette<Color>& colors) no
 // Checks one theme, a part at a time as derivation does: the recipe and the library's
 // requirements, then what the rule of each addition promises, then the recipe's own
 // requirements. The recipe and the palette must outlive the object.
-template <class Color>
+//
+// With `EveryPair` it is for the library to read (unrounded.hpp) and not for a person: no
+// finding is left out for being the effect of another, and none has a suggestion.
+template <class Color, bool EveryPair = false>
 class examination {
 public:
   using palette = basic_palette<Color>;
@@ -70,7 +73,7 @@ public:
     constexpr int all = static_cast<int>(sizeof core_requirements / sizeof core_requirements[0]);
     for (int i = all * part / core_parts; i < all * (part + 1) / core_parts; ++i)
       examine(core_requirements[i]);
-    if (part + 1 == core_parts && recipe_.replacements.count > 0)
+    if (!EveryPair && part + 1 == core_parts && recipe_.replacements.count > 0)
       keep_causes();
     return out_;
   }
@@ -123,9 +126,9 @@ private:
   }
 
   constexpr void examine_recipe() noexcept {
-    if (recipe_.seed.outside)
+    if (recipe_.seed.widest == gamut::none)
       outside(roles::brand, recipe_.seed);
-    if (recipe_.has_second && recipe_.second_seed.outside)
+    if (recipe_.has_second && recipe_.second_seed.widest == gamut::none)
       outside(roles::partner, recipe_.second_seed);
     if (recipe_.additions.dropped > 0 || recipe_.replacements.dropped > 0 ||
         recipe_.requirements.dropped > 0 || recipe_.exemptions.dropped > 0 || colors_.dropped)
@@ -168,7 +171,7 @@ private:
       return;
     if (colors_.index(each.who) < 0)
       missing(each.who);
-    if (each.color.outside)
+    if (each.color.widest == gamut::none)
       outside(each.who, each.color);
     for (int k = 0; k < which; ++k)
       if (const replacement& other = recipe_.replacements.items[k];
@@ -376,9 +379,10 @@ private:
 
   constexpr void examine_contrast(int a, int b, double needed) noexcept {
     const Color first = colors_.value[a], second = colors_.value[b];
-    const double got = contrast(first, second);
-    if (got >= needed || exempt(a, b))
+    const double of_light = contrast_of(light_of(first), light_of(second));
+    if (has_contrast(first, second, needed, of_light) || exempt(a, b))
       return;
+    const double got = rounded_by_screens<Color> ? contrast(first, second) : of_light;
     finding found{.what = kind::contrast,
                   .first = colors_.who[a],
                   .second = colors_.who[b],
@@ -386,12 +390,14 @@ private:
                   .second_color = second,
                   .got = got,
                   .needed = needed};
-    // For the color that the program gave: the other would follow it.
-    found.for_second = given(b) && !given(a);
-    const Color changed = found.for_second ? second : first;
-    const Color kept = found.for_second ? first : second;
-    found.suggestion = readable_shade(changed, std::span<const Color>(&kept, 1), needed);
-    found.has_suggestion = contrast(found.suggestion, kept) >= needed;
+    if constexpr (!EveryPair) {
+      // For the color that the program gave: the other would follow it.
+      found.for_second = given(b) && !given(a);
+      const Color changed = found.for_second ? second : first;
+      const Color kept = found.for_second ? first : second;
+      found.suggestion = readable_shade(changed, std::span<const Color>(&kept, 1), needed);
+      found.has_suggestion = contrast(found.suggestion, kept) >= needed;
+    }
     out_.add(found);
   }
 

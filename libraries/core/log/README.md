@@ -181,9 +181,6 @@ the wait, and unregistered however the wait ends.
   keeps an operation past the logger's life releases it (`release()`, no record) first.
 - An end the ring drops leaves its start open for a reader: a sink cannot tell it from a
   long operation until the drop report that follows (its id is not in it).
-- A real near the ends of the double range takes `charconv`'s exact decimal path to
-  print: up to about 30 µs on the drain (`charconv`'s README, "Known hazards"), against
-  well under a microsecond for an ordinary value.
 - A writing sink runs on the drain's core for each record it writes, so a slow sink holds
   that core. A sink whose device takes time (a UART at a real baud rate: a 100-byte line
   is about 9 ms at 115,200) holds it that long per line, and `drain_batch` lines before

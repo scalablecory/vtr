@@ -10,8 +10,8 @@
 // It is dwc2's host with split transactions, which keyboards and the like need behind a fast hub:
 // a 3B's four sockets are on one. On the A+ and the Zeros the one socket is the port itself.
 //
-// The Ethernet of a 3B is a device on that hub too (hal/lan95xx), and usb::sockets does not take
-// it: a program on a 3B has the keyboards and sticks, or the network, and not both.
+// The Ethernet of a 3B is a device on that hub too: pi::network_socket (network_socket.hpp) is a
+// taker for usb::sockets, beside those for keyboards and sticks.
 //
 // The start is no coroutine: it holds the core for some milliseconds, and while the firmware
 // answers (board.hpp). It allocates nothing: 35 KB for the transfers are in the object, which so

@@ -1,2 +1,4 @@
-with flush      the score is there 1000 times, an older one   0, none at all   0
-without flush   the score is there  577 times, an older one 372, none at all  51
+with flush     1000 power cuts; it starts, and half of it is missing:   0
+               it said "done" 100 times, and was not:   0
+without flush  1000 power cuts; it starts, and half of it is missing: 404
+               it said "done" 100 times, and was not: 100

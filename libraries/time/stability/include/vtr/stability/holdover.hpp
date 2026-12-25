@@ -105,11 +105,30 @@ public:
     return w_ + s + 1;
   }
 
+  // Tries the losses whose horizons end at each sample pushed since the last call.
   template <class H>
   void update(const H& hist) noexcept {
+    update(hist, [](std::size_t) { return true; });
+  }
+  // The same after every push, for a record with holes: the loss that horizon i of the newest
+  // sample would test is tried only if usable(i).
+  template <class H, class Usable>
+  void update(const H& hist, Usable usable) noexcept {
     static_assert(H::moments >= moments, "stability::holdover: history needs Order + 1 moments");
     for (; next_ < hist.count(); ++next_)
-      step(hist, next_);
+      step(hist, next_, usable);
+  }
+
+  // Forgets the trials; the next update starts from the history's newest sample.
+  template <class H>
+  void reset(const H& hist) noexcept {
+    sum_ = {};
+    sumsq_ = {};
+    max_ = {};
+    count_ = {};
+    overflow_ = {};
+    short_ = {};
+    next_ = hist.count();
   }
 
   // The prediction, from the newest W samples, of the phase h samples ahead (what a
@@ -163,6 +182,8 @@ private:
       return std::unexpected(error::invalid_m);
     if (overflow_[i])
       return std::unexpected(error::overflow);
+    if (short_[i])
+      return std::unexpected(error::history_too_small);
     if (count_[i] == 0)
       return std::unexpected(error::too_few_samples);
     return {};
@@ -185,13 +206,15 @@ private:
     return window_projections_at(hist, a, w_);
   }
 
-  template <class H>
-  void step(const H& hist, std::uint64_t n) noexcept {
+  template <class H, class Usable>
+  void step(const H& hist, std::uint64_t n, Usable& usable) noexcept {
     if (w_ < Order + 1)
       return;
     for (std::size_t i = 0; i < K; ++i) {
       const std::uint64_t h = h_[i];
-      if (h == 0 || overflow_[i] || n + 1 < w_ + h)
+      if (w_ + h + 1 > hist.capacity())
+        short_[i] = true;
+      if (h == 0 || overflow_[i] || n + 1 < w_ + h || !usable(i))
         continue;
       const std::uint64_t a = n + 1 - w_ - h; // the window is [a, a + W), T = a + W - 1
       if (a > 0 ? !hist.holds(a - 1) : !hist.holds(0))
@@ -220,6 +243,7 @@ private:
   std::array<wide::UInt<256>, K> max_{};
   std::array<std::uint64_t, K> count_{};
   std::array<bool, K> overflow_{};
+  std::array<bool, K> short_{}; // the window and the horizon do not fit in the history
   std::uint64_t next_ = 0;
 };
 

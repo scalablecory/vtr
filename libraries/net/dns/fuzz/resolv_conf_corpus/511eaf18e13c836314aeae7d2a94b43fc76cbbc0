@@ -1,0 +1,9 @@
+x 
+nameserver	10.0.0.1 # f.com
+nameserver	10.0.0.1 # fi-
+nameserver	10.0.0.1 # f,i1
+names2.1680m
+nameserver	10.0.0.1 # first
+nameserver 2001:1:d::1
+.1a
+nmeserver 

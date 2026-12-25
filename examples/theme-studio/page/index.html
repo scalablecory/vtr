@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="description" content="Make a color theme by eye, and take it with you as C++ for vtr::theme.">
 <title>Theme studio</title>
@@ -29,18 +29,20 @@
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
   <div class="field" id="field">
     <canvas id="canvas" aria-hidden="true"></canvas>
-    <svg class="srgb-line" id="srgb-line" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
-    <small class="srgb-word" id="srgb-word" aria-hidden="true" hidden>beyond sRGB</small>
+    <svg class="gamut-line" id="line-0" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
+    <svg class="gamut-line" id="line-1" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
+    <small class="gamut-word" id="word-0" aria-hidden="true" hidden></small>
+    <small class="gamut-word" id="word-1" aria-hidden="true" hidden></small>
     <p class="outside" id="outside" role="status" hidden></p>
     <div class="knob" id="knob" role="slider" tabindex="0" aria-label="Hue and lightness"
          aria-valuemin="0" aria-valuemax="360"></div>
   </div>
   <div class="tune">
-    <label class="hex"><span class="unseen">Color</span><input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
+    <label class="hex"><span class="unseen">Color</span><textarea id="hex" rows="3" spellcheck="false" autocomplete="off" maxlength="60"></textarea></label>
     <div class="sliders">
       <label class="in-field"><span>Hue</span><input type="range" id="hue" min="0" max="100" step="0.01"></label>
       <label class="in-field"><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
-      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="field-end"><small>on to the most this screen shows</small></i><i class="srgb-end" id="srgb-end" hidden><small>sRGB ends here</small></i></b></label>
+      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"><i class="field-end"><small>on to the very strongest</small></i><i class="gamut-end" id="end-0" hidden><small>sRGB ends here</small></i><i class="gamut-end" id="end-1" hidden><small>P3 ends here</small></i></b></label>
     </div>
   </div>
   </div>
@@ -52,10 +54,14 @@
       <label><input type="radio" name="harmony" value="3"><i></i><span>Opposite</span></label>
       <label><input type="radio" name="harmony" value="4"><i></i><span>My own</span></label>
     </fieldset>
+    <div class="reach">
     <fieldset class="choice" id="contrast"><legend>Contrast</legend>
       <label><input type="radio" name="contrast" value="0"><span>Standard</span></label>
       <label><input type="radio" name="contrast" value="1"><span>High</span></label>
     </fieldset>
+    <label class="range">Colors up to <select id="range"><option value="0">sRGB</option><option value="1">P3</option><option value="2">Rec. 2020</option></select></label>
+    </div>
+    <p class="proof"><i aria-hidden="true"></i> Your screen has P3 when you see a square in this one.</p>
     <p class="about" id="about-harmony"></p>
   </div>
 </section>
@@ -71,6 +77,9 @@
       <label>Colors <select id="members"></select></label>
       <button type="button" class="quiet" id="chart-in">Add them to the theme</button>
     </div>
+    <label class="eyes" id="as-on-row" hidden>Shown as on <select id="as-on">
+      <option value="2">this screen</option><option value="1">P3 screens</option><option value="0">sRGB screens</option>
+    </select></label>
     <label class="eyes" id="eyes-row">Seen by <select id="eyes">
       <option value="0">most people</option><option value="1">red-blind people</option><option value="2">green-blind people</option><option value="3">blue-blind people</option>
     </select></label>
@@ -102,6 +111,9 @@
     </div>
     <div class="output" id="output" role="tabpanel" tabindex="0"></div>
     <label class="pin" id="pin-row"><input type="checkbox" id="pin"><span>Keep exactly these colors <small>If a later vtr would choose others, your build tells you.</small></span></label>
+    <label class="pin" id="oklch-row" hidden><input type="checkbox" id="oklch"><span>Finer than hex: oklch() <small>The same colors before they are rounded to 24 bits. Most screens show no difference; a 10-bit screen or a gradient has more to work with. Browsers since 2023 know it.</small></span></label>
+    <label class="pin" id="pixel-row" hidden><input type="checkbox" id="pixel"><span>With a wide pixel <small>Edge shows wide colors in full only on a page with a wide picture; this adds one of a pixel, which nobody sees.</small></span></label>
+    <label class="pin" id="hdr-row" hidden><input type="checkbox" id="hdr"><span>Rec. 2020 colors on HDR screens, too <small>Such monitors say that they have P3 alone. What one cannot show it cuts, which can turn a hue.</small></span></label>
   </section>
   <section class="notes" aria-labelledby="notes-title">
     <h2 id="notes-title"></h2>

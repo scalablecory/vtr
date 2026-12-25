@@ -26,6 +26,7 @@ namespace vtr::web_host {
   case dns::status::no_servers:
     return "no server";
   case dns::status::bad_name:
+  case dns::status::local_name: // no resolver here says it
     return "not a host name";
   case dns::status::no_resources:
     return "no resources";

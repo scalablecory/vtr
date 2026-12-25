@@ -14,10 +14,9 @@ unlicensed (decision 0001).
   know it. A program that spreads its data over pages can refuse a wrong size.
 - New: `memory_config::unspecified_fails`. Half of the reads of what a cut damaged then
   fail, as on a part that checks its cells.
-- Usage guide unchanged: the two are for a library that keeps data, as `kept` does.
-- A usage guide, `USAGE.md`: a thermostat's settings and a lift's log that survive a power
-  cut, and the test of it. They take blank erase units and their own, and refuse a chip
-  that holds something else. Its examples replace `flash_example`.
+- A usage guide, `USAGE.md`: what a power cut does to settings that are written over, with
+  and without `kept`, and a lift's log that survives one, with its test. The log refuses a
+  chip that holds something else. Its examples replace `flash_example`.
 - New: the `flash::device` concept for raw flash with its geometry and request checks,
   the contract suite its implementations run, and `memory_device`, a device in memory
   with power cuts, a part that fails or stays busy, and its users' mistakes counted

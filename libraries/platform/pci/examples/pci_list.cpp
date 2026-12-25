@@ -7,7 +7,6 @@
 #include <print>
 #include <sstream>
 #include <string>
-#include <string_view>
 #include <vector>
 #include <vtr/pci/pci.hpp>
 #include <vtr/pci/pcie.hpp>
@@ -46,21 +45,6 @@ private:
   std::map<unsigned, std::vector<unsigned>> functions_;
 };
 
-std::string_view kind(std::uint8_t class_code) {
-  switch (class_code) {
-  case 0x01:
-    return "storage";
-  case 0x02:
-    return "network";
-  case 0x03:
-    return "display";
-  case 0x06:
-    return "bridge";
-  default:
-    return "other";
-  }
-}
-
 int main(int argc, char** argv) {
   std::ifstream file(argc == 2 ? argv[1] : "");
   saved_machine machine(file);
@@ -72,13 +56,13 @@ int main(int argc, char** argv) {
   pci::enumerate(machine, [](pci::device<saved_machine>& device) {
     const pci::address at = device.addr();
     std::print("{:02x}:{:02x}.{}  {:04x}:{:04x}  {}", at.bus, at.device, at.function,
-               device.vendor(), device.device_id(), kind(device.class_code()));
-    if (device.header_type() == 1)
-      std::print(" to bus {}", device.read8(pci::reg::secondary_bus));
+               device.vendor(), device.device_id(), describe(device.kind()));
+    if (const auto buses = device.bridge())
+      std::print(" to bus {}", buses->secondary);
     if (const auto link = pci::read_link(device))
       std::print(", x{} at {} GT/s", link->width, pci::speed_mtps(link->speed) / 1000.0);
-    if (pci::msix_info vectors; device.read_msix(vectors))
-      std::print(", interrupts: {}", vectors.table_size);
+    if (const auto msix = device.msix())
+      std::print(", interrupts: {}", msix->table_size);
     std::println("");
   });
 }

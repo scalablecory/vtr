@@ -15,6 +15,12 @@ needing neither libm nor an FPU. Errors are `result<T>` (`std::expected`):
 the history's ring cannot hold: it never gets a term). [USAGE.md](USAGE.md) shows it in
 use.
 
+For the ordinary questions there are two whole objects, which own their memory, take
+`timebase` offsets and pass over missing readings: `steadiness<Longest>` (the Allan
+deviation over 1, 10, 100, ... readings, each with the range that holds the true value 19
+times in 20) and `left_alone<Longest, Learn>` (how far the clock is off after times
+without its reference). Below them:
+
 Streaming (feed `history::push`, then `update(history)` on each estimator):
 
 | Header | Estimator | Result |
@@ -80,9 +86,9 @@ estimate.
 The holdover simulation needs the free-running phase; in a steered oscillator that is
 the measured phase minus the integrated steering (`gpsdo::steering_ledger`).
 
-Examples: `examples/stability_first.cpp` (streaming ADEV of a day's record),
-`stability_three.cpp` (three clocks told apart, drawn), `stability_holdover.cpp` and
-`stability_known.cpp` (a test on clocks whose answer is known).
+Examples: `examples/stability_first.cpp` (`steadiness` on a day's record with holes),
+`stability_three.cpp` (three clocks told apart, drawn), `stability_holdover.cpp`
+(`left_alone`) and `stability_known.cpp` (a test on clocks whose answer is known).
 
 Untrusted input: none (phase values, not bytes).
 Footprint gate: `stability_footprint`.
@@ -106,6 +112,9 @@ up to 12% off, so none of them is used as such.
 
 Header-only.
 
+- `include/vtr/stability/steadiness.hpp`: `steadiness`, `steadiness_line`, `table_of`, and
+  how the kind of noise is found while the readings come.
+- `include/vtr/stability/left_alone.hpp`: `left_alone`, `left_alone_line`.
 - `include/vtr/stability/ratio.hpp`: `ratio`, an exact variance as an unreduced fraction
   of wide integers, with conversions that need neither libm nor an FPU; `error` and
   `result`.
@@ -131,7 +140,9 @@ Header-only.
   telemetry gauges (its own header, so a composition that does not export pays nothing).
 
 ## Ownership, cancellation, allocation
-No allocation. `history` and `mtie` use storage spans the caller owns and keeps alive.
+No allocation. `steadiness` holds 16 bytes for each reading of its longest span and
+`left_alone` 41 for each of both its times, to the next power of two: objects for a
+`static`. `history` and `mtie` use storage spans the caller owns and keeps alive.
 Estimator objects hold per-factor sums in fixed arrays (K factors, chosen at compile
 time). No I/O, no coroutines.
 
@@ -177,11 +188,7 @@ time). No I/O, no coroutines.
   -1.5 and may round to -2. The EDF then chosen is the smaller one, so the interval is
   wider, not narrower. `identify_noise` uses at most `scratch.size()` points.
 - **An estimator does not see that its history was cleared.** After `history::clear` it
-  adds nothing until the count passes where it was. Call its `reset(history)`; a
-  `holdover`, which has none, is made anew.
-- **A `holdover` does not say that its history is too small.** It answers
-  `too_few_samples` for ever, where the other estimators answer `history_too_small`:
-  compare the size of the storage with `span()`.
+  adds nothing until the count passes where it was. Call its `reset(history)`.
 - **A steered clock's record flatters its holdover.** `holdover` takes the record for a
   clock that ran free; from a disciplined one it answers far too little (under 0.1 us for
   6 to 9 us, in five simulated days). Take the steering out first
@@ -189,18 +196,21 @@ time). No I/O, no coroutines.
 
 ## Not supported
 EDF of TheoBR, and so of TheoH above its boundary: it is not a quadratic form, and its
-spread is much wider than Theo1's on short records (simulated EDF 1.9 against Theo1's
-5.8 at N = 64, m = 40, white FM; within 4% of it only for white PM), so `edf_theo1`
-overstates it; EDF of Theo1 for PM noise past m = 512 (0: its EDF per m keeps changing
-with m, and the table does not extrapolate it); gaps in the data (a missing sample must be
-filled by the caller or the record split); non-overlapping estimator variants;
-frequency-data input (convert with x[k+1] = x[k] + y[k] tau0); modified Hadamard variance;
-fast (decimated) TheoBR.
+spread is much wider than Theo1's on short records (simulated EDF 1.9 against Theo1's 5.8
+at N = 64, m = 40, white FM; within 4% of it only for white PM), so `edf_theo1` overstates
+it; EDF of Theo1 for PM noise past m = 512 (0: its EDF per m keeps changing with m, and
+the table does not extrapolate it); gaps in the data below `steadiness` and `left_alone`
+(a missing sample must be filled by the caller or the record split); non-overlapping
+estimator variants; frequency-data input (convert with x[k+1] = x[k] + y[k] tau0);
+modified Hadamard variance; fast (decimated) TheoBR.
 
 ## Verification
 - `stability_test`: every estimator equals the exact value of an independent rational
   implementation (`tests/reference.py`) on a series with drift, random walk and white
   noise; exact invariances, wrapping running sums, the ring, DAVAR, overflow and errors.
+- `stability_steadiness_test`: `steadiness` and `left_alone` equal the estimators beneath
+  them to the bit, and their definitions on a record with holes; how often the range
+  holds.
 - `stability_windowed_test`: each windowed kernel equals a brute-force sum over the
   window, exactly; a noise rise is read within one window.
 - `confidence_test`: noise identification, EDF limits, chi-squared interval coverage,
@@ -208,24 +218,28 @@ fast (decimated) TheoBR.
   simulation.
 - `total_edf_test`: the shipped EDF functions and bias factors against the exact EDF of
   `tests/edf_reference.py`, and that reference against simulation.
-- Measured errors and per-test evidence: `tests/README.md`; mutation specs, each killed
-  by `total_edf_test`: `tests/mutations.json`.
+- Measured errors and per-test evidence: `tests/README.md`; mutation specs:
+  `tests/mutations.json`.
 
 ## Benchmarks
-Measured 2026-12-09, Intel Core i7-4810MQ (Haswell, 2.8 GHz), Clang 20 -O2 (linux-clang),
-`stability_bench`, median of 5 per run, fastest of 3 runs, not pinned, under the machine
-lock at a load average of 1.0 to 1.2 (the 2026-12-08 run at load 11 was 2 to 25% slower).
-Streaming costs are per sample, for 16 octave factors (m = 1 .. 32768) or 8 horizons:
+`stability_bench`, Clang 20 optimized (linux-clang), not pinned, under the machine lock.
+5950X: 2026-12-25, AMD Ryzen 9 5950X, 1-minute load 0.97 to 1.26 on 32 threads,
+`tools/bench/collect.py --runs 5 stability_bench`, fastest median of five. i7: 2026-12-09,
+Intel Core i7-4810MQ (Haswell, 2.8 GHz), load 1.0 to 1.2, median of 5 per run, fastest of
+3 runs. Streaming costs are for each sample, for 16 octave factors (m = 1 .. 32768) or 8
+horizons:
 
-| Work | Time |
-|---|---|
-| push + ADEV, 16 factors | 202.5 ns / sample |
-| push + MDEV, 16 factors | 363.5 ns / sample |
-| push + PDEV, 16 factors | 423.6 ns / sample |
-| push + MTIE, 16 factors | 642.6 ns / sample |
-| push + order-2 holdover, W = 1000, 8 horizons | 1.90 us / sample |
-| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.216 ms (198 ns / term) |
-| Theo1, m = 16, N = 256 (1920 terms) | 25.5 us (13 ns / term) |
+| Work | 5950X | i7 |
+|---|---|---|
+| push + ADEV, 16 factors | 68.8 ns | 202.5 ns |
+| push + MDEV, 16 factors | 147.4 ns | 363.5 ns |
+| push + PDEV, 16 factors | 188.0 ns | 423.6 ns |
+| push + MTIE, 16 factors | 194.9 ns | 642.6 ns |
+| push + order-2 holdover, W = 1000, 8 horizons | 1.04 us | 1.90 us |
+| `steadiness<10'000>` add | 35.5 ns | not measured |
+| `left_alone<3600, 600>` add, 3 times alone | 261.3 ns | not measured |
+| MTOTVAR, m = 2, N = 96 (1092 terms) | 0.110 ms (100 ns / term) | 0.216 ms (198 ns / term) |
+| Theo1, m = 16, N = 256 (1920 terms) | 7.6 us (4.0 ns / term) | 25.5 us (13 ns / term) |
 
 At one sample per second (NTP, PPS) all streaming estimators together cost well under
 0.1% of a core. MTOTVAR recomputes the detrended, reflected value of each sample it

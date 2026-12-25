@@ -60,8 +60,11 @@ Footprint gate: `coro_footprint`.
 
 A task owns its frame from the coroutine's call until the task is destroyed or assigned
 over. Destroying a task that is suspended inside an I/O operation abandons that operation;
-the operation keeps its buffer until terminal completion (see `async-io`). Destroying one
-whose `when_all` still runs panics. Coroutine lambdas with captures are not used.
+the operation keeps its buffer until terminal completion (see `async-io`). A stream's
+operations do not allow it: abandoning one is a usage error, and panics. Destroying a task
+whose `when_all` still runs destroys the children that have not ended, the last one first,
+and with them what each waits in, under the same rules; no child may be the one who
+destroys it. Coroutine lambdas with captures are not used.
 
 Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,

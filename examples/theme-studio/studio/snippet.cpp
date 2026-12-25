@@ -1,5 +1,6 @@
 #include "snippet.hpp"
 
+#include "color_text.hpp"
 #include "link.hpp"
 
 namespace studio {
@@ -81,10 +82,10 @@ snippet_text write_snippet(const design& what, std::uint32_t made, bool parts) n
     out.add_number(static_cast<std::uint64_t>(what.charted)).add("};");
     line.next();
   }
-  line.next("seed").add("constexpr auto look = theme::from(").add_code(look.seed.value.code);
+  line.next("seed").add("constexpr auto look = theme::from(").add(as_code(look.seed));
   out.add(")");
   if (look.has_second)
-    line.next("second").add(call).add("partner(").add_code(look.second_seed.value.code).add(")");
+    line.next("second").add(call).add("partner(").add(as_code(look.second_seed)).add(")");
   else if (look.turn != theme::recipe{}.turn)
     line.next("harmony")
         .add(call)
@@ -98,7 +99,7 @@ snippet_text write_snippet(const design& what, std::uint32_t made, bool parts) n
     if (!each.in[0] || !each.in[1])
       out.add("theme::").add(lines::form(each)).add(", ");
     add_name(out, each.who);
-    out.add(", ").add_code(each.color.value.code).add(")");
+    out.add(", ").add(as_code(each.color)).add(")");
   }
   if (what.charted != 0) { // the rule of design::built
     line.next("series").add(call).add("add(series, theme::distinct()");

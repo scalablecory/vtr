@@ -16,35 +16,13 @@
 namespace dns = vtr::dns;
 namespace io = vtr::io;
 
-const char* in_words(dns::status code) {
-  switch (code) {
-  case dns::status::no_such_name:
-    return "there is no such name";
-  case dns::status::no_data:
-    return "it has no IPv4 address";
-  case dns::status::bad_name:
-    return "that is not a name";
-  case dns::status::no_servers:
-    return "/etc/resolv.conf has no server with an IPv4 address";
-  case dns::status::timed_out:
-    return "no server gave a usable answer in time";
-  case dns::status::no_resources:
-    return "this machine has no socket or memory left";
-  default:
-    return "the servers could not say";
-  }
-}
-
 vtr::task<void> look_up(auto& resolver, std::span<char*> names) {
   for (const char* name : names) {
-    const dns::result found = co_await resolver.resolve(name, dns::type_a);
+    const dns::result found = co_await resolver.resolve(name, dns::family::ipv4);
     if (found.code != dns::status::ok)
-      std::printf("%s: %s\n", name, in_words(found.code));
-    for (std::size_t i = 0; i < found.count; ++i) {
-      char address[16] = {};
-      io::format(found.v4(i), address);
-      std::printf("%s has address %s\n", name, address);
-    }
+      std::printf("%s: %s\n", name, describe(found.code));
+    for (std::size_t i = 0; i < found.count; ++i)
+      std::printf("%s has address %s\n", name, io::text(found.v4(i)).c_str());
   }
 }
 

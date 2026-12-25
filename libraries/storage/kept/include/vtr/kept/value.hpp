@@ -14,10 +14,10 @@
 // flash: the same, unless four saves in a row are broken off; the README says why, and on what
 // that rests. A value whose save did not return may be seen, and the one before it again.
 //
-// A copy that the medium cannot read. Most disks answer so for a sector that a cut has torn, and
-// then the other copy is the right one: load() gives it, and the next save() writes over what
-// cannot be read. But a copy that was saved long ago can go bad too, and then the other one is
-// the value before it: may_be_older() is true.
+// A copy that is broken, or that the medium cannot read, as most disks answer for a sector that a
+// cut has torn. Then the other copy is the right one: load() gives it, and the next save() writes
+// over the broken one. But a copy that was saved long ago can go bad too, and then the other one
+// is the value before it: may_be_older() is true.
 //
 // Whose place it is. Flash that reads as a new chip is taken by the first save. Everything else
 // that is not of this name is refused with `foreign`, a block of zeros too: many files have
@@ -141,11 +141,11 @@ public:
     const std::optional<T> found = co_await load();
     co_return found.value_or(otherwise);
   }
-  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms,
-  // may be the value before the one that was saved last. Worth a line in the program's log. A
-  // save() cures it. A cut during a save is no such loss, and one of them leaves this false on
-  // blocks. In flash a copy that cannot be read makes it true, whatever the reason was, and one
-  // whose bytes are wrong does not.
+  // Whether the medium has lost a copy, so that what the last load gave, in each of its forms, may
+  // be the value before the one that was saved last. Worth a line in the program's log. A save()
+  // cures it. A cut during a save is no such loss and leaves this false. Two can make it true for
+  // nothing: a copy that the chip or the disk says it cannot read, in flash always and on blocks
+  // when its mark cannot be read either.
   [[nodiscard]] bool may_be_older() const noexcept { return place_.may_be_older(); }
 
   // The value that an older program saved, with its type and version. After it, save() may

@@ -19,6 +19,8 @@ use.
 - rules for a program's own roles, whose promises are checked too;
 - WCAG 2.2 contrast at two levels, distances to four kinds of vision, order of lightness;
 - the same checks at compile time as an error and at run time as values, with repairs;
+- a color of Display P3 or Rec. 2020 as a seed or for a role, with a theme for each kind
+  of screen: sRGB, P3, and Rec. 2020 when a color asks for it;
 - outputs: 24-bit values, pixel formats, a style sheet, terminal colors.
 
 ```cpp
@@ -38,11 +40,13 @@ only that mode is then checked.
 API (each header's comments are the reference): `vtr/theme/recipe.hpp` (`from` and
 `recipe`), `rule.hpp` (`mix`, `like`, `categories` and the other rules), `requirement.hpp`
 (`contrast`, `apart`, `seen`, `in_order`), `checked.hpp` (`checked`), `derive.hpp`
-(`derive`, `partner_of`, `fingerprint`), `check.hpp` (`check`, `remarks`), `repair.hpp`
-(`repair`, of a role or of one finding or remark),
-`css.hpp` (`css_sheet`, `write_css`), `terminal.hpp` (`terminal256`, `nearest`), and the
-parts that need no theme: `harmony.hpp` (`complement`, `triad`, `ramp`, `readable`, `ink`)
-and `categories.hpp` (`categories`, `distinct`).
+(`derive`, `partner_of`, `fingerprint`, `derive_wide`), `given.hpp` (`p3`, `rec2020`,
+`oklch`), `wide.hpp` (`on`: the colors for wider screens), `check.hpp` (`check`,
+`remarks`), `repair.hpp` (`repair`, of a role or of one finding or remark), `css.hpp`
+(`css_sheet`, `write_css`, `write_wide_css`, `css_options`), `unrounded.hpp` (`unrounded`,
+`derive_unrounded`, whose sheet is in `oklch()`), `terminal.hpp` (`terminal256`,
+`nearest`), and the parts that need no theme: `harmony.hpp` (`complement`, `triad`,
+`ramp`, `readable`, `ink`) and `categories.hpp` (`categories`, `distinct`).
 
 How derivation works: `core_rules.hpp` is a table of one rule for each role. `derive` goes
 through it in order, then through the recipe's additions. A rule reads only roles before
@@ -64,6 +68,31 @@ shade of that color. What the library chose and could not make better is a remar
 one exception: a set in which two members are one color is refused, since that is not the
 set that was asked for.
 
+`unrounded` (decision 0239) is the same derivation with a type of color that remembers
+what each was rounded from. All that the theme must hold is then checked again on the
+decimals of these, as a sheet has them. Where one is missed, one color of the pair goes
+back to the decimals of its hex, until nothing is: of 48,000 colors that a rule chose, 91
+in 100 stay unrounded, and four rounds were the most in 20,000 seeds. Exactly computed,
+every color rounds to that of the plain theme. A browser computes in less than double:
+Edge 159 shows about one channel in 80 of random colors one step of 255 beside it, and of
+110,000 hex colors 217, strong colors with a red of 1 to 13.
+
+A recipe with a color beyond sRGB gives one theme for each gamut up to the first that has
+all of its colors, each with the given color or the nearest that the gamut has. The wider
+theme is not the narrower one with stronger colors: it is derived again, starting from
+all colors of the narrower one, and a color stays what it was there when the two are less
+than 0.02 apart and it still does all that is asked of it. So a page does not change where
+the screens do not differ. The theme for sRGB is the same as from the nearest sRGB color,
+to the bit. A wider theme must also hold when a screen, or a browser, cuts each channel at
+what it has: every contrast is checked as it is and as it is cut to each narrower gamut.
+Where a fill and its label miss it, the label moves and the fill keeps its color. That is
+no loss for the fills. In 6,000 themes from random seeds beyond sRGB, the check changed
+`accent` by more than an eye sees in 0.03 of 100 themes for P3, and in 0.57 for Rec. 2020.
+The colored texts pay: `accent-text` changed in 8 of 100 and lost 0.036 of its chroma at
+most for P3, and in 40 of 100 and 0.091 for Rec. 2020; at the high level in P3, `accent`
+changed in 13 of 100 and lost up to 0.10. The sets of categories have the colors of sRGB
+on every screen.
+
 A set aims at 0.03 in Oklab between each two, to every vision (simulated) for `distinct`
 and for up to four `categories`, to normal vision for more; and at 0.05 from what
 `clear_of` names, to every vision when that is one color and to normal vision for several.
@@ -81,12 +110,13 @@ members are one color, and the theme is refused; no set of up to 24 came to that
 themes of each kind; one of 40 beside eight colors can, and any above 72 does. An override
 of a member, or a `least_apart` that the program wrote, is checked as an error.
 
-Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
-picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
-(a program's own roles), `examples/theme_picker.cpp` (a theme at run time),
-`examples/theme_terminal.cpp` (terminal colors), `examples/theme_repair.cpp` (findings and
-a repair), `examples/theme_app.cpp` with
-`examples/app_colors.cpp` (one file for the theme).
+Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_oklch.cpp` (the same
+in `oklch()`), `examples/theme_wide.cpp` (a color of P3), `examples/theme_picture.cpp`
+(the picture in the guide), `examples/theme_brand.cpp` (overrides),
+`examples/theme_lanes.cpp` (a program's own roles), `examples/theme_picker.cpp` (a theme
+at run time), `examples/theme_terminal.cpp` (terminal colors), `examples/theme_repair.cpp`
+(findings and a repair), `examples/theme_app.cpp` with `examples/app_colors.cpp` (one file
+for the theme).
 
 Standards: WCAG 2.2 (contrast, criteria 1.4.3, 1.4.6 and 1.4.11); Machado, Oliveira and
 Fernandes 2009 (color vision, in `color`).
@@ -114,8 +144,14 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/checked.hpp`: a theme the compiler has checked.
 - `include/vtr/theme/repair.hpp`: a shade that settles the findings of a role.
 - `include/vtr/theme/css.hpp`: custom properties, at compile time and at run time.
+- `include/vtr/theme/shade.hpp`: a color in Oklch, in the decimals that a sheet has.
+- `include/vtr/theme/given.hpp`: a color as a recipe takes it, of sRGB, P3 or Rec. 2020.
+- `include/vtr/theme/unrounded.hpp`: a theme before its colors are rounded to 24 bits.
+- `include/vtr/theme/wide.hpp`: the colors of a checked theme for P3 and Rec. 2020.
 - `include/vtr/theme/terminal.hpp`: the nearest colors of a terminal.
 - `include/vtr/theme/detail/category_search.hpp`: how the hues of a set are chosen.
+- `include/vtr/theme/detail/css_writer.hpp`: the text of a sheet, counted or written.
+- `include/vtr/theme/detail/wide_checked.hpp`: the wider themes of a checked one.
 - `include/vtr/theme/detail/demands.hpp`: the nearest shade that has all that is asked of
   one color.
 - `include/vtr/theme/detail/derivation.hpp`: `derive`, in parts that each fit the
@@ -125,6 +161,8 @@ Footprint gate: `theme_footprint`, `theme_only_constants_footprint`.
 - `include/vtr/theme/detail/surfaces.hpp`: where the surfaces go that a recipe with one or
   two of its own did not give.
 - `include/vtr/theme/detail/examination.hpp`: `check`, in such parts.
+- `include/vtr/theme/detail/settling.hpp`: which colors of an unrounded theme go back to
+  their hex.
 
 ## Ownership, cancellation, allocation
 Values only: no allocation, no state, nothing to cancel. A role's name is a
@@ -145,9 +183,12 @@ color, and are reported as outside sRGB.
   limit, never cut in silence.
 - A report keeps 48 findings and counts the rest.
 - Stack at run time, at -O2 (GCC 14 and Clang 20, the larger): `derive` 18 KiB, or 77 for
-  a recipe with a set of categories; `check` 27 KiB, or 115 for a recipe with a
-  fingerprint. A `recipe` is 39 KB, and each call in a chain can hold another: on a small
-  stack keep it in static storage. `repair` tries up to 100 shades.
+  a recipe with a set of categories; `derive_wide` for Rec. 2020 76 KiB, or 130 with a
+  set, both modes; `derive_unrounded` 86 KiB, or 156 with a set
+  (measured another way, by which `derive` in both modes takes 38 and 113); `check` 27
+  KiB, or 115 for a recipe with a fingerprint. A `recipe` is 39 KB, and each call in a
+  chain can hold another: on a small stack keep it in static storage. `repair` tries up to
+  100 shades.
 - Compiling: see "Compiling a theme takes seconds" below.
 
 ## Known hazards
@@ -170,9 +211,23 @@ color, and are reported as outside sRGB.
   a compiler may use it, and a rare color can then differ slightly. `-ffp-contract=off`
   prevents it, and is what vtr's own targets are built with. A theme made at compile time
   is not affected.
+- **A browser may show a wide theme in sRGB.** Chromium paints a page in sRGB unless a
+  picture on it has more colors, whatever the style sheet says. `css_options::wide_pixel`
+  adds such a picture of one pixel. It was seen to work on one HDR monitor (2026-12-25,
+  Edge 159 on Windows; no other browser), and nothing promises that it will. A part of a
+  page to which the browser gives a layer of its own may stay in sRGB, and a content
+  security policy without `data:` for pictures leaves the pixel out.
+- **A wide color on a P3 screen of 8 bits can miss its contrast by a rounding.** A wide
+  theme holds every contrast for its decimals, and for the 24 bits that sRGB has of them.
+  Rounded to 8 bits in P3 instead, 4,514 of 6,000 palettes had a text short by up to 1 %:
+  4.46 for 4.5. The same happens to any color of an sRGB page on such a screen.
+- **Two wide colors can be a little too near where they are cut to sRGB.** In 120 of 6,000
+  P3 palettes a pair that has to be 0.050 apart was 0.048 apart after that. Screens that
+  say they have sRGB get the sRGB theme, which is checked on its 24 bits.
 
 ## Not supported
-Colors outside sRGB (a wide-gamut color is refused, with the nearest); translucent colors
+Colors that not even Rec. 2020 has (refused, with the nearest); stronger categories on
+wider screens; light above white; translucent colors
 and what they give over a background; the APCA contrast (its license allows web content
 only); gradients and shadows; a third seed (add it as a role); a focus ring in two tones
 (give the ring a gap); reading a recipe from text.
@@ -188,28 +243,51 @@ findings, that nobody takes one of up to six chart colors for a status, and that
 page colors, from white to a middling grey, each give a theme. `theme_checked_test` (3
 cases) checks that run time gives the colors of compile time, for a usual theme and for
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
-included. `theme_refused_0` to `theme_refused_13` compile `tests/theme_refused.cpp` and
-check that each bad theme is refused with its message, and that a demanding one stays a
-tenth below clang's limit on one constant expression. `theme_only_constants_footprint`
-checks that a program keeps the colors it reads and nothing of the library. The
-freestanding link probe derives a theme on every image preset. More in `tests/README.md`,
-mutations in `tests/mutations.json`.
+included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
+each color rounds to the plain one, and that every contrast holds for the decimals in the
+sheet. `theme_wide_test` (27 cases) checks themes beyond sRGB: that the theme for sRGB is
+the one of the nearest color, that a fill keeps its color, that every contrast holds cut
+to each narrower gamut and in the bytes of sRGB, and `repair` on every kind of screen.
+`theme_wide_css_test` (10 cases) checks their sheet: what each screen gets, both options,
+and the calls for a page with a switch of its own. `theme_wide_refused_0` to
+`theme_wide_refused_9` are three themes that compile, one of them the hardest for Rec.
+2020 that was found, and seven that do not, each with its message. `theme_refused_0` to
+`theme_refused_15` compile `tests/theme_refused.cpp` and check that each bad theme is
+refused with its message, and that a demanding one stays a tenth below clang's limit on
+one constant expression. `theme_only_constants_footprint` checks that a program keeps the
+colors it reads and nothing of the library. The freestanding link probe derives a theme on
+every image preset. More in `tests/README.md`, mutations in `tests/mutations.json`: three
+are of lines that no test can miss, each with its reason.
 
 ## Benchmarks
-`benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-24, AMD Ryzen 9 5950X (32 threads),
-Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned and without
-the machine lock, at a load average of 11:
+`benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),
+Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned, with the
+machine lock, at a load average of 1.0 to 1.6:
 
 | Operation | us |
 |---|---|
-| derive, one mode | 111.6 |
-| check, one mode | 51.8 |
-| derive with a role and 8 categories, both modes | 368.0 |
+| derive, one mode | 114.1 |
+| derive_wide for P3, both modes | 433.2 |
+| derive_wide for Rec. 2020, both modes | 588.1 |
+| check, one mode | 47.4 |
+| derive with a role and 8 categories, both modes | 369.1 |
+| derive_unrounded, both modes | 640.1 |
+
+The two of `derive_wide` were taken before it held each contrast in the bytes of sRGB. At
+a load average of 7, where the other cases read 5 to 8 percent more than here, they read
+519 and 735 us: about a tenth and a sixth slower than the table says.
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC
 14, 3.4 s with Clang 20. The headers alone are 0.4 and 0.7 s of that. `expect` adds 0.6
 and 1.4 s. A theme with eight `distinct` colors beside the four statuses takes 2.2 and 5.0
 s (without the wider spread it was 1.9 and 3.8 s; the faster of two, at a load average of
-11), and compiles in half of clang's default limit of steps. At a load of 25 and more the
-same compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.
+11), and compiles in half of clang's default limit of steps. With its whole style sheet,
+the first of these themes takes 2.0 s (GCC) and 3.7 s (Clang), and with the sheet of
+`unrounded` instead 3.4 and 7.7 s (fastest of 3, load 9); a program that does not include
+`unrounded.hpp` pays nothing for it. A theme from one color alone, on 2026-12-25 at a load
+average of 4, fastest of 3: from an sRGB color 1.5 s (GCC) and 2.9 s (Clang), from one of
+P3 2.8 and 5.1 s, from one of Rec. 2020 4.1 and 7.5 s; the hardest that was found, for
+Rec. 2020 with sets at the high level, 12 and 22 s. What the headers have for the wider
+ones costs a theme of sRGB colors 0.2 and 0.1 s of that. At a load of 25 and more the same
+compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.

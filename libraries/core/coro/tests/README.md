@@ -10,18 +10,21 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   resumption, destroying an unstarted task, a frame from an allocator passed by argument
   freed to it, member coroutines of a `frame_allocator_owner` (and, at compile time, which
   owners are refused: a stateful allocator by value), `when_all` (its frames freed once,
-  freed when never awaited, and the panic for a parent destroyed while it runs); frames
-  from a stateful allocator (freed through the two-word trailer, with the allocated size
-  and the natural alignment), a bump allocator and the default pool; an allocator passed
-  by type through nested calls and a single-instance pool serving ten calls with one
-  block; frames 64-byte aligned from every source; a kept stateless allocator costs no
+  freed when never awaited, and a parent destroyed while it runs, with every set of its
+  three children ended before, with a `when_all` inside, and with a child whose destructor
+  lets another one end: each frame and each local destroyed once, and nothing resumed);
+  frames from a stateful allocator (freed through the two-word trailer, with the allocated
+  size and the natural alignment), a bump allocator and the default pool; an allocator
+  passed by type through nested calls and a single-instance pool serving ten calls with
+  one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
 - `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
   frame unwound, the exception released), a destroyed task releasing its stored exception,
-  `when_all` waiting for every child and rethrowing the first, a detached task's exception
-  given to its hook before `on_done`, the panic naming the task and the type, and a
-  refused frame throwing `out_of_space` before the body runs (through
-  `testing/counting_frames.hpp`'s refusals).
+  `when_all` waiting for every child and rethrowing the first, one destroyed while it
+  keeps a child's exception, which is released, a detached task's exception given to its
+  hook before `on_done`, the panic naming the task and the type, and a refused frame
+  throwing `out_of_space` before the body runs (through `testing/counting_frames.hpp`'s
+  refusals).
 - `coro_refused_test.cpp`: with a page source of its own that gives one chunk, the default
   pool emptied but for one block: a `when_all` of three tasks whose second wrapper frame is
   refused throws, runs no child and frees the first wrapper and all three tasks (each block

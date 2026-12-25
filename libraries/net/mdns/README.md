@@ -272,12 +272,13 @@ constructor and `set_services` do not throw.
 
 ## Benchmarks
 
-2026-12-07, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads, not pinned), clang 20
-optimized (linux-clang), fastest of 5 runs at a 1-minute load average of 4.2 to 6.6 (the
-machine is shared). Reproduce with `tools/bench/collect.py mdns_bench`.
+2026-12-25, AMD Ryzen 9 5950X (32 hardware threads, not pinned) under WSL2, clang 20
+optimized (linux-clang), fastest of 5 runs under the measurement lock at a 1-minute load
+average of 0.95 to 1.12. Reproduce with `tools/bench/collect.py mdns_bench`.
 
 | Benchmark | ns/op |
 |---|---|
-| write an A query for vtr.local | 11.0 |
-| read a query (header, question) | 20.3 |
-| write and read an A answer | 28.7 |
+| write an A query for vtr.local | 5.8 |
+| read a query (header, question) | 10.3 |
+| write and read an A answer | 13.7 |
+| browser: a stranger's invented service, 32 known | 573 |

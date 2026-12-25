@@ -3,13 +3,15 @@
 //
 // A change is made by one call, and `refresh` then derives and checks the theme, once for a
 // frame. What the page asks for after that is of the last refresh. A list of texts has a line for
-// each item and a tab between its fields: none of the texts has either.
+// each item and a tab between its fields: none of the texts has either. A color crosses as the
+// text that color_text.hpp reads, "#6d28d9" or "oklch(0.70165 0.22602 158.12)"; on its way to the
+// screen it is what screens.hpp writes for that.
 #include <cstdint>
 #include <string_view>
 
-#include <vtr/color/hex.hpp>
 #include <vtr/theme/css.hpp>
 #include <vtr/theme/derive.hpp>
+#include <vtr/theme/unrounded.hpp>
 #include <vtr/wasm/module.hpp>
 
 #include "design.hpp"
@@ -20,24 +22,32 @@
 #include "paste.hpp"
 #include "snippet.hpp"
 
-namespace color = vtr::color;
 namespace theme = vtr::theme;
 
 constinit vtr::wasm::text_buffer<65536> shared;
+constinit theme::given_color in_hand;
 constinit theme::vision eyes = theme::vision::normal;
 
 namespace {
 // Not constinit: a recipe's constructor is more than Clang takes in a constant initializer.
 studio::design now;
-theme::recipe whole;                      // `now` as it was last derived
-theme::by_mode<theme::palette> colors;    // with the chart's colors when the page shows them
-theme::by_mode<theme::palette> untouched; // of the seeds alone, which the page itself wears
+theme::recipe whole;                           // `now` as it was last derived
+theme::by_mode<theme::wide_palette> colors;    // with the chart's when the page shows them
+theme::by_mode<theme::wide_palette> untouched; // of the seeds alone, which the page itself wears
+theme::gamut asked = theme::gamut::rec2020;    // the screens that the previews are as on
 studio::note_list notes;
 studio::way_list ways; // of note `ways_of`
 int ways_of = -1;
 std::uint32_t made = 0; // the fingerprint of the seeds; 0 until a link or a snippet wants it
+constinit studio::rec2020_curve curve = studio::rec2020_curve::camera;
 
 theme::mode mode_of(int form) noexcept { return form == 0 ? theme::light : theme::dark; }
+theme::gamut less(theme::gamut one, theme::gamut other) noexcept {
+  return one < other ? one : other;
+}
+// What the previews show: of the theme for the screens that were asked for, as far as this
+// screen has it.
+theme::gamut worn() noexcept { return less(asked, screen_on); }
 
 std::uint32_t fingerprint() noexcept {
   if (made == 0)
@@ -53,27 +63,52 @@ int use(const studio::linked& sent) noexcept {
   return sent.made == 0 || sent.made == fingerprint() ? 1 : 2;
 }
 studio::pasted last_paste;
+
+theme::css_options sheet_options() noexcept {
+  return {.rec2020_on_hdr = now.rec2020_on_hdr, .wide_pixel = !now.no_pixel};
+}
 } // namespace
 
 VTR_WASM_TEXT(shared)
 
-// The color that a person typed, or -1.
+// Takes the color that a person typed in hand. False when it is none.
 VTR_WASM_EXPORT(read_color) int read_color(unsigned length) {
-  const auto code = color::parse_hex_code(shared.received(length));
-  return code ? static_cast<int>(*code) : -1;
+  const auto value = studio::read_color(shared.received(length), curve);
+  if (value)
+    in_hand = *value;
+  return value.has_value();
 }
+// How the browser shows color(rec2020 .5 .5 .5), as the red of an sRGB pixel: what it reads of
+// such a text is then what a person sees of it.
+VTR_WASM_EXPORT(learn_rec2020) void learn_rec2020(int half_red) {
+  constexpr int between = 130; // 139 for the function of a camera, and 120 for a gamma of 2.4
+  curve = half_red < between ? studio::rec2020_curve::gamma24 : studio::rec2020_curve::camera;
+}
+// The color in hand.
+VTR_WASM_EXPORT(held) unsigned held(unsigned) { return answer(in_hand.css()); }
 
-// The changes.
-VTR_WASM_EXPORT(set_seed) void set_seed(unsigned code) {
-  now.look.seed = theme::hex(code);
+// The changes. The first three use the color in hand.
+VTR_WASM_EXPORT(set_seed) void set_seed() {
+  now.look.seed = in_hand;
   made = 0;
 }
-VTR_WASM_EXPORT(set_second) void set_second(unsigned code) {
-  now.look = now.look.partner(theme::given_color(code));
+VTR_WASM_EXPORT(set_second) void set_second() {
+  now.look = now.look.partner(in_hand);
   made = 0;
+}
+// Gives it to the role that the text names, in form 0 or 1, or in both, 2.
+VTR_WASM_EXPORT(give) int give(unsigned length, int form) {
+  const studio::named_role* const who = studio::find_role(shared.received(length));
+  return who != nullptr && form >= 0 && form <= 2 &&
+         studio::give(now, static_cast<studio::where>(form), who->who, in_hand);
 }
 VTR_WASM_EXPORT(set_harmony) void set_harmony(int which) {
   now.look = now.look.partner(static_cast<theme::harmony>(which & 3));
+  made = 0;
+}
+// Makes the second color that was found one of its own.
+VTR_WASM_EXPORT(keep_second) void keep_second() {
+  now.look = now.look.partner(theme::widest_partner_of(now.look));
   made = 0;
 }
 VTR_WASM_EXPORT(set_contrast) void set_contrast(int high_level) {
@@ -86,12 +121,9 @@ VTR_WASM_EXPORT(set_chart) void set_chart(int members) {
     studio::chart(now, members);
 }
 VTR_WASM_EXPORT(set_pinned) void set_pinned(int pinned) { now.pinned = pinned != 0; }
-// Gives the role that the text names a color, in form 0 or 1, or in both, 2.
-VTR_WASM_EXPORT(give) int give(unsigned length, int form, unsigned code) {
-  const studio::named_role* const who = studio::find_role(shared.received(length));
-  return who != nullptr && form >= 0 && form <= 2 &&
-         studio::give(now, static_cast<studio::where>(form), who->who, theme::hex(code));
-}
+VTR_WASM_EXPORT(set_unrounded) void set_unrounded(int unrounded) { now.unrounded = unrounded != 0; }
+VTR_WASM_EXPORT(set_pixel) void set_pixel(int pixel) { now.no_pixel = pixel == 0; }
+VTR_WASM_EXPORT(set_on_hdr) void set_on_hdr(int on_hdr) { now.rec2020_on_hdr = on_hdr != 0; }
 VTR_WASM_EXPORT(take_back) int take_back(unsigned length, int form) {
   const studio::named_role* const who = studio::find_role(shared.received(length));
   return who != nullptr && form >= 0 && form <= 2 &&
@@ -108,9 +140,14 @@ VTR_WASM_EXPORT(read_link) int read_link(unsigned length) {
   const auto sent = studio::read_link(shared.received(length));
   return sent ? use(*sent) : 0;
 }
-// The same for a snippet. After 0, the line where it stops being one, and the reason.
+// The same for a snippet, which says nothing of the style sheet: that stays as it was. After 0,
+// the line where it stops being one, and the reason.
 VTR_WASM_EXPORT(read_snippet) int read_snippet(unsigned length) {
   last_paste = studio::read_snippet(shared.received(length));
+  studio::design& what = last_paste.read.what;
+  what.unrounded = now.unrounded;
+  what.no_pixel = now.no_pixel;
+  what.rec2020_on_hdr = now.rec2020_on_hdr;
   return last_paste.why.length == 0 ? use(last_paste.read) : 0;
 }
 VTR_WASM_EXPORT(paste_line) int paste_line() { return last_paste.line; }
@@ -119,8 +156,8 @@ VTR_WASM_EXPORT(paste_reason) unsigned paste_reason(unsigned) { return answer(la
 // Derives and checks the design. `shown` is the number of chart colors that the page shows.
 VTR_WASM_EXPORT(refresh) void refresh(int shown) {
   whole = now.built();
-  colors = theme::derive(shown != 0 && now.charted == 0 ? now.built(shown) : whole);
-  untouched = whole.replacements.count == 0 ? colors : theme::derive(now.look.seeds_only());
+  colors = theme::derive_wide(shown != 0 && now.charted == 0 ? now.built(shown) : whole);
+  untouched = whole.replacements.count == 0 ? colors : theme::derive_wide(now.look.seeds_only());
   notes = studio::find_notes(whole, colors);
   ways_of = -1;
 }
@@ -132,31 +169,58 @@ VTR_WASM_EXPORT(refresh) void refresh(int shown) {
 VTR_WASM_EXPORT(look_through) void look_through(int whose) {
   eyes = static_cast<theme::vision>(whose & 3);
 }
+// Shows the previews as on screens with less than this one: 0 sRGB, 1 P3; 2 as on this one.
+VTR_WASM_EXPORT(show_as_on) void show_as_on(int which) {
+  asked = which <= 0 ? theme::gamut::srgb : which == 1 ? theme::gamut::p3 : theme::gamut::rec2020;
+}
+// The widest screens that the theme has colors for: 0 sRGB, 1 P3, 2 Rec. 2020.
+VTR_WASM_EXPORT(widest) int widest() { return static_cast<int>(colors.in_light.widest); }
+// The same of one color.
+VTR_WASM_EXPORT(gamut_of) int gamut_of(unsigned length) {
+  const auto value = studio::read_color(shared.received(length));
+  return value ? static_cast<int>(value->widest) : 0;
+}
 // A color to look at, for the true one.
-VTR_WASM_EXPORT(shown) unsigned shown(unsigned code) { return seen(theme::hex(code)).code; }
+VTR_WASM_EXPORT(shown) unsigned shown(unsigned length) {
+  const auto value = studio::read_color(shared.received(length));
+  return value ? answer(shown_here(*value)) : 0;
+}
 // The colors as properties of a style, through those eyes: of form 0 or 1, and 2 or 3 the same
 // of the seeds alone, whose text can always be read.
 VTR_WASM_EXPORT(style) unsigned style(unsigned, int which) {
-  theme::palette from = (which < 2 ? colors : untouched)[mode_of(which & 1)];
-  if (eyes != theme::vision::normal)
-    for (int i = 0; i < from.count; ++i)
-      from.value[i] = seen(from.value[i]);
-  return static_cast<unsigned>(theme::write_css_properties({shared.data(), shared.size()}, from));
+  const theme::wide_palette& from = (which < 2 ? colors : untouched)[mode_of(which & 1)];
+  const theme::gamut on = which < 2 ? worn() : screen_on;
+  page_text out;
+  for (int i = 0; i < from.srgb.count; ++i) {
+    const theme::role& who = from.srgb.who[i];
+    out.add("--").add(who.name);
+    if (who.member != theme::role::single)
+      out.add("-").add_number(static_cast<std::uint64_t>(who.member));
+    out.add(":");
+    out.add(shown_here(*studio::color_on(from, on, who)).view()).add(";");
+  }
+  return answer(out);
 }
-VTR_WASM_EXPORT(color_of) int color_of(unsigned length, int form) {
-  const auto found = colors[mode_of(form)].find(theme::role{shared.received(length)});
-  return found ? static_cast<int>(found->code) : -1;
+// The color that a role has on the widest screens, or the one that it was given; nothing for a
+// role that the theme lacks.
+VTR_WASM_EXPORT(color_of) unsigned color_of(unsigned length, int form) {
+  const theme::role who{shared.received(length)};
+  if (const theme::replacement* const own = now.look.replacement_of(who, mode_of(form)))
+    return answer(own->color.css());
+  const auto found = studio::color_on(colors[mode_of(form)], theme::gamut::rec2020, who);
+  return found ? answer(found->css()) : 0;
 }
 VTR_WASM_EXPORT(is_given) int is_given(unsigned length, int form) {
   return studio::is_given(now, mode_of(form), theme::role{shared.received(length)});
 }
 // What each harmony would give as the second color: 0 to 3; 4 the one of the theme.
-VTR_WASM_EXPORT(partner) unsigned partner(int which) {
-  return theme::partner_of(which == 4 ? now.look
-                                      : now.look.partner(static_cast<theme::harmony>(which & 3)))
-      .code;
+VTR_WASM_EXPORT(partner) unsigned partner(unsigned, int which) {
+  return answer(
+      theme::widest_partner_of(
+          which == 4 ? now.look : now.look.partner(static_cast<theme::harmony>(which & 3)))
+          .css());
 }
-VTR_WASM_EXPORT(seed) unsigned seed() { return now.look.seed.value.code; }
+VTR_WASM_EXPORT(seed) unsigned seed(unsigned) { return answer(now.look.seed.css()); }
 // Which of them the theme has: 0 to 3, or 4 for a second color of its own.
 VTR_WASM_EXPORT(harmony) int harmony() {
   return now.look.has_second ? 4 : static_cast<int>(now.look.turn);
@@ -164,14 +228,41 @@ VTR_WASM_EXPORT(harmony) int harmony() {
 VTR_WASM_EXPORT(high_contrast) int high_contrast() { return now.look.wanted == theme::level::high; }
 VTR_WASM_EXPORT(charted) int charted() { return now.charted; }
 VTR_WASM_EXPORT(pinned) int pinned() { return now.pinned; }
+VTR_WASM_EXPORT(unrounded) int unrounded() { return now.unrounded; }
+VTR_WASM_EXPORT(pixel) int pixel() { return !now.no_pixel; }
+VTR_WASM_EXPORT(on_hdr) int on_hdr() { return now.rec2020_on_hdr; }
+
+// What a person has to know of a color that not every screen has; nothing of one of sRGB.
+VTR_WASM_EXPORT(about_color) unsigned about_color(unsigned length) {
+  const auto value = studio::read_color(shared.received(length));
+  if (!value || value->widest == theme::gamut::srgb)
+    return 0;
+  page_text out;
+  if (value->widest <= screen_on)
+    return answer(out.add("Beyond ")
+                      .add(value->widest == theme::gamut::p3 ? "sRGB" : "P3")
+                      .add(". Screens with sRGB get ")
+                      .add(value->value.css().view()));
+  return answer(out.add("Beyond this screen: ")
+                    .add(studio::name_of(value->widest))
+                    .add(" has it, and you see the nearest"));
+}
 
 VTR_WASM_EXPORT(snippet) unsigned snippet(unsigned, int parts) {
   return answer(studio::write_snippet(now, now.pinned ? fingerprint() : 0, parts != 0));
 }
+// The style sheet, for every kind of screen that the theme has colors for.
 VTR_WASM_EXPORT(sheet) unsigned sheet(unsigned) {
-  const theme::by_mode<theme::palette> own = theme::derive(whole);
-  return static_cast<unsigned>(
-      theme::write_css({shared.data(), shared.size()}, own.in_light, own.in_dark));
+  const std::span<char> out{shared.data(), shared.size()};
+  const std::size_t length =
+      now.unrounded
+          ? theme::write_wide_css(out, theme::derive_wide_unrounded(whole), {}, sheet_options())
+          : theme::write_wide_css(out, theme::derive_wide(whole), {}, sheet_options());
+  return shared.answer({shared.data(), length});
+}
+// The rule with which a browser shows what is beyond sRGB on this page, too.
+VTR_WASM_EXPORT(wide_pixel) unsigned wide_pixel(unsigned) {
+  return shared.answer(theme::wide_pixel);
 }
 VTR_WASM_EXPORT(link) unsigned link(unsigned) {
   return answer(studio::write_link(now, fingerprint()));
@@ -194,7 +285,8 @@ VTR_WASM_EXPORT(given_list) unsigned given_list(unsigned) {
   return answer(out);
 }
 // The notes: form, weight (0 worth knowing, 1 a remark, 2 a fault), the roles that they are
-// about, the sentence, the numbers, whose eyes it is about, as look_through counts them.
+// about, the sentence, the numbers, whose eyes it is about, as look_through counts them, and the
+// screens on which the previews show it, as show_as_on counts them.
 VTR_WASM_EXPORT(note_list) unsigned note_list(unsigned) {
   page_text out;
   for (const studio::note& each : notes) {
@@ -202,25 +294,27 @@ VTR_WASM_EXPORT(note_list) unsigned note_list(unsigned) {
     out.add_number(static_cast<std::uint64_t>(each.matters)).add("\t");
     out.add_role(each.found.first).add("\t").add_role(each.found.second).add("\t");
     out.add(studio::say(each).view()).add("\t").add(studio::numbers(each).view()).add("\t");
-    out.add_number(static_cast<std::uint64_t>(each.found.who)).add("\n");
+    out.add_number(static_cast<std::uint64_t>(each.found.who)).add("\t");
+    const bool here = each.on[static_cast<int>(less(screen_on, each.widest))];
+    out.add_number(here ? 2 : static_cast<std::uint64_t>(each.first())).add("\n");
   }
   return answer(out);
 }
 // A note as a picture, and its ways out. The first line is the pair as it is: how it is drawn
-// ("button", "text" or "pair"), then three colors, in front, behind, and of the text on a
-// button. Each other line is a way: the words, the new color or nothing, and the three colors
-// after it.
+// ("button", "text" or "pair"), then three colors to look at, in front, behind, and of the text
+// on a button. Each other line is a way: the words, the new color or nothing, and the three
+// colors after it.
 VTR_WASM_EXPORT(way_list) unsigned way_list(unsigned, int which) {
   page_text out;
   if (which < 0 || which >= notes.count)
     return 0;
   const studio::note& of = notes.items[which];
   const auto add_sample = [&](const studio::sample& each) {
-    for (const theme::hex color : {each.front, each.behind, each.on_front})
-      out.add("\t").add(seen(color).css());
+    for (const theme::given_color& color : {each.front, each.behind, each.on_front})
+      out.add("\t").add(shown_here(color).view());
     out.add("\n");
   };
-  const studio::sample here = studio::show(of, colors[of.shown]);
+  const studio::sample here = studio::show(of, colors[of.shown], worn());
   out.add(here.drawn == studio::sample::kind::button ? "button"
           : here.drawn == studio::sample::kind::text ? "text"
                                                      : "pair");
@@ -231,10 +325,11 @@ VTR_WASM_EXPORT(way_list) unsigned way_list(unsigned, int which) {
     const bool colored =
         each.what == studio::way::kind::shade || each.what == studio::way::kind::exact;
     out.add(studio::say(each).view()).add("\t");
-    out.add(colored ? each.color.css().view() : std::string_view());
+    if (colored)
+      out.add(each.color.css().view());
     studio::design after = now;
     (void)studio::take(after, of, each); // the page hears of a full recipe when it goes the way
-    add_sample(studio::show(of, theme::derive(after.built(), of.shown)));
+    add_sample(studio::show(of, theme::derive_wide(after.built(), of.shown), worn()));
   }
   return answer(out);
 }

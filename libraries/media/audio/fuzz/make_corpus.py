@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""Writes the seeds of audio_chain_fuzz into the directory given (its corpus). The layout of
-an input is at the top of audio_chain_fuzz.cpp."""
+"""make_corpus.py chain|rate DIR writes the seeds of audio_chain_fuzz or audio_rate_fuzz into
+DIR, their corpus. The layout of an input is at the top of each .cpp file."""
+import math
 import pathlib
 import struct
 import sys
@@ -19,7 +20,28 @@ def sound(frames, piece, *samples):
     return bytes([5, frames, piece]) + struct.pack('<5f', *five)
 
 
-SEEDS = {
+def loud(count):
+    """A tone that a limiter has to turn down."""
+    return struct.pack(f'<{count}f', *(3 * math.sin(.3 * i) for i in range(count)))
+
+
+def any_rate(rate):
+    """The eight bytes of a rate that is none of the usual ones."""
+    return b'\xff' + struct.pack('>d', rate)
+
+
+RATE = {
+    'song': bytes([5, 6, 1, 99, 47, 1, 3]) + loud(700),
+    'same_rate': bytes([6, 6, 0, 6, 4, 20, 0]) + loud(300),
+    'no_limiter': bytes([6, 0, 1, 159, 9, 0, 0]) + loud(200),
+    'widest': any_rate(1) + any_rate(256) + bytes([0, 0, 255, 0, 0]) + loud(17),
+    'no_memory': any_rate(1000) + any_rate(256000) + bytes([0, 9, 9, 0, 99]) + loud(500),
+    'no_numbers': bytes([5, 6, 0, 20, 20, 1, 0]) + struct.pack(
+        '<5f', math.nan, math.inf, -math.inf, 3.4e38, -3.4e38) * 30,
+    'refused': any_rate(math.nan) + bytes([6, 0, 0, 0, 0, 0]) + loud(9),
+    'nothing': bytes([5, 6, 0, 0, 0, 0, 0]),
+}
+CHAIN = {
     'voice': head(3, 2) + sound(255, 1, .5, -.5) + bytes([0, 3, 1, 120, 120]) +
              sound(255, 37, .5, -.25, .1) * 8 + bytes([3, 100, 4, 120]) + sound(200, 99, .9),
     'any_bits': head(0, 8) + sound(200, 7, float('nan'), float('inf'), 3.4e38, -1e-45),
@@ -31,5 +53,5 @@ SEEDS = {
                    sound(9, 1, 1),
 }
 
-for name, content in SEEDS.items():
-    (pathlib.Path(sys.argv[1]) / name).write_bytes(content)
+for name, content in {'chain': CHAIN, 'rate': RATE}[sys.argv[1]].items():
+    (pathlib.Path(sys.argv[2]) / name).write_bytes(content)

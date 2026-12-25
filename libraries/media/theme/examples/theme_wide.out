@@ -1,0 +1,7 @@
+:root{color-scheme:light dark;--ground:#f3f7f4;--accent:#00c06f;--on-accent:#071b0f;}
+@media(prefers-color-scheme:dark){:root{--ground:#0a100c;--accent:#00c06f;--on-accent:#071b0f;}}
+@supports(color:oklch(0 0 0)){
+@media(color-gamut:p3)and (prefers-color-scheme:light){:root{--accent:oklch(0.70165 0.22602 158.12);}}
+@media(color-gamut:p3)and (prefers-color-scheme:dark){:root{--accent:oklch(0.70165 0.22602 158.12);}}
+}
+a button is #00c06f, or (0.000 0.761 0.431) of P3

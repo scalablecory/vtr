@@ -1,4 +1,5 @@
 [
+ {"file": "libraries/storage/sd/include/vtr/sd/high_speed.hpp", "from": "  task<io::result<void>> find_medium(", "to": "  task<io::result<void>> look_for_medium(", "test": "sd_volume_test", "filter": "sd high speed: a drive looks", "why": "a drive looks only for a card that has find_medium()"},
  {
   "file": "libraries/storage/sd/include/vtr/sd/detail/card_impl.hpp",
   "from": "const std::uint32_t arg = ocr::voltage_window | (info_.version2 ? ocr::ccs : 0);",

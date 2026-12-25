@@ -21,12 +21,15 @@
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/dns/host_text.hpp>
 #include <vtr/dns/message.hpp>
+#include <vtr/dns/server_order.hpp>
 #include <vtr/io/address.hpp>
 #include <vtr/io/concepts.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 
@@ -105,7 +108,44 @@ enum class status : std::uint8_t {
   bad_name,     // not a valid host name, or a record type that is not type_a or type_aaaa
   no_resources, // no socket or buffer was free: said at once, no further server asked
   canceled,     // the lookup's token was canceled
+  // A name under .local, which no server is told (RFC 6762 22.1). `resolver` never says it, but
+  // the ones made of it do: net::resolver and system_resolver.
+  local_name,
 };
+
+// Words for it, for a display or a log.
+[[nodiscard]] constexpr const char* describe(status code) noexcept {
+  switch (code) {
+  case status::ok:
+    return "found";
+  case status::no_such_name:
+    return "there is no such name";
+  case status::no_data:
+    return "it has no address of this kind";
+  case status::server_failure:
+    return "the name servers could not say";
+  case status::timed_out:
+    return "no name server gave a usable answer in time";
+  case status::no_servers:
+    return "no name server is known";
+  case status::bad_name:
+    return "that is not a name";
+  case status::no_resources:
+    return "this machine has no socket or buffer free";
+  case status::canceled:
+    return "the lookup was given up";
+  case status::local_name:
+    break;
+  }
+  return "names under .local are asked for on the local network (mdns), not of a server";
+}
+
+// Which addresses of a name: the two record types that `resolve` takes, so that the codec's
+// other ones do not compile there.
+enum class family : std::uint8_t { ipv4, ipv6 };
+[[nodiscard]] constexpr std::uint16_t record_type(family kind) noexcept {
+  return kind == family::ipv4 ? type_a : type_aaaa;
+}
 
 struct result {
   status code = status::server_failure;
@@ -125,6 +165,8 @@ struct result {
     return a;
   }
 };
+// Where io::within finds how a lookup ended.
+constexpr status& outcome_of(result& found) noexcept { return found.code; }
 
 // A source of fresh datagram sockets, each on an ephemeral port.
 template <class S>
@@ -210,19 +252,23 @@ inline const config& checked(const config& c);
 // `Slots`: cached answers and remembered failures (name and type); 0 keeps no answer, and
 // one failure. `Frames`: where the resolver's coroutine frames come from (decision 0040).
 // `Streams`: a stream_source for the TCP retry of a truncated answer (RFC 7766 5), or
-// no_streams. The member functions' bodies are in detail/resolver_impl.hpp, included at the
-// end.
+// no_streams. `Order`: as_given, or silent_last, which asks a dead server after the others
+// (server_order.hpp). The member functions' bodies are in detail/resolver_impl.hpp and
+// detail/in_turn_impl.hpp, included at the end.
 template <socket_source Sockets, io::timer_service Timers, std::size_t Slots = 8,
-          class Frames = vtr::alloc::default_pool, class Streams = no_streams>
+          class Frames = vtr::alloc::default_pool, class Streams = no_streams,
+          class Order = as_given>
 class resolver {
   static_assert(vtr::frame_allocator_source<Frames>);
   static constexpr bool has_tcp = !std::is_same_v<Streams, no_streams>;
   static_assert(!has_tcp || stream_source<Streams>);
+  static constexpr bool has_order = std::is_same_v<Order, silent_last>;
+  static_assert(has_order || std::is_same_v<Order, as_given>);
 
 public:
   using socket_type = typename Sockets::socket_type;
   using endpoint = typename socket_type::endpoint_type;
-  static constexpr std::size_t max_servers = 3;
+  static constexpr std::size_t max_servers = most_servers;
 
   // The constraints name no member: GCC 14 deduces the class's arguments from a constructor
   // only when its constraints can be read from outside the class. Both throw:
@@ -249,17 +295,24 @@ public:
   {
     return tcp_stats_;
   }
+  // A secret for something beside the lookups, always the same one for a `purpose`: so its user
+  // need not keep it. It says nothing of the numbers that the queries have.
+  [[nodiscard]] random::key secret_for(std::uint64_t purpose) const noexcept {
+    return random::derive(cfg_.seed, purpose);
+  }
 
   // The recursive servers, asked in order (one named again and more than max_servers are
   // dropped). Port 0 means 53. Clears the cache: answers from other servers may differ.
   void set_servers(std::span<const endpoint> servers) noexcept;
   // Empties the cache, remembered failures too: for a host whose link or address is back. A
   // query under way still answers its own lookup, and its answer or failure is not kept: it
-  // was asked for before.
+  // was asked for before. Which servers are silent is forgotten too.
   void flush() noexcept {
     ++flushes_;
     for (auto& e : cache_)
       e.type = 0;
+    if constexpr (has_order)
+      order_.forget();
   }
 
   // Looks up `host`'s records of `type` (type_a or type_aaaa; bad_name for any other): from
@@ -268,7 +321,19 @@ public:
   // grows (config::failure_ttl), not when no query could leave. An address as text ("192.0.2.1",
   // "2001:db8::1") is its own answer for its type, `max_ttl` long, and no_data for the other;
   // no server is asked (RFC 1123 2.1).
+  // `host` is read when the task runs: it must live until then.
   vtr::task<result> resolve(const char* host, std::uint16_t type, io::cancel_token stop = {});
+  // The same for a text of any kind, copied here: 256 bytes more in the lookup's frames.
+  vtr::task<result> resolve(std::string_view host, family kind, io::cancel_token stop = {}) {
+    return resolve_copy(host_text(host), record_type(kind), stop);
+  }
+  // At most `limit` long: `timed_out` then, and `canceled` when `stop` came first. Awaited at
+  // once.
+  auto resolve(std::string_view host, family kind, time::duration limit,
+               io::cancel_token stop = {}) {
+    return io::within(*timers_, limit, stop,
+                      [&](io::cancel_token either) { return resolve(host, kind, either); });
+  }
 
 private:
   enum class outcome : std::uint8_t { answer, failure, timeout, no_resources };
@@ -277,6 +342,20 @@ private:
     bool asked = false; // a query left for the server; set for a timeout alone
     result answer;
   };
+
+  vtr::task<result> resolve_copy(host_text host, std::uint16_t type, io::cancel_token stop) {
+    co_return co_await resolve(host.c_str(), type, stop);
+  }
+  // resolve's questions to the servers, the silent ones last (server_order.hpp).
+  vtr::task<result> ask_in_turn(const name& wanted, std::uint16_t type, io::cancel_token stop)
+    requires has_order;
+  // Where `server` is among the servers now; server_count_ when it is not.
+  std::size_t place_of(const endpoint& server) const noexcept
+    requires has_order
+  {
+    const auto known = std::span(servers_).first(server_count_);
+    return static_cast<std::size_t>(std::ranges::find(known, server) - known.begin());
+  }
 
   // Whether a socket's or a stream's failure is this host's own shortage, which ends the
   // lookup at once (decision 0124 item 3); counted.
@@ -353,6 +432,7 @@ private:
   struct no_tcp_stats {};
   [[no_unique_address]] std::conditional_t<has_tcp, Streams*, no_tcp> streams_{};
   [[no_unique_address]] std::conditional_t<has_tcp, resolver_tcp_stats, no_tcp_stats> tcp_stats_{};
+  [[no_unique_address]] Order order_{}; // which servers were silent
 };
 
 // An endpoint and when the answer that gave its address ends.
@@ -408,4 +488,5 @@ private:
 
 } // namespace vtr::dns
 
+#include <vtr/dns/detail/in_turn_impl.hpp>  // IWYU pragma: export
 #include <vtr/dns/detail/resolver_impl.hpp> // IWYU pragma: export

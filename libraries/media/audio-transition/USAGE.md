@@ -9,9 +9,8 @@ last wish wins.
 when faded](examples/change_picture.svg)
 
 **Look at [`audio`](../audio/USAGE.md) first:** its `chain` does this for effects by name,
-in units, and knows how long each filter needs to settle. Its `player` fades between
-recordings. This library is for a program that has its own filters, or effects that `audio`
-does not know, or no room for a chain.
+in units. Its `player` fades between recordings. This library is for a program that has
+its own filters, or effects that `audio` does not know, or no room for a chain.
 
 ## A first program
 
@@ -65,13 +64,13 @@ int main() {
 
 A `switcher` holds two effects, and all the memory that they need: here one filter for one
 channel; `switcher<3, 2>` has three filters, in stereo. The first `play` is heard at once.
-Each later one is faded to: the new filter first runs for 480 samples unheard, so that it
-has settled, and then comes in over 480 more. `process` changes a block in place, and
-nothing in it allocates, waits or throws.
+Each later one is faded to: the new filter first runs unheard until it has settled, and then
+comes in over 480 samples. How long it needs, the switcher works out from the filter: here
+half a millisecond, for the deepest bass a tenth of a second, and never more than 480000
+samples. `process` changes a block in place, and nothing in it allocates, waits or throws.
 
-A filter that works on the deepest bass needs longer to settle: a switcher takes both times
-when it is made, and also a `strength` and a `gain`, for how much of the effect is heard,
-and how loud.
+A switcher takes the length of the fade when it is made, and also a `strength` and a `gain`,
+for how much of the effect is heard, and how loud.
 
 Link `vtr::audio-transition`, and `vtr::filter-design` for the filters.
 (`examples/change_picture.cpp` draws the picture.)
@@ -103,9 +102,9 @@ How loud a tone of 2500 Hz is, which the last button makes 12 dB softer:
 15 ms soft     0.0 dB  changing
 20 ms          0.1 dB  changing
 25 ms          0.1 dB  changing
-30 ms          0.1 dB  changing
-35 ms         -0.2 dB  changing
-40 ms         -4.1 dB
+30 ms         -2.2 dB  changing
+35 ms         -8.4 dB
+40 ms        -12.0 dB
 45 ms        -12.0 dB
 50 ms        -12.0 dB
 55 ms        -12.0 dB
@@ -123,9 +122,7 @@ fade, `shape::linear`, which is what you get, or `shape::equal_power`:
 
 <!-- example: examples/change_apart.cpp#shape -->
 ```cpp
-// Two seconds of fade, after a tenth of a second for the filter to settle.
-change::switcher<1, 1, Shape> radio(
-    {.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});
+change::switcher<1, 1, Shape> radio({.fade_frames = 2 * 48000}); // two seconds
 ```
 
 <!-- output: examples/change_apart.out -->
@@ -215,7 +212,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - "A failed `process` is sticky until `reset`" breaks 5: one bad sample silences the radio
   for good. Wanted: the sample silenced and counted, as in `audio`.
-- `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});` breaks 3: the
-  filter knows how long it needs, and the program works it out. Wanted: a warmup that comes
-  from the filter.
 - Held by the release check: `tests/test.cpp`.

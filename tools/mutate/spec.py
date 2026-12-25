@@ -234,10 +234,10 @@ class CtestTables:
     files add it} from the same reading, and `.wraps(preset)` {ctest name: whether it is a
     script run on a binary the preset builds}, `.targets(preset)` {ctest name: the targets
     whose files its command names} and `.target_sources(preset)` {executable: its sources}.
-    Each is None when the preset cannot be read."""
+    Each is None when the preset cannot be read, which `unread` then names."""
 
     def __init__(self, root):
-        self.root, self.cache = root, {}
+        self.root, self.cache, self.unread = root, {}, []
 
     def read(self, preset):
         if preset not in self.cache:
@@ -247,9 +247,10 @@ class CtestTables:
                                       cmake_tests.dirs_of(it, self.root),
                                       cmake_tests.wraps_of(it), it.wrapped, it.sources)
             except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
-                print('mutate: check-spec: tests of %s unchecked (tools/cmake_tests.py: %s)'
+                print('mutate: the tests of %s cannot be read (tools/cmake_tests.py: %s)'
                       % (preset, str(e)[:120]))
                 self.cache[preset] = (None,) * 5
+                self.unread.append(preset)
         return self.cache[preset]
 
     def __call__(self, preset):
@@ -326,6 +327,9 @@ def check_specs(specs, root, tests=None, stats=False, numbering=True, with_patch
             warned += ['[WARNING] %s#%d (%s): %s; its why: %s' % (
                 spec, i, entries[i]['file'], text, entries[i].get('why'))
                        for i, text in warnings.of(spec, entries, read)]
+    # A gate once passed on entries whose tests nobody had looked up.
+    problems += ['[UNREAD] the tests of %s (above): what its entries name is not checked, so '
+                 'this check fails' % p for p in getattr(tests, 'unread', ())]
     for p in problems + warned:
         print(p)
     if (problems or warned) and numbering:

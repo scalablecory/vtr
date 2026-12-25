@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <print>
 #include <span>
 #include <string>
@@ -12,45 +13,49 @@
 
 namespace acpi = vtr::acpi;
 
-struct piece {
-  std::uint64_t address;
-  std::vector<char> bytes;
-};
-std::vector<piece> memory;
-
-// Where the program finds `size` bytes of the machine's memory; nullptr if they were not saved.
-const std::byte* look(std::uint64_t address, std::size_t size) noexcept {
-  for (const piece& p : memory)
-    if (address >= p.address && address - p.address <= p.bytes.size() &&
-        size <= p.bytes.size() - (address - p.address))
-      return std::as_bytes(std::span(p.bytes)).data() + (address - p.address);
-  return nullptr;
-}
-
 int main(int argc, char** argv) {
+  std::map<std::uint64_t, std::vector<char>> memory;
   for (int i = 1; i + 1 < argc; i += 2) {
     std::ifstream file(argv[i + 1], std::ios::binary);
-    memory.push_back(
-        {std::stoull(argv[i], nullptr, 16), {std::istreambuf_iterator<char>(file), {}}});
+    memory[std::stoull(argv[i], nullptr, 16)].assign(std::istreambuf_iterator<char>(file), {});
   }
 
-  acpi::tables pc;
-  const auto found = pc.init(memory.empty() ? 0 : memory.front().address, look);
-  if (!found) {
-    std::println("{}", describe(found.error()));
+  // Where the program finds `size` bytes of the machine's memory; null if they were not saved.
+  acpi::basic_tables pc([&](std::uint64_t address, std::size_t size) -> const std::byte* {
+    auto piece = memory.upper_bound(address);
+    if (piece == memory.begin())
+      return nullptr;
+    --piece;
+    const auto bytes = std::as_bytes(std::span(piece->second));
+    const std::uint64_t at = address - piece->first;
+    return at <= bytes.size() && size <= bytes.size() - at ? bytes.data() + at : nullptr;
+  });
+
+  // A BIOS leaves the root pointer below 1 MiB; UEFI says where it is.
+  std::uint64_t root = 0;
+  for (const auto& [address, bytes] : memory)
+    if (const auto found = acpi::search(std::as_bytes(std::span(bytes)), address))
+      root = *found;
+  if (const auto ready = pc.init(root); !ready) {
+    std::println("{}", describe(ready.error()));
     return 1;
   }
 
-  const acpi::madt_info chips = pc.madt();
-  std::println("{} processors", chips.processors);
-  std::println("interrupts: local APIC at {:#x}, I/O APIC at {:#x}", chips.local_apic_address,
-               chips.io_apic_address);
+  for (const acpi::table table : pc)
+    std::println("{}: {} bytes", table.name(), table.bytes().size());
 
-  const acpi::mcfg_window pci = pc.mcfg();
-  std::println("PCI: buses {} to {}, their registers from {:#x}", pci.first_bus, pci.last_bus,
-               pci.base);
+  for (const acpi::memory_piece piece : pc.memory_nodes()) {
+    std::print("node {}: {} KiB at {:#x}, processors", piece.node, piece.size >> 10, piece.address);
+    for (const acpi::processor cpu : pc.processor_nodes())
+      if (cpu.node == piece.node)
+        std::print(" {}", cpu.id);
+    std::println("");
+  }
 
-  constexpr char names[][5] = {"HPET", "SRAT", "TPM2"};
-  for (const auto& name : names)
-    std::println("{}: {} bytes", name, pc.find(name).size());
+  if (const auto input = pc.interrupt_input(4))
+    std::println("the first serial port: input {} of the I/O APIC at {:#x}, {}", input->pin,
+                 input->io_apic, input->level ? "level" : "edge");
+  if (const acpi::mcfg_window pci = pc.mcfg(); pci.base != 0)
+    std::println("PCI: buses {} to {}, their registers from {:#x}", pci.first_bus, pci.last_bus,
+                 pci.base);
 }

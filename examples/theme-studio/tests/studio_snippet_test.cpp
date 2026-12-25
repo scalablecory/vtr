@@ -32,7 +32,7 @@ std::string file_text(const char* path) {
 int faults_of(const studio::design& what) {
   const theme::recipe whole = what.built();
   int out = 0;
-  for (const studio::note& each : studio::find_notes(whole, theme::derive(whole)))
+  for (const studio::note& each : studio::find_notes(whole, theme::derive_wide(whole)))
     out += each.matters == studio::weight::fault;
   return out;
 }
@@ -82,7 +82,9 @@ TEST_CASE("the snippets that are compiled have every kind of line, and some have
         ".partner(theme::harmony::complement)", ".partner(0x", ".contrast(theme::level::high)",
         ".with(theme::light, ", ".with(theme::dark, ", ".with(on_accent, 0x", ".add(series, ",
         ".clear_of({success, warning, danger, info})", ".readable_on(surface, ", ".exempt(accent, ",
-        ".exempt(series, danger)", ".expect(0x", "using namespace theme::roles;"})
+        ".exempt(series, danger)", ".expect(0x", "using namespace theme::roles;",
+        "from(theme::oklch(", ".partner(theme::oklch(", ".with(danger, theme::oklch(",
+        ".with(theme::dark, accent, theme::oklch("})
     if (!text.contains(line))
       CHECK_EQ(std::string_view(), line);
   for (int size = studio::fewest_series; size <= studio::most_series; ++size)

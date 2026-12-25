@@ -2,7 +2,8 @@
 // the codec is vtr::hatproto, item L2): what the firmware tells the Pi each second.
 //   binary channel (SPI0 slave)  `hello` once at start, an `epoch` frame every second
 //   text (UART0)                 $PVTRT every second, $PVTRS every status_every seconds
-//                                and on any change of mode, fix or alarms
+//                                and on any change of mode, fix or alarms; $PVTRX every
+//                                second in which the Pi's clock was counted
 // Epoch offsets are against ensemble time: the ensemble's estimate of the OCXO against
 // GNSS-steered time (measurement.hpp), so an edge's offset is its local time less that
 // estimate. Labels: the receiver's GPS second count (from $PSTMUTC) as TAI seconds since
@@ -75,7 +76,7 @@ struct host_status {
 };
 
 struct host_counters {
-  std::uint64_t epochs = 0, timing = 0, status = 0;
+  std::uint64_t epochs = 0, timing = 0, status = 0, pi_counts = 0;
   std::uint64_t format_errors = 0; // a message the codec refused (counted, not sent)
 };
 
@@ -93,14 +94,24 @@ public:
     emit_frame(h, frame);
   }
 
+  // Whether a sentence is sent, by its name (PVTRT, PVTRS or PVTRX), from the next second
+  // on; all are at first. False for another name.
+  bool send(std::string_view sentence, bool on) noexcept {
+    bool* const which = sentence == "PVTRT"   ? &send_timing_
+                        : sentence == "PVTRS" ? &send_status_
+                        : sentence == "PVTRX" ? &send_pi_count_
+                                              : nullptr;
+    if (which != nullptr)
+      *which = on;
+    return which != nullptr;
+  }
+
   // One second's messages. text(std::string_view) takes a sentence for the UART and
   // frame(std::span<const std::byte>) a frame for the binary channel.
   template <class Text, class Frame>
   void second(const second_report& r, const receiver_state& rx, const outputs_report& o,
               const host_status& st, Text&& text, Frame&& frame) noexcept {
-    // The OCXO against ensemble time: the ensemble's estimate once it runs, the loop's
-    // before.
-    const double pe = r.ensemble_valid ? r.ensemble.phase : r.local_phase;
+    const double pe = r.time_phase();
     hatproto::epoch e;
     e.tai_seconds =
         rx.gps_seconds ? static_cast<std::int64_t>(*rx.gps_seconds) + tai_minus_gps_1970 : r.second;
@@ -142,8 +153,14 @@ public:
     t.ocxo_offset = ocxo;
     t.ensemble_offset = ens;
     t.sigma = unc;
-    if (emit_text(t, text))
+    if (send_timing_ && emit_text(t, text))
       ++n_.timing;
+
+    if (r.pi_count && send_pi_count_) {
+      const hatproto::pi_count at{static_cast<std::uint64_t>(r.pi_count->period), r.pi_count->frac};
+      if (emit_text(hatproto::pvtrx{t.time, at}, text))
+        ++n_.pi_counts;
+    }
 
     hatproto::pvtrs s;
     s.mode = e.mode;
@@ -156,7 +173,7 @@ public:
     s.alarms = st.alarms | (r.gnss.valid ? 0u : hatproto::hat_alarm::no_gnss_pps);
     const bool changed =
         !sent_status_ || s.mode != last_.mode || s.fix != last_.fix || s.alarms != last_.alarms;
-    if (changed || r.second % every_ == 0) {
+    if (send_status_ && (changed || r.second % every_ == 0)) {
       if (emit_text(s, text))
         ++n_.status;
       last_ = s;
@@ -209,6 +226,7 @@ private:
   host_counters n_{};
   hatproto::pvtrs last_{};
   bool sent_status_ = false;
+  bool send_timing_ = true, send_status_ = true, send_pi_count_ = true; // as the Pi asked
   // An epoch with one member is 43 + 38 bytes of payload; the frame adds 12.
   std::array<std::byte, 128> frame_buf_{};
   std::array<char, hatproto::max_sentence> text_buf_{};

@@ -1,14 +1,21 @@
 // Read-only ACPI table discovery: RSDP, XSDT/RSDT, table lookup with checksum validation,
-// and the MADT fields the platform needs. Portable: tables are addressed through a
-// caller-supplied physical-to-virtual translation (identity on the M1 platform). Every
-// length is bounds-checked; malformed tables are rejected, not trusted.
+// and what a starting kernel asks of the MADT, the MCFG and the SRAT. Portable: tables are
+// addressed through a caller-supplied physical-to-virtual translation (identity on the M1
+// platform). Every length is bounds-checked; malformed tables are rejected, not trusted.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <expected>
+#include <iterator>
+#include <optional>
 #include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/acpi/entries.hpp>
+#include <vtr/acpi/madt.hpp>
 
 namespace vtr::acpi {
 
@@ -33,14 +40,12 @@ inline bool checksum_ok(const void* p, std::size_t n) noexcept {
   return s == 0;
 }
 
-template <class T>
-T load(const std::byte* p) noexcept {
-  T v;
-  std::memcpy(&v, p, sizeof v);
-  return v;
-}
-
-// Maps a physical address and length to readable memory, or nullptr.
+// What `basic_tables` reads memory through: maps a physical address and a length to readable
+// memory, or answers nullptr. It must not throw.
+template <class F>
+concept translation = requires(const F& f, std::uint64_t phys, std::size_t len) {
+  { f(phys, len) } -> std::convertible_to<const std::byte*>;
+};
 using translate_fn = const std::byte* (*)(std::uint64_t phys, std::size_t len) noexcept;
 
 inline const std::byte* identity(std::uint64_t phys, std::size_t) noexcept {
@@ -82,11 +87,54 @@ enum class error : std::uint8_t {
   return "unknown error";
 }
 
-class tables {
+// Where the root pointer is in `mapped`, the memory from physical address `address` on: its
+// own address, or nothing. A BIOS leaves it on a multiple of 16 between 0xe0000 and 1 MiB;
+// UEFI says where it is, and there is nothing to search. A pointer counts if all of it is in
+// `mapped` and its checksums are right.
+[[nodiscard]] inline std::optional<std::uint64_t> search(std::span<const std::byte> mapped,
+                                                         std::uint64_t address) noexcept {
+  for (std::size_t at = -address % 16; at < mapped.size(); at += 16) {
+    const auto rest = mapped.subspan(at);
+    if (rest.size() < 20 || std::memcmp(rest.data(), "RSD PTR ", 8) != 0 ||
+        !checksum_ok(rest.data(), 20))
+      continue;
+    if (load<std::uint8_t>(rest.data() + 15) >= 2) {
+      const std::uint32_t len = rest.size() < 36 ? 0 : load<std::uint32_t>(rest.data() + 20);
+      if (len < 36 || len > rest.size() || !checksum_ok(rest.data(), len))
+        continue;
+    }
+    return address + at;
+  }
+  return std::nullopt;
+}
+
+// One table, checked. The bytes are the firmware's.
+class table {
 public:
+  table() = default;
+  // `bytes` is a whole table, 36 bytes at least.
+  explicit table(std::span<const std::byte> bytes) noexcept : bytes_(bytes) {}
+  // Its four letters, "APIC" for one.
+  [[nodiscard]] std::string_view name() const noexcept {
+    return bytes_.empty() ? std::string_view()
+                          : std::string_view(reinterpret_cast<const char*>(bytes_.data()), 4);
+  }
+  [[nodiscard]] std::span<const std::byte> bytes() const noexcept { return bytes_; }
+
+private:
+  std::span<const std::byte> bytes_; // from the first letter on
+};
+
+// The tables of a machine, read through a translation that it holds. The class `tables`
+// below is the one whose translation is a plain function.
+template <translation Translate>
+class basic_tables {
+public:
+  // There are no tables until `init` has found them.
+  constexpr explicit basic_tables(Translate translate) noexcept : tr_(std::move(translate)) {}
+
   // Validates the RSDP (and its extended checksum for revision >= 2) and the list of tables.
-  std::expected<void, error> init(std::uint64_t rsdp_phys, translate_fn t = &identity) noexcept {
-    tr_ = t;
+  std::expected<void, error> init(std::uint64_t rsdp_phys) noexcept {
     const std::byte* r = tr_(rsdp_phys, 36);
     if (!r || std::memcmp(r, "RSD PTR ", 8) != 0)
       return std::unexpected(error::no_root_pointer);
@@ -108,6 +156,80 @@ public:
     if (!h || std::memcmp(h, entry_size_ == 8 ? "XSDT" : "RSDT", 4) != 0)
       return std::unexpected(error::bad_table_list);
     return {};
+  }
+
+  // At one table, or at the end. Forward only. It points to the `basic_tables`.
+  class iterator {
+  public:
+    using value_type = table;
+    using difference_type = std::ptrdiff_t;
+
+    iterator() = default;
+    [[nodiscard]] table operator*() const noexcept { return now_; }
+    iterator& operator++() noexcept {
+      next();
+      return *this;
+    }
+    iterator operator++(int) noexcept {
+      const iterator old = *this;
+      next();
+      return old;
+    }
+    friend bool operator==(const iterator& a, const iterator& b) noexcept {
+      return a.rest_.data() == b.rest_.data() && a.now_.bytes().data() == b.now_.bytes().data();
+    }
+    friend bool operator==(const iterator& here, std::default_sentinel_t) noexcept {
+      return here.now_.bytes().empty();
+    }
+
+  private:
+    friend class basic_tables;
+    void next() noexcept {
+      now_ = {};
+      while (now_.bytes().empty() && rest_.size() >= of_->entry_size_) {
+        const std::byte* h =
+            of_->header_at(of_->entry_size_ == 8 ? load<std::uint64_t>(rest_.data())
+                                                 : load<std::uint32_t>(rest_.data()));
+        rest_ = rest_.subspan(of_->entry_size_);
+        if (h)
+          now_ = table({h, load<std::uint32_t>(h + 4)});
+      }
+    }
+
+    const basic_tables* of_ = nullptr;
+    std::span<const std::byte> rest_; // of the list, behind the table at now_
+    table now_;                       // empty at the end
+  };
+
+  // Every table in the list, in its order. As with `find`, a damaged one is not there. The
+  // checksum of each is computed as the loop comes to it.
+  [[nodiscard]] iterator begin() const noexcept {
+    iterator first;
+    first.of_ = this;
+    if (const std::byte* root = header_at(root_))
+      first.rest_ = {root + 36, load<std::uint32_t>(root + 4) - 36};
+    first.next();
+    return first;
+  }
+  [[nodiscard]] static std::default_sentinel_t end() noexcept { return {}; }
+
+  // The memory of each node, from the SRAT, in its order: a range of `memory_piece`. Empty
+  // on a machine that does not say; one with a single node need not.
+  [[nodiscard]] auto memory_nodes() const noexcept {
+    return detail::answers<memory_piece, &detail::memory_of>(find("SRAT"));
+  }
+  // The node of each processor, from the SRAT: a range of `processor`. It is no list of the
+  // processors that run: a place where one can be plugged in may be in it.
+  [[nodiscard]] auto processor_nodes() const noexcept {
+    return detail::answers<processor, &detail::processor_of>(find("SRAT"));
+  }
+
+  // Where the legacy (ISA) interrupt `irq`, 0 to 15, arrives: 4 is the first serial port's.
+  // Nothing if no I/O APIC has it, or if the number belongs to another interrupt (2, where
+  // the timer has moved there). How many inputs the I/O APIC has is in its version register
+  // only: compare `pin` with it.
+  [[nodiscard]] std::optional<interrupt_pin> interrupt_input(unsigned irq) const noexcept {
+    return detail::interrupt_input(find("APIC"), irq);
   }
 
   // The `index`th table (from 0) with `sig`, validated, or an empty span.
@@ -149,12 +271,12 @@ public:
     }
     return m;
   }
-  // Calls `f(apic_id)` for each processor the MADT marks enabled (flags bit 0; an
+  // Calls `visit(apic_id)` for each processor the MADT marks enabled (flags bit 0; an
   // online-capable one is not running and is skipped), local APIC (type 0) and x2APIC
-  // (type 9) entries alike, in table order; stops early when `f` returns false. A truncated
+  // (type 9) entries alike, in table order; stops early when it returns false. A truncated
   // or malformed entry ends the walk. Returns the number of calls.
   template <class F>
-  unsigned for_each_processor(F&& f) const noexcept {
+  unsigned for_each_processor(F&& visit) const noexcept {
     auto t = find("APIC");
     unsigned n = 0;
     if (t.size() < 44)
@@ -174,7 +296,7 @@ public:
       else
         continue;
       ++n;
-      if (!f(id))
+      if (!visit(id))
         break;
     }
     return n;
@@ -198,6 +320,12 @@ public:
       return true;
     });
     return n;
+  }
+  // The same ids into `out`, and whether no processor is missing from them. Not complete: a
+  // longer list than `out`, no MADT, or one that cannot be read to its end.
+  [[nodiscard]] processor_list list_processors(std::span<std::uint32_t> out,
+                                               std::uint32_t boot) const noexcept {
+    return detail::list_processors(find("APIC"), out, boot);
   }
   // The MCFG's window for PCI segment `segment` (the first entry naming it), or an empty
   // one: no MCFG, none for that segment, or the entry is malformed (no base, a bus range
@@ -232,10 +360,24 @@ private:
     return h && checksum_ok(h, len) ? h : nullptr;
   }
 
-  translate_fn tr_ = &identity;
-  std::uint64_t root_ = 0;
+protected:
+  Translate tr_; // how it reads memory
+
+private:
+  std::uint64_t root_ = 0; // the list of tables, once `init` has found it
   std::uint32_t entry_size_ = 8;
   std::uint8_t revision_ = 0;
+};
+
+// The tables of a machine whose memory is read through a plain function.
+class tables : public basic_tables<translate_fn> {
+public:
+  constexpr tables() noexcept : basic_tables(&identity) {}
+  // As basic_tables::init, through `t`.
+  std::expected<void, error> init(std::uint64_t rsdp_phys, translate_fn t = &identity) noexcept {
+    tr_ = t;
+    return basic_tables::init(rsdp_phys);
+  }
 };
 
 } // namespace vtr::acpi

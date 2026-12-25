@@ -2,10 +2,10 @@
 
 You have built a machine: a board, or a virtual one, that runs your program and no
 operating system. It hangs on the network, and nobody can reach it before it has an
-address. When it gets none, somebody will stand in front of it and ask why. And when it has
-one, people would rather type `coffee.local`. Here each of these is an object. One asks for
-the address, keeps it, gives it back at the end, and says in words what stands in the way.
-Another has the name, and a third knows which printers there are.
+address. When it gets none, somebody will stand in front of it and ask why. And when it
+has one, people would rather type `coffee.local`. Here each of these is an object. One
+asks for the address, keeps it, gives it back at the end, and says in words what stands in
+the way. Another has the name, and a third knows which printers there are.
 
 Take it when the network stack is in your program: `vtr::net::stack`, in an image that
 boots by itself or in a Linux process on a TAP device. A program on the system's sockets
@@ -16,6 +16,7 @@ does not need it, for there the system has the address.
 | the address that a router or a company's server gives | `net::leased_address` |
 | the same, and one that works on a bare cable while there is no server | `net::any_address` |
 | the same for IPv6 | `net::any_address6` |
+| the address of `www.example.com` | `net::resolver` |
 | a name, `coffee.local`, and to be listed with what you offer | `net::machine_name` |
 | the address of `grinder.local` | `find` of a `net::machine_name` |
 | to know which printers there are, and which come and go | `net::service_browser` |
@@ -64,7 +65,7 @@ private:
   }
 };
 
-bool test(const char* what, manner of_the_server) {
+void test(const char* what, manner of_the_server) {
   net::testing::office office;
   office.dhcp.now = of_the_server;
   coffee_machine coffee;
@@ -72,15 +73,13 @@ bool test(const char* what, manner of_the_server) {
   office.loop.spawn(coffee.run(office.machine, office.loop, vtr::random::key{1, 2}, stop.token()));
   office.run_for(vtr::time::seconds(20));
   std::printf("%s: %s\n", what, coffee.display.c_str());
-  stop.request_cancel();
-  return office.run_to_the_end();
+  office.finish(stop);
 }
 
 int main() {
-  bool ran = test("a good server", manner::honest);
-  ran &= test("no server", manner::silent);
-  ran &= test("one that takes its offer back", manner::refuses);
-  return ran ? 0 : 1;
+  test("a good server", manner::honest);
+  test("no server", manner::silent);
+  test("one that takes its offer back", manner::refuses);
 }
 ```
 
@@ -95,7 +94,8 @@ one that takes its offer back: coffee only: a server refuses the address that it
 `exec::when_all` ends both when one of them ends by an exception. `now()` has the address,
 or none (`is_any()`) and the `trouble`, for which `describe` has the words. The seed makes
 the messages' numbers hard to guess: take it from the machine's entropy, and never a
-constant outside a test. Link `vtr::net-config`, and `vtr::net-config-testing` for the test.
+constant outside a test. Link `vtr::net-config`, and `vtr::net-config-testing` for the
+test.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -103,7 +103,8 @@ constant outside a test. Link `vtr::net-config`, and `vtr::net-config-testing` f
 
 Somebody connects a laptop to your machine with one cable, or the router is not there yet.
 `any_address` waits ten seconds for a server (`.patience`), then takes a number that
-starts with 169.254, as the laptop does, and goes on asking. It needs the network card too:
+starts with 169.254, as the laptop does, and goes on asking. It needs the network card
+too:
 
 <!-- example: examples/router_comes_later.cpp#report -->
 ```cpp
@@ -191,14 +192,119 @@ no IPv6 around
   no network: no router tells of an address
 ```
 
-`wait_for_address` gives the address once it may be used: nobody else on the network has it.
-Without one it gives `timed_out` at the limit, or `canceled` when its token was requested
-or `run` has ended. Leave the limit out and it waits for as long as `run` does.
+`wait_for_address` gives the address once it may be used: nobody else on the network has
+it. Without one it gives `timed_out` at the limit, or `canceled` when its token was
+requested or `run` has ended. Leave the limit out and it waits for as long as `run` does.
 `leased_address` and `any_address` have the same call.
 
 `name_servers` holds three at most, the best first. They come from the DHCP or DHCPv6
 server, and for IPv6 from the routers too. One whose time is over leaves the list, and
 `wait_for_change` tells.
+
+## Ask for a name of the internet
+
+The coffee machine orders its beans from `www.example.com`. A `net::resolver` finds the
+address: it asks the name servers that came with the machine's own address, or with both,
+so there is nothing to set up. This machine has an address of each family:
+
+<!-- example: examples/coffee_beans.cpp#machine -->
+```cpp
+struct coffee_machine {
+  std::string line4 = "starting", line6 = "starting"; // the two lines of the display
+  std::string shop = "not looked up";
+
+  vtr::task<void> run(net::stack& machine, vtr::exec::executor& loop,
+                      std::array<vtr::random::key, 3> secrets, io::cancel_token stop) {
+    net::leased_address four(machine, loop, {.seed = secrets[0]});
+    net::any_address6 six(machine, loop, {.seed = secrets[1]});
+    net::resolver names(machine, loop, {.seed = secrets[2]}, four, six); // asks their servers
+    io::linked_cancel_source all(stop);
+    co_await vtr::exec::when_all(all.source(), four.run(all.token()), six.run(all.token()),
+                                 show(four, line4, all.token()), show(six, line6, all.token()),
+                                 find_shop(four, names, all.token()));
+  }
+
+private:
+  // The same for both: an address, or why there is none.
+  static vtr::task<void> show(auto& address, std::string& line, io::cancel_token stop) {
+    auto now = address.now();
+    while (true) {
+      line = now.address.is_any() ? describe(now.trouble) : io::text(now.address).c_str();
+      const auto next = co_await address.wait_for_change(now, stop);
+      if (!next)
+        co_return;
+      now = *next;
+    }
+  }
+  vtr::task<void> find_shop(net::leased_address& address, auto& names, io::cancel_token stop) {
+    if (!co_await address.wait_for_address(stop))
+      co_return;
+    const auto found = co_await names.resolve("www.example.com", vtr::dns::family::ipv4, stop);
+    shop = found.count > 0 ? io::text(found.v4(0)).c_str() : describe(found.code);
+  }
+};
+```
+
+The test tries it in four networks:
+
+<!-- example: examples/coffee_beans.cpp#test -->
+```cpp
+void test(const char* what, auto set_up) {
+  net::testing::office office;
+  set_up(office);
+  coffee_machine coffee;
+  io::cancel_source stop;
+  office.loop.spawn(
+      coffee.run(office.machine, office.loop, {{{1, 2}, {3, 4}, {5, 6}}}, stop.token()));
+  office.run_for(vtr::time::seconds(20));
+  std::printf("%s\n  %s\n  %s\n  the shop: %s\n", what, coffee.line4.c_str(), coffee.line6.c_str(),
+              coffee.shop.c_str());
+  office.finish(stop);
+}
+
+int main() {
+  using office = net::testing::office;
+  test("both servers:", [](office& o) { o.router6 = office::router::managed; });
+  test("addresses of one's own:", [](office& o) { o.router6 = office::router::prefix; });
+  test("a server without addresses:", [](office& o) {
+    o.router6 = office::router::managed;
+    o.dhcp6.now = manner::has_none;
+  });
+  test("no IPv6, and a shop that has closed:",
+       [](office& o) { o.name_server.hosts[0].name = nullptr; });
+}
+```
+
+<!-- output: examples/coffee_beans.out -->
+```text
+both servers:
+  10.0.0.50
+  2001:db8::50
+  the shop: 192.0.2.10
+addresses of one's own:
+  10.0.0.50
+  2001:db8:0:1:...
+  the shop: 192.0.2.10
+a server without addresses:
+  10.0.0.50
+  a server answers, but has no address for us
+  the shop: 192.0.2.10
+no IPv6, and a shop that has closed:
+  10.0.0.50
+  no router tells of an address
+  the shop: there is no such name
+```
+
+- **Wait for an address first**, as `find_shop` does. Before there is one a lookup ends at
+  once with "no name server is known".
+- **Give it a limit** when somebody waits:
+  `names.resolve(name, vtr::dns::family::ipv4, vtr::time::seconds(4), stop)`. Without one
+  it takes as long as the servers may, six seconds for one that is silent.
+- **Another network?** New servers are asked from the next lookup on, and what the old
+  ones said is forgotten. After `cable_in()` of the address object call `flush()` here.
+- **To connect to a name** give the resolver to a `dns::connector`. The guide of
+  [dns](../dns/USAGE.md#connect-by-name) shows how, and says which names it does not know:
+  there is no hosts file, and names under `.local` are for the next section.
 
 ## A name, and who else is there
 
@@ -235,8 +341,8 @@ vtr::task<void> machine_life(net::stack& machine, vtr::exec::executor& loop,
 }
 ```
 
-The test gives it three neighbors, asks from a laptop, and switches the printer off, on, and
-off by its plug:
+The test gives it three neighbors, asks from a laptop, and switches the printer off, on,
+and off by its plug:
 
 <!-- example: examples/coffee_and_neighbors.cpp#test -->
 ```cpp
@@ -260,8 +366,7 @@ int main() {
   printer.pull_plug(); // says nothing: its address is good for two minutes
   office.run_for(vtr::time::seconds(150));
   grinder.switch_off();
-  stop.request_cancel();
-  return office.run_to_the_end() ? 0 : 1;
+  office.finish(stop);
 }
 ```
 
@@ -279,26 +384,27 @@ gone: Laser, 10.0.0.11:631
 - **The name takes about a second.** The machine first asks whether somebody has it. If so
   it becomes `coffee-2`, for good. `names.name()` is the one it has, `wait_for_name` waits
   for it, and `now()` and `wait_for_change` tell its `trouble` as those of an address do.
-- **`next` tells what is new to you**, and waits until something is. A service that came and
-  went while you were busy is not told. `each` goes through all that are there now, for a
-  list that you draw anew.
-- **A printer without power stays for two minutes.** It said nothing, so it is believed until
-  its time is over. One that is switched off says goodbye and goes at once.
+- **`next` tells what is new to you**, and waits until something is. A service that came
+  and went while you were busy is not told. `each` goes through all that are there now,
+  for a list that you draw anew.
+- **A printer without power stays for two minutes.** It said nothing, so it is believed
+  until its time is over. One that is switched off says goodbye and goes at once.
 - **Beside an address object** put `names.run` first in the `when_all`: at the end the
   goodbye then goes out before the address does.
 - **Names come from strangers.** What would upset a display, a line's end for one, is a
-  question mark in `news->name`. `news->label()` has the bytes that tell two services apart.
+  question mark in `news->name`. `news->label()` has the bytes that tell two services
+  apart.
 - **No name wanted?** `net::lone_service_browser printers(machine, loop, {.seed = secret,
   .type = "_ipp._tcp"})` follows the printers alone. A machine has either that or a
   `machine_name`.
 
-A phone's list wants `.type` to be a registered one; `_http._tcp` is a web page. How to say
-more about a service is in the guide of [mdns](../mdns/USAGE.md), which does the work.
+A phone's list wants `.type` to be a registered one; `_http._tcp` is a web page. How to
+say more about a service is in the guide of [mdns](../mdns/USAGE.md), which does the work.
 
 ## When it goes wrong
 
-The network never makes `run` throw or give up. It goes on asking, about once a minute, and
-`trouble` has what became of the last question for an address:
+The network never makes `run` throw or give up. It goes on asking, about once a minute,
+and `trouble` has what became of the last question for an address:
 
 | It says | Then look at |
 |---|---|
@@ -318,28 +424,30 @@ The network never makes `run` throw or give up. It goes on asking, about once a 
 | this machine's network stack fails to send or to receive | the network card's driver |
 | nobody is asking for an address | your program: `run` has not begun, or it has ended |
 
-A name has fewer troubles: the machine has no address yet, the name is still being checked,
-another machine has it (the next one comes by itself), and the last three above.
+A name has fewer troubles: the machine has no address yet, the name is still being
+checked, another machine has it (the next one comes by itself), and the last three above.
 
-- **"not here" from `find`** means that nobody answered in time. The machine may be off, in
-  another network, or behind a Wi-Fi router that keeps its guests apart. A machine does not
-  find itself.
-- **A service that nobody sees** has another type than they look for, or `names.run` is not
-  running. A browser made of `names` hears nothing without it either.
-- **More than 32 services** of one type: the first 32 stay, `left_out()` counts the rest, and
-  `{.most = 100}` as the third argument makes room.
+- **"not here" from `find`** means that nobody answered in time. The machine may be off,
+  in another network, or behind a Wi-Fi router that keeps its guests apart. A machine does
+  not find itself.
+- **A service that nobody sees** has another type than they look for, or `names.run` is
+  not running. A browser made of `names` hears nothing without it either.
+- **More than 32 services** of one type: the first 32 stay, `left_out()` counts the rest,
+  and `{.most = 100}` as the third argument makes room.
 
 - **When the cable comes back**, call `cable_in()`. The machine may be in another network,
-  where its old address is of no use and the server says nothing about it. The call lets go
-  of the address and asks as at the start; it costs the open connections.
+  where its old address is of no use and the server says nothing about it. The call lets
+  go of the address and asks as at the start; it costs the open connections.
 - **What is thrown** is a mistake of the program, when the object is made:
   `vtr::state_conflict` when the stack has another such object already,
   `vtr::invalid_argument` for a host name with a space, a service's type that is none, a
-  negative time, or a stack without IPv6; its `what()` says which. `find` throws the second
-  too, for what does not end with `.local`. `run` and the waits throw `vtr::out_of_space` when there is no memory for a
-  coroutine frame. The address has been given up then, and you may call `run` again.
-- **End `run` before the object goes**: request its token and let the `when_all` come back.
-  Giving the address back takes a moment, and seven seconds when it was still being checked.
+  negative time, or a stack without IPv6; its `what()` says which. `find` throws the
+  second too, for what does not end with `.local`. `run` and the waits throw
+  `vtr::out_of_space` when there is no memory for a coroutine frame. The address has been
+  given up then, and you may call `run` again.
+- **End `run` before the object goes**: request its token and let the `when_all` come
+  back. Giving the address back takes a moment, and seven seconds when it was still being
+  checked.
 
 ## Know what it costs
 
@@ -351,39 +459,41 @@ any_address6:    1440 bytes
 machine_name:    1720 bytes, with a service 2992
 service_browser: 464 bytes
 lone_service_browser: 704 bytes
+resolver:        3440 bytes, with IPv6 3512
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```
 
 - **The objects are large for a local variable of a coroutine**, whose frame then holds
   them. On a small chip make them where your other long-lived objects are.
-- **Where is it allocating?** For coroutine frames, from the default pool, and one buffer of
-  2048 bytes for each message, which goes back when the message is out or read. Name a
+- **Where is it allocating?** For coroutine frames, from the default pool, and one buffer
+  of 2048 bytes for each message, which goes back when the message is out or read. Name a
   source of pages of your own as the last argument.
-- **A service that is found** takes about 450 bytes more, from the default pool, until it is
-  gone.
-- **What wakes up by itself?** `machine_name` looks at the machine's address once a second,
-  because the stack does not tell when it gets one. With `.address_poll` zero it does not,
-  and you call `address_changed()`. The address objects and the waits sleep until something
-  happens.
+- **A service that is found** takes about 450 bytes more, from the default pool, until it
+  is gone.
+- **What wakes up by itself?** `machine_name` looks at the machine's address once a
+  second, because the stack does not tell when it gets one. With `.address_poll` zero it
+  does not, and you call `address_changed()`. The address objects and the waits sleep
+  until something happens.
 
 ## Testing your program
 
-`net::testing::office` is the network of this page: a machine with its card, a DHCP server,
-a DHCPv6 server and an IPv6 router. `office.dhcp.now = manner::silent` changes what the
-server does from then on; the others are `honest`, `stops_short`, `refuses` and
+`net::testing::office` is the network of this page: a machine with its card, a DHCP
+server, a DHCPv6 server and an IPv6 router. `office.dhcp.now = manner::silent` changes
+what the server does from then on; the others are `honest`, `stops_short`, `refuses` and
 `offers_wrong`, and for DHCPv6 `has_none` and `withdraws`. `office.router6` says what the
-router tells, and `office.dhcp.next` which address is given next.
-`office.network.add_host(50)` adds a neighbor that has 10.0.0.50, and `add_neighbor` one with
-a name, which has `switch_off`, `switch_on` and `pull_plug`. `run_for` lets time go by,
-which takes none, and `run_to_the_end` waits for your tasks, an hour at most. With the same
-seeds every run is the same.
+router tells, and `office.dhcp.next` which address is given next. `office.name_server`
+knows `www.example.com`, and takes other hosts and manners, those of
+`dns::testing::server_script`. `office.add_machine(50)` adds a neighbor that has
+10.0.0.50, and `add_neighbor` one with a name, which has `switch_off`, `switch_on` and
+`pull_plug`. `run_for` lets time go by, which takes none. `finish(stop)` asks your tasks
+to stop and waits for them. With the same seeds every run is the same.
 
 ## Where it stands
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Ready for machines on the native stack with one network card. It has not met a real server
-as an object yet; the clients inside it have. To keep an address over a power cut, use
-`dhcp::client` with a store: its [guide](../dhcp/USAGE.md#keep-the-address-over-a-power-cut)
-shows how.
+Ready for machines on the native stack with one network card. The objects have met real
+servers and neighbors by hand, each once ([which](tests/README.md)). To keep an address
+over a power cut, use `dhcp::client` with a store: its
+[guide](../dhcp/USAGE.md#keep-the-address-over-a-power-cut) shows how.

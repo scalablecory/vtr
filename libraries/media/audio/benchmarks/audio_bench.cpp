@@ -6,6 +6,8 @@
 #include <limits>
 #include <span>
 #include <vtr/audio/chain.hpp>
+#include <vtr/audio/limiter.hpp>
+#include <vtr/audio/player.hpp>
 #include <vtr/bench/bench.hpp>
 
 namespace audio = vtr::audio;
@@ -36,6 +38,22 @@ void run(auto& chain, const block& sound, std::uint64_t n) {
   for (std::uint64_t i = 0; i < n; ++i) {
     block out = sound;
     vtr::bench::do_not_optimize(chain.process(out));
+    vtr::bench::do_not_optimize(out);
+  }
+}
+struct loop {
+  block samples = noise();
+  double rate;
+  audio::form form() const noexcept { return {rate, 2}; }
+};
+void play(double rate, std::uint64_t n) {
+  const loop sound{.rate = rate};
+  audio::player player(audio::stereo(48000));
+  if (!player.play(sound, {.again = true}))
+    return;
+  block out;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    vtr::bench::do_not_optimize(player.fill(out));
     vtr::bench::do_not_optimize(out);
   }
 }
@@ -73,6 +91,12 @@ BENCHMARK("audio: the four effects while a filter is changed", n) {
     vtr::bench::do_not_optimize(out);
   }
 }
+BENCHMARK("audio: 10 ms of stereo through a limiter that has work", n) {
+  audio::chain chain{audio::stereo(48000), audio::gain(9_dB), audio::limiter{}};
+  run(chain, noise(), n);
+}
+BENCHMARK("audio: a player with a loop of its own rate", n) { play(48000, n); }
+BENCHMARK("audio: a player with a loop at 44100", n) { play(44100, n); }
 BENCHMARK("audio: a setting that is set already", n) {
   auto chain = voice();
   for (std::uint64_t i = 0; i < n; ++i)

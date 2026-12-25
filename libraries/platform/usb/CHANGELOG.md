@@ -11,6 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`vtr/usb/socket.hpp`) say where a device is and what it is, in words (decision 0246).
   Hazards: `usb::sockets` has the controller to itself; `usb::stick` without a choice takes
   the first stick.
+- `usb::wish::reset`: a taker that says `may_wish_reset` can have the socket of its device
+  reset. `hub_watcher::look_at` and `root_watcher::meet_again` are under it. A program
+  without such a taker is unchanged to the byte.
+- The guide keeps a file on a stick with `fat::drive` (`usb_note`, and `usb_note_pi`, booted
+  on QEMU's Pi 3).
 - `usb::keyboards` (`vtr/usb/keyboards.hpp`, decision 0246): a taker that is every keyboard
   that is plugged in, as one queue of keys. Under it, `hid::keyboard::run(stop, buffer,
   read)` takes a buffer of the caller's, and calls it after each report. The guide's

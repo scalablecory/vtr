@@ -1,9 +1,8 @@
 // Finds the moment from which a machine draws a little more power than before, although every
 // reading looks as readings did all along, and draws it, an SVG picture.
-#include <cstdint>
 #include <cstdio>
 #include <random>
-#include <vtr/robust/change.hpp>
+#include <vtr/robust/creep.hpp>
 
 namespace robust = vtr::robust;
 
@@ -36,17 +35,16 @@ int main() {
   };
 
   // guide: creep
-  robust::cusum creep(0.5, 8); // ignore half a spread; call when the rest makes 8 spreads
-  for (std::uint64_t minute = 0; minute < readings; ++minute) {
-    const double watts = reading(int(minute));
-    std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"2\" fill=\"#257de0\"/>\n",
-                across(double(minute)), down(watts));
-    if (const auto alarm = creep.add((watts - usual) / spread, minute); alarm.direction != 0) {
+  robust::creep watch({.usual = usual, .spread = spread}); // 400 W and 10 W
+  for (int minute = 0; minute < readings; ++minute) {
+    const double watts = reading(minute);
+    std::printf("<circle cx=\"%.1f\" cy=\"%.1f\" r=\"2\" fill=\"#257de0\"/>\n", across(minute),
+                down(watts));
+    if (const auto found = watch.add(watts)) {
       std::printf("<path stroke=\"#f47230\" stroke-width=\"2.5\" d=\"M%.1f 50V276\"/>"
                   "<text x=\"%.1f\" y=\"44\" text-anchor=\"middle\" fill=\"#191919\">minute %d: "
-                  "%+.0f W since minute %d</text>\n",
-                  across(double(minute)), across(double(minute)), int(minute), alarm.shift * spread,
-                  int(alarm.onset));
+                  "%+.0f W for %d minutes now</text>\n",
+                  across(minute), across(minute), minute, found->by, int(found->readings_ago));
       break;
     }
   }

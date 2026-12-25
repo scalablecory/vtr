@@ -11,7 +11,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/io/address.hpp>
 
 namespace vtr::iphelper {
@@ -25,6 +27,20 @@ namespace vtr::iphelper {
 // Throws: io_failure when Windows refuses; std::bad_alloc.
 std::size_t name_servers(std::span<io::ipv4_address> out);
 std::size_t name_servers(std::span<io::ipv6_address> out);
+
+// How this machine finds names, for a resolver.
+struct name_settings {
+  std::vector<io::ipv6_address> servers; // as name_servers gives them, IPv4 ones mapped
+  // The suffixes that a short name is completed with (`printer` to printer.office.example),
+  // in Windows' order. The list that a user or a policy set for the whole machine, if there
+  // is one, and nothing else then. Else the machine's own domain, and then what each interface
+  // has, in the order of name_servers: its connection's suffix, then its list. An interface
+  // with servers and no suffix adds its servers alone. In UTF-8, each once.
+  std::vector<std::string> suffixes;
+  bool operator==(const name_settings&) const = default;
+};
+// Both, of one moment. Throws: as name_servers.
+name_settings read_name_settings();
 
 // The index of the connected interface by which IPv4 packets to the Internet leave, and the
 // one for IPv6 packets. Of the routes to an address outside, the longest counts, and of

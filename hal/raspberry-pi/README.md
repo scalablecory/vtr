@@ -4,14 +4,15 @@ Status: experimental (0.1.0). Decision 0246.
 
 Names: target `vtr::raspberry-pi`, include `<vtr/raspberry_pi/...>`, namespace `vtr::raspberry_pi`.
 
-New here? [USAGE.md](USAGE.md) reads a keyboard and a card on a Raspberry Pi 3.
+New here? [USAGE.md](USAGE.md) reads a keyboard and a card on a Raspberry Pi 3, and gets
+it on the network.
 
 A Raspberry Pi's parts as objects that start with one call, for a program that has the Pi
 to itself. Each is made of a chip driver ([sdhci](../sdhci/README.md),
-[dwc2](../dwc2/README.md)) and of what only the whole board knows: where its registers
-are, how its devices see the memory, what its firmware has to switch on, which pins go
-where, and which workaround this chip needs. It has no start-up code and no interrupt
-handler: those are the platform's.
+[dwc2](../dwc2/README.md), [lan95xx](../lan95xx/README.md)) and of what only the whole
+board knows: where its registers are, how its devices see the memory, what its firmware
+has to switch on, which pins go where, and which workaround this chip needs. It has no
+start-up code and no interrupt handler: those are the platform's.
 
 - The board: checked with the firmware before anything is touched, refused by its name
   when its chip is another one. The firmware's other answers (temperature, network
@@ -19,14 +20,18 @@ handler: those are the platform's.
 - The card slot: an `sd::high_speed_host` for `sd::card`.
 - The USB port: a `usb::host_controller` with split transactions, for `usb::sockets` and
   its takers.
+- The network socket: an `io::packet_device` that is such a taker, beside keyboards and
+  sticks. Behind it is the chip of a 3B, or a USB adapter with CDC-ECM. It starts the chip
+  when it comes, and again when it fails.
 - A start is whole or not at all, says in words why it failed, and may be tried again.
-- Both parts sleep between interrupts, and answer late, but do answer, when the interrupt
-  never comes.
+- The slot and the port sleep between interrupts, and answer late, but do answer, when the
+  interrupt never comes.
 - A simulated Pi, whose board stands where the real one does.
 
 API: `vtr/raspberry_pi/board.hpp` (`board`, `pi3`, `usb_interrupt`, `card_interrupt`),
 `vtr/raspberry_pi/card_slot.hpp` (`card_slot`), `vtr/raspberry_pi/usb_port.hpp`
-(`usb_port`), and for tests `vtr/raspberry_pi/testing/sim_pi.hpp` (`sim_pi`).
+(`usb_port`), `vtr/raspberry_pi/network_socket.hpp` (`network_socket`, `own_chip`,
+`ecm_adapter`), and for tests `vtr/raspberry_pi/testing/sim_pi.hpp` (`sim_pi`).
 
 ```cpp
 static pi::board<aarch64::noncoherent_memory> board(pi::pi3, time);
@@ -38,12 +43,13 @@ exec::run(time, work(usb), idle, interrupts, usb_line);
 
 Examples: `examples/raspberry_pi_first.cpp` on the simulated Pi, and
 `examples/raspberry_pi_desk.cpp`, the same program on a board, which a test boots on
-QEMU's.
+QEMU's. `examples/raspberry_pi_library.cpp` and `examples/raspberry_pi_library_pi.cpp` are
+such a pair with a keyboard and the network: an address by DHCP, and web requests.
 
 Standards: Broadcom's BCM2835 ARM Peripherals (the BCM2837's blocks are the same, at
 other addresses), and the Raspberry Pi firmware's property interface.
 
-Untrusted input: none of its own; what a card or a USB device says is read by `sd` and `usb`, which are fuzzed.
+Untrusted input: none of its own; what a card, a USB device or the network chip says is read by `sd`, `usb` and `lan95xx`, which are fuzzed.
 Footprint gate: `raspberry-pi_footprint`.
 
 ## Files
@@ -55,6 +61,9 @@ Footprint gate: `raspberry-pi_footprint`.
   `include/vtr/raspberry_pi/detail/card_slot_impl.hpp`.
 - `include/vtr/raspberry_pi/usb_port.hpp`: `usb_port`. Bodies in
   `include/vtr/raspberry_pi/detail/usb_port_impl.hpp`.
+- `include/vtr/raspberry_pi/network_socket.hpp`: `network_socket`, `own_chip`,
+  `ecm_adapter`, `network_socket_stats`. Bodies in
+  `include/vtr/raspberry_pi/detail/network_socket_impl.hpp`.
 - `include/vtr/raspberry_pi/testing/sim_pi.hpp`: the simulated Pi, made of the models of
   `bcm2835`, `sdhci`, `sd` and `dwc2`, with the interrupt lines between them and the
   program, and the faults.
@@ -64,8 +73,18 @@ Footprint gate: `raspberry-pi_footprint`.
 
 The board outlives its parts, and a part outlives what uses it. The devices write into the
 board (the firmware's answers) and into `usb_port` (the transfers) by themselves, so both
-are `static`. Nothing here allocates, and nothing is a coroutine. `start()` holds the core
-while the firmware answers, about a millisecond for each question, and at most a second.
+are `static`. `network_socket` is in memory that the controller writes into, too. Of the
+three only `network_socket` has coroutines. `start()` holds the core while the firmware
+answers, about a millisecond for each question, and at most a second.
+
+`network_socket` outlives the `usb::sockets` that it is given to. While nothing happens
+`run()` has six frames from the default pool, of 944 bytes together with Clang 20 on
+x86-64 and 1,240 with GCC 14. A start adds up to 4.4 and 2.7 KB. The driver keeps one
+buffer of the pool while the chip runs, and a start borrows one more. A frame that is
+refused is one start that failed. Sending and receiving allocate nothing, and own their
+buffers as [lan95xx](../lan95xx/README.md) and
+[usb](../../libraries/platform/usb/README.md) say. To end, stop `run()` and
+`sockets.run()`, wait for both, and shut the port down.
 
 Every device of this chip holds its interrupt until it was served. So a part is polled
 through `exec::on_line`, which opens the line again after the poll, and the platform's
@@ -95,9 +114,19 @@ controller then does not answer: some firmwares say so of one that is on. An emp
 and an empty socket are no errors of a start: `sd::card::init` says `not_connected`, and
 `usb::sockets` tells of nobody.
 
+`network_socket::start()` throws the rows about the firmware and the board. The chip's own
+trouble is no throw: `last_failure()` has the last one, and `run()` goes on trying.
+`receive()` and `try_transmit()` throw `io_failure` while there is no chip
+(`not_connected`; `io_failure` between the pull and the hub's word), and what the driver
+throws. A full send queue is a value, `no_buffer_space`.
+
 ## Limits and frames
 
 - One board and one part of each kind in a program.
+- `network_socket`: one chip or adapter at a time. It looks every 100 ms whether to start
+  one, a second after a start that failed. After three in a row the socket on the hub is
+  reset, unless it was for want of memory or of an address. An adapter with another
+  address than the first one is left alone.
 - `usb_port` is 35 KB, for the transfers. The other two are a few hundred bytes.
 - The board's registers are at the same place on the Raspberry Pi 3 A+, B and B+, the Zero
   2 W, the Compute Module 3 and the 2B from version 1.2 on. `pi3` stands for them all.
@@ -114,8 +143,7 @@ and an empty socket are no errors of a start: `sd::card::init` says `not_connect
 
 - The Raspberry Pi 1, the first 2B, the Zero and the Zero W (32-bit chips), and the 4 and
   5, whose devices are elsewhere: `start()` refuses them by name.
-- Keyboards and the network of a 3B at once: its Ethernet is a USB device that
-  `usb::sockets` does not take. `hal/lan95xx` drives it with the hub to itself.
+- The network chip of a 3B+, a LAN7800.
 - The radio on the slot's controller, and a card on the chip's other one
   (`bcm2835::sdhost`).
 - A keyboard behind a high-speed hub while the USB interrupt never fires: its transfers
@@ -131,6 +159,13 @@ and an empty socket are no errors of a start: `sd::card::init` says `not_connect
 - `raspberry_pi_usb_port_test`: 8 cases: a slow keyboard and a stick behind the hub, a
   dead line, nobody plugged in, the hub pulled out and back, a shutdown, no power, a
   controller that does not start.
+- `raspberry_pi_network_socket_test`: 16 cases: frames both ways beside a keyboard on one
+  interrupt, a dead line, a start that breaks at each request, a socket that is reset, a
+  cable and a chip that are pulled, a send that is cut, a shutdown, a stop, no address, no
+  memory, and adapters with CDC-ECM.
+- `kernel_guides_library_qemu` boots the library's example on QEMU's Raspberry Pi 3B: an
+  address by DHCP and two web requests over a CDC-ECM adapter, typed on a keyboard on the
+  same hub. QEMU has no LAN9514, so `own_chip` has met only its model.
 - `kernel_guides_desk_qemu` boots the board's example on QEMU's Raspberry Pi 3B, whose
   interrupts are bound; so do the guides' tests of `usb`, `dwc2` and `sdhci`. Nothing of
   it has run on a real Pi.
@@ -139,7 +174,8 @@ and an empty socket are no errors of a start: `sd::card::init` says `not_connect
 
 ## Benchmarks
 
-`raspberry_pi_bench` on an AMD Ryzen 9 5950X, `linux-clang`, load average 4.6 (not a quiet
-machine): a command to the card through `card_slot`, the simulated controller included,
-158 ns; the same through `sdhci`'s host, 157 ns; `next_deadline()` of a slot with nothing
-to do, 0.3 ns. So the object costs nothing that shows.
+`raspberry_pi_bench` (2026-12-25, AMD Ryzen 9 5950X under WSL2, `linux-clang`, not pinned,
+fastest of 5 runs, load average 0.83 to 0.97): a command to the card through `card_slot`,
+the simulated controller included, 144.0 ns; the same through `sdhci`'s host, 143.5 ns;
+`next_deadline()` of a slot with nothing to do, 0.4 ns. So the object costs nothing that
+shows.

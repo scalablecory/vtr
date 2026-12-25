@@ -1,0 +1,9 @@
+FAT: written
+exFAT: written
+exFAT, in a partition: written
+FAT twice: more than one partition of this disk could be meant: the program has to name one
+a new card: nothing known is on this disk: see that it is the right one
+somebody's films: this disk holds something that this program does not know: see that it is the right one
+pulled out: the disk failed to read or write: see that it is still connected, and try again
+put in again: the card was pulled out while something was written, and nothing shows that it is this program's: if it is yours, repair() it
+"it is mine": written

@@ -12,13 +12,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
-#include <vtr/block/legacy.hpp>
 #include <vtr/block/memory_device.hpp>
-#include <vtr/block/slice.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/task_awaiter.hpp>
-#include <vtr/fat/drive.hpp>
 #include <vtr/io/block.hpp>
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/partition/build.hpp>
@@ -204,83 +201,6 @@ auto run(Source& from, task<T> work) {
   }
   REQUIRE(done);
   return out;
-}
-
-// --- file systems ---
-
-// What the tests ask of a file system beside its drive: to put a volume on some blocks, and to
-// look at one with the volume's own calls.
-struct fat_kit {
-  static constexpr const char* name = "fat";
-  template <class D>
-  using drive = fat::drive<D>;
-  using error = fat::error;
-  using device = block::legacy::memory_device<>; // the old form until 13j's E9
-  using part = block::slice<device>;
-
-  struct volume {
-    explicit volume(card& of, std::uint64_t first = 0, std::uint64_t count = 0)
-        : bytes(of.bytes()), scratch(1u << 20), log(1u << 20),
-          dev({.volatile_cache = false}, bytes, {}, log),
-          blocks(dev, first, count == 0 ? dev.geometry().block_count - first : count) {}
-    std::vector<std::byte> bytes, scratch, log;
-    std::vector<std::byte> sectors = std::vector<std::byte>(8 * 512);
-    device dev;
-    part blocks;
-    fat::volume<part> vol;
-
-    void format(const char* label = "OTHER") {
-      REQUIRE(
-          run(dev, fat::format(blocks, std::span(sectors), {.label = label})).value->has_value());
-    }
-    bool mount(bool read_only = false) {
-      return run(dev, vol.mount(blocks, sectors, {.read_only = read_only})).value->has_value();
-    }
-    bool unmount() { return run(dev, vol.unmount()).value->has_value(); }
-    void put(std::string_view path, std::string_view text) {
-      auto file = run(dev, vol.open(path, {.create = true, .truncate = true}));
-      REQUIRE(file.value->has_value());
-      std::vector<std::byte> copy(text.size());
-      std::ranges::copy(std::as_bytes(std::span(text)), copy.begin());
-      lease data = lease::borrow(copy);
-      data.commit(static_cast<std::uint32_t>(copy.size()));
-      if (!text.empty())
-        REQUIRE(run(dev, vol.write(**file.value, 0, std::move(data))).value->first.has_value());
-      REQUIRE(run(dev, vol.sync()).value->has_value());
-    }
-    std::vector<std::string> names() {
-      std::vector<std::string> all;
-      auto place = vol.list(vol.root());
-      for (;;) {
-        const auto entry = run(dev, vol.next(place));
-        if (!entry.value->has_value())
-          return all;
-        all.emplace_back((*entry.value)->name_view());
-      }
-    }
-    // How many things are wrong with it, a mark among them.
-    unsigned faults() {
-      std::vector<std::uint64_t> bits(fat::check_bitmap_words(vol.geometry()));
-      const auto report = run(dev, fat::check(vol, std::span(bits)));
-      REQUIRE(report.value->has_value());
-      return !(*report.value)->clean() + (*report.value)->dirty;
-    }
-  };
-};
-
-inline std::string text_of(const std::optional<std::string_view>& found) {
-  return found ? std::string(*found) : "(none)";
-}
-
-// A file as a new drive loads it, which knows nothing: "(none)", or what load() threw.
-template <class Kit>
-std::string loaded(card& from, std::string_view path, drive::options how = {}) {
-  slot in;
-  in.put(from);
-  typename Kit::template drive<slot> look(in, how);
-  std::vector<char> memory(100'000);
-  const auto got = run(in, look.load(path, std::span(memory)));
-  return got.ok() ? text_of(*got.value) : got.text;
 }
 
 } // namespace drive_tests

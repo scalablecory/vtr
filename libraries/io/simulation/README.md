@@ -14,7 +14,8 @@ devices with latency and faults. The same seed and inputs produce the same event
 so a failure reproduces exactly. The devices implement the async-io contracts through
 the same op-table ownership machinery as the io_uring backend.
 
-- a world of totally ordered events with a replayable trace hash;
+- a world of totally ordered events with a replayable trace hash, and its clock, which
+  stands still between events or moves on at each reading;
 - simulated byte streams, datagram networks and Ethernet segments;
 - allocation failure injection for memory providers, and a page source that refuses on a
   schedule for a twin's pools.
@@ -109,6 +110,9 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
 - **A loop of your own over `world::wait` can spin:** `wait` with no event and no deadline
   returns at once. `exec::run` panics there and says what waits (`world::stalled`), and
   `world::run` returns false; a hand-written loop checks `pending_events()`.
+- **The clock stands still while code runs:** code that reads it twice and needs both
+  readings to agree passes here and fails or spins on a machine. A test of such code calls
+  `virtual_clock::move_at_each_reading`; then its checks of times leave room for the steps.
 - **`who_waits` knows the devices, not the tasks.** Tasks that wait for each other, for an
   event, a queue or a `when_all`, are only counted, and only those of
   `executor::spawn`. Beside a source that tells no `next_deadline()` nothing is

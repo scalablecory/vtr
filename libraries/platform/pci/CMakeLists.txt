@@ -4,11 +4,13 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME pci KIND portable HEADER_ONLY DEPS core)
 vtr_test(NAME pci_test SOURCES tests/pci_test.cpp tests/topology_test.cpp tests/pcie_test.cpp
-  tests/pci_host_test.cpp DEPS pci)
+  tests/pci_host_test.cpp tests/pci_kind_test.cpp tests/pci_reset_test.cpp DEPS pci)
 vtr_example(NAME pci_list SOURCES examples/pci_list.cpp DEPS pci
   OUTPUT examples/pci_list.out ARGS ${CMAKE_CURRENT_SOURCE_DIR}/examples/q35.txt FOOTPRINT pci)
 vtr_example(NAME pci_assign SOURCES examples/pci_assign.cpp DEPS pci
   OUTPUT examples/pci_assign.out)
+vtr_example(NAME pci_start SOURCES examples/pci_start.cpp DEPS pci
+  OUTPUT examples/pci_start.out)
 vtr_example(NAME pci_reset SOURCES examples/pci_reset.cpp DEPS pci
   OUTPUT examples/pci_reset.out)
 vtr_example(NAME pci_image SOURCES examples/pci_image.cpp DEPS pci BOARD aarch64)

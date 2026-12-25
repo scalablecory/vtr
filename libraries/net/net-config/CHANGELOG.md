@@ -11,8 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   name, and `find`, which gives a neighbor's address.
 - `service_browser` tells which services of one type come, move and go, beside a
   `machine_name`; `lone_service_browser` does without one.
+- `resolver`: names to addresses, asked of the name servers that came with the machine's
+  address, or with those of several address objects.
 - `address_loss_report` and `router_flags_report`: the stack's hooks as objects, for a
   program that runs `dhcp::client` or `dhcp6::client` itself.
 - Known hazards: "An address is no proof of a cable", "Whoever answers is believed", "Two
   reports alone on one stack", "`any_address` attaches the card anew", "The trouble is that of
-  the last question", "One name on a stack", "The machine tells everybody about itself".
+  the last question", "One name on a stack", "The machine tells everybody about itself", "A
+  resolver believes the servers that it was told of".

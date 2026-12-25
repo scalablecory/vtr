@@ -7,11 +7,12 @@ vtr_test(NAME block_test SOURCES tests/block_test.cpp DEPS block pools)
 vtr_test(NAME block_power_test SOURCES tests/block_power_test.cpp DEPS block)
 vtr_test(NAME block_cache_test SOURCES tests/block_cache_test.cpp DEPS block)
 vtr_test(NAME block_run_test SOURCES tests/block_run_test.cpp DEPS block)
-vtr_test(NAME block_scores_test SOURCES tests/block_scores_test.cpp examples/scores.hpp DEPS block)
-vtr_example(NAME block_first SOURCES examples/block_first.cpp examples/scores.hpp DEPS block
-  OUTPUT examples/block_first.out FOOTPRINT block)
-vtr_example(NAME block_file SOURCES examples/block_file.cpp examples/scores.hpp
+vtr_test(NAME block_image_test SOURCES tests/block_image_test.cpp examples/write_image.hpp
+  DEPS block)
+vtr_example(NAME block_first SOURCES examples/block_first.cpp examples/write_image.hpp
+  DEPS block executor OUTPUT examples/block_first.out FOOTPRINT block)
+vtr_example(NAME block_file SOURCES examples/block_file.cpp examples/write_image.hpp
   DEPS block uring executor OUTPUT examples/block_file.out DRIVER examples/block_file.py)
-vtr_example(NAME block_trouble SOURCES examples/block_trouble.cpp examples/scores.hpp DEPS block
-  OUTPUT examples/block_trouble.out)
+vtr_example(NAME block_trouble SOURCES examples/block_trouble.cpp examples/write_image.hpp
+  DEPS block OUTPUT examples/block_trouble.out)
 vtr_benchmark(NAME block_bench SOURCES benchmarks/block_bench.cpp DEPS block)

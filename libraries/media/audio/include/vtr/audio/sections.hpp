@@ -16,41 +16,28 @@
 #include <span>
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/signal_filter/section.hpp>
+#include <vtr/signal_filter/settling.hpp>
 
 namespace vtr::audio {
 namespace detail {
 inline constexpr double glide_seconds = 0.02; // from one setting to the next
-// A changed filter runs unheard for so many of its slowest time constants, and no longer
-// than so many seconds: then it is within a thousandth of one that always ran (the test
-// "a changed filter is within a thousandth ..." holds it).
-inline constexpr double unheard_times = 7, most_unheard_seconds = 10;
+// A changed filter runs unheard until it has settled (`signal_filter::settled_times`), and no
+// longer than this: then it is within a thousandth of one that always ran (the test "a changed
+// filter is within a thousandth ..." holds it).
+inline constexpr double most_unheard_seconds = 10;
 inline constexpr double nothing = 1e-60; // far below any `float`, and above slow numbers
 
 inline std::uint32_t glide_frames(double rate) noexcept {
   return static_cast<std::uint32_t>(std::max(1.0, rate * glide_seconds));
 }
 
-// How many frames the slowest part of a filter takes to fall to 1/e.
-template <std::size_t Sections>
-double slowest(const std::array<signal_filter::section_coefficients, Sections>& filter) noexcept {
-  double radius = 0; // of the pole that is farthest out
-  for (const auto& one : filter) {
-    const double under = one.a1 * one.a1 - 4 * one.a2;
-    radius = std::max(radius, under < 0 ? fmath::sqrt(one.a2)
-                                        : (fmath::fabs(one.a1) + fmath::sqrt(under)) / 2);
-  }
-  if (radius >= 1) // so near to it that rounding says 1, as with a q of 1e-9
-    return fmath::inf;
-  return radius > 0 ? -1 / fmath::log(radius) : 0;
-}
 // How many frames a filter that starts from silence runs before it is heard.
 template <std::size_t Sections>
 std::uint32_t
 unheard_frames(const std::array<signal_filter::section_coefficients, Sections>& filter,
                double rate) noexcept {
-  return static_cast<std::uint32_t>(
-             std::min(unheard_times * slowest(filter), most_unheard_seconds * rate)) +
-         1;
+  const double frames = signal_filter::settled_times * signal_filter::time_constant(filter);
+  return static_cast<std::uint32_t>(std::min(frames, most_unheard_seconds * rate)) + 1;
 }
 } // namespace detail
 

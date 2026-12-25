@@ -1,5 +1,5 @@
-// Fault injection for code that takes an alloc::arena (decision 0114 item 6): an
-// arena_memory whose heap counts blocks, fails the k-th take, refuses every take, refuses a
+// Fault injection for code that takes an alloc::arena (decision 0114 item 6): a
+// page_supply whose heap counts blocks, fails the k-th take, refuses every take, refuses a
 // take while `max_live` blocks are out, and poisons a block with 0xdd before freeing it.
 //
 // With no pool and `page_bytes` 0 (the default here) no request fits a page, so every
@@ -16,7 +16,7 @@
 
 namespace vtr::alloc::testing {
 
-// An arena_memory over a counting, failing, poisoning heap. Neither copied nor moved: the
+// A page_supply over a counting, failing, poisoning heap. Neither copied nor moved: the
 // memory points at it. Every arena over it must be released before it is destroyed.
 class test_memory {
 public:
@@ -36,8 +36,8 @@ public:
   test_memory& operator=(const test_memory&) = delete;
 
   // What arenas draw from; its `stats` are the arenas' counts.
-  [[nodiscard]] arena_memory& memory() noexcept { return memory_; }
-  operator arena_memory&() noexcept { return memory_; } // NOLINT(google-explicit-constructor)
+  [[nodiscard]] page_supply& memory() noexcept { return memory_; }
+  operator page_supply&() noexcept { return memory_; } // NOLINT(google-explicit-constructor)
 
   std::size_t fail_at = 0;         // the take (counted from 1) that fails; 0: none
   bool none = false;               // refuse every take
@@ -72,7 +72,7 @@ private:
     ::operator delete(p, std::align_val_t{align});
   }
 
-  arena_memory memory_{};
+  page_supply memory_{};
 };
 
 } // namespace vtr::alloc::testing

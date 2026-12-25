@@ -26,5 +26,21 @@
   "to": "",
   "test": "barrier_test",
   "why": "the trace counts dma_wmb"
+ },
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "before_device() noexcept { dma_wmb(); }",
+  "to": "before_device() noexcept { dma_rmb(); }",
+  "test": "barrier_test",
+  "filter": "dma_order puts",
+  "why": "the device is told before the stores are there"
+ },
+ {
+  "file": "hal/barrier/include/vtr/barrier/dma.hpp",
+  "from": "after_device() noexcept { dma_rmb(); }",
+  "to": "after_device() noexcept { dma_wmb(); }",
+  "test": "barrier_test",
+  "filter": "dma_order puts",
+  "why": "the data is loaded before the word that it is there"
  }
 ]

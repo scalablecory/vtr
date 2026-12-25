@@ -102,6 +102,10 @@ more than one core, and a heap.
   default pool, but no x86-64, AArch64, UEFI or general-purpose heap code, no `malloc`
   and no static constructors.
 - `cm_runtime_bench_qemu`: the costs below.
+- `cm_gpsdo_second_qemu` (`benchmarks/gpsdo_second.cpp`): a `gpsdo::clock` and an
+  `ensemble_clock` of three receivers keep the lock for 1200 s within the 16 KiB stack,
+  and a second of each takes at most about a tenth more instructions than it did (163,272
+  and 1,843,318), which QEMU counts.
 - The freestanding link probe links every compiled portable library and driver against
   this runtime (decision 0038).
 
@@ -120,6 +124,16 @@ these are emulator costs, comparable between runs only):
 | memcpy 256 B (bytewise) | 1584 to 1599 |
 
 The clock read is dominated by TCG's MMIO exits. On silicon it is two APB reads.
+
+`cm_gpsdo_second` prints the instructions of a second of `gpsdo`'s clocks (numbers in
+`libraries/time/gpsdo/README.md`) if QEMU counts them. They are the same in each run. The
+second command gives those of the whole run by function:
+
+```sh
+image=build/qemu-cortex-m/vtr/mps2-an505/cm_gpsdo_second.elf
+tools/test-runner/qemu_run.py --arch cortex-m --icount --image $image
+tools/perf/insn.py --image $image
+```
 
 Image size (`llvm-size-20`, MinSizeRel):
 

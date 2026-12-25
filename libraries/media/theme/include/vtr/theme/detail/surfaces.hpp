@@ -52,7 +52,10 @@ template <class Color>
 constexpr bool some_text_on(const surface_colors<Color>& all, double ratio) noexcept {
   needed_contrasts<Color> needed;
   needed.add(all.value, ratio);
-  return needed.met_by(0) || needed.met_by(1);
+  double margin = 1;
+  if constexpr (rounded_by_screens<Color>)
+    margin = screens_of<Color>::room; // the bytes of a surface have it too
+  return needed.met_by(0, margin) || needed.met_by(1, margin);
 }
 
 // The three, where `usual` has their usual colors but for those given. A surface that follows

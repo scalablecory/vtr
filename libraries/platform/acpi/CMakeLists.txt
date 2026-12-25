@@ -3,7 +3,7 @@ project(vtr-acpi VERSION 0.4.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME acpi KIND portable HEADER_ONLY)
-vtr_test(NAME acpi_test SOURCES tests/acpi_test.cpp DEPS acpi)
+vtr_test(NAME acpi_test SOURCES tests/acpi_test.cpp tests/acpi_questions_test.cpp DEPS acpi)
 # The memory of QEMU's q35 where its firmware left the tables: the RSDP, then the tables.
 set(q35 f5290 ${CMAKE_CURRENT_SOURCE_DIR}/examples/q35-rsdp.bin
   ffe23b4 ${CMAKE_CURRENT_SOURCE_DIR}/examples/q35-tables.bin)

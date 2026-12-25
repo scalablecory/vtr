@@ -237,14 +237,9 @@ TEST_CASE("player: a mono sound goes to every loudspeaker, and what does not fit
   odd.samples.pop_back();
   auto nothing = one;
   nothing.channels = 0;
-  auto faster = one;
-  faster.rate = 2 * rate;
   CHECK(to.play(two) == no(error::other_channels));
   CHECK(to.play(nothing) == no(error::other_channels));
   CHECK(to.play(odd) == no(error::partial_frame));
-  CHECK(to.fade_to(faster, audio::duration(1.0)) == no(error::other_rate));
-  faster.rate = std::numeric_limits<double>::quiet_NaN();
-  CHECK(to.play(faster) == no(error::other_rate));
   CHECK(next(to, 1) == std::vector<float>(3, 0.005f)); // the first one goes on
   audio::player mono(audio::mono(rate));
   CHECK(mono.play(two) == no(error::other_channels));

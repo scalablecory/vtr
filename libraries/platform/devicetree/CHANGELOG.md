@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The board in a question each (decision 0250): `blob::memory()`, `usable_memory(also)`,
+  `cpus(out)`, `console()`, `where()`, and `blob::at(address, limit)` for a boot loader's
+  pointer. `blob::nodes()`, `blob::compatible(name)` and `node::children()` are for a
+  `for` loop, and give nodes in use only, or `every` one. `node::text(name)`,
+  `node::in_use()`, and `dma_address(node, address, size)` for a whole buffer.
+  `usable_memory` has reasons of its own, `memory_error`. `node` and `property` are in
+  `node.hpp`, which `devicetree.hpp` includes. The guide's programs use the new calls. The
+  hazard "reserved memory is only listed" is gone. New ones: "`usable_memory` knows only
+  what the tree says", "`blob::at` cannot check that `limit` bytes can be read" and "not
+  every processor that `cpus` gives as `in_use` runs".
 - `describe(error)` returns a `const char*`, as every library's does, in place of a
   `string_view`; its texts are for the person who runs the program, and "device tree: " no
   longer stands in front of them. `error` and `describe` are in `error.hpp`, which

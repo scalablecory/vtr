@@ -172,8 +172,8 @@ stay on programmed I/O.
 - `sdhci_status_fuzz`: hostile status bits and controller faults while requests run, for a
   memory card and an SDIO card, each by the data port and by ADMA2.
 - QEMU: `rpi_3b_sd_qemu` and `rpi_3b_no_card_qemu` by programmed I/O, the guide's code by
-  `kernel_guides_sd_qemu` and `kernel_guides_no_sd_qemu`; `kernel_sd_pci_virt_qemu`, an
-  `sdhci-pci`, by ADMA2.
+  `kernel_guides_sd_qemu`, `kernel_guides_no_sd_qemu` and `kernel_guides_card_log_qemu`;
+  `kernel_sd_pci_virt_qemu`, an `sdhci-pci`, by ADMA2.
 
 Per-test evidence is in `tests/README.md`; the mutation specs, each killed, are in
 `tests/mutations.json`.

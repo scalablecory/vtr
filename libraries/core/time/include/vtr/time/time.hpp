@@ -37,7 +37,9 @@ constexpr std::int64_t sat_div(std::int64_t a, std::int64_t b) noexcept {
 }
 } // namespace detail
 
-// Signed nanosecond count.
+// Signed nanosecond count. It is made from and scaled by whole numbers: a floating value
+// is refused, here and by nanoseconds() to seconds(), since its fraction would be lost
+// (seconds(0.5) would be no time at all).
 struct duration {
   std::int64_t ns = 0;
 
@@ -46,6 +48,10 @@ struct duration {
   constexpr duration operator-(duration o) const noexcept { return {detail::sat_sub(ns, o.ns)}; }
   constexpr duration operator*(std::int64_t k) const noexcept { return {detail::sat_mul(ns, k)}; }
   constexpr duration operator/(std::int64_t k) const noexcept { return {detail::sat_div(ns, k)}; }
+  template <std::floating_point F>
+  duration operator*(F) const = delete;
+  template <std::floating_point F>
+  duration operator/(F) const = delete;
   constexpr duration& operator+=(duration o) noexcept { return *this = *this + o; }
   constexpr duration& operator-=(duration o) noexcept { return *this = *this - o; }
   [[nodiscard]] constexpr std::int64_t count_ms() const noexcept { return ns / 1'000'000; }
@@ -59,6 +65,14 @@ constexpr duration nanoseconds(std::int64_t v) noexcept { return {v}; }
 constexpr duration microseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000)}; }
 constexpr duration milliseconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000)}; }
 constexpr duration seconds(std::int64_t v) noexcept { return {detail::sat_mul(v, 1'000'000'000)}; }
+template <std::floating_point F>
+duration nanoseconds(F) = delete;
+template <std::floating_point F>
+duration microseconds(F) = delete;
+template <std::floating_point F>
+duration milliseconds(F) = delete;
+template <std::floating_point F>
+duration seconds(F) = delete;
 
 // A point on one monotonic clock: nanoseconds since that clock's (arbitrary) epoch.
 struct instant {

@@ -3,6 +3,7 @@
 #include <string_view>
 
 #include "names.hpp"
+#include "screens.hpp"
 
 namespace studio {
 
@@ -74,14 +75,9 @@ int most_clear(design trial) noexcept {
   for (int members = trial.charted - 1; members >= fewest_series; --members) {
     chart(trial, members);
     const theme::recipe whole = trial.built();
-    const theme::by_mode<theme::palette> colors = theme::derive(whole);
     bool clear = true;
-    for (const theme::mode shown : {theme::light, theme::dark}) {
-      for (const finding& each : theme::check(whole, colors[shown]))
-        clear = clear && each.first.name != series.name;
-      for (const finding& each : theme::remarks(whole, colors[shown]))
-        clear = clear && each.first.name != series.name;
-    }
+    for (const note& each : find_notes(whole, theme::derive_wide(whole)))
+      clear = clear && each.found.first.name != series.name;
     if (clear)
       return members;
   }
@@ -90,19 +86,85 @@ int most_clear(design trial) noexcept {
 
 // The name alone for a member of the chart's set: a set is left as one.
 role left_as(const role& who) noexcept { return who.name == series.name ? series : who; }
+
+template <class Color>
+finding narrowed(const theme::basic_finding<Color>& of) noexcept {
+  finding out;
+  out.what = static_cast<kind>(of.what);
+  out.first = of.first;
+  out.second = of.second;
+  out.first_color = theme::hex::rounded(theme::tone_of(of.first_color));
+  out.second_color = theme::hex::rounded(theme::tone_of(of.second_color));
+  out.got = of.got;
+  out.needed = of.needed;
+  out.who = of.who;
+  return out;
+}
+
+// Adds what is said of one theme with this weight: to the note of a narrower gamut, when that
+// has the same.
+template <class Color>
+void add_notes(note_list& out, const theme::recipe& whole,
+               const theme::basic_palette<Color>& colors, weight now, theme::gamut on,
+               theme::gamut widest) noexcept {
+  const auto found =
+      now == weight::fault ? theme::check(whole, colors) : theme::remarks(whole, colors);
+  for (const auto& each : found) {
+    const finding plain = narrowed(each);
+    if (now != weight::fault && weight_of(plain) != now)
+      continue;
+    note* known = nullptr;
+    for (int i = 0; i < out.count; ++i)
+      if (note& other = out.items[i]; other.shown == colors.shown && other.matters == now &&
+                                      is_about(other.found, plain) &&
+                                      (now != weight::fault || other.found.second == plain.second))
+        known = &other;
+    if (known != nullptr && on > theme::gamut::srgb) {
+      known->on[static_cast<int>(on)] = true;
+      continue;
+    }
+    note made{.shown = colors.shown, .matters = now, .found = plain, .widest = widest};
+    made.on[0] = false;
+    made.on[static_cast<int>(on)] = true;
+    out.add(made);
+  }
+}
+
+// On which screens a note is so, when not on all that the theme is for.
+sentence& add_screens(sentence& out, const note& what) noexcept {
+  const int kinds = static_cast<int>(what.widest) + 1;
+  int count = 0;
+  for (int i = 0; i < kinds; ++i)
+    count += what.on[i];
+  if (count == kinds)
+    return out;
+  out.add(out.length == 0 ? "Only on " : " Only on ");
+  for (int i = 0, left = count; i < kinds; ++i)
+    if (what.on[i])
+      out.add(name_of(static_cast<theme::gamut>(i))).add(--left > 0 ? " and " : " screens.");
+  return out;
+}
+
+bool passes(const theme::recipe& whole, theme::mode shown) noexcept {
+  const theme::wide_palette colors = theme::derive_wide(whole, shown);
+  return theme::check(whole, colors.srgb).ok() &&
+         (colors.widest < theme::gamut::p3 || theme::check(whole, colors.p3).ok()) &&
+         (colors.widest < theme::gamut::rec2020 || theme::check(whole, colors.rec2020).ok());
+}
 } // namespace
 
 note_list find_notes(const theme::recipe& whole,
-                     const theme::by_mode<theme::palette>& colors) noexcept {
+                     const theme::by_mode<theme::wide_palette>& colors) noexcept {
   note_list out;
-  for (const theme::mode shown : {theme::light, theme::dark})
-    for (const finding& each : theme::check(whole, colors[shown]))
-      out.add({shown, weight::fault, each});
-  for (const weight now : {weight::remark, weight::worth_knowing})
-    for (const theme::mode shown : {theme::light, theme::dark})
-      for (const finding& each : theme::remarks(whole, colors[shown]))
-        if (weight_of(each) == now)
-          out.add({shown, now, each});
+  for (const weight now : {weight::fault, weight::remark, weight::worth_knowing})
+    for (const theme::mode shown : {theme::light, theme::dark}) {
+      const theme::wide_palette& all = colors[shown];
+      add_notes(out, whole, all.srgb, now, theme::gamut::srgb, all.widest);
+      if (all.widest >= theme::gamut::p3)
+        add_notes(out, whole, all.p3, now, theme::gamut::p3, all.widest);
+      if (all.widest >= theme::gamut::rec2020)
+        add_notes(out, whole, all.rec2020, now, theme::gamut::rec2020, all.widest);
+    }
   return out;
 }
 
@@ -157,7 +219,7 @@ sentence numbers(const note& what) noexcept {
   case kind::contrast:
   case kind::blends:
     out.add("Contrast ").add_decimal(found.got).add(". It needs ");
-    return out.add_decimal(found.needed, 1).add(".");
+    return add_screens(out.add_decimal(found.needed, 1).add("."), what);
   case kind::unseen:
   case kind::apart:
   case kind::alike:
@@ -167,24 +229,26 @@ sentence numbers(const note& what) noexcept {
     if (found.what == kind::alike)
       out.add(found.first.name == series.name ? " The labels in the chart help."
                                               : " A word or an icon helps, too.");
-    return out;
+    return add_screens(out, what);
   case kind::close:
-    return out.add("Give one of them an icon or an outline, or move one.");
+    return add_screens(out.add("Give one of them an icon or an outline, or move one."), what);
   default:
-    return out;
+    return add_screens(out, what);
   }
 }
 
 way_list ways_out(const design& what, const theme::recipe& whole, const note& of) noexcept {
   way_list out;
   const finding& found = of.found;
-  const theme::palette colors = theme::derive(whole, of.shown);
+  const theme::wide_palette colors = theme::derive_wide(whole, of.shown);
+  constexpr theme::gamut widest = theme::gamut::rec2020;
   const bool fault = of.matters == weight::fault;
 
   if (found.what == kind::faint || found.what == kind::wordless) {
-    const theme::recipe trial = whole.instead(of.shown, found.first, found.second_color);
-    if (theme::check(trial, theme::derive(trial, of.shown)).ok())
-      out.add({way::kind::exact, found.first, found.second_color});
+    const theme::given_color exact =
+        color_on(colors, widest, found.second).value_or(found.second_color);
+    if (passes(whole.instead(of.shown, found.first, exact), of.shown))
+      out.add({way::kind::exact, found.first, exact});
   } else {
     constexpr double far = 0.35; // black for white is no shade that somebody wants
     for (const role& who : {found.first, found.second}) {
@@ -196,9 +260,9 @@ way_list ways_out(const design& what, const theme::recipe& whole, const note& of
                                          : theme::repair(whole, of.shown, who, found);
       if (!better || better->moved > far)
         continue;
-      const double before = theme::tone_of(*colors.find(who))[0];
+      const double before = exactly(*color_on(colors, widest, who))[0];
       out.add({way::kind::shade, who, better->value, better->moved,
-               theme::tone_of(better->value)[0] > before});
+               exactly(better->value)[0] > before});
     }
     if (out.count == 2 && out.items[1].moved < out.items[0].moved) {
       const way nearer = out.items[1];
@@ -238,22 +302,21 @@ sentence say(const way& out) noexcept {
   return words.add("Leave it as it is");
 }
 
-sample show(const note& what, const theme::palette& colors) noexcept {
+sample show(const note& what, const theme::wide_palette& colors, theme::gamut on) noexcept {
   const finding& found = what.found;
-  const theme::hex text = colors.find(roles::text).value_or(theme::hex{});
-  sample out{.front = colors.find(found.first).value_or(found.first_color),
-             .behind = colors.find(found.second).value_or(found.second_color),
-             .on_front = text};
+  sample out{.front = color_on(colors, on, found.first).value_or(found.first_color),
+             .behind = color_on(colors, on, found.second).value_or(found.second_color),
+             .on_front = color_on(colors, on, roles::text).value_or(theme::hex{})};
   if (found.what == kind::contrast)
     out.drawn = sample::kind::text;
   if (found.what != kind::blends && found.what != kind::unseen)
     return out;
   out.drawn = sample::kind::button;
-  constexpr std::string_view on = "on-";
-  for (int i = 0; i < colors.count; ++i)
-    if (const std::string_view name = colors.who[i].name;
-        name.starts_with(on) && name.substr(on.size()) == found.first.name)
-      out.on_front = colors.value[i];
+  constexpr std::string_view text_on = "on-";
+  for (const named_role& each : named_roles)
+    if (const std::string_view name = each.who.name;
+        name.starts_with(text_on) && name.substr(text_on.size()) == found.first.name)
+      out.on_front = color_on(colors, on, each.who).value_or(out.on_front);
   return out;
 }
 
@@ -278,14 +341,14 @@ bool take(design& what, const note& of, const way& out) noexcept {
   constexpr int surfaces = 3;
   for (int asked = 0; asked < surfaces; ++asked) {
     const theme::recipe whole = what.built();
-    const theme::report left = theme::remarks(whole, theme::derive(whole, of.shown));
-    const finding* worst = nullptr;
-    for (const finding& each : left)
-      if (is_about(each, found))
+    const note_list left = find_notes(whole, theme::derive_wide(whole));
+    const note* worst = nullptr;
+    for (const note& each : left)
+      if (each.shown == of.shown && is_about(each.found, found))
         worst = &each;
     if (worst == nullptr)
       return true;
-    if (!leave(what, worst->first, worst->second))
+    if (!leave(what, worst->found.first, worst->found.second))
       return false;
   }
   return true;
