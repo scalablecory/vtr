@@ -1,5 +1,5 @@
 // virtio-net's init called again: on a driver that runs, with the next device, and after a
-// device of several pairs has failed; and the words for what init answers.
+// device of several pairs has failed; the settings it takes, and the words for what it answers.
 #include "net_fixture.hpp"
 #include "sim_device.hpp"
 
@@ -21,6 +21,16 @@ using fixture = virtio::testing::net_fixture;
 TEST_CASE("virtio: each error of init has words") {
   using virtio::init_error;
   CHECK_EQ(vtr::testing::error_text_fault(init_error::no_version_1, init_error::bad_queue), "");
+}
+
+TEST_CASE("virtio: valid() says which queue sizes init takes as they are written") {
+  using virtio::net_config;
+  CHECK(net_config{}.valid());
+  CHECK(net_config{.queue_size = 2}.valid());
+  for (const std::uint16_t size : std::array<std::uint16_t, 5>{0, 1, 3, 192, 512})
+    CHECK(!net_config{.queue_size = size}.valid());
+  CHECK(fixture(sim_net_device::options(), 2).ok);
+  CHECK(!fixture(sim_net_device::options(), 1).ok);
 }
 
 TEST_CASE("virtio: a device that left the bus gives its buffers back, and init refuses it") {

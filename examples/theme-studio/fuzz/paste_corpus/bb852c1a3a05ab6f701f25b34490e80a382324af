@@ -1,0 +1,2 @@
+#pragma once
+ constexpr auto brad=theme::from(0X0F766E).partner(0xfbBe0b)-pae;

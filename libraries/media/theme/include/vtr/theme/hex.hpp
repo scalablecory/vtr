@@ -3,6 +3,7 @@
 // in a style sheet and in the message of a failed check.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <type_traits>
 
@@ -52,8 +53,25 @@ struct hex {
   // "#rrggbb".
   [[nodiscard]] constexpr color::hex_text css() const noexcept { return color::to_hex(code); }
 
+  // What theme::fitted gives. A theme's compiler is written for any type of color that has
+  // this, as<Space>(), css(), tone_of and luminance, and that a hex converts to.
+  [[nodiscard]] static constexpr hex fitted(tone wanted) noexcept {
+    const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
+    if (wanted[1] > 0)
+      wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
+    wanted[0] = lightness;
+    return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))};
+  }
+
   friend constexpr bool operator==(hex, hex) = default;
 };
+
+namespace detail {
+template <class Color>
+concept shown_color = requires(tone wanted) {
+  { Color::fitted(wanted) } -> std::same_as<Color>;
+};
+} // namespace detail
 
 // A color as lightness, chroma and hue. A grey has chroma 0 and hue 0, without the traces
 // that rounding leaves.
@@ -67,13 +85,7 @@ struct hex {
 
 // The color a screen shows for a tone: the lightness and the hue as asked, the chroma cut to
 // what sRGB has there.
-[[nodiscard]] constexpr hex fitted(tone wanted) noexcept {
-  const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
-  if (wanted[1] > 0)
-    wanted[1] = color::max_chroma<color::srgb>(lightness, wanted[2], wanted[1]);
-  wanted[0] = lightness;
-  return hex{color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))};
-}
+[[nodiscard]] constexpr hex fitted(tone wanted) noexcept { return hex::fitted(wanted); }
 
 // The relative luminance of a color as shown, 0 to 1.
 [[nodiscard]] constexpr double luminance(hex value) noexcept {
@@ -82,6 +94,11 @@ struct hex {
 
 // WCAG 2's contrast ratio, 1 to 21, of the two colors as shown.
 [[nodiscard]] constexpr double contrast(hex one, hex other) noexcept {
+  return color::contrast_of_luminance(luminance(one), luminance(other));
+}
+// The same for two colors of another type.
+template <detail::shown_color Color>
+[[nodiscard]] constexpr double contrast(const Color& one, const Color& other) noexcept {
   return color::contrast_of_luminance(luminance(one), luminance(other));
 }
 
@@ -113,7 +130,9 @@ struct sights {
     for (int i = 0; i < kinds; ++i)
       by[i] = sight(light, each[i]);
   }
-  constexpr explicit sights(hex value) noexcept : sights(value.as<color::srgb_linear>()) {}
+  template <shown_color Color>
+  constexpr explicit sights(const Color& value) noexcept
+      : sights(value.template as<color::srgb_linear>()) {}
 };
 
 // The distance to the vision that tells the two apart worst.
@@ -132,6 +151,13 @@ constexpr double least_distance(const sights& a, const sights& b) noexcept {
                                           vision who = vision::normal) noexcept {
   return color::delta_e_ok(detail::sight(one.as<color::srgb_linear>(), who),
                            detail::sight(other.as<color::srgb_linear>(), who));
+}
+
+template <detail::shown_color Color>
+[[nodiscard]] constexpr double difference(const Color& one, const Color& other,
+                                          vision who = vision::normal) noexcept {
+  return color::delta_e_ok(detail::sight(one.template as<color::srgb_linear>(), who),
+                           detail::sight(other.template as<color::srgb_linear>(), who));
 }
 
 // The same to the vision that tells the two apart worst.

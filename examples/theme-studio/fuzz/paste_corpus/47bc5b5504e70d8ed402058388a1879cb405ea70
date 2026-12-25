@@ -1,0 +1,10 @@
+#includevtr/hees;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto loo= theme::from(0x6d28d9)
+.exempt(series, accent)
+  .add(series, theme::distinct()
+      .clear_of({success, warning, danger, info}) .readable_on(surface, theme::for_marks))
+  .exempt(accent, danger)
+  ;

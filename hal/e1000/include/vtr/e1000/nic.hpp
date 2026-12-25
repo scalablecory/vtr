@@ -232,7 +232,23 @@ concept chip = requires(regs::block<B>& r, const nic_config& cfg, std::byte* d, 
   { C::tx_done(cd) } -> std::same_as<bool>;
 };
 
-template <regs::bus B, machine::dma_domain Dma, class Chip>
+// What nic_device asks of its surroundings, when it has only the card: waits that are bounded by
+// counts of register reads, and no way to end the card's DMA but the card's own reset. card.hpp
+// has the other.
+struct counted_waits {
+  static constexpr bool ends_dma = false;
+  using owner = counted_waits;
+  // Whether `done()` became true within `polls` looks.
+  template <class Done>
+  static bool until(std::uint32_t polls, Done done) noexcept {
+    for (std::uint32_t i = 0; i < polls; ++i)
+      if (done())
+        return true;
+    return false;
+  }
+};
+
+template <regs::bus B, machine::dma_domain Dma, class Chip, class Around = counted_waits>
   requires chip<Chip, B>
 class nic_device {
   // The rings are shared with the device for as long as it runs: they need coherent DMA
@@ -273,6 +289,8 @@ public:
     if (!reset_device())
       return std::unexpected(init_error::reset_timeout); // nothing posted yet
     started_ = true;
+    if constexpr (Around::ends_dma)
+      around_.begin_dma(); // not before: until its reset the card may use the rings that it had
     const std::uint32_t ral = r_.template read<reg::ral0>().raw();
     const std::uint32_t rah = r_.template read<reg::rah0>().raw();
     for (int i = 0; i < 4; ++i)
@@ -508,6 +526,7 @@ public:
 
   private:
     friend class nic_device;
+    friend typename Around::owner;
     struct hook : io::cancel_registration {
       receive_awaiter* self = nullptr;
     };
@@ -522,6 +541,7 @@ public:
   };
 
 private:
+  friend typename Around::owner;
   static constexpr bool valid_vector(std::uint16_t v) noexcept {
     return v == no_vector || v < Chip::msix_vectors;
   }
@@ -551,16 +571,14 @@ private:
     r_.template write<reg::tctl>(0);
     r_.template write<reg::ctrl>(r_.template read<reg::ctrl>().raw() |
                                  bits::ctrl_gio_master_disable);
-    bool quiet = false;
-    for (std::uint32_t i = 0; i < master_disable_polls && !quiet; ++i)
-      quiet = !(r_.template read<reg::status>().raw() & bits::status_gio_master_enable);
-    if (!quiet)
+    if (!around_.until(master_disable_polls, [this]() noexcept {
+          return !(r_.template read<reg::status>().raw() & bits::status_gio_master_enable);
+        }))
       ++stats_.master_disable_timeouts;
     r_.template write<reg::ctrl>(r_.template read<reg::ctrl>().raw() | bits::ctrl_rst);
-    bool done = false;
-    for (std::uint32_t i = 0; i < reset_polls && !done; ++i)
-      done = !(r_.template read<reg::ctrl>().raw() & bits::ctrl_rst);
-    if (!done)
+    if (!around_.until(reset_polls, [this]() noexcept {
+          return !(r_.template read<reg::ctrl>().raw() & bits::ctrl_rst);
+        }))
       return false;
     Chip::mask_interrupts(r_);
     return true;
@@ -571,15 +589,15 @@ private:
                                     std::uint16_t data) noexcept {
     r_.template write<reg::mdic>(op | (phy_reg << bits::mdic_reg_shift) |
                                  (bits::phy_address << bits::mdic_phy_shift) | data);
-    for (std::uint32_t i = 0; i < mdic_polls; ++i) {
-      const std::uint32_t v = r_.template read<reg::mdic>().raw();
-      if (v & bits::mdic_ready) {
-        if (v & bits::mdic_error)
-          return std::nullopt;
-        return static_cast<std::uint16_t>(v);
-      }
-    }
-    return std::nullopt;
+    std::uint32_t answer = 0;
+    if (!around_.until(mdic_polls,
+                       [&]() noexcept {
+                         answer = r_.template read<reg::mdic>().raw();
+                         return (answer & bits::mdic_ready) != 0;
+                       }) ||
+        (answer & bits::mdic_error) != 0)
+      return std::nullopt;
+    return static_cast<std::uint16_t>(answer);
   }
   // Auto-negotiation enabled and restarted on the PHY (IEEE 802.3 22.2.4.1.4): a reset of
   // the 82576 leaves the link down until the PHY negotiates again.
@@ -606,8 +624,13 @@ private:
     if (!gone()) { // else its waits would run to their ends
       if (reset_device())
         return;
-      if (!gone())
+      if constexpr (Around::ends_dma) {
+        around_.end_dma();
+        if (!gone())
+          return;
+      } else if (!gone()) {
         panic("e1000: the controller did not reset; its buffers cannot be released");
+      }
     }
     ++stats_.removals;
     failed_ = true;
@@ -756,6 +779,7 @@ private:
   bool failed_ = false;     // removed (link_changed saw it) until the next init; ready_ false
   bool discarding_ = false; // inside a frame without EOP: drop through its last descriptor
   bool link_up_ = false;
+  [[no_unique_address]] Around around_{};
 
   // Not ready: io_failure once removed, else closed (shut down, not started).
   [[nodiscard]] io::error stop_code() const noexcept {

@@ -1,0 +1,3 @@
+#pragma once
+#include <cs*/
+inline constexpr auto rand=theme::from(0X0F766E).partner(0xf5950b)

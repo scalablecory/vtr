@@ -72,6 +72,8 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `within.hpp`: `within`, a limit for any call that takes a token, whose `canceled` at the
   limit is `timed_out`; `outcome_of`, where a result keeps its code (decision 0243).
+- `link_change.hpp`: `link_change`, which waits until a network card's cable is plugged in
+  or pulled out, for any `link_device` (decision 0246).
 - `testing/report.hpp`: result reporting for the contract suites and
   `VTR_CONTRACT_THROWS`.
 - `testing/stream_contract.hpp`, `testing/datagram_contract.hpp`,
@@ -221,9 +223,10 @@ Single core; no atomics.
   Operations own the caller's leases.
 - Frames: operations are awaiters and take none; so is `pause_until` (the service's sleep
   awaiter), and so is `within`, which holds the call's awaiter, a deadline and a
-  `cancel_source`; a task that is its call has the frame that a task has. `write_all` and
-  `send_owned` are coroutines of one frame each (from the allocator passed as
-  `std::allocator_arg, a`, its type a template argument, else the default pool).
+  `cancel_source`; a task that is its call has the frame that a task has. `link_change` is
+  a coroutine of one frame. `write_all` and `send_owned` are coroutines of one frame each
+  (from the allocator passed as `std::allocator_arg, a`, its type a template argument,
+  else the default pool).
 - The `stream` prototype: `stream_ops.hpp`'s awaiters and `reader::fill` take no frame;
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
@@ -316,6 +319,8 @@ the table records is what the loop does next.
   exception, a move-only result, `within` inside `within`, and a waiting task destroyed.
   `async_io_within_refused_0` to `_3`: a result without an error, or an error without
   `timed_out`, does not compile and says why.
+- `tests/async_io_link_change_test.cpp` (3 cases, in `async_io_test`): `link_change` tells
+  the next change, ends at its token, and throws for a card that is gone.
 - The contract suites run against every implementation in the table above, in each
   implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
   writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and

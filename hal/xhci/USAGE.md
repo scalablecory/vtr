@@ -118,91 +118,71 @@ library.
 
 ## Put it on a board
 
-On a PCI bus the controller is a device like any other, and on a PC the firmware has given
-it its address. This finds it, turns it on, and later runs the program on it:
-
-<!-- example: examples/xhci_pc.cpp#pc -->
-```cpp
-namespace pci = vtr::pci;
-
-// Turns the first USB controller on and returns where the firmware has put its registers.
-std::optional<pci::bar> find_usb(vtr::x86_64::pci_config_access config) {
-  std::optional<pci::bar> found;
-  pci::enumerate(config, [&found](auto& device) {
-    if (found || device.class_code() != 0x0c || device.subclass() != 0x03 ||
-        device.read8(pci::reg::revision + 1) != 0x30) // serial bus, USB, xHCI
-      return;
-    const pci::bar registers = device.read_bar(0);
-    if (!registers.present() || registers.base.value == 0)
-      return; // the firmware has left it out
-    device.set_command(pci::cmd::memory | pci::cmd::bus_master);
-    found = registers;
-  });
-  return found;
-}
-
-bool show_usb(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
-  return show_on<vtr::x86_64::identity_dma, vtr::x86_64::tsc_clock>(registers, size, show);
-}
-```
-
-Many PCs have more than one USB controller: this takes the first, and the sockets of the
-others stay dead. It is written for memory that the controller reaches directly, so the
-firmware must not have left an IOMMU on in between.
-
-On a board without such firmware the program gives out the addresses itself:
-
-<!-- example: examples/xhci_board.cpp#find -->
-```cpp
-namespace pci = vtr::pci;
-
-// Gives the PCI devices their addresses and turns the USB controller on. Returns where its
-// registers are on the bus. `free` is the memory that the board has for devices.
-std::optional<pci::resource> find_usb(pci::ecam_access config, const pci::resources& free) {
-  static pci::topology<32> found;
-  pci::assign(config, free, found);
-  for (const pci::node& node : found) {
-    if (node.class_code != 0x0c0330 || !node.complete()) // serial bus, USB, xHCI
-      continue;
-    pci::device(config, node.addr).set_command(pci::cmd::memory | pci::cmd::bus_master);
-    return node.bar[0];
-  }
-  return std::nullopt;
-}
-```
-
-Both return an address on the bus. Your start-up asks the board where the processor sees
-it (`pci_bridge().to_phys(...)`), maps those registers as device memory, gives the page
-heap its memory, and calls `show_usb`. The images that our tests boot do that, [on a
-PC](../../platforms/x86_64-uefi/demo/guides_demo.cpp) and [on
-Arm](../../platforms/aarch64-kernel/demo/guides_demo.cpp). What `show_usb` runs is the
-same for both:
+`xhci::controller` is the driver, its memory and its interrupt in one object, which finds
+the controller on the machine's PCI bus and starts with one call. This runs the program
+above on it:
 
 <!-- example: examples/xhci_board.hpp#show -->
 ```cpp
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-// `registers` is where the image has mapped them, as device memory.
-template <class Dma, class Clock>
-bool show_on(std::uintptr_t registers, std::uint64_t size, void (*show)(const plugged_in&)) {
-  using bus = vtr::regs::mmio_bus<>;
-  alignas(64) static std::array<std::byte, 4096> memory; // the controller writes here
-  static Dma dma;                                        // how the controller sees memory
-  static Clock clock;
-  static vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  static vtr::xhci::host<bus, Dma> controller;
-
-  if (!controller.init(bus(registers), size, dma, vtr::time::clock_ref(clock)))
-    return false;
+// Starts the first USB controller of `pc`, and tells `show` what is plugged in. `sources` are what
+// the loop sleeps in and what wakes it. False: the controller has stopped meanwhile. Throws a
+// vtr::failure when there is none, or it does not start.
+template <class Pc>
+bool show_on(Pc& pc, vtr::exec::executor& time, vtr::xhci::controller_options options,
+             void (*show)(const plugged_in&), auto&... sources) {
+  alignas(64) static std::array<std::byte, 4096> memory; // what the devices say of themselves
+  vtr::xhci::controller usb(pc, time);
+  usb.start(pc.first(vtr::xhci::is_controller), options);
   vtr::lease scratch = vtr::lease::borrow(memory);
-  no_sleep idle;
-  vtr::exec::run(executor, show_ports(controller, executor, scratch, show), idle, controller);
-  return controller.ready();
+  vtr::exec::run(time, show_ports(usb, time, scratch, show), sources..., usb);
+  return usb.ready();
 }
 ```
+
+Many PCs have more than one USB controller: `pc.first` takes the first, and the sockets of
+the others stay dead. `pc.all` goes through all of them, and each takes an object.
+
+What is left is to say on which machine. On a PC the firmware has given the controller its
+address:
+
+<!-- example: examples/xhci_pc.cpp#pc -->
+```cpp
+namespace hw = vtr::x86_64; // the processor's side of an image
+using pc_type = vtr::pci::host<hw::pci_config_access, hw::uncached_mmio, hw::identity_dma>;
+
+// `line` is the message that the controller sends to wake the processor.
+bool show_usb(pc_type& pc, vtr::exec::executor& time, hw::idle_source& idle,
+              vtr::exec::interrupt_source& interrupts, vtr::machine::msi_message line,
+              void (*show)(const plugged_in&)) {
+  return show_on(pc, time, {.interrupt = line}, show, idle, interrupts);
+}
+```
+
+On a board without such firmware the program gives out the addresses itself, once and
+before anything starts:
+
+<!-- example: examples/xhci_board.cpp#board -->
+```cpp
+namespace hw = vtr::aarch64;
+namespace pci = vtr::pci;
+using pc_type = pci::host<pci::ecam_access, hw::device_mmio, hw::identity_dma>;
+
+// Gives the PCI devices their addresses. `free` is the memory that the board has for devices.
+void give_addresses(pci::ecam_access config, const pci::resources& free) {
+  static pci::topology<32> found;
+  pci::assign(config, free, found);
+}
+
+bool show_usb(pc_type& pc, vtr::exec::executor& time, hw::idle_source& idle,
+              void (*show)(const plugged_in&)) {
+  return show_on(pc, time, {}, show, idle); // without an interrupt it is asked 8000 times a second
+}
+```
+
+The clock, the sleep and the interrupt line come from your image's start-up code, and `pc`
+from its `pci_devices()`: these programs show how, [on a
+PC](../../platforms/x86_64-uefi/demo/guides_demo.cpp) and [on
+Arm](../../platforms/aarch64-kernel/demo/guides_demo.cpp).
 
 QEMU has such a controller. Tests boot these functions on its PC, `q35`, and on its Arm
 machine, `virt`, with a stick, a keyboard and a hub, and both say:
@@ -214,16 +194,23 @@ guides: usb: port 6, USB 2: 0627:0001, a keyboard
 guides: usb: port 8, USB 2: 0409:55aa, a hub
 ```
 
-The memory for the controller comes from the page heap: 8 KiB when it starts, more if the
-chip asks for some of its own, and 16 KiB for each device. The controller has to see
-memory as the processor does. `identity_dma` says that it does, so take it only for such
-a board; with `noncoherent_dma`, which is the true one for a Raspberry Pi 4B or 5, the
-program does not compile. On the Pi 5 the USB chip is no PCI device of its own either: it
-is a part of RP1, and `find_usb` does not find it.
-
-This loop never sleeps. One that does wakes for the controller's interrupt and at
-`controller.next_due()`, as [a demo](../../platforms/aarch64-kernel/demo/xhci_demo.cpp)
-does.
+- **Name the controller among the sources of `run`,** as `usb` is here: that is where the
+  answers of the devices are taken. The interrupt only wakes the processor.
+- **Without `.interrupt` it works too,** and the processor then wakes 8000 times a second
+  while a request is out. A line that never fires loses nothing, but an answer may come a
+  second late: the controller is looked at once a second in any case.
+- **Its memory comes from the page heap:** 8 KiB when it starts, more if the chip asks for
+  some of its own, and 16 KiB for each device. `shutdown()` gives it back. After a start
+  that throws it holds none, and writes nowhere.
+- **`start` holds the processor,** for milliseconds when all is well, and with a broken
+  controller for up to a second in each of its four steps.
+- **The controller has to see memory as the processor does,** and directly: the firmware
+  must not have left an IOMMU on in between. `identity_dma` says so, and take it only for
+  such a machine. With `noncoherent_dma`, which is the true one for a Raspberry Pi 4B or
+  5, the program does not compile. On the Pi 5 the USB chip is no PCI device of its own
+  either: it is a part of RP1, and `pc.first` does not find it.
+- `xhci::host`, which the bench above uses, is the driver without all this: you give it
+  the registers and the memory. Take it for a controller that is not on PCI.
 
 ## Notice what comes and goes
 
@@ -478,19 +465,22 @@ That is why the memory above is `static`. A request that has ended, well or not,
 its memory back, so the next one can use it. `controller.shutdown()` stops the controller.
 If it does not stop, then or after an error of its own, `controller.wedged()` is true. The
 requests that were on their way come back without their memory, which stays the
-controller's.
+controller's. An `xhci::controller` does not get there: it cuts the chip off from memory at
+the PCI bus, and has its memory back.
 
 ## When it goes wrong
 
-`init` returns why the controller does not start, as a value of `xhci::init_error`, and
-`describe` says it in words for the person who runs the program:
+`xhci::controller`'s `start` throws a `vtr::failure`, whose `what()` says in words why the
+controller does not start. `xhci::host`'s `init` returns the same as a value of
+`xhci::init_error`, and `describe` has the words:
 `std::println("{}", describe(started.error()))`.
 
 `no_device` is a wrong address, or a PCI device whose memory access is off. After
 `halt_timeout`, try again later. A controller can also stop while the program runs, by an
 error of its own or because it no longer takes orders, which is noticed after 5 seconds.
 Then every request ends with `closed`, every port looks empty, and `controller.ready()` is
-false. `init` starts it again, and each device has to be met again:
+false. The same holds for one that was pulled out, which an `xhci::controller` notices
+within a second. `init` or `start` starts it again, and each device has to be met again:
 
 <!-- example: examples/xhci_faults.cpp#again -->
 ```cpp
@@ -608,19 +598,11 @@ nothing about cables, power or the habits of a real chip.
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
 What `usb` can drive works in every port, on the bench and in QEMU, and the watcher says
-what comes and goes. A program that wants one port still writes `meet` itself, and no real
-controller has been tried.
+what comes and goes. For devices behind hubs too, and without a sink of your own, there is
+`usb::sockets` in [`usb`'s guide](../../libraries/platform/usb/USAGE.md). A program that
+wants one port still writes `meet` itself, and no real controller has been tried.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const auto address = static_cast<std::uint8_t>(port); // no two ports share one` breaks
-  1: without the watcher or a `usb::shared_bus` the program gives out the addresses, and
-  with either it still writes the steps around them. Wanted:
-  `const auto device = co_await controller.meet(port);`.
-- `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
-  plugged in needs a second sink, of another shape, for its own ports. Wanted: one sink
-  for `usb::hub_watcher` and this.
-- `struct no_sleep { // the loop asks again and again` breaks 3: a loop that sleeps has to
-  be told by hand when the driver needs it. Wanted: `exec::run` that asks the driver.
 - "Isochronous endpoints, streams, USB 3 hubs" breaks 4: headsets and cameras do not work.
   Wanted: isochronous transfers.

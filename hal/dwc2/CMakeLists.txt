@@ -12,8 +12,9 @@ vtr_test(NAME dwc2_next_port_test SOURCES tests/dwc2_next_port_test.cpp
   DEPS dwc2 executor pools simulation allocators)
 vtr_test(NAME dwc2_root_watch_test SOURCES tests/dwc2_root_watch_test.cpp
   DEPS dwc2 executor pools simulation allocators)
+# A shard for each part of the contract: the model steps through each microframe.
 vtr_test(NAME dwc2_sockets_test SOURCES tests/dwc2_sockets_test.cpp
-  DEPS dwc2 executor pools simulation allocators)
+  DEPS dwc2 executor pools simulation allocators SHARDS 4)
 foreach(t dwc2_test dwc2_split_test dwc2_storage_test dwc2_next_port_test dwc2_root_watch_test
     dwc2_sockets_test)
   if(TARGET ${t}) # the model checks a dma_wmb before each channel enable (0095)
@@ -40,4 +41,4 @@ foreach(example dwc2_keys dwc2_faults)
 endforeach()
 # Booted by kernel_guides_usb_qemu (platforms/aarch64-kernel).
 vtr_example(NAME dwc2_pi SOURCES examples/dwc2_pi.cpp examples/usb_list.hpp
-  DEPS dwc2 executor pools bcm2835 aarch64 machine regs usb BOARD aarch64)
+  DEPS dwc2 executor pools raspberry-pi aarch64 usb BOARD aarch64)

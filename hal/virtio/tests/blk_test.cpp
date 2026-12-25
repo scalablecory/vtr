@@ -619,6 +619,18 @@ TEST_CASE("virtio-blk: a size_max below the block size or a seg_max of 0 is refu
   CHECK(g.ok);
 }
 
+TEST_CASE("virtio-blk: valid() says which settings init takes as they are written") {
+  using virtio::blk_config;
+  CHECK(blk_config{}.valid());
+  CHECK((blk_config{.queue_size = 4, .max_transfer_bytes = 512}.valid()));
+  CHECK((blk_config{.queue_size = 1024}.valid()));
+  for (const std::uint16_t size : std::array<std::uint16_t, 4>{0, 2, 6, 2048})
+    CHECK((!blk_config{.queue_size = size}.valid()));
+  CHECK((!blk_config{.max_transfer_bytes = 511}.valid()));
+  CHECK((fixture({}, {.queue_size = 4}).ok));
+  CHECK((!fixture({}, {.queue_size = 2}).ok));
+}
+
 TEST_CASE("virtio-blk: the PCI transport reads 32-bit configuration fields") {
   static_assert(virtio::wide_config_transport<virtio::pci_transport>);
   static_assert(io::block_device<driver>);

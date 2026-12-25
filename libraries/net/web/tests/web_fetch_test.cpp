@@ -28,6 +28,9 @@ using resolver_type = dns::resolver<net::legacy::udp_socket_source, exec::execut
 using connector_type =
     dns::connector<resolver_type, net::legacy::tcp_stream_source, exec::executor>;
 using fetcher_type = web::basic_fetcher<connector_type, exec::executor>;
+using hooked_fetcher_type = web::basic_fetcher<connector_type, exec::executor, web::fetch_hook>;
+// Without a hook the fetcher holds none: it is the hooked one less the hook's words.
+static_assert(sizeof(fetcher_type) + sizeof(web::fetch_hook) <= sizeof(hooked_fetcher_type));
 
 // How the upstream answers each connection.
 // large: 10000 bytes after a Content-Length that says so; unframed: the same bytes with
@@ -165,6 +168,7 @@ struct lab {
   resolver_type resolver{sockets, sim.ex, resolver_pool, dns::config{.seed = random::key{5, 5}}};
   connector_type connector{resolver, streams, sim.ex};
   fetcher_type fetcher{connector, sim.ex, client_pool};
+  hooked_fetcher_type hooked{connector, sim.ex, client_pool}; // the hook's cases
   alignas(16) std::byte arena_bytes[alloc::arena::header_bytes + 8192]{};
   alloc::arena arena{arena_bytes};
   [[nodiscard]] bool in_arena(const void* p) const noexcept {
@@ -386,7 +390,7 @@ struct heard {
 };
 task<void> get_caused(lab& t, const char* host, std::uint16_t port, web::cause parent,
                       web::fetched* out) {
-  *out = co_await t.fetcher.get(host, port, "/a?b", t.arena, {}, parent);
+  *out = co_await t.hooked.get(host, port, "/a?b", t.arena, {}, parent);
 }
 } // namespace
 
@@ -394,7 +398,7 @@ TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection 
           "once, with what it gave") {
   lab t;
   heard h;
-  t.fetcher.report_to(h.hook());
+  t.hooked.report_to(h.hook());
   web::fetched got;
   REQUIRE(t.sim.run(get_caused(t, "time.test", 8080, web::cause{12}, &got), seconds(120)));
   REQUIRE(got.status == web::fetch_status::ok);
@@ -411,7 +415,7 @@ TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection 
 TEST_CASE("web fetch: a get that never connects is heard to start and end, with no step") {
   lab t;
   heard h;
-  t.fetcher.report_to(h.hook());
+  t.hooked.report_to(h.hook());
   web::fetched got;
   REQUIRE(t.sim.run(get_caused(t, "nowhere.test", 80, web::cause{}, &got), seconds(120)));
   CHECK(got.status == web::fetch_status::name_not_found);
