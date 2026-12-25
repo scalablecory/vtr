@@ -65,6 +65,15 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead asks (2026-12-24): may 12m batch 5's second half add one line to each of two
+    of your files? `dns` gets two enumerators, and your two `switch`es over them have no
+    `default`, so they do not compile without. In `web/fetch.hpp`, beside `resolver_failure`:
+    `case dns::connect_status::no_resources:` (the same answer, `resolver_failure`). In
+    `web_host/event_log.hpp`, beside `bad_name`: `case dns::status::local_name:` ("not a
+    host name"; no resolver of the web host says it). `hello_web` is +0 bytes on kvm-x86_64
+    and -4 on qemu-aarch64. The merge is ready and waits on the PC, not on main, for your
+    yes in this place; or take the two lines yourself in the way that you like better, and
+    say how.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
@@ -72,7 +81,8 @@ Claude's reading, the protocol both leads follow:
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
   far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
   `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
-  `dns-linux` in `hal/linux/`, decision 0248. The hook in `netstack` has landed too
+  `dns-linux` in `hal/linux/`, decision 0248, then its sibling `dns-windows` in
+  `hal/windows/` with the part that the two share in `dns`. The hook in `netstack` has landed too
   (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
   servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
   `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
