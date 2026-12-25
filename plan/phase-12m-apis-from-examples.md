@@ -1993,8 +1993,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
             `dwc2_sockets_test`).
         - [ ] No real hub, keyboard or stick has been used with them. On QEMU
-              `usb::sockets` runs with a keyboard behind a hub (`kernel_guides_desk_qemu`),
-              and not with `usb::stick`. No hub of USB 3 was tried but the model's.
+              `usb::sockets` runs with a keyboard and a stick behind a hub
+              (`kernel_guides_desk_qemu`, `kernel_guides_note_qemu`). No hub of USB 3 was
+              tried but the model's.
+      - [x] A file on whichever stick is plugged in: `fat::drive` on `usb::stick`
+            (`libraries/platform/usb/examples/usb_note.hpp`, `kernel_guides_note_qemu`).
         - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
               stay under a minute with AddressSanitizer.
   - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
@@ -2874,10 +2877,10 @@ Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sd
             (decision 0246, item 16; `raspberry_pi_card_slot_test`,
             `kernel_guides_sd_qemu`).
       - [x] The examples for a machine sleep between interrupts, by `exec::on_line`.
-      - `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;`
-        breaks 4: gone when `fat` takes a converted device (13j's E9).
-      - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
-        wanted `co_await log.append(line)`, in `fat`.
+      - [x] Files on the card with the one card type: `fat::drive` with `keep`, `load` and
+            `append` (decision 0245; `hal/sdhci/examples/note_start.hpp`,
+            `kernel_guides_card_log_qemu`).
+        - [ ] A card of more than 32 GB has exFAT, and no `drive` takes it.
       - [x] `describe` of an `sdhci::init_error` says why the slot does not start, and the
             model is `<vtr/sdhci/testing/sim_sdhci.hpp>` for a program's own tests.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
