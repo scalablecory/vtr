@@ -40,7 +40,6 @@
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/io/address.hpp>
-#include <vtr/log/record.hpp>
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/web_host/reports.hpp>
 
@@ -84,9 +83,12 @@ struct held_request {
   std::uint8_t method_size = 0;
   std::uint8_t version_size = 0;
   std::uint8_t target_size = 0;
-  char text[log::text_capacity]{}; // the fitted method, target and version, in that order
+  // The fitted fields' room: log::text_capacity, which event_log.hpp asserts it is, so this
+  // header (every HTTPS host includes it) needs no log.
+  static constexpr std::size_t text_capacity = 64;
+  char text[text_capacity]{}; // the fitted method, target and version, in that order
 
-  // Copies the fitted fields; together they fit log::text_capacity (fitted_request's
+  // Copies the fitted fields; together they fit text_capacity (fitted_request's
   // contract), and anything past it is cut.
   void keep(std::string_view method, std::string_view where, std::string_view version) noexcept {
     std::size_t at = 0;

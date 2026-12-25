@@ -294,25 +294,26 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 13 cases): hello.cpp over HTTP/3 on the
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 15 cases): hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
   octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3` row
   (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
   80 (every TLS alternative) and on TCP 443 (h3 alone); two pipelined requests on port 80
-  counted on their connection, the first ended when sent; a `/log` stream over HTTP/2 on
-  TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443 read frame by
-  frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for its first
-  request's origin before the response's HEADERS; with a router's advertisement, HTTP/3 at
-  the SLAAC address and then at the IPv4 one on the same dual-stack socket, and Alt-Svc on
-  IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC stream's
-  window pulled as it arrives (201), one past `max_body` 413; a POST answered 201 and read
-  back, `/fail` a 500 counted as a handler failure, `/log` streaming until the client goes
-  silently, then ended by the server's idle timeout and logged from the client's address;
-  three seeds of link loss, jitter and duplication; a connection whose state the heap
-  refuses closed at once (`refused_connections`), the next one served; HTTP/3's slots
-  refused at start, so neither TCP port announces it, HTTP/2 sends no ALTSVC frame, and no
-  QUIC connection is served. Mutations in `tests/mutations.json`.
+  counted on their connection, the first ended when sent; a QUIC handshake logged as an
+  operation to its confirmation, and one the client refuses to its alert; a `/log` stream
+  over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
+  read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
+  its first request's origin before the response's HEADERS; with a router's advertisement,
+  HTTP/3 at the SLAAC address and then at the IPv4 one on the same dual-stack socket, and
+  Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC
+  stream's window pulled as it arrives (201), one past `max_body` 413; a POST answered 201
+  and read back, `/fail` a 500 counted as a handler failure, `/log` streaming until the
+  client goes silently, then ended by the server's idle timeout and logged from the
+  client's address; three seeds of link loss, jitter and duplication; a connection whose
+  state the heap refuses closed at once (`refused_connections`), the next one served;
+  HTTP/3's slots refused at start, so neither TCP port announces it, HTTP/2 sends no
+  ALTSVC frame, and no QUIC connection is served. Mutations in `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is

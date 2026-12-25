@@ -342,6 +342,8 @@ public:
 
   // Where the handshakes are reported from now on (the host, once its event log is built).
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
+  // Where they go: h3_side's HTTP/3 handshakes go there too.
+  [[nodiscard]] const Reports& reports() const noexcept { return reports_; }
 
   // Serves `connections` (1 or more) at once over both listeners, each guaranteed
   // reserve_for(connections) of them: the host's connection limit. Before serve; without a

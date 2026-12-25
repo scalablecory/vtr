@@ -310,6 +310,41 @@ TEST_CASE("hello-web h3 twin: on port 80 a request is its connection's and ends 
   CHECK(first_end < second_start); // ended when written, not held to the connection's close
 }
 
+namespace {
+// The lines of `lines` that start with `prefix`.
+std::size_t count_of(const std::vector<std::string>& lines, std::string_view prefix) {
+  std::size_t n = 0;
+  for (const std::string& line : lines)
+    n += line.starts_with(prefix) ? 1 : 0;
+  return n;
+}
+} // namespace
+
+TEST_CASE("hello-web h3 twin: an HTTP/3 connection's handshake is an operation, from its first "
+          "Initial to its confirmation") {
+  h3_twin host;
+  const auto got = host.fetch_all({get("/")});
+  REQUIRE(got.size() == 1);
+  CHECK_EQ(got[0].status, 200u);
+  const std::vector<std::string> lines = host.logged();
+  CHECK_EQ(count_of(lines, "I tls > QUIC handshake from 10.0.0.4"), std::size_t{1});
+  CHECK_EQ(count_of(lines, "I tls handshake, ALPN h3 "), std::size_t{1});
+  CHECK_EQ(count_of(lines, "W tls handshake failed"), std::size_t{0});
+}
+
+TEST_CASE("hello-web h3 twin: an HTTP/3 handshake the client refuses ends with the client's "
+          "alert") {
+  h3_twin host;
+  host.client.auth.pin = "sha256//not-the-host's";
+  const auto got = host.fetch_all({get("/")});
+  CHECK(host.client.auth.refused != 0);
+  const std::vector<std::string> lines = host.logged();
+  CHECK_EQ(count_of(lines, "I tls > QUIC handshake from 10.0.0.4"), std::size_t{1});
+  // bad_certificate (RFC 8446 6): the client's CONNECTION_CLOSE, CRYPTO_ERROR 0x12a.
+  CHECK_EQ(count_of(lines, "W tls handshake failed: the client's alert 42 "), std::size_t{1});
+  CHECK_EQ(count_of(lines, "I tls handshake, ALPN h3"), std::size_t{0});
+}
+
 TEST_CASE("hello-web h3 twin: a live-log stream over HTTP/2 on TCP 443 is logged when it ends, "
           "from the client's address") {
   h3_twin host;

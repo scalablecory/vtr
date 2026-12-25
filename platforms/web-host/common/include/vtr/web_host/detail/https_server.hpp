@@ -143,7 +143,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     io::cancel_token stop) {
   Stream s = std::move(in);
   bool refused = false;
-  if constexpr (reports_anything<Reports>) {
+  if constexpr (reports_events<Reports>) {
     // The event log follows the connection (delivery.hpp): a handler copy for it.
     connection_watch conn;
     self.connection_started(conn, s, false);
@@ -256,7 +256,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     // parent, and the handler's copy for it.
     struct no_connection {};
     struct no_handler {};
-    constexpr bool followed = reports_anything<Reports>;
+    constexpr bool followed = reports_events<Reports>;
     struct handshake_outcome {
       bool ok = false;
       [[no_unique_address]] decltype(self.reports_.handshake_started(io::ipv6_address{})) op;

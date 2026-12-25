@@ -24,7 +24,8 @@
 //   tls   handshake_started(peer),               each HTTPS handshake, from https_server
 //         handshake(op, name, alpn),
 //         handshake_failed(op, has_alert, alert, from_peer)
-//   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
+//         quic_handshake_started(peer)           each HTTP/3 one, its end the same (h3_handshakes)
+//   ntp  ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
 //         ntp_query_started(server),             each query, from its send to its reply,
 //         ntp_replied(op, event),                kiss or none (the service holds one per
 //         ntp_unanswered(op), ntp_kissed(...)    association)
@@ -92,6 +93,8 @@
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
 #include <vtr/web_host/delivery.hpp>
+#include <vtr/web_host/event_log_option.hpp> // IWYU pragma: export
+#include <vtr/web_host/event_text.hpp>
 #include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -99,68 +102,10 @@
 #include <vtr/web_host/rtc_seed.hpp>
 #include <vtr/web_host/status_line.hpp>
 
-namespace vtr::web {
-
-namespace detail {
-// The categories' starting run-time levels of an event log with `Slots` of them, by id
-// (0xff: not set, so the category starts at info, or at the compile-time minimum when that is
-// higher); none without.
-template <std::size_t Slots>
-struct start_levels {
-  std::array<std::uint8_t, Slots> at = [] {
-    std::array<std::uint8_t, Slots> unset{};
-    unset.fill(0xff);
-    return unset;
-  }();
-};
-template <>
-struct start_levels<0> {};
-} // namespace detail
-
-// The option (a host_option, decision 0104): the host logs its events at `Min` and above.
-// With `Slots` above 0 (event_log_levels), each category's threshold is also a run-time
-// level (decision 0244 item 6): it starts where with() set it, else at info (`Min` when that
-// is higher), so `Min` below info compiles in lines a run may turn on; and the host's
-// logger changes it while it runs (host_events::logger().set_level). Categories with an id
-// of `Slots` or more cannot be logged then (a compile error).
-template <log::level Min, std::size_t Slots = 0>
-struct event_log_at {
-  static constexpr web_host::option_needs needs{};
-  static constexpr bool logs_events = true; // how a host finds it among the options
-  static constexpr log::level min_level = Min;
-  static constexpr std::size_t level_slots = Slots;
-  [[no_unique_address]] detail::start_levels<Slots> start{}; // set by with()
-
-  // This option with category `which` starting at `at` (below Min: Min, which the
-  // compile-time filter keeps).
-  [[nodiscard]] constexpr event_log_at with(const log::category& which,
-                                            log::level at) const noexcept
-    requires(Slots > 0)
-  {
-    event_log_at copy = *this;
-    if (which.id < Slots)
-      copy.start.at[which.id] = static_cast<std::uint8_t>(at < Min ? Min : at);
-    return copy;
-  }
-};
-// The event log at info and above: `web::run<Api>(state, web::event_log{})`.
-using event_log = event_log_at<log::level::info>;
-// The event log with run-time levels for the host's categories (log::cat's, ids below 16),
-// down to debug: `web::event_log_levels{}.with(log::cat::ntp, log::level::warning)`; the
-// others start at info.
-using event_log_levels = event_log_at<log::level::debug, 16>;
-
-} // namespace vtr::web
-
 namespace vtr::web_host {
 
-// The logger's configuration for an event_log_at<Min, Slots>: log's defaults with its level
-// and its run-time level slots.
-template <log::level Min, std::size_t Slots = 0>
-struct event_config : log::config {
-  static constexpr log::level min_level = Min;
-  static constexpr std::size_t level_slots = Slots;
-};
+static_assert(held_request::text_capacity == log::text_capacity,
+              "delivery.hpp's held text holds a record's");
 
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
 // events (the header comment). With `Rtc`, the host's clock may give a real-time clock's
@@ -548,6 +493,12 @@ public:
       return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer.v4());
     return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer);
   }
+  // An HTTP/3 connection's handshake (h3_handshakes.hpp), ended as a TLS one is.
+  [[nodiscard]] handshake_op quic_handshake_started(const io::ipv6_address& peer) noexcept {
+    if (peer.is_v4_mapped())
+      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer.v4());
+    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer);
+  }
 
   // A server connection is an operation in category net (delivery.hpp; its requests, its
   // children, are http's, which counts them as served), from its accept (`secure`: on the
@@ -816,60 +767,7 @@ public:
       address_lines<log::level::warning>(change, hostname);
   }
 
-  // A lookup's status as the log shows it.
-  [[nodiscard]] static constexpr std::string_view describe(dns::status code) noexcept {
-    switch (code) {
-    case dns::status::ok:
-      return "no address";
-    case dns::status::no_such_name:
-      return "no such name";
-    case dns::status::no_data:
-      return "no records of the type";
-    case dns::status::server_failure:
-      return "server failure";
-    case dns::status::timed_out:
-      return "timed out";
-    case dns::status::no_servers:
-      return "no server";
-    case dns::status::bad_name:
-      return "not a host name";
-    case dns::status::no_resources:
-      return "no resources";
-    case dns::status::canceled:
-      return "canceled";
-    }
-    return "unknown";
-  }
-
 private:
-  // `unix_s` as "2026-12-15T10:20:30Z" in `out` (years 0 to 9999; others as "?").
-  static std::string_view utc_text(std::int64_t unix_s, std::span<char, 24> out) noexcept {
-    const std::int64_t days = unix_s >= 0 ? unix_s / 86400 : -((-unix_s + 86399) / 86400);
-    const std::int64_t secs = unix_s - days * 86400;
-    const timebase::civil_date d = timebase::civil_from_days(days);
-    if (d.year < 0 || d.year > 9999)
-      return "?";
-    // Every part is a fixed two-digit field (RFC 3339 5.6), written in place.
-    const auto two = [](char* at, std::int64_t v) {
-      at[0] = static_cast<char>('0' + v / 10);
-      at[1] = static_cast<char>('0' + v % 10);
-    };
-    two(out.data(), d.year / 100);
-    two(out.data() + 2, d.year % 100);
-    out[4] = '-';
-    two(out.data() + 5, d.month);
-    out[7] = '-';
-    two(out.data() + 8, d.day);
-    out[10] = 'T';
-    two(out.data() + 11, secs / 3600);
-    out[13] = ':';
-    two(out.data() + 14, secs / 60 % 60);
-    out[16] = ':';
-    two(out.data() + 17, secs % 60);
-    out[19] = 'Z';
-    return {out.data(), 20};
-  }
-
   // Each sink that can show UTC (has set_utc_offset) does for the lines logged from `since`.
   template <std::size_t... I>
   void set_utc_offsets(time::duration utc, time::instant since,

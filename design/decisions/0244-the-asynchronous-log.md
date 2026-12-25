@@ -6,8 +6,8 @@
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
   `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
-  `libraries/net/http/`, `platforms/web-host/`, `examples/hello-web/`,
-  `showcases/hello-web.md`, `tools/test-runner/`,
+  `libraries/net/http/`, `libraries/net/http3/`, `platforms/web-host/`,
+  `examples/hello-web/`, `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
 ## Context
@@ -261,6 +261,28 @@ and no new console line ("HTTP/1.1 · 3 requests").
   choice); a per-sink filter by category (the console would lose the connection's start
   and end with it); a console line per request on the connection (the console's request
   lines would double).
+
+## Amendment A3: an HTTP/3 handshake is an operation (2026-12-25)
+
+A QUIC connection's handshake showed nowhere: only its requests were logged. The lead's
+brief: an operation from the first Initial to the handshake's confirmation, as a host
+callback in TLS's shape, with quic and http3 kept free of the log.
+
+- **The seam:** `http3::server::serve(ep, stop, watch)` calls `watch.turned(conn)` after
+  each turn of a connection; the plain `serve(ep, stop)` is unchanged, so a host without
+  the event log builds none of it. The host's watch (`web_host::h3_handshakes`, built by
+  `h3_service::serve` when the HTTPS server's reports are an event log's) keeps a record
+  per endpoint slot and reads the connection's state: a new original DCID in the
+  handshaking state starts "QUIC handshake from {peer}"; confirmation ends it with
+  `handshake` ("handshake, ALPN h3"); a close before it ends it with `handshake_failed`,
+  the alert taken from a CRYPTO_ERROR's code (RFC 9001 4.8), the client's when the peer
+  closed. Its start is the server's first turn of the connection, just after the endpoint
+  took the Initial.
+- **Alternatives.** A hook in quic's endpoint or driver at the Initial's receipt (quic
+  would carry a host seam for one consumer, and its start would differ by the turn's
+  microseconds); an observer type parameter on `http3::server` (every user names it, and
+  the class's type changes); events from the http3 session (it exists only after the
+  handshake completes, so a failed handshake has none).
 
 ## Evidence
 

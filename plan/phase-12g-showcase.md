@@ -2045,10 +2045,18 @@ line), each part's absence still proven by a footprint gate.
                 console and /log leave out). screen_text reads the "9:9|3" zones line.
             - [ ] The QEMU check and the twin's display check of the side-by-side layout on
                   the image are not rerun yet (hello_web_qemu reads it with screen_text).
-        - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
-              a QUIC handshake never shows on the display or the console. An operation
-              from the Initial to the handshake's confirmation, like https_server's
-              handshake_started, would show it.
+        - [x] An HTTP/3 connection's handshake is an operation, "QUIC handshake from
+              {peer}", from the turn after its first Initial to its confirmation
+              ("handshake, ALPN h3") or to its close (a CRYPTO_ERROR's alert, the client's
+              or ours, else none), in TLS's shape (`h3_handshakes.hpp`, read after each of
+              the HTTP/3 server's turns through `http3::server::serve`'s watch; quic and
+              http3 hold no log). `hello_web_h3_twin` checks both ends,
+              `http3_server_test` the watch.
+            - [ ] `quic_peer`'s IPv4 path (a host whose UDP socket is IPv4 only) has no
+                  test: the twins' HTTP/3 socket is dual-stack, so every peer arrives
+                  mapped, and the mutant that drops the path survives
+                  `hello_web_h3_twin`. A twin over an IPv4-only set with web::h3 would
+                  cover it.
         - [x] A server request on the native stack ends when its response's last byte is
               handed to the device, and a connection is an operation (decision 0244 A1).
               The owner (2026-12-24): "on native stack, that'll be weird for the request
