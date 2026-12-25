@@ -29,9 +29,12 @@ template <unsigned Moments = 0, std::size_t PW = 128>
 class history {
   static_assert(Moments <= 3, "stability::history: moments 0 to 3");
 
+  // One type for each sum: two empty members of one type may not share an address, and
+  // would make an entry of 8 bytes one of 16.
+  template <unsigned K>
   struct none {};
   template <unsigned K>
-  using sum_t = std::conditional_t<(Moments > K), wide::UInt<PW>, none>;
+  using sum_t = std::conditional_t<(Moments > K), wide::UInt<PW>, none<K>>;
 
 public:
   static constexpr unsigned moments = Moments;
@@ -123,7 +126,7 @@ private:
   std::span<entry> ring_;
   std::uint64_t mask_;
   std::uint64_t count_ = 0;
-  [[no_unique_address]] std::conditional_t<(Moments >= 1), entry, none> last_{};
+  [[no_unique_address]] std::conditional_t<(Moments >= 1), entry, none<0>> last_{};
 };
 
 } // namespace vtr::stability

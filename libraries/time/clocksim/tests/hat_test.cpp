@@ -300,7 +300,7 @@ TEST_CASE("hat: outages, time jumps, converter faults and an OCXO step reach the
   hat_params p = hat_defaults();
   p.ocxo.warmup_amplitude = 0.0; // a warm unit: its frequency moves only by its noise
   gpsdo_hat h = warm_hat(p, 9);
-  h.receiver().add_outage(11, 14); // no edges for seconds 11, 12 and 13
+  REQUIRE(h.receiver().add_outage(11, 14)); // no edges for seconds 11, 12 and 13
   CHECK(h.receiver().add_jump(20, 250e-9));
   for (int s = 0; s < 30; ++s) {
     const hat_second& r = h.step();

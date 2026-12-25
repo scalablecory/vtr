@@ -36,10 +36,8 @@ int main() {
     auto piece = left.first(std::min<std::size_t>(left.size(), 1 + random() % 100));
     left = left.subspan(piece.size());
     while (const auto frame = decoder.next(piece)) {
-      hatproto::epoch second;
-      const bool good = hatproto::decode(frame->payload, second).has_value() &&
-                        second.tai_seconds == 1'797'000'000 + frame->seq;
-      ++(good ? right : wrong);
+      const auto second = frame->as<hatproto::epoch>();
+      ++(second && second->tai_seconds == 1'797'000'000 + frame->seq ? right : wrong);
     }
   }
   std::printf("%d of 10000 arrive, %d of them wrong; %llu failed the checksum\n", right + wrong,

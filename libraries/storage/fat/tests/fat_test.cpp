@@ -1057,12 +1057,14 @@ TEST_CASE("fat: a FAT32 root chain into a free cluster needs repair before write
   REQUIRE(l.valid_cluster(second));
   for (std::uint32_t k = 0; k < l.num_fats; ++k)
     store_le32(fat_at(second) + std::uint64_t{k} * l.fat_sectors * 512, 0);
+  const auto writes = d.dev.stats().writes;
   {
     fs f(d);
     REQUIRE(f.mount());
     CHECK(!f.vol.was_dirty());
     CHECK(f.vol.needs_repair());
     CHECK(f.mkdir("/new").error() == fat::error::needs_repair);
+    CHECK_EQ(d.dev.stats().writes, writes); // not even that it is in use
     std::vector<std::uint64_t> bits(fat::repair_bitmap_words(f.vol.geometry()));
     fat::repair_report fixed;
     REQUIRE(wait(d.dev, fat::repair(f.vol, std::span(bits), &fixed)));
@@ -1247,7 +1249,8 @@ TEST_CASE("fat: interop with mkfs.fat, fsck.fat and mtools") {
       expect_clean(f.check());
       // Ours, read by them.
       REQUIRE(f.mkdir("/Our Folder"));
-      REQUIRE(f.put("/Our Folder/Ours with a long name.txt", text("written by vtr\n")));
+      REQUIRE(f.put("/ours.txt.new", text("written by vtr\n")));
+      REQUIRE(f.rename("/ours.txt.new", "/Our Folder/Ours with a long name.txt"));
       REQUIRE(f.put("/OURS.TXT", pattern(8, 12345)));
       REQUIRE(f.remove("/their folder/A file with a long name.bin"));
       REQUIRE(f.unmount());

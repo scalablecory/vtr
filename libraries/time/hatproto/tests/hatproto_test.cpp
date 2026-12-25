@@ -23,7 +23,7 @@
 using namespace vtr::hatproto;
 
 TEST_CASE("each error of the codec and each refusal of the board has a text") {
-  CHECK_EQ(vtr::testing::error_text_fault(error::no_room, error::bad_checksum), "");
+  CHECK_EQ(vtr::testing::error_text_fault(error::no_room, error::another_kind), "");
   CHECK_EQ(vtr::testing::error_text_fault(fault::bad_crc, fault::update_failed), "");
 }
 
@@ -169,7 +169,7 @@ epoch sample_epoch(std::size_t members) {
   e.gnss_offset = -123456789;
   e.ocxo_offset = 42;
   e.ensemble_offset = std::numeric_limits<std::int64_t>::min();
-  e.time_uncertainty = 0xFFFFFFFFFFFFFFFFull;
+  e.time_sigma = 0xFFFFFFFFFFFFFFFFull;
   e.member_count = static_cast<std::uint8_t>(members);
   for (std::size_t i = 0; i < members; ++i)
     e.members[i] = member{static_cast<std::uint8_t>(i),
@@ -189,7 +189,7 @@ cross sample_cross(std::size_t markers) {
   x.ensemble_pps = {0xFFFFFFFFFFFFFFFFull, 0x80000000u};
   x.gnss_pps = {12345, 1};
   x.pi_frequency = -987654321;
-  x.pi_frequency_uncertainty = 5;
+  x.pi_frequency_sigma = 5;
   x.marker_count = static_cast<std::uint8_t>(markers);
   for (std::size_t i = 0; i < markers; ++i)
     x.markers[i] = marker{static_cast<std::uint32_t>(i + 1),
@@ -519,7 +519,7 @@ TEST_CASE("payload: epoch round trip with no members and with eight") {
     CHECK_EQ(back.gnss_offset, e.gnss_offset);
     CHECK_EQ(back.ocxo_offset, e.ocxo_offset);
     CHECK_EQ(back.ensemble_offset, e.ensemble_offset);
-    CHECK(back.time_uncertainty == e.time_uncertainty);
+    CHECK(back.time_sigma == e.time_sigma);
     CHECK_EQ(back.member_count, n);
     for (std::size_t i = 0; i < n; ++i)
       CHECK(back.members[i] == e.members[i]);
@@ -537,7 +537,7 @@ TEST_CASE("payload: cross round trip with no markers and with eight") {
     CHECK(back.ensemble_pps == x.ensemble_pps);
     CHECK(back.gnss_pps == x.gnss_pps);
     CHECK_EQ(back.pi_frequency, x.pi_frequency);
-    CHECK(back.pi_frequency_uncertainty == x.pi_frequency_uncertainty);
+    CHECK(back.pi_frequency_sigma == x.pi_frequency_sigma);
     CHECK_EQ(back.marker_count, n);
     for (std::size_t i = 0; i < n; ++i)
       CHECK(back.markers[i] == x.markers[i]);
@@ -972,7 +972,7 @@ TEST_CASE("text: $PVTRT fields and checksum") {
   t.mode = mode::lock;
   t.gnss_offset = -(1234 * scaled_ns_per_ns + 32768);
   t.ocxo_offset = 0;
-  t.uncertainty = 7 * 65536 + 6554;
+  t.sigma = 7 * 65536 + 6554;
   std::array<char, 128> buf{};
   // Checksum from an independent implementation.
   CHECK_EQ(text(buf, format_sentence(buf, t)),
@@ -1005,14 +1005,14 @@ TEST_CASE("text: ns fields at 10^7 ns and beyond are empty, and the longest $PVT
   t.gnss_offset = -max_text;
   t.ocxo_offset = -max_text;
   t.ensemble_offset = -max_text;
-  t.uncertainty = static_cast<std::uint64_t>(max_text);
+  t.sigma = static_cast<std::uint64_t>(max_text);
   const auto s = text(buf, format_sentence(buf, t));
   CHECK_EQ(s.size(), max_sentence);
   CHECK(s.find("-9999999.999,-9999999.999,-9999999.999,9999999.999*") != std::string_view::npos);
   t.gnss_offset = -(max_text + 1);
   t.ocxo_offset = std::numeric_limits<std::int64_t>::min();
   t.ensemble_offset = std::numeric_limits<std::int64_t>::max();
-  t.uncertainty = std::numeric_limits<std::uint64_t>::max();
+  t.sigma = std::numeric_limits<std::uint64_t>::max();
   CHECK(text(buf, format_sentence(buf, t)).find(",R,,,,*") != std::string_view::npos);
 }
 

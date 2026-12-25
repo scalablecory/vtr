@@ -22,7 +22,7 @@ system_style style_of(std::string_view talker) {
 
 // guide: draw
 void draw_satellites(const nmea::sentence& s) {
-  const auto view = nmea::parse(s).and_then(nmea::decode_gsv);
+  const auto view = nmea::decode<nmea::gsv>(s);
   if (!view)
     return;
   const auto [letter, color] = style_of(view->talker); // "GP" is GPS, "GL" GLONASS, "GA" Galileo

@@ -16,6 +16,8 @@
 #include <vtr/charconv/integer.hpp>
 #include <vtr/hatproto/error.hpp>
 #include <vtr/hatproto/payloads.hpp>
+#include <vtr/timebase/timescale.hpp>
+#include <vtr/timebase/units.hpp>
 
 namespace vtr::hatproto {
 
@@ -27,6 +29,16 @@ struct utc_time {
   std::uint8_t month = 1, day = 1, hour = 0, minute = 0, second = 0;
 };
 
+// The same moment as timebase has it, for timebase::format and its table of leap seconds. A
+// date that no calendar has gives a moment without a meaning; the text reader takes none.
+constexpr timebase::utc_time in_utc(const utc_time& time) noexcept {
+  const bool leap = time.second == 60;
+  return {.posix = timebase::days_from_civil(time.year, time.month, time.day) * 86400 +
+                   time.hour * 3600 + time.minute * 60 + (leap ? 59 : time.second),
+          .fraction = 0,
+          .leap = leap};
+}
+
 // $PVTRT: once a second, after the receiver's sentences for that second.
 struct pvtrt {
   utc_time time; // of the second's PPS edge
@@ -34,7 +46,23 @@ struct pvtrt {
   std::optional<scaled_ns> gnss_offset; // each edge's offset from ensemble time; empty if
   std::optional<scaled_ns> ocxo_offset; // the edge was not seen
   std::optional<scaled_ns> ensemble_offset;
-  std::optional<std::uint64_t> uncertainty; // ensemble time, 1 sigma, scaled ns
+  std::optional<std::uint64_t> sigma; // ensemble time, one standard deviation, scaled ns
+
+  // The same in units: see epoch's. Nothing for a pulse that did not come, and for a
+  // figure of 10 ms or more, which the text cannot say.
+  [[nodiscard]] constexpr timebase::utc_time utc() const noexcept { return in_utc(time); }
+  [[nodiscard]] constexpr std::optional<timebase::fine_duration> good_to() const noexcept {
+    return sigma ? std::optional(nineteen_in_twenty(*sigma)) : std::nullopt;
+  }
+  [[nodiscard]] constexpr std::optional<timebase::offset> gnss_pulse() const noexcept {
+    return gnss_offset ? std::optional(pulse_at(*gnss_offset)) : std::nullopt;
+  }
+  [[nodiscard]] constexpr std::optional<timebase::offset> ocxo_pulse() const noexcept {
+    return ocxo_offset ? std::optional(pulse_at(*ocxo_offset)) : std::nullopt;
+  }
+  [[nodiscard]] constexpr std::optional<timebase::offset> ensemble_pulse() const noexcept {
+    return ensemble_offset ? std::optional(pulse_at(*ensemble_offset)) : std::nullopt;
+  }
 };
 
 // Alarms of $PVTRS (the HAT's own; the receiver's are in the binary `receiver` frame).
@@ -45,6 +73,21 @@ inline constexpr std::uint32_t efc_limit = 1u << 2;      // the OCXO's control i
 inline constexpr std::uint32_t temperature = 1u << 3;    // OCXO temperature out of range
 inline constexpr std::uint32_t holdover_limit = 1u << 4; // holdover past its error budget
 } // namespace hat_alarm
+
+// The alarm that a person should see to first, in words, or "all is well".
+[[nodiscard]] constexpr const char* describe_alarms(std::uint32_t alarms) noexcept {
+  if ((alarms & hat_alarm::antenna) != 0)
+    return "the receiver says that something is wrong with the antenna or its cable";
+  if ((alarms & hat_alarm::no_gnss_pps) != 0)
+    return "no pulse from GPS: does the antenna see the sky?";
+  if ((alarms & hat_alarm::holdover_limit) != 0)
+    return "it has been on its own for longer than it can keep the time well";
+  if ((alarms & hat_alarm::efc_limit) != 0)
+    return "the quartz cannot be pulled any further: it has aged, or is defective";
+  if ((alarms & hat_alarm::temperature) != 0)
+    return "the quartz is too warm or too cold";
+  return alarms == 0 ? "all is well" : "an alarm that this program does not know";
+}
 
 // $PVTRS: every 10 s and on any change.
 struct pvtrs {
@@ -201,6 +244,33 @@ constexpr char mode_letter(mode m) noexcept {
   return letters[static_cast<std::uint8_t>(m)];
 }
 
+// A command's name and arguments out of "NAME[,arg]...", whose characters are checked.
+constexpr std::expected<command, error> split_command(std::string_view rest) noexcept {
+  command cmd;
+  bool first = true;
+  for (;;) {
+    const std::size_t comma = rest.find(',');
+    const std::string_view field = rest.substr(0, comma);
+    if (first) {
+      if (field.empty() || field.size() > command::max_name)
+        return std::unexpected(error::bad_syntax);
+      for (const char c : field)
+        if (!name_char(c))
+          return std::unexpected(error::bad_syntax);
+      cmd.name = field;
+      first = false;
+    } else {
+      if (cmd.arg_count == command::max_args)
+        return std::unexpected(error::bad_count);
+      cmd.args[cmd.arg_count++] = field;
+    }
+    if (comma == std::string_view::npos)
+      break;
+    rest = rest.substr(comma + 1);
+  }
+  return cmd;
+}
+
 } // namespace detail
 
 // "$PVTRT,hhmmss,dd,mm,yyyy,M,gnss,ocxo,ens,unc*CS\r\n"
@@ -225,8 +295,8 @@ constexpr size_result format_sentence(std::span<char> out, const pvtrt& t) noexc
   s.comma();
   detail::signed_ns(s, t.ensemble_offset);
   s.comma();
-  if (t.uncertainty)
-    if (const auto u = detail::text_ns(*t.uncertainty))
+  if (t.sigma)
+    if (const auto u = detail::text_ns(*t.sigma))
       s.milli(*u, false);
   return s.finish();
 }
@@ -344,31 +414,7 @@ constexpr std::expected<command, error> parse_command(std::string_view line) noe
       return std::unexpected(error::bad_syntax);
   if (sum != static_cast<unsigned>(hi * 16 + lo))
     return std::unexpected(error::bad_checksum);
-
-  std::string_view rest = body.substr(head.size() - 1);
-  command cmd;
-  bool first = true;
-  for (;;) {
-    const std::size_t comma = rest.find(',');
-    const std::string_view field = rest.substr(0, comma);
-    if (first) {
-      if (field.empty() || field.size() > command::max_name)
-        return std::unexpected(error::bad_syntax);
-      for (const char c : field)
-        if (!detail::name_char(c))
-          return std::unexpected(error::bad_syntax);
-      cmd.name = field;
-      first = false;
-    } else {
-      if (cmd.arg_count == command::max_args)
-        return std::unexpected(error::bad_count);
-      cmd.args[cmd.arg_count++] = field;
-    }
-    if (comma == std::string_view::npos)
-      break;
-    rest = rest.substr(comma + 1);
-  }
-  return cmd;
+  return detail::split_command(body.substr(head.size() - 1));
 }
 
 } // namespace vtr::hatproto

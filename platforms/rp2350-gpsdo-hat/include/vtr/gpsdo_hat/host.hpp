@@ -121,16 +121,16 @@ public:
     const double var = r.ensemble.covariance(0, 0);
     const std::uint64_t unc =
         to_scaled_unsigned(r.ensemble_valid && var > 0 ? fmath::sqrt(var) : r.loop.sigma_phase);
-    e.time_uncertainty = unc;
+    e.time_sigma = unc;
     // The members: the OCXO (the local clock) against ensemble time.
     hatproto::member& m = e.members[e.member_count++];
     m.id = hatproto::member_id::ocxo;
     m.present = true;
     m.phase = to_scaled(pe);
-    m.phase_uncertainty = unc;
+    m.phase_sigma = unc;
     m.frequency = to_frac64(r.ensemble_valid ? r.ensemble.frequency : r.loop.frequency);
     const double fv = r.ensemble.covariance(1, 1);
-    m.frequency_uncertainty = fv > 0 ? static_cast<std::uint64_t>(to_frac64(fmath::sqrt(fv))) : 0;
+    m.frequency_sigma = fv > 0 ? static_cast<std::uint64_t>(to_frac64(fmath::sqrt(fv))) : 0;
     m.weight = 0;
     emit_frame(e, frame);
     ++n_.epochs;
@@ -141,7 +141,7 @@ public:
     t.gnss_offset = gnss;
     t.ocxo_offset = ocxo;
     t.ensemble_offset = ens;
-    t.uncertainty = unc;
+    t.sigma = unc;
     if (emit_text(t, text))
       ++n_.timing;
 

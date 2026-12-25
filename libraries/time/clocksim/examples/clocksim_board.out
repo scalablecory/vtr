@@ -1,0 +1,12 @@
+minute  1: -400 ms off, good to 4000 ms
+minute  6: -400 ms off, good to 4000 ms
+minute 11: -399 ms off, good to 4006 ms, no pulse
+minute 16: -393 ms off, good to 4036 ms, no pulse
+minute 21: -387 ms off, good to 4066 ms, no pulse
+minute 26: -381 ms off, good to 4096 ms, no pulse
+minute 31: -375 ms off, good to 4126 ms, no pulse
+minute 36: -369 ms off, good to 4156 ms, no pulse
+minute 41: -400 ms off, good to 4000 ms
+minute 46: -400 ms off, good to 4000 ms
+minute 51: 1600 ms off, good to 4000 ms
+minute 56: 1600 ms off, good to 1000 ms

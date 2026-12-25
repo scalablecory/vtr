@@ -11,8 +11,23 @@ changes and hand-over; sigma-delta averages within two codes of the request at e
 exact recovery after saturation, and second-order shaping (CIC^2-filtered error less than
 half of first order's); the EFC model learns a quadratic tuning curve from noisy data with
 a 20%-wrong prior and inverts it within 3e-12, and takes a measured gain at a code
-(`set_gain`) keeping its curvature and level; the NCO realizes 1/38 of an addend step on
+(`set_gain`) keeping its curvature and level; nine runs of three days at one setting leave
+its slope within 5% (what five measurements can tell) and its level within 1 ppb, and a
+number that is not finite teaches it nothing (`mutations.json`); the NCO realizes 1/38 of an addend step on
 average; feed-forward learns a temperature coefficient.
+
+## servo_steering_test
+
+`tests/servo_steering_test.cpp`: `clock_steering` gives `pi_controller`'s output within
+1e-17 while neither is at its limit; a minute of measurements that are 1 s wrong leaves the
+learned rate as it was, and at the limit the way back is still learned; intervals of 1 s to
+3000 s with a time constant of 30 s all come to rest within 1 us; ten silent minutes, a new
+time constant and a known rate; the time at the limit and the count of refusals.
+`controller` with effects of 0.02 to 5 and a negative one. `knob` inverts a bent curve
+within 1e-3 ppm, puts one measurement on the level and not on the pull, and after 43,200
+measurements at one setting has its pull within 5% and follows 9 ppb of aging within 3.
+`between_steps` averages within half a step at every call. Each has its mutations in
+`mutations.json`.
 
 ## two_dac_test
 

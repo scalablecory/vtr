@@ -81,8 +81,21 @@ Since a596484f9:
   same fixture in which it does, since the fixture may be unable to show it. For the worker
   file: a new enumerator changes every `switch` over its type, and a forced line in a claimed
   component is asked for when the change is designed; a component meets its first real peer
-  with its first working version, not at the end. For `new-library`: `gate NAME --only release` on the
-  skeleton, before the tests.
+  with its first working version, not at the end. For `new-library`: `gate NAME --only release`
+  on the skeleton, before the tests. From three more batches (2026-12-24), for the worker file:
+  a fresh reader comes when the first tests are green, before mutants, documents and gates (it
+  found 12 defects in storage after everything had passed); a new check in an old fuzz target
+  is run for 60 s as a new target is; a defect found in `fat` is looked for in `exfat` in the
+  same turn. For `tests.md`: a call with modes has a table of modes against faults before its
+  cases; a state that recovers by itself is looked at in every step; `gmtime_s` of Windows ends
+  the program after the year 3000. For `code.md`: no argument reads a state that another
+  argument of the same call changes. For `protocols.md`: a matrix row comes before the code
+  when a change decides what goes on the wire.
+- **Audio, time and storage, 12m** (decisions 0247, 0249, 0245): `audio::player`, `loudness_of`
+  and `contour::enhancer`; `gpsdo::ensemble_clock`, and `hatproto`'s fields of one standard
+  deviation now end in `sigma`; `fat::drive` with `keep`, `load` and `append`, `fat::rename`,
+  `partition::identify`. `io::make_legacy_block_op` is public (it goes with E9), and `sd` says
+  `io_failure`, not `timed_out`, for a block that the card cannot correct.
 - **A paper on the hard edge at blue in an OKLCH picker**, asked for by the owner:
   `research/blue-edge-in-oklch.md`. `color::max_chroma` really jumps beside blue in sRGB and
   Rec. 2020. The README of `libraries/media/color` names that hazard ("it gives 0.266, though

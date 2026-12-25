@@ -40,7 +40,7 @@
   "why": "another version is counted under bad_version"
  },
  {
-  "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
+  "file": "libraries/time/hatproto/include/vtr/hatproto/detail/payloads_impl.hpp",
   "from": "if (count > max || r.remaining() != count * record)",
   "to": "if (count > max || (r.remaining() != count * record && false))",
   "test": "hatproto_test",
@@ -48,7 +48,7 @@
   "why": "a list's count must agree with the remaining length, not only its maximum"
  },
  {
-  "file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp",
+  "file": "libraries/time/hatproto/include/vtr/hatproto/detail/payloads_impl.hpp",
   "from": "if (count > max || r.remaining() != count * record)",
   "to": "if ((count > max && false) || r.remaining() != count * record)",
   "test": "hatproto_test",
@@ -87,5 +87,22 @@
   "filter": "ns fields at 10^7 ns and beyond are empty",
   "why": "the text ns range ends before 10^7 ns"
  },
- {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));", "to": "charconv::format_integer(v, d, static_cast<std::size_t>(0 * min_digits + 1));", "test": "hatproto_test", "why": "a sentence's fixed fields (day, month, satellites, microseconds) are zero-padded"}
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "charconv::format_integer(v, d, static_cast<std::size_t>(min_digits));", "to": "charconv::format_integer(v, d, static_cast<std::size_t>(0 * min_digits + 1));", "test": "hatproto_test", "why": "a sentence's fixed fields (day, month, satellites, microseconds) are zero-padded"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "if (c != ',' && !detail::field_char(c))", "to": "if (c != ',' && !detail::field_char(c) && words.empty())", "test": "hatproto_words_test", "filter": "written otherwise", "why": "an answer holds only the characters a command may"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "return (product + (product < 0 ? -500 : 500)) / 1000;", "to": "return product / 1000;", "test": "hatproto_words_test", "filter": "every thousandth", "why": "thousandths go to the nearest step of the wire"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "const bool rest = next == '\\n' && heard_.index() != 0;", "to": "const bool rest = next == '\\n' && heard_.index() == 99;", "test": "hatproto_words_test", "filter": "read back as it was meant", "why": "the LF behind the CR does not take the line away"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "return !rest && heard_.index() != 0;", "to": "return heard_.index() != 0;", "test": "hatproto_words_test", "filter": "read back as it was meant", "why": "a line is told once, not again at its LF"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "now.damaged = framer_.counters().rejected();", "to": "now.damaged = 0 * framer_.counters().rejected();", "test": "hatproto_words_test", "filter": "read back as it was meant", "why": "damaged lines are counted"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "framed.start != '$' || ", "to": "", "test": "hatproto_words_test", "filter": "written otherwise", "why": "a '!' line is none of the board's"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "if (fields.ok() && size", "to": "if ((fields.ok() || true) && size", "test": "hatproto_words_test", "filter": "written otherwise", "why": "a field that cannot be refuses the line"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": ".substr(1, *size - 6) == body)", "to": ".substr(1, *size - 6) <= body)", "test": "hatproto_words_test", "filter": "written otherwise", "why": "only the one spelling is taken"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "said.time.day > nmea::days_in_month(said.time.year, said.time.month))", "to": "said.time.day > 0 * nmea::days_in_month(said.time.year, said.time.month) + 31)", "test": "hatproto_words_test", "filter": "written otherwise", "why": "a day that its month does not have is refused"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text_reader.hpp", "from": "<< 32) + 500'000) / 1'000'000);", "to": "<< 32) + 0) / 1'000'000 - 2000);", "test": "hatproto_words_test", "filter": "every thousandth", "why": "a millionth comes back as itself"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/frame.hpp", "from": "    if (type != T::type)", "to": "    if (type != T::type && payload.empty())", "test": "hatproto_words_test", "filter": "a record is what one asks for", "why": "a record of another kind is not read as this one"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp", "from": "timebase::ns(2 * static_cast<double>(sigma) / 65536)", "to": "timebase::ns(1 * static_cast<double>(sigma) / 65536)", "test": "hatproto_words_test", "filter": "an epoch says", "why": "good_to is 19 in 20, not one standard deviation"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp", "from": "return timebase::behind(", "to": "return timebase::ahead(", "test": "hatproto_words_test", "filter": "an epoch says", "why": "a late pulse is behind"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp", "from": "return (edges & edge::gnss) != 0 ?", "to": "return (edges & edge::gnss) != 99 ?", "test": "hatproto_words_test", "filter": "an epoch says", "why": "a pulse that did not come has no time"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/payloads.hpp", "from": "return nearest < 1'000'000 ? static_cast<std::uint32_t>(nearest) : 999'999;", "to": "return static_cast<std::uint32_t>(nearest);", "test": "hatproto_words_test", "filter": "every thousandth", "why": "a fraction is never a whole cycle"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "time.minute * 60 + (leap ? 59 : time.second),", "to": "time.minute * 60 + time.second,", "test": "hatproto_words_test", "filter": "read back as it was meant", "why": "a leap second is said as one"},
+ {"file": "libraries/time/hatproto/include/vtr/hatproto/text.hpp", "from": "  if ((alarms & hat_alarm::antenna) != 0)", "to": "  if (alarms == hat_alarm::antenna)", "test": "hatproto_words_test", "filter": "the gravest alarm", "why": "the antenna is told before what follows from it"}
 ]

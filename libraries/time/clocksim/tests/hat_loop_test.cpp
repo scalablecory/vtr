@@ -426,7 +426,7 @@ TEST_CASE("hat loop: a two-hour GNSS outage drifts within the filter's 3 sigma a
   const double start = d.error();
   const double bound = 3 * d.fw.disc.holdover_sigma(7200.0);
   const std::int64_t k = d.hat.now() + 1;
-  d.hat.receiver().add_outage(k, k + 7200);
+  REQUIRE(d.hat.receiver().add_outage(k, k + 7200));
   bool entered = false;
   for (int s = 0; s < 7200; ++s)
     entered = d.step().m == mode::holdover || entered;
@@ -452,7 +452,7 @@ TEST_CASE("hat loop: a two-hour GNSS outage drifts within the filter's 3 sigma a
 TEST_CASE("hat loop: a receiver time jump is quarantined, then followed without a phase step") {
   device d = locked().d;
   const double jump = 300e-9;
-  d.hat.receiver().add_jump(d.hat.now() + 1, jump);
+  REQUIRE(d.hat.receiver().add_jump(d.hat.now() + 1, jump));
   bool saw_step = false, stepped = false;
   double max_freq = 0;
   for (int s = 0; s < 3 * 3600; ++s) {

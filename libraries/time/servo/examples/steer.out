@@ -1,7 +1,8 @@
-second   off by      its rate is changed by
-   0    -40.000 ms    +500.0 ppm
-  60    -11.700 ms    +424.3 ppm
- 120     +0.802 ms     +67.6 ppm
- 180     +0.704 ms      +1.2 ppm
- 240     +0.007 ms     +16.0 ppm
- 300     -0.038 ms     +20.7 ppm
+second   behind by    its rate is changed by
+   0    +40.000 ms    +500.0 ppm
+  60    +11.200 ms    +500.0 ppm
+       it has steered as hard as it may for a minute
+ 120     -1.872 ms     +43.0 ppm
+ 180     -0.757 ms      -5.7 ppm
+ 240     +0.048 ms     +16.8 ppm
+ 300     +0.045 ms     +21.2 ppm

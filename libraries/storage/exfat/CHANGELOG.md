@@ -1,9 +1,13 @@
 # Changelog: exfat
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- New: `domain_of` and `to_errc`, for a caller that throws an `error`.
+  Usage guide unchanged: its programs get errors as values.
 - Fixed: a `sync()` after a failed one could report success for lost data. What the volume
   still has is now written again; when it no longer has all of it, changes, `sync()` and
   `unmount()` fail with the new `error::writes_lost` until another mount
@@ -17,24 +21,25 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `error.hpp`, with `describe(error)`, a text for each error.
 - With an optimizing Clang an operation takes at most 22 KB of coroutine frames at once,
   not 58, so a board with 64 KB can repair a card: nine coroutines are no longer part of
-  their callers' frames. A sector that is not cached takes two frames from the pool for it.
+  their callers' frames. A sector that is not cached takes two frames from the pool for
+  it.
 - A usage guide, `USAGE.md`, with a first program, a card as it comes, and a recorder that
   keeps its records through power cuts. Its examples replace `exfat_example`.
-- Fixed: a `rename`, or a `create` or `mkdir` in a directory that had to grow, which a device
-  error or a refused coroutine frame broke off, could leave a file under two names on a
-  volume that went on taking writes; removing one of them gave the other's clusters to the
-  next file. The second name is taken back, or `needs_repair()` is set, and `repair()` needs
-  no remount. Hazards: a failed operation can leave the volume read-only until a repair; a
-  failed operation can leave clusters that no file has.
+- Fixed: a `rename`, or a `create` or `mkdir` in a directory that had to grow, which a
+  device error or a refused coroutine frame broke off, could leave a file under two names
+  on a volume that went on taking writes; removing one of them gave the other's clusters
+  to the next file. The second name is taken back, or `needs_repair()` is set, and
+  `repair()` needs no remount. Hazards: a failed operation can leave the volume read-only
+  until a repair; a failed operation can leave clusters that no file has.
 - Fixed: a `mount()` whose coroutine frame was refused could not be called again
-  (`invalid_argument`). It marks the volume dirty as its last step, so one that fails before
-  leaves it clean.
+  (`invalid_argument`). It marks the volume dirty as its last step, so one that fails
+  before leaves it clean.
 - `mkdir` and a growing directory look for the entries before they take a cluster.
-- Fixed: `mount()` took the backup boot region also when sector 0 was another file system's,
-  a partition table or zeros, so a card that something else had formatted could mount as the
-  old exFAT volume, for writing too. It fails with `not_exfat` unless sector 0 still has
-  exFAT's name. Hazard: a device whose sector 0 is not exFAT's does not mount from its
-  backup boot region.
+- Fixed: `mount()` took the backup boot region also when sector 0 was another file
+  system's, a partition table or zeros, so a card that something else had formatted could
+  mount as the old exFAT volume, for writing too. It fails with `not_exfat` unless sector
+  0 still has exFAT's name. Hazard: a device whose sector 0 is not exFAT's does not mount
+  from its backup boot region.
 - `repair()` brings back a file or directory whose entry set a torn sector left with a
   wrong checksum, with every synced byte and an end that is not sure; it deleted the set
   and freed its clusters. `repair_report::recovered` and `notes` count such sets, and a
@@ -44,8 +49,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Looking up a name whose entry set is there and damaged fails with `corrupt`, not
   `not_found`, `dir_cursor::damaged` counts such sets in a listing, and a directory that
   holds one is not removed as empty.
-- Fixed: entry sets that a power cut left behind a directory's end came back when new files
-  moved the end, and named clusters that other files had by then.
+- Fixed: entry sets that a power cut left behind a directory's end came back when new
+  files moved the end, and named clusters that other files had by then.
 - Fixed: `format` cut short over an exFAT volume left the old boot region over new
   contents, a volume that mounted and was damaged. The old boot sectors lose their
   signature first, and a format makes two flushes, and one for each old boot sector,
@@ -62,8 +67,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   grew, whatever their names, so a directory damaged to start where a sound one does could
   cost the sound one. Two with different lengths are one only with one name in one place.
   Both found with `exfat_repair_fuzz`, a new target.
-- A program that calls `check()` and not `repair()` no longer links the repair's code: which
-  of the two `checker` is for is a template argument.
+- A program that calls `check()` and not `repair()` no longer links the repair's code:
+  which of the two `checker` is for is a template argument.
 - Fixed, since the first version: a write that filled the cache with dirty sectors failed
   with `corrupt`, its data written and its size not, when the file's entry set crosses a
   sector (a long name): the set's sectors pushed each other out. The cache now keeps the

@@ -11,7 +11,8 @@
 //                       clamped without winding up the error state.
 //   efc_model           fractional frequency versus DAC code, y = c0 + c1 u + c2 u^2
 //                       (u the code normalized to [-1, 1]), learned online by
-//                       recursive least squares from (code, measured frequency) pairs:
+//                       recursive least squares from (code, measured frequency) pairs,
+//                       with a short memory for c0 (aging) and a long one for the slope:
 //                       the tuning gain is never assumed, only estimated (pull range and
 //                       slope vary unit to unit and with age). inverse() gives the
 //                       fixed-point code for a target frequency.
@@ -25,6 +26,8 @@
 //                       its square, supply voltage, ...) learned by RLS.
 #pragma once
 
+#include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include <vtr/estimation/regression.hpp>
@@ -71,23 +74,38 @@ private:
   std::int64_t e1_ = 0, e2_ = 0;
 };
 
+// How little an efc_model believes what it is told at first: variances of its three
+// coefficients, in which a measurement's noise is 1. The defaults believe next to nothing,
+// but that the curve is nearly straight; knob (knob.hpp) has others.
+struct efc_prior {
+  double level = 1e6, slope = 1e6, curvature = 1e2;
+};
+
 class efc_model {
 public:
   // A DAC of code_min..code_max. The model's c0 is the frequency at mid-scale (prior 0)
   // and c1 the pull from mid-scale to full-scale (prior `pull`, fractional frequency),
   // both refined by data.
   // Internally frequencies are in units of the nominal pull, so the estimator works on
-  // numbers near 1 (RLS assumes unit-scale measurement noise in its gain). The prior is
-  // uninformative (variance 1e6 in those units) for c0 and c1, and 1e2 for the curvature
-  // c2: data at few codes, such as efc_calibration's two holds, cannot separate c0 from
-  // c2, and they split the level in proportion to the prior variances (with a flat prior
-  // the level spilled onto c2, review NM-11: 3.7% gain error at full scale), while data
-  // spread over the range still identify c2 within a few hundred samples.
+  // numbers near 1 (it takes a measurement's noise as 1 in them, which sets only how the
+  // data weigh against the prior). The prior is uninformative (variance 1e6) for c0 and
+  // c1, and 1e2 for the curvature c2: data at few codes, such as efc_calibration's two
+  // holds, cannot separate c0 from c2, and they split the level in proportion to the prior
+  // variances (with a flat prior the level spilled onto c2, review NM-11: 3.7% gain error
+  // at full scale), while data spread over the range still identify c2 within a few
+  // hundred samples.
+  //
+  // `forgetting` is the level's memory: at 0.9999 it follows the oscillator's aging over
+  // some 1e4 measurements. The slope and the curvature are properties of the part and may
+  // move a hundred times more slowly, over 1e6. So measurements at one code, for days,
+  // say something about the level and leave the slope alone (decision 0249).
   constexpr efc_model(std::int64_t code_min, std::int64_t code_max, double pull,
-                      double forgetting = 0.9999) noexcept
+                      double forgetting = 0.9999, const efc_prior& prior = {}) noexcept
       : lo_(code_min), hi_(code_max), scale_(pull != 0.0 ? fmath::fabs(pull) : 1.0),
-        est_(linalg::vector<3>{{0.0, pull / (pull != 0.0 ? fmath::fabs(pull) : 1.0), 0.0}},
-             linalg::vector<3>{{1e6, 1e6, 1e2}}, forgetting) {}
+        theta_{{0.0, pull / (pull != 0.0 ? fmath::fabs(pull) : 1.0), 0.0}},
+        prior_{prior.level, prior.slope, prior.curvature},
+        p_(linalg::matrix<3, 3>::diagonal(prior_)), walk_((1.0 - forgetting) * (1.0 - forgetting)) {
+  }
 
   [[nodiscard]] constexpr double normalized(double code) const noexcept {
     const double mid = 0.5 * (static_cast<double>(lo_) + static_cast<double>(hi_));
@@ -97,19 +115,31 @@ public:
   // Fractional frequency predicted at a (fractional) code.
   [[nodiscard]] constexpr double frequency(double code) const noexcept {
     const double u = normalized(code);
-    const auto& t = est_.theta();
+    const auto& t = theta_;
     return scale_ * (t[0] + t[1] * u + t[2] * u * u);
   }
   // d frequency / d code.
   [[nodiscard]] constexpr double gain_per_code(double code) const noexcept {
     const double half = 0.5 * (static_cast<double>(hi_) - static_cast<double>(lo_));
-    const auto& t = est_.theta();
+    const auto& t = theta_;
     return scale_ * (t[1] + 2 * t[2] * normalized(code)) / half;
   }
   // Learns from a measured frequency at a code (averaged over the measurement interval).
+  // A code or a frequency that is not finite changes nothing.
   constexpr void learn(double code, double measured_frequency) noexcept {
+    if (!fmath::isfinite(code) || !fmath::isfinite(measured_frequency))
+      return;
     const double u = normalized(code);
-    est_.update(linalg::vector<3>{{1.0, u, u * u}}, measured_frequency / scale_);
+    const linalg::vector<3> h{{1.0, u, u * u}};
+    // One measurement of a random walk (the comment above). A variance never passes its
+    // prior: what the data are silent about takes no larger step than that allows.
+    p_(0, 0) = wider(0, walk_);
+    p_(1, 1) = wider(1, walk_ * 1e-4);
+    p_(2, 2) = wider(2, walk_ * 1e-4);
+    const auto ph = p_ * h;
+    const double s = 1.0 + linalg::dot(h, ph);
+    theta_ = theta_ + ((measured_frequency / scale_ - linalg::dot(h, theta_)) / s) * ph;
+    p_ = linalg::symmetrize(p_ - (1.0 / s) * linalg::outer(ph, ph));
   }
   // Sets the gain (d frequency / d code) at a code to a value measured directly, such as
   // gpsdo::efc_dither's: the linear coefficient changes so the slope there is `gain`; the
@@ -122,15 +152,13 @@ public:
       return;
     const double u = normalized(code);
     const double half = 0.5 * (static_cast<double>(hi_) - static_cast<double>(lo_));
-    auto t = est_.theta();
-    t[1] = gain * half / scale_ - 2.0 * t[2] * u;
-    est_.set_theta(t);
+    theta_[1] = gain * half / scale_ - 2.0 * theta_[2] * u;
   }
   // The code (fractional) that gives frequency y, clamped to the DAC range: Newton from
   // the linear solution (the quadratic term is small for an EFC).
   [[nodiscard]] constexpr double inverse(double y_actual) const noexcept {
     const double y = y_actual / scale_;
-    const auto& t = est_.theta();
+    const auto& t = theta_;
     const double mid = 0.5 * (static_cast<double>(lo_) + static_cast<double>(hi_));
     const double half = 0.5 * (static_cast<double>(hi_) - static_cast<double>(lo_));
     if (t[1] == 0.0)
@@ -148,13 +176,21 @@ public:
   }
   // c0, c1, c2 in fractional frequency.
   [[nodiscard]] constexpr linalg::vector<3> coefficients() const noexcept {
-    return scale_ * est_.theta();
+    return scale_ * theta_;
   }
 
 private:
+  [[nodiscard]] constexpr double wider(std::size_t i, double by) const noexcept {
+    const double v = p_(i, i) + by;
+    return v < prior_[i] ? v : prior_[i];
+  }
+
   std::int64_t lo_, hi_;
   double scale_;
-  estimation::rls<3> est_;
+  linalg::vector<3> theta_; // c0, c1, c2 in units of the pull
+  std::array<double, 3> prior_;
+  linalg::matrix<3, 3> p_; // their covariance, a measurement's noise being 1
+  double walk_;            // what the level's variance grows by for each measurement
 };
 
 class nco_actuator {

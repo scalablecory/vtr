@@ -7,63 +7,80 @@ Names: target `vtr::nmea`, include `<vtr/nmea/...>`, namespace `vtr::nmea`.
 The GNSS receiver protocol: NMEA 0183 sentences and ST Teseo's proprietary `$PSTM...`
 sentences as the Quectel LC99T (the GPSDO HAT's receiver) sends and accepts them. It turns
 a UART byte stream into checked sentences, decodes the ones a timing receiver needs into
-exact integer and decimal values, and writes sentences and receiver commands. It does no
-I/O, keeps no state between sentences, and is not a position solver or a receiver
-configuration manager. [USAGE.md](USAGE.md) shows it in use.
+exact integer and decimal values, and writes sentences and receiver commands. On top of
+that, the `receiver` object answers where it is and what time it is, each with how good
+the answer is. It does no I/O, and is not a position solver or a receiver configuration
+manager. [USAGE.md](USAGE.md) shows it in use.
 
+- `receiver`: place and time from the bytes and the machine's clock, better with the
+  receiver's pulse; says why there is none.
 - Framer: sentences found in chunks split anywhere, checksum and length checked, garbage,
   overlong lines and interrupted sentences dropped and counted.
 - Fields: address (talker and type, or proprietary manufacturer), empty fields kept.
 - Exact values: decimals as units and scale, times with their fraction digits, latitude
-  and longitude as degrees and decimal minutes; no floating point anywhere.
-- Standard sentences: RMC, GGA, ZDA, GSA, GSV, GNS, GBS, any talker.
+  and longitude as degrees and decimal minutes; floating point only in `receiver.hpp` and
+  `degrees.hpp`, which `nmea.hpp` does not include.
+- Standard sentences: RMC, GGA, ZDA, GSA, GSV, GNS, GBS, VTG, GLL, GST, TXT, any talker.
 - ST sentences: `$PSTMPPSDATA` (with the PPS quantization error), `$PSTMUTC`,
   `$PSTMPOSHOLD`, `$PSTMPPSOK` and `$PSTMPPSERROR`; any other `$P` sentence generically.
 - Writer: any sentence with its checksum, and the `$PSTMPPS`, `$PSTMSETPAR`,
   `$PSTMSAVEPAR` and `$PSTMRESTOREPAR` commands.
 
 ```cpp
+vtr::nmea::receiver gps({.released = {2026, 1, 1}});
+if (gps.feed(bytes, now))                       // once for each second, for most receivers
+  auto at = gps.position(now);                  // std::expected<place, no_answer>
+
 vtr::nmea::basic_framer<256> f;                 // 82 for standard sentences only
 auto r = f.feed(bytes);                         // {consumed, need_more | sentence | rejected}
+auto fix = vtr::nmea::decode<vtr::nmea::rmc>(f.current()); // std::expected<rmc, decode_error>
 auto p = vtr::nmea::parse(f.current());         // address, talker, type, fields
-auto rmc = vtr::nmea::decode_rmc(*p);           // std::expected<rmc, decode_error>
 auto pps = vtr::nmea::decode_pstm_ppsdata(*p);
 vtr::nmea::writer w(buffer);                    // std::span<char>
 w.address("PVTRS").field(42u).field(decimal{-1234, 3});
 auto line = w.finish();                         // "$PVTRS,42,-1.234*hh\r\n"
 ```
 
-API: `vtr/nmea/nmea.hpp` includes all of it: the framer (`basic_framer`, its counters),
-the fields and value parsers (`parse`, `field_reader`, `parse_decimal` and the others;
-each returns an error, no value for an empty field, or the value), the decoders
-(`decode_rmc` and the others; one given another type returns `wrong_sentence`) and the
-writers (`writer`, `write_pstm_output` and the other `$PSTM` commands). The `## Files`
-list says which header holds what; each header's comments give the contracts.
+API: `vtr/nmea/receiver.hpp` has the object. `vtr/nmea/nmea.hpp` includes what is below
+it: the framer (`basic_framer`, its counters), `decode<T>`, the fields and value parsers
+(`parse`, `field_reader`, `parse_decimal` and the others; each returns an error, no value
+for an empty field, or the value), the decoders (`decode_rmc` and the others; one given
+another type returns `wrong_sentence`) and the writers (`writer`, `write_pstm_output` and
+the other `$PSTM` commands). The `## Files` list says which header holds what; each
+header's comments give the contracts.
 
 Adding a proprietary decoder: a function of `const parsed&` that checks
 `is_proprietary(p, "STM", "TYPE")` and reads `p.fields` with a `field_reader` in the
-order a cited document gives (`proprietary.hpp` says how; `pstm.hpp` has four).
+order a cited document gives (`proprietary.hpp` says how; `pstm.hpp` has four). As a
+static function `from` of its struct, `decode<T>` finds it.
 
 Examples: `examples/nmea_where.cpp` (positions from a serial port), `nmea_clock.cpp`,
-`nmea_sky.cpp` (a picture of the satellites), `nmea_speed.cpp` (a decoder of one's own),
-`nmea_check.cpp` (why no position arrives) and `nmea_write.cpp`.
+`nmea_pulse.cpp` (the time to some microseconds), `nmea_sky.cpp` (a picture of the
+satellites), `nmea_speed.cpp` (a decoder of one's own), `nmea_check.cpp` (why no position
+arrives) and `nmea_write.cpp`.
 
-Untrusted input: the receiver's byte stream, fuzzed by `nmea_stream_fuzz`.
+Untrusted input: the receiver's byte stream, fuzzed by `nmea_stream_fuzz` and `nmea_receiver_fuzz`.
 Footprint gate: `nmea_footprint`.
 
 ## Files
 
+- `include/vtr/nmea/receiver.hpp`: `receiver`, its configuration and its answers (`place`,
+  `moment`, `no_answer` and its text); `include/vtr/nmea/detail/receiver_impl.hpp` has
+  its bodies.
+- `include/vtr/nmea/decode.hpp`: `decode<T>`, a framed sentence as one kind in one step.
+- `include/vtr/nmea/degrees.hpp`: a coordinate in degrees, as a `double`.
 - `include/vtr/nmea/framer.hpp`: the framer, checksum, character classes, counters.
 - `include/vtr/nmea/error.hpp`: `errc`, why a sentence could not be decoded, and its text,
   `describe`; `reject` and `write_error` have one beside them in the headers they are in.
 - `include/vtr/nmea/fields.hpp`: address parsing, field views and readers, value types
   (`decimal`, `utc_time`, `short_date`, `civil_date`, `coordinate`) and their parsers.
 - `include/vtr/nmea/sentences.hpp`: RMC, GGA, ZDA, GSA, GSV, GNS and GBS.
+- `include/vtr/nmea/more_sentences.hpp`: VTG, GLL, GST and TXT.
 - `include/vtr/nmea/proprietary.hpp`: the generic proprietary view and the extension
   point.
 - `include/vtr/nmea/pstm.hpp`: ST's PSTM messages and commands as the LC99T documents them.
 - `include/vtr/nmea/writer.hpp`: the sentence writer.
-- `include/vtr/nmea/nmea.hpp`: all of the above.
+- `include/vtr/nmea/nmea.hpp`: all of the above but `receiver.hpp` and `degrees.hpp`.
 
 ## Ownership, cancellation, allocation
 
@@ -73,6 +90,7 @@ and are valid until the next `feed` or `reset`. The writer borrows the caller's 
 
 ## Limits and frames
 
+- `receiver`: 808 bytes on 64 bits, and a leap second table of 1 KiB in the constants.
 - Framer: `Max - 2` bytes of buffer (80 for the standard framer, 254 for
   `basic_framer<256>`), a few bytes of state and ten 64-bit counters; `Max >= 8`. At
   115200 baud a 64-bit counter cannot wrap in the device's life, so counters are plain
@@ -123,32 +141,36 @@ and are valid until the next `feed` or `reset`. The writer borrows the caller's 
 ## Known hazards
 
 - **The century of RMC dates.** The decoder cannot know it; a composition that turns RMC
-  dates into time must choose `in_century_from` from a known year (the firmware build
-  date, ZDA or `$PSTMUTC`).
+  dates into time itself must choose `in_century_from` from a known year (the firmware
+  build date, ZDA or `$PSTMUTC`). `receiver` takes `released` for this, until 2079.
 - **Week-number rollover and receiver dates in general** are the receiver's: a receiver
-  that reports a date 1024 weeks off is decoded as sent.
+  that reports a date 1024 weeks off is decoded as sent. `receiver` corrects it.
+- **A receiver that is wrong from the start.** One that is off by a second, or whose
+  sentences come more than a second late, gives `receiver` a wrong time that it cannot
+  see. Its figure does not cover that.
 
 ## Not supported
 
 NMEA 4.x tag blocks (`\...\` before a sentence; rejected as bad characters), `^hh`
 escapes (fields are kept raw), AIS payloads (framed only), query sentences and the other
-standard types (VTG, GLL, GST, TXT and so on; readable through `fields`), `$PSTMTG`,
+standard types (GRS, HDT, DTM and so on; readable through `fields`), `$PSTMTG`,
 `$PSTMTS`, `$PSTMTRAIM*`, `$PSTMCPU`, `$PSTMSBAS` and `$PSTMPPS` GET replies (laid out in
 [PS] but read generically for now).
 
 ## Verification
 
 - `nmea_test` (`tests/framer_test.cpp`, `fields_test.cpp`, `sentences_test.cpp`,
-  `pstm_writer_test.cpp`): the framer, the field and value parsers, every decoder and the
-  writer, on the examples of the LC99T's protocol specification and other published
-  samples, and on a checklist of the cases minmea's tests and gpsd's traps cover.
+  `nmea_more_sentences_test.cpp`, `pstm_writer_test.cpp`): the framer, the parsers, every
+  decoder and the writer, on published samples and a checklist of known traps.
+- `nmea_receiver_test` (`tests/nmea_receiver_test.cpp`): `receiver`'s answers, and how
+  often the truth was within them, in eight situations. `nmea_receiver_fuzz` feeds it any
+  bytes.
 - `nmea_stream_fuzz`: a stream framed, decoded and rebuilt through the writer and a
   second framer, which must give back the same body; the counters match the events.
 - `nmea_gnu_test` and a case of `nmea_test`: with the compiler's extensions on and off, a
   field of `__int128`, `double`, `bool` or an enumeration is refused.
 - The sample sources, the checklist with the test for each case, and per-test evidence:
-  `tests/README.md`; mutation specs, each killed by one of the two tests:
-  `tests/mutations.json`.
+  `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
 
