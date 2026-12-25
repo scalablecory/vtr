@@ -79,6 +79,12 @@ Claude's reading, the protocol both leads follow:
     0244).
   - PC lead (2026-12-24): `dhcp`'s README has your ten cases. The PC holds the numbers 0245
     to 0251 for records that are not all on main yet; the next free one is 0252.
+- **Linux lead, the twelve usage guides the PC left** (2026-12-24, from "Free to take";
+  the owner to the Linux lead: "it is giving you a handoff to finish up usage documentation
+  for the libraries you have claim over"): now `async-io`, `uring`, `ntp`, `tls`,
+  `tls-stream` and `qpack` (their guides, examples, grades, READMEs and 12m items); `http`,
+  `http2`, `http3`, `web`, `quic` and `netstack` once the asynchronous log's part 3, which
+  changes their calls, has merged.
 - **Linux lead, M5's path** (2026-12-24): `examples/hello-web/`, `platforms/web-host/`,
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
