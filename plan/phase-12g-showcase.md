@@ -1965,6 +1965,40 @@ line), each part's absence still proven by a footprint gate.
           something is live; a still screen costs nothing. A separate sink type, chosen
           at compile time; images with the single log pay nothing. `screen_text.py`
           learns the zones; the README GIF and screenshots retaken.
+      - [x] The drawing layer and the sink: `libraries/media/canvas` (`vtr::canvas`:
+            shapes blended in linear light, text in text-grid's font, `present` to any
+            GOP format; `zoned_sink`, `paint`), its tests, fuzz target, benchmark and
+            usage guide. A line's state drops the start's text an end repeats (a
+            request's "GET / HTTP/1.1 200" shows "200").
+      - [x] The host option `web::zoned_display{config}` (`<vtr/web/zoned_display.hpp>`):
+            on the UEFI host (x86-64, AArch64, the Hyper-V image) the display shows the
+            zoned sink in place of text-grid's, over a back buffer of pages, with the
+            same status text; the Linux and simulated hosts accept it and change nothing.
+            hello.cpp selects it. Footprint (kvm-x86_64, against the merge base):
+            hello_minimal +0 and hello_web_events (the single log) +0 in symbols on
+            kvm-x86_64 and qemu-aarch64; hello_web +72,379 symbol bytes on kvm-x86_64
+            (.text +28,864, .rodata +7,104, .bss +36,864: the sink object, 35,064) and
+            +66,641 on qemu-aarch64.
+      - [x] `screen_text.py --zones` reads a zoned screen back from its pixels (status
+            bar, rows, marks, live by the row's tint): `canvas_zoned_screen` on the
+            example's frame, and hello_web_qemu on kvm-x86_64 reads the requests' lines
+            ended with a check, the 503's with a cross, and GET /log held open as a live
+            line that, once closed, ends with a check (the same line by its start time).
+            Claude's reading: the brief placed that check in the events QEMU test, but
+            hello_web_events has no display; hello_web, which selects the zoned display,
+            holds it.
+      - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
+            193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
+            something is live, about 0.4% of a core per live line.
+        - [ ] No image now shows text_grid::log_sink on its display: hello_web (and the
+              Hyper-V image, from the same hello.cpp) select the zoned display, and
+              hello_web_events has no `DISPLAY`. The UEFI host's grid path keeps its build
+              (an image without the option compiles it) but lost hello_web_qemu's pixel
+              replay; an image with `DISPLAY` and without web::zoned_display (a variant of
+              hello_web_events) would bring it back.
+        - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
+              sink's `frame_ns_max` and frame count, read from the image): not yet
+              printed or served.
     - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
           the same waterfall and evolving lines.
     - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
@@ -1998,6 +2032,23 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
+      - [x] hello-web's theme: examples/hello-web/colors.cpp builds one `vtr::theme` from
+            one brand colour (j6a's library, so its checks stand for the `static_assert`s
+            above: contrast of each text role on its surface, the lanes as categories
+            clear of the status colours and readable on the surface, under protan, deutan
+            and tritan simulation too). The lanes are the display's (`display_look`),
+            dark; done and failed (success, danger) differ in lightness and come with a
+            check and a cross, a cancelled line with a dash, a lost end with "?". The same
+            theme writes the dashboard's sheet, served at `/theme.css` (`web::style`,
+            text/css): its properties light and dark, then the page's rules, 2,710 bytes
+            (a `static_assert` holds it under decision 0116's 3,584). dashboard.html,
+            without its style, is 1,483 bytes (from 3,523), and dashboard.js draws its
+            charts from the sheet's properties. hello.cpp holds only the two names it
+            uses. hello_minimal +0 (kvm-x86_64, qemu-aarch64).
+        - [ ] log.js colours the live log's lines with its own ANSI palette, not the
+              theme's properties.
+        - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
+              are the Windows PC's; hello-web's colors.cpp is the example to take.
       - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be

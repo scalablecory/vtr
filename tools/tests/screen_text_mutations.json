@@ -100,5 +100,14 @@
    "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
   {"file": "tools/test-runner/screen_text.py", "why": "the console mode replays screen: lines",
    "from": "    ops = replay_console(serial, grid) if console else replay(serial, grid)", "to": "    ops = replay(serial, grid)",
-   "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"}
+   "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a zone shows more rows than its slots", "from": "rows = min(ZONE_LINES, body_h // row_h)", "to": "rows = body_h // row_h", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a zone's rows run past its right margin", "from": "width - 40 * s - 16 * s, rows))", "to": "width - 40 * s, rows))", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a cell no glyph has reads as a space", "from": "shapes.get(tuple(rows), REPLACEMENT)", "to": "shapes.get(tuple(rows), 0x20)", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "trailing spaces are kept", "from": "return ''.join(out).rstrip(' ')", "to": "return ''.join(out)", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a box with no mark reads as an event", "from": "    return 'unknown'", "to": "    return 'event'", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "an empty row is not skipped", "from": "            if row is None:", "to": "            if row is None and False:", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a live line's cut-off ellipsis is printed", "from": "                words = words[:-1]", "to": "                words = words[:]", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "--expect passes a reading that differs", "from": "read_text(encoding='utf-8') != shown", "to": "read_text(encoding='utf-8') == shown", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"},
+ {"file": "tools/test-runner/screen_text.py", "why": "a non-zoned display line reads as zoned", "from": "    m = ZONED_LINE.search(serial)\n    if not m:\n        return None", "to": "    m = ZONED_LINE.search(serial)\n    if not m:\n        return ()", "cmd": "python3 -m unittest -q tools/tests/test_screen_text.py"}
 ]

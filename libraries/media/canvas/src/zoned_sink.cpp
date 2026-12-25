@@ -20,6 +20,20 @@ template <std::size_t N>
 std::uint8_t message_into(char (&out)[N], const log::record& rec) noexcept {
   return static_cast<std::uint8_t>(log::format_message(rec, std::span<char>(out, N)).size());
 }
+// `rec`'s message as `entry`'s state: what it adds to the label when it starts with the
+// whole label (an end that repeats its request line shows its status), else all of it.
+template <class Line>
+void state_into(Line& entry, const log::record& rec) noexcept {
+  char whole[label_bytes + state_bytes];
+  std::string_view text = log::format_message(rec, whole);
+  const std::string_view label{entry.label, entry.label_used};
+  if (!label.empty() && text.size() > label.size() && text.starts_with(label)) {
+    text.remove_prefix(label.size());
+    while (!text.empty() && text.front() == ' ')
+      text.remove_prefix(1);
+  }
+  entry.text_used = keep(entry.text, text);
+}
 } // namespace
 
 bool zoned_config::valid() const noexcept {
@@ -138,7 +152,7 @@ void zoned_sink::end(const log::record& rec, line_state state) noexcept {
     return; // ended already: a second end changes nothing
   entry->state = state;
   entry->ended = rec.at;
-  entry->text_used = message_into(entry->text, rec);
+  state_into(*entry, rec);
   served_ += served ? 1 : 0;
 }
 
@@ -180,7 +194,7 @@ void zoned_sink::write(const log::record& rec) noexcept {
       ++stats_.orphans;
       return;
     }
-    entry->text_used = message_into(entry->text, rec);
+    state_into(*entry, rec);
     changed_ = true;
   } else {
     end(rec, what == log::kind::done     ? line_state::done

@@ -6,6 +6,7 @@
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
   `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`,
+  `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
 ## Context

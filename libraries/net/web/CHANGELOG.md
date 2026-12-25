@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `vtr/web/style.hpp`: `style`, a static style sheet as a handler result (text/css, as
+  `script`), for a theme's sheet made at compile time (hello-web's `/theme.css`).
+- Usage guide unchanged: web has no usage guide yet (phase 12l).
 - Changed: `basic_fetcher` takes its hook as a third parameter, `no_fetch_hook` by default:
   such a fetcher holds no hook and tests none in a get. `report_to` is for
   `basic_fetcher<C, T, fetch_hook>`, the type the hosts' `web::fetcher` names.

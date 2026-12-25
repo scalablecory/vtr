@@ -196,6 +196,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   page with no buffer left for it is a 500; decision 0116 item 2).
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
+- `include/vtr/web/style.hpp`: `style`, a static style sheet as a handler result (text/css,
+  as `script`).
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and

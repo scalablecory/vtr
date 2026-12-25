@@ -79,8 +79,11 @@ added, the time from the RTC stamped with that time marked `~HH:MM:SS.cc`, and o
 NTP's, under 3 s), and QEMU's screendump (through its monitor) is the text grid those coloured
 console lines draw (tools/test-runner/screen_text.py's console replay), pixel for pixel, its status
 line read back and matched to STATUS_LINE (the clock's offset under a second shown, not "ntp not
-synchronized"). --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed
-twice beside it.
+synchronized"). With web::zoned_display (the console's `display: WxH, zoned, ...` line) the
+screendump is read back instead (screen_text.read_zones): the status bar, the requests' lines ended
+with a check; then GET /log held open is a live line, and once closed the same line ends with a
+check. --save-screen PNG (or $VTR_SAVE_SCREEN_DIR) keeps the screendump, and a copy zoomed twice
+beside it.
 
 With --h3 too (hello_web_qemu: hello.cpp passes web::h3{}), after the certificate's checks:
 aioquic (h3_fetch.py, h3_client.py) GETs /, /items/1, /items/9, /metrics and the dashboard
@@ -475,16 +478,21 @@ LOG_EVENTS = 3
 LOG_EVENT = re.compile(r'event:(debug|info|notice|warning|err)\nid:(\d+)\ndata:([^\n]+)\n\n')
 
 
+def log_connection(addr, tls):
+    """A connection for GET /log: plain on port 80, or over TLS (an SSLContext) on 443."""
+    if tls is None:
+        return http.client.HTTPConnection(addr, 80, timeout=20)
+    c = http.client.HTTPSConnection(addr, 443, timeout=20, context=tls)
+    raw = socket.create_connection((addr, 443), timeout=20)
+    c.sock = tls.wrap_socket(raw, server_hostname=addr)
+    return c
+
+
 def read_log(addr, tls, count):
     """The first `count` events of GET /log (text/event-stream, chunked), as (name, data)
     pairs, the stream then closed by this side; or why not. Their ids must count up by
     one from the first."""
-    if tls is None:
-        c = http.client.HTTPConnection(addr, 80, timeout=20)
-    else:
-        c = http.client.HTTPSConnection(addr, 443, timeout=20, context=tls)
-        raw = socket.create_connection((addr, 443), timeout=20)
-        c.sock = tls.wrap_socket(raw, server_hostname=addr)
+    c = log_connection(addr, tls)
     try:
         c.request('GET', '/log', headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
         r = c.getresponse()
@@ -696,6 +704,9 @@ def check_screen_shows(out, tmp, line, status):
         lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
     if before is None:
         return 'the console never went quiet for a screendump'
+    if st.zoned_shape(before):
+        # The zoned display: the 503's line ended with a cross (a 5xx fails its operation).
+        return check_zoned(st, before, ppm, status, r' GET /now HTTP/1\.1$', 'failed')
     if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
                     status=status):
         return 'the screendump is not the event log the console shows'
@@ -873,6 +884,75 @@ def save_screen(ppm, target):
     print('hello_qemu: screendump saved as %s and %s' % (target, zoomed))
 
 
+def check_zoned(st, serial, ppm, status, label, state):
+    """The zoned display's screendump (screen_text.read_zones): its status bar matching
+    STATUS (a pattern with .match, or TimedStatus), and a line of the Web zone whose label
+    matches LABEL in STATE: why not, or None."""
+    row = zoned_row(st, serial, ppm, status, label, state)
+    return row if isinstance(row, str) else None
+
+
+def zoned_row(st, serial, ppm, status, label, state, start=None):
+    """As check_zoned, the line found (read_zones' dict; with START, the one started then),
+    or why not."""
+    width, height, rgb = st.read_ppm(ppm)
+    shape = st.zoned_shape(serial)
+    if shape[:2] != (width, height):
+        return 'the display is %dx%d, the screendump %dx%d' % (shape[:2] + (width, height))
+    shown = st.read_status(rgb, width, height)
+    if not status.match(shown):
+        return getattr(status, 'problem', None) or \
+            'the status bar %r does not match %r' % (shown, status.pattern)
+    zones = st.read_zones(rgb, width, height, shape[3], shape[4])
+    print('hello_qemu: the status bar is %r; the zones:\n%s'
+          % (shown, st.zones_text(zones, ['Web', 'Network', 'Time'])))
+    for row in zones[0]:
+        if row and row['state'] == state and re.search(label, row['label']) and \
+                start in (None, row['start']):
+            return row
+    return 'no %s line of the Web zone matching %r%s' % (
+        state, label, ' started at %s' % start if start else '')
+
+
+def check_live_then_done(addr, tls, out, tmp):
+    """A request's line on the zoned display while it is served and after: GET /log held
+    open is a live line (its ring), and once this side closes it the same line, by its
+    start time, ends with a check. Why not, or None."""
+    st = qemu_run.screen_text_module()
+    ppm = os.path.join(tmp, 'live.ppm')
+    anything = re.compile(r'.*')
+    c = log_connection(addr, tls)
+    try:
+        c.request('GET', '/log', headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
+        r = c.getresponse()
+        if r.status != 200 or not r.readline():
+            return 'GET /log: %r' % r.status
+        serial = qemu_run.screendump_when_quiet(
+            lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
+        if serial is None:
+            return 'the console never went quiet for a screendump'
+        live = zoned_row(st, serial, ppm, anything, r' GET /log HTTP/1\.1$', 'live')
+        if isinstance(live, str):
+            return 'while GET /log streams: ' + live
+    except (OSError, http.client.HTTPException) as e:
+        return 'GET /log: %s' % e
+    finally:
+        c.close()
+    # The stream ends when the server sees the close; its line then takes the check.
+    for _ in range(3):
+        serial = qemu_run.screendump_when_quiet(
+            lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
+        if serial is None:
+            return 'the console never went quiet for a screendump'
+        done = zoned_row(st, serial, ppm, anything, r' GET /log HTTP/1\.1$', 'done',
+                         live['start'])
+        if not isinstance(done, str):
+            say('GET /log live on the display, then done: %r' % done['words'])
+            return None
+        time.sleep(1)
+    return 'after GET /log closed: ' + done
+
+
 def check_screen(out, tmp, image, display, save, wanted, rtc=True):
     """With the console quiet, the log's lines `wanted` (regular expressions, or functions of
     the console's text returning why not) are on it and the screendump is their grid; the
@@ -914,13 +994,21 @@ def check_screen(out, tmp, image, display, save, wanted, rtc=True):
         targets.append(os.path.join(os.environ['VTR_SAVE_SCREEN_DIR'], name))
     for target in targets:
         save_screen(ppm, target)
-    # The grid's columns: text_grid's 8-pixel cells at its scale (grid.hpp's layout).
     width, height, _ = st.read_ppm(ppm)
     scale = max(1, min(width // 1280, height // 720))
-    status = TimedStatus(width // (8 * scale))
-    if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
-                    status=status):
-        return status.problem or 'the screendump is not the event log the console shows'
+    if st.zoned_shape(before):
+        # The zoned display (web::zoned_display): its status bar, and the requests' lines
+        # ended with a check.
+        problem = check_zoned(st, before, ppm, TimedStatus((width - 320 * scale) // (8 * scale)),
+                              r' GET /\S* HTTP/[12](\.1)?$', 'done')
+        if problem:
+            return problem
+    else:
+        # The grid's columns: text_grid's 8-pixel cells at its scale (grid.hpp's layout).
+        status = TimedStatus(width // (8 * scale))
+        if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
+                        status=status):
+            return status.problem or 'the screendump is not the event log the console shows'
     # After the clock was set, the console's lines show UTC, as the display's do.
     if not re.search(r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER +
                      r' GET /ntp HTTP/1\.1 200 ', plain, re.MULTILINE):
@@ -1242,6 +1330,8 @@ def scenario_whole(run):
     if args.display:
         must(check_screen(run.out, run.lab.tmp, args.image, args.display, args.save_screen,
                           wanted_lines(run), run.has_rtc()))
+        if qemu_run.screen_text_module().zoned_shape(run.console()):
+            must(check_live_then_done(run.addr, None, run.out, run.lab.tmp))
     return check_memory(run.addr) if args.memory else None
 
 

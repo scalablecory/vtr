@@ -41,8 +41,11 @@ end. --unlocked takes a draft without the lock, and docs/README.md says so: such
 looking at, not for committing. Then in an unprivileged network namespace (the lab of
 examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org, and
 as time.local at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it) boots
-it under QEMU with `VGA,xres=W,yres=H` (--display, 800x480 by default: the text grid's scale 1, 100
-columns for the status line and 29 rows of log, so the log fills the picture). From the grid's first
+it under QEMU with `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's
+web::zoned_display at scale 1, its waterfall and three zones with room for a dozen lines in
+the Web zone; an image with text_grid's log there has 50 rows). The live log's /log stream is
+held open through the traffic (HeldStream), an operation in flight beside the requests. From the
+display's first
 picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's first
 adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC
 follows the host's clock, so it is usually a slew). It then drives TRAFFIC; live modes wait for
@@ -166,16 +169,20 @@ TRAFFIC = [
 # 'display': the last one; else the page kept by TRAFFIC), caption.
 SHOTS = [
     ('event-log.gif', 'animation',
-     'The event log on the QEMU display from boot: the status line (address, uptime then '
-     'UTC, requests, NTP stratum and offset), the lease, mDNS, DNS and NTP, the times '
-     'stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, hostname '
-     'resolution, per-server queries, ensemble acquisition and later refinement; '
-     'HTTP starts after the first clock adjustment, before refinement. Boot and '
-     'background convergence play at 4x, driven HTTP at 2x. HTTP/1.1 requests '
-     'scrolling in interleaved '
-     'with HTTP/2 ones on one TLS connection (one handshake, then its requests) and '
-     'HTTP/3 ones over QUIC, JSON GETs '
-     'and POSTs, a 404, a 400, and the two failing routes in red.'),
+     'The event log\'s operations on the QEMU display from boot (web::zoned_display): the '
+     'status bar (address, uptime then UTC, requests, NTP stratum and offset, the '
+     'operations in flight and served), the waterfall of the last seconds with a bar per '
+     'operation in its subsystem\'s lane, and the Web, Network and Time zones of lines '
+     'that evolve, a ring while live, a check, a cross or a dash at the end, the '
+     'duration ticking: the lease, mDNS\'s probes and announcements, DNS and NTP, the '
+     'times stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, '
+     'hostname resolution, per-server queries, ensemble acquisition and later '
+     'refinement; HTTP starts after the first clock adjustment, before refinement. Boot '
+     'and background convergence play at 4x, driven HTTP at 2x. The live log\'s stream '
+     'stays open through the traffic, pinned live at the Web zone\'s foot; HTTP/1.1 '
+     'requests interleaved with HTTP/2 ones on one TLS connection (one handshake, then '
+     'its requests) and HTTP/3 ones over QUIC, JSON GETs and POSTs, a 404, a 400, and '
+     'the two failing routes with a cross.'),
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
@@ -235,8 +242,8 @@ def parse_args(argv):
     ap.add_argument('--image', default=IMAGE, help='the hello_web image (default: %(default)s)')
     ap.add_argument('--no-build', action='store_true', help='do not build the image first')
     ap.add_argument('--out', default=OUT, help='where the PNGs go (default: %(default)s)')
-    ap.add_argument('--display', type=parse_size, default=(800, 480),
-                    help='the QEMU display, WxH (default: 800x480)')
+    ap.add_argument('--display', type=parse_size, default=(1280, 800),
+                    help='the QEMU display, WxH (default: 1280x800)')
     ap.add_argument('--interval', type=float, default=0.25,
                     help='seconds between the animation\'s screendumps (default: 0.25)')
     ap.add_argument('--page-width', type=int, default=760,
@@ -535,6 +542,27 @@ def animation_frames(pictures, delays, speeds, last_cs):
     return colors, frames
 
 
+class HeldStream:
+    """GET PATH on port 80 of ADDR, its response head read and its body left unread, for as
+    long as the `with` lasts; closed at its end. A status other than 200 is a RuntimeError."""
+
+    def __init__(self, addr, path, connect=http.client.HTTPConnection):
+        self.addr, self.path, self.connect, self.conn = addr, path, connect, None
+
+    def __enter__(self):
+        self.conn = self.connect(self.addr, timeout=20)
+        self.conn.request('GET', self.path, headers={'Accept': 'text/event-stream'})
+        status = self.conn.getresponse().status
+        if status != 200:
+            self.conn.close()
+            raise RuntimeError('GET %s: %d' % (self.path, status))
+        return self
+
+    def __exit__(self, *exc):
+        self.conn.close()
+        return False
+
+
 def drive_before_ensemble(out, args, addr, secure, quic):
     """Drive ready HTTP services before waiting for the final NTP ensemble picture."""
     traffic = time.monotonic()
@@ -551,7 +579,10 @@ def drive_before_ensemble(out, args, addr, secure, quic):
             first_response = time.monotonic()
         return response
 
-    kept = drive(TRAFFIC, request, secure.requests, quic.requests)
+    # The live log's stream stays open through the traffic: one operation in flight the
+    # whole time beside the requests (on a zoned display, a live line pinned at the foot).
+    with HeldStream(addr, '/log'):
+        kept = drive(TRAFFIC, request, secure.requests, quic.requests)
     traffic_end = time.monotonic()
     if args.live_ntp or args.lan_tap:
         wait_for(out, r' ntp  ensemble acquired: ', 120)
@@ -582,7 +613,8 @@ def boot(args, tmp, shell, interpreter):
                         args.interval)
     try:
         # From the grid's first picture (the firmware's screen before it is not the log).
-        wait_for(out, r'^display: \d+x\d+, \d+ columns', 30)
+        # (text_grid's `display: WxH, N columns ...`, or web::zoned_display's `zoned`).
+        wait_for(out, r'^display: \d+x\d+, (\d+ columns|zoned)', 30)
         recorder.start()
         # hello.cpp passes web::mdns: the ready line names vtr.local, which may come before
         # the lease (DHCP's first message waits a random delay).

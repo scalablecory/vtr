@@ -69,7 +69,15 @@ class DriveTest(unittest.TestCase):
 
         client = SimpleNamespace(request=lambda *args: (200, 'ok'))
         args = SimpleNamespace(live_ntp=True, lan_tap=None)
+
+        @contextlib.contextmanager
+        def held(addr, path):
+            events.append('open ' + path)
+            yield
+            events.append('close')
+
         with mock.patch.object(shots, 'drive', side_effect=drive), \
+                mock.patch.object(shots, 'HeldStream', side_effect=held), \
                 mock.patch.object(shots, 'Http1', return_value=client), \
                 mock.patch.object(shots, 'wait_for', side_effect=wait), \
                 mock.patch.object(shots.lab, 'plain',
@@ -77,12 +85,47 @@ class DriveTest(unittest.TestCase):
             kept, started, responded, finished, requested = shots.drive_before_ensemble(
                 None, args, '192.0.2.1', SimpleNamespace(requests=None),
                 SimpleNamespace(requests=None))
-        self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
+        # The live log's stream is open through the traffic, closed before the waits.
+        self.assertEqual(events, ['open /log', 'http', 'close', 'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
         self.assertGreaterEqual(requested, started)
         self.assertGreaterEqual(responded, requested)
         self.assertGreaterEqual(finished, responded)
+
+    class Connection:
+        """A stand-in http.client connection answering STATUS."""
+
+        def __init__(self, status, seen):
+            self.status, self.seen = status, seen
+
+        def __call__(self, addr, timeout):
+            self.seen.append(('connect', addr))
+            return self
+
+        def request(self, method, path, headers):
+            self.seen.append((method, path, headers['Accept']))
+
+        def getresponse(self):
+            return SimpleNamespace(status=self.status)
+
+        def close(self):
+            self.seen.append('close')
+
+    def test_a_held_stream_is_open_inside_the_with_and_closed_after(self):
+        seen = []
+        with shots.HeldStream('192.0.2.1', '/log', self.Connection(200, seen)):
+            self.assertEqual(seen, [('connect', '192.0.2.1'),
+                                    ('GET', '/log', 'text/event-stream')])
+        self.assertEqual(seen[-1], 'close')
+
+    def test_a_held_stream_refused_is_an_error_and_closed(self):
+        seen = []
+        with self.assertRaises(RuntimeError):
+            with shots.HeldStream('192.0.2.1', '/log', self.Connection(404, seen)):
+                seen.append('inside')
+        self.assertNotIn('inside', seen)
+        self.assertEqual(seen[-1], 'close')
 
     def test_steps_run_in_order_and_h2_requests_go_as_one_batch(self):
         fake = Recorder(TRAFFIC)
@@ -210,7 +253,7 @@ class ArgsTest(unittest.TestCase):
             shots.parse_args(['--live-ntp', '--lan-tap', 'tap-lan'])
 
     def test_the_display_size(self):
-        self.assertEqual(shots.parse_args([]).display, (800, 480))
+        self.assertEqual(shots.parse_args([]).display, (1280, 800))
         self.assertEqual(shots.parse_args(['--display', '640x400']).display, (640, 400))
 
     def test_a_bad_display_size_is_refused(self):

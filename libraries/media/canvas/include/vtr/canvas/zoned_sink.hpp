@@ -3,17 +3,16 @@
 // (present.hpp). A host chooses it at compile time in place of text_grid's log_sink; a
 // program that does not pays nothing for it.
 //
-// The screen, top to bottom: a status bar (the host's text at the left, the operations in
-// flight and served at the right); a waterfall of the last `window` (4 s), a lane per
-// subsystem (a lane is a log category), each operation a bar from its start to its end that
-// grows while it is open; then zones, full-width bands each holding some lanes' operations
-// as lines that evolve: an activity ring while live, a check when done, a cross when
-// failed, a dash when cancelled, a "?" when its end was lost, a dot for a one-shot event;
-// its start time, category, label (the start's message), current state (the last
-// progress's message, then the end's), and its duration, ticking while live. The newest
-// lines fill a zone from its foot; a live line older than those is pinned at the foot until
-// it ends, so nothing in flight scrolls away. Statuses differ in shape and lightness, never
-// only in hue.
+// The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
+// and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
+// a log category), each operation a bar from its start to its end that grows while it is open; then
+// zones, full-width bands each holding some lanes' operations as lines that evolve: an activity
+// ring while live, a check when done, a cross when failed, a dash when cancelled, a "?" when its
+// end was lost, a dot for a one-shot event; its start time, category, label (the start's message),
+// current state (the last progress's message, then the end's, less the label when the message
+// starts with it), and its duration, ticking while live. The newest lines fill a zone from its
+// foot; a live line older than those is pinned at the foot until it ends, so nothing in flight
+// scrolls away. Statuses differ in shape and lightness, never only in hue.
 //
 // A drop warning (log::kind::drops, decision 0244 item 9: a core's ring lost records)
 // makes every open line and bar "unknown": its end may be among the lost records. An end
@@ -187,6 +186,8 @@ public:
   [[nodiscard]] std::uint32_t zone_rows(std::size_t zone) const noexcept;
   // The columns of text the status bar's left part holds.
   [[nodiscard]] std::uint32_t status_columns() const noexcept { return status_columns_; }
+  // Pixels per layout pixel: 1, or the whole number of times 1280 by 720 fits the screen.
+  [[nodiscard]] std::int32_t scale() const noexcept { return layout_.scale; }
 
   // One shown row of a zone, as a test reads it: its line's id, state, texts and duration,
   // or an empty row (id 0). For tests and the screen reader's checks.

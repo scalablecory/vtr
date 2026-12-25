@@ -13,6 +13,9 @@ unlicensed (decision 0001).
 - `zoned_sink`: decision 0244's operations drawn as they live: a status bar, a waterfall
   of the last seconds and zones of evolving lines, painted by its task only while
   something moves.
+- A line's state drops the start's text when a progress or end message repeats it (a
+  request's end, "GET / HTTP/1.1 200", shows "200"); `zoned_sink::scale()` gives the
+  scale its layout chose, for a host's start-up line.
 - `USAGE.md`, the usage guide, with its tested example `zoned_display`.
 - Known hazards: a zone with every slot live counts later operations without a line; an
   end whose start the sink never saw changes no line; bars of one lane overlap.

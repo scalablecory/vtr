@@ -228,7 +228,7 @@
    "to": "    ('h2', [('GET', '/items/3', None, 200, None)]),",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
   {"file": "tools/screenshots/screenshots.py", "why": "the display's default is 1280x800",
-   "from": "default=(800, 480),", "to": "default=(1280, 800),",
+   "from": "default=(1280, 800),", "to": "default=(800, 480),",
    "cmd": "python3 -m unittest -q tools/tests/test_screenshots.py"},
   {"file": "tools/screenshots/screenshots.py", "why": "a display under 64 pixels is accepted",
    "from": "all(64 <= int(v) <= 4096", "to": "all(1 <= int(v) <= 4096",
@@ -493,5 +493,8 @@
  {"file": "tools/screenshots/screenshots.py", "from": "            '--host-record=time.local,' + LOCAL_NTP_ADDR]", "to": "            ]", "why": "the fixture lab answers time.local", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.FixtureLabTest"},
  {"file": "tools/screenshots/screenshots.py", "from": "    skip = firmware_frames(pictures)", "to": "    skip = 0", "why": "the animation leaves out the leading firmware pictures", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
  {"file": "tools/screenshots/screenshots.py", "from": "        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) <= GRID_MAX_COLORS:", "to": "        if len({rgb[i:i + 3] for i in range(0, len(rgb), 3)}) < GRID_MAX_COLORS:", "why": "a picture of GRID_MAX_COLORS colors is the grid's", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
- {"file": "tools/screenshots/screenshots.py", "from": "    while skip + 1 < len(pictures):", "to": "    while skip < len(pictures):", "why": "the last picture is never left out", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"}
+ {"file": "tools/screenshots/screenshots.py", "from": "    while skip + 1 < len(pictures):", "to": "    while skip < len(pictures):", "why": "the last picture is never left out", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.AnimationTest.test_leading_firmware_pictures_are_left_out"},
+ {"file": "tools/screenshots/screenshots.py", "why": "a refused stream is taken as held", "from": "        if status != 200:\n            self.conn.close()\n            raise RuntimeError('GET %s: %d' % (self.path, status))", "to": "        if status != 200 and False:\n            self.conn.close()\n            raise RuntimeError('GET %s: %d' % (self.path, status))", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
+ {"file": "tools/screenshots/screenshots.py", "why": "the held stream is never closed, so its line never ends", "from": "    def __exit__(self, *exc):\n        self.conn.close()", "to": "    def __exit__(self, *exc):\n        (void := self.conn)", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"},
+ {"file": "tools/screenshots/screenshots.py", "why": "the traffic runs without the stream held", "from": "    with HeldStream(addr, '/log'):\n        kept = drive(TRAFFIC, request, secure.requests, quic.requests)", "to": "    if True:\n        kept = drive(TRAFFIC, request, secure.requests, quic.requests)", "cmd": "python3 -m unittest -q tools.tests.test_screenshots.DriveTest"}
 ]

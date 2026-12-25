@@ -1,0 +1,19 @@
+status: vtr.local  192.168.100.20  fd01::20
+zone 0
+  v HTTP   GET / from fd01::4a: 200, 14.1 KB
+  v TLS    handshake from fd01::4a: TLS 1.3, h2
+  v HTTP   GET / from fd01::4a: 200, 14.1 KB
+  v TLS    handshake from fd01::4a: TLS 1.3, h2
+  v HTTP   GET / from fd01::4a: 200, 14.1 KB
+  v TLS    handshake from fd01::4a: TLS 1.3, h2
+  v HTTP   GET / from fd01::4a: 200, 14.1 KB
+  o HTTP   GET /now from 192.168.100.31: fetching upstream.test
+  o HTTP   GET /log (event stream) from fd01::99: streaming, 41 events
+zone 1
+  o DHCP   renew 192.168.100.20: REQUEST sent to 192.168.100
+  o mDNS   probe vtr.local: probe 2 of 3
+  v DNS    AAAA upstream.test: 2 answers, ttl 30 s
+  x DNS    A nowhere.test: no such name
+  . mDNS   answer vtr.local AAAA to fd01::99
+zone 2
+  v NTP    query time.local [fd01::3]: offset -0.8 ms, delay 1.9 ms

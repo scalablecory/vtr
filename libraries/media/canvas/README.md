@@ -7,9 +7,9 @@ Names: target `vtr::canvas`, include `<vtr/canvas/...>`, namespace `vtr::canvas`
 2D drawing on a back buffer in RAM, for a framebuffer someone else found: filled and
 rounded rectangles, anti-aliased rings, arcs with round ends and strokes (a check, a
 cross), alpha blending in linear light, and text in text-grid's vtr-8x16 font; then the
-changed rectangles copied to the framebuffer in its pixel format. On it, the zoned display:
-a log sink that draws `log`'s operations as they live. Portable and freestanding: it
-names no firmware or device, allocates nothing, and draws only when asked. It is not a
+changed rectangles copied to the framebuffer in its pixel format. On it, the zoned
+display: a log sink that draws `log`'s operations as they live. Portable and freestanding:
+it names no firmware or device, allocates nothing, and draws only when asked. It is not a
 general vector renderer (no paths, curves beyond circles, gradients or images).
 [USAGE.md](USAGE.md) shows it in use.
 
@@ -23,10 +23,10 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   ellipsis; what the font lacks draws as U+FFFD.
 - Presenting a rectangle to any GOP pixel format (a line copy for QEMU's BGR 8:8:8:8),
   writing the framebuffer once and never reading it.
-- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category, and
-  zones of evolving lines (an activity ring, then a check or a cross); a live line pinned
-  at its zone's foot until it ends; open lines marked unknown after a ring's drops; only
-  what changed repainted, nothing for a still screen.
+- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category,
+  and zones of evolving lines (an activity ring, then a check or a cross); a live line
+  pinned at its zone's foot until it ends; open lines marked unknown after a ring's drops;
+  only what changed repainted, nothing for a still screen.
 
 API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cover`),
 `vtr/canvas/shapes.hpp` (`point`, `fill_rounded`, `arc`, `ring`, `stroke`, `check`,
@@ -44,12 +44,13 @@ in memory, what each zone shows, and the screen saved as an image).
 Standards: IEC 61966-2-1 (the sRGB transfer function); UEFI 2.10 12.9 (GOP's pixel
 formats, through text-grid's `pixel_format`).
 
-Untrusted input: log text (peers' names, paths and messages) as UTF-8, and records in any order; fuzzed by `canvas_zoned_fuzz`.
-Footprint gate: `canvas_footprint`.
+Untrusted input: log text (peers' names, paths and messages) as UTF-8, and records in any
+order; fuzzed by `canvas_zoned_fuzz`. Footprint gate: `canvas_footprint`.
 
 ## Files
 
-- `include/vtr/canvas/surface.hpp`: the surface, rectangles, fills and the one-pixel blend.
+- `include/vtr/canvas/surface.hpp`: the surface, rectangles, fills and the one-pixel
+  blend.
 - `include/vtr/canvas/light.hpp`: the sRGB and linear-light tables and the mix.
 - `include/vtr/canvas/shapes.hpp`: rounded rectangles, arcs, rings, strokes, the check and
   the cross.
@@ -88,12 +89,13 @@ place (an end of an operation it never saw, a zone with every slot live) are cou
 A surface's sides are at most `surface::max_side` (32,768); text scales 1 to `max_scale`
 (16); a rounded rectangle with an edge past 2^30 draws nothing. The zoned sink needs at
 least `min_width` by `min_height` (640 by 400), holds at most `max_lanes` (8) lanes and
-`max_zones` (4) zones, `zone_lines` (32) lines per zone and `lane_bars` (48) bars per lane,
-and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state. A zone shows at
-most `zone_lines` rows. The sink's object holds all of it (about 29 KiB on 64-bit); the
-back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a frame at most
-every `frame_interval` (50 ms) while something moves and asks for the status every
-`zoned_status_period` (1 s); a still screen wakes once a second for the status alone.
+`max_zones` (4) zones, `zone_lines` (32) lines per zone and `lane_bars` (48) bars per
+lane, and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state. A zone
+shows at most `zone_lines` rows. The sink's object holds all of it (about 29 KiB on
+64-bit); the back buffer is the caller's (3 MiB at 1024 by 768). The paint task draws a
+frame at most every `frame_interval` (50 ms) while something moves and asks for the status
+every `zoned_status_period` (1 s); a still screen wakes once a second for the status
+alone.
 
 ## Known hazards
 
@@ -117,9 +119,12 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   clipped at every edge and at the integer limits, the clip, text pixels per font bit and
   scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
   untouched.
-- `canvas_zoned_test` (12 cases): records into lines (start, progress, done, failed,
-  cancelled, event, drops), pinning, slots run out, counts, the marks' pixels, repaint only
-  of what changed, and the paint task's timing.
+- `canvas_zoned_test` (13 cases): records into lines (start, progress, done, failed,
+  cancelled, event, drops), an end's text without its start's repeated, pinning, slots
+  run out, counts, the marks' pixels, repaint only of what changed, and the paint task's
+  timing.
+- `canvas_zoned_screen`: the example's frame read back from its pixels by
+  `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding
   checked.
 

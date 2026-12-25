@@ -132,6 +132,27 @@ TEST_CASE("zoned: an operation's line goes live at its zone's foot, takes its pr
   lookup.done<"1 answer">();
 }
 
+TEST_CASE("zoned: an end that repeats its start's text shows only what it adds; one that "
+          "starts otherwise shows whole") {
+  screen s;
+  // A request line as the host logs it: the end repeats the start, then gives the status,
+  // past what one state's bytes would hold of the whole.
+  constexpr std::string_view peer = "fd00:76:74:0:724b:d990:5787:5b0c";
+  auto get = s.lg.start<log::cat::http, "{peer} GET /items/2 HTTP/1.1">(peer);
+  auto put = s.lg.start<log::cat::http, "{peer} PUT /x HTTP/1.1">(peer);
+  s.paint();
+  get.done<"{peer} GET /items/2 HTTP/1.1 {code}">(peer, std::uint16_t{200});
+  put.done<"{peer} PUT /y HTTP/1.1 {code}">(peer, std::uint16_t{404}); // not its start: whole
+  s.paint();
+  const zoned_sink::row_view first = s.sink.shown(0, s.sink.zone_rows(0) - 2);
+  REQUIRE(first.id == get.id().value);
+  CHECK(text(first.label).size() + 4 > state_bytes);
+  CHECK_EQ(text(first.text), "200");
+  const zoned_sink::row_view second = s.foot(0);
+  REQUIRE(second.id == put.id().value);
+  CHECK_EQ(text(second.text), (std::string(peer) + " PUT /y HTTP/1.1 404").substr(0, state_bytes));
+}
+
 TEST_CASE("zoned: a failed operation is a cross, a cancelled one a dash, and only a done "
           "one of a served lane counts as served") {
   screen s;

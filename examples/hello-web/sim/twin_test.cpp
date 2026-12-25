@@ -5,6 +5,7 @@
 // duplication, reordering) in their own cases. Host 1 serves DNS, 2 the application, 4 is
 // the client, 10 and up are the NTP servers. hello.cpp passes web::event_log: the host's
 // events are in the environment's recording.
+#include "../colors.hpp"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -234,6 +235,23 @@ TEST_CASE("hello-web twin: / is the dashboard for a client that prefers HTML, th
   CHECK(hello_web::dashboard_js.find("get('/ntp')") != std::string_view::npos);
   CHECK(hello_web::dashboard_js.find("get('/stability')") != std::string_view::npos);
   CHECK_EQ(t.request_accepting("/", "image/png").code, 406);
+}
+
+TEST_CASE("hello-web twin: the dashboard's style sheet is the theme's, light and dark, at "
+          "/theme.css") {
+  twin host;
+  REQUIRE(host.started == 0);
+  // colors.cpp writes it: the properties, light and dark, then the page's rules on them.
+  CHECK(hello_web::dashboard.find(R"(<link rel="stylesheet" href="/theme.css">)") !=
+        std::string_view::npos);
+  const auto sheet = host.request("/theme.css");
+  CHECK_EQ(sheet.code, 200);
+  CHECK_EQ(sheet.field("Content-Type"), "text/css; charset=utf-8");
+  CHECK_EQ(sheet.body, hello_web::theme_css);
+  CHECK(sheet.body.starts_with(":root{color-scheme:light dark;--ground:#"));
+  CHECK(sheet.body.find("@media(prefers-color-scheme:dark){:root{--ground:#") !=
+        std::string_view::npos);
+  CHECK(sheet.body.find("body{margin:0;background:var(--ground)") != std::string_view::npos);
 }
 
 TEST_CASE("hello-web twin: the stability record's ADEV, MDEV and TDEV are the series' exact "

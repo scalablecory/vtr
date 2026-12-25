@@ -21,7 +21,8 @@
 // avahi, the ready line once the name is served; decision 0108 item 30) and web::test_services
 // (<vtr/web/test_services.hpp>: discard and chargen; without the right to listen on ports 9 and 19
 // run returns 1). web::link_local is accepted and needs nothing here (the OS owns the addresses,
-// link-local ones included). web::connection_limit sets the connections served at once over
+// link-local ones included), and web::zoned_display too (the process has no display).
+// web::connection_limit sets the connections served at once over
 // every port (web_host::default_connection_limit without it); the kernel owns the TCP tables.
 #pragma once
 
@@ -59,12 +60,13 @@ int app_main() noexcept;
 
 namespace vtr::web {
 
-struct h2;         // <vtr/web/h2.hpp>
-struct h3;         // <vtr/web/h3.hpp>
-struct mdns;       // <vtr/web/mdns.hpp>
-struct ipv6;       // <vtr/web/ipv6.hpp>
-struct link_local; // <vtr/web/link_local.hpp>
-struct stability;  // <vtr/web/stability.hpp>
+struct h2;            // <vtr/web/h2.hpp>
+struct h3;            // <vtr/web/h3.hpp>
+struct mdns;          // <vtr/web/mdns.hpp>
+struct ipv6;          // <vtr/web/ipv6.hpp>
+struct link_local;    // <vtr/web/link_local.hpp>
+struct zoned_display; // <vtr/web/zoned_display.hpp>
+struct stability;     // <vtr/web/stability.hpp>
 
 namespace linux_host {
 // A resolver over IPv4 sockets (the NTP part's without web::ipv6), and one over dual-stack
@@ -656,16 +658,16 @@ int run(Args&&... args) {
             ((web_host::https_option<Options> || std::is_same_v<Options, h2> ||
               std::is_same_v<Options, h3> || std::is_same_v<Options, ntp> ||
               std::is_same_v<Options, mdns> || std::is_same_v<Options, ipv6> ||
-              std::is_same_v<Options, link_local> || std::is_same_v<Options, test_services> ||
-              std::is_same_v<Options, connection_limit> || std::is_same_v<Options, stability> ||
-              std::is_same_v<Options, metrics> || std::is_same_v<Options, live_log> ||
-              web_host::event_log_option<Options>) &&
+              std::is_same_v<Options, link_local> || std::is_same_v<Options, zoned_display> ||
+              std::is_same_v<Options, test_services> || std::is_same_v<Options, connection_limit> ||
+              std::is_same_v<Options, stability> || std::is_same_v<Options, metrics> ||
+              std::is_same_v<Options, live_log> || web_host::event_log_option<Options>) &&
              ...),
             "web::run on Linux: of the host options, web::https, web::h2, web::h3, web::ntp, "
             "web::stability, web::metrics, web::mdns, web::ipv6, web::test_services, "
             "web::connection_limit, web::event_log and web::live_log are served here, "
             "web::link_local "
-            "accepted");
+            "and web::zoned_display accepted");
         using https_type = web_host::https_of<Options...>;
         constexpr bool h2_too = web_host::has_option<h2, Options...>;
         constexpr bool v6 = web_host::has_option<ipv6, Options...>;

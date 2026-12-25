@@ -1,12 +1,13 @@
 # hello-web: a web API that boots without an OS
 
 hello-web is one C++ file,
-[examples/hello-web/hello.cpp](../examples/hello-web/hello.cpp). Built for x86-64 UEFI, it
-is a bootable image: a virtual machine starts it directly, with no operating system
-underneath. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP, DNS,
-mDNS, NTP, the network driver, the coroutine runtime and the exception unwinder in it are
-all this project's code, written from scratch; only the C++ standard library's headers
-come from the toolchain.
+[examples/hello-web/hello.cpp](../examples/hello-web/hello.cpp), and its colours in
+another, [colors.cpp](../examples/hello-web/colors.cpp). Built for x86-64 UEFI, it is a
+bootable image: a virtual machine starts it directly, with no operating system underneath.
+The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP, DNS, mDNS, NTP,
+the network driver, the coroutine runtime and the exception unwinder in it are all this
+project's code, written from scratch; only the C++ standard library's headers come from
+the toolchain.
 
 ![The event log on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](../examples/hello-web/docs/event-log.gif)
 
@@ -23,6 +24,7 @@ failing routes in red. Each frame is a QMP screendump, exact to the pixel
 ## The whole application
 
 ```cpp
+#include "colors.hpp"
 #include <hello_web/dashboard.hpp>
 #include <hello_web/dashboard_js.hpp>
 #include <hello_web/log_js.hpp>
@@ -41,7 +43,9 @@ failing routes in red. Each frame is a QMP screendump, exact to the pixel
 #include <vtr/web/ntp.hpp>
 #include <vtr/web/script.hpp>
 #include <vtr/web/stability.hpp>
+#include <vtr/web/style.hpp>
 #include <vtr/web/time_json.hpp>
+#include <vtr/web/zoned_display.hpp>
 
 namespace web = vtr::web;
 
@@ -62,6 +66,10 @@ std::string_view hello() {
 
 web::html dashboard() {
   return {hello_web::dashboard};
+}
+
+web::style theme() {
+  return {hello_web::theme_css};
 }
 
 web::script dashboard_panel() {
@@ -130,6 +138,7 @@ struct oops : std::exception {
 using api = web::routes<
   web::get<"/", hello, web::accepts<"text/plain">>,
   web::get<"/", dashboard, web::accepts<"text/html">>,
+  web::get<"/theme.css", theme>,
   web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
@@ -161,7 +170,8 @@ int vtr::platform::app_main() noexcept {
     web::link_local{},
     web::error_page{},
     web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
-    web::live_log{}
+    web::live_log{},
+    web::zoned_display{hello_web::display_look}
   );
 }
 ```
@@ -169,7 +179,7 @@ int vtr::platform::app_main() noexcept {
 Its build is one line:
 
 ```cmake
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+vtr_app(NAME hello_web SOURCES hello.cpp colors.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability canvas theme TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 ```
 
 ## Reading it top to bottom
@@ -197,17 +207,18 @@ body.
 
 **`dashboard`** returns the page a browser gets at `/`: `web::html` over
 `hello_web::dashboard`, which the build makes from
-[dashboard.html](../examples/hello-web/dashboard.html), one static file with its style.
+[dashboard.html](../examples/hello-web/dashboard.html), one static file; its style is
+**`theme`**'s `/theme.css`, the sheet the colour theme writes (below).
 **`dashboard_panel`** serves its clock and chart script at `/dashboard.js`
 ([dashboard.js](../examples/hello-web/dashboard.js)), keeping each asset within one
-response buffer (decision 0116). `/` has two routes told apart by `web::accepts`, as `/ntp` has:
-curl and the tests, which accept anything or name no type, get the greeting first; a
-browser, which rates `text/html` above everything else, gets the page. Its script reads
-the showcase's own JSON routes every five seconds and redraws in place: the clock and the
-NTP sources from `/ntp`, and the clock's stability from `/stability` as two log-log charts
-(ADEV and MDEV, and TDEV, against the averaging time). The page has no server-side
-templating; the build refuses one larger than a response buffer, so each further panel's
-script is a file of its own: **`metrics_panel`** answers `/metrics.js`
+response buffer (decision 0116). `/` has two routes told apart by `web::accepts`, as
+`/ntp` has: curl and the tests, which accept anything or name no type, get the greeting
+first; a browser, which rates `text/html` above everything else, gets the page. Its script
+reads the showcase's own JSON routes every five seconds and redraws in place: the clock
+and the NTP sources from `/ntp`, and the clock's stability from `/stability` as two
+log-log charts (ADEV and MDEV, and TDEV, against the averaging time). The page has no
+server-side templating; the build refuses one larger than a response buffer, so each
+further panel's script is a file of its own: **`metrics_panel`** answers `/metrics.js`
 ([metrics.js](../examples/hello-web/metrics.js)) as `web::script`, and the page loads it
 for its server panel.
 
@@ -230,6 +241,22 @@ draws as a table, a row per pool (decision 0116 amendments A1, A3 and A5). The l
 pools is the option's: a program without `web::metrics` keeps none. Both options reach
 their handler through `web::host_view`, which the host binds into the router only when one
 of them is passed.
+
+**`web::zoned_display{hello_web::display_look}`** draws the event log's operations on the
+screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
+the operations in flight and served, a waterfall of the last seconds with a lane per
+subsystem, each operation a bar from its start to its end that grows while it waits, and
+zones (web, network, time) of lines that evolve: an anti-aliased ring while the operation
+is live, then a check, a cross or a dash, with its start, category, label, state and a
+duration that ticks. A line still live when newer ones would scroll it away stays pinned
+at its zone's foot until it ends. Its task paints only the rows that changed, and nothing
+at all while nothing moves. The colours are `hello_web::display_look`, from
+[colors.hpp](../examples/hello-web/colors.hpp): one theme, `vtr::theme`'s, built from a
+single brand colour and checked when it compiles (text contrast on its surface, the lanes
+told apart from each other and from the status colours, under the three common colour
+vision deficiencies too). The same theme writes the dashboard's `/theme.css`, so the
+screen and the browser match. On the Linux host the option changes nothing; an image
+without it keeps text-grid's line log, and one without `DISPLAY` neither.
 
 **`web::live_log{}`** streams the event log to the page as it happens (decision 0116
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
@@ -422,13 +449,13 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,721,344 bytes**, 1,274,426 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,760,256 bytes**, 1,303,354 bytes of them code. Its
 zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. The file
 holds the code grouped by role, then its data, its tables and its headers:
 
 | Part | Contents | Size |
 |---|---|---|
-| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.1 KB |
+| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
 | Network driver | virtio-net | 16.4 KB |
 | TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 149.8 KB |
 | Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 64.4 KB |
@@ -440,20 +467,20 @@ holds the code grouped by role, then its data, its tables and its headers:
 | HTTP/3 | QUIC transport, HTTP/3 server, QPACK | 173.9 KB |
 | HTTP/2 | HTTP/2 server, HPACK | 78.9 KB |
 | HTTP | HTTP/1.1 server, URI parsing | 107.9 KB |
-| JSON | the reader and writer, typed binding, problem details | 30.1 KB |
-| The web framework | routing, parameter binding, error pages, the host's services | 156.3 KB |
-| Event log and screen | the log, its serial and screen sinks, the text grid and font | 69.6 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 34.5 KB |
-| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 53.3 KB |
-| Other | sorting, memory copies, compiler support | 26.6 KB |
-| Code outside the symbols | alignment between functions, code with no symbol size | 10.6 KB |
-| Read-only data | constants, strings, tables, the font | 133.5 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 173.1 KB |
-| Data | initialized variables | 25.5 KB |
-| Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 74.4 KB |
-| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.2 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 3.1 KB |
-| **Total** | | **1,721.3 KB** |
+| JSON | the reader and writer, typed binding, problem details | 30.3 KB |
+| The web framework | routing, parameter binding, error pages, the host's services | 157.6 KB |
+| Event log and screen | the log, its serial and screen sinks, the text grid and font | 60.5 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 34.4 KB |
+| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 53.5 KB |
+| Other | sorting, memory copies, compiler support | 63.5 KB |
+| Code outside the symbols | alignment between functions, code with no symbol size | 10.0 KB |
+| Read-only data | constants, strings, tables, the font | 140.7 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 175.4 KB |
+| Data | initialized variables | 25.9 KB |
+| Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 75.1 KB |
+| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.5 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.4 KB |
+| **Total** | | **1,760.3 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **353,792 bytes**.

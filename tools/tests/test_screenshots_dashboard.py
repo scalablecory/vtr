@@ -56,7 +56,10 @@ class Image:
         self.files = {'/': (APP / 'dashboard.html').read_bytes(),
                       '/dashboard.js': (APP / 'dashboard.js').read_bytes(),
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
-                      '/log.js': (APP / 'log.js').read_bytes()}
+                      '/log.js': (APP / 'log.js').read_bytes(),
+                      # The image's is the theme's (colors.cpp, made when it compiles); the
+                      # page's panels fill without it.
+                      '/theme.css': b':root{color-scheme:light dark}\n'}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
         # /log ends a second after its lines are sent. Until then the page is as if the log
@@ -86,7 +89,8 @@ class Image:
                 if self.path == '/log':
                     return image.stream(self)
                 if self.path in image.files:
-                    kind = 'text/html' if self.path == '/' else 'text/javascript'
+                    kind = 'text/html' if self.path == '/' else \
+                        'text/css' if self.path.endswith('.css') else 'text/javascript'
                     return self.send(200, kind, image.files[self.path])
                 if self.path == '/metrics' and '/metrics' not in image.routes:
                     body = {'uptime_s': 93784.2,

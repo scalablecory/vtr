@@ -36,3 +36,7 @@ The evidence behind the Verification summary in `../README.md`.
   spare pixel per line and a guard line: they stay untouched; then text at any place,
   scale and width.
 - `zoned_display_runs`: the example's zones as it prints them.
+- `canvas_zoned_screen` (`zoned_screen_test.py`): the example's last frame, written as a
+  PPM, read back by `tools/test-runner/screen_text.py --zones` (the status bar, each
+  zone's rows with their marks and texts) and compared whole with `zoned_screen.txt`: the
+  pixels show what the sink was told, and the reader the QEMU tests use reads them.

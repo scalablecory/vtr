@@ -1,5 +1,6 @@
-"""tools/test-runner/screen_text.py: the host's model of a text_grid screen, its rendering
-and its comparison with a screendump. Mutations: tools/tests/screen_text_mutations.json."""
+"""tools/test-runner/screen_text.py: the host's model of a text_grid screen, its rendering and its
+comparison with a screendump; a zoned display read back from its pixels. Mutations:
+tools/tests/screen_text_mutations.json."""
 import importlib.util
 from pathlib import Path
 import re
@@ -295,6 +296,113 @@ class FilesTest(unittest.TestCase):
         raw = zlib.decompress(data[idat + 4:idat + 4 + length])
         row = b'\x00' + b'\x01\x02\x03' * 2 + b'\x04\x05\x06' * 2
         self.assertEqual(raw, row * 2)
+
+
+PAPER, INK = (16, 26, 23), (236, 241, 240)
+
+
+def canvas(width, height, colour=PAPER):
+    return bytearray(bytes(colour) * (width * height))
+
+
+def put(rgb, width, x, y, colour):
+    at = (y * width + x) * 3
+    rgb[at:at + 3] = bytes(colour)
+
+
+def draw_text(rgb, width, x, y, text, scale):
+    """TEXT in the font at (X, Y), as zoned_sink draws it: whole cells of ink or paper."""
+    for c, ch in enumerate(text):
+        bits = FONT[ord(ch)]
+        for gy in range(st.GLYPH_H):
+            for gx in range(st.GLYPH_W):
+                if bits[gy][gx] == '#':
+                    for dy in range(scale):
+                        for dx in range(scale):
+                            put(rgb, width, x + (c * st.GLYPH_W + gx) * scale + dx,
+                                y + gy * scale + dy, INK)
+
+
+class ZonedShapeTest(unittest.TestCase):
+    def test_reads_the_hosts_display_line(self):
+        serial = 'boot\ndisplay: 1280x800, zoned, scale 1, 7 lanes, zones 9:6:3\nready\n'
+        self.assertEqual(st.zoned_shape(serial), (1280, 800, 1, 7, [9, 6, 3]))
+
+    def test_a_text_grid_display_is_not_zoned(self):
+        self.assertIsNone(st.zoned_shape('display: 1280x800, 160x50 cells, scale 1\n'))
+
+
+class ZonedLayoutTest(unittest.TestCase):
+    def test_zones_share_the_height_by_weight_and_stay_inside(self):
+        zones, scale, row_h = st.zoned_layout(1280, 800, 7, [9, 6, 3])
+        self.assertEqual((scale, row_h, len(zones)), (1, 21, 3))
+        rows = [z[3] for z in zones]
+        self.assertTrue(rows[0] > rows[1] > rows[2] > 0, rows)
+        for left, top, width, count in zones:
+            self.assertEqual((left, width), (28, 1280 - 56))
+            self.assertLessEqual(top + count * row_h, 800 - 14)
+        # Each zone's rows end above the next zone's start.
+        for (_, top, _, count), (_, after, _, _) in zip(zones, zones[1:]):
+            self.assertLess(top + count * row_h, after)
+
+    def test_the_scale_is_the_smaller_ratio(self):
+        self.assertEqual(st.zoned_layout(2560, 1440, 7, [1])[1], 2)
+        self.assertEqual(st.zoned_layout(2560, 800, 7, [1])[1], 1)
+        self.assertEqual(st.zoned_layout(640, 400, 7, [1])[1], 1)
+
+    def test_rows_stop_at_a_zones_slots(self):
+        zones, _, _ = st.zoned_layout(1280, 4000, 1, [1])
+        self.assertEqual(zones[0][3], st.ZONE_LINES)
+
+
+class ZonedReadTest(unittest.TestCase):
+    SHAPES = {tuple(rows): cp for cp, rows in FONT.items()}
+
+    def test_reads_text_back_at_scale(self):
+        for scale in (1, 2):
+            rgb = canvas(200, 40)
+            draw_text(rgb, 200, 3, 2, 'GET /', scale)
+            self.assertEqual(st.read_text(rgb, 200, 3, 2, 8, scale, self.SHAPES, PAPER),
+                             'GET /')
+
+    def test_a_cell_of_no_glyph_is_the_replacement(self):
+        rgb = canvas(40, 20)
+        for y in range(16):
+            put(rgb, 40, 0, y, INK)
+        self.assertEqual(st.read_text(rgb, 40, 0, 0, 1, 1, self.SHAPES, PAPER), '\ufffd')
+
+    def mark(self, ink, box=14):
+        rgb = canvas(box, box)
+        for fx, fy in ink:
+            put(rgb, box, int(fx * box), int(fy * box), INK)
+        return st.read_mark(rgb, box, 0, 0, box, PAPER)
+
+    def test_each_mark_reads_as_its_state(self):
+        for state, ink, _ in st.MARKS:
+            self.assertEqual(self.mark(ink), state)
+
+    def test_no_mark_is_unknown(self):
+        self.assertEqual(self.mark([]), 'unknown')
+
+    def test_rows_print_as_the_example_prints_them(self):
+        row = {'state': 'done', 'start': '+1.0', 'category': 'HTTP', 'label': 'GET /',
+               'words': '200', 'took': '3 ms'}
+        live = dict(row, state='live', words='fetching\u2026')
+        bare = dict(row, state='event', words='')
+        self.assertEqual(st.zones_text([[row, None, live], [bare]], ['Web', 'Net']),
+                         'Web\n  v HTTP   GET /: 200\n  o HTTP   GET /: fetching\n'
+                         'Net\n  . HTTP   GET /')
+
+    def test_expect_compares_the_whole_reading(self):
+        d = tempfile.mkdtemp()
+        p, want = Path(d) / 's.ppm', Path(d) / 'want.txt'
+        p.write_bytes(ppm(64, 48, bytes(canvas(64, 48))))
+        want.write_text('status: \nzone 0\n', encoding='utf-8')
+        self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
+                         0)
+        want.write_text('status: \nzone 0\n  v x\n', encoding='utf-8')
+        self.assertEqual(st.main(['--ppm', str(p), '--zones', '1:1', '--expect', str(want)]),
+                         1)
 
 
 if __name__ == '__main__':
