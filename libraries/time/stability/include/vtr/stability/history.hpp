@@ -68,7 +68,7 @@ public:
       }
       last_ = e;
     }
-    ring_[count_ & mask_] = e;
+    ring_[static_cast<std::size_t>(count_ & mask_)] = e;
     ++count_;
   }
 
@@ -86,7 +86,7 @@ public:
   }
 
   // Sample j; holds(j) is a precondition.
-  [[nodiscard]] std::int64_t x(std::uint64_t j) const noexcept { return ring_[j & mask_].x; }
+  [[nodiscard]] std::int64_t x(std::uint64_t j) const noexcept { return at(j).x; }
 
   // sum_{k<len} x_{a+k}. Reads entries a-1 .. a+len-1 (a-1 only when a > 0).
   [[nodiscard]] wide_t sum(std::uint64_t a, std::uint64_t len) const noexcept
@@ -117,7 +117,9 @@ public:
   }
 
 private:
-  [[nodiscard]] const entry& at(std::uint64_t j) const noexcept { return ring_[j & mask_]; }
+  [[nodiscard]] const entry& at(std::uint64_t j) const noexcept {
+    return ring_[static_cast<std::size_t>(j & mask_)];
+  }
   [[nodiscard]] const entry& before(std::uint64_t a) const noexcept {
     static constexpr entry zero{};
     return a == 0 ? zero : at(a - 1);

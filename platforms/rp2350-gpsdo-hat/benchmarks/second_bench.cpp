@@ -65,4 +65,23 @@ BENCHMARK("gpsdo_hat: one second of the composition on its twin", n) {
   vtr::bench::do_not_optimize(sink);
 }
 
+// A clock of 100 kHz, a part in 10^5 fast, picked a hundred times a second.
+BENCHMARK("gpsdo_hat: the Pi's clock counted, one second", n) {
+  constexpr firmware_config c;
+  pi_clock_counter counter(pi_clock_config(c), c.pi_clock_hz);
+  vtr::gpsdo::ref_time edge{};
+  std::int64_t sink = 0;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const vtr::gpsdo::ref_time second{edge.period + 5'000'000, 0};
+    counter.expect(second);
+    for (int pick = 0; pick < 100; ++pick) {
+      edge.period += 99'999; // 1000 cycles on
+      counter.edge(edge);
+    }
+    if (const auto at = counter.at(second))
+      sink += at->period;
+  }
+  vtr::bench::do_not_optimize(sink);
+}
+
 VTR_BENCH_MAIN

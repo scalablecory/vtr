@@ -145,6 +145,7 @@ public:
   gpsdo::ensemble_clock<4> all;
 };
 
+#ifndef VTR_FEWER_DAYS // emulated (CMakeLists.txt): fifteen days would take four minutes
 struct tally {
   double all = 0, clock = 0; // root of the mean square of what they were off, ns
 };
@@ -185,9 +186,11 @@ tally check(const situation& now) {
   CHECK(share(raw_in, raws) >= now.at_least);
   return sum;
 }
+#endif
 
 } // namespace
 
+#ifndef VTR_FEWER_DAYS
 TEST_CASE("each time is as good as it says, and the ensemble is better than the clock") {
   std::printf("  %-34s %8s %8s %8s   %10s %10s\n", "", "ensemble", "quartz", "receiver", "ensemble",
               "quartz");
@@ -230,6 +233,8 @@ TEST_CASE("with a TCXO too, each time stays as good as it says through hours alo
          .all_gone = true,
          .pulls = 1.33});
 }
+
+#endif
 
 TEST_CASE("it says who is off, and does not hear that one") {
   desk one({.jump = 100}, 1);

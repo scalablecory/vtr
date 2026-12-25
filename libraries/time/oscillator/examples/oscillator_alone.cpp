@@ -3,9 +3,9 @@
 // Reads the lines of oscillator_first.cpp, for two weeks.
 #include <cstdio>
 #include <string>
-#include <vtr/oscillator/model.hpp>
+#include <vtr/oscillator/crystal.hpp>
 
-namespace oscillator = vtr::oscillator;
+using namespace vtr;
 
 namespace {
 constexpr double day = 86400;
@@ -28,19 +28,22 @@ int main() {
   double at_last = 0;
 
   // guide: alone
-  oscillator::model clock;
+  oscillator::crystal clock({.kind = oscillator::watch_crystal, .compared_to = timebase::ms(1)});
   double start = 0, rate = 0;                 // the first week's average
-  double last = 0, by_rate = 0, by_model = 0; // how far off we take the clock to be
+  double last = 0, by_rate = 0, by_model = 0; // how far ahead we take the clock to be, in s
 
   for (double now, off, celsius; std::scanf("%lf %lf %lf", &now, &off, &celsius) == 3;) {
     if (now <= 7 * day) {
-      clock.pulse(now, off, celsius);
+      clock.compare({.at = timebase::s(now),
+                     .offset = timebase::ahead(timebase::s(off)),
+                     .celsius = celsius});
       start = now == 0 ? off : start;
       rate = now > 0 ? (off - start) / now : 0;
       by_rate = by_model = off;
     } else { // the better clock is gone; `off` is only for the picture
+      const auto runs = clock.predict(timebase::s(now), celsius).rate;
       by_rate += rate * (now - last);
-      by_model += clock.frequency(now, celsius) * (now - last);
+      by_model += runs.gained_in(timebase::s(now - last)).ahead().seconds();
       steady.add(now, off - by_rate);
       corrected.add(now, off - by_model);
       at_last = off - by_model;

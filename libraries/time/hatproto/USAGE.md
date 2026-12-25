@@ -142,11 +142,11 @@ BAUD: OK
 ```
 
 `PPS was at your clock` is the best that the board can do for the Pi. It counts a clock that
-the Pi gives it on a pin, and says where that count was at the pulse, to a fraction of a
-step. The Pi's own interrupt sees the pulse later, by a time that changes; the two together
-tell how much ([the protocol](../../../design/hardware/gpsdo-hat-protocol.md) says how).
-**The board's firmware does not send this line yet.** The library reads it, so that a
-program can be ready.
+the Pi gives it on a pin, and says where that count was when the second began, to a fraction
+of a step. The Pi's own interrupt sees the pulse later, by a time that changes; the two
+together tell how much ([the protocol](../../../design/hardware/gpsdo-hat-protocol.md) says
+how). A second in which the board is not sure of the count has no such line, and a count
+that is smaller than the last one has begun again from 0.
 
 The receiver's own sentences come on the same line. They are passed over, and
 [nmea](../nmea/USAGE.md) reads them: give each character to both.
@@ -188,8 +188,8 @@ the line was damaged on its way
 The second line has another speed than the one its checksum was made for, and is refused.
 It is a weak checksum, the one of all GPS receivers: two characters that change places
 pass. So read what the board answers: `text_reader` has it as a `command` with the same name
-and `OK`, or `ERR` and a reason. The library knows how a command is written, not which ones there are; those are in
-[the protocol](../../../design/hardware/gpsdo-hat-protocol.md).
+and `OK`, or `ERR` and a reason. The library knows how a command is written, not which ones
+there are; those are in [the protocol](../../../design/hardware/gpsdo-hat-protocol.md).
 
 Settings and new firmware go over SPI, with `config_writer` and `fw_chunk`.
 
@@ -265,5 +265,6 @@ Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubr
 what a board can say.
 
 The board's [firmware](../../../platforms/rp2350-gpsdo-hat/README.md) uses it, against
-simulated hardware so far; no board has been built. The firmware sends the lines of each
-second and of its state, and reads no commands yet.
+simulated hardware so far; no board has been built. The firmware sends all three kinds of
+line and does what `BAUD`, `DELAY` and `OUTPUT` ask, until it is started again: it refuses
+`SAVE`, and `SURVEY`, for now. It sends no `cross` record and reads no settings over SPI.

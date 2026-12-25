@@ -1,5 +1,5 @@
-// A filter that is told a wrong size of the noise, one that refuses too much, and a test of
-// how often "give or take" is true.
+// A filter that is told a wrong size of the noise, and a test of how often "give or take" is
+// true.
 #include <cmath>
 #include <cstdio>
 #include <random>
@@ -42,29 +42,6 @@ double surprise(double told) {
 }
 // guide: end
 
-// guide: refuse
-// Refuses readings that are 5 times further off than expected. At minute 100 somebody sets the
-// clock 1 s ahead. Gives the minutes until the filter knows, or -1 if it does not in a week.
-int minutes_lost(int give_up_after) {
-  auto clock = fresh();
-  int refused = 0;
-  for (int minute = 0; minute < 7 * 1440; ++minute) {
-    clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));
-    const double reading = (minute < 100 ? 0 : 1) + 0.005 * noise();
-    const auto seen = clock.preview(offset_only, reading, 25e-6);
-    if (seen.residual * seen.residual > 25 * seen.variance) {
-      if (++refused < give_up_after)
-        continue;
-      clock = fresh(); // so many cannot all be wrong
-    }
-    refused = 0;
-    clock.update(offset_only, reading, 25e-6);
-    if (minute >= 100 && std::fabs(clock.state()[0] - 1) < 0.01)
-      return minute - 100;
-  }
-  return -1;
-}
-// guide: end
 } // namespace
 
 int main() {
@@ -72,8 +49,6 @@ int main() {
   std::printf("told 5 ms: %.2f", surprise(0.005));
   std::printf(", told 1 ms: %.2f", surprise(0.001));
   std::printf(", told 20 ms: %.2f\n", surprise(0.020));
-  std::printf("starts again after 8 refused: knows after %d minutes\n", minutes_lost(8));
-  std::printf("never starts again:           knows after %d minutes\n", minutes_lost(1'000'000));
 
   // guide: count
   int held = 0;

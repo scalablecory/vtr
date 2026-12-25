@@ -250,6 +250,21 @@ public:
       receiver_.room_again();
     return n;
   }
+  std::size_t host_read(std::span<std::uint8_t> out) noexcept {
+    std::size_t n = 0;
+    std::uint8_t b = 0;
+    while (n < out.size() && text_rx_.get(b))
+      out[n++] = b;
+    if (n > 0)
+      pi_uart_.room_again();
+    return n;
+  }
+  bool host_baud(std::uint32_t rate) noexcept {
+    if (!arm::pl011::baud_divisor(sys_hz, rate))
+      return false;
+    new_baud_ = rate;
+    return true;
+  }
   void host_text(std::string_view s) noexcept {
     for (const char c : s)
       text_tx_.put(static_cast<std::uint8_t>(c));
@@ -374,15 +389,21 @@ private:
         {at, span + static_cast<std::int64_t>(sys_hz / cfg_.tcxo_hz) + 1});
     windows_[static_cast<std::size_t>(input::clk_out)].push(
         {at, span + static_cast<std::int64_t>(sys_hz / cfg_.reference_hz)});
+    if (cfg_.pi_clock_hz > 0)
+      windows_[static_cast<std::size_t>(input::pi_clock)].push(
+          {at, span + static_cast<std::int64_t>(sys_hz / cfg_.pi_clock_hz) + 1});
   }
 
-  // The Pi's channels: text out on UART0, frames out on SPI0 (ATTN while any wait); any
-  // byte in from the Pi means it has booted.
+  // The Pi's channels: text in and out on UART0, frames out on SPI0 (ATTN while any wait);
+  // any byte in from the Pi means it has booted.
   void service_pi() noexcept {
-    byte_ring<64> in;
-    const auto e = pi_uart_.service(in, text_tx_);
+    const auto e = pi_uart_.service(text_rx_, text_tx_);
     if (e.received > 0)
       pi_seen_ = true;
+    if (new_baud_ != 0 && text_tx_.size() == 0) { // open() waits for the FIFO's last byte
+      (void)pi_uart_.open(sys_hz, new_baud_);
+      new_baud_ = 0;
+    }
     std::uint8_t b = 0;
     while (pi_spi_.get(b))
       pi_seen_ = true;
@@ -405,6 +426,8 @@ private:
   alignas(256) std::array<std::uint32_t, 64> ring_{};
   std::array<window_queue<128>, input_count> windows_{};
   byte_ring<512> rx_;
+  byte_ring<128> text_rx_;
+  std::uint32_t new_baud_ = 0; // the rate asked for, until the UART has it
   byte_ring<1024> text_tx_;
   byte_ring<2048> frame_tx_;
   no_out no_tx_;

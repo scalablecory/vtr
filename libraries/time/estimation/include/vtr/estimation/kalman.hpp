@@ -38,7 +38,8 @@ constexpr linalg::ud<N> ud_psd(const linalg::matrix<N, N>& p) noexcept {
   double scale = 0.0;
   for (std::size_t i = 0; i < N; ++i)
     scale = a(i, i) > scale ? a(i, i) : scale;
-  for (std::size_t j = N; j-- > 0;) {
+  for (std::size_t left = N; left > 0; --left) {
+    const std::size_t j = left - 1;
     const double dj = a(j, j);
     if (!(dj > 1e-300 + scale * 1e-30)) { // a zero (to rounding) direction
       f.d[j] = 0.0;
@@ -48,10 +49,8 @@ constexpr linalg::ud<N> ud_psd(const linalg::matrix<N, N>& p) noexcept {
     for (std::size_t i = 0; i < j; ++i)
       f.u(i, j) = a(i, j) / dj;
     for (std::size_t i = 0; i < j; ++i)
-      for (std::size_t k = 0; k <= i; ++k) {
-        a(k, i) -= f.u(k, j) * dj * f.u(i, j);
-        a(i, k) = a(k, i);
-      }
+      for (std::size_t k = 0; k <= i; ++k)
+        a(k, i) -= f.u(k, j) * dj * f.u(i, j); // only the upper triangle is read
   }
   return f;
 }

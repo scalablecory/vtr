@@ -1,9 +1,18 @@
 # Changelog: oscillator
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `crystal`: a crystal's rate over the temperature, learned from the offsets, with how
+  sure a prediction is and whether the temperature was ever seen; it allows for a
+  thermometer that jitters. `steadiest<Count>`: the choice among oscillators over a span
+  in seconds, in 16 KB for each (decision 0249). `model`, `pps_statistics` and `selector`
+  stay as they are.
+- Hazards named in the README: "`crystal` believes every comparison", "`crystal::predict`
+  holds for a parabola".
 - A usage guide, `USAGE.md`, and its examples: a watch crystal learned against the
   temperature, a week without a reference, the better of two oscillators, and made-up
   crystals as a test. They replace `oscillator_example.cpp`.

@@ -1,8 +1,8 @@
 // The GPSDO HAT firmware image's run loop: the board over the chip's own registers and
 // the firmware over the board, both in .bss (constructed here, so the image has no static
 // constructors), then one polled loop on the single core: the pickers armed and the Pi's
-// bytes moved, the converters drained on their INTERRUPTs, the receiver's bytes framed,
-// and each second's end run 0.6 s after the OCXO PPS.
+// bytes moved, the converters drained on their INTERRUPTs, the receiver's bytes framed, the
+// Pi's commands answered, and each second's end run 0.6 s after the OCXO PPS.
 #include <cstddef>
 #include <new>
 
@@ -31,6 +31,7 @@ alignas(firmware_t) std::byte firmware_storage[sizeof(firmware_t)];
     b->poll();
     fw->service_converters();
     fw->service_receiver();
+    fw->service_host();
     if (b->second_due()) {
       const second_report& r = fw->end_second();
       b->show_lock(r.loop.m == gpsdo::mode::lock);

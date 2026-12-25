@@ -325,5 +325,5 @@
 <circle cx="417.6" cy="166.1" r="2" fill="#257de0"/>
 <circle cx="418.8" cy="120.9" r="2" fill="#257de0"/>
 <circle cx="419.9" cy="86.9" r="2" fill="#257de0"/>
-<path stroke="#f47230" stroke-width="2.5" d="M419.9 50V276"/><text x="419.9" y="44" text-anchor="middle" fill="#191919">minute 313: +12 W since minute 300</text>
+<path stroke="#f47230" stroke-width="2.5" d="M419.9 50V276"/><text x="419.9" y="44" text-anchor="middle" fill="#191919">minute 313: +12 W for 14 minutes now</text>
 </svg>

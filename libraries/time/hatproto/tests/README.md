@@ -2,8 +2,8 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec libraries/time/hatproto/tests/mutations.json`),
-killed by `hatproto_test` and `hatproto_words_test`. Swapping two slice-by-8 tables is not a mutant: it does
-not compile, because the `static_assert` on the check value refuses it.
+killed by `hatproto_test` and `hatproto_words_test`. Swapping two slice-by-8 tables is not
+a mutant: it does not compile, because the `static_assert` on the check value refuses it.
 
 ## hatproto_test
 
@@ -27,12 +27,12 @@ not compile, because the `static_assert` on the check value refuses it.
 ## hatproto_words_test
 
 `tests/hatproto_words_test.cpp`: `frame_view::as` for the right kind, another one and a
-record cut short; an epoch's figures in units; all four sentences written by the formatters
-and read back among a receiver's; every 997th millionth of a cycle and thousandths of a
-nanosecond at both ends of the range there and back; 26 lines that must be refused, each
-broken in one way.
+record cut short; an epoch's figures in units; all four sentences written by the
+formatters and read back among a receiver's; every 997th millionth of a cycle and
+thousandths of a nanosecond at both ends of the range there and back; 26 lines that must
+be refused, each broken in one way.
 
-`good_to()` is counted in the firmware's twin (`gpsdo_hat_twin_test`): for four hours in
+`good_to()` is counted in the firmware's twin (`gpsdo_hat_twin_test`): for two hours in
 lock, what the board tells its host against the simulated truth.
 
 ## hatproto_frame_fuzz
