@@ -27,6 +27,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `hosts_table.hpp`: `hosts_table`, what `find_in_hosts` says of a long text by a table
   that is made in steps, and `known_here` with one. `followed_hosts.hpp`: a hosts file
   read anew in steps, for the two `system_resolver`s.
+  Usage guide unchanged: a program sees neither, only that a long file costs it less.
 - `testing::server_script::negative_ttl`: how long the scripted server's "there is no such
   name" may be remembered.
 - **Changed**: new values at the end of two enumerations, which a `switch` without a
