@@ -743,9 +743,9 @@ parts of the same area, each closed as a batch.
 - [x] Batch 11, audio: `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`,
       `audio-transition`, `gain-curve`, `signal-envelope`.
 - [x] Batch 12, signals and pictures: `signal-filter`, `filter-design`, `color`,
-      `contour`, `text-grid`, `wav`, and later `theme`. With batch 11, eleven new guides,
-      all informed demos: most have the reader set up arrays or keep a state that only the
-      library uses.
+      `contour`, `text-grid`, `wav`, and later `theme` and `audio`. With batch 11, eleven
+      new guides, all informed demos: most have the reader set up arrays or keep a state
+      that only the library uses.
       - A fresh agent wrote a program from each of the eleven guides. Ten compiled as
         written; `text-grid`'s guessed the name of a cell's member, which the guide shows
         now. What the others had to guess (array sizes for stereo, what a refusal

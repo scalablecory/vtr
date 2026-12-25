@@ -5,6 +5,7 @@
 // coefficients once, and a checked one (`advance`) that commits nothing on failure.
 #pragma once
 
+#include <cstdint>
 #include <expected>
 #include <vtr/fmath/fmath.hpp>
 
@@ -29,7 +30,7 @@ struct section_history {
 };
 // Why a checked call refused: coefficients not finite or poles not strictly inside the
 // unit circle, a non-finite input, state or history, or a non-finite result.
-enum class section_error {
+enum class section_error : std::uint8_t {
   nonfinite_coefficients,
   unstable_poles,
   nonfinite_input,

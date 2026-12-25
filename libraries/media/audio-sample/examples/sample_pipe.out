@@ -1,0 +1,3 @@
+in   -54 dB in 24 bits
+out  -54 dB in 8 bits, 60000 samples, exit status 0
+one byte short: exit status 1, the sound ended inside a sample

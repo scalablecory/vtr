@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- A sound to a file and back in one call: `load`, `save`, `open` and `create` in
+  `file.hpp`; `from_bytes` and `to_bytes` for a file in memory; `input` and `output` over a
+  source or a sink of the program's, without the heap (decision 0247 item 6). `problem` says
+  why something was not read or written. New hazards: saving over a song loses its title, a
+  recording that was stopped is `.part`.
+- `reader` takes two kinds of file that it refused: a length of 0xFFFFFFFF, which is read to
+  the end of the bytes (`open_ended` tells), and a last pad byte that is missing.
+- The examples use the new calls. The component depends on `audio-sample`.
 - `describe(error)`: what is wrong with a file, for the person who runs the program. It is
   in `error.hpp` with `error`, which `wav.hpp` includes.
 - `USAGE.md`, the usage guide, with four examples whose output is tested; they replace

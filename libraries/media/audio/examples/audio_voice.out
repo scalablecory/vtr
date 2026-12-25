@@ -1,0 +1,8 @@
+48000 samples a second:
+  better.wav: 2.0 seconds
+11025 samples a second:
+  better.wav: 2.0 seconds
+cut off:
+  talk.wav: the file ends too early
+no recording:
+  talk.wav: there is no such file

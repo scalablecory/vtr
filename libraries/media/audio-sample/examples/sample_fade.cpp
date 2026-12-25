@@ -2,27 +2,11 @@
 // each one still is.
 #include <cmath>
 #include <cstdio>
-#include <optional>
-#include <random>
 #include <vector>
 #include <vtr/audio_sample/convert.hpp>
+#include <vtr/audio_sample/dither.hpp>
 
 namespace audio = vtr::audio_sample;
-
-// guide: dither
-// 8-bit sound in which a quiet passage stays audible: random noise of up to one step either
-// way, added before rounding.
-std::optional<std::vector<std::byte>> eight_bits(std::vector<float> sound) {
-  static std::minstd_rand random;
-  std::uniform_real_distribution<float> half_step(-0.5f / 128, 0.5f / 128);
-  for (float& sample : sound)
-    sample += half_step(random) + half_step(random);
-  std::vector<std::byte> bytes(sound.size());
-  if (!audio::encode(audio::format::pcm_u8, sound, bytes, audio::clipping::hard))
-    return std::nullopt;
-  return bytes;
-}
-// guide: end
 
 constexpr double pitch = 0.0577; // radians a sample
 
@@ -48,13 +32,16 @@ int main() {
     std::vector<float> tone(480000); // ten seconds
     for (int i = 0; i < std::ssize(tone); ++i)
       tone[i] = float(std::pow(10, db / 20) * std::sin(pitch * i));
-    std::vector<std::byte> plain(tone.size());
-    const auto dithered = eight_bits(tone);
-    if (!dithered || !audio::encode(audio::format::pcm_u8, tone, plain))
+    // guide: dither
+    std::vector<std::byte> plain(tone.size()), dithered(tone.size());
+    audio::dither noise; // one for each sound, from its first block to its last
+    if (!encode(audio::format::pcm_u8, tone, plain) ||
+        !encode(audio::format::pcm_u8, tone, dithered, noise))
       return 1;
+    // guide: end
     std::printf("%3.0f dB", db);
     print_level(plain);
-    print_level(*dithered);
+    print_level(dithered);
     std::puts("");
   }
 }

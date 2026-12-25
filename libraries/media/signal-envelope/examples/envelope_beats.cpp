@@ -2,7 +2,7 @@
 #include <cmath>
 #include <cstdio>
 #include <vector>
-#include <vtr/signal_envelope/envelope.hpp>
+#include <vtr/signal_envelope/follower.hpp>
 
 namespace envelope = vtr::signal_envelope;
 
@@ -26,19 +26,11 @@ int main() {
 
   // guide: beats
   // A beat: the last few milliseconds are much louder than the last few tenths of a second.
-  const auto now = envelope::smoothing::prepare(rate, 0.005);
-  const auto lately = envelope::smoothing::prepare(rate, 0.3);
-  if (!now || !lately)
-    return 1;
-  envelope::power_state fast, slow;
+  envelope::follower now(rate, {.rise_seconds = 0.005, .fall_seconds = 0.005});
+  envelope::follower lately(rate, {.rise_seconds = 0.3, .fall_seconds = 0.3});
   for (int i = 0; i < std::ssize(sound); ++i) {
-    const double power = double(sound[i]) * sound[i];
-    const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);
-    if (!f || !s)
-      return 1;
-    fast = *f;
-    slow = *s;
-    const bool loud = fast.value > 3 * slow.value + 0.001;        // 0.001: not the hum
+    const double fast = now.follow(sound[i]), slow = lately.follow(sound[i]);
+    const bool loud = fast > 2 * slow + 0.03;                     // 0.03: not the hum
     if (loud && (beats.empty() || i / rate > beats.back() + 0.1)) // one beat, not its echoes
       beats.push_back(i / rate);
   }
