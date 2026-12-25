@@ -1,8 +1,13 @@
 // Intrusive containers. No allocation; nodes are embedded in the objects they link.
-// Single-core: no synchronization. An object must be unlinked before it is destroyed.
+// Single-core: no synchronization. An object must be unlinked before it is destroyed, by its
+// owner or by `auto_unlink_hook`.
+//
+// The links are an object's place, not its value: a copy of a linked object is in no list,
+// and assigning to an object leaves it where it is.
 #pragma once
 
 #include <cstddef>
+#include <iterator>
 #include <vtr/core/panic.hpp>
 
 namespace vtr {
@@ -11,7 +16,24 @@ namespace vtr {
 struct list_hook {
   list_hook* prev = nullptr;
   list_hook* next = nullptr;
+  constexpr list_hook() noexcept = default;
+  constexpr list_hook(const list_hook&) noexcept {}
+  constexpr list_hook& operator=(const list_hook&) noexcept { return *this; }
   [[nodiscard]] bool linked() const noexcept { return next != nullptr; }
+};
+
+// A hook that leaves its list when it is destroyed, for objects that may end while they are
+// in one. It is a list_hook, so an `intrusive_list<T>` takes a T with either.
+struct auto_unlink_hook : list_hook {
+  constexpr auto_unlink_hook() noexcept = default;
+  auto_unlink_hook(const auto_unlink_hook&) noexcept = default;
+  auto_unlink_hook& operator=(const auto_unlink_hook&) noexcept = default;
+  ~auto_unlink_hook() {
+    if (!linked())
+      return;
+    prev->next = next;
+    next->prev = prev;
+  }
 };
 
 // Circular doubly linked list of T, where T derives from list_hook (possibly via a tag base).
@@ -75,6 +97,50 @@ public:
     }
   }
 
+  // Walks the elements from front to back: `for (session& s : list)`. As with for_each, the
+  // current element may leave the list (and be destroyed) before the next step, and no other.
+  // So an iterator already knows the next element: one pushed behind the last while that is
+  // the current one is not visited.
+  template <class Value>
+  class basic_iterator {
+  public:
+    using value_type = T;
+    using difference_type = std::ptrdiff_t;
+    using reference = Value&;
+    using pointer = Value*;
+    using iterator_category = std::forward_iterator_tag;
+    basic_iterator() noexcept = default;
+    Value& operator*() const noexcept { return static_cast<Value&>(*static_cast<Hook*>(at_)); }
+    Value* operator->() const noexcept { return &**this; }
+    basic_iterator& operator++() noexcept {
+      at_ = after_;
+      after_ = at_->next;
+      return *this;
+    }
+    basic_iterator operator++(int) noexcept {
+      basic_iterator before = *this;
+      ++*this;
+      return before;
+    }
+    friend bool operator==(const basic_iterator& a, const basic_iterator& b) noexcept {
+      return a.at_ == b.at_;
+    }
+
+  private:
+    friend intrusive_list;
+    explicit basic_iterator(list_hook* at) noexcept : at_(at), after_(at->next) {}
+    list_hook* at_ = nullptr;
+    list_hook* after_ = nullptr; // read when at_ was reached
+  };
+  using iterator = basic_iterator<T>;
+  using const_iterator = basic_iterator<const T>;
+  [[nodiscard]] iterator begin() noexcept { return iterator(head_.next); }
+  [[nodiscard]] iterator end() noexcept { return iterator(&head_); }
+  [[nodiscard]] const_iterator begin() const noexcept { return const_iterator(head_.next); }
+  [[nodiscard]] const_iterator end() const noexcept {
+    return const_iterator(const_cast<Hook*>(&head_)); // only compared, never written through
+  }
+
 private:
   Hook head_;
 };
@@ -84,15 +150,29 @@ private:
 // queued is a field read: next_in_queue is null exactly when it is in no queue.
 struct queue_hook {
   queue_hook* next_in_queue = nullptr;
+  constexpr queue_hook() noexcept = default;
+  constexpr queue_hook(const queue_hook&) noexcept {}
+  constexpr queue_hook& operator=(const queue_hook&) noexcept { return *this; }
   [[nodiscard]] bool queued() const noexcept { return next_in_queue != nullptr; }
 };
 namespace detail {
 inline constinit queue_hook queue_end_node{}; // never written: only its address is used
 }
 
+// First in, first out, of T, where T derives from queue_hook. It is empty when it is
+// destroyed, or it panics: its elements would go on saying that they are queued. It moves
+// (the elements go to the new one) and is not copied.
 template <class T, class Hook = queue_hook>
 class intrusive_queue {
 public:
+  constexpr intrusive_queue() noexcept = default;
+  constexpr intrusive_queue(intrusive_queue&& from) noexcept
+      : head_(from.head_), tail_(from.tail_) {
+    from.head_ = from.tail_ = nullptr;
+  }
+  intrusive_queue& operator=(intrusive_queue&&) = delete;
+  constexpr ~intrusive_queue() { VTR_ASSERT(empty()); }
+
   [[nodiscard]] bool empty() const noexcept { return head_ == nullptr; }
   void push(T& v) noexcept {
     Hook* h = &static_cast<Hook&>(v);
@@ -136,13 +216,7 @@ public:
     return false;
   }
   // Moves all elements out (for draining a snapshot while new ones may be pushed).
-  intrusive_queue take() noexcept {
-    intrusive_queue q;
-    q.head_ = head_;
-    q.tail_ = tail_;
-    head_ = tail_ = nullptr;
-    return q;
-  }
+  [[nodiscard]] intrusive_queue take() noexcept { return static_cast<intrusive_queue&&>(*this); }
 
 private:
   static queue_hook* end() noexcept { return &detail::queue_end_node; }

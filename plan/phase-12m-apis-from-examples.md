@@ -178,34 +178,28 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
       once, loads that know where their bytes end, and an object that leaves its list by
-      itself. Target example: examples/core_target.cpp (new): the picture reader with its
-      two errors declared in three lines and its numbers read from a span, and the chat
-      sessions with no destructor.
-      - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: wanted
-        `vtr::raise<vtr::malformed_data>();`.
-      - `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }`
-        breaks 1: wanted the names and texts of the codes, once.
-      - `return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};`
-        breaks 5: wanted `vtr::load_be32(file, 16)`, checked. A parser of packets pays for
-        each check, so the pointer form stays for code that has checked the whole header.
-      - `session(const session&) = delete; // a copy would have the links of the original`
-        breaks 5: wanted hooks that are not copied.
-      - `vtr::intrusive_list<session>::erase(*this);` breaks 1: wanted a hook that leaves
-        its list by itself, beside today's, which costs no destructor.
-      - `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks
-        1: wanted `for (const session& s : quietest_first_)`.
-      - "no 64-bit big-endian form" breaks 4: wanted `load_be64` and `store_be64`.
+      itself (decision 0256 items 1 to 8). Target examples: examples/core_example.cpp, with
+      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared in
+      three lines and its numbers read from a span, and the chat sessions with no
+      destructor.
+      - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: wanted
+        a missing code that does not compile. A `switch` finds it, and costs the two
+        functions and the object that the list replaces.
+      - Holds 1: a load, a throw, an element that leaves its list and a loop over it are
+        one short line each.
       - Holds 2: the kinds are thrown and caught by names that say what failed.
       - Holds 3: the same headers serve a program on an operating system and one without,
         and a library's own codes need no change where the kind is caught.
-  - [ ] Defect: copying an element that is in an `intrusive_list` or `intrusive_queue`
-        copies its links, and the copy says `linked()`. Erasing the copy then cuts the
-        list at the original's neighbors, and destroying it goes unnoticed. Assigning one
-        linked element to another overwrites its links: `a = d` in a list of three left
-        `size()` at 1 and the list's destructor panicked. A test that copies and one that
-        assigns a linked element would show it.
-  - [ ] An `intrusive_queue` destroyed with elements in it says nothing, where
-        `intrusive_list` asserts that it is empty: assert it too, or say why not.
+      - Holds 4: numbers of every size in both orders, from an array, a place or a pointer.
+  - [x] A copy of an element that is in an `intrusive_list` or `intrusive_queue` is in none,
+        and assigning to an element leaves its links alone. Before, erasing the copy cut the
+        list at the original's neighbors.
+  - [x] An `intrusive_queue` asserts that it is empty when it is destroyed, as
+        `intrusive_list` does, and is not copied: a copy was two queues over the same
+        elements (found with decision 0256).
+  - [ ] `crypto` (`bytes.hpp`), `hyperv` (`storvsc_message.cpp`), `netstack`
+        (`steering.hpp`) and `devicetree` each have a `load_be64` of their own, which
+        `core`'s can replace.
 - [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
       that combine in a line, and containers that hear of the end of memory. Target
       example: examples/allocators_target.cpp (new): the drum machine whose sounds are

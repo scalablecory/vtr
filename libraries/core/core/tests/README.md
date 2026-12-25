@@ -6,15 +6,23 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 ## Tests
 
 - `core_test.cpp`: list order and erase, queue order, `take`, and removal from the middle,
-  the tail and the head; that pushing a queued element panics; byte order round trips; the
-  address types do not convert into one another (compile-time checks), a range end that
-  would reach 2^64 is refused, a window translates only ranges wholly inside it, including
-  at its edges and at the top of the address space; `memory_overlaps` for empty, adjacent
-  and top-address ranges; on Windows, a panic with and without its hook.
+  the tail and the head; that pushing a queued element panics; byte order round trips;
+  each load and store at a place, at the last one inside and the first outside, and the
+  bytes that a store writes; the address types do not convert into one another
+  (compile-time checks), a range end that would reach 2^64 is refused, a window translates
+  only ranges wholly inside it, including at its edges and at the top of the address
+  space; `memory_overlaps` for empty, adjacent and top-address ranges; on Windows, a panic
+  with and without its hook.
 - `core_failure_test.cpp`: every kind's shape (compile-time), a raise caught by its kind,
   by the root and as `std::exception`, the code, domain, detail (all 16 bits) and `what()`
-  with and without a domain, `is()` telling two libraries' equal values apart, and every
-  code's name.
+  with and without a domain, `is()` telling two libraries' equal values apart, every
+  code's name, each kind's usual code, and listed codes: their text, their errc with and
+  without a `to_errc`, and one that was forgotten. `core_failure_refused.cpp` is compiled
+  only: a list of another length than it says, and a kind without a usual code raised
+  without one.
+- `core_intrusive_test.cpp`: copies and assignments of linked and queued elements, a queue
+  that moves and one destroyed with an element in it, `auto_unlink_hook` at each end and
+  in the middle, and loops over a list that take the current element out or destroy it.
 - `core_bytes_test.cpp`: `from_be`, `from_le`, `to_be` and `to_le` against bytes written
   out, against `endian.hpp`, for each bit of each size, with signs, and of a part of an
   array. `core_bytes_refused.cpp` is compiled only: a wrong length, a bool and a length

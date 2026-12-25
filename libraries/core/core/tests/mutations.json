@@ -82,15 +82,15 @@
  },
  {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",
-  "from": "void raise(errc code) {\n  throw Kind(code, nullptr, 0);",
-  "to": "void raise(errc code) {\n  asm volatile(\"nop\");\n  throw Kind(code, nullptr, 0);",
+  "from": "void raise(errc code = Kind::usual) {\n  throw Kind(code, nullptr, 0);",
+  "to": "void raise(errc code = Kind::usual) {\n  asm volatile(\"nop\");\n  throw Kind(code, nullptr, 0);",
   "test": "core_raise_footprint",
   "why": "code added to raise (an observer's test and call, a nop) is paid by every program"
  },
  {
   "file": "libraries/core/core/include/vtr/core/failure.hpp",
-  "from": "void raise(E code) {\n  throw Kind(",
-  "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(",
+  "from": "void raise(E code) {\n  throw Kind(to_errc(code),",
+  "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(to_errc(code),",
   "test": "core_raise_footprint",
   "why": "code added to raise's library-code form is paid by every program"
  },
@@ -133,5 +133,155 @@
   "to": "concept wire_integer = std::integral<T>;",
   "test": "core_bytes_refused_2",
   "why": "a bool is not a number on the wire"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "void raise(E code) {\n  throw Kind(core_detail::listed_errc<Kind>(code),",
+  "to": "void raise(E code) {\n  asm volatile(\"nop\");\n  throw Kind(core_detail::listed_errc<Kind>(code),",
+  "test": "core_raise_footprint",
+  "why": "code added to raise's listed form is paid by every program"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "    return domain_ == &core_detail::listed_domain<E> && detail_ == static_cast<std::uint16_t>(code);",
+  "to": "    return detail_ == static_cast<std::uint16_t>(code);",
+  "test": "core_failure_test",
+  "filter": "failure: is() with a listed code",
+  "why": "is() with a listed code compares the library, not only the value"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "    return domain_ == &core_detail::listed_domain<E> && detail_ == static_cast<std::uint16_t>(code);",
+  "to": "    return domain_ == &core_detail::listed_domain<E> && code != E{};",
+  "test": "core_failure_test",
+  "filter": "failure: a listed code carries",
+  "why": "is() with a listed code compares the code"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  if constexpr (requires { to_errc(code); })",
+  "to": "  if constexpr (requires { to_errc(code); } && !requires { Kind::usual; })",
+  "test": "core_failure_test",
+  "filter": "failure: a listed code that has an errc",
+  "why": "a library's own errc wins over the kind's usual one"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  return \"unknown error\";",
+  "to": "  return list.entries[0].text;",
+  "test": "core_failure_test",
+  "filter": "failure: a code that its library forgot",
+  "why": "a code that is not listed does not take another's text"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  static_assert(every_code_has_a_text<E>(),",
+  "to": "  static_assert(every_code_has_a_text<E>() || true,",
+  "test": "core_failure_refused_1",
+  "why": "a list shorter than its N would give a null text"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/failure.hpp",
+  "from": "  static constexpr errc usual = errc::protocol_violation;",
+  "to": "  static constexpr errc usual = errc::malformed;",
+  "test": "core_failure_test",
+  "filter": "failure: raise without a code",
+  "why": "each kind has its own usual code"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/endian.hpp",
+  "from": "  VTR_ASSERT(at <= bytes.size() && width <= bytes.size() - at);",
+  "to": "  VTR_ASSERT(at <= bytes.size() && width <= bytes.size() - at + 1);",
+  "test": "core_test",
+  "filter": "core: a load or store at a place that is not wholly inside",
+  "why": "the last byte is inside too"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/endian.hpp",
+  "from": "  VTR_ASSERT(at <= bytes.size() && width <= bytes.size() - at);",
+  "to": "  VTR_ASSERT(at + width <= bytes.size());",
+  "test": "core_test",
+  "filter": "core: a load or store at a place that is not wholly inside",
+  "why": "a place so large that the sum wraps is refused"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/endian.hpp",
+  "from": "  store_be32(to + 4, static_cast<std::uint32_t>(number));",
+  "to": "  store_be32(to + 4, static_cast<std::uint32_t>(number >> 32));",
+  "test": "core_test",
+  "filter": "core: a store at a place writes its own bytes",
+  "why": "store_be64 writes both halves"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "  constexpr list_hook(const list_hook&) noexcept {}",
+  "to": "  constexpr list_hook(const list_hook&) noexcept = default;",
+  "test": "core_intrusive_test",
+  "filter": "core: a copy of a linked element",
+  "why": "a copied hook has the links of the original, and erasing the copy cuts the list"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "  constexpr list_hook& operator=(const list_hook&) noexcept { return *this; }",
+  "to": "  constexpr list_hook& operator=(const list_hook&) noexcept = default;",
+  "test": "core_intrusive_test",
+  "filter": "core: assigning to an element leaves",
+  "why": "an assigned hook takes the other's links"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "  constexpr queue_hook(const queue_hook&) noexcept {}",
+  "to": "  constexpr queue_hook(const queue_hook&) noexcept = default;",
+  "test": "core_intrusive_test",
+  "filter": "core: a copy of a queued element",
+  "why": "a copied hook says that it is queued"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "  constexpr queue_hook& operator=(const queue_hook&) noexcept { return *this; }",
+  "to": "  constexpr queue_hook& operator=(const queue_hook&) noexcept = default;",
+  "test": "core_intrusive_test",
+  "filter": "core: a copy of a queued element",
+  "why": "assigning to a queued element cuts the queue behind it"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    from.head_ = from.tail_ = nullptr;",
+  "to": "    from.tail_ = nullptr;",
+  "test": "core_intrusive_test",
+  "filter": "core: a queue that moves",
+  "why": "the queue that was moved from still has the elements"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "  constexpr ~intrusive_queue() { VTR_ASSERT(empty()); }",
+  "to": "  constexpr ~intrusive_queue() {}",
+  "test": "core_intrusive_test",
+  "filter": "core: a queue destroyed with an element",
+  "why": "a queue's end leaves elements that say they are queued"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    prev->next = next;\n    next->prev = prev;",
+  "to": "    prev->next = next;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element with auto_unlink_hook leaves",
+  "why": "the list is whole in both directions after an element has left it"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "    if (!linked())\n      return;",
+  "to": "    if (false)\n      return;",
+  "test": "core_intrusive_test",
+  "filter": "core: an element with auto_unlink_hook that is in no list",
+  "why": "an element in no list writes through null links when it ends"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/intrusive.hpp",
+  "from": "      at_ = after_;\n",
+  "to": "      at_ = at_->next;\n",
+  "test": "core_intrusive_test",
+  "filter": "core: a loop over a list may take out",
+  "why": "the step reads the element that has left the list"
  }
 ]

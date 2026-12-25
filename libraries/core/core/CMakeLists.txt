@@ -4,24 +4,30 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME core KIND portable HEADER_ONLY)
 vtr_test(NAME core_test SOURCES tests/core_test.cpp DEPS core)
+vtr_test(NAME core_intrusive_test SOURCES tests/core_intrusive_test.cpp DEPS core)
 vtr_test(NAME core_failure_test SOURCES tests/core_failure_test.cpp DEPS core)
 vtr_test(NAME core_bytes_test SOURCES tests/core_bytes_test.cpp DEPS core)
 if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
-  # What bytes.hpp refuses does not compile and says why (case 0, what it allows, compiles).
-  set(bytes_refused_expect "compiles" "the bytes are not as many as the number has"
+  # What a header refuses does not compile and says why: tests/<name>.cpp, whose case 0 is
+  # what it takes and compiles, and whose case N gives the Nth of the texts.
+  function(core_refuses name)
+    set(source ${CMAKE_CURRENT_SOURCE_DIR}/tests/${name}.cpp)
+    set(n 0)
+    foreach(expect IN ITEMS "" ${ARGN})
+      add_test(NAME ${name}_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
+        -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include ${source})
+      set_tests_properties(${name}_${n} PROPERTIES TIMEOUT 60 LABELS
+        "build-nothing;compiler-contract:${source}")
+      if(NOT n EQUAL 0)
+        set_tests_properties(${name}_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${expect}")
+      endif()
+      math(EXPR n "${n} + 1")
+    endforeach()
+  endfunction()
+  core_refuses(core_bytes_refused "the bytes are not as many as the number has"
     "wire_integer" "the bytes are not as many as the number has")
-  foreach(n 0 1 2 3)
-    add_test(NAME core_bytes_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
-      -fsyntax-only -DVTR_CASE=${n} -I${CMAKE_CURRENT_SOURCE_DIR}/include
-      ${CMAKE_CURRENT_SOURCE_DIR}/tests/core_bytes_refused.cpp)
-    set_tests_properties(core_bytes_refused_${n} PROPERTIES TIMEOUT 60 LABELS
-      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/core_bytes_refused.cpp")
-    if(NOT n EQUAL 0)
-      list(GET bytes_refused_expect ${n} expect)
-      set_tests_properties(core_bytes_refused_${n} PROPERTIES
-        PASS_REGULAR_EXPRESSION "${expect}")
-    endif()
-  endforeach()
+  core_refuses(core_failure_refused "N is not the number of codes"
+    "could not convert|excess elements" "usual.*state_conflict" "usual.*connection_failure")
 endif()
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core
@@ -48,7 +54,9 @@ if(VTR_BUILD_TESTS AND NOT WIN32)
     --no-larger "vtr::raise<vtr::state_conflict>\\(vtr::errc\\)"
                 "bare_raise<vtr::state_conflict>\\(vtr::errc\\)"
     --no-larger "vtr::raise<vtr::io_failure, [^>]*probe_error>\\("
-                "bare_raise<vtr::io_failure, [^>]*probe_error>\\(")
+                "bare_raise<vtr::io_failure, [^>]*probe_error>\\("
+    --no-larger "vtr::raise<vtr::io_failure, [^>]*listed_code>\\("
+                "bare_raise<vtr::io_failure, [^>]*listed_code>\\(")
   set_tests_properties(core_raise_footprint PROPERTIES
     LABELS "footprint;build-target:core_raise_probe" TIMEOUT 60)
 endif()

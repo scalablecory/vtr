@@ -19,33 +19,28 @@ highest byte of each number first.
 #include <cstdio>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
 
-struct picture_size {
-  unsigned width, height;
-};
-
-picture_size png_size(std::span<const std::byte> file) {
-  if (file.size() < 24 || vtr::load_be32(file.data()) != 0x89504e47) // 0x89 and "PNG"
-    vtr::raise<vtr::malformed_data>(vtr::errc::malformed);
-  return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};
-}
-
-void show(const char* name, std::string_view file) {
-  try {
-    const auto [width, height] = png_size(std::as_bytes(std::span(file)));
-    std::printf("%s: %u x %u\n", name, width, height);
-  } catch (const vtr::malformed_data& e) {
-    std::printf("%s: %s\n", name, e.what());
-  }
+std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
+  if (file.size() < 24 || vtr::load_be32(file, 0) != 0x89504e47) // 0x89 and "PNG"
+    vtr::raise<vtr::malformed_data>();
+  return {vtr::load_be32(file, 16), vtr::load_be32(file, 20)};
 }
 
 int main() {
   using namespace std::string_view_literals;
-  show("cat.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x0f\xc0\0\0\x0b\xd0\x08\2\0\0\0"sv);
-  show("notes.txt", "Milk, eggs, and a birthday present for Ada."sv);
-  show("half.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"sv);
+  for (const auto& [name, file] :
+       {std::pair("cat.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\x0f\xc0\0\0\x0b\xd0\x08\2\0\0\0"sv),
+        std::pair("notes.txt", "Milk, eggs, and a birthday present for Ada."sv),
+        std::pair("half.png", "\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0"sv)})
+    try {
+      const auto [width, height] = png_size(std::as_bytes(std::span(file)));
+      std::printf("%s: %u x %u\n", name, width, height);
+    } catch (const vtr::malformed_data& e) {
+      std::printf("%s: %s\n", name, e.what());
+    }
 }
 ```
 
@@ -56,13 +51,21 @@ notes.txt: malformed data
 half.png: malformed data
 ```
 
-`load_be32` reads four bytes, highest first, from any address, aligned or not; `load_le32`
-reads them lowest first, and `store_be32(place, value)` and `store_le32` write. There are
-16-bit forms of each, and 64-bit ones for the lowest-first order. None of them can check a
-length, so check it first, as here. When the bytes are an array, take
-`vtr::from_be<std::uint32_t>(bytes)` of `<vtr/core/bytes.hpp>`: there the compiler checks
-that they are as many as the number has, for every size up to 64 bits, and `vtr::to_be(n)`
-makes the array. `raise` throws. Link `vtr::core`.
+`load_be32(file, 16)` reads four bytes from place 16, highest first, and place 16 need not
+be aligned; `load_le32` reads them lowest first, and `store_be32(bytes, place, number)`
+and `store_le32` write. There are 16-bit and 64-bit forms of each. `raise` throws. Link
+`vtr::core`.
+
+**The length check in the first line of `png_size` is yours to write.** A stranger's file
+can be short, and that is an error to throw. When a place is not in the file, `load_be32`
+does not throw: it stops the program, in release builds too, because the check was
+forgotten. Without that, a short file would have shown somebody the memory behind it. The
+older form, `load_be32(pointer)`, checks nothing, and is for a parser that has checked the
+whole of what it reads.
+
+When the bytes are an array, take `vtr::from_be<std::uint32_t>(bytes)` of
+`<vtr/core/bytes.hpp>`: there the compiler checks that they are as many as the number has,
+and `vtr::to_be(n)` makes the array.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -77,33 +80,28 @@ namespace png {
 
 enum class error : std::uint8_t { not_png = 1, cut_short };
 
-inline constexpr vtr::error_domain domain{
-    "png", [](std::uint16_t code) noexcept {
-      return code == static_cast<std::uint16_t>(error::not_png) ? "not a PNG file"
-                                                                : "the file is cut short";
-    }};
-
-// vtr::raise and is() find these two by the type of the code.
-constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }
-constexpr vtr::errc to_errc(error) noexcept { return vtr::errc::malformed; }
+// vtr::raise and is() find this by the type of the code.
+constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+  return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+}
 
 struct size {
   unsigned width, height;
 };
 
 inline size read_size(std::span<const std::byte> file) {
-  if (file.size() >= 4 && vtr::load_be32(file.data()) != 0x89504e47)
+  if (file.size() >= 4 && vtr::load_be32(file, 0) != 0x89504e47)
     vtr::raise<vtr::malformed_data>(error::not_png);
   if (file.size() < 24)
     vtr::raise<vtr::malformed_data>(error::cut_short);
-  return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};
+  return {vtr::load_be32(file, 16), vtr::load_be32(file, 20)};
 }
 
 } // namespace png
 ```
 
-In a header, `domain` must be `inline`, as here. Without it each source file has a domain
-of its own, and `is()` says no to a code thrown in another file.
+The `2` is how many codes there are. More codes than that, or fewer, do not compile, but a
+code that you add to `error` and forget in the list does: its text is "unknown error".
 
 The caller catches the kind of failure, as before, and asks which one it is where that
 matters:
@@ -130,21 +128,26 @@ notes.txt: not a PNG file, showing an icon
 half.png: the file is cut short, fetching it again
 ```
 
-`to_errc` says which general code each of yours stands for, so a caller who has never
-heard of `png` can still ask `e.is(vtr::errc::malformed)`. There are eight kinds, and you
-choose the one that tells the caller what to do. The codes that usually go with each are
-beside it; nothing checks that the two agree:
+There are eight kinds, and you choose the one that tells the caller what to do. Each
+failure also has one of vtr's general codes, so a caller who has never heard of `png` can
+still ask `e.is(vtr::errc::malformed)`. Six kinds have a usual one, which they get by
+themselves:
 
 | Throw | When | With `vtr::errc::` |
 |---|---|---|
 | `malformed_data` | stored data makes no sense | `malformed` |
 | `protocol_failure` | the other side broke the protocol | `protocol_violation` |
-| `connection_failure` | the connection was refused or lost | `connection_refused`, `connection_reset`, `timed_out` |
 | `authentication_failure` | a signature, certificate or name did not verify | `authentication` |
-| `state_conflict` | the object cannot do that now | `closed`, `exists`, `not_found`, `read_only` |
-| `invalid_argument` | the caller passed something that is not accepted | `invalid_argument`, `unsupported` |
+| `invalid_argument` | the caller passed something that is not accepted | `invalid_argument` |
 | `out_of_space` | a volume or a table is full | `no_space` |
 | `io_failure` | a device or the kernel failed | `io_failure` |
+| `connection_failure` | the connection was refused or lost | you say: `connection_refused`, `connection_reset`, `timed_out` |
+| `state_conflict` | the object cannot do that now | you say: `closed`, `exists`, `not_found`, `read_only` |
+
+You say it with `vtr::raise<vtr::state_conflict>(vtr::errc::closed)`, or, for codes of
+your own, with a function beside `errors_of`:
+`constexpr vtr::errc to_errc(error e) noexcept`, which gives the general code of each.
+Without either, those two kinds do not compile. Nothing checks that kind and code agree.
 
 All of them derive from `vtr::failure`, and that from `std::exception`. One is 24 bytes
 on 64-bit Linux and holds only fixed texts, so it cannot name the file: whoever catches it
@@ -160,17 +163,11 @@ links of that list lie in the sessions, from `<vtr/core/intrusive.hpp>`:
 
 <!-- example: examples/core_sessions.cpp#session -->
 ```cpp
-struct session : vtr::list_hook {
+struct session : vtr::auto_unlink_hook {
   const char* name;
   int heard = 0; // when, in seconds
 
   explicit session(const char* n) : name(n) {}
-  session(const session&) = delete; // a copy would have the links of the original
-  session& operator=(const session&) = delete;
-  ~session() {
-    if (linked())
-      vtr::intrusive_list<session>::erase(*this);
-  }
 };
 ```
 
@@ -188,9 +185,10 @@ public:
     while (!quietest_first_.empty() && now - quietest_first_.front().heard >= 60)
       std::printf("%3d s: %s was quiet for a minute\n", now, quietest_first_.pop_front()->name);
   }
-  void show(int now) {
+  void show(int now) const {
     std::printf("%3d s:", now);
-    quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });
+    for (const session& s : quietest_first_)
+      std::printf(" %s", s.name);
     std::printf("\n");
   }
 
@@ -226,9 +224,14 @@ room.show(75);
 ```
 
 A session moves to the back of the list with a few pointer writes, wherever it was. Being
-in a list costs it 16 bytes on a 64-bit machine and no allocation, so it cannot fail. And
-it can leave by itself: `erase` is static, so the guest's destructor takes it out without
-knowing the lobby. `pop_front` on an empty list gives `nullptr`.
+in a list costs it 16 bytes on a 64-bit machine and no allocation, so it cannot fail.
+`auto_unlink_hook` takes the guest out of the list when it is destroyed. Objects that
+never end while they are in a list can have `list_hook`, which has no destructor.
+`pop_front` on an empty list gives `nullptr`.
+
+A `for` loop may erase the element it is at, or destroy it, and goes on from the next one;
+it must not take out any other. A copy of a session is in no list, and assigning to one
+changes its name and not its place.
 
 The list owns nothing. The sessions live where you put them, must stay at one address, and
 must be gone from the list before the list is, which is why `room` is declared first.
@@ -277,7 +280,8 @@ Grace, please
 ```
 
 For a plain first-in, first-out queue, `intrusive_queue` with `queue_hook` takes 8 bytes
-in each object.
+in each object. It has no hook that leaves by itself: an object that ends early is taken
+out with `queue.remove(object)`, which walks the queue.
 
 ## Hand a device the right address
 
@@ -340,11 +344,11 @@ about it. Then stop, before it does damage:
   or your board's support write.
 
 The lists check themselves this way. `assertion failed: !h->linked()` means that an object
-was put into a list while it was in one, and `assertion failed: empty()` that a list was
-destroyed with objects in it. The line they print is one of `intrusive.hpp`; a debugger's
-stack shows yours. An object destroyed inside a list that lives on is not noticed: that is
-what the destructor of `session` is for. Nor is an `intrusive_queue` that is destroyed
-with objects in it: they go on saying that they are `queued()`.
+was put into a list while it was in one, and `assertion failed: empty()` that a list or a
+queue was destroyed with objects in it. `at <= bytes.size() && ...` is a `load_be32` whose
+place is not in the bytes. The line they print is one of vtr's headers; a debugger's stack
+shows yours. An object with a plain `list_hook` or `queue_hook` that is destroyed inside a
+list that lives on is not noticed.
 
 ## Testing your program
 
@@ -377,37 +381,21 @@ whole: 4032 x 3024
 cut short: 24 of 24
 ```
 
-Run such a test under AddressSanitizer, which stops at the first byte read past the end.
-Each cut file is a vector of its own, and not a view of the whole one, for that reason:
-behind the end of a view lies the rest of the picture, and nobody would notice.
+A forgotten check stops this test with a panic, at the first length that is too short.
+For code that reads through pointers, run it under AddressSanitizer, which stops at the
+first byte read past the end. Each cut file is a vector of its own for that reason: behind
+the end of a view lies the rest of the picture, and nobody would notice.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The rest of vtr reports its errors through it, on Linux and on boards without an operating
-system. What it asks of you is some writing out by hand, and care
-with lengths and with what is still in a list.
+system. What it asks of you is care with lengths and with objects that end while they are
+in a list.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: it says the same
-  thing twice. Wanted: `vtr::raise<vtr::malformed_data>();`.
-- `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }` breaks
-  1: two codes take a table, a cast and two functions with fixed names. Wanted: the names
-  and texts of the codes, once.
-- `return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};` breaks 5:
-  the length was known and is thrown away, so a forgotten check reads past the end.
-  Wanted: `vtr::load_be32(file, 16)`, which stops the program there.
-- `session(const session&) = delete; // a copy would have the links of the original`
-  breaks 5: a copied object believes that it is in the list, and an assigned one gets the
-  other's links, so it takes two lines to refuse both. Wanted: no line, and hooks that are
-  not copied.
-- `vtr::intrusive_list<session>::erase(*this);` breaks 1: every object that may be
-  destroyed while in a list needs this destructor. Wanted: a hook that leaves its list by
-  itself.
-- `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks 1:
-  there is no way to stop half way, and no `for`. Wanted:
-  `for (const session& s : quietest_first_)`.
-- "no 64-bit big-endian form" breaks 4: `from_be` has it for an array, but a number at a
-  pointer is still put together from two halves. Wanted: `load_be64` and `store_be64`.
+- `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: the codes
+  are counted by hand, and one that is missing from the list is found when somebody reads
+  "unknown error". Wanted: a missing code that does not compile.

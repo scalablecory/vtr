@@ -369,7 +369,6 @@
   "libraries/core/buffer/include/vtr/buffer/lease.hpp": ["lease"],
   "libraries/core/buffer/include/vtr/buffer/shared.hpp": ["atomic_count", "basic_slice", "local_count", "shared_control"],
   "libraries/core/core/include/vtr/core/address.hpp": ["address"],
-  "libraries/core/core/include/vtr/core/intrusive.hpp": ["intrusive_queue"],
   "libraries/core/linalg/include/vtr/linalg/linalg.hpp": ["matrix"],
   "libraries/core/random/include/vtr/random/generator.hpp": ["generator"],
   "libraries/core/random/include/vtr/random/hardware.hpp": ["hardware_source", "hardware_stats"],
@@ -577,7 +576,7 @@
  },
  "header-bodies": {
   "libraries/core/fmath/include/vtr/fmath/fmath.hpp": 987,
-  "libraries/core/wide/include/vtr/wide/wide.hpp": 551,
+  "libraries/core/wide/include/vtr/wide/wide.hpp": 548,
   "libraries/io/async-io/include/vtr/io/testing/block_contract.hpp": 427,
   "libraries/io/async-io/include/vtr/io/testing/stream_contract.hpp": 635,
   "libraries/net/http/include/vtr/http/client.hpp": 547,

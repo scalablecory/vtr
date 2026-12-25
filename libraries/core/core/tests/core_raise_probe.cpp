@@ -35,3 +35,19 @@ void (*const probe_raises[2])(vtr::errc) = {&vtr::raise<vtr::state_conflict>,
 extern void (*const probe_domain_raises[2])(probe_error);
 void (*const probe_domain_raises[2])(probe_error) = {&vtr::raise<vtr::io_failure, probe_error>,
                                                      &bare_raise<vtr::io_failure, probe_error>};
+
+// And the form for a code that `errors_of` lists.
+namespace raise_probe {
+enum class listed_code : std::uint16_t { stuck = 7 };
+constexpr vtr::error_list<listed_code, 1> errors_of(listed_code) noexcept {
+  return {"listed", {{listed_code::stuck, "stuck"}}};
+}
+} // namespace raise_probe
+using raise_probe::listed_code;
+template <vtr::failure_kind Kind, vtr::listed_error E>
+[[noreturn, gnu::cold, gnu::noinline]] void bare_raise(E code) {
+  throw Kind(Kind::usual, &vtr::core_detail::listed_domain<E>, static_cast<std::uint16_t>(code));
+}
+extern void (*const probe_listed_raises[2])(listed_code);
+void (*const probe_listed_raises[2])(listed_code) = {&vtr::raise<vtr::io_failure, listed_code>,
+                                                     &bare_raise<vtr::io_failure, listed_code>};

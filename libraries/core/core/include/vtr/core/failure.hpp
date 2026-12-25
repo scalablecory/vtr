@@ -3,14 +3,20 @@
 //
 // A failure says what failed (`errc`, the kind) and, when a library has its own codes, which
 // of them (its `error_domain` and the code as the detail). A library never derives its own
-// exception: it declares an `enum class error`, an `error_domain`, and beside them the two
-// functions `raise` and `is` find by argument-dependent lookup:
+// exception: it declares an `enum class error`, and beside it one function that `raise` and
+// `is` find by argument-dependent lookup, with each code's text:
+//
+//   constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+//     return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "cut short"}}};
+//   }
+//
+// and throws `vtr::raise<vtr::malformed_data>(error::not_png)`. A handler matches with
+// `catch (const vtr::malformed_data& e) { if (e.is(png::error::cut_short)) ... }`. A library
+// with many codes writes a `describe` with a `switch` instead, which the compiler checks for a
+// missing code, and the two functions that say where it is:
 //
 //   constexpr const vtr::error_domain& domain_of(error) noexcept; // one object per library
 //   constexpr vtr::errc to_errc(error e) noexcept;               // each value's errc
-//
-// and throws `vtr::raise<vtr::state_conflict>(error::exists)`. A handler matches with
-// `catch (const vtr::state_conflict& e) { if (e.is(fat::error::exists)) ... }`.
 //
 // Which failures throw and which stay values is decision 0096 item 4: outcomes, input a peer sends
 // at line rate, exhaustion (answered at once, decision 0124) and cancellation stay values, so
@@ -19,6 +25,7 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <string_view>
@@ -138,6 +145,59 @@ concept library_error = std::is_enum_v<E> && !std::same_as<E, errc> && requires(
   { to_errc(e) } -> std::same_as<errc>;
 } && sizeof(E) <= sizeof(std::uint16_t);
 
+// A library's `N` codes with their texts, which `errors_of(error)` returns: the short way to
+// what `domain_of` and `to_errc` say. The texts are string literals. A value that is not in
+// the list reads "unknown error"; an `N` larger than the list does not compile.
+template <class E, std::size_t N>
+struct error_list {
+  // One code, and what `what()` says of it.
+  struct entry {
+    E code;
+    const char* text;
+  };
+  const char* name; // the library's: "png"
+  entry entries[N];
+};
+
+// An error enum whose codes `errors_of` lists, found by argument-dependent lookup. Its `errc`
+// is the usual one of the kind that is thrown, or `to_errc(error)` where there is one.
+template <class E>
+concept listed_error = std::is_enum_v<E> && !library_error<E> && requires(E e) {
+  { errors_of(e).name } -> std::convertible_to<const char*>;
+  { errors_of(e).entries[0].code } -> std::convertible_to<E>;
+} && sizeof(E) <= sizeof(std::uint16_t);
+
+namespace core_detail {
+template <class E>
+consteval bool every_code_has_a_text() {
+  for (const auto& one : errors_of(E{}).entries)
+    if (one.text == nullptr)
+      return false;
+  return true;
+}
+template <class E>
+constexpr const char* listed_text(std::uint16_t detail) noexcept {
+  static_assert(every_code_has_a_text<E>(), "error_list<error, N>: N is not the number of codes");
+  static constexpr auto list = errors_of(E{});
+  for (const auto& one : list.entries)
+    if (static_cast<std::uint16_t>(one.code) == detail)
+      return one.text;
+  return "unknown error";
+}
+// The one domain of `E`'s library: the same object in every source file.
+template <class E>
+inline constexpr error_domain listed_domain{errors_of(E{}).name, &listed_text<E>};
+
+// The errc that goes with a listed code thrown as `Kind`.
+template <class Kind, class E>
+constexpr errc listed_errc(E code) noexcept {
+  if constexpr (requires { to_errc(code); })
+    return to_errc(code);
+  else
+    return Kind::usual;
+}
+} // namespace core_detail
+
 // The root of every vtr exception. It owns nothing (no lease, string or pointer into a
 // frame or an arena): copying and destroying it cannot fail, and it outlives whatever
 // arena the code that threw it used. Constructed only as one of the kinds below.
@@ -154,6 +214,10 @@ public:
   template <library_error E>
   [[nodiscard]] bool is(E code) const noexcept {
     return domain_ == &domain_of(code) && detail_ == static_cast<std::uint16_t>(code);
+  }
+  template <listed_error E>
+  [[nodiscard]] bool is(E code) const noexcept {
+    return domain_ == &core_detail::listed_domain<E> && detail_ == static_cast<std::uint16_t>(code);
   }
   // A static string: the domain's description of the detail, else the code's name. Never
   // written to a peer (decision 0096 item 19).
@@ -172,11 +236,14 @@ private:
 };
 
 // The kinds, by what failed and not by library (decision 0096 item 10). Each takes the
-// code, and a library's domain and detail when it has them; `raise` builds them.
+// code, and a library's domain and detail when it has them; `raise` builds them. `usual` is
+// the code of a kind that has one which says no more than the kind does: `raise` takes it
+// when it is given none.
 
 // A device, firmware or the kernel failed.
 class io_failure final : public failure {
 public:
+  static constexpr errc usual = errc::io_failure;
   explicit io_failure(errc code, const error_domain* domain = nullptr,
                       std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -191,6 +258,7 @@ public:
 // The peer broke the protocol (the detail: the wire code).
 class protocol_failure final : public failure {
 public:
+  static constexpr errc usual = errc::protocol_violation;
   explicit protocol_failure(errc code, const error_domain* domain = nullptr,
                             std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -198,6 +266,7 @@ public:
 // Stored, firmware or device input is corrupt.
 class malformed_data final : public failure {
 public:
+  static constexpr errc usual = errc::malformed;
   explicit malformed_data(errc code, const error_domain* domain = nullptr,
                           std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -205,6 +274,7 @@ public:
 // A signature, MAC, certificate chain or name did not verify.
 class authentication_failure final : public failure {
 public:
+  static constexpr errc usual = errc::authentication;
   explicit authentication_failure(errc code, const error_domain* domain = nullptr,
                                   std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -220,6 +290,7 @@ public:
 // An argument or configuration was refused, or is not supported.
 class invalid_argument final : public failure {
 public:
+  static constexpr errc usual = errc::invalid_argument;
   explicit invalid_argument(errc code, const error_domain* domain = nullptr,
                             std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -230,6 +301,7 @@ public:
 // 0124). Running out of memory for one operation otherwise is a value, not this.
 class out_of_space final : public failure {
 public:
+  static constexpr errc usual = errc::no_space;
   explicit out_of_space(errc code, const error_domain* domain = nullptr,
                         std::uint16_t detail = 0) noexcept
       : failure(code, domain, detail) {}
@@ -245,12 +317,21 @@ concept failure_kind =
     sizeof(Kind) <= sizeof(std::exception) + 24 &&
     std::is_constructible_v<Kind, errc, const error_domain*, std::uint16_t>;
 
-// Throws `Kind` with `code`. The one way library code throws (decision 0096 item 11):
-// out of line and cold, so the throw's code stays off the caller's path.
+// Throws `Kind` with `code`, or with the kind's usual one: `raise<malformed_data>()`. A
+// `state_conflict` and a `connection_failure` have no usual code, so there it must be given.
+// The one way library code throws (decision 0096 item 11): out of line and cold, so the
+// throw's code stays off the caller's path.
 // Throws: `Kind` (`code`).
 template <failure_kind Kind>
-[[noreturn, gnu::cold, gnu::noinline]] void raise(errc code) {
+[[noreturn, gnu::cold, gnu::noinline]] void raise(errc code = Kind::usual) {
   throw Kind(code, nullptr, 0);
+}
+// Throws `Kind` with a code that `errors_of` lists.
+// Throws: `Kind` (its usual errc or `to_errc(code)`, detail `code`).
+template <failure_kind Kind, listed_error E>
+[[noreturn, gnu::cold, gnu::noinline]] void raise(E code) {
+  throw Kind(core_detail::listed_errc<Kind>(code), &core_detail::listed_domain<E>,
+             static_cast<std::uint16_t>(code));
 }
 // Throws `Kind` with a library's code: its errc (`to_errc`), its domain and the value.
 // Throws: `Kind` (`to_errc(code)`, detail `code`).
