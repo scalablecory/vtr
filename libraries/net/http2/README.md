@@ -180,7 +180,11 @@ write has a deadline (`read_timeout` while streams are open, `idle_timeout` othe
 `write_timeout`), always armed (decision 0093), except that a read has no deadline while
 an awaited handler runs (the peer is waiting for its answer, not idle). A request still
 arriving when `request_timeout` (none by default) passes bounds every read too, and is
-answered 408 (`request_timeouts`). Stopping the
+answered 408 (`request_timeouts`). A response that waits for flow-control window with no
+DATA of it sent for `window_timeout` (none by default) has its stream reset (CANCEL) and
+its buffers given back (`window_timeouts`); that deadline bounds every read too, and each
+DATA frame of the stream restarts it, so a long response whose window keeps reopening is
+never cut. Stopping the
 server sends GOAWAY(NO_ERROR): open streams finish, new ones are refused, and the
 connection closes when none is left.
 
@@ -244,8 +248,9 @@ Every limit is a template argument or a config value; the defaults:
   A server's connection with it and its 100 stream slots is 115,576 bytes (GCC 14, the
   usage guide's station handler over a TCP stream), in the connection's coroutine frame.
 - `config`: 65535-octet stream windows, 1 MiB connection window, 16384-octet frames,
-  32 CONTINUATION frames per block, a reset budget of 200 peer resets of unfinished
-  streams (one earned back per stream answered in full), 1000 control frames without
+  32 CONTINUATION frames per block, a reset budget of 200 resets of unfinished streams,
+  the peer's and those its frames make us send (CVE-2023-44487 and CVE-2025-8671; one
+  earned back per stream answered in full), 1000 control frames without
   progress, 4 PING and 4 SETTINGS answers owed, 16 RST_STREAM frames owed; each past its
   bound ends the connection with ENHANCE_YOUR_CALM and a count in `stats`.
 - Frames: one coroutine per server connection (`serve_connection`), plus the frames of
@@ -274,10 +279,16 @@ Every limit is a template argument or a config value; the defaults:
   `read_timeout` holds its request buffer (at most `max_request_buffers` per connection)
   as long as it likes. Set, the request is answered 408 at it (the web hosts set it to
   HTTP/1.1's `head_timeout` plus `body_timeout`).
-- **A response held back by its stream's window has no deadline.** A client that never
-  reopens a stream's window, and sends a frame before each `read_timeout`, holds that
-  response's buffers: `write_timeout` bounds each write to the stream, and a streaming
-  handler's piece waiting to be taken, but not a buffered response waiting for window.
+- **No window deadline unless one is configured.** `server_config::window_timeout` has no
+  default: unset, a client that never reopens a stream's window, and sends a frame before
+  each `read_timeout`, holds that response's buffers. Set, the stream is reset (CANCEL)
+  once its response has waited that long with no DATA sent (the web hosts set it to
+  HTTP/1.1's `write_timeout`).
+- **A slow reader of a response is bounded per window update only.** `window_timeout`
+  bounds a stall, not the whole response: a client that reopens a stream's window by a
+  few octets just inside each deadline holds the response as long as it lasts, as an
+  HTTP/1.1 client that takes a buffer just inside each `write_timeout` does (`http`'s
+  README).
 
 ## Not supported
 - TLS itself: the server runs over any byte stream, and the composition chooses it on
@@ -301,7 +312,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   heads (`http2_prepared_test`, `http2_heads_test`, `http2_prepared_refused_*`).
 - The server and the client over simulated streams with partial writes and seeds (the
   twin, `http2_adapter_test`); awaited, streaming, pulling and mixed handlers, slow
-  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); dry
+  readers, deadlines and trailers (`http2_awaited_test`, `http2_streaming_test`); the
+  window deadline (8 cases of `http2_window_test`); dry
   pools (`http2_pool_test`); bodies past the buffers, ALTSVC (7 cases of
   `http2_altsvc_test`) and the written-stream hook (1 case of `http2_told_test`).
 - h2spec 2.6.0 (146 of 146) and curl with nghttp2 on io_uring sockets (`http2_interop`,

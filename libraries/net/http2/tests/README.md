@@ -56,6 +56,14 @@ What each test checks; the README's Verification is the summary.
   `read_timeout` answered 408 at it for the buffered, streaming and mixed kinds beside
   streams answered as usual, none when unset, a deadline left by an ended request not
   ending the connection, and a negative one refused.
+- `http2_window_test` (8 cases): the window deadline (`window_timeout`), the client driven
+  by hand: a response whose stream window stays closed reset (CANCEL) at the deadline
+  while other requests on the connection are answered, two held from different times
+  each reset at its own, one held by the connection's window, six on every response
+  buffer for three rounds, a response whose window reopens before each deadline sent
+  whole past five deadlines in all, none reset when unset, a streaming handler's write
+  refused and its task ended (counted once while it lingers past another stream's
+  deadline), and a negative one refused.
 - `http2_altsvc_test` (7 cases): the ALTSVC frame of a handler naming alternative
   services (RFC 7838 4): one per connection on stream 0 before the response's HEADERS,
   the origin lower case without port 443 (another port and an IPv6 literal kept), an

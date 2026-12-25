@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `server_config::window_timeout`, a deadline for a response waiting for
+  flow-control window with no DATA of it sent, with no default (zero: none). Past it the
+  stream is reset (RST_STREAM CANCEL), a streaming handler still writing stopped, the
+  buffers given back, counted in `server_stats::window_timeouts`; each DATA frame sent
+  restarts it, so it bounds a stall and not a whole response. The web hosts set it to
+  HTTP/1.1's `write_timeout`; the usage guide's example sets it. Known hazards: "A
+  response held back by its stream's window has no deadline" removed; "No window deadline
+  unless one is configured" and "A slow reader of a response is bounded per window update
+  only" named.
 - Fixed: a streaming handler's write that finds no `resp_pool` buffer is answered at once
   and counted in `server_stats::no_response_buffer`: 503 when the handler returns, if the
   head has not gone out, else the stream reset (INTERNAL_ERROR) while the handler still

@@ -38,11 +38,14 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         against main): .text +320 (`expire_requests` 211, `start_deadline` 91, `run`
         -285 with `stop_handlers` out of line); qemu-aarch64 .text +0 (symbols +348);
         hello_minimal +0 on both.
-        - [ ] A response held back by its stream's window has no deadline: a client that
-          never reopens a stream's window, and sends a frame before each
-          `read_timeout`, holds that buffered response's buffers (README "Known
-          hazards"). `write_timeout` bounds each write and a streaming handler's piece,
-          not a response waiting for window; a whole-exchange deadline would close it.
+        - [x] A response held back by its stream's or the connection's window has a
+          deadline: `server_config::window_timeout` (none by default, as
+          `request_timeout`), a stall bound that each DATA frame of the stream restarts,
+          past it RST_STREAM CANCEL, a streaming handler stopped, buffers back, counted
+          in `window_timeouts`; the web hosts set it to HTTP/1.1's `write_timeout`. Eight
+          `http2_window_test` cases, twelve mutations; survey row 68 covered. The README
+          names what is left: "A slow reader of a response is bounded per window update
+          only", as HTTP/1.1's per-buffer bound.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
