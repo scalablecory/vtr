@@ -600,8 +600,9 @@ def appended(data, path=None, sources=(), root=None, with_lines=False):
 def tables(elf, path, sources, root, base, with_lines):
     """The name table (`table`) and the line table behind it: every call's place
     `with_lines`, else, when `sources` class the functions, the places in the application's
-    functions alone, with the text of those lines (hello-web's: under a kilobyte), which web's
-    error page shows. No line table when it would be empty."""
+    functions alone (hello-web's: a few hundred bytes), which web's error page shows; with the
+    text of those lines when the program shows it (shows_source). No line table when it would
+    be empty."""
     names = table(elf, path, sources, root, base)
     if with_lines:
         return followed(names, lines(path, base))
@@ -611,7 +612,18 @@ def tables(elf, path, sources, root, base, with_lines):
     places = application_places(path, classes(path, functions, sources, root), functions)
     if not places:
         return names
-    return followed(names, lines(path, base, places, source_text(sources, root)))
+    text = source_text(sources, root) if shows_source(functions) else None
+    return followed(names, lines(path, base, places, text))
+
+
+def shows_source(functions):
+    """Whether the program of `functions` ({address: (size, mangled)}) shows source lines:
+    whether the linker kept the `source_at` of a web host's symbols (web_host::image_symbols
+    in platforms/web-host/uefi, hosted_symbols in platforms/web-host/common: change both),
+    which web::error_page names and web::error_page_without_source does not. So the
+    application says it once, and the text cannot be in a program that never shows it."""
+    return any(re.match(r'_ZN3vtr8web_host\d+(?:image|hosted)_symbols9source_atE', name)
+               for _, name in functions.values())
 
 
 def excerpt(row):

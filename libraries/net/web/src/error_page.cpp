@@ -174,15 +174,16 @@ constexpr std::string_view style =
     "section{margin:1rem 0 0 .25rem;padding-left:1.25rem;border-left:3px solid var(--loud)}"
     "i,summary,pre,.by{color:var(--soft);font-style:normal}"
     "b,div,summary,pre{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.875rem}"
-    "code{display:block;color:var(--soft);font:.875rem/1.5 ui-monospace,Consolas,Menlo,monospace}"
     "div,summary,.by{padding:.25rem .75rem}"
     ".app{background:#8882}"
     "summary{cursor:pointer}"
     "pre{margin:0;padding-left:2.25rem;white-space:pre-wrap}"
     ".raw{margin-top:2.5rem}"
     ".raw::details-content{content-visibility:visible;height:0;overflow:hidden}"
-    ".raw[open]::details-content{height:auto}"
-    "</style>";
+    ".raw[open]::details-content{height:auto}";
+// And of the source lines, in a program that has them.
+constexpr std::string_view code_style =
+    "code{display:block;color:var(--soft);font:.875rem/1.5 ui-monospace,Consolas,Menlo,monospace}";
 
 // Whose code the frame at return address `pc` is, by the source's `origin_at`.
 frame_origin origin(const page_symbols& symbols, std::uintptr_t pc) noexcept {
@@ -216,8 +217,8 @@ struct naming {
   const page_symbols& symbols;
   bool marked;
 
-  [[nodiscard]] frame_place place(std::uintptr_t pc, std::span<char> out) const noexcept {
-    return symbols.place_at != nullptr ? symbols.place_at(pc, out) : frame_place{};
+  [[nodiscard]] std::string_view place(std::uintptr_t pc, std::span<char> out) const noexcept {
+    return symbols.place_at != nullptr ? symbols.place_at(pc, out) : std::string_view();
   }
   [[nodiscard]] bool application(std::uintptr_t pc) const noexcept {
     return marked && origin(symbols, pc) == frame_origin::application;
@@ -230,10 +231,22 @@ struct naming {
   }
 };
 
+// The same, and the application's source lines when `Source` and `lines`. What writes a
+// frame is a template over `Source`, so that a program without the lines has nothing of them.
+template <bool Source>
+struct sourced : naming {
+  bool lines;
+
+  [[nodiscard]] std::string_view line(std::uintptr_t pc) const noexcept {
+    return lines && symbols.source_at != nullptr ? symbols.source_at(pc) : std::string_view();
+  }
+};
+
 // The name of a frame and, for one of the application's (`mine`), its place. The layout
 // leaves out the offset, which only the plain text needs.
+template <bool Source>
 [[gnu::noinline]] void write_name(page& p, std::uintptr_t frame, bool awaited, bool mine,
-                                  const naming& names) noexcept {
+                                  const sourced<Source>& names) noexcept {
   char buffer[line_room];
   char digits[24];
   const std::span<char> room(buffer);
@@ -247,24 +260,29 @@ struct naming {
   else
     p.text(fn);
   // The name is written: its room is free for the place.
-  const frame_place place = mine ? names.place(pc, room) : frame_place{};
-  if (!place.at.empty()) {
+  const std::string_view place = mine ? names.place(pc, room) : std::string_view();
+  if (!place.empty()) {
     p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
-    p.strong(place.at);
+    p.strong(place);
   } else if (!awaited && !p.markup && !fn.empty()) {
     p.raw("+");
     p.raw(number(offset, 16, digits));
   }
-  if (!awaited && !place.source.empty()) {
-    p.raw(p.markup ? "<code>" : "\n       ");
-    p.text(place.source);
-    p.raw(p.markup ? "</code>" : "");
+  if constexpr (Source) {
+    const std::string_view line = mine && !awaited ? names.line(pc) : std::string_view();
+    if (!line.empty()) {
+      p.raw(p.markup ? "<code>" : "\n       ");
+      p.text(line);
+      p.raw(p.markup ? "</code>" : "");
+    }
   }
 }
 
 // The plain text's lines of `frames`, numbered from `first`, with their addresses; the
 // application's are marked with a "*".
-void write_frames(page& p, frame_list frames, std::size_t first, const naming& names) noexcept {
+template <bool Source>
+void write_frames(page& p, frame_list frames, std::size_t first,
+                  const sourced<Source>& names) noexcept {
   char digits[24];
   for (std::size_t i = 0; i < frames.at.size(); ++i) {
     const bool mine = names.application(frames.at[i] + (frames.awaited ? 1 : 0));
@@ -281,7 +299,9 @@ void write_frames(page& p, frame_list frames, std::size_t first, const naming& n
 
 // The layout's lines of `frames`: a block for each of the application's (for each frame,
 // when the page marks none), and one fold for those of the platform's in a row.
-[[gnu::noinline]] void write_blocks(page& p, frame_list frames, const naming& names) noexcept {
+template <bool Source>
+[[gnu::noinline]] void write_blocks(page& p, frame_list frames,
+                                    const sourced<Source>& names) noexcept {
   char digits[24];
   const std::uintptr_t past = frames.awaited ? 1 : 0;
   for (std::size_t i = 0; i < frames.at.size();) {
@@ -377,8 +397,9 @@ std::size_t calls_in(std::span<const std::uintptr_t> calls, std::uintptr_t destr
 
 // The layout of a trace, one list of who called whom: the calls up to the running
 // coroutine, the coroutines that await it, then the calls that ran them all.
+template <bool Source>
 void write_calls(page& p, const throw_trace::record& trace, const throw_trace::record* above,
-                 const naming& names) noexcept {
+                 const sourced<Source>& names) noexcept {
   const trace_parts parts(trace, above);
   const std::span calls = parts.calls.first(parts.calls.size() - parts.shared_calls);
   const std::size_t running =
@@ -419,8 +440,9 @@ void write_shared(page& p, std::size_t count, std::string_view what) noexcept {
 }
 
 // The plain text of a trace: its machine frames, then its awaited ones.
+template <bool Source>
 void write_trace(page& p, const throw_trace::record* trace, const throw_trace::record* above,
-                 const naming& names) noexcept {
+                 const sourced<Source>& names) noexcept {
   if (trace == nullptr) {
     p.line("calls: none (never thrown, or its record overwritten)");
     return;
@@ -474,8 +496,9 @@ void write_code(page& p, const std::exception& thrown) noexcept {
 
 // Where an exception was thrown from, for a reader of the application: the innermost of its
 // calls in the trace; nothing when there is none.
+template <bool Source>
 void write_from(page& p, const throw_trace::record* trace, std::string_view before,
-                const naming& names) noexcept {
+                const sourced<Source>& names) noexcept {
   for (std::size_t i = 0; trace != nullptr && i < trace->count; ++i) {
     if (!names.application(trace->frames[i]))
       continue;
@@ -518,8 +541,9 @@ struct chain {
 // The page as plain text: the exceptions, each with its trace and the addresses that
 // tools/symbolize/symbolize.py reads. The image line is before every frame, since that
 // reads a page from the top.
+template <bool Source>
 void write_text(page& p, const http::request_head& head, const chain& thrown,
-                const naming& names) noexcept {
+                const sourced<Source>& names) noexcept {
   char room[line_room];
   p.raw(title);
   p.raw("\n\nrequest: ");
@@ -551,7 +575,8 @@ void write_text(page& p, const http::request_head& head, const chain& thrown,
 
 // The layout's top: what happened, each exception inside the one that was thrown while it was
 // handled.
-void write_summary(page& p, const chain& thrown, const naming& names) noexcept {
+template <bool Source>
+void write_summary(page& p, const chain& thrown, const sourced<Source>& names) noexcept {
   char room[line_room];
   if (thrown.count == 0) {
     p.raw("<h1>");
@@ -585,13 +610,16 @@ void write_summary(page& p, const chain& thrown, const naming& names) noexcept {
 
 // The page laid out: what happened, then for each exception the calls that led to it, those
 // of the first thrown first, since only they are the whole way there; at the end the text.
+template <bool Source>
 void write_layout(page& p, const http::request_head& head, const chain& thrown,
-                  const naming& names) noexcept {
+                  const sourced<Source>& names) noexcept {
   p.raw("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>");
   p.raw(title);
   p.raw("</title><meta name=\"viewport\" content=\"width=device-width\">");
   p.raw(style);
-  p.raw("</head>\n<body><p><i>");
+  if constexpr (Source)
+    p.raw(code_style);
+  p.raw("</style></head>\n<body><p><i>");
   p.raw(title);
   p.raw(": ");
   p.text(head.method);
@@ -623,13 +651,14 @@ void write_layout(page& p, const http::request_head& head, const chain& thrown,
 
 } // namespace
 
+template <bool Source>
 void write_error_page(const http::request_head& head, const std::exception* thrown,
-                      http::response& rs, const page_symbols& symbols) noexcept {
+                      http::response& rs, const page_symbols& symbols, bool source_lines) noexcept {
   const bool html = wants_html(head);
   page out{.rs = rs, .html = html, .markup = html};
   rs.status = 500;
   const chain levels(thrown);
-  naming names{.symbols = symbols, .marked = false};
+  sourced<Source> names{{.symbols = symbols, .marked = false}, source_lines};
   for (std::size_t i = 0; i < levels.count && !names.marked; ++i)
     names.marked = levels.traces[i] && classed(*levels.traces[i], symbols);
   rs.content_type = html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8";
@@ -646,5 +675,9 @@ void write_error_page(const http::request_head& head, const std::exception* thro
     (void)rs.write("\n\n(the page was left out: no memory for it)\n");
   }
 }
+template void write_error_page<true>(const http::request_head&, const std::exception*,
+                                     http::response&, const page_symbols&, bool) noexcept;
+template void write_error_page<false>(const http::request_head&, const std::exception*,
+                                      http::response&, const page_symbols&, bool) noexcept;
 
 } // namespace vtr::web::detail

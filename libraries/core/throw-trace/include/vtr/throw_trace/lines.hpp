@@ -32,13 +32,6 @@ public:
     position at;
     std::uint32_t function = 0;
   };
-  // A place as text, "hello.cpp:104", and the line's own text as the table holds it (without
-  // its indentation; "..." where the statement goes on in another line), empty when it does
-  // not.
-  struct named_place {
-    std::string_view at;
-    std::string_view source;
-  };
 
   // The table at the start of `bytes`, which may run on past it; std::nullopt when the bytes
   // do not start with a table of this version, or its parts do not fit its size or `bytes`.
@@ -59,9 +52,14 @@ public:
   [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
   // Where the call that returns to `offset` stands in the function that holds it, not in one
-  // inlined there. `at` lies in `out`, `source` in the table. Both are empty when the table has
-  // no such call or `out` is too short for all of `at`.
-  [[nodiscard]] named_place place_at(std::uint32_t offset, std::span<char> out) const noexcept;
+  // inlined there: "hello.cpp:104", into `out`. Empty when the table has no such call or
+  // `out` is too short for all of it.
+  [[nodiscard]] std::string_view place_at(std::uint32_t offset, std::span<char> out) const noexcept;
+  // The text of that line, in the table: without its indentation, "..." where the statement
+  // goes on in another line. Empty when the table does not hold it. Hidden, so that a program
+  // that exports its symbols keeps it only when it calls it.
+  [[nodiscard, gnu::visibility("hidden")]] std::string_view
+  source_at(std::uint32_t offset) const noexcept;
 
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
   [[nodiscard]] std::uint32_t calls() const noexcept { return calls_; }
@@ -92,7 +90,7 @@ private:
   [[nodiscard]] reader block(part_name from, std::uint32_t index) const noexcept;
   [[nodiscard]] std::string_view text(part_name from, std::uint32_t number,
                                       std::span<char> out) const noexcept;
-  [[nodiscard]] std::string_view source(std::uint32_t file, std::uint32_t line) const noexcept;
+  [[nodiscard]] std::optional<position> outermost(std::uint32_t offset) const noexcept;
 
   std::span<const std::byte> bytes_; // the whole table
   std::uint32_t calls_ = 0;          // its rows of calls

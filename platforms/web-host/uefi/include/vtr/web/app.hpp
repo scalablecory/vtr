@@ -32,6 +32,8 @@ namespace vtr::web {
 // decision 0105). Its trace and types are named from the image's embedded name table,
 // which passing it puts in the image (web_host::image_symbols, decision 0107 item 10).
 using error_page = basic_error_page<web_host::image_symbols>;
+// The same page for an image that is to hold none of its source's text (errors.hpp).
+using error_page_without_source = basic_error_page_without_source<web_host::image_symbols>;
 
 // Serves `Api` over the state among `args`, with the host options among them (see the header
 // comment).

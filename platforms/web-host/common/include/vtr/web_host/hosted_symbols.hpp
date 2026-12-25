@@ -76,14 +76,18 @@ struct hosted_symbols {
     return table->application_at(offset_of(pc) - 1) ? web::frame_origin::application
                                                     : web::frame_origin::platform;
   }
-  // Where the call that returns to `pc` stands, and that line's text, from the line table
-  // behind the names, which has the calls of the application's functions; empty for another.
-  static web::frame_place place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+  // The file and line of the call that returns to `pc` ("hello.cpp:104"), into `out`, from the
+  // line table behind the names, which has the calls of the application's functions; empty for
+  // another.
+  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
     const auto& lines = appended().lines();
-    if (!lines || !in_program(pc))
-      return {};
-    const auto place = lines->place_at(offset_of(pc), out);
-    return {.at = place.at, .source = place.source};
+    return lines && in_program(pc) ? lines->place_at(offset_of(pc), out) : std::string_view();
+  }
+  // The text of that line, in the table read. trace_names.py writes the lines into the table
+  // when the program has this function, which it knows by its name: change both.
+  static std::string_view source_at(std::uintptr_t pc) noexcept {
+    const auto& lines = appended().lines();
+    return lines && in_program(pc) ? lines->source_at(offset_of(pc)) : std::string_view();
   }
   // The demangled type name (std::type_info::name's mangled form), or `mangled` as is.
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {

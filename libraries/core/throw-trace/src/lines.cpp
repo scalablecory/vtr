@@ -160,14 +160,21 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
   return text(file_rows, number, out);
 }
 
-[[gnu::cold]] line_table::named_place line_table::place_at(std::uint32_t offset,
-                                                           std::span<char> out) const noexcept {
+// Where the call that returns to `offset` stands in the function that holds it.
+[[gnu::cold]] std::optional<line_table::position>
+line_table::outermost(std::uint32_t offset) const noexcept {
   std::optional<position> at = call_returning_to(offset);
   // Each inlined call stands in one with a smaller number (inlined checks it), so this ends.
   while (at && at->inlined != 0) {
     const std::optional<inlined_call> call = inlined(at->inlined);
     at = call ? std::optional(call->at) : std::nullopt;
   }
+  return at;
+}
+
+[[gnu::cold]] std::string_view line_table::place_at(std::uint32_t offset,
+                                                    std::span<char> out) const noexcept {
+  const std::optional<position> at = outermost(offset);
   if (!at)
     return {};
   const std::size_t name = file(at->file, out).size();
@@ -179,19 +186,18 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
     return {};
   out[name] = ':';
   std::reverse_copy(digits, digits + count, out.begin() + static_cast<std::ptrdiff_t>(name + 1));
-  return {.at = {out.data(), name + 1 + count}, .source = source(at->file, at->line)};
+  return {out.data(), name + 1 + count};
 }
 
-// The text of a line, or empty: the part's rows one after the other, since it has only those
-// of the application's calls.
-[[gnu::noinline]] std::string_view line_table::source(std::uint32_t file,
-                                                      std::uint32_t line) const noexcept {
+// The part's rows are read one after the other: it has only those of the application's calls.
+[[gnu::cold]] std::string_view line_table::source_at(std::uint32_t offset) const noexcept {
+  const std::optional<position> at = outermost(offset);
   reader rows = block(source_rows, 0);
-  while (!rows.past && !rows.bytes.empty()) {
-    const std::uint32_t in = rows.number(), number = rows.number(), size = rows.number();
+  while (at && !rows.past && !rows.bytes.empty()) {
+    const std::uint32_t in = rows.number(), line = rows.number(), size = rows.number();
     if (rows.past || size > rows.bytes.size())
       break;
-    if (in == file && number == line)
+    if (in == at->file && line == at->line)
       return {reinterpret_cast<const char*>(rows.bytes.data()), size};
     rows.bytes = rows.bytes.subspan(size);
   }
