@@ -10,6 +10,11 @@ vtr_test(NAME dns_sweep_test SOURCES tests/dns_sweep_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_failures_test SOURCES tests/dns_failures_test.cpp
   DEPS dns netstack executor simulation)
+vtr_test(NAME dns_order_test SOURCES tests/dns_order_test.cpp
+  DEPS dns netstack executor simulation)
+vtr_test(NAME dns_words_test SOURCES tests/dns_words_test.cpp
+  DEPS dns netstack executor simulation)
+vtr_test(NAME dns_hosts_test SOURCES tests/dns_hosts_test.cpp DEPS dns)
 vtr_test(NAME dns_connect_test SOURCES tests/dns_connect_test.cpp
   DEPS dns netstack executor simulation)
 vtr_test(NAME dns_connect_dual_test SOURCES tests/dns_connect_dual_test.cpp
@@ -44,6 +49,8 @@ vtr_test(NAME dns_happy_eyeballs_test SOURCES tests/dns_happy_eyeballs_test.cpp 
 vtr_fuzz(NAME dns_message_fuzz SOURCES fuzz/message_fuzz.cpp DEPS dns CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_fuzz(NAME dns_resolv_conf_fuzz SOURCES fuzz/resolv_conf_fuzz.cpp DEPS dns
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/resolv_conf_corpus)
+vtr_fuzz(NAME dns_hosts_fuzz SOURCES fuzz/hosts_fuzz.cpp DEPS dns
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hosts_corpus)
 vtr_example(NAME dns_example SOURCES examples/dns_example.cpp DEPS dns
   OUTPUT examples/dns_example.out FOOTPRINT dns)
 # The examples over kernel sockets run in a network namespace of their own, with a small DNS

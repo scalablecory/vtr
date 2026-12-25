@@ -190,6 +190,7 @@ private:
     case dns::connect_status::resolver_timeout:
       return fetch_status::resolver_timeout;
     case dns::connect_status::resolver_failure:
+    case dns::connect_status::no_resources:
       return fetch_status::resolver_failure;
     case dns::connect_status::connect_failed:
       return fetch_status::connect_failed;

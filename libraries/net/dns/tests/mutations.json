@@ -223,8 +223,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
-  "from": "    case status::bad_name:\n      return connect_status::name_not_found;",
-  "to": "      return connect_status::name_not_found;\n    case status::bad_name:",
+  "from": "    case status::bad_name:\n    case status::local_name:\n      return connect_status::name_not_found;",
+  "to": "    case status::local_name:\n      return connect_status::name_not_found;\n    case status::bad_name:",
   "test": "dns_connect_test",
   "filter": "not valid is name_not_found",
   "why": "a name that is not valid is name_not_found"
@@ -247,8 +247,8 @@
  },
  {
   "file": "libraries/net/dns/include/vtr/dns/connect.hpp",
-  "from": "    case status::no_servers:\n    case status::no_resources:",
-  "to": "    case status::no_servers:\n      return connect_status::name_not_found;\n    case status::no_resources:",
+  "from": "    case status::no_servers:\n      break;\n    }\n    return connect_status::resolver_failure;",
+  "to": "    case status::no_servers:\n      return connect_status::name_not_found;\n    }\n    return connect_status::resolver_failure;",
   "test": "dns_connect_test",
   "filter": "no server is resolver_failure",
   "why": "a resolver with no server is resolver_failure"

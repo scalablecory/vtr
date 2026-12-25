@@ -45,6 +45,17 @@ constexpr void for_each_nameserver(std::string_view text, Take take) noexcept {
 }
 } // namespace detail
 
+// Whether `text` has a nameserver line at all, with an address that is of use or not. Without
+// one, resolv.conf(5) says, the server is this machine.
+constexpr bool names_a_server(std::string_view text) noexcept {
+  bool any = false;
+  detail::for_each_nameserver(text, [&](std::string_view) {
+    any = true;
+    return false;
+  });
+  return any;
+}
+
 // Fills `out` with the IPv4 name servers in `text`, in order: how many.
 constexpr std::size_t parse_resolv_conf(std::string_view text,
                                         std::span<io::ipv4_address> out) noexcept {
