@@ -1,6 +1,6 @@
 # i2c
 
-Status: experimental (0.1.0). Decision 0088.
+Status: experimental (0.1.0). Decisions 0088, 0243.
 
 Names: target `vtr::i2c`, include `<vtr/i2c/...>`, namespace `vtr::i2c`.
 
@@ -15,6 +15,9 @@ which also ran on QEMU raspi3b, and the DesignWare block (`hal/designware`), RP1
 them (`hal/rp1`). The synchronous `serial-bus` library stays the profile for drivers that
 block on a bus (decision 0036). [USAGE.md](USAGE.md) shows it in use.
 
+- `chip_at(bus, buffers, address, max_hz)`: a chip that takes its buffers from a pool. With
+  it, `read_register<N>(chip, reg)` and `write_register(chip, reg, bytes)`, one transaction
+  each, and `when_ready(time, limit, ask)`, which asks again while the address is refused.
 - `address`: `seven(a)` (0x08 to 0x77) or `ten(a)`; `valid()`.
 - `device_config{address, max_hz}`.
 - `message`: `write` and `read` segments; `write_read(cmd, n)` for a register read, and
@@ -33,6 +36,7 @@ Footprint gate: `i2c_footprint`.
 - `include/vtr/i2c/i2c.hpp`: errors, `address`, `device_config`, segments, `message`,
   `completion`, the checks, the concepts; the wire sequence and the meaning of each error
   are at its top.
+- `include/vtr/i2c/chip.hpp`: `chip_at` and the calls that take a chip.
 - `include/vtr/i2c/sim.hpp`: the simulated controller and the `sim::target` a test
   device implements.
 - `include/vtr/i2c/testing/contract.hpp`: the contract suite and its `recorder` target.
@@ -42,7 +46,9 @@ What each transaction error means, and whether a STOP was sent, is in the commen
 top of `vtr/i2c/i2c.hpp`. `attach` refuses an invalid address or no clock
 (`invalid_argument`), a 10-bit address or a clock the controller cannot run
 (`unsupported`) and an address already bound (`in_use`). The device runs at the lower of
-its own and the controller's highest clock.
+its own and the controller's highest clock. A call of `chip.hpp` is also `no_buffer_space`
+when its pool is empty, and `invalid_argument` when its bytes do not fit into a buffer;
+neither sends anything.
 
 ## Ownership, cancellation, allocation
 As in `spi`: nothing is allocated, a full queue refuses at once with
@@ -57,7 +63,9 @@ target holding SDA.
 `Depth` operations per controller (default 8); four segments per message; `Targets`
 target models in the simulator. A transaction that has not ended within
 `options::bound` (100 ms) fails with `timeout`; clock stretching is bounded separately
-(`stretch_bound`, 25 ms, the SMBus figure). No coroutine frames of its own.
+(`stretch_bound`, 25 ms, the SMBus figure). `when_ready` is a coroutine with a frame until
+it returns; nothing else has one. A register's reading or writing takes one buffer of the
+pool until its transaction has ended.
 
 ## Known hazards
 - **A write NACKed mid-message has changed the device** for the bytes in `transferred`.
@@ -81,9 +89,14 @@ target models in the simulator. A transaction that has not ended within
   bound; arbitration lost on the address and mid-data; a stuck bus freed by the recovery
   and one it cannot free; a stall; a full queue and an abandoned transaction; the address
   and check rules (the reserved 7-bit addresses at compile time).
-- The mutation specs, each killed by `i2c_test`, are in `tests/mutations.json`.
+- `i2c_chip_test`: `chip.hpp` on the simulated controller: what goes over the wire; the
+  buffer's way back after success, each failure, a stop and a limit; an empty pool; a full
+  buffer and one byte more; two chips at once; `when_ready`'s pace, limit, last try, stop
+  and other failures.
+- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 
 ## Benchmarks
 See `i2c_bench`: the per-transaction cost of the machinery through the simulated
-controller. First numbers: not yet taken on a quiet machine (load 30 to 35 from other
-sessions when the library landed, 2026-12-13).
+controller. In instructions (`tools/perf/insn.py`, which the machine's load does not
+change): a register of two bytes 943 with Clang 20 and 1600 with GCC 14, and with
+`read_register` 1117 and 1929. Times: not yet taken on a quiet machine.

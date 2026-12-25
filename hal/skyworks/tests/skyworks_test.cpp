@@ -245,20 +245,123 @@ TEST_CASE("si534x: a numerator write takes effect at its update, whole") {
   CHECK(r.syn.write_numerator(4, num).error() == sb::device_error::out_of_range);
 }
 
-TEST_CASE("si534x: a chip that lost its power after a DCO step is brought up again") {
+TEST_CASE("si534x: a DCO step looks at the chip first, in 8 transactions") {
   rig r;
   REQUIRE(r.syn.bring_up({}));
   auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
   REQUIRE(output);
-  REQUIRE(output->set_offset(5e-7)); // the driver believes page 3
-  r.hw.power_on();                   // the chip is on page 0
-  r.clock.advance(20'000);
-  CHECK(output->set_offset(-5e-7).has_value()); // nothing refuses it, and it changes nothing
-  CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
-  const auto status = r.syn.read_status();
+  for (const double y : {5e-7, -5e-7, 0.0}) {
+    const auto before = r.bus.transactions();
+    REQUIRE(output->set_offset(y));
+    // DEVICE_READY and the sticky flags two each, PAGE twice, the numerator, its update.
+    CHECK_EQ(r.bus.transactions() - before, 8u);
+  }
+}
+
+TEST_CASE("si534x: a chip that lost its power is restarted, whatever page the driver believes") {
+  for (const std::uint16_t last : std::array<std::uint16_t, 3>{0x0302, 0x000C, 0x0A04}) {
+    rig r;
+    REQUIRE(r.syn.bring_up({}));
+    auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
+    REQUIRE(output);
+    REQUIRE(output->set_offset(5e-7));
+    REQUIRE(r.syn.read8(last)); // the driver believes this page, and the chip starts on page 0
+    r.hw.power_on();
+    r.clock.advance(20'000);
+    const auto writes = r.hw.writes; // all but those to PAGE
+    for (int again = 0; again < 2; ++again) {
+      const auto e = output->set_offset(-5e-7);
+      REQUIRE(!e);
+      CHECK(e.error() == sb::device_error::restarted);
+    }
+    const auto opened = s::dco<driver>::open(r.syn, 0, 1e-6);
+    REQUIRE(!opened);
+    CHECK(opened.error() == sb::device_error::restarted);
+    CHECK_EQ(r.hw.writes, writes);
+    CHECK_EQ(r.hw.early, 0u);
+    CHECK(!output->known());
+    CHECK(!r.syn.loaded());
+    REQUIRE(r.syn.bring_up({}));
+    CHECK(r.syn.loaded());
+    REQUIRE(output->set_offset(-5e-7));
+    CHECK(output->known());
+    CHECK_EQ(r.hw.active_num(0), output->numerator());
+  }
+}
+
+TEST_CASE("si534x: a chip that is not ready after its power came back is restarted, untouched") {
+  rig r;
+  REQUIRE(r.syn.bring_up({}));
+  auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
+  REQUIRE(output);
+  REQUIRE(r.syn.read8(0x0943)); // the page that bring_up needs first
+  r.hw.power_on();
+  const auto e = output->set_offset(5e-7);
+  REQUIRE(!e);
+  CHECK(e.error() == sb::device_error::restarted);
+  CHECK_EQ(r.hw.early, 0u); // not even PAGE
+  REQUIRE(r.syn.bring_up({}));
+  CHECK_EQ(r.hw.peek(0x0943), 1u); // and not to page 0, where the chip started
+}
+
+TEST_CASE("si534x: the register model keeps its identity when it is written") {
+  rig r;
+  REQUIRE(r.syn.bring_up({}));
+  REQUIRE(r.syn.write8(0x0003, 0x54));
+  CHECK_EQ(r.hw.peek(0x0003), 0x53u);
+}
+
+TEST_CASE("si534x: a chip that locked by itself after a power loss is restarted too") {
+  rig r;
+  REQUIRE(r.syn.bring_up({}));
+  auto output = s::dco<driver>::open(r.syn, 0, 1e-6);
+  REQUIRE(output);
+  r.hw.nvm_plan = true;
+  r.hw.power_on();
+  r.clock.advance(1'000'000);
+  const auto status = r.syn.read_status(); // nothing wrong in the present flags
   REQUIRE(status);
-  CHECK(!status->locked());
-  CHECK(r.syn.bring_up({}).has_value());
+  CHECK(status->locked());
+  const auto e = output->set_offset(5e-7);
+  REQUIRE(!e);
+  CHECK(e.error() == sb::device_error::restarted);
+  CHECK_EQ(r.hw.active_num(0), m::si5340_model::nominal_num);
+}
+
+TEST_CASE("si534x: steps of the program's own pass the look once the sticky flags are cleared") {
+  rig r;
+  CHECK(r.syn.check_running().error() == sb::device_error::sequence);
+  CHECK(r.syn.write_numerator(0, 1).error() == sb::device_error::sequence);
+  CHECK_EQ(r.bus.transactions(), 0u);
+  REQUIRE(r.syn.wait_ready());
+  REQUIRE(r.syn.select_io_3v3());
+  REQUIRE(r.syn.identify());
+  REQUIRE(r.syn.preamble());
+  r.clock.wait_us(300'000);
+  REQUIRE(r.syn.write_registers({}));
+  REQUIRE(r.syn.postamble());
+  REQUIRE(r.syn.wait_lock());
+  REQUIRE(r.syn.clear_sticky());
+  CHECK(r.syn.check_running().has_value());
+  CHECK(s::dco<driver>::open(r.syn, 0, 1e-6).has_value());
+}
+
+TEST_CASE("si534x: a look that the bus fails is a bus error, and the chip stays loaded") {
+  for (std::uint64_t at = 0; at < 6; ++at) {
+    rig r;
+    REQUIRE(r.syn.bring_up({}));
+    REQUIRE(r.syn.write_numerator(0, m::si5340_model::nominal_num)); // page 3 selected
+    const std::uint64_t updates = r.hw.n0_updates;
+    r.bus.inject(
+        {.transaction = r.bus.transactions() + at, .at_byte = 0, .error = sb::bus_error::timeout});
+    const auto e = r.syn.write_numerator(0, m::si5340_model::nominal_num + 1);
+    REQUIRE(!e);
+    CHECK(e.error() == sb::device_error::timeout);
+    CHECK(r.syn.loaded());
+    CHECK_EQ(r.hw.n0_updates, updates);
+    CHECK_EQ(r.syn.torn_writes(), 0u);
+    CHECK(r.syn.write_numerator(0, m::si5340_model::nominal_num + 1).has_value());
+  }
 }
 
 TEST_CASE("si534x: a numerator write cut short is never made active") {
@@ -267,8 +370,9 @@ TEST_CASE("si534x: a numerator write cut short is never made active") {
     REQUIRE(r.syn.bring_up({}));
     REQUIRE(r.syn.write_numerator(0, m::si5340_model::nominal_num)); // page 3 selected
     const std::uint64_t updates = r.hw.n0_updates;
-    r.bus.inject(
-        {.transaction = r.bus.transactions(), .at_byte = at, .error = sb::bus_error::nak_data});
+    r.bus.inject({.transaction = r.bus.transactions() + 6, // after the look
+                  .at_byte = at,
+                  .error = sb::bus_error::nak_data});
     const auto e = r.syn.write_numerator(0, m::si5340_model::nominal_num + 0x0101'0101'01ull);
     REQUIRE(!e);
     // A refused byte, or (at 7, every byte sent) a STOP that failed: arbitration.
@@ -347,7 +451,7 @@ TEST_CASE("si534x: a DCO whose update fails is not known until the next success"
   REQUIRE(d);
   // The numerator burst goes through; the update write fails.
   r.bus.inject(
-      {.transaction = r.bus.transactions() + 1, .at_byte = 0, .error = sb::bus_error::timeout});
+      {.transaction = r.bus.transactions() + 7, .at_byte = 0, .error = sb::bus_error::timeout});
   CHECK(d->set_offset(5e-8).error() == sb::device_error::timeout);
   CHECK(!d->known());
   REQUIRE(d->set_offset(5e-8));

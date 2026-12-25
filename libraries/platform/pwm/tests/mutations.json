@@ -173,5 +173,13 @@
   "filter": "works on after an early cancel",
   "why": "a restore that changes nothing leaves the slot committed for good"
  },
- {"file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp", "from": "\"a newer signal took its place\"", "to": "\"canceled\"", "test": "pwm_test", "filter": "each error has a text", "why": "two values have the same text"}
+ {"file": "libraries/platform/pwm/include/vtr/pwm/pwm.hpp", "from": "\"a newer signal took its place\"", "to": "\"canceled\"", "test": "pwm_test", "filter": "each error has a text", "why": "two values have the same text"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "width.ns < 0 || period.ns < width.ns", "to": "period.ns < width.ns", "test": "pwm_say_test", "filter": "pulse takes all of a period", "why": "a pulse of less than nothing becomes one of 4 s"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": " || period.ns > UINT32_MAX", "to": "", "test": "pwm_say_test", "filter": "pulse takes all of a period", "why": "a period that does not fit becomes a short one"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "period.ns < width.ns", "to": "period.ns <= width.ns", "test": "pwm_say_test", "filter": "pulse takes all of a period", "why": "a pulse as long as its period is refused"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "hertz > 0 && part >= 0", "to": "part >= 0", "test": "pwm_say_test", "filter": "duty takes parts", "expect": "survives", "why": "a negative rate: its period, a negative number, has no value in 32 bits, and what the conversion gives is undefined. Here it is 0, which quantize() refuses"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "part >= 0 && part <= 1", "to": "part <= 1", "test": "pwm_say_test", "filter": "duty takes parts", "why": "a negative part is taken"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "part <= 1 && period <= UINT32_MAX", "to": "part <= 1", "test": "pwm_say_test", "filter": "duty takes parts", "why": "a rate too slow for the period's 32 bits is taken"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "period + 0.5", "to": "period", "test": "pwm_say_test", "filter": "rounded to the nearest", "why": "a period is cut off, not rounded"},
+ {"file": "libraries/platform/pwm/include/vtr/pwm/say.hpp", "from": "whole * part + 0.5", "to": "whole * part", "test": "pwm_say_test", "filter": "rounded to the nearest", "why": "the active part is cut off, not rounded"}
 ]

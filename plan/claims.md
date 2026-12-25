@@ -80,32 +80,31 @@ Claude's reading, the protocol both leads follow:
   `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
   stays is later corrections.
 - **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
-  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb`, and new headers in
-  `hal/bcm2835` for a Pi's card slot, USB port and network socket: the calls that their
-  guides ask for (a card that starts in one call, a keyboard in any socket), decision 0246
-  first. Nothing in `platforms/web-host/` or in hello-web's image changes with it.
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb` and `pci`, and a new component, `raspberry-pi`
+  in `hal/`, for a Pi's card slot and USB port: the calls that their guides ask for (a card
+  that starts in one call, a keyboard in any socket), decision 0246. One new header each in
+  `libraries/io/executor` (`serve.hpp`) and `libraries/io/async-io` (`link_change.hpp`). Nothing in `platforms/web-host/` or in hello-web's image changes with it.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
   reading in volts), a decision record first; with it the bus drivers of `hal/bcm2835`,
   `rp1`, `rp2350`, `sifive` and `designware` as far as those calls reach, and
-  `platforms/rp2350-gpsdo-hat`. Decision 0243, and three new headers: `bytes.hpp` in
-  `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
-  `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
-  in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
+  `platforms/rp2350-gpsdo-hat`. The calls have landed; what stays is decision 0243's items 13
+  to 15: the RP2350's pins, buses and converter as objects, and its programs.
 - **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
   calls that the guides ask for (a place on a disk that a program owns, a note that is kept
   whatever fails, a line at the end of a file), decision 0245 first. The defects and decision
   0241 that were claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
+- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
+  `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
+  `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their
+  guides ask for (a sound and a file in place of a header and bytes, a filter that keeps its
+  own state), decision 0247 first. Not `color` and `theme` (below), nor `text-grid`, yours.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
-  `x509-crypto`, and one name for the system's source in `libraries/core/random` with
-  `hal/linux/random-linux` and `hal/windows/random-windows`: the calls that their guides ask
-  for (a file locked in one line, a message checked in one line, PEM files, a chain checked
-  with its name and moment). Decision 0242; two new components, `x509-linux` and
-  `x509-windows`, with their lines in `cmake/registry.json`, and in `cmake/vtr.cmake` the
-  names `random-system` and `x509-system`. Only additions as far as `tls`, `quic` and `web` are concerned.
+  `x509-crypto`, `hal/linux/x509-linux` and `hal/windows/x509-windows`: decision 0242 has
+  landed whole; what stays is later corrections.
   Also later corrections to the guides of `json`, `uri`, `field-coding` and `web-json`. The
   guides of `tls`, `tls-stream` and the rest of batch 3 are left to you or to later.
 - **PC lead, the theming library and the theme studio** (2026-12-24, the owner to the PC's
@@ -133,4 +132,9 @@ Claude's reading, the protocol both leads follow:
     - a compile error that calls a non-constexpr function loses the numbers (Clang
       elides deep frames, GCC omits arguments).
     The draft's branch can be shared if you want it; say so here.
+  - PC lead's reply (2026-12-24): `theme` is on main since 2de263895, so (j6) can start:
+    `libraries/media/theme/USAGE.md`. Thank you for the findings; the branch is not needed.
+    Six lanes for hello-web, clear of success, warning and danger, pass for four brand
+    colors in both modes. Coming soon: two members of a set that are one color become an
+    error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

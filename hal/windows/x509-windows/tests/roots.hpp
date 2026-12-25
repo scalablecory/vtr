@@ -1,0 +1,42 @@
+// Certificates of authorities that nobody trusts, from x509's tests/certs. Mirrored in
+// hal/linux/x509-linux/tests/roots.hpp: change both.
+#pragma once
+
+// root_ed25519: read as it is.
+inline constexpr char good_root[] = R"(-----BEGIN CERTIFICATE-----
+MIIBMTCB5KADAgECAgIQSjAFBgMrZXAwIDEeMBwGA1UEAwwVdnRyIHRlc3Qgcm9v
+dCBlZDI1NTE5MB4XDTI1MDEwMTAwMDAwMFoXDTMwMDEwMTAwMDAwMFowIDEeMBwG
+A1UEAwwVdnRyIHRlc3Qgcm9vdCBlZDI1NTE5MCowBQYDK2VwAyEAA6EHv/POEL4d
+cN0Y50vAmWfk1jCbpQ1fHdyGZBJVMbijQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYD
+VR0PAQH/BAQDAgEGMB0GA1UdDgQWBBQi1I2po7zA+T7niX/A2tn/jZPPyjAFBgMr
+ZXADQQB4Pr6PBLgwBAQZRg0ZRIH0cH5/wZCjry6Ddhm+okXmLzDXzFjWFz0X8PxF
+YjRceIs8XNhJ63+ywt8yxhiyHtsA
+-----END CERTIFICATE-----
+)";
+
+// ica_unknown_critical: whole, and with something that x509 does not know and must.
+inline constexpr char strange_root[] = R"(-----BEGIN CERTIFICATE-----
+MIIBlTCCATygAwIBAgICEFswCgYIKoZIzj0EAwIwGDEWMBQGA1UEAwwNdnRyIHRl
+c3Qgcm9vdDAeFw0yNTAxMDEwMDAwMDBaFw0zMDAxMDEwMDAwMDBaMBcxFTATBgNV
+BAMMDHZ0ciB0ZXN0IGljYTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABPcoxX5H
+EV8uIMwNy/loChqawpMJ/CiSivfqAc02tLe5FON4SMOmrrqQheMUJiBnHamiRuQb
+9u89pqTGEub0nCmjdzB1MA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEG
+MB0GA1UdDgQWBBT8S33PciVGseMs/W0YbuXPSVTDPzAfBgNVHSMEGDAWgBS7NvMf
+29Fe4Fo/SuzL/wBHFbpDeDASBgkrBgEEAYOyAwEBAf8EAgUAMAoGCCqGSM49BAMC
+A0cAMEQCIEAUzjibXyqoarwVztCiQBf6uenuFUS7ljSRnmk5K4VUAiBfAF3bZMqm
+0+AOsBUctoHXsnKZTLBkqpRbHpqtHm+IZQ==
+-----END CERTIFICATE-----
+)";
+
+// root_eku_client: it says itself that it is for clients only.
+inline constexpr char client_root[] = R"(-----BEGIN CERTIFICATE-----
+MIIBdzCCAR2gAwIBAgICEGMwCgYIKoZIzj0EAwIwGDEWMBQGA1UEAwwNdnRyIHRl
+c3Qgcm9vdDAeFw0yNTAxMDEwMDAwMDBaFw0zMDAxMDEwMDAwMDBaMBgxFjAUBgNV
+BAMMDXZ0ciB0ZXN0IHJvb3QwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAATM96h7
+5coW6sAIkj2rHii4EjEFqjzNmRhwUiLKXTp8xrsnLqjlUwj5AlLJai6Va+i2NuV4
+4y02Y/9bb/5enWyyo1cwVTAPBgNVHRMBAf8EBTADAQH/MA4GA1UdDwEB/wQEAwIB
+BjAdBgNVHQ4EFgQUuzbzH9vRXuBaP0rsy/8ARxW6Q3gwEwYDVR0lBAwwCgYIKwYB
+BQUHAwIwCgYIKoZIzj0EAwIDSAAwRQIgFg0qOFUr893I/+058QzRy7oNuPoYUDIu
+pF/1EV9oRKgCIQCmO/X/zJmAd8B8IUXL9tUwd0FvG7lgmGy62fzukyVaJw==
+-----END CERTIFICATE-----
+)";

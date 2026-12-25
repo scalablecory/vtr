@@ -1,6 +1,6 @@
 # adc
 
-Status: experimental (0.1.0). Decision 0099.
+Status: experimental (0.1.0). Decisions 0099, 0243.
 
 Names: target `vtr::adc`, include `<vtr/adc/...>`, namespace `vtr::adc`.
 
@@ -13,6 +13,8 @@ signal-processing library (filters and averages over samples are the caller's).
 - `read(token)`: one conversion, the code.
 - `capture(lease, samples, rate_hz, token)`: the next `samples` codes, 2 bytes each, after
   what the lease holds; `discontinuity` when the converter's FIFO dropped some.
+- `read_volts(input)` and `measure(input, samples, rate_hz)`: a reading and a series in
+  volts, the series whole or `samples_lost`; `most_volts(input)`: the highest reading.
 - `code_for` and `to_microvolts`: an ideal converter's code for a voltage, and a code's
   voltage.
 - `channel` and `controller` concepts; `check_capture`, the request check every
@@ -28,6 +30,7 @@ Footprint gate: `adc_footprint`.
 ## Files
 - `include/vtr/adc/adc.hpp`: errors, the conversions, `completion`, the concepts; the
   semantics are at its top.
+- `include/vtr/adc/volts.hpp`: `read_volts`, `measure` with its `samples`, `most_volts`.
 - `include/vtr/adc/sim.hpp`: the simulated converter.
 - `include/vtr/adc/testing/contract.hpp`: the contract suite.
 
@@ -42,7 +45,9 @@ Nothing is allocated. A capture owns its lease from submission to its terminal c
 (io::slot_awaiter's rules, decision 0011) and gives it back on every outcome, the
 refused ones included. A cancel of a queued operation completes it canceled; of a running
 capture, it stops at a sample with the samples taken. A channel is move-only; destroying
-it frees the input, and operations in flight still complete.
+it frees the input, and operations in flight still complete. `measure` lends the
+converter its `samples`, which must outlive the converter and serve one call at a time;
+what it returns is a view into them.
 
 ## Limits and frames
 Codes up to 16 bits; a capture of up to the lease's tailroom over 2 samples. The
@@ -52,7 +57,7 @@ coroutine frames of its own; each operation costs its awaiter in the caller's fr
 ## Known hazards
 - **A late poll loses samples.** A converter's FIFO holds a few codes; a capture whose
   poll comes later than that drops the overflow and sets `discontinuity`. Callers that
-  need every sample check it.
+  need every sample check it, or call `measure`, which fails with `samples_lost`.
 
 ## Not supported
 - Differential inputs, signed codes, programmable gain, a converter's own averaging or
@@ -67,7 +72,9 @@ coroutine frames of its own; each operation costs its awaiter in the caller's fr
   converter and a 10-bit 1.8 V one with a one-code FIFO. It also tests: samples lost to a
   late poll; a cancel stopping a running capture, and a queued one's making `poll()` due;
   a full queue; a timeout at its bound; a channel destroyed under its capture.
-- The mutation specs, each killed by `adc_test`, are in `tests/mutations.json`.
+- `adc_volts_test`: volts against a long double reference for 8, 12 and 16 bits; the
+  highest reading; a series in order, and one with a gap; each error, a stop and a limit.
+- The mutation specs, killed by the two tests, are in `tests/mutations.json`.
 - The examples of the usage guide run as tests.
 
 ## Benchmarks

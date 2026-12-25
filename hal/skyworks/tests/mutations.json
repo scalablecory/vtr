@@ -72,7 +72,7 @@
   "why": "bring_up checks the whole list before touching the device"
  },
  {
-  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "file": "hal/skyworks/include/vtr/skyworks/si534x_dco.hpp",
   "from": "static_cast<std::int64_t>(nominal_.num) - dn",
   "to": "static_cast<std::int64_t>(nominal_.num) + dn",
   "test": "skyworks_test",
@@ -88,12 +88,20 @@
   "why": "a DCO is refused on a divider whose phase interpolator is bypassed (N_PIBYP)"
  },
  {
-  "file": "hal/skyworks/include/vtr/skyworks/si534x.hpp",
+  "file": "hal/skyworks/include/vtr/skyworks/si534x_dco.hpp",
   "from": "    known_ = false;\n    if (auto r = s_->write_numerator(n_, num); !r)",
   "to": "    if (auto r = s_->write_numerator(n_, num); !r)",
   "test": "skyworks_test",
   "filter": "whose update fails is not known",
   "why": "after a failed update the DCO's numerator is not known"
  },
- {"file": "hal/skyworks/include/vtr/skyworks/testing/si5340_model.hpp", "from": "    if (full >= 0x0002 && full <= 0x0005) // the identity is read-only", "to": "    if (full >= 0x0002 && full <= 0x0005 && false) // the identity is read-only", "test": "skyworks_test", "filter": "a chip that lost its power", "why": "a write to the read-only identity changes the model's part number"}
+ {"file": "hal/skyworks/include/vtr/skyworks/testing/si5340_model.hpp", "from": "    if (full >= 0x0002 && full <= 0x0005) // the identity is read-only", "to": "    if (full >= 0x0002 && full <= 0x0005 && false) // the identity is read-only", "test": "skyworks_test", "filter": "keeps its identity", "why": "a write to the read-only identity changes the model's part number"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "    if (auto r = check_running(); !r)\n      return r;\n    std::array<std::uint8_t, 7> w{};", "to": "    if (auto r = check_running(); !r && false)\n      return r;\n    std::array<std::uint8_t, 7> w{};", "test": "skyworks_test", "filter": "whatever page the driver believes", "why": "a DCO step into a chip that has started anew is refused"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "    if (auto r = check_running(); !r) // or", "to": "    if (auto r = check_running(); !r && false) // or", "test": "skyworks_test", "filter": "whatever page the driver believes", "why": "a DCO is not opened on a chip that has started anew"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "      if (ready[0] == ready_value) {", "to": "      if (ready[0] == ready_value || true) {", "test": "skyworks_test", "filter": "not ready after its power came back", "why": "no register is touched before the chip is ready"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "        if ((*sticky & status_bit::sysincal) == 0)", "to": "        if ((*sticky & status_bit::sysincal) == 0 || true)", "test": "skyworks_test", "filter": "locked by itself after a power loss", "why": "the sticky SYSINCAL says that the chip has started anew"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "    state_ = state::reset; // until", "to": "    // until", "test": "skyworks_test", "filter": "whatever page the driver believes", "why": "a chip that has started anew is not loaded"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "    page_known_ = false;\n    state_ = state::reset; // until", "to": "    state_ = state::reset; // until", "test": "skyworks_test", "filter": "not ready after its power came back", "why": "the page of a chip that has started anew is not the one that was written last"},
+ {"file": "hal/skyworks/include/vtr/skyworks/si534x.hpp", "from": "    if (!identified_)\n      return std::unexpected(sb::device_error::sequence);\n    if (state_ != state::reset) {", "to": "    if (state_ != state::reset) {", "test": "skyworks_test", "filter": "steps of the program's own pass", "why": "a look before identify is out of order"},
+ {"file": "hal/skyworks/include/vtr/skyworks/testing/si5340_model.hpp", "from": "    sticky_ = 0x09;", "to": "    sticky_ = 0;", "test": "skyworks_test", "filter": "locked by itself after a power loss", "why": "a start of the chip leaves its sticky flags up"}
 ]

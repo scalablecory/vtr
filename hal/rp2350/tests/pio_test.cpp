@@ -6,10 +6,16 @@
 #include <vtr/rp2350/pio_asm.hpp>
 #include <vtr/rp2350/pio_programs.hpp>
 #include <vtr/rp2350/testing/pio_model.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
 using namespace vtr::rp2350::pio;
+
+TEST_CASE("pio: each error of a block and of a program has a text") {
+  CHECK_EQ(vtr::testing::error_text_fault(pio_error::bad_program, pio_error::running), "");
+  CHECK_EQ(vtr::testing::error_text_fault(asm_error::none, asm_error::wrap), "");
+}
 using testing::pio_model;
 using bus = pio_model::sp::bus_type;
 

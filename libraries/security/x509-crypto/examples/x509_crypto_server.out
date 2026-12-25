@@ -1,0 +1,4 @@
+$ x509_crypto_server www.example.com chain.pem
+www.example.com: certificate 1: unknown_issuer
+$ x509_crypto_server www.example.org chain.pem
+www.example.org: certificate 1: host_mismatch

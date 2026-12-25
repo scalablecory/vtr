@@ -40,7 +40,7 @@ namespace model = vtr::bcm2835::testing;
 
 void show(const std::expected<mast::health, mast::pi::firmware_error>& now) {
   if (!now) {
-    std::puts(mast::reason(now.error()));
+    std::puts(describe(now.error()));
     return;
   }
   std::printf("%.*s, %u MB, %d C%s\n", static_cast<int>(now->board.size()), now->board.data(),
@@ -85,7 +85,7 @@ int main() {
 ```text
 Raspberry Pi 3 Model B, 1024 MB, 47 C
 Raspberry Pi 3 Model B, 1024 MB, 81 C, weak power supply
-the firmware does not know the question
+the firmware does not know the question: is it older than the board?
 the firmware does not answer
 round 1: done
 round 2: done
@@ -137,14 +137,6 @@ std::expected<health, pi::firmware_error> ask(auto& firmware) {
                                (limits->occurred() & pi::throttle_state::under_voltage_bit) != 0};
 }
 
-constexpr const char* reason(pi::firmware_error error) {
-  if (error == pi::firmware_error::of(pi::mailbox_error::no_answer))
-    return "the firmware does not answer";
-  if (error == pi::firmware_error::of(pi::property_error::tag_unanswered))
-    return "the firmware does not know the question";
-  return "the firmware cannot be asked";
-}
-
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {
@@ -190,7 +182,7 @@ std::expected<mast::health, pi::firmware_error> health_of_pi() {
 bool tell_health_of_pi() {
   const auto health = health_of_pi();
   if (!health) {
-    vtr::aarch64::print("bcm2835: %s\n", mast::reason(health.error()));
+    vtr::aarch64::print("bcm2835: %s\n", describe(health.error()));
     return false;
   }
   char board[40] = {}; // print takes no string_view
@@ -286,6 +278,8 @@ This is the heat of the chip, not of the box. Give it the numbers of your chip. 
 colder than it is.
 
 ## When it goes wrong
+
+`describe` says each of these errors in words.
 
 | What happens | What you see |
 |---|---|

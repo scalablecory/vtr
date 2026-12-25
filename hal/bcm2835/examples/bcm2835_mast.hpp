@@ -39,14 +39,6 @@ std::expected<health, pi::firmware_error> ask(auto& firmware) {
                                (limits->occurred() & pi::throttle_state::under_voltage_bit) != 0};
 }
 
-constexpr const char* reason(pi::firmware_error error) {
-  if (error == pi::firmware_error::of(pi::mailbox_error::no_answer))
-    return "the firmware does not answer";
-  if (error == pi::firmware_error::of(pi::property_error::tag_unanswered))
-    return "the firmware does not know the question";
-  return "the firmware cannot be asked";
-}
-
 // Works round by round until `work` says that it is done. If a round takes longer than ten
 // seconds, or `work` hangs, the chip restarts the board. After a crash it stays off.
 void work_guarded(auto& power, auto&& work) {

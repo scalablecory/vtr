@@ -9,9 +9,7 @@ int main() {
     if (result)
       std::printf("%-26s takes off %.1f dB\n", what, *result);
     else
-      std::printf("%-26s %s\n", what,
-                  result.error() == curve::error::invalid_parameter ? "refused: the settings"
-                                                                    : "refused: the level");
+      std::printf("%-26s %s\n", what, describe(result.error()));
   };
   // guide: mistakes
   show("the defaults, at 0 dB", curve::reduction({}, 0));

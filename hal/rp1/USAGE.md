@@ -32,7 +32,7 @@ first.
   the heat of the chip.
 - **Each part is handed out once.** `chip.claim(...)` gives a part of the chip to one
   driver. The next one that asks for it gets `rp1::error::in_use`. `claim_gpio(chip)`
-  claims the three parts that the pins need.
+  claims the three parts that the pins need. `describe(error)` says each error in words.
 - **Interrupts, or none.** `pins.route(...)` makes the chip raise an interrupt of the
   processor. The examples here do without, and call `poll()` in a loop.
 - **A model of the chip and its bus,** `rp1::testing::rp1_model`, for tests on a PC. The

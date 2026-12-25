@@ -37,6 +37,25 @@ enum class section_error {
   nonfinite_history,
   arithmetic_overflow
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(section_error why) noexcept {
+  switch (why) {
+  case section_error::nonfinite_coefficients:
+    return "a coefficient is infinite, or not a number";
+  case section_error::unstable_poles:
+    return "the filter would grow louder without end; are the signs of a1 and a2 right?";
+  case section_error::nonfinite_input:
+    return "the sample is infinite, or not a number";
+  case section_error::nonfinite_state:
+    return "what the filter remembers of the sound is not a number: start it afresh";
+  case section_error::nonfinite_history:
+    return "the earlier samples given to the filter are not all numbers";
+  case section_error::arithmetic_overflow:
+    return "the numbers have grown too large";
+  }
+  return "unknown error";
+}
 // One sample's output and the state that would follow it.
 struct section_evaluation {
   double output;

@@ -2,8 +2,8 @@
 
 The evidence behind the Verification summary in `../README.md`. The reader's and the
 parser's mutations run so far are summarized under "Mutations not in mutations.json"
-below: no spec of them is in the tree. The writer's and `issue`'s are in
-`mutations.json`.
+below: no spec of them is in the tree. Those of the writer, `issue`, PEM and the
+certificate that an error is about are in `mutations.json`.
 
 ## x509_der_writer_test
 
@@ -21,8 +21,9 @@ and subject, validity, key, the five extensions and their criticality, the SAN n
 order, the signature); host-name and address matches; a leaf signed with a generated
 P-256 key verifying under its own key through `x509_crypto::verifier`, cross-checked with
 OpenSSL, and failing on a changed TBS byte; no subjectAltName without names; each refusal
-(`invalid_argument`), a signer that says no among them; `out_of_space` for every buffer shorter than the certificate; and
-`leaf_bound` at most 8 octets over the largest profiles of each shape.
+(`invalid_argument`), a signer that says no among them; `out_of_space` for every buffer
+shorter than the certificate; and `leaf_bound` at most 8 octets over the largest profiles
+of each shape.
 
 ## x509_der_test
 
@@ -52,10 +53,10 @@ unknown issuers, validity of each certificate at both boundaries, backtracking p
 failed candidates, basicConstraints, keyUsage and extKeyUsage of issuers and leaf, key
 identifiers, pathLenConstraint and self-issued certificates, v1 anchors, unsupported
 algorithms, a self-signed trusted leaf, unparsable intermediates, a `const` verifier, the
-four search bounds,
-the identity, a name constraints matrix (40 pairs: directory names across string types,
-case, spaces, BMPString, a non-ASCII value failing closed, domainComponent; a self-issued
-leaf still constrained) and constraints over intermediates.
+four search bounds, the identity, a name constraints matrix (40 pairs: directory names
+across string types, case, spaces, BMPString, a non-ASCII value failing closed,
+domainComponent; a self-issued leaf still constrained), constraints over intermediates, and
+which certificate each kind of error is about.
 
 OpenSSL is used in tests only, as the cross-check (decision 0045): `tests/support.hpp`
 declares the OpenSSL 3 functions it calls, so the test links libcrypto without its
@@ -90,6 +91,19 @@ In the 9 and the 12 the suite refuses a chain that this library accepts. The 12:
 `research/protocols/compliance/surveys/x509.md`: the behaviours BoringSSL, rustls-webpki,
 OpenSSL, s2n-tls and Go test, 144 rows, each covered by a test of ours (named
 "(survey N)" where it was added for the survey) or out of scope by decision.
+
+## x509_pem_test, x509_pem_fuzz
+
+The test certificates written as PEM: one and a chain; LF, CRLF and CR, indented lines, no
+end of the last line; text and blocks of other kinds in between. What stands in place of a
+certificate: nothing, a key, a locked key, a request, another block, DER, UTF-16. Half a
+block, a wrong character at its line, surplus and missing pads, bits after the last byte,
+version 1, both limits at the value and one over, a system's list with damaged entries, and
+views that stay good through a move and through growth.
+
+The fuzz target reads its input as a text, strictly and as a system's list, compares the
+two, and then writes the same input as PEM with a line length and line end of its choice:
+what the parser takes must come back byte for byte. Seeds in `fuzz/corpus/pem/`.
 
 ## x509_write_fuzz
 

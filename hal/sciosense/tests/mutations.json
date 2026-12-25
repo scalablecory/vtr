@@ -1,15 +1,15 @@
 [
  {
   "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
-  "from": "    if (back != *image) {",
-  "to": "    if (false) {",
+  "from": "    if (back != *image)\n",
+  "to": "    if (false)\n",
   "test": "sciosense_test",
   "filter": "does not stick",
   "why": "start compares the configuration read back with the one written"
  },
  {
   "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
-  "from": "return std::unexpected(zeros || ones ? serial_bus::device_error::wrong_id",
+  "from": "return std::unexpected(undriven(back) ? serial_bus::device_error::wrong_id",
   "to": "return std::unexpected(false ? serial_bus::device_error::wrong_id",
   "test": "sciosense_test",
   "filter": "nothing on MISO is wrong_id",
@@ -53,5 +53,69 @@
   "test": "sciosense_test",
   "filter": "the configuration image",
   "why": "PIN_ENA_RSTIDX is CFG0 bit 7"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "      if (b == std::array<std::uint8_t, result_size * channels>{}) {",
+  "to": "      if (false) {",
+  "test": "sciosense_test",
+  "filter": "held low during a drain",
+  "why": "a burst of zeros alone is a held MISO, not an edge on each channel"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "        ++lost_bursts_;\n        return std::unexpected(serial_bus::device_error::wrong_id);",
+  "to": "        return std::unexpected(serial_bus::device_error::wrong_id);",
+  "test": "sciosense_test",
+  "filter": "gives an error and no edge",
+  "why": "a drain that a held MISO ended is counted"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    if (back == *config_image(cfg_))",
+  "to": "    if (true)",
+  "test": "sciosense_test",
+  "filter": "lost its settings",
+  "why": "check compares the configuration with the one that start wrote"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    if (undriven(back))",
+  "to": "    if (false)",
+  "test": "sciosense_test",
+  "filter": "tells a silent wire",
+  "why": "a wire that nobody drives is no lost setting"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    return first == 0x00 || first == 0xFF;",
+  "to": "    return first == 0xFF;",
+  "test": "sciosense_test",
+  "filter": "tells a silent wire",
+  "why": "a wire that is held low is no lost setting either"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "      if (b != first)",
+  "to": "      if (b != first && b != 5)",
+  "test": "sciosense_test",
+  "filter": "lost its settings",
+  "why": "a configuration after a power loss is not all zeros: registers 13 and 14 are 5"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    started_ = false;\n    return std::unexpected(serial_bus::device_error::restarted);",
+  "to": "    return std::unexpected(serial_bus::device_error::restarted);",
+  "test": "sciosense_test",
+  "filter": "lost its settings",
+  "why": "a program that starts what is not started starts this converter again"
+ },
+ {
+  "file": "hal/sciosense/include/vtr/sciosense/as6500.hpp",
+  "from": "    if (!started_)\n",
+  "to": "    if (false)\n",
+  "test": "sciosense_test",
+  "filter": "check passes while",
+  "why": "check before start has no settings to compare with"
  }
 ]

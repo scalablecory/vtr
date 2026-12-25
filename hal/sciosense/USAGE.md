@@ -81,7 +81,7 @@ a wall            12.3450 m
 a church         853.2000 m
 the sky         no echo
 a loose wire    the converter did not see the pulse leave
-a short circuit too many edges: stray light, or a fault on the data line
+a short circuit another part answers here, or nothing is connected: check the wiring
 ```
 
 `distance` is the program itself. It has a header of its own, because the board below uses
@@ -103,7 +103,7 @@ inline std::int64_t picoseconds(tdc_raw from, tdc_raw to) {
 std::expected<double, const char*> distance(auto& tdc, auto& delay, auto fire) {
   constexpr std::int64_t longest = 10'000'000;                        // ps, there and back: 1.5 km
   constexpr double metres_per_picosecond = 299'792'458.0 / 2 * 1e-12; // light, one way of two
-  constexpr const char* flooded = "too many edges: stray light, or a fault on the data line";
+  constexpr const char* flooded = "too many edges: stray light, or noise on an input";
 
   // Edges that came since the last shot do not belong to this one.
   const auto emptied = tdc.drain([](unsigned, tdc_raw) {});
@@ -385,17 +385,20 @@ configuration of its `tdc_converter`.
 
 ## When it goes wrong
 
-`start` and `drain` return a `serial_bus::device_error` instead of a result, and
+`start`, `drain` and `check` return a `serial_bus::device_error` instead of a result, and
 `describe` puts it into words. `start` writes the settings and reads them back. That
 proves the four wires of the bus, and nothing else: a clock that is missing, or a loose
 wire at an input or at INTERRUPT, looks like no edges.
 
-After `start`, the bus proves little. With a pull-up on its data line, a wire that comes
-loose reads as no edges. A data line that is held low reads as edges at period 0 and step
-0, on every input and without an end, so take a full queue for an error, as `distance`
-does. A program that expects edges notices that they stop, and calls `start` again, as
-both programs above do. It has to: a chip that lost its power for a moment has lost its
-settings too.
+After `start`, silence says little. With a pull-up on the data line, a wire that comes
+loose reads as no edges, and so does a chip that lost its power for a moment, and its
+settings with it. A program that expects edges and hears none asks with `tdc.check()`,
+which reads the settings back and takes no edge. `restarted` means that they are gone:
+call `start` again. Or call `start` at once, as both programs above do. That also clears
+the count of periods, so no edge from before it can be compared with one after it.
+
+A data line that is held low, by a short circuit for example, is an error of `drain`. The
+chip has no other sign for it than four edges at period 0 and step 0 at once.
 
 The queues hold 16 edges for each input, 8 or 4 at the higher resolutions. What comes when
 one is full is lost, and so are the next two after it was read. `drain` returns a report,
@@ -459,7 +462,9 @@ read("once more:", tdc);
 
 part.power_on(); // its power was gone for a moment
 edges(3);
-read("power back:", tdc);
+read("power back:", tdc); // an input without edges looks the same, so ask:
+const auto still = tdc.check();
+std::printf("%-15s %s\n", "asked:", still ? "it measures" : describe(still.error()));
 
 start("started again:", tdc);
 part.miso_stuck_low = true; // its data output touches ground
@@ -477,8 +482,9 @@ right after:    0 edges
 bus trouble:    1 edges, then: the transfer did not finish in time: on I2C, a device may hold the clock line
 once more:      1 edges
 power back:     0 edges
+asked:          the device lost its settings: start it again
 started again:  it measures
-short circuit:  68 edges, and more may be lost
+short circuit:  0 edges, then: another part answers here, or nothing is connected: check the wiring
 ```
 
 The time that passes is simulated too: `clock.now_us()` tells it, and nothing waits.
@@ -492,9 +498,9 @@ you give.
 
 Grade: **informed demo**, by [five points](../../plan/phase-12l-usage.md#the-rubric).
 
-The driver finds a chip that is missing or does not take its settings, and says when a
-queue was full. It has run on a model only, not yet on the chip, and what you do with two
-edges is still arithmetic of your own.
+The driver finds a chip that is missing, does not take its settings or has lost them, and
+says when a queue was full. It has run on a model only, not yet on the chip, and what you
+do with two edges is still arithmetic of your own.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -504,9 +510,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `controller, {.chip_select = 0, .mode = as6500::spi_mode_required, .max_hz = 20'000'000});`
   breaks 1: the mode is the driver's to know. Wanted:
   `as6500::tdc tdc(controller, 0, clock);`.
-- `if (now_ms - heard_ms_ < 3000)` breaks 2: a chip that is gone reads as one without
-  edges, so the program has to guess by the time. Wanted: `tdc.check()`, which reads the
-  settings back.
-- "Six zero bytes are a valid result" breaks 2: a data line that is held low gives edges,
-  and the program has to know it by their number. Wanted: an error from `drain`.
 - Held by the release check: `vtr/sciosense/as6500.hpp config`.

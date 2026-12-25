@@ -2,8 +2,14 @@
 #include <cmath>
 #include <limits>
 #include <vtr/audio_dynamics/band.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_dynamics;
+
+TEST_CASE("dynamics: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_parameter, error::overflow), "");
+}
+
 struct fixture {
   std::array<vtr::signal_filter::section_state, 2> band{};
   std::array<group_state, 2> groups{};

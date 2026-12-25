@@ -1,7 +1,25 @@
 # color tests
 
-The evidence behind the Verification summary in `../README.md`. The component has no
-`mutations.json` yet.
+The evidence behind the Verification summary in `../README.md`. `mutations.json` covers
+`contrast.hpp`, `vision.hpp`, `gamut_edge.hpp` and `hex.hpp`; the older headers have no
+entries yet.
+
+## color_eye_test
+
+- Contrast: 21 and 1 at the ends, the ratios that WCAG's readers quote (4.54 for #767676
+  on white, 3.03 for #949494, the primaries), the primaries' luminances, and the same
+  answer for either order and for colors in other spaces.
+- Vision: the three matrices for severity 1.0 as on the authors' page; for all thirty,
+  that white stays white and that each element runs smoothly over the severities (which
+  finds a mistyped digit); severities between, below 0, above 1 and not a number.
+- The gamut edge: 912 pairs of lightness and hue, inside at the answer and outside 0.001
+  further on; the corners of sRGB; the bend at pure blue; wider spaces; no screen's
+  lightness.
+
+## color_hex_test
+
+- Six and three digits, with and without `#`, in either case; eighteen texts that are no
+  color; reads from exact-size heap copies; every value of every channel there and back.
 
 ## color_test
 

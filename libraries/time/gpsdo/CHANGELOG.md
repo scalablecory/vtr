@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `describe` for `capture_error` and `fault`: each in words, for the person who runs the
+  program.
 - A usage guide, `USAGE.md`, and its examples: a quartz through eight hours without GPS,
   four receivers of which one lies, the noise of receivers and quartz learned from a day,
   the way from a timer's count to a DAC's code, times from a timer, what one receiver's

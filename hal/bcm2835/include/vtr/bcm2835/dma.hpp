@@ -91,6 +91,29 @@ enum class dma_error : std::uint8_t {
   fault,            // the engine reported an error (DEBUG's bits), or the channel is wedged
   in_use,           // init: a channel the ARM may not use, or one with transfers in flight
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(dma_error why) noexcept {
+  switch (why) {
+  case dma_error::canceled:
+    return "the copy was canceled";
+  case dma_error::invalid_argument:
+    return "there is nothing to copy, or the two sides differ in size";
+  case dma_error::unsupported:
+    return "this copy engine cannot make such a copy: too long, or not whole words";
+  case dma_error::unaddressable:
+    return "the copy engine cannot reach this memory";
+  case dma_error::no_buffer_space:
+    return "too many copies are waiting already";
+  case dma_error::timeout:
+    return "the copy did not end in time";
+  case dma_error::fault:
+    return "the copy engine failed";
+  case dma_error::in_use:
+    return "something else uses this copy engine";
+  }
+  return "unknown error";
+}
 template <class T>
 using dma_result = std::expected<T, dma_error>;
 

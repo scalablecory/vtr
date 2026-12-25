@@ -1,54 +1,43 @@
-// A server has sent its certificates. Is it the one that was asked for?
+// A server has sent its certificates. Are they good, for the name that was asked for, now?
 #include "chain.hpp" // certificates made for this example: leaf(), intermediate(), root()
-#include <expected>
+#include <chrono>
 #include <print>
 #include <span>
 #include <string_view>
 #include <vector>
-#include <vtr/x509-crypto/verifier.hpp>
-#include <vtr/x509/path.hpp>
+#include <vtr/x509-crypto/chain.hpp>
 
 namespace x509 = vtr::x509;
-
-// guide: check
-// `sent` as the server sent them, its own first; `now` in seconds since 1970, UTC.
-[[nodiscard]] x509::result<void> check(std::string_view host, std::span<const x509::bytes> sent,
-                                       std::span<const x509::certificate> trusted,
-                                       x509::der::seconds now) {
-  const auto wanted = x509::reference_identity::from_host(host);
-  if (!wanted)
-    return std::unexpected(wanted.error());
-  vtr::x509_crypto::verifier signatures;
-  const auto path = x509::verify_chain(sent, trusted, now, *wanted, signatures);
-  if (!path)
-    return std::unexpected(path.error());
-  return {};
-}
-// guide: end
+using namespace std::chrono;
 
 // guide: cases
-void say(std::string_view what, x509::result<void> answer) {
-  std::println("{}: {}", what, answer ? "trusted" : x509::to_string(answer.error()));
-}
-
 int main() {
   const auto root = x509::parse_trust_anchor(x509::example::root()); // whom you believe
   if (!root)
     return 1;
   const std::span trusted(&*root, 1);
   const x509::bytes sent[] = {x509::example::leaf(), x509::example::intermediate()};
-  const auto now = x509::example::now; // a program asks its clock
-  const auto later = now + 3650 * std::int64_t{86400};
+  const sys_days now = 2026y / December / 24; // a program asks its clock
 
-  say("www.example.com", check("www.example.com", sent, trusted, now));
-  say("example.org", check("example.org", sent, trusted, now));
-  say("ten years later", check("www.example.com", sent, trusted, later));
-  say("the middle one not sent", check("www.example.com", std::span(sent).first(1), trusted, now));
-  say("nobody trusted", check("www.example.com", sent, {}, now));
+  const auto check = [](std::string_view what, std::string_view host,
+                        std::span<const x509::bytes> chain,
+                        std::span<const x509::certificate> anchors, sys_seconds time) {
+    const auto answer = vtr::x509_crypto::verify_chain_for(host, chain, anchors, time);
+    if (answer)
+      std::println("{}: good", what);
+    else // counted as the server sent them; one more than it sent is yours
+      std::println("{}: certificate {}: {}", what, answer.error().at + 1,
+                   x509::to_string(answer.error().why));
+  };
+  check("www.example.com", "www.example.com", sent, trusted, now);
+  check("example.org", "example.org", sent, trusted, now);
+  check("ten years later", "www.example.com", sent, trusted, now + years(10));
+  check("the second one not sent", "www.example.com", std::span(sent).first(1), trusted, now);
+  check("nobody trusted", "www.example.com", sent, {}, now);
 
   std::vector<std::byte> forged(sent[0].begin(), sent[0].end());
   forged[15] ^= std::byte{1}; // one bit of its serial number
   const x509::bytes with_forged[] = {forged, sent[1]};
-  say("one bit changed", check("www.example.com", with_forged, trusted, now));
+  check("one bit changed", "www.example.com", with_forged, trusted, now);
 }
 // guide: end

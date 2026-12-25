@@ -1,0 +1,16 @@
+depth=1 CN = An Authority
+---
+-----BEGIN CERTIFICATE-----
+MVMBMGA1UEAwwMdnRyIHRl
+c3QgaWNhMF4depth=1 CN = An Authority
+-?--
+-----BEGIN CERTIFICATE-----
+MIIB0DCCAXqgAwIBAgICEAIwCgEG=1 CN = An Authority
+---
+-----BEGIN CERTIFICATE-----
+MIIB1DCCAXP2Gjuji6UsGjQmWt+GPwaw=G7lz0lU
+wz8wCgYIKoZIzIgCodEqnRiNa4KcG1rpAZT4Az3NLpKfUvAbUAm
+HAx+dE3CIQDNYn3OcmKDibnL73SbF++DP2Gjuji6UsGjQmWt+$GPwaw==
+-----END CERTIFICAÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿÿTE-----
+---
+SSL-SesSsion:

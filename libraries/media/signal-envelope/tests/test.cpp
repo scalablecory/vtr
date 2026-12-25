@@ -2,8 +2,14 @@
 #include <cmath>
 #include <limits>
 #include <vtr/signal_envelope/envelope.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::signal_envelope;
+
+TEST_CASE("envelope: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_parameter, error::overflow), "");
+}
+
 TEST_CASE("envelope: time constants and recurrence match independent long double steps") {
   for (double rate : {10000., 11111.25, 48000., 192000.})
     for (double tau : {.005, .02, .15}) {
