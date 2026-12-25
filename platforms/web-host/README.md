@@ -104,7 +104,7 @@ timer, so it takes no wakeups before the lease. The twin's lease is
 `dns_server`. The association events and adjustments go to the service's counters
 (`ntp_events`), not yet to the event log (`web::event_log`).
 
-`web::ntp("pool.ntp.org", {.local = "time.local"})` also resolves one additional
+`web::ntp("pool.ntp.org", {.local = "time.home.arpa"})` also resolves one additional
 hostname, reserving one association for its first address and filling the remaining
 associations from the pool. Both participate in the same NTP selection and combination.
 A failed name leaves the other usable. The additional hostname must outlive the host,

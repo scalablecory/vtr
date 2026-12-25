@@ -14,7 +14,7 @@ _SPEC.loader.exec_module(live)
 
 def lookup(name, port, family, kind):
     assert (port, family, kind) == (123, socket.AF_INET, socket.SOCK_DGRAM)
-    addresses = ['192.0.2.1'] if name == 'time.local' else [
+    addresses = ['192.0.2.1'] if name == 'time.home.arpa' else [
         '192.0.2.1', '198.51.100.1', '198.51.100.1', '198.51.100.2', '198.51.100.3']
     return [(family, kind, 17, '', (ip, port)) for ip in addresses]
 
@@ -27,14 +27,19 @@ class DiscoveryTest(unittest.TestCase):
         self.assertEqual([p['address'] for p in peers], [
             '192.0.2.1', '198.51.100.1', '198.51.100.2', '198.51.100.3'])
         self.assertEqual(live.dns_records(peers), [
-            '--host-record=time.local,192.0.2.1',
+            '--host-record=time.home.arpa,192.0.2.1',
             '--host-record=pool.ntp.org,198.51.100.1',
             '--host-record=pool.ntp.org,198.51.100.2',
             '--host-record=pool.ntp.org,198.51.100.3'])
 
+    def test_peers_by_name_keep_their_order(self):
+        self.assertEqual(live.by_name(live.resolve(lookup)), {
+            'time.home.arpa': ['192.0.2.1'],
+            'pool.ntp.org': ['198.51.100.1', '198.51.100.2', '198.51.100.3']})
+
     def test_refuses_insufficient_pool_instead_of_claiming_an_ensemble(self):
         with self.assertRaisesRegex(RuntimeError, 'need 3'):
-            live.resolve(lambda *a: lookup('time.local', *a[1:]))
+            live.resolve(lambda *a: lookup('time.home.arpa', *a[1:]))
 
 
 class BudgetTest(unittest.TestCase):

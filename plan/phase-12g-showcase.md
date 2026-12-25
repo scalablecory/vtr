@@ -1954,7 +1954,7 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
-    - [ ] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
+    - [x] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
           gif re-taken without a test network -- i want it on a live network, to resolve
           pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as
           well, without simulated latencies." Claude's reading: the guest itself resolves
@@ -1967,14 +1967,52 @@ line), each part's absence still proven by a footprint gate.
           change): DHCP and the DNS forwarder are QEMU's, every lookup and query goes out
           to the real network. What that mode does not carry (mDNS on the LAN, the LAN's
           IPv6) is said in the captions; `--lan-tap` stays for a wired bridge.
-      - [ ] `screenshots.py --live-net`: the user-mode network with host forwards for the
-            driven HTTP/1.1, HTTP/2 and HTTP/3 traffic; no lab, relay or netem; one boot;
-            the NTP request bound of the ordinary poll schedule; refuses when either name
-            does not resolve on the host first.
-      - [ ] hello.cpp, the lab fixtures and the tests name `time.home.arpa`.
-      - [ ] The GIF, event-log.png and the dashboard retaken with it in a quiet window;
-            captions in the README, the showcase and SHOTS say it is a live network,
-            with real pool addresses and the local server, and no added delay.
+      - [x] `screenshots.py --live-net` (`tools/screenshots/live_net.py`): QEMU's user-mode
+            network with loopback forwards for the driven HTTP/1.1, HTTP/2 and HTTP/3
+            traffic (the clients moved to `clients.py`, each taking a port); no lab,
+            relay or netem; one boot; the NTP request bound of the ordinary poll schedule;
+            refuses before the build when either name does not resolve on the host, and
+            after the traffic unless time.home.arpa and two pool sources had replies
+            accepted (`check_sources`, which `--live-ntp` now uses too); ntp-capture.json
+            records the mode, the host's answers and the final /ntp with LAN addresses
+            redacted. The frames are paced by phase (`--boot-interval` 0.75 s,
+            `--interval` 0.25 s in the traffic, `--settle-interval` 4 s after it): a live
+            capture waits about a minute for the ensemble's refinement, and at one pace
+            the trial's GIF was 1,777,764 bytes, over the 1,000,000 cap. The live modes'
+            check for distinct servers' queries read the log's form before operations
+            (`N queried`) and now reads a query's start line. On this host's trial boot
+            QEMU's network left no warning: mDNS probes and announces with nobody to
+            answer, and the guest's second IPv6 address is QEMU's fec0::/64. Tests:
+            `test_screenshots_live_net.py` (17 cases), 13 new cases in
+            `test_screenshots.py` (the boot's forwards and pacing, the refusals, the
+            captions) and one in `test_screenshots_live_ntp.py`; 43 new mutation entries
+            in `tools/tests/screenshots_mutations.json`, all killed.
+      - [x] hello.cpp, the lab fixtures and the tests name `time.home.arpa`: hello.cpp,
+            the screenshots lab's dnsmasq record, the twin's cases, `now_linux_test.py`,
+            the live-ntp relay's names, the showcase's and README's excerpts, the website's
+            expected keys and its NTP rows.
+        - [ ] `libraries/core/log`'s operation test and `libraries/media/canvas`'s
+              zoned-display example, guide and screen fixture still show `time.local` as a
+              sample server name; they do not name hello.cpp's server, and were left.
+      - [x] The GIF, event-log.png, the error pages and the dashboard retaken with it
+            (2026-12-25, one boot, under the measurement lock: the 1-minute load 0.92 at
+            the start and 7.75 at the end, as docs/README.md records). The guest resolved
+            time.home.arpa to a LAN address and pool.ntp.org to four public pool addresses
+            (AAAA: no records); the clock stepped 2.147 s from the RTC's time and synced
+            at stratum 2 from the LAN server, the ensemble acquired with 2 sources, one
+            pool server an outlier. The first request 12.48 s after boot, the ensemble
+            ready at 76.49 s (capture-timing.json). event-log.gif 731,052 bytes (43
+            frames, 401 colors; the trial before it 722,815), event-log.png 13,620,
+            error-page-fail.png 57,591, error-page-fail-plain.png 43,616, dashboard.png
+            242,766. Frames read with `screen_text` before it (the trial) and after it.
+            Captions in the README, the showcase, SHOTS (docs/README.md) and the website
+            say it is a live network, real pool servers and the home network's own, no
+            delay added, and that mDNS and IPv6 are not the LAN's; the lab's 150 ms
+            sentences are gone where they described these pictures. The website's mDNS row
+            is `unseen` now (its lines have scrolled off the last frame).
+        - [ ] The end load (7.75) was another job's, arrived during the run; the guest's
+              own busy share on the status bar is its core's, but a retake at a quiet end
+              would make the record cleaner.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
