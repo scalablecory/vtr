@@ -1920,20 +1920,40 @@ line), each part's absence still proven by a footprint gate.
       - [ ] A body route's handler gets cause 0 (the pulled path sets no cause_source).
       - [ ] The TLS handshake and the connection's lookup are not under a request (the
             handshake precedes it); the fetch's connect is a step, not an operation.
-      - [ ] Every `web::basic_fetcher` carries a `fetch_hook` (four words) and tests it once
-            per get even without the event log; hello_web grew +20,968 symbol bytes
-            (kvm-x86_64; +18,878 on qemu-aarch64), its EFI file 1,701,888 -> 1,720,832.
+      - [x] A `web::basic_fetcher` without a hook carries none: its third parameter is the
+            hook, `no_fetch_hook` by default (no field, no test per get; `web_fetch_test`'s
+            size assertion), `fetch_hook` for the event log's reports.
+        - [ ] A host's `web::fetcher` and `fetcher6` still carry `fetch_hook` (four words, a
+              test per get) without the event log: a handler names the type before
+              `web::run` sees the options, and the UEFI host compiles `fetcher_for` for one
+              type. It could close by having the composition choose the alias: an image's
+              options are known when it is built, so a host built with no event log could
+              alias the hookless type, the handler still spelling `web::fetcher&`. (Before:
+              hello_web grew +20,968 symbol bytes with part 1, kvm-x86_64; +18,878 on
+              qemu-aarch64; its EFI file 1,701,888 -> 1,720,832; hello_web binds no fetcher.)
       - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
-      - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
-            responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
-            fail, so a mutant telling the observer there survives.
-      - [ ] In the twin, 10 concurrent plain requests did not all complete within 120 s
-            (the async log's worker, 2026-12-24; not investigated). A showcase of
-            concurrency needs many requests at once to finish: find whether the twin's
-            fixture, the server's connection limit or a stall is the cause, and add a
-            twin case that runs N concurrent requests to completion with a bound.
+      - [x] mdns's `probe_sent` is tested for a probe whose send fails (the responder's
+            `--step_` branch): `mdns6_test`'s "a probe whose send fails is not told to the
+            observer" holds the pool's spare buffer for the first round; the mutant
+            telling the observer there is killed (`libraries/net/mdns/tests/mutations.json`).
+      - [x] In the twin, 10 and 24 concurrent plain requests (24: the plain port's share of
+            the default limit) are served together and complete within 100 ms
+            (`hello_web_twin`'s "plain requests at once, up to the plain port's limit").
+            The cause was the fixture: the simulated host's server pools were fixed at 8
+            buffers (an image's grow by pages), so the ninth connection got the no-buffer
+            503, and the twin's `get` left a reply it could not read as code 0, which the
+            wait took for "not yet"; the client's pool of 32 then held 16 gets. The pools
+            now grow over `environment::conn_pages` and `resp_pages`, which a test limits
+            (the limits twin's dry-pool case does), the client's pool is 64, and `get`
+            ends every reply with a code (negative for its own failures).
+        - [ ] A burst of SYNs to a server the client has no neighbour entry for waits for
+              ARP, and the client's queue drops those past it, so they come a second later
+              with the SYN's retransmission (24 at once from a cold cache: 16 together, 8
+              at 1 s). The case warms the cache first; the native stack's neighbour queue
+              and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
+              netstack's to revisit.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
@@ -1945,6 +1965,86 @@ line), each part's absence still proven by a footprint gate.
           something is live; a still screen costs nothing. A separate sink type, chosen
           at compile time; images with the single log pay nothing. `screen_text.py`
           learns the zones; the README GIF and screenshots retaken.
+      - [x] The drawing layer and the sink: `libraries/media/canvas` (`vtr::canvas`:
+            shapes blended in linear light, text in text-grid's font, `present` to any
+            GOP format; `zoned_sink`, `paint`), its tests, fuzz target, benchmark and
+            usage guide. A line's state drops the start's text an end repeats (a
+            request's "GET / HTTP/1.1 200" shows "200").
+      - [x] The host option `web::zoned_display{config}` (`<vtr/web/zoned_display.hpp>`):
+            on the UEFI host (x86-64, AArch64, the Hyper-V image) the display shows the
+            zoned sink in place of text-grid's, over a back buffer of pages, with the
+            same status text; the Linux and simulated hosts accept it and change nothing.
+            hello.cpp selects it. Footprint (kvm-x86_64, against the merge base):
+            hello_minimal +0 and hello_web_events (the single log) +0 in symbols on
+            kvm-x86_64 and qemu-aarch64; hello_web +72,379 symbol bytes on kvm-x86_64
+            (.text +28,864, .rodata +7,104, .bss +36,864: the sink object, 35,064) and
+            +66,641 on qemu-aarch64.
+      - [x] `screen_text.py --zones` reads a zoned screen back from its pixels (status
+            bar, rows, marks, live by the row's tint): `canvas_zoned_screen` on the
+            example's frame, and hello_web_qemu on kvm-x86_64 reads the requests' lines
+            ended with a check, the 503's with a cross, and GET /log held open as a live
+            line that, once closed, ends with a check (the same line by its start time).
+            Claude's reading: the brief placed that check in the events QEMU test, but
+            hello_web_events has no display; hello_web, which selects the zoned display,
+            holds it.
+      - [x] The README's GIF and screenshots retaken by tools/screenshots/screenshots.py
+            (1280x800 now; the live log's stream held open through the traffic and a
+            second through its second half, so two lines are live beside the requests,
+            and the lease and the claim run at once at boot). The GIF encoder gives each
+            frame a table of its own past 256 colors (the zoned display's blending: 428
+            in all), still exact; the firmware's pictures are told from the zoned
+            display's by the status bar's corner; the dashboard run waits for the log
+            panel's last line to change (it keeps 200). showcases/hello-web.md and the
+            README describe the new screen.
+        - [x] The lead's review of that GIF, fixed and retaken: it had found (1) almost no
+              concurrency, one live HTTP bar and every other operation a 1-pixel tick; (2)
+              the status bar's "requests 3" disagreed with "4 served"; (3) a Time zone
+              label cut mid-word with no ellipsis. Fixed in the tree: a bar is at least
+              `bar_min_width` wide with rounded ends, moved left at the window's right
+              edge; the zoned bar drops the status line's requests' count
+              (zoned_screen::without_requests), leaving "M served"; a label or state past
+              its bytes is cut at a character's boundary and ends in an ellipsis (the
+              label had been cut at 64 bytes); the scenario runs its HTTP/1.1, HTTP/2 and
+              HTTP/3 clients at once (drive_together) over a lab link with `LAB_DELAY_MS`
+              (150 ms) of netem delay, which the captions state. A trial retake (not kept)
+              still showed at most three live at once: every bar of a lane shared one
+              track, so three live HTTP operations drew as one bar; overlapping bars of a
+              lane now stack in up to `lane_slots` (3) sub-rows with a "+N" badge past
+              them, which screen_text's read_waterfall reads back. The TLS handshake's
+              operation spans from the accept to the client's Finished (server_impl's
+              on_client_finished), one round trip: about 150 ms in the trial. Retaken (90
+              frames, load 0.56): sub-rows used in the HTTP, NTP, mDNS lanes, the HTTP
+              lane in all three with "+4" from frame 76 (frame 78: 16 bars drawn), the TLS
+              bar about 43 px (one round trip), the DNS lookups 150 ms each.
+        - [ ] In the retake a lane with three sub-rows draws 3-pixel bars, hard to see at
+              1280x800: the boot's mDNS claim, live for 2.8 s, shrinks to a line under its
+              two advertisement events' marks, and the NTP lane's simultaneous events take
+              every sub-row ("+3"). Ways out: events (zero-length marks) take no sub-row,
+              or a lane grows taller while it stacks (a layout change screen_text
+              mirrors).
+        - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
+              a QUIC handshake never shows on the display or the console. An operation
+              from the Initial to the handshake's confirmation, like https_server's
+              handshake_started, would show it.
+        - [ ] A server-side HTTP operation runs from the head parsed to the response
+              queued, so it lasts microseconds whatever the link's delay: the display
+              shows a request in flight only when its handler waits (a held stream).
+        - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
+              live lines; the next frames agree. The sink counts the boot's order right
+              (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
+              screendump taken mid-paint, is not found.
+      - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
+            193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
+            something is live, about 0.4% of a core per live line.
+        - [ ] No image now shows text_grid::log_sink on its display: hello_web (and the
+              Hyper-V image, from the same hello.cpp) select the zoned display, and
+              hello_web_events has no `DISPLAY`. The UEFI host's grid path keeps its build
+              (an image without the option compiles it) but lost hello_web_qemu's pixel
+              replay; an image with `DISPLAY` and without web::zoned_display (a variant of
+              hello_web_events) would bring it back.
+        - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
+              sink's `frame_ns_max` and frame count, read from the image): not yet
+              printed or served.
     - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
           the same waterfall and evolving lines.
     - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
@@ -1978,6 +2078,23 @@ line), each part's absence still proven by a footprint gate.
           - The dashboard's CSS takes the same values, so the screen and the browser
             match.
           - The theme is an example in color's USAGE.md, as its best showcase.
+      - [x] hello-web's theme: examples/hello-web/colors.cpp builds one `vtr::theme` from
+            one brand colour (j6a's library, so its checks stand for the `static_assert`s
+            above: contrast of each text role on its surface, the lanes as categories
+            clear of the status colours and readable on the surface, under protan, deutan
+            and tritan simulation too). The lanes are the display's (`display_look`),
+            dark; done and failed (success, danger) differ in lightness and come with a
+            check and a cross, a cancelled line with a dash, a lost end with "?". The same
+            theme writes the dashboard's sheet, served at `/theme.css` (`web::style`,
+            text/css): its properties light and dark, then the page's rules, 2,710 bytes
+            (a `static_assert` holds it under decision 0116's 3,584). dashboard.html,
+            without its style, is 1,483 bytes (from 3,523), and dashboard.js draws its
+            charts from the sheet's properties. hello.cpp holds only the two names it
+            uses. hello_minimal +0 (kvm-x86_64, qemu-aarch64).
+        - [ ] log.js colours the live log's lines with its own ANSI palette, not the
+              theme's properties.
+        - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
+              are the Windows PC's; hello-web's colors.cpp is the example to take.
       - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`
             alone) (the owner, 2026-12-24: "the theming constraints like contrast etc
             --- this sounds like a really powerful compile-time theming library could be

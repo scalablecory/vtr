@@ -56,7 +56,10 @@ class Image:
         self.files = {'/': (APP / 'dashboard.html').read_bytes(),
                       '/dashboard.js': (APP / 'dashboard.js').read_bytes(),
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
-                      '/log.js': (APP / 'log.js').read_bytes()}
+                      '/log.js': (APP / 'log.js').read_bytes(),
+                      # The image's is the theme's (colors.cpp, made when it compiles); the
+                      # page's panels fill without it.
+                      '/theme.css': b':root{color-scheme:light dark}\n'}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
         # /log ends a second after its lines are sent. Until then the page is as if the log
@@ -86,7 +89,8 @@ class Image:
                 if self.path == '/log':
                     return image.stream(self)
                 if self.path in image.files:
-                    kind = 'text/html' if self.path == '/' else 'text/javascript'
+                    kind = 'text/html' if self.path == '/' else \
+                        'text/css' if self.path.endswith('.css') else 'text/javascript'
                     return self.send(200, kind, image.files[self.path])
                 if self.path == '/metrics' and '/metrics' not in image.routes:
                     body = {'uptime_s': 93784.2,
@@ -267,6 +271,13 @@ class DashboardTest(unittest.TestCase):
         width, height, _ = shots.png.read_png(path)
         self.assertEqual(width, 800)
         self.assertGreater(height, 600)  # as tall as the page, not the window
+
+    def test_a_full_log_panel_shows_the_traffic_by_its_last_line(self):
+        # More lines than log.js keeps (200): the panel's count stays, its last line moves.
+        image = Image(lines=['info boot %d' % n for n in range(230)])
+        data, _, said = self.shoot(image, 20)
+        self.assertIn('panels filled', said)
+        self.assertEqual(data[:8], b'\x89PNG\r\n\x1a\n')
 
     def test_each_panel_left_empty_is_named(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: '

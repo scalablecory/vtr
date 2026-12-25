@@ -142,10 +142,12 @@ TEST_CASE("hello-web limits twin: under a limit of 4 a fourth plain connection i
 
 TEST_CASE("hello-web limits twin: a connection that finds the connection pool dry is answered "
           "503 at once, counted in no_buffer, and the next is served once one ends") {
-  // The simulated host's connection pool has 8 buffers, each connection holding one from
-  // its start; a limit of 16 leaves the plain port 12, so the pool runs dry first.
+  // The simulated host's connection pool grows by pages, each connection holding a buffer
+  // from its start; with its pages limited to 8 buffers' (a run of a buffer's pages each)
+  // and a limit of 16, which leaves the plain port 12, the pool runs dry first.
   twin t(16);
   REQUIRE(t.started == 0);
+  t.env.conn_pages.page_limit = 8 * (web::sim_host::conn_buffer_bytes / alloc::page_bytes);
   REQUIRE(t.env.server != nullptr);
   net::stack& client = t.sim.hosts[3]->net;
   int held[8] = {};

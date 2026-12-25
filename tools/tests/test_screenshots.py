@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from types import SimpleNamespace
 import unittest
@@ -69,7 +70,15 @@ class DriveTest(unittest.TestCase):
 
         client = SimpleNamespace(request=lambda *args: (200, 'ok'))
         args = SimpleNamespace(live_ntp=True, lan_tap=None)
+
+        @contextlib.contextmanager
+        def held(addr, path):
+            events.append('open ' + path)
+            yield
+            events.append('close')
+
         with mock.patch.object(shots, 'drive', side_effect=drive), \
+                mock.patch.object(shots, 'HeldStream', side_effect=held), \
                 mock.patch.object(shots, 'Http1', return_value=client), \
                 mock.patch.object(shots, 'wait_for', side_effect=wait), \
                 mock.patch.object(shots.lab, 'plain',
@@ -77,12 +86,89 @@ class DriveTest(unittest.TestCase):
             kept, started, responded, finished, requested = shots.drive_before_ensemble(
                 None, args, '192.0.2.1', SimpleNamespace(requests=None),
                 SimpleNamespace(requests=None))
-        self.assertEqual(events, ['http', 'ensemble', 'ensemble'])
+        # The live log's stream is open through the traffic, a second one through its
+        # second half, both closed before the waits; each half drives three clients.
+        self.assertEqual(events, ['open /log', 'http', 'http', 'http', 'open /log', 'http',
+                                  'http', 'http', 'close', 'close', 'ensemble', 'ensemble'])
         self.assertEqual(kept, {'body': 'ok'})
         self.assertGreaterEqual(responded, started)
         self.assertGreaterEqual(requested, started)
         self.assertGreaterEqual(responded, requested)
         self.assertGreaterEqual(finished, responded)
+
+    class Connection:
+        """A stand-in http.client connection answering STATUS."""
+
+        def __init__(self, status, seen):
+            self.status, self.seen = status, seen
+
+        def __call__(self, addr, timeout):
+            self.seen.append(('connect', addr))
+            return self
+
+        def request(self, method, path, headers):
+            self.seen.append((method, path, headers['Accept']))
+
+        def getresponse(self):
+            return SimpleNamespace(status=self.status)
+
+        def close(self):
+            self.seen.append('close')
+
+    def test_the_three_clients_run_at_once_each_in_its_order(self):
+        # Each client waits at a barrier of three: run one after another, the first waits
+        # alone and its wait ends in BrokenBarrierError.
+        together = threading.Barrier(3, timeout=5)
+        seen = []
+
+        def drive(steps, h1, h2, h3):
+            together.wait()
+            seen.append([kind for kind, _ in steps])
+            return {steps[0][0]: len(steps)}
+
+        with mock.patch.object(shots, 'drive', side_effect=drive):
+            kept = shots.drive_together(TRAFFIC, None, None, None)
+        self.assertEqual(sorted(seen), sorted([[k] * sum(1 for s in TRAFFIC if s[0] == k)
+                                               for k in ('h1', 'h2', 'h3')]))
+        self.assertEqual(kept, {k: sum(1 for s in TRAFFIC if s[0] == k)
+                                for k in ('h1', 'h2', 'h3')})
+
+    def test_a_client_that_fails_is_raised_after_the_others_end(self):
+        ended = []
+
+        def drive(steps, h1, h2, h3):
+            if steps[0][0] == 'h2':
+                raise RuntimeError('h2 GET /x: 500, wanted 200')
+            time.sleep(0.05)
+            ended.append(steps[0][0])
+            return {}
+
+        with mock.patch.object(shots, 'drive', side_effect=drive):
+            with self.assertRaisesRegex(RuntimeError, 'h2 GET /x'):
+                shots.drive_together(TRAFFIC, None, None, None)
+        self.assertEqual(sorted(ended), ['h1', 'h3'])
+
+    def test_the_lab_link_is_delayed_by_netem(self):
+        words = []
+        shots.delay_link(lambda *cmd: words.append(cmd))
+        self.assertEqual(words, [('tc', 'qdisc', 'add', 'dev', 'tap0', 'root', 'netem',
+                                  'delay', '%dms' % shots.LAB_DELAY_MS)])
+        self.assertGreaterEqual(shots.LAB_DELAY_MS, 100)
+
+    def test_a_held_stream_is_open_inside_the_with_and_closed_after(self):
+        seen = []
+        with shots.HeldStream('192.0.2.1', '/log', self.Connection(200, seen)):
+            self.assertEqual(seen, [('connect', '192.0.2.1'),
+                                    ('GET', '/log', 'text/event-stream')])
+        self.assertEqual(seen[-1], 'close')
+
+    def test_a_held_stream_refused_is_an_error_and_closed(self):
+        seen = []
+        with self.assertRaises(RuntimeError):
+            with shots.HeldStream('192.0.2.1', '/log', self.Connection(404, seen)):
+                seen.append('inside')
+        self.assertNotIn('inside', seen)
+        self.assertEqual(seen[-1], 'close')
 
     def test_steps_run_in_order_and_h2_requests_go_as_one_batch(self):
         fake = Recorder(TRAFFIC)
@@ -210,7 +296,7 @@ class ArgsTest(unittest.TestCase):
             shots.parse_args(['--live-ntp', '--lan-tap', 'tap-lan'])
 
     def test_the_display_size(self):
-        self.assertEqual(shots.parse_args([]).display, (800, 480))
+        self.assertEqual(shots.parse_args([]).display, (1280, 800))
         self.assertEqual(shots.parse_args(['--display', '640x400']).display, (640, 400))
 
     def test_a_bad_display_size_is_refused(self):
@@ -410,11 +496,14 @@ class AnimationTest(unittest.TestCase):
         self.assertIn(b'\x21\xf9\x04\x04' + shots.LAST_FRAME_CS.to_bytes(2, 'little'), data)
 
     def test_leading_firmware_pictures_are_left_out(self):
-        def picture(colors):  # a row of `colors` pixels, each a color of its own
-            return (colors, 1, b''.join(bytes([i, 0, 0]) for i in range(colors)))
-        logo = picture(shots.GRID_MAX_COLORS + 1)
+        def picture(colors, first=0):  # a row of `colors` pixels, each a color of its own
+            return (colors, 1, b''.join(bytes([first + i, 0, 0]) for i in range(colors)))
+        logo = picture(shots.GRID_MAX_COLORS + 1, first=100)  # a corner no other has
         text = picture(shots.GRID_MAX_COLORS)
-        self.assertEqual(shots.firmware_frames([logo, logo, text, logo]), 2)
+        self.assertEqual(shots.firmware_frames([logo, logo, text, text]), 2)
+        # The zoned display: many colors, its corner the last picture's.
+        zoned = picture(shots.GRID_MAX_COLORS + 40)
+        self.assertEqual(shots.firmware_frames([logo, zoned, zoned]), 1)
         self.assertEqual(shots.firmware_frames([text, logo]), 0)
         self.assertEqual(shots.firmware_frames([logo]), 0)  # never the last picture
         text_b = (text[0], 1, text[2][3:] + text[2][:3])  # the same colors, moved

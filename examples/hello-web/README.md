@@ -97,10 +97,16 @@ sources added and replaced, their kisses and selection, the clock's step, and on
 the time from the RTC and the move from it to NTP's (by how much), the lease and the
 carrier, at info and above (NTP's from debug). On Linux they go to stderr, coloured on a
 terminal and plain otherwise (or with `NO_COLOR`); on the image to the serial console in
-colour, and when the firmware has a display, to the screen too: the same lines in the same
-colours under a status line (the address, the time, requests served, and "ntp not
-synchronized" or the clock's offset after the last adjustment, with the stratum, its age
-and the server it was made from, or "past holdover"; then a kiss-o'-death, while not
+colour, and when the firmware has a display, to the screen too, as zones
+(`web::zoned_display`, canvas's zoned sink): a waterfall of the last four seconds with a
+lane per category, and the zones Web, Network and Time, where each operation is a line
+with an activity ring while it runs and a check or a cross when it ends, its start time,
+label, state and ticking duration, a live line pinned at its zone's foot until it ends; in
+the colours of one theme (`colors.cpp`, checked when it compiles for contrast and colour
+blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen and the
+browser match. Above them a status bar (the address, the time, requests served, and "ntp
+not synchronized" or the clock's offset after the last adjustment, with the stratum, its
+age and the server it was made from, or "past holdover"; then a kiss-o'-death, while not
 synchronized or for ten minutes after it came, as the display's columns allow). On the
 image the clock starts at the firmware's RTC and gives its time at once: `/now` answers it
 with `"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
