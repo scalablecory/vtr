@@ -209,8 +209,8 @@ library.
 ## Use the real card
 
 On a PC the firmware has given the card its address, and `e1000::card` finds it on the PCI
-bus. It is the driver, its memory and its interrupt in one object. This tests the socket of
-every card in the machine that has one kind of chip:
+bus. It is the driver, its memory and its interrupt in one object. This tests the socket
+of every card in the machine that has one kind of chip:
 
 <!-- example: examples/e1000_pc.cpp#cards -->
 ```cpp
@@ -279,9 +279,9 @@ the network of one card does not have:
 3 cards
 ```
 
-- **Name the card among the sources of `run`,** as `card` is here: that is where its frames
-  are taken. The interrupt only wakes the processor. Two cards at once are two objects,
-  and both are named; they may share a line.
+- **Name the card among the sources of `run`,** as `card` is here: that is where its
+  frames are taken. The interrupt only wakes the processor. Two cards at once are two
+  objects, and both are named; they may share a line.
 - **A card without an interrupt works too:** leave `.interrupt` out, and the processor
   wakes 10,000 times a second to look. A line that never fires loses no frame either, but
   one may come a second late: the card is looked at once a second in any case.
@@ -386,8 +386,8 @@ after 0 frames: the card does not come out of its reset
   destructor does it too, so make the card after the buffers. When it is still there and
   does not react, the program stops with a panic: the card could write into that memory at
   any time. A card that is gone cannot, and there `shutdown` just works.
-- **`start` holds the processor,** for microseconds when all is well and for 1.5 seconds at
-  most with a broken card. Nothing else of your program runs meanwhile.
+- **`start` holds the processor,** for microseconds when all is well and for 1.5 seconds
+  at most with a broken card. Nothing else of your program runs meanwhile.
 
 ## Testing your program
 

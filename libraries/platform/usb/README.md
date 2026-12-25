@@ -46,6 +46,8 @@ it in use.
   go of another. `usb::socket` says where a device is, `usb::text` says it in words.
 - `usb::stick`: a taker that is a block device, whichever stick is plugged in: the first
   one, or the one that the program's coroutine recognizes by reading it.
+- `usb::keyboards`: a taker that is every keyboard that is plugged in, as one queue of
+  the keys that were pressed. Keyboards come and go under it.
 - `usb::hid::keyboard`: a keyboard in the HID boot protocol (8-byte reports turned into
   press and release events with US-layout characters, a bounded event ring). Reports
   with an error usage (ErrorRollOver, POSTFail, ErrorUndefined) keep the state; a usage
@@ -106,6 +108,8 @@ Footprint gate: `usb_footprint`.
   has its bodies.
 - `include/vtr/usb/stick.hpp`: `stick` and `stick_choice`;
   `include/vtr/usb/detail/stick_impl.hpp` has its bodies.
+- `include/vtr/usb/keyboards.hpp`: `keyboards`, `key` and `keyboards_stats`;
+  `include/vtr/usb/detail/keyboards_impl.hpp` has its bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
 - `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
@@ -152,7 +156,8 @@ Footprint gate: `usb_footprint`.
   `vtr/allocators/testing/refused_frames.hpp`, a default pool that a test can empty.
 - `tests/usb_shared_bus_test.cpp`: two hubs, one behind the other, on a `shared_bus`.
 - `tests/usb_root_watch_test.cpp`: `root_watcher` on a controller with one port.
-- `tests/usb_sockets_test.cpp`: `sockets` and `stick` on a controller with one port.
+- `tests/usb_sockets_test.cpp`: `sockets` and `stick` on a controller with one port, and
+  `tests/usb_keyboards_test.cpp`: `keyboards` there, behind a hub.
 
 ## Ownership, cancellation, allocation
 
@@ -263,7 +268,9 @@ holds one slot of an image's exception pool, and leaves through `run()`; later o
 dropped. A refused frame or an empty pool inside it is not thrown: the device is told once
 as `failed(no_buffer_space)` and tried again. `run()` itself throws `out_of_space` when it
 has no buffer or frame to begin with. `stick::find_medium()` passes on what the program's
-choice throws, and that stick is given up.
+choice throws, and that stick is given up. `keyboards::pressed()` returns `canceled` and
+`no_buffer_space` (another one waits), and throws `out_of_space` when its frame is
+refused; no failure of a keyboard comes out of it, but is counted (`retries`).
 
 An `enumerate` that ends early in any way may leave the device at address 0, where it
 would answer for the next one: its port is disabled before another is reset. `enumerate`
@@ -367,8 +374,13 @@ the hubs and root ports on it, and has no `reset_port`.
   | supervisor with `root_path`, between looks; recovering | 1,040; 4,432, 6 | 1,720; 3,648, 63 |
   | supervisor with `hub_path`, between looks; recovering | 1,592; 6,208, 22 | 1,720; 3,888, 204 |
 
-  On a `shared_bus` a hub's enumeration that waits for its turn holds 3,200 bytes with
-  Clang. `tests/frames.json`, `tests/mass_storage_frames.json`,
+- `keyboards`: 512 keys wait, 4.5 KB in the object, and the newest is dropped and counted
+  when they are full. Each keyboard has a task, of at most 1,536 bytes with Clang and 1,600
+  with GCC, and one buffer of the program's pool, for as long as it is plugged in;
+  `pressed()` has one frame while it runs (`tests/keyboards_frames.json`,
+  `usb_keyboards_frames`).
+- Frames on a `shared_bus`: a hub's enumeration that waits for its turn holds 3,200 bytes
+  with Clang. `tests/frames.json`, `tests/mass_storage_frames.json`,
   `tests/shared_bus_frames.json`, `tests/root_watch_frames.json` and
   `tests/sockets_frames.json` hold the frames to their sizes (`usb_frames`,
   `usb_mass_storage_frames`, `usb_shared_bus_frames`, `usb_root_watch_frames`,
@@ -487,9 +499,10 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
-one for `sockets` and `stick`. The examples of the usage guide run as tests, and
-`kernel_guides_raspi3b_qemu` (`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`.
-The cases of each test, and which mutation spec is its, are in `tests/README.md`.
+one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
+of the usage guide run as tests, and `kernel_guides_raspi3b_qemu`
+(`platforms/aarch64-kernel`) types on `examples/usb_pi.cpp`. The cases of each test, and
+which mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

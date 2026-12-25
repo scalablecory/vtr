@@ -70,6 +70,12 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND usb_frames_key AND TARGET usb_tes
     $<TARGET_FILE:usb_sockets_test> ${usb_frames_key})
   set_tests_properties(usb_sockets_frames PROPERTIES
     LABELS "build-target:usb_sockets_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
+  add_test(NAME usb_keyboards_frames COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/frames/frames.py check
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/keyboards_frames.json
+    $<TARGET_FILE:usb_keyboards_test> ${usb_frames_key})
+  set_tests_properties(usb_keyboards_frames PROPERTIES
+    LABELS "build-target:usb_keyboards_test" TIMEOUT 60 SKIP_RETURN_CODE 77)
 endif()
 vtr_fuzz(NAME usb_descriptor_fuzz SOURCES fuzz/descriptor_fuzz.cpp DEPS usb
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

@@ -64,6 +64,8 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 - `include/vtr/pci/testing/sim_config.hpp`: the simulated configuration space.
 - `include/vtr/pci/testing/sim_slots.hpp`: a simulated PC's slots, for the models of cards
   under a `host`: register windows, bus mastering, MSI and MSI-X, a card pulled out.
+- `include/vtr/pci/testing/sim_pc.hpp`: what the drivers' simulated PCs share: a `host`
+  over those slots, the memory that the cards reach, and an event source for a program.
 
 ## Ownership, cancellation, allocation
 
@@ -122,8 +124,9 @@ its memory decoding is as it was. All else returns values: `send_interrupts` giv
   answer, and returns how many that are. `subtree_restore` waits for each level.
 - **BAR sizing briefly disables decoding** (`read_bar`): meant for boot. `host::open` and
   `host::send_interrupts` do it, so no driver may run on that function.
-- **A card that was pulled out gets one BAR back.** `register_window::before` restores the
-  driver's own registers; firmware's other addresses on that function are lost.
+- **A card that was pulled out gets two BARs back at most.** `register_window::before`
+  restores the driver's own registers and the MSI-X table; firmware's other addresses on
+  that function are lost.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge), and `restore_subtree` as long again for each level of links below; a
   cooperative caller at run time drives `secondary_reset` and `subtree_restore` from its

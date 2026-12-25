@@ -209,8 +209,8 @@ guides: usb: port 8, USB 2: 0409:55aa, a hub
   such a machine. With `noncoherent_dma`, which is the true one for a Raspberry Pi 4B or
   5, the program does not compile. On the Pi 5 the USB chip is no PCI device of its own
   either: it is a part of RP1, and `pc.first` does not find it.
-- `xhci::host`, which the bench above uses, is the driver without all this: you give it the
-  registers and the memory. Take it for a controller that is not on PCI.
+- `xhci::host`, which the bench above uses, is the driver without all this: you give it
+  the registers and the memory. Take it for a controller that is not on PCI.
 
 ## Notice what comes and goes
 

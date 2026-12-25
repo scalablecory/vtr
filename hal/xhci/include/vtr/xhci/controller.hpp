@@ -9,7 +9,7 @@
 // with `usb` among the sources of exec::run. The class drivers and usb::sockets run over it as over
 // a `host` (xhci.hpp), which does the work, and stays for a controller that is not on PCI or whose
 // memory comes from elsewhere. Its memory comes from the page heap: 8 KB and what the controller
-// asks for at the start, then 12 KB or so for each device, and goes back with the device or at
+// asks for at the start, then 16 KB for each device, and goes back with the device or at
 // shutdown().
 //
 // The start is no coroutine, and the core waits for the controller. One that works is ready within

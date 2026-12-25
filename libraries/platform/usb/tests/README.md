@@ -178,6 +178,14 @@ stick exchanged during a write, a read that failed just before the pull, the fra
 waiting hub holds, and the words for sockets and devices. On `xhci`'s model a hub of USB 3
 has both its halves.
 
+## usb_keyboards_test
+
+`tests/usb_keyboards_test.cpp`, 9 cases of `keyboards` under `sockets`, over the simulated
+host with a hub: the keys of two keyboards in order, each with its socket; one pulled out
+with keys waiting, and back; a full queue; a wait that is canceled, and a second one; a
+keyboard that refuses the boot protocol, or finds no buffer or no memory, asked again
+once a second; a device that is no keyboard; the end of the controller.
+
 ## Frames
 
 `usb_frames`, `usb_mass_storage_frames`, `usb_shared_bus_frames`,
@@ -185,6 +193,7 @@ has both its halves.
 `usb_mass_storage_test`, `usb_shared_bus_test`, `usb_root_watch_test` and
 `usb_sockets_test` to `frames.json`, `mass_storage_frames.json`,
 `shared_bus_frames.json`, `root_watch_frames.json` and `sockets_frames.json`.
+`usb_keyboards_frames` does so for `usb_keyboards_test`, with `keyboards_frames.json`.
 
 ## On QEMU
 

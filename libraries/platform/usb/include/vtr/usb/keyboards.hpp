@@ -124,8 +124,8 @@ private:
 
   // Serves a keyboard until it is told to stop, or the controller has stopped.
   task<void> serve(socket at, device found, hid::keyboard_function function);
-  // Starts it. False when that failed.
-  task<bool> begin(node& one, const hid::keyboard_function& function);
+  // Starts it. False when that failed. Not in `serve`'s frame, which is there all the time.
+  [[gnu::noinline]] task<bool> begin(node& one, const hid::keyboard_function& function);
   void collect(node& from) noexcept;
   [[nodiscard]] node* find(socket at) noexcept;
 
