@@ -1,0 +1,207 @@
+// A theme the compiler has checked, light and dark in one.
+//
+//   inline constexpr auto look = theme::from(0x6d28d9);
+//   inline constexpr theme::checked<look> colors;         // compiles, or says why not
+//
+//   draw_text(colors[text][now].pixel<b8g8r8x8>());       // `now` is light or dark
+//   for (const theme::hex each : colors.all<lane>()[now]) // std::array<hex, 8>
+//     ...
+//
+// A theme that breaks a requirement does not compile, and the error names both roles, their
+// colors and the numbers. The whole work is done by the compiler: a role read with [] is its
+// two colors as constants (one, when the mode is a constant too), and nothing else of the
+// theme is in the program.
+//
+// A program with one mode says which, and its colors are plain:
+//
+//   inline constexpr theme::checked<look, theme::dark> night;
+//   draw_text(night[text].pixel<b8g8r8x8>());
+//
+// The compiler's work takes seconds, so a program of many files does it in one of them:
+// declare the colors that the others need in a header, and define them where the theme is.
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string_view>
+
+#include <vtr/theme/check.hpp>
+#include <vtr/theme/derive.hpp>
+#include <vtr/theme/finding.hpp>
+#include <vtr/theme/palette.hpp>
+#include <vtr/theme/recipe.hpp>
+
+namespace vtr::theme {
+
+namespace detail {
+// Which theme it is, and every finding on a line of its own. `what` they are is "" or
+// ", a remark".
+constexpr auto explain(const report& found, mode shown, std::string_view what = "") noexcept {
+  bounded_text<4096> out;
+  out.add(shown == mode::light ? "light theme" : "dark theme").add(what).add(": ");
+  for (const finding& each : found)
+    out.add(&each == found.begin() ? "" : "\n  ").add(describe(each).view());
+  if (found.more > 0)
+    out.add("\n  and ").add_number(static_cast<std::uint64_t>(found.more)).add(" more");
+  return out;
+}
+
+// The theme after part `Part`, and the findings. Compilers limit the steps of one constant
+// expression (clang to about a million), so each part is one.
+template <const addition& Set, const palette& Light, const palette& Dark>
+struct placement;
+template <const recipe& Recipe, mode Mode, int Part = derivation::parts(Recipe) - 1>
+inline constexpr palette derived = [] {
+  palette out = derived<Recipe, Mode, Part - 1>;
+  if constexpr (constexpr const addition* set = derivation::set_of(Recipe, Part); set != nullptr)
+    derivation(Recipe, out)
+        .take(*set, placement<*set, derived<Recipe, mode::light, Part - 1>,
+                              derived<Recipe, mode::dark, Part - 1>>::both);
+  else
+    derivation(Recipe, out).run(Part);
+  return out;
+}();
+template <const recipe& Recipe, mode Mode>
+inline constexpr palette derived<Recipe, Mode, 0> = [] {
+  palette out = nothing_yet(Recipe, Mode);
+  derivation(Recipe, out).run(0);
+  return out;
+}();
+// What category_wheel::choose gives, each attempt an expression of its own.
+template <const category_wheel& Wheel, int Which>
+inline constexpr category_choice attempted =
+    category_wheel::better(attempted<Wheel, Which - 1>, Wheel.attempt(Which));
+template <const category_wheel& Wheel>
+inline constexpr category_choice attempted<Wheel, 0> = Wheel.attempt(0);
+template <const category_wheel& Wheel, int Which = 0>
+consteval const category_choice& chosen() {
+  if constexpr (attempted<Wheel, Which>.good || Which + 1 == category_wheel::most_attempts)
+    return attempted<Wheel, Which>;
+  else
+    return chosen<Wheel, Which + 1>();
+}
+// The colors of a set, chosen once for both modes, given the themes before it: what
+// derivation::place_sets gives.
+template <const addition& Set, const palette& Light, const palette& Dark>
+struct placement {
+  static constexpr derivation::set_look in_light = derivation::look_of(Set, Light);
+  static constexpr derivation::set_look in_dark = derivation::look_of(Set, Dark);
+  static constexpr category_wheel half{Set.who.count, in_light.view()};
+  static constexpr category_wheel wheel = half.with(in_dark.view());
+  static constexpr both_sets both = derivation::sets_of(Set, wheel, chosen<wheel>());
+};
+
+template <const recipe& Recipe, const palette& Colors, int Part>
+inline constexpr report examined =
+    examination(Recipe, Colors, examined<Recipe, Colors, Part - 1>).run(Part);
+template <const recipe& Recipe, const palette& Colors>
+inline constexpr report examined<Recipe, Colors, 0> = examination(Recipe, Colors).run(0);
+
+template <const recipe& Recipe>
+inline constexpr recipe seeds_of = Recipe.seeds_only();
+
+// The library's own colors from the seeds alone. Without overrides the theme has them.
+template <const recipe& Recipe, mode Mode>
+consteval const palette& from_seeds() {
+  if constexpr (Recipe.replacements.count == 0)
+    return derived<Recipe, Mode, derivation::core_parts - 1>;
+  else
+    return derived<seeds_of<Recipe>, Mode>;
+}
+template <const recipe& Recipe, int Which>
+inline constexpr const both_sets& probed =
+    placement<probes[Which], from_seeds<Recipe, mode::light>(),
+              from_seeds<Recipe, mode::dark>()>::both;
+
+template <const recipe& Recipe, const palette& Colors>
+consteval report whole_report() {
+  report out = examined<Recipe, Colors, examination::parts(Recipe) - 1>;
+  if constexpr (Recipe.expected != 0)
+    compare_fingerprint(out, Recipe,
+                        fingerprint_of(from_seeds<Recipe, mode::light>(),
+                                       from_seeds<Recipe, mode::dark>(), probed<Recipe, 0>,
+                                       probed<Recipe, 1>));
+  return out;
+}
+
+template <const recipe& Recipe, mode Mode>
+inline constexpr report findings_of = whole_report<Recipe, derived<Recipe, Mode>>();
+// Worked out only in a program that reads them, or whose recipe wants none.
+template <const recipe& Recipe, mode Mode>
+inline constexpr report remarks_of = remarks(Recipe, derived<Recipe, Mode>);
+
+// The colors of a theme that passes; the only way to them, so that nothing reads others.
+//
+// The message is a C++26 feature that both compilers have in C++23 with a warning.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Wc++26-extensions"
+template <const recipe& Recipe, mode Mode>
+consteval const palette& passed() {
+  static_assert(findings_of<Recipe, Mode>.ok(), explain(findings_of<Recipe, Mode>, Mode));
+  if constexpr (Recipe.without_remarks)
+    static_assert(remarks_of<Recipe, Mode>.ok(),
+                  explain(remarks_of<Recipe, Mode>, Mode, ", a remark"));
+  return derived<Recipe, Mode>;
+}
+#pragma GCC diagnostic pop
+
+// Not constexpr: calling it stops a constant expression, and its name is the message.
+inline void the_theme_has_no_such_role_add_it_to_the_recipe() {}
+} // namespace detail
+
+// The theme of a recipe: checked<look> has both modes, checked<look, dark> the one. `Recipe`
+// is a constexpr variable with static storage: at namespace scope, or `static constexpr` in a
+// function.
+template <const recipe& Recipe, mode... Only>
+struct checked;
+
+// One mode, and only that one is checked. A role gives a hex.
+template <const recipe& Recipe, mode Mode>
+struct checked<Recipe, Mode> {
+  static constexpr const palette& colors = detail::passed<Recipe, Mode>();
+  // What is no fault but worth knowing (check.hpp). The compiler prints none of it by itself:
+  // recipe::no_remarks makes it do so.
+  static constexpr const report& remarks = detail::remarks_of<Recipe, Mode>;
+
+  consteval checked() { (void)detail::passed<Recipe, Mode>(); }
+
+  // The color of a role. A role the theme does not have does not compile.
+  consteval hex operator[](const role& who) const {
+    const int at = colors.index(who);
+    if (at < 0)
+      detail::the_theme_has_no_such_role_add_it_to_the_recipe();
+    return colors.value[at];
+  }
+
+  // The colors of a set, for a loop at run time.
+  template <const role_set& Set>
+  [[nodiscard]] static consteval std::array<hex, static_cast<std::size_t>(Set.count)> all() {
+    std::array<hex, static_cast<std::size_t>(Set.count)> out{};
+    for (int i = 0; i < Set.count; ++i)
+      out[static_cast<std::size_t>(i)] = checked{}[Set[i]];
+    return out;
+  }
+};
+
+// Both modes. A role gives a by_mode<hex>, to index with the mode that shows.
+template <const recipe& Recipe>
+struct checked<Recipe> {
+  static constexpr checked<Recipe, mode::light> in_light{};
+  static constexpr checked<Recipe, mode::dark> in_dark{};
+
+  // Both are checked where the object is made, read or not.
+  consteval checked() {
+    (void)detail::passed<Recipe, mode::light>();
+    (void)detail::passed<Recipe, mode::dark>();
+  }
+
+  consteval by_mode<hex> operator[](const role& who) const { return {in_light[who], in_dark[who]}; }
+
+  template <const role_set& Set>
+  [[nodiscard]] static consteval auto all() {
+    return by_mode{in_light.template all<Set>(), in_dark.template all<Set>()};
+  }
+};
+
+} // namespace vtr::theme

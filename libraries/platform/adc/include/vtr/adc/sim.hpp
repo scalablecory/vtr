@@ -9,6 +9,8 @@
 //   fail_next(error::conversion)  the next operation's first conversion is flagged
 //   fail_next(error::timeout)     the next operation's conversions never come; it ends at
 //                                 its bound
+//   fail_next(error::samples_lost)  the next capture has a gap (discontinuity), as if the
+//                                 program had come too late; a read has none to lose
 #pragma once
 
 #include <array>
@@ -150,7 +152,7 @@ public:
       input_uv_[input] = microvolts;
   }
   // The next operation to start fails: conversion (its first conversion flagged) or
-  // timeout (no conversion comes).
+  // timeout (no conversion comes). samples_lost: the next capture to start has a gap.
   void fail_next(error why) noexcept { fail_ = why; }
   // Conversions made, the lost ones included.
   [[nodiscard]] std::uint64_t conversions() const noexcept { return conversions_; }
@@ -225,7 +227,9 @@ bool converter<Inputs, Depth>::poll() noexcept {
       started_ = now_;
       never_ = fail_ == error::timeout;
       flagged_ = fail_ == error::conversion;
-      fail_ = {};
+      s->payload.gap = fail_ == error::samples_lost && s->payload.samples != 0;
+      if (fail_ != error::samples_lost || s->payload.gap)
+        fail_ = {};
       const std::uint32_t n = s->payload.samples == 0 ? 1 : s->payload.samples;
       deadline_ =
           now_ + opts_.conversion + period(s->payload) * (2 * std::int64_t{n}) + opts_.slack;

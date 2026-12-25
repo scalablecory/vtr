@@ -35,6 +35,13 @@
 //                           recovery (nine clocks, then STOP) did not free it; nothing
 //                           was sent
 //   timeout, fault          the controller's own bound expired, or it failed
+//   late                    the program polled the bus too late to go on, so a repeated START
+//                           would have been a STOP and a START, and what followed another
+//                           transaction. Whether it ran is not known. With a write segment
+//                           that did more than name a register, read back first; else the
+//                           caller may retry
+//   timed_out               no controller's: io::within gives it, when the program's limit
+//                           ended the transaction
 //
 // Operations follow the async-io rules (vtr/io/concepts.hpp) as SPI's do: the
 // transaction owns the lease until its terminal completion, which returns it; a
@@ -68,6 +75,8 @@ enum class error : std::uint8_t {
   arbitration_lost,      // another controller won the bus
   clock_stretch_timeout, // a target held SCL low past the controller's bound
   bus_stuck,             // a line held low that recovery did not free
+  late,                  // poll() came too late for a repeated START
+  timed_out,             // the program's own limit passed (io::within)
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -91,11 +100,16 @@ enum class error : std::uint8_t {
   case error::nack_data:
     return "the device refused a byte that was written to it";
   case error::arbitration_lost:
-    return "another controller took the bus";
+    return "another controller took the bus, or a line is held low: look for a short or a "
+           "missing pull-up";
   case error::clock_stretch_timeout:
     return "a device held the clock line low for too long";
   case error::bus_stuck:
     return "a line of the bus stays low: look for a short, a missing pull-up or a stuck device";
+  case error::late:
+    return "the program came too late to go on with this transfer: poll the bus more often";
+  case error::timed_out:
+    return "it did not answer in time";
   }
   return "unknown error";
 }

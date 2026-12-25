@@ -205,24 +205,7 @@ the bass in check, comes with [`contour`](../contour/USAGE.md).
 A failure stops the effect and stays: each later `process` returns the same one, until
 `reset`, which also forgets the sound so far. The frames before it are done, and
 `produced` says how many; this sound is mono, where a frame is a sample. For more
-channels, multiply by their number.
-
-<!-- example: examples/process_refused.cpp#why -->
-```cpp
-const char* why(audio::error e) {
-  switch (e) {
-  case audio::error::nonfinite_input:
-    return "a sample is infinite, or not a number";
-  case audio::error::malformed_view:
-    return "a block does not hold whole frames";
-  case audio::error::arithmetic_overflow:
-  case audio::error::output_overflow:
-    return "the sound has grown out of all bounds";
-  default:
-    return "the program uses the effect wrongly";
-  }
-}
-```
+channels, multiply by their number. `describe` has the reason in words:
 
 <!-- example: examples/process_refused.cpp#block -->
 ```cpp
@@ -232,7 +215,7 @@ while (!left.empty()) {
   const auto done = effect.process(left, left);
   left = left.subspan(done.produced);
   if (done.why == audio::reason::failed) {
-    std::printf("after %zu samples: %s\n", done.produced, why(done.detail.code));
+    std::printf("after %zu samples: %s\n", done.produced, describe(done.detail.code));
     left[0] = 0; // silence for the bad one
     left = left.subspan(1);
     effect.reset(); // forgets the failure, and the sound before it

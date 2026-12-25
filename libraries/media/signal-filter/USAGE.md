@@ -163,27 +163,24 @@ for a sensor that stands at `level`, give a low-pass the history
 
 `validate` looks at five numbers, and `advance` does so again for each sample. A sample
 that is refused leaves the state as it was: leave it out, and the next one goes through.
+`describe` has the reason in words:
 
-<!-- example: examples/filter_refused.cpp#why -->
+<!-- example: examples/filter_refused.cpp#refused -->
 ```cpp
-const char* why(filter::section_error e) {
-  switch (e) {
-  case filter::section_error::unstable_poles:
-    return "it would grow louder without end; are the signs of a1 and a2 right?";
-  case filter::section_error::nonfinite_coefficients:
-    return "a coefficient is infinite, or not a number";
-  case filter::section_error::nonfinite_input:
-    return "the sample is infinite, or not a number";
-  default:
-    return "the numbers have grown too large";
-  }
-}
+const auto show = [](const char* what, const auto& result) {
+  std::printf("%s: %s\n", what, result ? "fine" : describe(result.error()));
+};
+show("the notch", filter::validate({0.940809, -1.522261, 0.940809, -1.522261, 0.881619}));
+show("with other signs", filter::validate({0.940809, -1.522261, 0.940809, 1.522261, -0.881619}));
+filter::section_state state;
+show("a sample of 1/0", filter::advance({}, state, INFINITY));
+show("the sample after it", filter::advance({}, state, 0.5));
 ```
 
 <!-- output: examples/filter_refused.out -->
 ```text
 the notch: fine
-with other signs: it would grow louder without end; are the signs of a1 and a2 right?
+with other signs: the filter would grow louder without end; are the signs of a1 and a2 right?
 a sample of 1/0: the sample is infinite, or not a number
 the sample after it: fine
 ```

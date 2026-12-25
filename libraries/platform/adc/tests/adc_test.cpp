@@ -236,5 +236,5 @@ TEST_CASE("adc: a channel destroyed under its capture frees the input; the captu
 }
 
 TEST_CASE("adc: each error has a text of its own") {
-  CHECK_EQ(testing::error_text_fault(error::canceled, error::conversion), "");
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::timed_out), "");
 }

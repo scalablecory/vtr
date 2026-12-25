@@ -17,7 +17,9 @@ management system: it reads no ICC profiles. [USAGE.md](USAGE.md) shows it in us
 - gamut checks, clipping and CSS Color 4 gamut mapping;
 - packed pixel formats and quantization;
 - interpolation along CSS Color 4 hue arcs;
-- video Y'CbCr and code values, and BT.2100 HDR (PQ and HLG).
+- video Y'CbCr and code values, and BT.2100 HDR (PQ and HLG);
+- `#rrggbb` text in and out, and `0x1f78b5_srgb` literals;
+- WCAG contrast, colors as the color blind see them, and the strongest chroma at a hue.
 
 ```cpp
 #include <vtr/color/color.hpp>
@@ -29,12 +31,15 @@ auto lab = c::convert<c::lab<c::d50>>(brand, c::bradford{}); // other white: nam
 auto px  = c::encode<c::b8g8r8x8>(c::gamut_map<c::srgb>(c::color<c::display_p3>{0.1f, 0.9f, 0.2f}));
 ```
 
-API (each header's comments are the reference; `vtr/color/color.hpp` includes them
-all): `vtr/color/space.hpp` (`color<Space, T>`, the whites, transfers, RGB definitions
+API (each header's comments are the reference; `vtr/color/color.hpp` includes these
+eight): `vtr/color/space.hpp` (`color<Space, T>`, the whites, transfers, RGB definitions
 and spaces), `convert.hpp` (`convert`, `transform`, the adaptation methods),
 `difference.hpp` (the Delta E formulas), `gamut.hpp` (`in_gamut`, `clip`, `gamut_map`),
 `format.hpp` (packed formats, `encode`, `decode`, quantization), `interpolate.hpp`
-(`mix`), `signal.hpp` (Y'CbCr and code values), `hdr.hpp` (PQ and HLG).
+(`mix`), `signal.hpp` (Y'CbCr and code values), `hdr.hpp` (PQ and HLG). Four more are
+included by name, so a program without them compiles nothing of them: `hex.hpp` (`to_hex`,
+`parse_hex`, `parse_hex_code`, the `_srgb` literal), `contrast.hpp` (`contrast`,
+`luminance`), `vision.hpp` (`simulate`, `vision_matrix`), `gamut_edge.hpp` (`max_chroma`).
 
 How conversion works: every space names a parent and one step to it (a matrix, or a
 pair of functions); the roots are `xyz<W>`. `convert<Dst>` climbs from the source to the
@@ -60,12 +65,14 @@ colors of one strength, and what gamut mapping does), `examples/color_text.cpp`
 `examples/color_panel.cpp` (a custom RGB space, a table of pixels at compile time),
 `examples/color_lab.cpp` (chromatic adaptation).
 
-Untrusted input: none (numbers, not bytes; `load` and `decode` accept every bit pattern).
+Untrusted input: color text (`parse_hex`), fuzzed by `color_hex_fuzz`; `load` and `decode`
+accept every bit pattern.
 Footprint gate: `color_footprint`.
 
 ## Files
 
-- `include/vtr/color/color.hpp`: includes every part; each can also be included alone.
+- `include/vtr/color/color.hpp`: includes every part but `hex.hpp`, `contrast.hpp`,
+  `vision.hpp` and `gamut_edge.hpp`; each can also be included alone.
 - `include/vtr/color/space.hpp`: color values, `mat3`, whites, transfers, RGB
   definitions and the spaces, as compile-time tags with a parent and one step.
 - `include/vtr/color/convert.hpp`: the conversion planner and the chromatic adaptation
@@ -78,6 +85,12 @@ Footprint gate: `color_footprint`.
   and code values.
 - `include/vtr/color/hdr.hpp`: PQ and HLG transfers, the BT.2100 spaces and the HLG
   OOTF.
+- `include/vtr/color/hex.hpp`: `#rrggbb` text and the `_srgb` literal, on `charconv`.
+- `include/vtr/color/contrast.hpp`: WCAG 2's relative luminance and contrast ratio.
+- `include/vtr/color/vision.hpp`: protan, deutan and tritan vision simulated, with the
+  published matrices.
+- `include/vtr/color/gamut_edge.hpp`: the largest chroma an RGB space shows at a lightness
+  and hue.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation, no state. `transform::apply`, `encode_row` and `decode_row`
@@ -90,6 +103,7 @@ overlap (in-place conversion included): convert into a separate buffer.
   need about 13.
 - Every conversion is a fixed sequence of steps (`plan_length`, at most one per space on
   the path); nothing loops on input values except inside `fmath` (bounded there).
+- `max_chroma` runs at most 15 steps out and 12 halvings.
 - `float` colors are converted in double and rounded once; `T` is float or double only.
 
 ## Known hazards
@@ -110,6 +124,11 @@ overlap (in-place conversion included): convert into a separate buffer.
   must be encoded (to `rec2100_pq`) before it is stored.
 - **`gamut_map` works under D65.** Source and destination must share Oklch's white;
   for a D50 or ACES-white source, convert with an adaptation first.
+- **A simulated vision is an average, and tritan's is an approximation.** The authors of
+  the matrices validated protan and deutan vision with observers, not tritan. Two colors
+  that stay apart in the simulation are a good sign, not a proof for every person.
+- **`max_chroma` stops where the gamut first ends.** Near blue the edge bends in: at the
+  lightness and hue of `#0000ff` it gives 0.266, though the blue itself has 0.313.
 - **A grey has a hue, and `mix` uses it.** Conversion to LCh gives an achromatic color
   hue 0; to Oklch it leaves greys and white a chroma of a few 1e-8 and hue 89.88. `mix`
   treats only NaN as a missing hue, so set the hue of an achromatic endpoint to NaN to
@@ -145,14 +164,14 @@ overlap (in-place conversion included): convert into a separate buffer.
   keeps footroom and headroom; `clip` before treating them as display values.
 
 ## Not supported
-Text forms (`#rrggbb`, CSS color syntax: `encode` and `decode` with `b8g8r8x8` give the
-number `0xrrggbb`) and named colors; the WCAG contrast ratio (`USAGE.md` writes it out);
-runtime descriptors and processors (ICC profiles, measured displays); constant-luminance
-Y'CbCr (BT.2020 CL) and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR
-tone mapping (BT.2390 EETF) and the HLG OOTF's black lift (display black is taken as 0);
-color appearance models (CIECAM02, CAM16 beyond its adaptation matrix); spectral data;
-alpha as part of a color (formats take it separately) and premultiplied alpha; lookup
-tables, SIMD or float-only fast paths; floating-point pixel formats (half floats).
+CSS color syntax beyond `#rgb` and `#rrggbb` (`rgb()`, `oklch()`, an alpha channel) and
+named colors; the APCA contrast (its license allows web content only); runtime descriptors
+and processors (ICC profiles, measured displays); constant-luminance Y'CbCr (BT.2020 CL)
+and ICtCp; chroma subsampling and siting (signals are 4:4:4); HDR tone mapping (BT.2390
+EETF) and the HLG OOTF's black lift (display black is taken as 0); color appearance models
+(CIECAM02, CAM16 beyond its adaptation matrix); spectral data; alpha as part of a color
+(formats take it separately) and premultiplied alpha; lookup tables, SIMD or float-only
+fast paths; floating-point pixel formats (half floats).
 
 ## Verification
 `color_test` checks every space's coordinates against an independent mpmath reference
@@ -160,8 +179,11 @@ tables, SIMD or float-only fast paths; floating-point pixel formats (half floats
 (the sRGB matrix, Oklab, CIEDE2000's 34 pairs, the colour bars, BT.2408's HDR anchors).
 It also covers round trips through every space and adaptation, compile-time plans and
 refusals, constant evaluation, quantization and every 8-bit and r5g6b5 code, gamut
-mapping, hue arcs, Y'CbCr code values, and PQ and HLG. Per-test evidence is in
-`tests/README.md`.
+mapping, hue arcs, Y'CbCr code values, and PQ and HLG. `color_eye_test` (17 cases) checks
+contrast against WCAG's published ratios, the vision matrices against the authors' table,
+and the gamut edge against the conversion it searches; `color_hex_test` (8 cases) and
+`color_hex_fuzz` the text form. Per-test evidence is in `tests/README.md`, mutations in
+`tests/mutations.json`.
 
 ## Benchmarks
 `benchmarks/color_bench.cpp` (`color_bench`). 2026-12-09, Intel Core i7-4810MQ (Haswell,

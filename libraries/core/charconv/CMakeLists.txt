@@ -8,6 +8,7 @@ vtr_library(NAME charconv KIND portable DEPS core
   SOURCES src/decimal.cpp src/to_double.cpp src/format_double.cpp src/format_fixed.cpp)
 vtr_test(NAME charconv_test SOURCES tests/charconv_test.cpp DEPS charconv)
 vtr_test(NAME charconv_format_test SOURCES tests/charconv_format_test.cpp DEPS charconv)
+vtr_test(NAME charconv_hex_test SOURCES tests/charconv_hex_test.cpp DEPS charconv)
 vtr_test(NAME charconv_fuzz_check_test SOURCES tests/charconv_fuzz_check_test.cpp DEPS charconv)
 vtr_fuzz(NAME charconv_fuzz SOURCES fuzz/charconv_fuzz.cpp DEPS charconv
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
@@ -35,7 +36,8 @@ endif()
 vtr_example(NAME charconv_exact_probe SOURCES tests/charconv_exact_probe.cpp DEPS charconv)
 if(TARGET charconv_exact_probe AND VTR_BUILD_TESTS)
   add_test(NAME charconv_exact_oracle COMMAND ${Python3_EXECUTABLE}
-    ${CMAKE_CURRENT_SOURCE_DIR}/tests/exact_oracle.py $<TARGET_FILE:charconv_exact_probe>)
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/exact_oracle.py ${CMAKE_CROSSCOMPILING_EMULATOR}
+    $<TARGET_FILE:charconv_exact_probe>)
   set_tests_properties(charconv_exact_oracle PROPERTIES
     LABELS "build-target:charconv_exact_probe" TIMEOUT 60)
 endif()

@@ -17,8 +17,8 @@ here knows a board. [USAGE.md](USAGE.md) shows it in use.
   channels that may have overrun flagged.
 
 API: `vtr/sciosense/as6500.hpp` (`vtr::sciosense::as6500`): `config` and `config_image`,
-`converter_for`, the driver `tdc` (`start`, `restart`, `read_channel`, `drain`) and its
-`drain_report`, and the bus constants (`spi_mode_required`, `max_hz`, `t_por_us`,
+`converter_for`, the driver `tdc` (`start`, `restart`, `check`, `read_channel`, `drain`)
+and its `drain_report`, and the bus constants (`spi_mode_required`, `max_hz`, `t_por_us`,
 `fifo_depth`); the header's comments are the contract. `start` runs spiopc_power, tPOR,
 the image written and read back, spiopc_init and tPOR; a read-back of all zeros or all
 ones is `wrong_id`, any other difference `verify_failed`, and measurement is then not
@@ -80,15 +80,14 @@ waits: tPOR (100 us) after the reset and after init, two per `start`, one per
   out; a transfer that fails after that has taken results the driver never saw
   (`lost_bursts` counts such drains). Results of the rounds before it went to the sink.
 - **An absent converter reads as empty.** With nothing on MISO, and MISO pulled up, every
-  result reads 0xFFFFFF, the empty marker. `start`'s read-back catches a converter that is
-  missing at start; one that drops off later looks like one with no edges. So does one
-  that lost its power for a moment: it comes back with no configuration and does not
-  measure.
-- **A MISO that is held low reads as edges.** Six zero bytes are a valid result, index 0
-  and time 0. With MISO low (a short circuit, or a loose wire on an input that is pulled
-  down) every `drain` runs to its bound, gives such results on all four channels, whether
-  enabled or not, and sets `full` and `pending`. Pull MISO up, and take `full` for an
-  error where a full FIFO is not expected.
+  result reads 0xFFFFFF, the empty marker, so `drain` succeeds with no edges. So it does
+  with a converter that lost its power for a moment: it comes back with no configuration
+  and does not measure. `check` tells both from a quiet input; call it when edges that
+  are expected do not come.
+- **Four edges at index 0 and time 0 are taken for a short circuit.** 24 zero bytes are
+  what a MISO that is held low reads, and also four valid results at the same picosecond
+  of index 0. `drain` gives `wrong_id` for both. `read_channel` sees six bytes and cannot
+  tell: with MISO low it gives an edge at index 0 and time 0 each time.
 - **An unused RSTIDX pin counts.** `config::rstidx_pin` is on by default. An input that
   nothing drives can restart the index at any time: tie it low, or turn it off.
 - **The FIFO's rounds do not pair channels.** The nth result of one channel and the nth of
@@ -125,12 +124,14 @@ DS000640 v4-00 disagrees with itself in places; these are open until the bench (
 - An interval between two edges as a number: the program subtracts two results.
 
 ## Verification
-- `sciosense_test` (18 cases): the configuration image and its refusals, `start`'s
-  sequence and waits and what each way of failing returns, `read_channel`, and `drain`:
-  its order, bound, flags and errors. Case by case: [tests/README.md](tests/README.md).
+- `sciosense_test` (24 cases): the configuration image and its refusals, `start`'s
+  sequence and waits and what each way of failing returns, `check`, `read_channel`, and
+  `drain`: its order, bound, flags and errors, a held MISO among them. Case by case:
+  [tests/README.md](tests/README.md).
 - `sciosense_as6500_fuzz`: a converter whose every MISO byte (and bus faults) come from
-  the input; `start` succeeds only on a matching read-back, `drain` stays within its
-  bound, every result delivered is in range for the configuration.
+  the input; `start` succeeds only on a matching read-back, `check` ends what it began
+  only with `restarted`, `drain` stays within its bound, every result delivered is in
+  range for the configuration.
 - The mutation specs, each killed by `sciosense_test`, are in `tests/mutations.json`.
 
 ## Benchmarks

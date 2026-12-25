@@ -1,14 +1,14 @@
-$ x509_first leaf.der 2026-12-24
+$ x509_first site.pem 2026-12-24
 for example.com
 for www.example.com
 for *.wild.example.com
-good from 2025-06-01 until 2029-06-01 00:00:00 UTC
-on 2026-12-24 00:00:00: still good
-$ x509_first leaf.der 2030-01-01
+from 2025-06-01 until 2029-06-01 00:00:00 UTC: still good
+from 2025-01-01 until 2030-01-01 00:00:00 UTC: still good
+$ x509_first site.pem 2029-06-02
 for example.com
 for www.example.com
 for *.wild.example.com
-good from 2025-06-01 until 2029-06-01 00:00:00 UTC
-on 2030-01-01 00:00:00: NOT GOOD
-$ x509_first leaf.pem
-leaf.pem: unexpected_tag
+from 2025-06-01 until 2029-06-01 00:00:00 UTC: NOT GOOD
+from 2025-01-01 until 2030-01-01 00:00:00 UTC: still good
+$ x509_first site.key
+site.key:1: this is a private key, and a certificate was wanted: keep the key to yourself

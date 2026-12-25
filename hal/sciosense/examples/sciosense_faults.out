@@ -7,5 +7,6 @@ right after:    0 edges
 bus trouble:    1 edges, then: the transfer did not finish in time: on I2C, a device may hold the clock line
 once more:      1 edges
 power back:     0 edges
+asked:          the device lost its settings: start it again
 started again:  it measures
-short circuit:  68 edges, and more may be lost
+short circuit:  0 edges, then: another part answers here, or nothing is connected: check the wiring

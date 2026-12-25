@@ -282,14 +282,6 @@ struct ack {
   frame_type request{}; // the type of the request acknowledged
 };
 
-enum class fault : std::uint8_t {
-  bad_crc = 1,
-  unknown_type = 2,
-  bad_argument = 3,
-  busy = 4,
-  update_failed = 5,
-};
-
 struct error_reply {
   static constexpr frame_type type = frame_type::error;
   hatproto::fault fault = hatproto::fault::bad_argument;

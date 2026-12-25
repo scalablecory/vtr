@@ -3,35 +3,21 @@
 #pragma once
 
 #include <vtr/coro/task.hpp>
-#include <vtr/exec/executor.hpp>
-#include <vtr/gpio/edge.hpp>
+#include <vtr/gpio/button.hpp>
+#include <vtr/io/timer.hpp>
 
 // guide: lamp
-// The button connects its pin to ground, so pressed is low. Its contacts bounce: one press
-// is a burst of edges. Returns the error that ended it, which is `canceled` when `stop` was
-// requested.
-vtr::task<vtr::gpio::error> lamp_switch(vtr::exec::executor& time,
-                                        vtr::gpio::edge_input auto& button,
+// The button connects its pin to ground. Returns why it ended: `canceled` when `stop` was
+// requested, `unsupported` for a pin that cannot be waited for.
+vtr::task<vtr::gpio::error> lamp_switch(vtr::io::timer_service auto& time,
+                                        vtr::gpio::edge_input auto& pin,
                                         vtr::gpio::digital_output auto& lamp,
-                                        vtr::io::cancel_token stop) {
-  if (const auto armed = button.arm(vtr::gpio::edge::both); !armed)
-    co_return armed.error();
-  bool on = false, was_pressed = false;
-  for (;;) {
-    if (const auto moved = co_await button.wait_edge(stop); !moved)
-      co_return moved.error();
-    for (bool quiet = false; !quiet && !stop.requested();) { // until 20 ms without an edge
-      vtr::io::cancel_source over;
-      const vtr::exec::executor::deadline end(time, over, time.now() + vtr::time::milliseconds(20));
-      const auto again = co_await button.wait_edge(over.token());
-      quiet = !again;
-    }
-    const bool pressed = !button.read();
-    if (pressed && !was_pressed) {
-      on = !on;
-      lamp.write(on);
-    }
-    was_pressed = pressed;
+                                        vtr::io::cancel_token stop = {}) {
+  vtr::gpio::button button(pin, time);
+  for (bool on = true;; on = !on) {
+    if (const auto press = co_await button.pressed(stop); !press)
+      co_return press.error();
+    lamp.write(on);
   }
 }
 // guide: end

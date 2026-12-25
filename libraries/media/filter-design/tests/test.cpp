@@ -2,8 +2,14 @@
 #include <limits>
 #include <vtr/filter_design/bands.hpp>
 #include <vtr/filter_design/design.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::filter_design;
+
+TEST_CASE("design: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_parameter, error::unrepresentable), "");
+}
+
 TEST_CASE("filter-design: normalized bandpass has unity center and bounded parallel cuts") {
   for (double rate : {10000., 11111.25, 48000., 192000.})
     for (double frequency : {40., 120., 1000.}) {

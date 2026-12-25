@@ -1,7 +1,7 @@
-// A hostile AS6500: every byte on MISO comes from the input, and so do bus faults. Whatever
-// it answers, start succeeds only on a read-back equal to the image, a drain ends within
-// its bound of rounds, and every result the driver hands out is in range for its
-// configuration (stop below REFCLK_DIVISIONS, index within its width).
+// A hostile AS6500: every byte on MISO comes from the input, and so do bus faults. Whatever it
+// answers, start succeeds only on a read-back equal to the image, only a check that says
+// `restarted` ends it, a drain ends within its bound of rounds, and every result the driver hands
+// out is in range for its configuration (stop below REFCLK_DIVISIONS, index within its width).
 #include <cstdint>
 #include <cstdlib>
 #include <span>
@@ -53,6 +53,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   for (int round = 0; round < 32 && !dev.done(); ++round) {
     if (!t.started()) {
       (void)t.start(c);
+      continue;
+    }
+    if (round % 7 == 6) { // only lost settings end what start began
+      const auto still = t.check();
+      if (t.started() == (!still && still.error() == sb::device_error::restarted))
+        std::abort();
       continue;
     }
     if (round % 3 == 0) {

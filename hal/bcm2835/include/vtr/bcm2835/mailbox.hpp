@@ -60,6 +60,21 @@ enum class mailbox_error : std::uint8_t {
   abandoned,  // an earlier call is still unanswered: its buffer is still the VideoCore's
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(mailbox_error why) noexcept {
+  switch (why) {
+  case mailbox_error::misaligned:
+    return "the memory for a question to the firmware is not where it may be";
+  case mailbox_error::busy:
+    return "the firmware takes no question now: it is busy with earlier ones";
+  case mailbox_error::no_answer:
+    return "the firmware does not answer";
+  case mailbox_error::abandoned:
+    return "the firmware still owes the answer to an earlier question";
+  }
+  return "unknown error";
+}
+
 // Its calls block: the core does nothing else until the answer or `mailbox_wait`. They are
 // for start-up, before an executor has work that must go on. `Clock` bounds the wait; it
 // must advance by itself, so give the platform's, or leave the default, which counts looks.
@@ -206,6 +221,25 @@ enum class property_error : std::uint8_t {
   tag_unanswered, // the tag's response bit is clear (the firmware does not know it)
   short_value,    // the response's value is shorter than asked
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(property_error why) noexcept {
+  switch (why) {
+  case property_error::no_room:
+    return "the question to the firmware does not fit its memory";
+  case property_error::not_answered:
+    return "the firmware did not understand the question";
+  case property_error::bad_layout:
+    return "the firmware's answer is damaged";
+  case property_error::no_tag:
+    return "the firmware's answer is to another question";
+  case property_error::tag_unanswered:
+    return "the firmware does not know the question: is it older than the board?";
+  case property_error::short_value:
+    return "the firmware's answer is shorter than it should be";
+  }
+  return "unknown error";
+}
 
 // A property request built in, and its response read from, caller-owned memory (16-byte
 // aligned, in memory the VideoCore reaches). Nothing is allocated.

@@ -18,7 +18,7 @@ public:
   static constexpr std::size_t size = 4096, page = 32;
   at24c32(Bus& bus, Delay& delay) : bus_(bus), delay_(delay) {}
 
-  sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
+  [[nodiscard]] sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     while (!data.empty()) {
@@ -35,7 +35,7 @@ public:
     return {};
   }
 
-  sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
+  [[nodiscard]] sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     const std::array<std::uint8_t, 2> from{byte(address >> 8), byte(address)};

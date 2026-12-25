@@ -46,6 +46,21 @@ enum class firmware_refusal : std::uint8_t {
   bad_answer,       // the answer names another id, or contradicts the request
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(firmware_refusal why) noexcept {
+  switch (why) {
+  case firmware_refusal::invalid_argument:
+    return "the firmware cannot be asked this: a number in the question is out of its range";
+  case firmware_refusal::no_device:
+    return "the board has no such device or clock";
+  case firmware_refusal::not_changed:
+    return "the firmware left the device or clock as it was";
+  case firmware_refusal::bad_answer:
+    return "the firmware's answer does not fit the question";
+  }
+  return "unknown error";
+}
+
 struct firmware_error {
   enum class kind : std::uint8_t { mailbox, property, refused } what;
   std::uint8_t code; // a mailbox_error, a property_error or a firmware_refusal
@@ -60,6 +75,19 @@ struct firmware_error {
   }
   friend bool operator==(firmware_error, firmware_error) = default;
 };
+
+// The text of whichever of the three it is.
+[[nodiscard]] constexpr const char* describe(firmware_error why) noexcept {
+  switch (why.what) {
+  case firmware_error::kind::mailbox:
+    return describe(static_cast<mailbox_error>(why.code));
+  case firmware_error::kind::property:
+    return describe(static_cast<property_error>(why.code));
+  case firmware_error::kind::refused:
+    return describe(static_cast<firmware_refusal>(why.code));
+  }
+  return "unknown error";
+}
 
 struct memory_split {
   std::uint32_t base = 0, size = 0;

@@ -24,13 +24,13 @@
 //     segment's DLEN and C = I2CEN | ST (| READ) are written; the controller sends the
 //     repeated START when the last byte is out.
 //   - Too late for that, the controller has sent STOP, and what follows is a new transfer.
-//     The transaction is then fault, and missed_restarts() counts it, unless
+//     The transaction is then `late`, and missed_restarts() counts it, unless
 //     bsc_config::restart_may_become_stop_start allows it. It shows in one of two ways:
 //     DONE is set before the START was queued, and the next segment is not sent; or DONE
 //     and TA are both set on the queued segment (the START was queued while the STOP went
 //     out), which runs to its end, for stopping it could leave a device holding SDA.
 //     A queued segment that ended before any poll saw it under way without DONE cannot be
-//     told from the second: fault as well.
+//     told from the second: `late` as well.
 //   - A read segment's bytes are taken from the FIFO while RXD is set; a read segment
 //     must be the last (the block cannot queue a START behind a read: unsupported).
 //   - DONE ends the transaction: every byte moved and none left in a FIFO is success,
@@ -46,7 +46,7 @@
 // composition that polls later than that can miss the restart, as a late polled one does.
 // It polls the driver when the line fires, re-arms the line afterwards, and disables it
 // before it destroys the driver. The bound stays: with its interrupts lost, a transfer
-// that the FIFO holds completes there (one with a repeated START can be fault), and a
+// that the FIFO holds completes there (one with a repeated START can be `late`), and a
 // longer one is timeout.
 // Failures:
 //   ERR (a NACK) and CLKT (a stretch past TOUT) end it, then C = CLEAR and the status
@@ -111,7 +111,7 @@ struct bsc_config {
   time::duration stretch_bound = time::milliseconds(25); // CLKT (SMBus's tTIMEOUT)
   time::duration slack = time::milliseconds(2);          // added to each transaction's bound
   // Every device on the bus accepts STOP and START where a transaction asks for a repeated
-  // START. Without it a transaction whose START comes too late is fault. With it the
+  // START. Without it a transaction whose START comes too late is `late`. With it the
   // transaction goes on and succeeds, and on a chip that drops its register pointer at STOP
   // (or on a bus with another master) the bytes read are another register's, reported as a
   // success. An EEPROM keeps its pointer; read the chip's datasheet for others.
@@ -282,9 +282,8 @@ public:
   }
   // Repeated STARTs that became STOP and START, or may have, because the controller had
   // finished the segment before the driver queued the next (poll() ran late, or QEMU, which
-  // finishes a segment the moment its last byte is written). It tells a transaction that
-  // was fault for this from any other fault; with restart_may_become_stop_start one that no
-  // poll saw is not counted.
+  // finishes a segment the moment its last byte is written). Each is a transaction that was
+  // `late`; with restart_may_become_stop_start one that went on, unless no poll saw it.
   [[nodiscard]] std::uint64_t missed_restarts() const noexcept { return missed_restarts_; }
   [[nodiscard]] std::uint64_t timeouts() const noexcept { return timeouts_; }
   [[nodiscard]] B bus() const noexcept { return bus_; }
@@ -483,10 +482,10 @@ private:
     return check_deadline();
   }
 
-  // A repeated START was missed: fault after the `moved` bytes before it.
+  // A repeated START was missed: `late` after the `moved` bytes before it.
   bool missed(std::uint32_t moved) noexcept {
     stop_controller();
-    return complete(moved, i2c::error::fault);
+    return complete(moved, i2c::error::late);
   }
 
   // The bound passed with the transaction unfinished: timeout, the controller stopped.
@@ -576,7 +575,7 @@ private:
   std::uint32_t at_ = 0, pos_ = 0; // the segment's offset in the buffer; its bytes moved
   bool chained_ = false;           // seg_ began as a repeated START queued behind seg_ - 1
   bool in_time_ = false;           // and it is known that no STOP came between them
-  bool late_ = false;              // a STOP did, and the transaction is to be fault
+  bool late_ = false;              // a STOP did, and the transaction is to be `late`
   std::uint64_t missed_restarts_ = 0, timeouts_ = 0;
 };
 

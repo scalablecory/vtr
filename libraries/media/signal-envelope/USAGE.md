@@ -149,7 +149,8 @@ place of the samples.
 and one so long that a sample would no longer move anything (`unrepresentable`).
 `evaluate` and `smooth` refuse a sample that is infinite or not a number, and `evaluate` a
 power below 0 (`invalid_input`). They return the new state and leave the old one in your
-hands, so a bad sample costs one step: go on with the state you had.
+hands, so a bad sample costs one step: go on with the state you had. `describe(error)`
+says in words what was wrong.
 
 Sound that [`audio-sample`](../audio-sample/USAGE.md) decoded holds no such sample: it
 refuses them on the way in.

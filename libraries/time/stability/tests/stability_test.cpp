@@ -16,6 +16,7 @@
 #include <vtr/stability/telemetry.hpp>
 #include <vtr/stability/theo.hpp>
 #include <vtr/stability/total.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include "series.hpp"
@@ -23,6 +24,10 @@
 using namespace vtr;
 using namespace vtr::stability;
 using namespace stability_test;
+
+TEST_CASE("stability: each error has a text of its own") {
+  CHECK_EQ(testing::error_text_fault(error::too_few_samples, error::history_too_small), "");
+}
 
 namespace {
 

@@ -146,7 +146,7 @@ public:
   static constexpr std::size_t size = 4096, page = 32;
   at24c32(Bus& bus, Delay& delay) : bus_(bus), delay_(delay) {}
 
-  sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
+  [[nodiscard]] sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     while (!data.empty()) {
@@ -163,7 +163,7 @@ public:
     return {};
   }
 
-  sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
+  [[nodiscard]] sb::result<void> read(std::size_t address, std::span<std::uint8_t> data) {
     if (address > size || data.size() > size - address)
       return std::unexpected(sb::device_error::out_of_range);
     const std::array<std::uint8_t, 2> from{byte(address >> 8), byte(address)};
@@ -199,8 +199,9 @@ What carries over to other chips:
   yet". A missing chip gives the same answer, and so is reported 10 ms later.
 
 `sb::result` holds a `device_error`: the bus's own five errors, and what a chip or its
-caller can do wrong, among them `out_of_range`, `not_ready`, `wrong_id` and
-`verify_failed`. `to_device_error` turns the first kind into the second.
+caller can do wrong, among them `out_of_range`, `not_ready`, `wrong_id`, `verify_failed`
+and `restarted`, for a chip whose power was gone and its settings with it.
+`to_device_error` turns the first kind into the second.
 
 ## A chip on SPI
 
@@ -333,9 +334,10 @@ result. It owes its callers a limit on every wait, since a chip can hold the clo
 
 ## When it goes wrong
 
-No call throws, and nothing warns you when you ignore a result. Each `bus_result` holds a
-`bus_error` when the transfer failed. `describe` has a text for each of them to show, and
-they mean:
+No call throws, and the compiler warns you when you ignore a result. A driver of your own
+gets that warning with `[[nodiscard]]`, as the memory above has it. Each `bus_result`
+holds a `bus_error` when the transfer failed. `describe` has a text for each of them to
+show, and they mean:
 
 - `nak_address`: nothing answers at this address, or a chip that is busy. Check the wires
   and the address; some data sheets print it shifted left by one, with the direction bit.
@@ -459,9 +461,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   needs an array of its own. Wanted: `chip.read_registers(0x00, r)`.
 - `return done.transform_error(sb::to_device_error);` breaks 1: every driver turns the
   bus's error into its own by hand. Wanted: `return done;`.
-- `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
-  breaks 2: a caller who drops the result hears nothing, as with the library's own calls.
-  Wanted: a compiler warning, from a result that is `[[nodiscard]]`.
 - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: a transaction takes
   one span, so an address in front of the data costs a copy. Wanted:
   `bus_.write(address_bytes, data)`.

@@ -6,20 +6,11 @@
 
 #include <vtr/bcm2835/gpio.hpp>
 #include <vtr/bcm2835/system_timer.hpp>
-#include <vtr/exec/event_loop.hpp>
+#include <vtr/exec/run.hpp>
 
 // guide: board
 namespace pi = vtr::bcm2835;
 using registers = vtr::regs::mmio_bus<>;
-
-struct no_sleep { // the loop asks again and again
-  bool poll() noexcept { return false; }
-  void wait(vtr::time::instant) noexcept {}
-};
-
-vtr::task<void> keep(vtr::task<vtr::gpio::error> work, vtr::gpio::error& out_end) {
-  out_end = co_await std::move(work);
-}
 
 // Runs until `stop` is requested, or returns why it cannot.
 vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop) {
@@ -38,10 +29,7 @@ vtr::gpio::error lamp_on_pi(vtr::io::cancel_token stop) {
     if (lamp->read() != level)
       return vtr::gpio::error::fault;
   }
-  vtr::exec::executor executor{vtr::time::clock_ref(clock)};
-  no_sleep idle;
-  auto end = vtr::gpio::error::fault;
-  vtr::exec::run(executor, keep(lamp_switch(executor, *button, *lamp, stop), end), idle, pins);
-  return end;
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+  return vtr::exec::run(time, lamp_switch(time, *button, *lamp, stop), pins);
 }
 // guide: end

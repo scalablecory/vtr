@@ -3,8 +3,14 @@
 #include <limits>
 #include <type_traits>
 #include <vtr/audio_meter/meter.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::audio_meter;
+
+TEST_CASE("meter: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::unbound, error::count_overflow), "");
+}
+
 TEST_CASE("meter: contradictory finite caller state rejects all channels atomically") {
   std::array<channel_state, 2> state{};
   processor meter;

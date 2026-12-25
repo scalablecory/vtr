@@ -6,11 +6,18 @@
 #include <vtr/bcm2835/revision.hpp>
 #include <vtr/bcm2835/testing/clock_models.hpp>
 #include <vtr/bcm2835/thermal.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using bcm2835::clock_error;
 using bcm2835::clock_source;
+
+TEST_CASE("bcm2835: each error of the clocks and of the thermometer has a text") {
+  using bcm2835::thermal_error;
+  CHECK_EQ(testing::error_text_fault(clock_error::invalid_argument, clock_error::busy), "");
+  CHECK_EQ(testing::error_text_fault(thermal_error::not_valid, thermal_error::not_valid), "");
+}
 namespace clocks = bcm2835::clocks;
 namespace chans = bcm2835::pll_channels;
 

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/gpio/button.hpp`: `gpio::button`, whose `pressed()` waits for the next press of a
+  button that bounces (decision 0243). Known hazard: a press is lost while nobody waits.
+- A new error, `timed_out`, from `io::within`. Breaking for a `switch` over all values.
+- The simulated bank has `next_due` and `advance_to`, so that `exec::run` panics when a
+  task waits for a pin that nothing can move any more. Breaking for a program that gives
+  the bank to `event_loop.hpp`'s `run`, which takes no simulated source: use `run.hpp`'s.
+- The guide's programs are written with these, and with `exec::run`.
 - `describe(error)`: what happened and what to look at, for the person who runs the
   program.
 - `edge_latch::end(error)`: a driver whose hardware failed ends a wait with its own error,

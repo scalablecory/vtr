@@ -19,10 +19,9 @@ int main() {
   for (const auto& frame : frames) {
     ++number;
     const auto taken = meter.process(frame);
-    if (!taken && taken.error().code == audio::error::nonfinite_input)
-      std::printf("frame %d left out: no number in channel %zu\n", number, taken.error().channel);
-    else if (!taken)
-      return 1; // the meter is not set up for these frames
+    if (!taken)
+      std::printf("frame %d left out, channel %zu: %s\n", number, taken.error().channel,
+                  describe(taken.error().code));
   }
   // guide: end
   if (const auto left = meter.read(0))

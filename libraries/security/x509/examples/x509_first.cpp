@@ -1,4 +1,5 @@
-// For which names is this certificate, and is it still good on the day that matters?
+// For which names are the certificates in this file, and are they still good on the day that
+// matters? The file is as it lies on the disk: PEM, one certificate or a whole chain.
 #include <chrono>
 #include <fstream>
 #include <iterator>
@@ -6,7 +7,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <vtr/x509/certificate.hpp>
+#include <vtr/x509/pem.hpp>
 
 namespace x509 = vtr::x509;
 using namespace std::chrono;
@@ -14,7 +15,7 @@ using namespace std::chrono;
 int main(int argc, char** argv) {
   sys_seconds when = floor<seconds>(system_clock::now());
   if (argc < 2 || (argc > 2 && !(std::istringstream(argv[2]) >> parse("%F", when)))) {
-    std::println(stderr, "usage: {} CERTIFICATE.der [YEAR-MONTH-DAY]", argv[0]);
+    std::println(stderr, "usage: {} CERTIFICATE.pem [YEAR-MONTH-DAY]", argv[0]);
     return 2;
   }
   std::ifstream file(argv[1], std::ios::binary);
@@ -22,22 +23,22 @@ int main(int argc, char** argv) {
     std::println(stderr, "cannot read {}", argv[1]);
     return 2;
   }
-  const std::string der(std::istreambuf_iterator<char>(file), {});
-  const auto cert = x509::parse(std::as_bytes(std::span(der))); // looks into `der`: keep it
-  if (!cert) {
-    std::println(stderr, "{}: {}", argv[1], x509::to_string(cert.error()));
+  const std::string text(std::istreambuf_iterator<char>(file), {});
+  const auto found = x509::read_pem(text); // has its own copy: `text` may go
+  if (!found) {                            // no certificate in it, or a damaged one
+    std::println(stderr, "{}:{}: {}", argv[1], found.error().line, x509::describe(found.error()));
     return 2;
   }
 
-  x509::for_each_name(cert->san, [](const x509::general_name& name) {
-    if (name.type == x509::name_type::dns_name)
-      std::println("for {}", std::string_view(reinterpret_cast<const char*>(name.value.data()),
-                                              name.value.size()));
-    return true; // the next one, too
-  });
-  const sys_seconds from{seconds(cert->not_before)}, until{seconds(cert->not_after)};
-  std::println("good from {:%F} until {:%F %T} UTC", from, until);
-  const bool good = from <= when && when <= until;
-  std::println("on {:%F %T}: {}", when, good ? "still good" : "NOT GOOD");
-  return good ? 0 : 1;
+  bool all_good = true;
+  for (const x509::certificate& cert : found->certificates()) {
+    for (const std::string_view name : cert.dns_names())
+      std::println("for {}", name);
+    const sys_seconds from{seconds(cert.not_before)}, until{seconds(cert.not_after)};
+    const bool good = from <= when && when <= until;
+    std::println("from {:%F} until {:%F %T} UTC: {}", from, until,
+                 good ? "still good" : "NOT GOOD");
+    all_good = all_good && good;
+  }
+  return all_good ? 0 : 1;
 }

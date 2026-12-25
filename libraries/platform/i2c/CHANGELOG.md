@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/i2c/chip.hpp`: `chip_at` gives a chip that takes its buffers from a pool,
+  `read_register<N>` and `write_register` ask it in one line each, and `when_ready` asks
+  again while it is busy (decision 0243).
+- New errors: `late`, when the program came too late to go on with a transaction (the Pi
+  3's controller gave `fault`), and `timed_out`, from `io::within`. Breaking for a `switch`
+  over all values. The text of `arbitration_lost` names a line that is held low.
+- The simulator's `fail_next` takes `late`, and sends a STOP after every error but
+  `timeout`.
+- The guide's programs are written with these, and with `exec::run`.
 - `describe(error)`: what happened and what to look at, for the person who runs the
   program.
 - `USAGE.md`, the usage guide, on examples that replace the one that only called the API:
