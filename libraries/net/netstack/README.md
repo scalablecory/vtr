@@ -205,7 +205,8 @@ The TCP handles and UDP sockets are converted to decision 0096 (`io::byte_stream
   (`timed_out`), a stack without an address (`network_unreachable`) or an ICMP hard
   error. A destination with no next hop, and one whose address resolution fails, end
   only in `timed_out` (Known hazards). `canceled` and `no_buffer_space` (every connection
-  slot busy, or no buffer for its connection: answered at once) stay values.
+  slot busy, no buffer for its connection, or no free local port: answered at once) stay
+  values.
 - `accept`: the values are `io::is_accept_outcome`'s (`closed` for a closed listener,
   `connection_aborted` for a queued connection the peer reset, `canceled`); nothing else
   is expected, and anything else would throw.
@@ -622,8 +623,10 @@ DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
   route for it) is not refused at once, and an address resolution that fails is reported
   to nobody: the SYN is retried and the connect throws `timed_out` after 183 s with the
   default `tcp::config`; a UDP datagram or a ping parked for an address that does not
-  answer is dropped without a word. IPv6 neighbor discovery reports its failures. Shown by
-  `examples/netstack_trouble.cpp`; open in phase 12g.
+  answer is dropped without a word. IPv6 neighbor discovery reports its failure, but to
+  TCP as a soft error: a `tcp6_connect` to an on-link address nobody has also waits its
+  whole timeout, then throws `host_unreachable`. Shown by `examples/netstack_trouble.cpp`;
+  open in phase 12g.
 - **Neighbor discovery is unauthenticated** (no SEND, RFC 3971), as ARP: a host on the
   link can answer for an address, advertise itself as a router, redirect, or answer every
   DAD solicitation so each identifier the host tries is a duplicate (after three retries
@@ -632,6 +635,10 @@ DHCPv6 is the `dhcp6` library, attached through `net::dhcp6_host_adapter`.
   `ipv6_reassembly` slots busy with first fragments of distinct identifications and evict
   every legitimate reassembly before it completes (as IPv4's). More slots
   (`stack_limits::ipv6_reassembly`) raise the cost of the attack, not its possibility.
+- **An IPv4 overlap frees its reassembly slot.** An overlapping fragment discards the
+  datagram, but the slot is freed, not kept as discarded, so later fragments of the same
+  datagram start a new reassembly that may complete (IPv6 keeps the key, RFC 5722). Open
+  in phase 12g.
 - **A full group table delays a join.** A group being left keeps its entry until its
   leave's reports are sent (a few seconds); a join that finds no other entry fails
   (`join_group6` counts `groups_full`; `join_group` returns false) and must be retried.

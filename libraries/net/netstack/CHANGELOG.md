@@ -17,6 +17,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
     183 s; the Errors section claimed `network_unreachable` for no route, which holds
     only for a stack without an address.
   - A read with no deadline waits for ever on a silent peer.
+  - An IPv4 overlap frees its reassembly slot.
 
 - Added: `tcp_stream::send_marks` (the bytes written, sent and acknowledged, as sequence
   marks) and `owner()` (and `tcp6_stream`'s), and `stack::swap_transmitter`, which puts

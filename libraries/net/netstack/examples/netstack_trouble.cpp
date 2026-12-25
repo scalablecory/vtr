@@ -36,8 +36,8 @@ void show(office& o, vtr::time::instant began, std::string_view what, std::strin
 }
 
 // guide: connect
-// Opening a connection: a refusal, a timeout or no route is thrown as a connection_failure;
-// a full table is a value, at once.
+// Opening a connection: a refusal or a timeout is thrown as a connection_failure (so is
+// a stack with no address of its own); a full table or no free port is a value, at once.
 vtr::task<void> try_connect(office& o, std::string_view what, io::ipv4_endpoint to) {
   const auto began = o.loop.now();
   std::string_view seen;
@@ -94,7 +94,11 @@ vtr::task<void> udp_to_nobody(office& o) {
   if (question.empty())
     co_return; // out of memory
   question.append("who?");
-  (void)co_await asker.send_to(std::move(question), {o.board_address, 53});
+  const auto sent = co_await asker.send_to(std::move(question), {o.board_address, 53});
+  if (!sent.status) { // no buffer space, or a refusal heard before
+    show(o, began, "a UDP question to a closed port", io::to_string(sent.status.error()));
+    co_return;
+  }
   io::cancel_source late;
   const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(2));
   const auto answer = co_await asker.receive_from(o.buffers.try_acquire(), late.token());
@@ -134,7 +138,10 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
       data.append("this never arrives");
       (void)co_await io::write_all(link, std::move(data), late.token(), io::write_option::flush);
     }
-    const auto got = co_await link.read(o.buffers.try_acquire(), late.token());
+    vtr::lease room = o.buffers.try_acquire();
+    if (room.empty())
+      co_return; // out of memory
+    const auto got = co_await link.read(std::move(room), late.token());
     seen = got.status ? "data" : io::to_string(got.status.error());
   } catch (const vtr::connection_failure& failed) {
     seen = failed.what();

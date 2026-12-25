@@ -2937,6 +2937,14 @@ prototype, its verdict and IPv6 on the hosted sockets) are M5's whole and stay t
         resolution's bound (`stack_config::neighbors`: its request interval times its
         requests), as IPv6 neighbor discovery reports address unreachable (README, IPv6).
         Probe: the same example, the line "nobody has the address".
+  - [ ] IPv4 reassembly frees its slot on an overlap (`src/stack_input.cpp`, `on_fragment`:
+        `slot->buf.reset()` for `result::overlap`), so a later fragment of the same
+        datagram starts a new reassembly, which may complete from pieces of a datagram
+        already found to be forged. Expected: as the IPv6 half does (RFC 5722 for IPv6;
+        IPv4 by the same policy, decision 0022): the key kept as discarded until the
+        reassembly timeout, its later fragments dropped. Probe: `netstack_ipv4_test`
+        "overlapping fragments discard the datagram" sends no fragment after the overlap; a
+        case that sends the rest of the datagram after it shows the new reassembly.
 
 ## M5 validation
 

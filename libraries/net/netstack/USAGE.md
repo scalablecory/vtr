@@ -13,8 +13,10 @@ If your program runs on an operating system, use its sockets. On Linux the kerne
 served 186,130 requests a second at 24 connections where netstack over a TAP device served
 190,003, but an upload ran at 3471.3 MB/s against 482.7 (the web app's measurements of
 2026-12-08, `examples/web-app/README.md`). On a board, the usual choice is lwIP, a C
-stack of callbacks or a socket layer over threads; netstack is C++ coroutines on one core,
-with no threads, and has not been measured against it.
+stack of callbacks or a socket layer over threads, with its pools sized when it is built.
+netstack is C++ coroutines on one core, with no threads; its tables are sized when the
+program starts and its buffers taken as connections come; and the same program runs, as
+here, on a simulated network in a test. It has not been measured against lwIP.
 
 ## A first program
 
@@ -186,30 +188,42 @@ the laptop got "HTTP/1.0 200 OK", 90 bytes, in 0.12 ms
 the laptop got "HTTP/1.0 200 OK", 90 bytes, in 0.08 ms
 ```
 
-The second visit is faster because the laptop already knows the board's hardware address.
-What to notice:
+The second visit is faster by one exchange each way over the cable: the laptop no longer
+asks for the board's hardware address (ARP). What to notice:
 
 - `serve` takes a `net::stack&`: the same function runs on a real board. Only `main`
-  knows that the machines are simulated (`net::testing::sim_network`, from the
-  `simulation` component).
+  knows that the machines are simulated: `office` is a `net::testing::sim_network` (from
+  the `simulation` component), `office.ex` its executor, and `office.run` runs a task on
+  it, with every host's stack and receive loop, until the task ends; it is false when
+  nothing is left to happen first, or after ten minutes of its time unless you give
+  another limit.
 - Each wait has an end: the visitor's five seconds, the laptop's ten, and the program's
-  `stop`, which `with_scope` hands to everything it started and waits out.
+  `stop`, which ends the accept loop through the scope's token; `with_scope` then waits
+  for each visitor, which ends at its own five seconds at the latest. To stop visitors at
+  once, give them `visitors.token()` as well.
 - Failures of the connection (a reset, a refusal, a timeout) are thrown as a
-  `vtr::connection_failure`, caught at the top of each visitor and in `ask`. What a
-  program handles in its flow stays a value: `canceled` at a deadline, 0 bytes at the end
-  of the stream, `no_buffer_space` when the laptop's table is full.
+  `vtr::connection_failure`, caught at the top of each visitor and in `ask`. What comes
+  back as a value is what a running program meets and answers at once: `canceled` at a
+  deadline, 0 bytes at the end of the stream, `no_buffer_space` when the laptop's table is
+  full. A mistake of the program's own, such as a second listener on a port, throws.
+  The texts (`io::to_string`, `what()`) are static strings.
+- The board writes HTTP by hand to show the sockets. A real web server takes vtr's `http`
+  or `web` on top of them: they parse the request, limit it, and answer what is wrong.
 
 What it allocates: nothing for a socket operation (each `co_await` on a socket is an
 awaiter in the caller's frame), and the coroutine frames from the default frame pool: 928
-bytes a visitor with Clang (`visitor` with `answer` and `write_all` inside it, and the
-scope's 72), 1568 with GCC (four frames: 88, 128, 632 and, while it writes, 720)
+bytes a visitor with Clang (`visitor`, with `answer` and `write_all` inside it, 856, and
+the scope's frame around it, 72), 1568 with GCC (88, 128 and 632 for the scope's,
+`visitor`'s and `answer`'s, and 720 more while `write_all` runs)
 (`tools/frames/frames.py list` on the example). Each connection leases a receive and a
-send buffer, 16 KiB each by default (`stack_config::tcp_rx_buffer`, `tcp_tx_buffer`), from
-pools that take pages as connections open. The request and the page are 2 KiB leases
-from a pool that does the same.
+send buffer, 16 KiB each by default (`stack_config::tcp_rx_buffer`, `tcp_tx_buffer`;
+`sim_network` gives its hosts half that), from pools that take pages as connections open.
+The request and the page are 2 KiB leases from a pool that does the same.
 
-A request longer than the lease, or a visitor too slow, gets no page: the visitor's
-stream closes with its request unread, which sends a reset.
+A request longer than the lease, or a visitor too slow, gets no page: the board closes
+the stream, with a reset when bytes came that it did not read (the laptop's next read
+throws `connection_failure`, `connection_reset`), otherwise in order (the laptop reads the
+end of the stream).
 
 Link `vtr::netstack`; the simulator is `vtr::simulation`, the executor `vtr::executor`.
 
@@ -252,11 +266,12 @@ struct machine {
   stack's sequence numbers, ports and hashes, so it comes from the machine's entropy.
 - `{}` is the TCP buffer pools, which a stack without TCP does not take. One with TCP
   takes `net::tcp_buffer_pools`, two pools over the system's pages.
-- `attach_device` sends what the stack sends to the card; `receive_loop` brings it what
-  the card receives. On a board, `sim::packet_port` is the card's driver
+- `attach_device` sends what the stack sends to the card; a `receive_loop` task, one for
+  each machine, brings it what the card receives (`both` below starts them beside the
+  work). On a board, the card's driver takes the place of `sim::packet_port`
   (`virtio::net_device` in a virtual machine).
 
-The work, and the loop that runs it all:
+The work, both machines' receive loops, and the loop that runs it all:
 
 <!-- example: examples/netstack_sensor.cpp#work -->
 ```cpp
@@ -298,6 +313,15 @@ vtr::task<void> collect(machine& collector, io::cancel_token stop) {
     std::printf("heard %.*s\n", static_cast<int>(text.size()),
                 reinterpret_cast<const char*>(text.data()));
   }
+}
+
+// Both programs, and each machine's receive loop, until the sensor is done.
+vtr::task<void> both(machine& sensor, machine& collector, exec::executor& loop) {
+  io::cancel_source stop;
+  co_await exec::when_all(
+      stop, report(sensor, loop, stop), collect(collector, stop.token()),
+      net::receive_loop(sensor.stack, sensor.card, sensor.frames, stop.token()),
+      net::receive_loop(collector.stack, collector.card, collector.frames, stop.token()));
 }
 ```
 
@@ -371,8 +395,8 @@ cut, the laptop sending            timed out                  after 342 s
 
 <!-- example: examples/netstack_trouble.cpp#connect -->
 ```cpp
-// Opening a connection: a refusal, a timeout or no route is thrown as a connection_failure;
-// a full table is a value, at once.
+// Opening a connection: a refusal or a timeout is thrown as a connection_failure (so is
+// a stack with no address of its own); a full table or no free port is a value, at once.
 vtr::task<void> try_connect(office& o, std::string_view what, io::ipv4_endpoint to) {
   const auto began = o.loop.now();
   std::string_view seen;
@@ -391,9 +415,9 @@ vtr::task<void> try_connect(office& o, std::string_view what, io::ipv4_endpoint 
 | connection refused | thrown `connection_failure` | the peer's reset to the SYN (`tcp/src/tcp_input.cpp:69`) | nobody listens there: tell the user, try later |
 | timed out | thrown `connection_failure` | the SYN retried 7 times (`tcp/src/tcp_timers.cpp:98`) | nobody answers; the two 183 s lines are below |
 | address in use | thrown `state_conflict` | `tcp_listen` (`src/stack_streams.cpp:79`), `udp_bind` likewise | another socket has the port |
-| no buffer space | a value, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:458`) | the table or the buffers are full: refuse, do not wait |
-| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:145`), reported at the next receive (`src/stack_udp.cpp:122`) | only a socket made with `udp_connect` hears it |
-| canceled | a value | your token: a deadline, or the program's stop | the operation did not happen; the lease came back |
+| no buffer space | a value, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:458`) | the table or the buffers are full, or no local port is free: refuse, do not wait |
+| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:145`), reported at the socket's next receive or send (`src/stack_udp.cpp:122`, `:63`) | only a socket made with `udp_connect` hears it |
+| canceled | a value | your token: a deadline, or the program's stop | nothing more happened (bytes already written stay sent); the lease came back |
 
 <!-- example: examples/netstack_trouble.cpp#full -->
 ```cpp
@@ -416,7 +440,11 @@ vtr::task<void> udp_to_nobody(office& o) {
   if (question.empty())
     co_return; // out of memory
   question.append("who?");
-  (void)co_await asker.send_to(std::move(question), {o.board_address, 53});
+  const auto sent = co_await asker.send_to(std::move(question), {o.board_address, 53});
+  if (!sent.status) { // no buffer space, or a refusal heard before
+    show(o, began, "a UDP question to a closed port", io::to_string(sent.status.error()));
+    co_return;
+  }
   io::cancel_source late;
   const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(2));
   const auto answer = co_await asker.receive_from(o.buffers.try_acquire(), late.token());
@@ -457,7 +485,10 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
       data.append("this never arrives");
       (void)co_await io::write_all(link, std::move(data), late.token(), io::write_option::flush);
     }
-    const auto got = co_await link.read(o.buffers.try_acquire(), late.token());
+    vtr::lease room = o.buffers.try_acquire();
+    if (room.empty())
+      co_return; // out of memory
+    const auto got = co_await link.read(std::move(room), late.token());
     seen = got.status ? "data" : io::to_string(got.status.error());
   } catch (const vtr::connection_failure& failed) {
     seen = failed.what();
@@ -472,9 +503,11 @@ Three lines take long, and you should know why:
 
 - **Nobody has the address, or no route leads to it** (183 s). An IPv4 address that no
   host answers ARP for, and one beyond the cable when the stack has no gateway, are not
-  reported: the SYN is retried until TCP gives up. Linux says "no route to host" after
-  about three seconds. Give a connect a deadline of your own, as `ask` does. This is a
-  defect, open in phase 12g; IPv6's neighbor discovery does report its failures.
+  reported: the SYN is retried until TCP gives up. Linux says "network is unreachable" at
+  once for the second, and "no route to host" after about three seconds for the first.
+  Give a connect a deadline of your own, as `ask` does. This is a defect, open in phase
+  12g. IPv6 is no better for TCP: neighbor discovery's failure reaches the connection as a
+  soft error, so a `tcp6_connect` waits as long, then throws `host_unreachable`.
 - **A cut cable while you wait to read** (for ever). A connection with nothing of ours
   unacknowledged sends nothing, so nobody notices. Give each read a deadline, or turn on
   keep-alive (`tcp_stream::set_keepalive(true)`, which asks after two hours of silence by
@@ -489,15 +522,15 @@ and returned, operation by operation, is in the [README's Errors](README.md#erro
 
 `<vtr/net/testing/sim_network.hpp>` is the network the examples run on, and the tests of
 this library and of those above it. `add_host(n)` adds a machine at 10.0.0.n with its own
-stack; `run(task)` runs until the task ends, on virtual time, and is false when it is not
-over by its limit (`run(task, vtr::time::seconds(86'400))` for a day). The cable is
-`network.seg.config()`: `loss`, `duplicate`, `corrupt` and `jitter` are probabilities and
-delays you may change at any moment, as `netstack_trouble` cuts the cable; the seed,
-`sim_network(seed)`, says which frames suffer, so a failure comes again. Limits, buffer
-sizes and the page source's `page_limit` set before an `add_host` apply to the hosts added
-after it, so a host whose memory runs out is one line. The library's own tests are
-`netstack_test`, `netstack_ipv4_test` and `netstack_ipv6_test` (`tools/check.py list
-netstack`).
+stack; `run(task)` runs until the task ends, on virtual time, and is false when it stalls
+(nothing left to happen) or is not over by its limit, ten minutes unless given
+(`run(task, vtr::time::seconds(86'400))` for a day). The cable is `network.seg.config()`:
+`loss`, `duplicate`, `corrupt` and `jitter` are probabilities and delays you may change at
+any moment, as `netstack_trouble` cuts the cable; the seed, `sim_network(seed)`, says
+which frames suffer, so a failure comes again. Limits, buffer sizes and the page source's
+`page_limit` set before an `add_host` apply to the hosts added after it, so a host whose
+memory runs out is one line. The library's own tests are `netstack_test`,
+`netstack_ipv4_test` and `netstack_ipv6_test` (`tools/check.py list netstack`).
 
 To meet real machines, the web app runs this stack as a Linux process over a TAP device,
 and as an image under QEMU (`examples/web-app/README.md`).

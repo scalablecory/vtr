@@ -83,8 +83,8 @@ vtr::task<void> collect(machine& collector, io::cancel_token stop) {
                 reinterpret_cast<const char*>(text.data()));
   }
 }
-// guide: end
 
+// Both programs, and each machine's receive loop, until the sensor is done.
 vtr::task<void> both(machine& sensor, machine& collector, exec::executor& loop) {
   io::cancel_source stop;
   co_await exec::when_all(
@@ -92,6 +92,7 @@ vtr::task<void> both(machine& sensor, machine& collector, exec::executor& loop) 
       net::receive_loop(sensor.stack, sensor.card, sensor.frames, stop.token()),
       net::receive_loop(collector.stack, collector.card, collector.frames, stop.token()));
 }
+// guide: end
 
 } // namespace
 
