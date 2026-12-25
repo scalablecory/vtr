@@ -260,13 +260,14 @@ Verification names the file. Where a composition's spec holds a library's mutati
   running; `--test NAME` selects by oracle; `--only 3-7` a range. `--rerun-failed` runs
   what did not pass in the last run; `--show-output` prints a survivor's output. Exit 4
   is a pass but for entries whose oracle skips on this machine.
-- A run stops itself after 10 minutes (exit 3; `--yes` lifts it). Split a QEMU selection
-  by oracle (`--test NAME`) into runs that `--estimate` puts under 6 minutes.
-- Each run first compiles each mutant's file alone (`[INVALID]` in seconds;
-  `--no-compile` skips it; `--spec F --check --compile` does only that), then runs each
-  oracle on the unmodified tree and refuses to go on if one fails. A script mutant runs
-  at most five times its oracle's baseline (at least 20 s; `--timeout S` or an entry's
-  `timeout` changes it).
+- A run that would take over 10 minutes is refused (exit 2) with the command for a part
+  that fits, and one that takes longer than it said stops there (exit 3); `--yes` lifts
+  both.
+- Each run first compiles each mutant's file alone (`[INVALID]` in seconds, and the others
+  run; `--no-compile` skips it; `--spec F --check --compile` does only that), then runs
+  each oracle on the unmodified tree and refuses to go on if one fails. A script mutant
+  runs at most five times its oracle's baseline (at least 20 s; `--timeout S` or an
+  entry's `timeout` changes it).
 - After a run, rebuild before running a test by hand (`check.py test` does): the last
   mutant's binary is still built, as the run's last lines say.
 - One run at a time per tree: a second refuses and names the running one's PID.

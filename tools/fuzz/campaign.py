@@ -1,26 +1,31 @@
 #!/usr/bin/env python3
 """Fuzzing campaigns: runs libFuzzer targets of the linux-fuzz build for a fixed time, in
-parallel, then merges what each found back into its committed seed corpus.
+parallel and, with --merge, merges what each found back into its committed seed corpus.
 
-    tools/fuzz/campaign.py                      # every target, one CPU-hour each
+    tools/fuzz/campaign.py --merge              # every target, one CPU-hour each
     tools/fuzz/campaign.py --seconds 600 --jobs 4 tcp_connection_fuzz
     tools/fuzz/campaign.py --smoke --seconds 60 tcp_connection_fuzz    # while writing one
 
 Only the targets named are built (all when none is). Each works in
-build/fuzz-campaigns/<target>/corpus (kept between campaigns, never committed), seeded
-from the committed corpus named in <binary>.corpus. A crash stops that target and leaves
-its reproducer in build/fuzz-campaigns/<target>/. --smoke first fuzzes each target for 10
-s from the committed corpus alone, so one that fails at once does not wait for the long
-run, and ends with a line per target: the inputs run, and the coverage gained over the
-committed corpus.
+build/fuzz-campaigns/<target>/corpus (kept between campaigns, never committed), seeded from the
+committed corpus named in <binary>.corpus. A crash stops that target and leaves its reproducer in
+build/fuzz-campaigns/<target>/; the next campaign moves it to previous/ there, where every one
+stays, and says so. --smoke first fuzzes each target for 10 s from the committed corpus alone, so
+one that fails at once does not wait for the long run, and ends with a line per target: the inputs
+run, and the coverage gained over the committed corpus.
 
-Afterwards, with --merge (the default), libFuzzer's `-merge=1` reduces the committed plus
+Without --merge the committed corpus stays as it is, and what was found is in the working
+corpus for a later run with it: a first campaign of a small parser found 1,409 inputs
+beside its 7 seeds. With it, libFuzzer's `-merge=1` reduces the committed plus
 working corpus to a small set covering the same features, so CI's `<target>_replay` tests
 replay everything the campaign reached. The merge replaces only the files libFuzzer names
 (40 hexadecimal digits, the content's SHA-1): a seed with any other name was written by
 hand and stays as it is. A corpus that several targets share only grows, since an input
-one of them does not need may be another's. One line per target goes to stdout, in the
-table format of tools/fuzz/campaigns.md.
+one of them does not need may be another's.
+
+One line per target goes to stdout, in the table format of tools/fuzz/campaigns.md. Notes
+go to stderr: a target that ran under FEW inputs a second, whose clean result means little,
+an earlier reproducer, and what was not merged.
 """
 import argparse
 import concurrent.futures
@@ -42,6 +47,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 BUILD = ROOT / "build" / "linux-fuzz"
 WORK = ROOT / "build" / "fuzz-campaigns"
 SMOKE_SECONDS = 10
+FEW = 100  # inputs a second: audio_rate_fuzz ran 16, 1,887 in two minutes
 MAX_LEN = "-max_len=8192"
 GENERATED = re.compile(r"[0-9a-f]{40}")  # the name libFuzzer gives an input it writes
 ARTIFACTS = ("crash-*", "timeout-*", "leak-*", "oom-*")
@@ -86,6 +92,20 @@ def files_in(directory):
 def reproducers(work):
     """The names of the inputs that failed, in a target's working directory."""
     return [p.name for kind in ARTIFACTS for p in sorted(work.glob(kind))]
+
+
+def set_aside(work):
+    """Moves the reproducers of earlier runs, reproduced and fixed or not, to previous/, so
+    that they do not fail this one. Each stays there: one of the same name gets a number
+    unless it is the same input. Returns the names moved."""
+    moved, previous = reproducers(work), work / "previous"
+    for old in moved:
+        previous.mkdir(exist_ok=True)
+        to, n = previous / old, 1
+        while to.exists() and to.read_bytes() != (work / old).read_bytes():
+            to, n = previous / f"{old}.{n}", n + 1
+        (work / old).replace(to)
+    return moved
 
 
 def fuzz(binary, seconds, log, corpora_read, work):
@@ -139,11 +159,7 @@ def run(binary, seconds, merge, smoke=False, shared=False):
     work = WORK / name
     corpus = work / "corpus"
     corpus.mkdir(parents=True, exist_ok=True)
-    # Artifacts of an earlier run (already reproduced and fixed, or not) move aside, so they
-    # do not fail this one; they stay in previous/ for inspection.
-    for old in reproducers(work):
-        (work / "previous").mkdir(exist_ok=True)
-        (work / old).replace(work / "previous" / old)
+    earlier = set_aside(work)
     extra, base, count = [corpus], None, len(files_in(seeds))
 
     def failed(r):
@@ -168,7 +184,29 @@ def run(binary, seconds, merge, smoke=False, shared=False):
             merged = merge_corpus(binary, seeds, extra, shared, work)
             if merged is None:
                 failure = f"the merge, which changed nothing; {work / 'merge.log'}"
-    return dict(r, name=name, base=base, seeds=count, merged=merged, failure=failure)
+    if merged is None:  # the next smoke run empties its directory
+        for directory in extra[1:]:
+            for found in files_in(directory):
+                shutil.copy(directory / found, corpus / found)
+    return dict(r, name=name, base=base, seeds=count, merged=merged, failure=failure,
+                earlier=earlier, work=work, found=len(files_in(corpus) - files_in(seeds)))
+
+
+def notes(r, merge):
+    """What to say of one target's campaign beside its row, a line each."""
+    out = []
+    if r["earlier"]:
+        out.append("[note] %s: %d reproducer(s) of an earlier run are kept in %s: %s" % (
+            r["name"], len(r["earlier"]), r["work"] / "previous", ", ".join(r["earlier"])))
+    if not r["failure"] and r["runs"] < FEW * r["seconds"]:
+        out.append("[WARNING] %s: %s inputs in %d s are too few to mean much (under %d a "
+                   "second): make one input cheaper, with a lower bound on its size or steps" % (
+                       r["name"], format(r["runs"], ","), r["seconds"], FEW))
+    if not merge and not r["failure"] and r["found"]:
+        out.append("[note] %s: %s input(s) found stay in %s; --merge adds those that cover "
+                   "more to the committed corpus" % (
+                       r["name"], format(r["found"], ","), r["work"] / "corpus"))
+    return out
 
 
 def gained(r):
@@ -189,7 +227,8 @@ def main(argv=None):
                     help="first %d s from the committed corpus alone, and a last line per "
                          "target with the coverage gained" % SMOKE_SECONDS)
     ap.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 1))
-    ap.add_argument("--no-merge", dest="merge", action="store_false")
+    ap.add_argument("--merge", action=argparse.BooleanOptionalAction, default=False,
+                    help="merge what was found into the committed corpus")
     ap.add_argument("--no-build", dest="build", action="store_false")
     a = ap.parse_args(argv)
     if a.build:
@@ -225,6 +264,8 @@ def main(argv=None):
             cov, ft = r["cov"] or ("?", "?")
             print(f"| `{r['name']}` | {day} | {r['seconds']} | {r['runs']:,} | {cov} / {ft} | "
                   f"{r['merged'] if r['merged'] is not None else '-'} | {result} |", flush=True)
+            for line in notes(r, a.merge):
+                print(line, file=sys.stderr, flush=True)
     if a.smoke:
         print("\n" + "\n".join(map(gained, done)))
     sys.exit(1 if any(r["failure"] for r in done) else 0)

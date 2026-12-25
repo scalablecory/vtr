@@ -96,7 +96,7 @@ class Files(Runs):
     def test_a_run_writes_each_verdict_with_what_a_failure_printed(self):
         self.spec_of(self.entry(self.kill, 'a'), self.entry('echo heard; true', 'b'),
                      self.entry(self.kill, 'c', **{'from': 'gone'}))
-        out, status = self.run_tool('--spec', self.spec, '--keep-going', '-q')
+        out, status = self.run_tool('--spec', self.spec, '-q')
         self.assertEqual(status, 1, out)
         head, *judged, end = self.lines()
         self.assertIn('each verdict goes to %s\n' % os.path.relpath(self.files()[0], ROOT), out)
@@ -160,14 +160,14 @@ class Files(Runs):
                      self.entry(self.kill, 'c', **{'from': 'gone'}),
                      self.entry('true', 'd', expect='survives'),
                      self.entry(self.kill, 'e', expect='survives'))
-        self.assertEqual(self.run_tool('--spec', self.spec, '--keep-going')[1], 1)
+        self.assertEqual(self.run_tool('--spec', self.spec)[1], 1)
         first = self.files()[-1]
-        # What stopped the whole run fails as before, and so does what that kept from running.
+        # What cannot be written fails as before, and so do the others.
         for _ in range(2):
             out, status = self.run_tool('--rerun-failed')
             self.assertEqual(status, 1, out)
             self.assertIn('; 3 to rerun, on linux-gcc\n', out)
-            self.assertIn('no oracle ran', out)
+            self.assertIn('mutate: 0 of 3 killed (1 survived, 1 invalid', out)
         fixed.touch()
         self.spec_of(self.entry(self.kill, 'c'),  # repaired, and elsewhere in the spec
                      self.entry(self.kill, 'a'),

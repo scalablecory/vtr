@@ -251,7 +251,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   their warnings differ. A new or changed library is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
   a header-only template is built there only if a file in `tests/freestanding/`
-  instantiates it: check, and add the instantiation when none does. A test that takes
+  instantiates it (the release check names one that none includes). A test that takes
   memory from `alloc::pages` also runs on linux-asan at its first build (there the pages
   are `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
@@ -423,8 +423,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two), and its merge drops
-  hand-written seeds: check that they are still in the corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
+  it found to the committed corpus. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.

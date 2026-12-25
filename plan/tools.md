@@ -232,6 +232,13 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 Done:
 
+- [x] **A69.** `mutate.py` refuses a selection that likely takes over 10 minutes before it
+  starts, not only one whose low end does, and prints the command for a part that fits:
+  the specs that fit whole, else the first entries of one by index (`estimate.part`).
+  "Likely" is the middle of what was measured and the low end of the rest: the high end of
+  a guess is often several times too high (A35), and would refuse runs that fit. So a run
+  of guesses can still meet the limit of A36, which stays. (The Windows PC's tools batch
+  12, 2026-12-25; from the lead's task.)
 - [x] **A18.** `mutate.py --only new` and `--only branch` without `--spec` select from
   every tracked spec what this tree, or the branch, added (over several named specs they
   already did). (The Windows PC's tools batch 11, 2026-12-23; from tools batch 5,
@@ -648,9 +655,6 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
-- [ ] **C77.** The release check names a component that has only headers and that no
-  freestanding probe includes: `stability` had never compiled for 32 bits. (From the 12m
-  time-readings self-review, 2026-12-25.)
 - [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
   entries were called proven in a README before they had run. (From the 12m net-service
   self-review, 2026-12-24, as I61 and N63.)
@@ -791,6 +795,13 @@ Done:
 
 Done:
 
+- [x] **C77.** The release check's `freestanding` names a component that has only headers and
+  that no freestanding probe or board example includes, directly or through other headers
+  (`tools/check-release/probe_checks.py`): `stability` had never compiled for 32 bits. It
+  reads includes, so a template that a probe includes and never instantiates passes. (The
+  Windows PC's tools batch 12, 2026-12-25; from the 12m time-readings self-review.)
+  - [ ] The eight held in `tools/check-release/ratchet.json` get a probe: `clocksim`,
+    `gheap`, `sciosense`, `sdio`, `sifive`, `spi-nor`, `tls-stream`, `topology`.
 - [x] **C75.** `check.py gate` prints an estimate first, from its steps' last times in this
   checkout, and says when it is over 20 minutes. It then runs what `precheck` runs, the
   32-bit link probes among it, and stops there when that fails. It leaves out the tests and
@@ -1227,9 +1238,6 @@ Done:
   calls' self-review, 2026-12-24, as the next two.)
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
-- [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
-  Two batches met it. `--check-spec` fails when it cannot read the tests of a preset that
-  changed. (Also from the 12m network-socket self-review, 2026-12-25.)
 - [ ] **E80.** `footprint.py diff` says that the base has no such target before it builds the
   base. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
@@ -1252,6 +1260,11 @@ Done:
   self-review, 2026-12-24.)
   - [ ] `theme`'s CMake file still has an object target that is never built, only to satisfy
     the old check: it can go.
+- [x] **E75.** `mutate.py --spec` runs the other entries when one cannot be written or does
+  not build, and exits 1 (`--keep-going` is still accepted and changes nothing).
+  `--check-spec` fails with `[UNREAD]` when it cannot read the tests of a preset that an
+  entry needs. (The Windows PC's tools batch 12, 2026-12-25; from two batches and the 12m
+  network-socket self-review.)
 - [x] **E60.** `tools/commit_checks.py` runs the test files under `tools/tests/` that
   import or name a changed tool (`tools/ci/unit_tests.py --of FILE...`), beside its other
   checks: 8ed073262 changed the arguments of `tools/mutate/contain.py`, and
@@ -1840,10 +1853,6 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
-- [ ] **G73.** `rewrap.py` leaves alone a line that begins with a README field that
-  `check_release.py` reads (`Untrusted input:`, `Footprint gate:`, `Compliance matrices`) and a
-  changelog's "Versions follow", and checks its arguments before it writes a file. Three batches
-  met it. (From the 12m dns-windows, kept-and-drive and time-readings self-reviews.)
 - [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
   that were still needed. (From the 12m time self-review, 2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
@@ -1980,6 +1989,11 @@ Done:
 
 Done:
 
+- [x] **G73.** `rewrap.py` leaves alone a Markdown line that begins with `Untrusted input:`,
+  `Footprint gate:`, `Compliance matrices` or `Versions follow`; `Status:`, `Names:` and
+  `Usage guide unchanged:` begin a paragraph. It reads and checks every file before it writes
+  one, and refuses a line number beside `--fix`. (The Windows PC's tools batch 12,
+  2026-12-25; from the 12m dns-windows, kept-and-drive and time-readings self-reviews.)
 - [x] **G21.** `tools/release/package_test.py NAME` refuses a name that is no released
   library with exit 2, and `--help` prints its usage; before, either deleted
   `build/packages`' installed prefix, checked nothing and printed "packages: all 0
@@ -2146,12 +2160,6 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
-- [ ] **I62.** `campaign.py` keeps an earlier crash when it starts again, and does not merge its
-  finds into the corpus unless asked: one run left 1,409 files beside 7. (From the 12m time and
-  kept-and-drive self-reviews, 2026-12-24.)
-- [ ] **I63.** `campaign.py` warns when a target ran too few inputs to mean much:
-  `audio_rate_fuzz` managed 1,887 in 120 s, and should convert fewer frames for each input.
-  (From the 12m audio self-review, part three, 2026-12-24.)
 - [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
@@ -2159,6 +2167,15 @@ Done:
 
 Done:
 
+- [x] **I62.** `campaign.py` merges its finds into the committed corpus only with `--merge`;
+  else they stay in the working corpus, and a line counts them (one run had left 1,409 files
+  beside 7). An earlier run's reproducers stay in `previous/`, none in the place of another
+  of its name, and a line names them. (The Windows PC's tools batch 12, 2026-12-25; from the
+  12m time and kept-and-drive self-reviews.)
+- [x] **I63.** `campaign.py` warns when a target ran under 100 inputs a second. (The Windows
+  PC's tools batch 12, 2026-12-25; from the 12m audio self-review, part three.)
+  - [ ] `audio_rate_fuzz` managed 1,887 inputs in 120 s: it should convert fewer frames for
+    each.
 - [x] **I1.** `tools/fuzz/campaign.py TARGET` builds only the named targets, and refuses an
   unknown name before it builds. Its merge replaces only the files libFuzzer named, so
   hand-written seeds stay, and only adds to a corpus that several targets share (the four
