@@ -1,8 +1,8 @@
 # audio-effect-windows
 
-**Windows has not loaded an effect of this library yet.** All that is said here was tried in
-a program of our own that plays the part of Windows' audio engine. How an effect is installed
-is not solved here either: decision 0254 says what decides it.
+**There is no installer here yet.** One Windows 11, in a virtual machine, has loaded
+effects of this library and played through them (decision 0254 has the results). Nobody
+has listened to one, and none has run on a real computer.
 
 Status: experimental (0.1.0). Windows 11 only. Not reviewed for production use.
 
@@ -103,17 +103,24 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 
 ## Known hazards
 
-- **Nobody has seen it in Windows' engine.** The order of the calls, the store and the
-  notifications are as Microsoft's reference has them.
+- **Little was seen in Windows' engine.** One build of Windows 11 (26300), one emulated
+  sound card, tones of some seconds, and nothing for hours. Other Windows, other cards,
+  sleep and a change of the format are not tried.
+- **The knobs need keys that the installation makes.** Windows opens a store only if the
+  INF file has declared one for the effect (`FX\0\{id}` with `Default`, `User` and
+  `Volatile`). Without it `settings` throws `io_failure`, and the effect plays as it is at
+  first.
 - **Windows may refuse to lock the memory.** At first a process may lock less than the size of
   this DLL, so the effect raises the smallest working set of the engine's process, and leaves
   it raised. Where Windows refuses that too, the effect runs in memory that could be paged
   out, and says so in the log. In a program of our own it was granted.
-- **Off takes effect with the next sound at the latest, but a refused output stays refused.**
-  An effect that began with a setting that it cannot have passes the sound on until the
-  output starts anew, also when the knob was turned back.
-- **An effect without a limiter can be too loud.** What Windows does with samples beyond 1 is
-  not known here yet.
+- **Off takes effect with the next sound at the latest, but a refused output stays
+  refused.** An effect that began with a setting that it cannot have passes the sound on
+  until the output starts anew, also when the knob was turned back.
+- **An effect without a limiter is limited by Windows.** A steady 60 Hz tone that the effect
+  made 5 dB too loud came out as without the effect: as loud, and as clean. That was so with
+  the volume turned down too, where the sound card does the volume: a boost of loud sound is
+  then not heard. How the limiter treats music was not measured.
 - **`Reset` keeps the tail.** Windows may call it to begin anew without a new format. What
   still sounds in the filters is then heard. The interface lets the effect choose, and to
   clear the chain there would race with the audio call.
@@ -154,8 +161,9 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 - `audio_effect_rude_runs`, `audio_effect_rude_log_runs`: calls that the watch finds.
 - `audio_effect_night_try_runs`, `audio_effect_night_knobs_runs`: the guide's programs.
 - Mutations: `tests/mutations.json`.
-- **Not tested:** no memory at all (`E_OUTOFMEMORY`), the store of a real output, whether a
-  program without administrator rights may write there, and anything in Windows' own engine.
+- In Windows' own engine: `tools/winvm/` installs three effects in a virtual machine and
+  measures what is played. It is run by hand; decision 0254 has the results of 2026-12-25.
+- **Not tested:** no memory at all (`E_OUTOFMEMORY`), and a real computer.
 
 ## Benchmarks
 

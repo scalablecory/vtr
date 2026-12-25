@@ -25,6 +25,10 @@ Since a596484f9:
   the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
   has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
   no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
+  **A question on `tools/ci/`:** may the PC make the outer tier run the site's page tests
+  (wasm preset, 25 s; a known skip without a browser) when the theme and color libraries,
+  `hal/wasm`, `hello.cpp` or the pages change? Answer here; without one by 2026-12-27 the PC
+  does it as a stage of its own that no other change selects.
 - **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
   each shown to its own compiler at the file's own path: about twice as fast with the same
   verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has

@@ -191,27 +191,43 @@ public:
 private:
   GUID whose_;
 };
-// The devices of a stream, of which the second is the output.
+// A part of the sound card, which has no store for anything.
+class fake_part final : public counted<IMMDevice> {
+public:
+  STDMETHODIMP Activate(REFIID, DWORD, PROPVARIANT*, void** out) override {
+    called_through("Activate");
+    *out = nullptr;
+    return E_NOINTERFACE;
+  }
+  STDMETHODIMP OpenPropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+  STDMETHODIMP GetId(LPWSTR*) override { return E_NOTIMPL; }
+  STDMETHODIMP GetState(DWORD*) override { return E_NOTIMPL; }
+};
+// The devices of a stream, as Windows 11 gives them for a card: two of its parts, of which the
+// first is the software one, and at the end the output.
 class fake_devices final : public counted<IMMDeviceCollection> {
 public:
   explicit fake_devices(fake_device& output) : output_(output) {}
-  static constexpr UINT output_place = 1;
+  static constexpr UINT software_place = 0, output_place = 2;
   STDMETHODIMP GetCount(UINT* out) override {
-    *out = 2;
+    *out = empty ? 0 : output_place + 1;
     return S_OK;
   }
   STDMETHODIMP Item(UINT place, IMMDevice** out) override {
     called_through("Item");
     *out = nullptr;
-    if (place != output_place)
+    if (empty || place > output_place)
       return E_INVALIDARG;
-    output_.AddRef();
-    *out = &output_;
+    IMMDevice& is = place == output_place ? static_cast<IMMDevice&>(output_) : part_;
+    is.AddRef();
+    *out = &is;
     return S_OK;
   }
+  bool empty = false;
 
 private:
   fake_device& output_;
+  fake_part part_;
 };
 
 // Windows' log for effects, whose lines a test can read.

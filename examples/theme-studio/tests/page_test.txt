@@ -1,3 +1,6 @@
+the letters are those of the address: true
+in a lower window: the field and the snippet in sight: true, the field lower: true
+the field has its height again: true
 first: Everything here can be read and told apart, does not compile: false
 in sight together: true
 no wider than the window: true
@@ -58,9 +61,12 @@ changed there: true
 done: the field in sight: false, the part moved by 0, the row: false
 wide again: the row is over the previews: shown
 copied, nothing moves: true
+a browser that does not copy: Failed, Not copied. Select the text to copy it. Nothing moves: true
+each second color, nothing moves: true
 the bar of the page: fits: true, then does not: true, as wide: true, a bar that takes room: true
 with a fault and a row of colors too long for its place: there: true, true, nothing moves: true
 on a telephone: the buttons stay: true
+each second color there: the buttons stay: true
 a bad address: The address is not a theme that this studio can read. It may have been cut off. The theme stays: true, no element of it: true
 an old address: This link is from another version of the library: the same choices give somewhat other colors today.
 a long address: The address is not a theme that this studio can read. It may have been cut off.

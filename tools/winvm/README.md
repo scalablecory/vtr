@@ -2,8 +2,8 @@
 
 For the first experiment of decision 0254: does Windows load an audio effect of ours, from
 which form of installation and with which signature, and does its removal leave nothing?
-**It has not run: the Windows for it is not there yet.** What could be shown without one
-is below.
+It ran on 2026-12-25, with build 26300 of the evaluation, and took about an hour; the
+record has the results. It is for trying each later Windows too, and the installer.
 
 ```sh
 tools/check.py build -p windows-clang quieter_effect,vendor_effect,contour_effect,contour
@@ -43,13 +43,14 @@ machine, and goes with it.
 | 4 | a tone recorded without an effect; the registry keys, driver store and certificates listed, twice, to know what Windows changes by itself; the snapshot `base` |
 | 5, 6 | an effect that is 6 dB quieter, installed in each of three forms: an effect pack with an endpoint effect, one with a mode effect, an extension of the card's driver. First with Secure Boot, then in test mode |
 | 7 | the same beside a "vendor's" effect of 3 dB: 9, 6, 3 or 0 dB say which of them run |
-| 8 | Contour turned by a user without administrator rights; loud bass at full and half volume; each loudspeaker of 5.1 |
-| 9 | the removal, a restart, the comparison with step 4 |
+| 8 | Contour turned by a user without administrator rights, before a restart and while a tone plays; loud bass at full and half volume; each form on another card, on USB; whether the effect is loaded for an output with 8 channels |
+| 9 | the removal, with what Windows leaves of the extension cleaned up; a restart; the comparison with step 4 |
 | 10 | a DLL without any signature, with the engine's process protected and not |
 
-Not done by it: spatial sound, which a person switches on in the settings. An effect pack
-may have to be chosen there too. If one is not heard, the report names the pictures of
-that page. Each start leaves a picture for each half minute.
+Not done by it: spatial sound, which a person switches on in the settings, and sound of
+more than two channels, which QEMU cannot record. If a pack is not heard, the report names
+the pictures of the settings, where it would have to be chosen. Each start leaves a
+picture for each half minute.
 
 ## Files
 
@@ -80,6 +81,4 @@ the Windows SDK, and go into the machine only.
   `makecat` makes the catalogues, PowerShell parses the scripts. It installs and signs
   nothing.
 
-**Not shown by any of these:** that Windows' setup takes the answer file, that a step of
-`job.ps1` does in Windows what it should, that Windows takes the INF files, and that it
-plays through the 5.1 device.
+What `job.ps1` does inside Windows is shown by `run` alone, and no test looks at it.
