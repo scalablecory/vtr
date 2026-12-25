@@ -114,21 +114,21 @@ Each batch of 12l appends its components' items under its own heading below.
       `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
       through `vtr::callback`, and every frame, the start's too, in a
       `vtr::fixed_frames` the program declares.
-      - `int cents = 0, stock = 0;` breaks 1: wanted
-        `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.
       - `bool await_ready() { return false; }` breaks 1: wanted
         `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
       - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
         breaks 2: wanted one way in which a start says that it found no memory.
       - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
-        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
-        same for `when_all`.
+        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
       - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
       - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
         wanted
         `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+  - [x] `const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));`: the
+        results of the tasks, and `when_all(std::allocator_arg, frames, ...)` for memory of
+        the program's own (decision 0252 items 5 and 7).
   - [x] `running.destroy()` works in a `when_all` as well: the children that have not ended
         are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
@@ -385,16 +385,15 @@ Each batch of 12l appends its components' items under its own heading below.
       printed, a list that knows what it holds, and the system's clock ready made. Target
       example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
       `time::timer_heap<pot>`, and no `.ns`.
-      - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: wanted
-        `noon + 12_min`.
       - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
         `time::text(took)`, which says `2.500 ms`.
       - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
         `first()` that shows the next pot and leaves it in (a newcomer searched for it).
-      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
-        wanted `time::system_clock`.
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
+      - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `minutes()`, `hours()` and the literals `12_min`, `250_ms`, and
+        `time::system_clock` (decision 0252 item 18).
   - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
         armed one copied its links, found with this guide, 2026-12-24).
   - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
@@ -508,29 +507,42 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 2, I/O and the runtime's corners
 - [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
       starting, ending and limiting them takes a line each. Target example:
-      examples/executor_target.cpp (new): the valve and the beacon with `exec::run(task)`,
-      `exec::within` and no machine of their own.
-      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on Windows
-        and on a board.
-      - `exec::executor ex{time::clock_ref(machine)};` breaks 1: wanted
-        `exec::executor ex(machine);`.
-      - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: wanted
-        `co_await exec::within(ex, seconds(5), [&](auto stop) { ... })`.
-      - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks
-        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with results, which gives the winner's.
-      - `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
-        breaks 1: wanted a `run` that returns what the task returns.
-      - `exec::drain(ex, world);                   // returns when the beacon is off, too`
-        breaks 2: wanted an executor that names the tasks still running when it is
-        destroyed, in place of an assertion about `timers_`.
-      - `} catch (...) { // no memory for one more` breaks 5: wanted a
-        `task_scope` that stops its tasks and waits for them, however it is left.
+      examples/executor_shop.cpp. That of decision 0252 became the guide's own programs:
+      `executor_launch.cpp`, `executor_limit.cpp`, `executor_beacon.cpp`,
+      `executor_engines.cpp` and this one, over real sockets.
+      - `if (!m.init()) {` breaks 1: wanted a ring that throws when the kernel gives none,
+        so that `exec::run(m, town);` is all. `hal/linux/uring` is the Linux lead's.
+      - `if (!sent.status)` breaks 2: each step on a socket is followed by a question
+        whether it was stopped. Wanted a way to say once that a stopped step ends the whole
+        question.
+      - `static paged_buffer_pool<> buffers(256);` breaks 1: wanted
+        `co_await stream->write("a lamp?", stop);`, with no pool and no copy of the
+        program's own.
+      - `const auto [counted, percent] = co_await when_all(count_down(ex), fill_tank(ex));`
+        breaks 2: a task that returns nothing has a place in the results, and needs a name.
+        Wanted the results of those that have one (against it: the place of a result would
+        no longer be that of its task).
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation
         after a task's start, and no lock.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
       - Held by the release check: `tests/timer_owner_test.cpp`.
+  - [x] `exec::run(launch)` on Linux and Windows, `exec::run(machine, launch)` on a ring, a
+        port, a board's machine and the simulator: no machine of the program's own, no
+        executor to make, the result returned, and all that was left waited for, in place
+        of `drain` and an assertion about `timers_` (decision 0252 item 12).
+    - [ ] No image boots with `exec::run(machine, launch)`: `vtr_freestanding_probe` links
+          it on the no-OS presets, and the demos under `platforms/` still use the old `run`.
+    - [ ] The panic of a program that threw while spawned tasks run gives their number, not
+          their names (see the item on `stalled` below).
+  - [x] A limit around a task in one call: `io::within` takes a call that returns a `bool`,
+        an optional or nothing (decision 0252 items 4 and 10).
+  - [x] `exec::when_any(calls)` and `exec::first_answer(calls)` give the winner's result, and
+        a task that was only stopped wins no `first_answer`; `exec::when_all(calls)` gives
+        all results.
+  - [x] `exec::with_scope` stops its tasks and waits for them, however it is left.
   - [x] `exec::run` over `sim::world` spun for ever when every task waited for something
         that cannot happen. The loop now asks its blocking source (`stalled`), and the
         world panics with the seed, the time, what waits for which device since when, and

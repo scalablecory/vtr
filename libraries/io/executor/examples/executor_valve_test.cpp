@@ -2,34 +2,32 @@
 #include "valve.hpp"
 
 #include <cstdio>
-#include <vtr/exec/run.hpp>
+#include <vtr/exec/launch.hpp>
 #include <vtr/sim/world.hpp>
 
 using namespace vtr;
 
 namespace {
 
-constexpr int never = 1000;
+constexpr time::duration never = 1_h;
 
 // guide: test
 struct valve_case {
   const char* name;
   int turns;
-  int stop_after; // seconds
+  time::duration stop_after;
   bool opens;
-  int seconds; // how long it takes
+  time::duration takes;
 };
 
 void check(const valve_case& c) {
   sim::world world;
-  sim::virtual_clock clock(world);
   io::cancel_source stop;
-  exec::executor ex{time::clock_ref(clock)};
-  world.after(time::seconds(c.stop_after), [&] { stop.request_cancel(); });
+  world.after(c.stop_after, [&] { stop.request_cancel(); });
 
-  const bool open = exec::run(ex, open_in_time(ex, c.turns, stop.token()), world);
-  const auto took = world.now() - time::instant{};
-  const bool right = open == c.opens && took == time::seconds(c.seconds);
+  const bool open =
+      exec::run(world, [&](exec::executor& ex) { return open_in_time(ex, c.turns, stop.token()); });
+  const bool right = open == c.opens && world.now() == time::instant{} + c.takes;
   std::printf("%-22s %s\n", c.name, right ? "ok" : "WRONG");
 }
 // guide: end
@@ -38,8 +36,8 @@ void check(const valve_case& c) {
 
 int main() {
   // guide: cases
-  check({"opens in four turns", 4, never, true, 4});
-  check({"needs one too many", 5, never, false, 5}); // at five seconds sharp, the limit wins
-  check({"stopped after two", 3, 2, false, 2});
+  check({"opens in four turns", 4, never, true, 4_s});
+  check({"needs one too many", 5, never, false, 5_s}); // at five seconds sharp, the limit wins
+  check({"stopped after two", 3, 2_s, false, 2_s});
   // guide: end
 }
