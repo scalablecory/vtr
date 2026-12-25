@@ -12,6 +12,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   19): a driver package signed on the computer itself, with a certificate that is trusted
   for some seconds; the volume set back; an entry under "Installed apps"; and "on" only
   when the effect has run in Windows' engine. Tried in a virtual machine only.
+  `vtr_carries_effect` in CMake puts the DLL into the program that installs it.
   `settings::has_played()` says whether a sound went through the effect, and
   `settings_error::elsewhere` tells an output without it from a fault.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
@@ -20,7 +21,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards (README): Little was seen in Windows' engine; The knobs need keys that the
   installation makes; The computer trusts a certificate for some seconds; An installation
   is for a model of sound card; The program that installs may run from a folder that
-  others can write to; Windows may refuse to lock the memory; Off takes effect with the
+  others can write to; All sound stops while the card begins anew; Windows may refuse to
+  lock the memory; Off takes effect with the
   next sound at the latest, but a refused output stays refused; An effect without a
   limiter is limited by Windows; `Reset` keeps the tail; A change can come too early to be
   heard of; Without memory, a change is lost; Locked pages are not counted by Windows; A

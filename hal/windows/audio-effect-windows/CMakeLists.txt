@@ -37,14 +37,12 @@ vtr_example(NAME audio_effect_night_try
 vtr_example(NAME audio_effect_night_knobs SOURCES examples/night_knobs.cpp
   DEPS audio-effect-windows OUTPUT examples/night_knobs.out)
 # Compiled and never run by a test: it changes the computer.
-vtr_example(NAME audio_effect_night_install SOURCES examples/night_install.cpp
-  DEPS audio-effect-windows)
-if(TARGET audio_effect_night_install)
-  set_source_files_properties(examples/night_install.cpp PROPERTIES
-    COMPILE_OPTIONS "--embed-dir=$<TARGET_FILE_DIR:night>")
-endif()
+vtr_example(NAME audio_effect_night_install
+  SOURCES tests/audio_effect_windows_night_install.cpp DEPS audio-effect-windows)
+vtr_carries_effect(audio_effect_night_install night
+  tests/audio_effect_windows_night_install.cpp)
 foreach(user IN ITEMS audio_effect_settings_test audio_effect_night_try
-    audio_effect_night_knobs audio_effect_night_install)
+    audio_effect_night_knobs)
   if(TARGET ${user})
     add_dependencies(${user} night)
   endif()

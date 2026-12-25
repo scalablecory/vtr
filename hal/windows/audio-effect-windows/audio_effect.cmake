@@ -39,3 +39,16 @@ function(vtr_audio_effect)
     "SHELL:-Xlinker /EXPORT:DllCanUnloadNow,PRIVATE")
   set_target_properties(${A_NAME} PROPERTIES PREFIX "")
 endfunction()
+
+# vtr_carries_effect(<program> <effect> <source>): the program's source has
+# `#embed "<effect>.dll"`. The compiler writes the DLL into the object's dependencies. But a
+# compiler cache (ccache 4.9) does not know #embed, and would give back an object with an older
+# DLL inside: so nothing of the program comes from there.
+function(vtr_carries_effect program effect source)
+  if(TARGET ${program})
+    set_source_files_properties(${source} PROPERTIES
+      COMPILE_OPTIONS "--embed-dir=$<TARGET_FILE_DIR:${effect}>")
+    set_target_properties(${program} PROPERTIES CXX_COMPILER_LAUNCHER "")
+    add_dependencies(${program} ${effect})
+  endif()
+endfunction()

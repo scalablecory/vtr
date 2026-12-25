@@ -130,42 +130,16 @@ on again:         -6.1 dB
 - **Strength goes from 0, the sound as it came, to 1.** Off and on again, it is as strong as
   it was.
 
-## Put it onto an output
+### Put it onto an output
 
-This program installs Night on the default output, and removes it when it is called with
-`remove`. It carries the DLL inside. Start it as an administrator:
-
-<!-- example: examples/night_install.cpp -->
-```cpp
-// Installs Night on the default output, or removes it: "night_install remove", which is also what
-// Windows' settings run. It changes the computer that it runs on.
-#include "night.hpp"
-
-#include <cstdio>
-#include <string_view>
-#include <vtr/audio_effect/installation.hpp>
-
-#pragma clang diagnostic ignored "-Wc23-extensions" // #embed
-constexpr unsigned char dll[] = {
-#embed "night.dll"
-};
-
-int main(int count, char** given) {
-  const bool removes = count > 1 && std::string_view(given[1]) == "remove";
-  try {
-    vtr::audio_effect::installation its(
-        vtr::audio_effect::package_of<night>("1.0", std::as_bytes(std::span(dll))));
-    if (removes)
-      its.remove();
-    else
-      its.install(vtr::audio_effect::default_output());
-  } catch (const vtr::failure& e) { // everything is as it was, or `remove` can go on
-    std::printf("It did not work: %s.\n", e.what());
-    return 1;
-  }
-  std::puts(removes ? "Night is gone." : "Night is on.");
-}
-```
+[`audio_effect_windows_night_install.cpp`](tests/audio_effect_windows_night_install.cpp)
+is a program of thirty lines that puts Night onto the default output when it is called
+with `install`, and takes it away with `remove`. It carries the DLL inside, and has to be
+started as an administrator. It changes the computer that it runs on, so no test runs it:
+it is only compiled. Its heart is an `installation` of `package_of<night>`, with
+`install(default_output())` and `remove()`. In CMake,
+`vtr_carries_effect(PROGRAM night SOURCE.cpp)` puts the DLL into it, always as it was
+built last.
 
 - **It says "on" only when the effect has run** in Windows' audio engine: `install` plays
   silence and waits for a sign from it. Else it takes everything back and throws.
@@ -175,12 +149,11 @@ int main(int count, char** given) {
   only. Else another program can lay one beside it, which then runs with an
   administrator's rights. The README's hazards say how.
 - **Tell your listeners first.** All sound stops for some seconds, and what plays then may
-  have to be started again. To Windows the output is a
-  new one afterwards: `install` sets its volume back, and other settings of it may be
-  lost. Windows wants the package signed, so a certificate is made on the computer,
-  trusted for some seconds, and deleted. `contour.exe` in the repository's
-  `examples/contour-windows` says all this, asks, and gets the administrator's rights
-  itself.
+  have to be started again. To Windows the output is a new one afterwards: `install` sets
+  its volume back, and other settings of it may be lost. Windows wants the package signed,
+  so a certificate is made on the computer, trusted for some seconds, and deleted.
+  `contour.exe` in the repository's `examples/contour-windows` says all this, asks, and
+  gets the administrator's rights itself.
 - **One effect is on one output at a time**, of a sound card or a USB device.
   `look(output)` says whether it would be refused, and changes nothing.
 

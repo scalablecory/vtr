@@ -102,8 +102,9 @@ There is no window with knobs. A window is a later item.
   output, no Contour, its sound card taken out, and a Windows that fails; what `install`
   and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
   `contour help` prints.
-- `contour_program_test.cpp` (1 case): the finished `contour.exe` lets Windows load no DLL
-  at its start that another program could have laid beside it.
+- `contour_program_test.cpp` (2 cases): the finished `contour.exe` lets Windows load no DLL
+  at its start that another program could have laid beside it, and carries the effect as it
+  was built last.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not

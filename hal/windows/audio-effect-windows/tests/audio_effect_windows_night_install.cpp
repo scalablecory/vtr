@@ -1,6 +1,6 @@
-// Installs Night on the default output, or removes it: "night_install remove", which is also what
-// Windows' settings run. It changes the computer that it runs on.
-#include "night.hpp"
+// "night_install install" puts Night onto the default output, and "night_install remove", which is
+// also what Windows' settings run, takes it away. Both change the computer that they run on.
+#include "../examples/night.hpp"
 
 #include <cstdio>
 #include <string_view>
@@ -12,7 +12,12 @@ constexpr unsigned char dll[] = {
 };
 
 int main(int count, char** given) {
-  const bool removes = count > 1 && std::string_view(given[1]) == "remove";
+  const std::string_view word = count > 1 ? given[1] : "";
+  const bool removes = word == "remove";
+  if (!removes && word != "install") {
+    std::puts("Nothing was changed. Say \"install\" or \"remove\".");
+    return 0;
+  }
   try {
     vtr::audio_effect::installation its(
         vtr::audio_effect::package_of<night>("1.0", std::as_bytes(std::span(dll))));

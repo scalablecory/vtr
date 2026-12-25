@@ -1,8 +1,11 @@
-// What contour.exe, the finished file, lets Windows load before its first line runs. It may run
-// with an administrator's rights from a folder that any program can write to.
+// contour.exe, the finished file: the DLL that it carries, and what it lets Windows load before
+// its first line runs, since it may run with an administrator's rights from a folder that any
+// program can write to.
 #include <algorithm>
 #include <cctype>
 #include <cstddef>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <vector>
 #include <vtr/testing/testing.hpp>
@@ -44,6 +47,16 @@ std::vector<std::string> loaded_at_the_start(const image& of) {
   return names;
 }
 } // namespace
+
+TEST_CASE("contour.exe: it carries contour_effect.dll as that was built last") {
+  const auto bytes_of = [](const char* path) {
+    std::ifstream file(path, std::ios::binary);
+    return std::string(std::istreambuf_iterator<char>(file), {});
+  };
+  const std::string program = bytes_of("contour.exe"), dll = bytes_of("contour_effect.dll");
+  REQUIRE(dll.size() > 100000);
+  CHECK(program.find(dll) != std::string::npos);
+}
 
 TEST_CASE("contour.exe: at its start Windows loads nothing for it that it could find elsewhere") {
   const image program("contour.exe");

@@ -27,13 +27,10 @@ vtr_example(NAME contour
 # For the virtual machine: an installation that ends in the middle.
 vtr_example(NAME cut_off SOURCES machine/cut_off.cpp contour_dll.cpp
   DEPS audio-effect-windows contour)
+vtr_carries_effect(contour contour_effect contour_dll.cpp)
+vtr_carries_effect(cut_off contour_effect contour_dll.cpp)
 if(TARGET contour)
   target_link_options(contour PRIVATE -municode) # it begins at wmain
-  # They carry the DLL. The compiler writes that into the object's dependencies.
-  set_source_files_properties(contour_dll.cpp PROPERTIES
-    COMPILE_OPTIONS "--embed-dir=$<TARGET_FILE_DIR:contour_effect>")
-  add_dependencies(contour contour_effect)
-  add_dependencies(cut_off contour_effect)
   # It may run with an administrator's rights from a folder that everybody can write to: the
   # DLLs that it is linked with come from System32 (LOAD_LIBRARY_SEARCH_SYSTEM32), and none
   # from a folder contour.exe.local, which a program with a manifest inside does not look at.

@@ -40,8 +40,9 @@ API: `vtr/audio_effect/settings.hpp` (`settings`), `vtr/audio_effect/settings_er
 `vtr/audio_effect/effect.hpp`.
 
 Examples: `examples/night.hpp` and `examples/night.cpp` (an effect),
-`examples/night_try.cpp` (it is tried), `examples/night_knobs.cpp` (turned) and
-`examples/night_install.cpp` (installed; no test runs it, since it changes the computer).
+`examples/night_try.cpp` (it is tried) and `examples/night_knobs.cpp` (turned).
+`tests/audio_effect_windows_night_install.cpp` installs it; no test runs that, since it
+changes the computer.
 `examples/contour-windows` in the repository is Contour.
 
 Untrusted input: `audio_effect_fuzz` of `audio-effect` (the engine's formats and the stored
@@ -68,7 +69,8 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   calls. `src/audio_service.hpp`, `src/audio_service.cpp`: Windows' audio service, stopped
   while the card begins anew.
 - `include/vtr/audio_effect/testing/engine.hpp`: for tests.
-- `audio_effect.cmake`: `vtr_audio_effect`.
+- `audio_effect.cmake`: `vtr_audio_effect`, and `vtr_carries_effect` for a program that has
+  the DLL inside.
 - `src/effect_object.hpp`, `src/effect_object.cpp`: the object that the engine calls.
 - `src/exports.cpp`: the class factory, and what the DLL exports.
 - `src/media_type.hpp`: formats as the engine asks for them.
@@ -215,6 +217,7 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
 - `audio_effect_output_test` (9 cases): the outputs of this computer, only read.
 - `audio_effect_rude_runs`, `audio_effect_rude_log_runs`: calls that the watch finds.
 - `audio_effect_night_try_runs`, `audio_effect_night_knobs_runs`: the guide's programs.
+  `audio_effect_night_install` is compiled only; `contour.exe` makes the same calls.
 - Mutations: `tests/mutations.json`.
 - In Windows itself: `tools/winvm/` installs effects in a virtual machine, by hand-made
   files and by `installation`, and measures what is played. It is run by hand; decision
