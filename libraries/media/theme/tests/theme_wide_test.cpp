@@ -216,7 +216,36 @@ TEST_CASE("a wide theme differs where a person sees it, and nowhere by a trace")
   CHECK(traces * 5 < different);
 }
 
+TEST_CASE("the theme for Rec. 2020 differs from that for P3 by no trace either") {
+  // The same color for both, but one that starts anew from sRGB has it a trace beside.
+  std::mt19937 any(7);
+  int different = 0, traces = 0;
+  for (int i = 0; i < 200; ++i) {
+    const given_color seed = theme::rec2020(static_cast<std::uint32_t>(any() & 0xffffff));
+    if (seed.widest != gamut::rec2020)
+      continue;
+    const auto of = theme::derive_wide(theme::from(seed), dark);
+    for (const theme::role& who : {accent_tint, second_tint, accent_text, second_text, focus}) {
+      const theme::tone wide = of.rec2020.find(who)->exact(), p3 = of.p3.find(who)->exact();
+      if (*of.rec2020.find(who) == rec2020_shade(*of.p3.find(who)))
+        continue;
+      ++different;
+      traces += distance(wide, p3) < 0.02;
+    }
+  }
+  CHECK(different > 20);
+  CHECK(traces * 4 < different);
+}
+
 TEST_CASE("the partner of a wide color is as light as in sRGB, and stronger") {
+  // Seeds whose partner has a hue that is strongest at another lightness in P3.
+  for (const double hue : {60.0, 75.0, 105.0, 195.0}) {
+    const auto of =
+        theme::derive_wide(theme::from(theme::oklch(0.6, 0.4, hue).in<p3_shade>()), dark);
+    const double wide = of.p3.find(partner)->exact()[0],
+                 plain = theme::tone_of(*of.srgb.find(partner))[0];
+    CHECK(wide - plain < 0.01 && plain - wide < 0.01);
+  }
   const auto of = theme::derive_wide(look, light);
   const theme::tone wide = of.p3.find(partner)->exact(),
                     plain = theme::tone_of(*of.srgb.find(partner));
@@ -355,6 +384,26 @@ TEST_CASE("a repair makes the theme good for every kind of screen") {
   const auto one = theme::repair(from, dark, accent_text, about);
   REQUIRE(one.has_value());
   CHECK_EQ(one->value.css().view(), better->value.css().view());
+}
+
+TEST_CASE("a repair of one finding brings no other on any kind of screen") {
+  // The button is lost on the page. A little lighter, and it would be lost on the card.
+  const auto from = look.with(dark, accent, 0x111111);
+  const auto lost = [](const theme::recipe& of) {
+    int out = 0;
+    for (const auto& each : theme::check(of, theme::derive_wide(of, dark).p3))
+      out += each.what == theme::finding::kind::unseen && each.first == accent;
+    return out;
+  };
+  REQUIRE(lost(from) == 1);
+  CHECK_EQ(lost(from.instead(dark, accent, 0x151515)), 1);
+  const auto found = theme::check(from, theme::derive_wide(from, dark).p3);
+  for (const auto& each : found)
+    if (each.what == theme::finding::kind::unseen) {
+      const auto better = theme::repair(from, dark, accent, each);
+      REQUIRE(better.has_value());
+      CHECK_EQ(lost(from.instead(dark, accent, better->value)), 0);
+    }
 }
 
 TEST_CASE("a remark on a wide theme gives the color as C++ writes it") {

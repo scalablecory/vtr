@@ -242,7 +242,7 @@ cases) checks that run time gives the colors of compile time, for a usual theme 
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
 included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
 each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (20 cases) checks themes beyond sRGB: that the theme for sRGB is
+sheet. `theme_wide_test` (22 cases) checks themes beyond sRGB: that the theme for sRGB is
 the one of the nearest color, that a fill keeps its color, that every contrast holds cut
 to each narrower gamut, and `repair` on every kind of screen. `theme_wide_css_test` (10
 cases) checks their sheet: what each screen gets, both options, and the calls for a page
