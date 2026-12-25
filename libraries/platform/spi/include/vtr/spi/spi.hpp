@@ -63,6 +63,7 @@ enum class error : std::uint8_t {
   no_buffer_space,  // the controller's queue is full
   timeout,          // the controller did not finish within its own bound
   fault,            // any other controller failure (an overrun, a DMA error)
+  timed_out,        // a limit of the program's own passed (io::within); no controller's
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -81,6 +82,8 @@ enum class error : std::uint8_t {
     return "the controller did not finish in time";
   case error::fault:
     return "the bus controller failed";
+  case error::timed_out:
+    return "the time that the program gave it was over";
   }
   return "unknown error";
 }

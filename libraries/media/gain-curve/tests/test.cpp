@@ -2,8 +2,14 @@
 #include <cmath>
 #include <limits>
 #include <vtr/gain_curve/compression.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 using namespace vtr::gain_curve;
+
+TEST_CASE("gain curve: each error has a text of its own") {
+  CHECK_EQ(vtr::testing::error_text_fault(error::invalid_parameter, error::unrepresentable), "");
+}
+
 TEST_CASE("gain-curve: hard and soft knees match independent long double transfer") {
   for (double ratio : {1., 2., 10., 1000.})
     for (double knee : {0., .001, 6., 24.})

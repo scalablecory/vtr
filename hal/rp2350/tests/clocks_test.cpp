@@ -5,9 +5,17 @@
 // no glitch and no register fault.
 #include <vtr/rp2350/clocks.hpp>
 #include <vtr/rp2350/testing/clocks_model.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr::rp2350;
+
+TEST_CASE("clocks: each error and each fault of a PLL setting has a text") {
+  using vtr::testing::error_text_fault;
+  CHECK_EQ(error_text_fault(pll_fault::refdiv, pll_fault::output_too_fast), "");
+  CHECK_EQ(error_text_fault(clock_error::reset_stuck, clock_error::bad_plan), "");
+}
+
 using testing::clocks_model;
 
 namespace {

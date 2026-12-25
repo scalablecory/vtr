@@ -48,6 +48,7 @@ enum class error : std::uint8_t {
   superseded,       // a newer apply replaced this one before it took effect
   timeout,          // the counter never reached a period boundary within its bound
   fault,            // the controller reported an error loading the waveform
+  timed_out,        // the limit of io::within ended the wait
 };
 // `why` in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
@@ -66,6 +67,8 @@ enum class error : std::uint8_t {
     return "the counter stands still: does its clock run?";
   case error::fault:
     return "the controller did not take the signal";
+  case error::timed_out:
+    return "the time that the program gave it was over";
   }
   return "unknown error";
 }

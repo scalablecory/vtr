@@ -1,2 +1,10 @@
-To Ann Miller, bill 17 of 2026-12-24: a new tap, 80 euros: signed
-To Ann Miller, bill 17 of 2026-12-24: a new tap, 800 euros: NOT SIGNED
+$ cat bill.txt
+To Ann Miller, bill 17 of 2026-12-24: a new tap, 80 euros
+$ x509_crypto_document plumber.pem bill.txt bill.sig
+bill.txt: signed
+$ x509_crypto_document plumber.pem more.txt bill.sig
+more.txt: NOT SIGNED with the key of this certificate
+$ x509_crypto_document webserver.pem bill.txt bill.sig
+bill.txt: this certificate is not for signing documents, so nothing was checked
+$ x509_crypto_document plumber.old bill.txt bill.sig
+cannot read plumber.old

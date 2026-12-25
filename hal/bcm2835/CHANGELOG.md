@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `describe` for `mailbox_error`, `property_error`, `firmware_refusal`, `firmware_error`,
+  `fb_error`, `fb_failure`, `clock_error`, `thermal_error` and `dma_error`: each error in
+  words, for the person who runs the program.
 - Fixed: a request submitted from the completion of one that `sdhost::shutdown()` ended was
   ended by the same shutdown, also when the program had started the host again. The
   shutdown ends what was submitted before it.
@@ -24,10 +27,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   it gave `abandoned`. Now the first of them waits, and the others are refused at once
   until the late answer is there.
 - Breaking: a BSC transaction whose repeated START came too late, and went out as STOP and
-  START, is `fault`; it was a success, and could hand over another register's bytes.
-  `bsc_config::restart_may_become_stop_start` keeps the old way for devices that accept it,
-  and QEMU's BSC needs it. Known hazard, new: "A late `poll()` ends a write-then-read as
-  `fault`".
+  START, is `i2c::error::late`; it was a success, and could hand over another register's
+  bytes. `bsc_config::restart_may_become_stop_start` keeps the old way for devices that
+  accept it, and QEMU's BSC needs it. Known hazard, new: "A late `poll()` ends a
+  write-then-read as `late`".
 - Breaking: `allocate_framebuffer` and `parse_framebuffer` take an `fb_window`, the end of the
   ARM's memory and the first peripheral register, where they took the first alone, and
   refuse a framebuffer that reaches the registers (`fb_error::overlaps_registers`).

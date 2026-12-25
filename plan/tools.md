@@ -1170,6 +1170,19 @@ Done:
   long comment after it. (From the driver guides' self-review, 2026-12-24.)
 - [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
+- [ ] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
+  fail to compile, as the outer tier's tidy does. `theme`'s CMake file has an object target
+  that is never built, only to satisfy it. (From the theme library's report, 2026-12-24.)
+- [ ] **E72.** `check.py gate` and `precheck` refuse a file that git ignores inside a
+  component's directory, by name and with the ignoring line: 14 test certificates (`*.pem`)
+  were never committed, so every gate passed in the worker's tree and two tests failed in
+  every other. (From the merge of 12m batch 6, 2026-12-24.)
+- [ ] **E73.** `check.py gate` compiles each public header of a component alone, on both
+  compilers: `own_certificate.hpp` did not, and only an example showed it. (From the security
+  calls' self-review, 2026-12-24, as the next two.)
+- [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
+  others; for a target that has a test `NAME_runs`, the message says so.
+- [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
 
 Done:
 

@@ -294,6 +294,99 @@ TEST_CASE("as6500: a bus error ends the drain; earlier rounds were delivered") {
   CHECK_EQ(x->refid, 2u);
 }
 
+TEST_CASE("as6500: a MISO that is held low gives an error and no edge") {
+  rig r;
+  REQUIRE(r.tdc1.start({}));
+  r.hw1.miso_stuck_low = true;
+  unsigned n = 0;
+  const std::size_t before = r.bus.transactions();
+  const auto rep = r.tdc1.drain([&](unsigned, gpsdo::tdc_raw) { ++n; });
+  REQUIRE(!rep);
+  CHECK(rep.error() == sb::device_error::wrong_id);
+  CHECK_EQ(n, 0u);
+  CHECK_EQ(r.bus.transactions() - before, 1u); // not until the bound
+  CHECK_EQ(r.tdc1.lost_bursts(), 1u);
+  CHECK(r.tdc1.started());
+}
+
+TEST_CASE("as6500: a MISO that is held low during a drain leaves the edges before it") {
+  rig r;
+  REQUIRE(r.tdc1.start({}));
+  REQUIRE(r.hw1.stop(0, 7, 70));
+  std::vector<seen> got;
+  const auto rep = r.tdc1.drain([&](unsigned ch, gpsdo::tdc_raw x) {
+    got.push_back({ch, x});
+    r.hw1.miso_stuck_low = true;
+  });
+  REQUIRE(!rep);
+  CHECK(rep.error() == sb::device_error::wrong_id);
+  CHECK(got == (std::vector<seen>{{1, {7, 70}}}));
+}
+
+TEST_CASE("as6500: edges at index 0 and time 0 on three channels are edges, on four an error") {
+  for (const unsigned zeros : {3u, 4u}) {
+    rig r;
+    REQUIRE(r.tdc1.start({}));
+    for (unsigned ch = 0; ch < zeros; ++ch)
+      REQUIRE(r.hw1.stop(ch, 0, 0));
+    unsigned n = 0;
+    const auto rep = r.tdc1.drain([&](unsigned, gpsdo::tdc_raw) { ++n; });
+    CHECK_EQ(rep.has_value(), zeros == 3);
+    CHECK_EQ(n, zeros == 3 ? 3u : 0u);
+  }
+}
+
+TEST_CASE("as6500: check passes while the settings are there, and takes no edge") {
+  rig r;
+  const auto unasked = r.tdc1.check();
+  REQUIRE(!unasked);
+  CHECK(unasked.error() == sb::device_error::sequence);
+  CHECK_EQ(r.bus.transactions(), 0u);
+  REQUIRE(r.tdc1.start({.stops = 0b0101, .divisions = 80'000}));
+  REQUIRE(r.hw1.stop(2, 5, 50));
+  CHECK(r.tdc1.check());
+  CHECK(r.tdc1.started());
+  const auto x = r.tdc1.read_channel(3);
+  REQUIRE(x);
+  CHECK_EQ(x->refid, 5u);
+}
+
+TEST_CASE("as6500: check says that a converter lost its settings, and start brings it back") {
+  rig r;
+  REQUIRE(r.tdc1.start({}));
+  r.hw1.power_on();
+  r.clock.wait_us(a::t_por_us);
+  const auto lost = r.tdc1.check();
+  REQUIRE(!lost);
+  CHECK(lost.error() == sb::device_error::restarted);
+  CHECK(!r.tdc1.started());
+  REQUIRE(r.tdc1.start({}));
+  CHECK(r.tdc1.check());
+  CHECK_EQ(r.hw1.early, 0u);
+}
+
+TEST_CASE("as6500: check tells a silent wire and a failed bus from a lost setting") {
+  rig r;
+  REQUIRE(r.tdc1.start({}));
+  r.hw1.absent = true;
+  const auto gone = r.tdc1.check();
+  REQUIRE(!gone);
+  CHECK(gone.error() == sb::device_error::wrong_id);
+  r.hw1.absent = false;
+  r.hw1.miso_stuck_low = true;
+  const auto held = r.tdc1.check();
+  REQUIRE(!held);
+  CHECK(held.error() == sb::device_error::wrong_id);
+  r.hw1.miso_stuck_low = false;
+  r.bus.inject({.transaction = r.bus.transactions(), .error = sb::bus_error::timeout});
+  const auto failed = r.tdc1.check();
+  REQUIRE(!failed);
+  CHECK(failed.error() == sb::device_error::timeout);
+  // The wire is back, and the settings were never gone.
+  CHECK(r.tdc1.started());
+  CHECK(r.tdc1.check());
+}
+
 TEST_CASE("as6500: decoding agrees with gpsdo::decode_result on the HAT's configuration") {
   rig r;
   REQUIRE(r.tdc1.start({}));

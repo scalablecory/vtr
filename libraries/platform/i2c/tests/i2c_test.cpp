@@ -311,5 +311,5 @@ TEST_CASE("i2c: address validity and the request check") {
 }
 
 TEST_CASE("i2c: each error has a text of its own") {
-  CHECK_EQ(testing::error_text_fault(error::canceled, error::bus_stuck), "");
+  CHECK_EQ(testing::error_text_fault(error::canceled, error::timed_out), "");
 }

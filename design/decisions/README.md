@@ -179,11 +179,12 @@ record needs only its file; the record holds the full status.
 | [0235](0235-pool-give-back-paid-by-the-burst.md) | The frees of a burst pay for giving its memory back, a bounded part each | auto-accepted |
 | [0236](0236-dns-failures-are-remembered.md) | The DNS resolver remembers a failed lookup in its cache, longer each time | auto-accepted |
 | [0237](0237-a-wait-opens-its-interrupt-line.md) | A wait that goes to sleep opens its interrupt line | auto-accepted |
+| [0238](0238-webassembly-in-a-browser.md) | WebAssembly in a browser | proposed |
 | [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 | [0241](0241-a-volume-after-a-failed-flush.md) | After a failed flush, a volume writes again what it still holds, or says it is lost | auto-accepted |
-| [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | proposed |
+| [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
 | [0243](0243-a-chip-on-a-bus-in-one-line.md) | A chip on a bus in one line, the same on every board | proposed |
 | [0246](0246-a-device-that-starts-in-one-call.md) | A device that starts in one call, and says why when it does not | proposed |
 
-Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0242](0242-the-security-libraries-leave-no-dangerous-choice.md), [0243](0243-a-chip-on-a-bus-in-one-line.md), [0246](0246-a-device-that-starts-in-one-call.md).
+Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0243](0243-a-chip-on-a-bus-in-one-line.md), [0246](0246-a-device-that-starts-in-one-call.md).
 <!-- end generated -->

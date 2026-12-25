@@ -3,8 +3,9 @@
 
 #include <array>
 #include <cstdio>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
 #include <vtr/i2s/sim.hpp>
+#include <vtr/sim/world.hpp>
 
 namespace i2s = vtr::i2s;
 
@@ -21,6 +22,9 @@ struct listener final : i2s::sim::sink {
 int main() {
   std::array<std::byte, 480 * 4> one, two; // 10 ms each; they outlive what reads them
   listener ear;
+  vtr::sim::world world; // simulated time
+  vtr::sim::virtual_clock clock(world);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
   i2s::sim::controller<> controller;
   controller.connect(&ear, nullptr);
   auto port = controller.open({.frame_rate = 48'000, .channels = 2, .sample_bits = 16});
@@ -28,15 +32,8 @@ int main() {
     return 1;
 
   tone a440(440, port->frame_rate());
-  i2s::error end_one{}, end_two{};
-  vtr::start_detached(play(*port, a440, one, end_one));
-  vtr::start_detached(play(*port, a440, two, end_two));
-
-  const auto second = vtr::time::instant{} + vtr::time::seconds(1);
-  for (; controller.next_due() <= second; controller.poll())
-    controller.advance_to(controller.next_due()); // simulated time
-  port->stop();
-  controller.poll(); // both tasks end, with the error `stopped`
+  world.after(vtr::time::milliseconds(1001), [&] { port->stop(); }); // after the hundredth buffer
+  const i2s::error end = vtr::exec::run(time, play(*port, a440, one, two), world, controller);
   std::printf("%d frames, %d periods, %u gaps\n", ear.frames, ear.periods, a440.gaps);
-  std::puts(end_one == i2s::error::stopped && end_two == i2s::error::stopped ? "stopped" : "?");
+  std::puts(describe(end));
 }

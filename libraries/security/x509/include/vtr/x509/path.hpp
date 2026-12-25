@@ -81,7 +81,8 @@ struct search_input {
 [[nodiscard]] result<void> check_name_constraints(const certificate& ca, const certificate& subject,
                                                   std::size_t& budget);
 
-// Checks the leaf and searches for a path; writes it to `path` (size >= peer.size()).
+// Checks the leaf and searches for a path; writes it to `path` (size >= peer.size()). With
+// an error, `length` is the peer certificate that it is about, or peer.size() for an anchor.
 [[nodiscard]] result<void> verify(const search_input& in, std::span<std::uint8_t> path,
                                   std::size_t& length, std::size_t& anchor);
 
@@ -105,13 +106,17 @@ struct search_input {
 // for `identity`. Up to MaxPeerCerts certificates (more is too_many_certificates). The leaf
 // must parse; an intermediate that does not is left out of the search (it cannot be in a
 // path). The result names the path found, or the error of the deepest attempt
-// (unknown_issuer when no issuer was found at all).
+// (unknown_issuer when no issuer was found at all). With an error, `*out_failed_at` is the
+// number of the peer's certificate that it is about, from 0, or peer_chain.size() when it is
+// about an anchor.
 template <std::size_t MaxPeerCerts = 8, signature_verifier V>
 [[nodiscard]] result<verified_path<MaxPeerCerts>>
 verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
              der::seconds now, const reference_identity& identity, V& verifier,
-             const verify_options& options = {}) {
+             const verify_options& options = {}, std::size_t* out_failed_at = nullptr) {
   static_assert(MaxPeerCerts >= 1 && MaxPeerCerts <= 255);
+  if (out_failed_at != nullptr)
+    *out_failed_at = 0;
   if (peer_chain.empty())
     return std::unexpected(error::truncated);
   if (peer_chain.size() > MaxPeerCerts)
@@ -137,8 +142,11 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
       },
       // V keeps the const of a const verifier.
       const_cast<void*>(static_cast<const void*>(&verifier))};
-  if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r)
+  if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r) {
+    if (out_failed_at != nullptr)
+      *out_failed_at = out.length;
     return std::unexpected(r.error());
+  }
   return out;
 }
 

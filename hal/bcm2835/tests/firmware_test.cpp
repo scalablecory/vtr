@@ -2,17 +2,39 @@
 // (firmware_model.hpp) through the mailbox model: board serial and OTP, clocks and power
 // domains the firmware owns, temperature and throttling, and the framebuffer; every answer
 // the model can give that the driver must refuse.
+#include <string_view>
 #include <utility>
 #include <vtr/bcm2835/firmware.hpp>
 #include <vtr/bcm2835/framebuffer.hpp>
 #include <vtr/bcm2835/revision.hpp>
 #include <vtr/bcm2835/testing/firmware_model.hpp>
 #include <vtr/bcm2835/testing/models.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace vtr;
 using namespace vtr::bcm2835;
 namespace m = vtr::bcm2835::testing;
+
+TEST_CASE("firmware: each error has a text, and an answer's error that of what went wrong") {
+  using vtr::testing::error_text_fault;
+  CHECK_EQ(error_text_fault(mailbox_error::misaligned, mailbox_error::abandoned), "");
+  CHECK_EQ(error_text_fault(property_error::no_room, property_error::short_value), "");
+  CHECK_EQ(error_text_fault(firmware_refusal::invalid_argument, firmware_refusal::bad_answer), "");
+  CHECK_EQ(error_text_fault(fb_error::invalid_argument, fb_error::overlaps_registers), "");
+
+  const std::string_view silent = describe(mailbox_error::no_answer);
+  const std::string_view unknown = describe(property_error::tag_unanswered);
+  const std::string_view nothing = describe(firmware_refusal::no_device);
+  CHECK_EQ(describe(firmware_error::of(mailbox_error::no_answer)), silent);
+  CHECK_EQ(describe(firmware_error::of(property_error::tag_unanswered)), unknown);
+  CHECK_EQ(describe(firmware_error::of(firmware_refusal::no_device)), nothing);
+
+  fb_failure screen{fb_error::firmware, firmware_error::of(mailbox_error::no_answer)};
+  CHECK_EQ(describe(screen), silent);
+  screen.what = fb_error::no_memory;
+  CHECK_EQ(describe(screen), std::string_view(describe(fb_error::no_memory)));
+}
 
 namespace {
 struct rig {

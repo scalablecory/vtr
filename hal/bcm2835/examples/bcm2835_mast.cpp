@@ -11,7 +11,7 @@ namespace model = vtr::bcm2835::testing;
 
 void show(const std::expected<mast::health, mast::pi::firmware_error>& now) {
   if (!now) {
-    std::puts(mast::reason(now.error()));
+    std::puts(describe(now.error()));
     return;
   }
   std::printf("%.*s, %u MB, %d C%s\n", static_cast<int>(now->board.size()), now->board.data(),

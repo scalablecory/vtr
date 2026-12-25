@@ -2,8 +2,10 @@
 #include "spi_who.hpp"
 
 #include <array>
+#include <cstdint>
 #include <cstdio>
-#include <vtr/coro/detached.hpp>
+#include <vtr/exec/run.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/spi/sim.hpp>
 
 namespace spi = vtr::spi;
@@ -22,29 +24,22 @@ struct flash final : spi::sim::target {
 };
 // guide: end
 
-vtr::task<void> show(spi::device auto& chip, vtr::lease buffer) {
-  const auto found = co_await who::who_is_there(chip, std::move(buffer));
-  if (!found)
-    std::puts(describe(found.error()));
-  else if (const auto [maker, kind, size] = *found; maker == 0)
-    std::puts("nobody there");
-  else
-    std::printf("maker %02x, kind %02x, size %u\n", maker, kind, size);
-}
-
 int main() {
-  std::array<std::byte, 4> storage;
+  vtr::paged_buffer_pool<> buffers(16);
   spi::sim::controller<1> bus;
   flash part;
   bus.connect(0, &part);
-  auto chip = bus.attach({.chip_select = 0, .max_hz = 10'000'000});
+  auto chip = spi::chip_at(bus, buffers, {.chip_select = 0, .max_hz = 10'000'000});
   if (!chip)
     return 1;
   const auto ask = [&] {
-    vtr::start_detached(show(*chip, vtr::lease::borrow(storage)));
-    while (bus.in_flight() != 0)
-      if (!bus.poll())
-        bus.advance_to(bus.next_due());
+    const auto found = vtr::exec::run(who::who_is_there(*chip), bus);
+    if (!found)
+      std::puts(describe(found.error()));
+    else if (found->maker == 0)
+      std::puts("nobody there");
+    else
+      std::printf("maker %02x, kind %02x, size %u\n", found->maker, found->kind, found->size);
   };
   // guide: faults
   ask();

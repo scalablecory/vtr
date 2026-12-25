@@ -361,7 +361,8 @@ there without a step, because it might as well be the old time that was wrong. I
 at most 5 ns each second: a jump of some microseconds takes less than an hour, one of 100
 takes more than five. If you would rather stop than follow, look at `now.phase` when the
 mode becomes `recovery`: it is how far the new time is from the old, 1 us here, and a few
-nanoseconds after a false alarm. `now.last_fault` alone does not tell the two apart.
+nanoseconds after a false alarm. `now.last_fault` alone does not tell the two apart;
+`describe` has its text for a log.
 
 **Two receivers disagree.** The table shows how far a lie gets in an hour and a half. With
 two, only the quartz can say which one moves, and it can say so only of a lie that is

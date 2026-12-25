@@ -332,6 +332,8 @@ are in `vtr/rp2350/pio_asm.hpp`.
 
 ## When it goes wrong
 
+`describe` says each of these errors in words.
+
 | What happens | What you see |
 |---|---|
 | you send faster than the wire | `send` gives false when four colors wait. Ask again. If the helper does not run, it stays false for ever: a loop like the one above then hangs, and says nothing |

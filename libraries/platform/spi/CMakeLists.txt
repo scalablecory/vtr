@@ -6,10 +6,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # its devices, a simulated controller with targets and faults, and the contract suite.
 vtr_library(NAME spi KIND portable HEADER_ONLY DEPS core buffer coro time async-io)
 vtr_test(NAME spi_test SOURCES tests/spi_test.cpp DEPS spi pools)
+vtr_test(NAME spi_chip_test SOURCES tests/spi_chip_test.cpp DEPS spi pools executor simulation)
 vtr_benchmark(NAME spi_bench SOURCES benchmarks/spi_bench.cpp DEPS spi pools)
-vtr_example(NAME spi_knob SOURCES examples/spi_knob.cpp DEPS spi
+vtr_example(NAME spi_knob SOURCES examples/spi_knob.cpp DEPS spi executor pools
   OUTPUT examples/spi_knob.out FOOTPRINT spi)
 vtr_example(NAME spi_who SOURCES examples/spi_who.cpp examples/spi_who.hpp
-  DEPS spi OUTPUT examples/spi_who.out)
+  DEPS spi executor pools OUTPUT examples/spi_who.out)
 # Booted by kernel_guides_raspi3b_qemu (platforms/aarch64-kernel).
-vtr_example(NAME spi_pi SOURCES examples/spi_pi.cpp DEPS spi bcm2835 BOARD aarch64)
+vtr_example(NAME spi_pi SOURCES examples/spi_pi.cpp DEPS spi bcm2835 executor pools
+  BOARD aarch64)

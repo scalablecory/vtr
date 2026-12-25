@@ -116,6 +116,27 @@ enum class pll_fault : std::uint8_t {
   output_too_fast, // the output above the limit of the generator it feeds
 };
 
+// What is wrong with a setting, in words for the person who chose it.
+[[nodiscard]] constexpr const char* describe(pll_fault why) noexcept {
+  switch (why) {
+  case pll_fault::refdiv:
+    return "the crystal's divider is not between 1 and 63";
+  case pll_fault::ref_too_slow:
+    return "the crystal is divided to less than 5 MHz";
+  case pll_fault::fbdiv:
+    return "the multiplier is not between 16 and 320";
+  case pll_fault::vco_low:
+    return "the oscillator would run below 750 MHz: multiply by more";
+  case pll_fault::vco_high:
+    return "the oscillator would run above 1600 MHz: multiply by less";
+  case pll_fault::postdiv:
+    return "a divider of the output is not between 1 and 7";
+  case pll_fault::output_too_fast:
+    return "the clock is faster than what it drives can bear";
+  }
+  return "unknown error";
+}
+
 inline constexpr std::uint64_t pll_ref_min_hz = 5'000'000, vco_min_hz = 750'000'000,
                                vco_max_hz = 1'600'000'000, clk_sys_max_hz = 150'000'000,
                                clk_usb_hz = 48'000'000;
@@ -200,6 +221,29 @@ enum class clock_error : std::uint8_t {
   generator_stuck, // a generator did not stop when disabled
   bad_plan,        // the plan is outside the limits (checked before anything is touched)
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(clock_error why) noexcept {
+  switch (why) {
+  case clock_error::reset_stuck:
+    return "the chip's clocks did not come out of their reset";
+  case clock_error::xosc_not_stable:
+    return "the crystal does not start: check it and its parts";
+  case clock_error::xin_dead:
+    return "no clock comes from the crystal: check it and its parts";
+  case clock_error::pll_sys_no_lock:
+    return "the clock of the processor does not settle";
+  case clock_error::pll_usb_no_lock:
+    return "the clock of the USB port does not settle";
+  case clock_error::mux_stuck:
+    return "the chip did not change over to its new clock";
+  case clock_error::generator_stuck:
+    return "one of the chip's clocks did not stop in time to be changed";
+  case clock_error::bad_plan:
+    return "the clocks asked for are out of the chip's range";
+  }
+  return "unknown error";
+}
 
 template <regs::bus B>
 class clocks {

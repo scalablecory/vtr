@@ -172,7 +172,8 @@ even out loud and quiet within one recording, go on to
 ## When it goes wrong
 
 A frame, one sample for each channel, is taken whole or not at all. `process` says why,
-and in which channel; the readings are as they were, and the next frame is welcome.
+and in which channel, and `describe` puts the reason into words. The readings are as they
+were, and the next frame is welcome.
 
 <!-- example: examples/meter_refused.cpp#refused -->
 ```cpp
@@ -182,16 +183,15 @@ int number = 0;
 for (const auto& frame : frames) {
   ++number;
   const auto taken = meter.process(frame);
-  if (!taken && taken.error().code == audio::error::nonfinite_input)
-    std::printf("frame %d left out: no number in channel %zu\n", number, taken.error().channel);
-  else if (!taken)
-    return 1; // the meter is not set up for these frames
+  if (!taken)
+    std::printf("frame %d left out, channel %zu: %s\n", number, taken.error().channel,
+                describe(taken.error().code));
 }
 ```
 
 <!-- output: examples/meter_refused.out -->
 ```text
-frame 2 left out: no number in channel 1
+frame 2 left out, channel 1: a sample is infinite, or not a number
 measured: 2 frames, peak 0.50
 ```
 

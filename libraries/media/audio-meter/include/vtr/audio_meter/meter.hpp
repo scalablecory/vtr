@@ -33,6 +33,31 @@ enum class error {
   invalid_state,
   count_overflow
 };
+
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::unbound:
+    return "the meter is not set up yet";
+  case error::invalid_channels:
+    return "a meter needs at least one channel";
+  case error::size_overflow:
+    return "too many channels, or too long a block";
+  case error::storage:
+    return "the memory given for the meter is too small";
+  case error::alias:
+    return "two pieces of memory overlap";
+  case error::malformed_frame:
+    return "a frame has not one sample for each channel";
+  case error::nonfinite_input:
+    return "a sample is infinite, or not a number";
+  case error::invalid_state:
+    return "what the meter remembers of the sound is damaged: reset it";
+  case error::count_overflow:
+    return "the meter has counted as far as it can: reset it";
+  }
+  return "unknown error";
+}
 // A refused frame: the error and the channel it was found on (0 when not per channel).
 struct fault {
   error code;

@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `describe(error)`: each error in words, for the person who runs the program.
 - Fixed in `wide`: `gcodev<K, 64>` and `gcodev<K, 128>` did not see their sum overflow and
   gave a wrong covariance, of the wrong sign at first. With `gcodev<1, 128>` and phases
   that alternate between 0 and 2^62 in both series, the second term did it; with 64 bits,

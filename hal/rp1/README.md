@@ -435,7 +435,7 @@ The model's readings that the datasheet does not settle (phase 15 on a Pi 5):
   and I2S2's pins (none in bank 0).
 
 ## Verification
-- `rp1_test` (54 cases): identification and its refusals (vendor, device, revision, BAR1
+- `rp1_test` (55 cases): identification and its refusals (vendor, device, revision, BAR1
   of 64 KiB, an absent BAR, a table that does not fit, a dead function); `map_bars` through
   the Pi 5's outbound window and its refusals; start, start twice, a clock table refused,
   the table clamped to the capability, stop with and without

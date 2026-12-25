@@ -86,11 +86,37 @@ enum class fb_error : std::uint8_t {
   overlaps_registers,  // it reaches into the peripherals
 };
 
+// What happened and what to look at, in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(fb_error why) noexcept {
+  switch (why) {
+  case fb_error::invalid_argument:
+    return "there is no screen of this size or with so many bits for a dot";
+  case fb_error::firmware:
+    return "the firmware was asked for a screen and failed";
+  case fb_error::not_as_asked:
+    return "the firmware set up another screen than asked: try the display's own size";
+  case fb_error::no_memory:
+    return "the firmware has no memory for the screen: give it more, or ask for a smaller one";
+  case fb_error::bad_layout:
+    return "the firmware's memory for the screen cannot hold it";
+  case fb_error::overlaps_arm_memory:
+    return "the firmware put the screen into the program's own memory";
+  case fb_error::overlaps_registers:
+    return "the firmware put the screen where the devices are";
+  }
+  return "unknown error";
+}
+
 struct fb_failure {
   fb_error what = fb_error::firmware;
   firmware_error firmware{firmware_error::kind::mailbox, 0}; // when what == firmware
   friend bool operator==(const fb_failure&, const fb_failure&) = default;
 };
+
+// The firmware's own reason where it has one.
+[[nodiscard]] constexpr const char* describe(const fb_failure& why) noexcept {
+  return why.what == fb_error::firmware ? describe(why.firmware) : describe(why.what);
+}
 
 inline constexpr std::uint32_t fb_max_dimension = 8192;
 

@@ -17,18 +17,19 @@ The same blend, both ways.
 // Blends blue into yellow twice: channel by channel, and the way an eye would.
 #include <cstdio>
 #include <vtr/color/color.hpp>
+#include <vtr/color/hex.hpp>
 
 using namespace vtr::color;
+using namespace vtr::color::literals;
 
 int main() {
-  const color<srgb> blue{0, 0, 1}, yellow{1, 1, 0};
+  const auto blue = 0x0000ff_srgb, yellow = 0xffff00_srgb;
 
   std::puts("sRGB      Oklch");
   for (const double t : {0.0, 0.25, 0.5, 0.75, 1.0}) {
     const auto flat = mix(blue, yellow, t);
     const auto vivid = mix(convert<oklch>(blue), convert<oklch>(yellow), t);
-    std::printf("#%06x   #%06x\n", encode<b8g8r8x8>(flat),
-                encode<b8g8r8x8>(gamut_map<srgb>(vivid)));
+    std::printf("%s   %s\n", to_hex(flat).c_str(), to_hex(gamut_map<srgb>(vivid)).c_str());
   }
 }
 ```
@@ -45,9 +46,8 @@ sRGB      Oklch
 
 The only difference is the space the two ends were in when `mix` met them. In Oklch it
 takes the shorter way round the color wheel; `hue_arc::longer`, as a last argument, sends
-it the other way. `gamut_map` fits a color the screen cannot show, and
-`encode<b8g8r8x8>` gives the number that prints as hex. That header is the whole library;
-link `vtr::color`.
+it the other way. `gamut_map` fits a color the screen cannot show, and `to_hex` rounds a
+color to its hex; `parse_hex` reads one that somebody typed. Link `vtr::color`.
 
 (`examples/color_picture.cpp` draws the picture above, with the same calls.)
 
@@ -55,17 +55,17 @@ link `vtr::color`.
 
 ## Make the tints of a brand color
 
-A button, its hover, its background: one color on its way to white. The hex comes in
-through `decode`. White has no hue, and has to be told so, or the pink passes through
-peach on the way.
+A button, its hover, its background: one color on its way to white. White has no hue, and
+has to be told so, or the pink passes through peach on the way. `given` is a
+`color<srgb>`, such as `0xc2185b_srgb`.
 
 <!-- example: examples/color_tints.cpp#tints -->
 ```cpp
-const auto brand = convert<oklch>(decode<b8g8r8x8, srgb>(hex));
-auto white = convert<oklch>(color<srgb>{1, 1, 1});
+const auto brand = convert<oklch>(given);
+auto white = convert<oklch>(0xffffff_srgb);
 white[2] = std::numeric_limits<float>::quiet_NaN(); // white has no hue: keep the brand's
 for (const double t : {0.0, 0.2, 0.4, 0.6, 0.8})
-  std::printf(" #%06x", encode<b8g8r8x8>(gamut_map<srgb>(mix(brand, white, t))));
+  std::printf(" %s", to_hex(gamut_map<srgb>(mix(brand, white, t))).c_str());
 ```
 
 Three brand colors, five tints each:
@@ -125,16 +125,15 @@ it finish the pixels of a scale for a panel with primaries of its own.
 ## Make a brand color readable as text
 
 WCAG asks for a contrast of 4.5 between text and its background, and of 3 for large text
-and the parts of a chart. The ratio needs each color's luminance, which is the `Y` of its
-XYZ value.
+and the parts of a chart. `contrast`, from `<vtr/color/contrast.hpp>`, gives the ratio of
+two colors. Here the colors are plain numbers, `0xrrggbb`, which `decode<b8g8r8x8, srgb>`
+turns into colors and `encode<b8g8r8x8>` back.
 
 <!-- example: examples/color_text.cpp#contrast -->
 ```cpp
-// WCAG 2's contrast ratio of two hex colors, from 1 (no difference) to 21 (black on white).
-double contrast(unsigned a, unsigned b) {
-  const double ya = convert<xyz<d65>>(decode<b8g8r8x8, srgb>(a))[1];
-  const double yb = convert<xyz<d65>>(decode<b8g8r8x8, srgb>(b))[1];
-  return (std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05);
+// The contrast of two hex colors, from 1 (no difference) to 21 (black on white).
+double ratio(unsigned one, unsigned other) {
+  return contrast(decode<b8g8r8x8, srgb>(one), decode<b8g8r8x8, srgb>(other));
 }
 ```
 
@@ -146,10 +145,10 @@ because rounding to it can cost a few hundredths.
 // The same hue, darker on a light background and lighter on a dark one, until its hex has
 // the contrast. When no shade has it, the result is black or white.
 unsigned readable(unsigned text, unsigned background, double wanted) {
-  const bool dark = contrast(0xffffff, background) > contrast(0x000000, background);
+  const bool dark = ratio(0xffffff, background) > ratio(0x000000, background);
   const float step = dark ? 0.005f : -0.005f;
   auto shade = convert<oklch>(decode<b8g8r8x8, srgb>(text));
-  while (contrast(text, background) < wanted && (dark ? shade[0] < 1 : shade[0] > 0)) {
+  while (ratio(text, background) < wanted && (dark ? shade[0] < 1 : shade[0] > 0)) {
     shade[0] += step; // lightness
     text = encode<b8g8r8x8>(gamut_map<srgb>(shade));
   }
@@ -174,6 +173,11 @@ on #202020
 
 On white the amber becomes a brown, and on the dark page it stays as it was. The last line
 tries 648 more pairs of a color and a background.
+
+`simulate(color, vision::deutan)`, from `<vtr/color/vision.hpp>`, gives a color as someone
+without green cones sees it: two colors that meet there want a label too. For a whole page
+or a display, with a light and a dark mode, [`theme`](../theme/USAGE.md) derives the
+colors from one and checks all of this when the program compiles.
 
 ## When it goes wrong
 
@@ -216,22 +220,18 @@ two Lab colors says whether a difference can be seen (below 1, hardly).
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The color science is ready to rely on: the spaces are checked against an independent
-reference. The ends of a program, where colors come in as hex and leave as hex, are not as
-good as the middle, and it is slow for photographs.
+reference. Greys need care in a blend, and it is slow for photographs.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `encode<b8g8r8x8>(flat)` breaks 2: `#rrggbb` is what comes out, yet the line names a
-  framebuffer layout that starts with blue. Wanted: `to_hex(flat)`, and `0x1f78b5_srgb`
-  on the way in.
+- `decode<b8g8r8x8, srgb>(one)` breaks 2: a color kept as `0xrrggbb` has to be named after
+  a framebuffer layout that starts with blue. Wanted: `from_hex(one)`.
 - `white[2] = std::numeric_limits<float>::quiet_NaN();` breaks 5: rounding leaves white
   and the greys with a trace of color and a hue of 90, so a blend with one takes a
   detour. Wanted: nothing; the line should not be needed.
 - `mix(convert<oklch>(blue), convert<oklch>(yellow), t)` breaks 1: the blend that people
   want takes three calls, the one they regret takes one. Wanted:
   `mix<oklch>(blue, yellow, t)`.
-- `(std::max(ya, yb) + 0.05) / (std::min(ya, yb) + 0.05)` breaks 4: the first question
-  about two colors on a page has to be written out by hand. Wanted: `contrast(a, b)`.
 - `shade[0] += step; // lightness` breaks 2: a coordinate has a number, not a name.
   Wanted: `shade.lightness += step`.
 - "wants lookup tables for 8- and 10-bit inputs, which the library does not build yet"

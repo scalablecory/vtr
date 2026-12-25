@@ -4,14 +4,16 @@ Status: experimental (0.1.0). Decision 0109 (item 6, the number conversions).
 
 Names: target `vtr::charconv`, include `<vtr/charconv/...>`, namespace `vtr::charconv`.
 
-Numbers to and from decimal text, exactly, for every component that reads or writes one:
-integers of every width and doubles. Portable and freestanding (it needs only `core`),
-with no tables and no heap. The hosted `std::from_chars` and `std::to_chars` for doubles
-are not in an image, which is why this exists. It is not a locale-aware or `printf`-style
-formatter, and it reads no other base. [USAGE.md](USAGE.md) shows it in use.
+Numbers to and from text, exactly, for every component that reads or writes one: integers
+of every width and doubles in decimal, unsigned integers in hexadecimal. Portable and
+freestanding (it needs only `core`), with no tables and no heap. The hosted
+`std::from_chars` and `std::to_chars` for doubles are not in an image, which is why this
+exists. It is not a locale-aware or `printf`-style formatter. [USAGE.md](USAGE.md) shows
+it in use.
 
 - Integers of every standard width to and from decimal text, exact, a value outside the
   type an `out_of_range` value; written zero-padded to a minimum width on request.
+- Unsigned integers to and from hexadecimal, either case in, lower case out.
 - Text to double, correctly rounded (ties to even) for any number of digits and any
   exponent.
 - Double to its shortest text that reads back, in `std::to_chars`'s layout.
@@ -20,7 +22,8 @@ formatter, and it reads no other base. [USAGE.md](USAGE.md) shows it in use.
   header templates, each double conversion an object file of its own.
 
 API: `vtr/charconv/integer.hpp` (`to_integer`, `format_integer`, `max_integer_chars`,
-the `integer` concept), `vtr/charconv/floating.hpp` (`to_double`, `format_double`,
+the `integer` concept), `vtr/charconv/hex.hpp` (`hex_to_integer`, `format_hex`,
+`max_hex_chars`, `hex_digit`), `vtr/charconv/floating.hpp` (`to_double`, `format_double`,
 `max_double_chars`, `format_fixed`, `max_fixed_chars`, `max_fraction_digits`),
 `vtr/charconv/error.hpp` (`error`, `describe`).
 
@@ -52,6 +55,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md` (its number
   the header); every `format_integer` calls one writer the compiler never inlines
   (`detail::format_decimal`), so a program holds one copy however many places format
   an integer (`charconv_integer_only_footprint` requires it).
+- `include/vtr/charconv/hex.hpp`: hexadecimal, constexpr and apart from the decimal
+  conversions, so neither costs a program that uses only the other.
 - `include/vtr/charconv/floating.hpp`: `to_double`, `format_double`, `format_fixed`.
 - `include/vtr/charconv/error.hpp`: `error`, `describe`, its error domain.
 - `include/vtr/charconv/detail/decimal.hpp`, `src/decimal.cpp`: the exact decimal (800
@@ -127,8 +132,9 @@ boundary.
 
 ## Not supported
 
-- Bases other than 10, hexadecimal floating point, `inf` and `nan` as text, a leading
-  `+`, digit separators, locales: `invalid`.
+- Bases other than 10 and 16, signed integers in hexadecimal, `0x`, upper-case output,
+  hexadecimal floating point, `inf` and `nan` as text, a leading `+`, digit separators,
+  locales: `invalid`.
 - Integers wider than 64 bits, `bool` and the character types: refused at compile time
   (the `integer` concept).
 - `float` and `long double`: a `float` converts through `double` (exact for a `float`
@@ -150,8 +156,11 @@ boundary.
   against `std::to_chars` (the layout's reference), `strtod` and `snprintf("%.*f")`. On
   Windows, whose long double is a double, three tie cases of `charconv_test` are left out;
   `charconv_exact_oracle` reads the same ties there.
-- `charconv_fuzz`: texts against `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by
-  `charconv_fuzz_check_test`), strtod and strtoll; doubles written and read back.
+- `charconv_hex_test` (7 cases): every character as a digit, each width's limits,
+  refusals, padding, and `std::to_chars` in base 16 at every bit length.
+- `charconv_fuzz`: hexadecimal against `std::from_chars`, texts against
+  `fuzz/charconv_fuzz_grammar.hpp` (unit-tested by `charconv_fuzz_check_test`), strtod and
+  strtoll; doubles written and read back.
 - `charconv_integer_only_footprint`: the example links no double conversion.
 - Mutations: `tests/mutations.json` (three entries run on QEMU presets).
 
