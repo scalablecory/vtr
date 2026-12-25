@@ -2,6 +2,7 @@
 // exception's information and the stack trace of its throw. Linked only by a program that
 // names basic_error_page; its call to throw_trace::find needs the program linked with the
 // capture (vtr::throw-trace-capture, decision 0105), or the link fails.
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -19,6 +20,7 @@ namespace vtr::web::detail {
 namespace {
 
 constexpr std::string_view title = "500 Internal Server Error";
+constexpr std::string_view foreign_type = "a type not derived from std::exception";
 // The causes the page names at most below its exception. An image can hold a longer nest:
 // the memory of its exceptions grows (vtr/cxxabi/runtime.hpp).
 constexpr std::size_t max_causes = 3;
@@ -46,12 +48,13 @@ std::string_view kind_name(const std::type_info& type) noexcept {
   return {};
 }
 
-// The page being written into the response, escaped for HTML when `html`. A piece the
-// response refuses (no buffer left: response::write is all or nothing) sets `cut`, and
-// nothing more is written: write_error_page then replaces the page (errors.hpp).
+// The page being written into the response. A piece the response refuses (no buffer left:
+// response::write is all or nothing) sets `cut`, and nothing more is written:
+// write_error_page then replaces the page (errors.hpp).
 struct page {
   http::response& rs;
-  bool html;
+  bool html;   // the answer is HTML, so every text is escaped
+  bool markup; // what is being written is laid out as HTML; else it is the plain text
   bool cut = false;
 
   // One copy of it: the page is all calls of this, and rare enough to pay for each.
@@ -60,15 +63,11 @@ struct page {
       cut = true;
   }
   // `s` cut at line_room bytes, escaped when html (RFC: the five characters HTML 5 reserves).
-  void text(std::string_view s) noexcept {
+  [[gnu::noinline]] void text(std::string_view s) noexcept {
     if (s.size() > line_room)
       s = s.substr(0, line_room);
-    if (!html) {
-      raw(s);
-      return;
-    }
     std::size_t from = 0;
-    for (std::size_t i = 0; i < s.size(); ++i) {
+    for (std::size_t i = 0; html && i < s.size(); ++i) {
       std::string_view entity;
       switch (s[i]) {
       case '&':
@@ -95,31 +94,20 @@ struct page {
     }
     raw(s.substr(from));
   }
-  // `s` as `text` writes it, in HTML what stands out in its line.
-  void strong(std::string_view s) noexcept {
-    raw(html ? "<b>" : "");
+  // `s` as `text` writes it, in the layout what stands out in its line: a name or a place.
+  [[gnu::noinline]] void strong(std::string_view s) noexcept {
+    raw(markup ? "<b>" : "");
     text(s);
-    raw(html ? "</b>" : "");
+    raw(markup ? "</b>" : "");
   }
-  // A line of the page is what is written between the two; in HTML a block of its own, so
-  // that a copied page has the same lines.
-  void begin() noexcept { raw(html ? "<div>" : ""); }
-  void end() noexcept { raw(html ? "</div>\n" : "\n"); }
-  void line(std::string_view label, std::string_view value = {}) noexcept {
+  // What is written between the two is a line of the page.
+  void begin() noexcept { raw(markup ? "<p>" : ""); }
+  void end() noexcept { raw(markup ? "</p>\n" : "\n"); }
+  [[gnu::noinline]] void line(std::string_view label, std::string_view value = {}) noexcept {
     begin();
     raw(label);
     text(value);
     end();
-  }
-  // The line naming an exception; in HTML a heading, the first exception's the page's.
-  void heading(bool first, std::string_view name) noexcept {
-    if (html)
-      raw(first ? "<h1><small>" : "<h2><small>");
-    raw(first ? "exception: " : "caused by: ");
-    if (html)
-      raw("</small>");
-    text(name);
-    raw(!html ? "\n" : first ? "</h1>\n" : "</h2>\n");
   }
 };
 
@@ -167,29 +155,32 @@ std::string_view coroutine_name(std::string_view name) noexcept {
   return name;
 }
 
-// The page's style: the reader's own fonts, light or dark as their system is. What was
-// thrown and what it says are large; the lines below are small and muted, but for the
-// functions' names. The frames of a closed fold are laid out without height, not left out,
-// so that selecting the page copies them too (a browser that has no ::details-content
-// leaves them out).
+// The layout's style: the reader's own fonts, light or dark as their system is. What
+// happened is large, the application's calls are shaded and the platform's muted. The plain
+// text at the end (`.raw`) is laid out without height while it is closed, not left out, so
+// that selecting the page copies it too (a browser that has no ::details-content leaves it
+// out); the other folds are left to the browser.
 constexpr std::string_view style =
     "<style>"
-    ":root{color-scheme:light dark;background:Canvas;--soft:light-dark(#59626e,#a0a9b4)}"
-    "body{max-width:60rem;margin:auto;padding:2rem 1.25rem;"
+    ":root{color-scheme:light dark;background:Canvas;--soft:light-dark(#59626e,#a0a9b4);"
+    "--loud:light-dark(#b3261e,#ff9d94)}"
+    "body{max-width:52rem;margin:auto;padding:2rem 1.25rem;"
     "font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}"
-    "h1,h2,div,summary{font-family:ui-monospace,Consolas,Menlo,monospace}"
-    "h1,h2{margin:1.5rem 0 0;font-size:1.75rem;line-height:1.25;"
-    "color:light-dark(#b3261e,#ff9d94)}"
-    "h2{margin-top:2rem;border-top:1px solid #8886;padding-top:1.5rem;font-size:1.25rem}"
-    "small{font:1rem system-ui,sans-serif;color:var(--soft)}"
-    "p{margin:.25rem 0 1rem;font-size:1.125rem}"
-    "div,summary{font-size:.8125rem;line-height:1.7;color:var(--soft)}"
-    "div{white-space:pre-wrap;padding-left:4ch;text-indent:-4ch}"
-    "summary{cursor:pointer;padding-left:2ch}"
-    "b{font-weight:400;color:CanvasText}"
-    ".app{background:#8882}.app b{font-weight:700}"
-    "::details-content{content-visibility:visible;height:0;overflow:hidden}"
-    "[open]::details-content{height:auto}"
+    "p,h1,h2,h3{margin:0}"
+    "h1,h2{line-height:1.25;color:var(--loud)}"
+    "h1{margin-top:1.5rem;font-size:1.875rem}"
+    "h2{font-size:1.375rem}"
+    "h3{margin:2.5rem 0 .5rem;font-size:1rem;font-weight:400}"
+    "section{margin:1rem 0 0 .25rem;padding-left:1.25rem;border-left:3px solid var(--loud)}"
+    "i,summary,pre,.by{color:var(--soft);font-style:normal}"
+    "b,div,summary,pre{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.875rem}"
+    "div,summary,.by{padding:.25rem .75rem}"
+    ".app{background:#8882}"
+    "summary{cursor:pointer}"
+    "pre{margin:0;padding-left:2.25rem;white-space:pre-wrap}"
+    ".raw{margin-top:2.5rem}"
+    ".raw::details-content{content-visibility:visible;height:0;overflow:hidden}"
+    ".raw[open]::details-content{height:auto}"
     "</style>";
 
 // Whose code the frame at return address `pc` is, by the source's `origin_at`.
@@ -211,262 +202,439 @@ bool classed(const throw_trace::record& trace, const page_symbols& symbols) noex
   return false;
 }
 
-// The lines of `frames`, numbered from `first`: return addresses, or with `awaited` the
-// destroy functions of the coroutines the exception left (each a function's start: looked
-// up at the byte after it, since `symbols` takes return addresses). On a `marked` page the
-// application's frames have a "*", and so has one of the platform's into which a function of
-// the application's is inlined: that function is named first. In HTML they stand out, and two
-// or more of the platform's in a row are folded under a line saying how many.
-void write_frames(page& p, std::span<const std::uintptr_t> frames, std::size_t first, bool awaited,
-                  const page_symbols& symbols, bool marked) noexcept {
-  char name[line_room];
+// Frames of a trace, all return addresses, or all `awaited`: the destroy functions of the
+// coroutines the exception left, each a function's start and looked up at the byte after it,
+// since the symbols take return addresses.
+struct frame_list {
+  std::span<const std::uintptr_t> at;
+  bool awaited;
+};
+
+// How the page names frames, and whether it marks the application's.
+struct naming {
+  const page_symbols& symbols;
+  bool marked;
+
+  [[nodiscard]] frame_place place(std::uintptr_t pc, std::span<char> out) const noexcept {
+    return symbols.place_at != nullptr ? symbols.place_at(pc, out) : frame_place{};
+  }
+  // Whether the frame is the application's, or has one of its functions inlined.
+  [[nodiscard]] bool application(std::uintptr_t pc) const noexcept {
+    char room[line_room];
+    return marked && (origin(symbols, pc) == frame_origin::application ||
+                      !place(pc, std::span<char>(room)).inlined.empty());
+  }
+  // The name of the function holding `pc`, into `out`, and pc's offset in it.
+  std::string_view function(std::uintptr_t pc, bool awaited, std::span<char> out,
+                            std::uintptr_t& offset) const noexcept {
+    const std::string_view name = symbols.function_at(pc, out, offset);
+    return awaited ? coroutine_name(name) : name;
+  }
+};
+
+// The name of a frame and, for one of the application's (`mine`), its place. The layout
+// leaves out what only the plain text needs: the offset, and which function of the
+// platform's one of the application's is inlined into.
+[[gnu::noinline]] void write_name(page& p, std::uintptr_t frame, bool awaited, bool mine,
+                                  const naming& names) noexcept {
+  char buffer[line_room];
   char digits[24];
-  const auto place_of = [&](std::size_t i) {
-    return marked && symbols.place_at != nullptr
-               ? symbols.place_at(frames[i] + awaited, std::span<char>(name))
-               : frame_place{};
-  };
-  const auto platform = [&](std::size_t i) {
-    return marked && origin(symbols, frames[i] + awaited) != frame_origin::application &&
-           place_of(i).inlined.empty();
-  };
-  std::size_t fold_end = 0; // the index after the open fold's last frame; 0: none is open
-  for (std::size_t i = 0; i < frames.size(); ++i) {
-    const bool theirs = platform(i);
-    if (p.html && theirs && fold_end == 0) {
-      std::size_t end = i + 1;
-      while (end < frames.size() && platform(end))
-        ++end;
-      if (end - i > 1) {
-        fold_end = end;
-        p.raw("<details><summary>");
-        p.raw(number(end - i, 10, digits));
-        p.raw(awaited ? " awaited platform frames</summary>\n" : " platform frames</summary>\n");
-      }
-    }
-    const bool mine = marked && !theirs;
-    if (mine && p.html)
-      p.raw("<div class=\"app\">");
-    else
-      p.begin();
-    p.raw("  #");
-    p.raw(number(first + i, 10, digits));
-    p.raw(mine ? " * " : " ");
-    p.raw(number(frames[i], 16, digits));
-    frame_place place = mine ? place_of(i) : frame_place{};
-    const bool inlined = !place.inlined.empty();
-    if (inlined) {
-      p.raw(" ");
-      p.strong(place.inlined);
-      p.raw(" at ");
-      p.strong(place.at);
-      p.raw(", inlined into");
-      place = {}; // written, so its room in `name` is free
-    }
-    std::uintptr_t offset = 0;
-    std::string_view fn = symbols.function_at(
-        frames[i] + awaited, std::span<char>(name).subspan(place.at.size()), offset);
-    if (awaited)
-      fn = coroutine_name(fn);
-    if (!fn.empty()) {
-      p.raw(" ");
-      if (theirs || inlined)
-        p.text(fn);
-      else
-        p.strong(fn);
-    }
-    if (awaited)
-      p.raw(" (awaited)");
-    else if (!fn.empty() && place.at.empty()) {
-      p.raw("+");
-      p.raw(number(offset, 16, digits));
-    }
-    if (!place.at.empty()) {
-      p.raw(awaited ? ", begins at " : " at "); // where it waits is not known
-      p.strong(place.at);
-    }
-    p.end();
-    if (i + 1 == fold_end) {
-      p.raw("</details>\n");
-      fold_end = 0;
-    }
+  const std::span<char> room(buffer);
+  const std::uintptr_t pc = frame + (awaited ? 1 : 0);
+  frame_place place = mine ? names.place(pc, room) : frame_place{};
+  if (!place.inlined.empty()) {
+    p.strong(place.inlined);
+    p.raw(" at ");
+    p.strong(place.at);
+    if (p.markup)
+      return;
+    p.raw(", inlined into ");
+    place = {}; // written, so its room is free
+  }
+  std::uintptr_t offset = 0;
+  const std::string_view fn = names.function(pc, awaited, room.subspan(place.at.size()), offset);
+  if (fn.empty() && p.markup)
+    p.text(number(frame, 16, digits));
+  else if (mine)
+    p.strong(fn);
+  else
+    p.text(fn);
+  if (!place.at.empty()) {
+    p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
+    p.strong(place.at);
+  } else if (!awaited && !p.markup && !fn.empty()) {
+    p.raw("+");
+    p.raw(number(offset, 16, digits));
   }
 }
 
-// The line saying that `count` frames are those of the trace above; none for 0.
-void write_shared(page& p, std::size_t count, std::string_view what) noexcept {
-  if (count == 0)
-    return;
+// The plain text's lines of `frames`, numbered from `first`, with their addresses; the
+// application's are marked with a "*".
+void write_frames(page& p, frame_list frames, std::size_t first, const naming& names) noexcept {
   char digits[24];
-  p.begin();
-  p.raw("  (");
-  p.raw(number(count, 10, digits));
-  p.raw(what);
-  p.end();
+  for (std::size_t i = 0; i < frames.at.size(); ++i) {
+    const bool mine = names.application(frames.at[i] + (frames.awaited ? 1 : 0));
+    p.raw("  #");
+    p.raw(number(first + i, 10, digits));
+    p.raw(mine ? " * " : " ");
+    p.raw(number(frames.at[i], 16, digits));
+    p.raw(" ");
+    write_name(p, frames.at[i], frames.awaited, mine, names);
+    p.raw("\n");
+  }
+}
+
+// The layout's lines of `frames`: a block for each of the application's (for each frame,
+// when the page marks none), and one fold for those of the platform's in a row.
+[[gnu::noinline]] void write_blocks(page& p, frame_list frames, const naming& names) noexcept {
+  char digits[24];
+  const std::uintptr_t past = frames.awaited ? 1 : 0;
+  for (std::size_t i = 0; i < frames.at.size();) {
+    const bool mine = names.application(frames.at[i] + past);
+    if (mine || !names.marked) {
+      p.raw(mine ? "<div class=\"app\">" : "<div>");
+      write_name(p, frames.at[i++], frames.awaited, mine, names);
+      p.raw("</div>\n");
+      continue;
+    }
+    std::size_t end = i + 1;
+    while (end < frames.at.size() && !names.application(frames.at[end] + past))
+      ++end;
+    p.raw("<details><summary>");
+    p.raw(number(end - i, 10, digits));
+    p.raw(frames.awaited ? " platform coroutine" : " platform call");
+    p.raw(end - i == 1 ? "</summary><pre>" : "s</summary><pre>");
+    for (; i < end; ++i) {
+      write_name(p, frames.at[i], frames.awaited, false, names);
+      p.raw("\n");
+    }
+    p.raw("</pre></details>\n");
+  }
 }
 
 // How many frames at the outer end of `inner` (the innermost first) are, in order, a run
 // of `outer`'s frames too, keeping `inner`'s first: the longest such tail. A record cut at
 // max_frames lost its outermost frames, so the run need not end where `outer` ends; it
 // must reach `inner`'s end, or what follows it was not above.
-std::uint8_t shared_tail(const std::uintptr_t* inner, std::uint8_t inner_count,
-                         const std::uintptr_t* outer, std::uint8_t outer_count) noexcept {
-  for (std::uint8_t from = 1; from < inner_count; ++from) {
-    for (std::uint8_t at = 0; at < outer_count; ++at) {
-      std::uint8_t run = 0;
-      while (from + run < inner_count && at + run < outer_count &&
+std::size_t shared_tail(std::span<const std::uintptr_t> inner,
+                        std::span<const std::uintptr_t> outer) noexcept {
+  for (std::size_t from = 1; from < inner.size(); ++from) {
+    for (std::size_t at = 0; at < outer.size(); ++at) {
+      std::size_t run = 0;
+      while (from + run < inner.size() && at + run < outer.size() &&
              inner[from + run] == outer[at + run])
         ++run;
-      if (run != 0 && from + run == inner_count)
+      if (run != 0 && from + run == inner.size())
         return run;
     }
   }
   return 0;
 }
 
-// `trace`'s frames, its machine frames then its awaited ones; with `above` (the trace of
-// the exception this one caused, printed before it), the outer frames both share are one
-// line saying how many.
+// A trace's two lists, and how many frames at the end of each are in the trace written
+// before it (`above`, or null), which are not written again.
+struct trace_parts {
+  std::span<const std::uintptr_t> calls;
+  std::span<const std::uintptr_t> coroutines;
+  std::size_t shared_calls = 0;
+  std::size_t shared_coroutines = 0;
+
+  trace_parts(const throw_trace::record& trace, const throw_trace::record* above) noexcept
+      : calls(std::span(trace.frames).first(trace.count)),
+        coroutines(std::span(trace.awaiters).first(trace.awaited)) {
+    if (above == nullptr)
+      return;
+    shared_calls = shared_tail(calls, std::span(above->frames).first(above->count));
+    shared_coroutines = shared_tail(coroutines, std::span(above->awaiters).first(above->awaited));
+  }
+};
+
+// The layout's line that a list goes on as the one above does, from the function of `frame`.
+void write_as_above(page& p, std::string_view before, std::uintptr_t frame, bool awaited,
+                    const naming& names) noexcept {
+  char room[line_room];
+  std::uintptr_t offset = 0;
+  p.raw("<p class=\"by\">");
+  p.raw(before);
+  p.strong(names.function(frame + (awaited ? 1 : 0), awaited, std::span<char>(room), offset));
+  p.raw(", and from there as above</p>\n");
+}
+
+// How many of `calls` belong to the running coroutine, `destroy` its destroy function: those
+// up to the first with its name. What follows them ran it. 0 when no call has the name.
+std::size_t calls_in(std::span<const std::uintptr_t> calls, std::uintptr_t destroy,
+                     const naming& names) noexcept {
+  char room[line_room];
+  char other[line_room];
+  std::uintptr_t offset = 0;
+  const std::string_view running = names.function(destroy + 1, true, std::span<char>(room), offset);
+  for (std::size_t i = 0; i < calls.size() && !running.empty(); ++i) {
+    if (names.function(calls[i], false, std::span<char>(other), offset) == running)
+      return i + 1;
+  }
+  return 0;
+}
+
+// The layout of a trace, one list of who called whom: the calls up to the running
+// coroutine, the coroutines that await it, then the calls that ran them all.
+void write_calls(page& p, const throw_trace::record& trace, const throw_trace::record* above,
+                 const naming& names) noexcept {
+  const trace_parts parts(trace, above);
+  const std::span calls = parts.calls.first(parts.calls.size() - parts.shared_calls);
+  const std::size_t running =
+      parts.coroutines.empty() ? 0 : calls_in(calls, parts.coroutines[0], names);
+  const std::size_t inner = running == 0 ? calls.size() : running;
+  write_blocks(p, {calls.first(inner), false}, names);
+  // The running coroutine is among the calls; when it was not found there it is named here.
+  const std::span waiting = parts.coroutines.subspan(running == 0 ? 0 : 1);
+  const std::size_t shown = waiting.size() - std::min(parts.shared_coroutines, waiting.size());
+  if (shown != 0) {
+    p.raw(running == 0 ? "<p class=\"by\">in coroutines, each awaited by the next</p>\n"
+                       : "<p class=\"by\">awaited by</p>\n");
+    write_blocks(p, {waiting.first(shown), true}, names);
+  }
+  if (shown != waiting.size())
+    write_as_above(p, "awaited by ", waiting[shown], true, names);
+  if (trace.awaited_truncated)
+    p.raw("<p class=\"by\">(outer awaiting coroutines not kept)</p>\n");
+  if (inner != calls.size()) {
+    if (!waiting.empty())
+      p.raw("<p class=\"by\">run by</p>\n");
+    write_blocks(p, {calls.subspan(inner), false}, names);
+  }
+  if (parts.shared_calls != 0 && shown == waiting.size())
+    write_as_above(p, "", parts.calls[calls.size()], false, names);
+  if (trace.truncated)
+    p.raw("<p class=\"by\">(deeper frames not kept)</p>\n");
+}
+
+// The plain text's line saying that `count` frames are those of the trace above.
+void write_shared(page& p, std::size_t count, std::string_view what) noexcept {
+  if (count == 0)
+    return;
+  char digits[24];
+  p.raw("  (from here the same ");
+  p.raw(number(count, 10, digits));
+  p.raw(what);
+}
+
+// The plain text of a trace: its machine frames, then its awaited ones.
 void write_trace(page& p, const throw_trace::record* trace, const throw_trace::record* above,
-                 const page_symbols& symbols, bool marked) noexcept {
+                 const naming& names) noexcept {
   if (trace == nullptr) {
-    p.line("trace: none (never thrown, or its record overwritten)");
+    p.line("calls: none (never thrown, or its record overwritten)");
     return;
   }
-  p.line("trace (the throw first):");
-  const std::uint8_t shared =
-      above == nullptr ? 0 : shared_tail(trace->frames, trace->count, above->frames, above->count);
-  const std::uint8_t shared_awaited =
-      above == nullptr
-          ? 0
-          : shared_tail(trace->awaiters, trace->awaited, above->awaiters, above->awaited);
-  write_frames(p, std::span(trace->frames).first(std::size_t{trace->count} - shared), 0, false,
-               symbols, marked);
-  write_shared(p, shared, " frames as above)");
+  const trace_parts parts(*trace, above);
+  p.raw("calls, the latest first");
+  p.raw(names.marked ? " (*: the application's own code):\n" : ":\n");
+  write_frames(p, {parts.calls.first(parts.calls.size() - parts.shared_calls), false}, 0, names);
+  write_shared(p, parts.shared_calls, " calls as above)\n");
   if (trace->truncated)
     p.line("  (deeper frames not kept)");
-  // The awaited part: each coroutine the exception left, outward.
-  write_frames(p, std::span(trace->awaiters).first(std::size_t{trace->awaited} - shared_awaited),
-               trace->count, true, symbols, marked);
-  write_shared(p, shared_awaited, " awaited frames as above)");
+  if (!parts.coroutines.empty())
+    p.line("its coroutines, the running one first, each awaited by the next:");
+  write_frames(p, {parts.coroutines.first(parts.coroutines.size() - parts.shared_coroutines), true},
+               parts.calls.size(), names);
+  write_shared(p, parts.shared_coroutines, " coroutines as above)\n");
   if (trace->awaited_truncated)
     p.line("  (outer awaiting coroutines not kept)");
 }
 
-// The line naming the program's build, for a source that has one; before every frame, since
-// tools/symbolize/symbolize.py reads the page from the top.
-void write_image(page& p, const page_symbols& symbols) noexcept {
-  if (symbols.image == nullptr)
-    return;
-  char image[line_room];
-  p.line("image: ", symbols.image(std::span<char>(image)));
+// An exception's type (for a nest, the class std::throw_with_nested was given, not the
+// runtime's nest type), its name into `out`.
+std::string_view type_of(const std::exception& thrown, const page_symbols& symbols,
+                         std::span<char> out) noexcept {
+  const std::type_info& type = throw_trace::made_around(thrown);
+  const std::string_view name = kind_name(type);
+  return name.empty() ? symbols.type_name(type.name(), out) : name;
 }
 
-// The lines naming one exception: its type (for a nest, the class std::throw_with_nested
-// was given, not the runtime's nest type), its code and domain (a vtr::failure), its
-// what(), which HTML shows large under the type; in text the image line after the first's
-// (HTML has it under the request).
-void write_exception(page& p, const std::exception& thrown, const page_symbols& symbols,
-                     bool first) noexcept {
-  const std::type_info& type = throw_trace::made_around(thrown);
-  std::string_view name = kind_name(type);
-  char readable[line_room];
-  if (name.empty())
-    name = symbols.type_name(type.name(), std::span<char>(readable));
-  p.heading(first, name);
-  if (p.html) {
-    p.raw("<p>");
-    p.text(thrown.what());
-    p.raw("</p>\n");
+// The line of a vtr::failure's code and domain; the layout has none when it would only
+// repeat what the exception says.
+void write_code(page& p, const std::exception& thrown) noexcept {
+  const auto* f = dynamic_cast<const failure*>(&thrown);
+  if (f == nullptr)
+    return;
+  const std::string_view code = errc_name(f->code());
+  if (p.markup && f->domain() == nullptr && thrown.what() == code)
+    return;
+  p.line("code: ", code);
+  if (f->domain() == nullptr)
+    return;
+  char digits[24];
+  p.begin();
+  p.raw("domain: ");
+  p.text(f->domain()->name);
+  p.raw(" (detail ");
+  p.raw(number(f->detail(), 10, digits));
+  p.raw(")");
+  p.end();
+}
+
+// Where an exception was thrown from, for a reader of the application: the innermost of its
+// calls in the trace; nothing when there is none.
+void write_from(page& p, const throw_trace::record* trace, std::string_view before,
+                const naming& names) noexcept {
+  for (std::size_t i = 0; trace != nullptr && i < trace->count; ++i) {
+    if (!names.application(trace->frames[i]))
+      continue;
+    p.raw(before);
+    write_name(p, trace->frames[i], false, true, names);
+    return;
   }
-  if (const auto* f = dynamic_cast<const failure*>(&thrown)) {
-    p.line("code: ", errc_name(f->code()));
-    if (f->domain() != nullptr) {
-      char digits[24];
-      p.begin();
-      p.raw("domain: ");
-      p.text(f->domain()->name);
-      p.raw(" (detail ");
-      p.raw(number(f->detail(), 10, digits));
-      p.raw(")");
-      p.end();
+}
+
+// An exception and those it was thrown while handling, the last thrown first.
+struct chain {
+  const std::exception* levels[1 + max_causes]{};
+  std::optional<throw_trace::record> traces[1 + max_causes];
+  std::size_t count = 0;
+  bool foreign = false; // the innermost level's cause is not a std::exception
+  bool more = false;    // a cause past max_causes was left out
+
+  explicit chain(const std::exception* thrown) noexcept {
+    for (; thrown != nullptr; ++count) {
+      if (count == 1 + max_causes) {
+        more = true;
+        return;
+      }
+      levels[count] = thrown;
+      traces[count] = throw_trace::find(*thrown);
+      const throw_trace::cause next = throw_trace::cause_of(*thrown);
+      foreign = next.nested && next.exception == nullptr;
+      thrown = next.nested ? next.exception : nullptr;
     }
   }
-  if (!p.html)
-    p.line("what: ", thrown.what());
-  if (first && !p.html)
-    write_image(p, symbols);
+  [[nodiscard]] const throw_trace::record* trace(std::size_t i) const noexcept {
+    return traces[i] ? &*traces[i] : nullptr;
+  }
+  // Whether level `i` is what started it all.
+  [[nodiscard]] bool root(std::size_t i) const noexcept {
+    return i + 1 == count && !foreign && !more;
+  }
+};
+
+// The page as plain text: the exceptions, each with its trace and the addresses that
+// tools/symbolize/symbolize.py reads. The image line is before every frame, since that
+// reads a page from the top.
+void write_text(page& p, const http::request_head& head, const chain& thrown,
+                const naming& names) noexcept {
+  char room[line_room];
+  p.raw(title);
+  p.raw("\n\nrequest: ");
+  p.text(head.method);
+  p.raw(" ");
+  p.text(head.target);
+  p.raw("\n");
+  if (thrown.count == 0)
+    p.line("exception: ", foreign_type);
+  for (std::size_t i = 0; i < thrown.count; ++i) {
+    const std::exception& level = *thrown.levels[i];
+    if (i != 0)
+      p.raw(thrown.root(i) ? "\nthrown while handling this, the root cause:\n"
+                           : "\nthrown while handling this:\n");
+    p.line("exception: ", type_of(level, names.symbols, std::span<char>(room)));
+    p.line("what: ", level.what());
+    write_code(p, level);
+    write_from(p, thrown.trace(i), "thrown from: ", names);
+    p.raw("\n");
+    if (i == 0 && names.symbols.image != nullptr)
+      p.line("image: ", names.symbols.image(std::span<char>(room)));
+    write_trace(p, thrown.trace(i), i == 0 ? nullptr : thrown.trace(i - 1), names);
+  }
+  if (thrown.foreign)
+    p.line("\nthrown while handling ", foreign_type);
+  if (thrown.more)
+    p.line("\n(more causes not shown)");
+}
+
+// The layout's top: what happened, each exception inside the one that was thrown while it was
+// handled.
+void write_summary(page& p, const chain& thrown, const naming& names) noexcept {
+  char room[line_room];
+  if (thrown.count == 0) {
+    p.raw("<h1>");
+    p.raw(foreign_type);
+    p.raw("</h1>\n");
+  }
+  for (std::size_t i = 0; i < thrown.count; ++i) {
+    const std::exception& level = *thrown.levels[i];
+    const std::string_view what = level.what();
+    const std::string_view type = type_of(level, names.symbols, std::span<char>(room));
+    if (i != 0)
+      p.raw(thrown.root(i) ? "<section><p>It was thrown while handling this, the root cause:</p>\n"
+                           : "<section><p>It was thrown while handling this:</p>\n");
+    p.raw(i == 0 ? "<h1>" : "<h2>");
+    p.text(what.empty() ? type : what);
+    p.raw(i == 0 ? "</h1>\n" : "</h2>\n");
+    p.begin();
+    p.strong(type);
+    write_from(p, thrown.trace(i), " <i>thrown from</i> ", names);
+    p.end();
+    write_code(p, level);
+  }
+  if (thrown.foreign)
+    p.raw("<section><p>It was thrown while handling a type not derived from std::exception."
+          "</p></section>");
+  if (thrown.more)
+    p.raw("<section><p>It has more causes, not shown.</p></section>");
+  for (std::size_t i = 1; i < thrown.count; ++i)
+    p.raw("</section>");
+}
+
+// The page laid out: what happened, then for each exception the calls that led to it, those
+// of the first thrown first, since only they are the whole way there; at the end the text.
+void write_layout(page& p, const http::request_head& head, const chain& thrown,
+                  const naming& names) noexcept {
+  p.raw("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><title>");
+  p.raw(title);
+  p.raw("</title><meta name=\"viewport\" content=\"width=device-width\">");
+  p.raw(style);
+  p.raw("</head>\n<body><p><i>");
+  p.raw(title);
+  p.raw(": ");
+  p.text(head.method);
+  p.raw(" ");
+  p.text(head.target);
+  p.raw("</i></p>\n");
+  write_summary(p, thrown, names);
+  for (std::size_t i = thrown.count; i-- != 0;) {
+    char room[line_room];
+    p.raw("<h3>The calls that led to ");
+    p.strong(type_of(*thrown.levels[i], names.symbols, std::span<char>(room)));
+    const throw_trace::record* trace = thrown.trace(i);
+    if (trace == nullptr) {
+      p.raw(" are not known (never thrown, or its record overwritten)</h3>\n");
+      continue;
+    }
+    p.raw(names.marked ? ", the latest first (shaded: the application's own code):</h3>\n"
+                       : ", the latest first:</h3>\n");
+    write_calls(p, *trace, i + 1 == thrown.count ? nullptr : thrown.trace(i + 1), names);
+  }
+  p.raw("<details class=\"raw\"><summary>All of it as text, with addresses, for a bug report"
+        "</summary><pre>");
+  p.markup = false;
+  write_text(p, head, thrown, names);
+  p.raw("</pre></details></body></html>\n");
 }
 
 } // namespace
 
 void write_error_page(const http::request_head& head, const std::exception* thrown,
                       http::response& rs, const page_symbols& symbols) noexcept {
-  page out{rs, wants_html(head)};
+  const bool html = wants_html(head);
+  page out{.rs = rs, .html = html, .markup = html};
   rs.status = 500;
-  // The exception, then each cause inward (std::throw_with_nested's nest), up to max_causes.
-  const std::exception* levels[1 + max_causes] = {thrown};
-  std::size_t count = thrown == nullptr ? 0 : 1;
-  bool foreign_cause = false; // the innermost named level's cause is not a std::exception
-  bool more_causes = false;   // a cause past max_causes was left out
-  while (count != 0) {
-    const throw_trace::cause next = throw_trace::cause_of(*levels[count - 1]);
-    if (!next.nested)
-      break;
-    if (next.exception == nullptr) {
-      foreign_cause = true;
-      break;
-    }
-    if (count == 1 + max_causes) {
-      more_causes = true;
-      break;
-    }
-    levels[count++] = next.exception;
-  }
-  bool marked = false;
-  for (std::size_t i = 0; i < count && !marked; ++i) {
-    const auto trace = throw_trace::find(*levels[i]);
-    marked = trace && classed(*trace, symbols);
-  }
-  if (out.html) {
-    rs.content_type = "text/html; charset=utf-8";
-    out.raw("<!DOCTYPE html>\n<html><head><meta charset=\"utf-8\"><title>");
-    out.raw(title);
-    out.raw("</title><meta name=\"viewport\" content=\"width=device-width\">");
-    out.raw(style);
-    out.raw("</head>\n<body><strong>");
-    out.raw(title);
-    out.raw("</strong>\n");
-  } else {
-    rs.content_type = "text/plain; charset=utf-8";
-    out.raw(title);
-    out.raw("\n\n");
-  }
-  out.begin();
-  out.raw("request: ");
-  out.text(head.method);
-  out.raw(" ");
-  out.text(head.target);
-  out.end();
-  if (thrown == nullptr)
-    out.heading(true, "a type not derived from std::exception");
-  else if (out.html)
-    write_image(out, symbols);
-  std::optional<throw_trace::record> above;
-  for (std::size_t i = 0; i < count; ++i) {
-    write_exception(out, *levels[i], symbols, i == 0);
-    const auto trace = throw_trace::find(*levels[i]);
-    write_trace(out, trace ? &*trace : nullptr, above ? &*above : nullptr, symbols, marked);
-    above = trace;
-  }
-  if (foreign_cause)
-    out.heading(false, "a type not derived from std::exception");
-  if (more_causes)
-    out.line("(more causes not shown)");
-  if (marked)
-    out.line("  (* the application's frames; the others are the platform's)");
-  if (out.html)
-    out.raw("</body></html>\n");
+  const chain levels(thrown);
+  naming names{.symbols = symbols, .marked = false};
+  for (std::size_t i = 0; i < levels.count && !names.marked; ++i)
+    names.marked = levels.traces[i] && classed(*levels.traces[i], symbols);
+  rs.content_type = html ? "text/html; charset=utf-8" : "text/plain; charset=utf-8";
+  if (html)
+    write_layout(out, head, levels, names);
+  else
+    write_text(out, head, levels, names);
   if (out.cut) {
     // Out of memory part way: the title and why, in plain text, which the response buffer
     // holds (it held the page's start).
