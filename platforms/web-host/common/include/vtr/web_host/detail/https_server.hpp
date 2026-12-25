@@ -327,6 +327,8 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
       try {
         if constexpr (!std::is_same_v<Versions, h1_only>) {
           if (sl.conn->alpn() == "h2") { // RFC 9113 3.2: HTTP/2 from the first octet
+            if constexpr (followed)
+              shake.conn.responses_told(); // HTTP/2 tells each stream's response written
             co_await self.versions_.serve(ts, t, cp, rp, handler_of(h, shake.served), *self.memory_,
                                           stop);
             served = true;

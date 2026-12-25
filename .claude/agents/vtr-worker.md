@@ -167,7 +167,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack alone: its three presets take about 9 minutes, so with other components
   the gate passes the 20-minute tier. A retake of screenshots or a GIF that you will
-  commit comes after trial frames read with `screen_text` show what the item claims. After
+  commit comes after trial frames read with `screen_text` show what the item claims, and
+  after every item of the batch that draws into the pictures (a page, a status bar, a
+  caption's subject): a retake taken earlier is taken again. After
   changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
   blocks from it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
@@ -308,18 +310,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   legacy mutation sweep. New regression mutations still run as their tests are written;
   the broad sweep should not precede known scenario-level failures.
 - A change to comments or README text only: `tools/check.py lint --fix --format-only` on
-  the files, and compile each changed public header alone (a scratch `.cpp` that includes
-  it, `tools/probe.py --no-run`); a `//` edit in a `.cpp` needs the format step alone.
+  the files, and compile each changed public header alone (`tools/sweep.py --alone
+  --changed`, which a gate runs too); a `//` edit in a `.cpp` needs the format step alone.
 - A documents-only item (plan, README, `.claude/`) builds nothing. Run
-  `tools/lint/rewrap.py --check` on each file before the first edit, and rewrap old
-  overlong paragraphs in a commit of their own, so the work's diff holds only its words;
-  not `plan/briefs/windows-pc-notes.md`, which both leads write (wrap only what you add).
-  Before writing a rule or claim, grep for the text it replaces or contradicts; run
-  `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits it too: for a change of
-  documents alone it skips the configure and the tool tests that read no document. A file
-  that does not exist yet (a proposal) is written as plain text, not in backticks. Stage
-  intended tracked-file deletions before document scans that enumerate `git ls-files`, so
-  the scanner does not try to open a removed file.
+  `tools/lint/rewrap.py --fix FILE...` before each commit: it rewraps the paragraphs you
+  changed and leaves the others. Before writing a rule or claim, grep for the text it
+  replaces or contradicts; run `tools/check-deps/docs_check.py`. `tools/ci.sh deps` fits
+  it too: for a change of documents alone it skips the configure and the tool tests that
+  read no document. A file that does not exist yet (a proposal) is written as plain text,
+  not in backticks. Stage intended tracked-file deletions before document scans that
+  enumerate `git ls-files`, so the scanner does not try to open a removed file.
 - One writer per tree. `gate` and `lint --fix` rewrite files and `mutate.py` rewrites
   sources: while one runs, edit no source and build no preset in this tree, or a build may
   link a mutant. While `mutate.py` holds a mutant, a build is refused (`check.py build`,

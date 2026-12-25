@@ -550,8 +550,8 @@ Each batch of 12l appends its components' items under its own heading below.
     - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
           and `ioring` end when `start_detached` finds no memory. They waited for a task
           that never began. No test refuses them a frame.
-    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
-          `uring`'s `udp_echo.cpp` still ignore its answer.
+    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`)
+          still ignores its answer (`uring`'s `udp_echo.cpp`, which did too, is removed).
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
@@ -604,6 +604,30 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/sim/devices.hpp link_config`.
       - Held by the release check: `tests/contracts_test.cpp`.
       - Held by the release check: `tests/lifetime_test.cpp`.
+- [ ] `async-io` ([guide](../libraries/io/async-io/USAGE.md)): a protocol reads a line and
+      writes text over any `byte_stream` in one call each. Target example:
+      examples/async_io_target.cpp (new): the greeting with `read_line` and `write_text`,
+      no cast, no buffer taken by hand and no code mapped to an outcome.
+      - `text = {reinterpret_cast<const char*>(got.bytes().data()), got.size()};` breaks 1:
+        wanted `got.text()`.
+      - `while (!text.contains('\n')) {` breaks 4: wanted
+        `co_await io::read_line(stream, buffers, longest_name, stop)`; `io::reader` reads
+        lines over the `stream` prototype, which a `byte_stream` becomes only through
+        `byte_stream_as_stream` and a buffer source.
+      - `answer.append("hello, ");` breaks 1: wanted
+        `co_await io::write_text(stream, buffers, "hello, ", name, "\n")`.
+      - `co_return ended_by(read.status.error());` breaks 2: wanted a read and a write
+        result whose type holds only its values (`canceled`, `no_buffer_space`, and
+        `write_all`'s `io_failure`).
+      - `co_await io::pause_until(loop, loop.now() + vtr::time::milliseconds(100), {});`
+        breaks 1: wanted `co_await io::accept_each(listener, loop, welcome)`, the accept
+        loop's back-off without `accept_loop`'s policy of five members.
+      - `vtr::uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});`
+        breaks 1: wanted `io::ipv4_address::loopback()`, as IPv6 has.
+      - The empty lease of a `receive_from` (`simulation`'s item above) is this
+        component's to say, for every backend.
+      - Holds 3: the same `greet` runs over io_uring and a scripted stream, unchanged.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
 - [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
@@ -892,6 +916,39 @@ Each batch of 12l appends its components' items under its own heading below.
         reference, and Duplicate.
       - Holds 3: the table's size, the blocked streams and the list size are the program's,
         each a value; no OS, no allocation.
+- [ ] `quic` ([guide](../libraries/net/quic/USAGE.md)): a client and a server each one
+      object over today's sockets, streams that a coroutine awaits, storage sized by the
+      config, and a close reason that says itself. Target example:
+      examples/quic_target.cpp (new): the thermometer and both clients in forty lines,
+      with no template argument, no C-style callback and no cast.
+      - `using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;`
+        breaks 1: wanted `quic::driver client(socket, loop, datagrams);` over
+        `uring::udp_socket`, the throwing form.
+      - `using storage = quic::connection_storage<4, 4096>;` breaks 1: wanted storage from
+        the datagram pool's pages, sized by the config's stream limits, which today must
+        agree with it by hand.
+      - `std::puts("connect refused: a config the storage cannot hold, or TLS failed to start");`
+        breaks 2: wanted `invalid_argument` naming the limit, where `connect` says false.
+      - `// in this coroutine's frame, which the connection and the session alone make 50 KiB.`
+        breaks 5: wanted a connection small to hold, its state in its storage.
+      - `static quic::tls_session* make(void* self, std::size_t i) noexcept {` breaks 1:
+        wanted `quic::server server(socket, loop, {.slots = 2, .tls = scfg});`.
+      - `while (c.poll_event(e)) {` breaks 1: wanted `auto stream = co_await
+        connection.open_stream();` and `co_await stream.read_all(answer)`, beside the
+        handler.
+      - `answer.append(reinterpret_cast<const char*>(got.data()), *n);` breaks 1: wanted
+        `c.read_text(stream, answer, fin)`.
+      - `vtr::tls::alert_name(static_cast<vtr::tls::alert>(why.code - 0x100)));` breaks 2:
+        wanted `why.describe()`, "TLS refused by us: bad_certificate".
+      - "0-RTT, NEW_TOKEN issuance" breaks 4: wanted `client_tls::config{.early_data =
+        true}` with a ticket.
+      - Holds 3: the same connection runs over the harness's lossy link with the TLS
+        double, and the driver takes any `io::datagram_socket`.
+      - Held by the release check: `vtr/quic/connection.hpp config`,
+        `vtr/quic/endpoint.hpp endpoint_config`, `tests/adapter_test.cpp`,
+        `tests/codec_test.cpp`, `tests/connection_test.cpp`, `tests/endpoint_test.cpp`,
+        `tests/misbehaviour_test.cpp`, `tests/protection_test.cpp`,
+        `tests/recovery_test.cpp`, `tests/tls_test.cpp`.
 
 ### Batch 4, the network stack, lower layers
 
@@ -2433,12 +2490,38 @@ does not follow. Not `color`, `theme` and `text-grid`.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
-- [ ] Defect: `hal/linux/uring/examples/tcp_echo.cpp` accepts again at once after every
-      failure (`if (!s) continue;`). `connection_aborted` is right that way; at the limit
-      of open files `accept` gives `no_descriptors` at once, again and again, so the loop
-      spins on the one thread that serves the connections too. The comment above it says
-      that such a failure ends the program. Found by reading, not run. Take
-      `io::accept_loop`, or its gate. The Linux lead's claim covers part of `uring`.
+- [x] `uring`'s `tcp_echo.cpp`, which accepted again at once after every refusal (a spin
+      at the descriptor limit), is removed with `udp_echo.cpp`: the guide's servers take a
+      bounded count (`uring_first`) or pause after a refusal (`async-io`'s examples).
+- [ ] `uring` ([guide](../hal/linux/uring/USAGE.md)): one loop object instead of a ring,
+      a clock and an executor, a ring that throws why it cannot start, and failures that
+      name what failed. The loop and the text are `iocp`'s item's too.
+      Target example: examples/uring_target.cpp (new): the two hundred visitors and the
+      disk note, with `uring::loop`, text read as text, and a missing image that says so.
+      - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `uring::loop loop;`.
+      - `if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here`
+        breaks 2: wanted `uring::ring ring;` that throws `unsupported` or
+        `permission_denied`, as the sockets throw; today both read `io_failure`.
+      - `listener.close(); // the server's accept then ends closed` breaks 1: wanted
+        `io::accept_each` (`async-io`'s item) with a stop token.
+      - `vtr::lease answer = buffers.try_acquire();` breaks 2: wanted `no_buffer_space` from
+        `receive_from` for an empty lease, which today takes the datagram as no bytes.
+      - `std::memset(rest.data(), 0, rest.size()); // a pool's buffer holds what it held before`
+        breaks 1: wanted `block.append_zeros(n)`.
+      - `std::printf("  failed: %s\n", f.what());` breaks 2: wanted "no such file:
+        missing.img" where it reads "I/O failure".
+      - `co_return std::string(reinterpret_cast<const char*>(text.data()), text.size());`
+        breaks 1: wanted `got.buffer.text()` (`async-io`'s `got.text()`).
+      - "files other than as block devices (`block_file`): no byte-granular file I/O"
+        breaks 4: wanted `co_await uring::read_file(ring, path, buffers)`.
+      - "Unix sockets, and files other than as block devices" breaks 4: wanted
+        `uring::unix_listener::listen(ring, "/run/app.sock")`.
+      - Holds 3: the same conversation runs on the native stack and the simulator through
+        `async-io`'s concepts; IPv6, multishot accept and the exchange stream are a type
+        away.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
+      - Held by the release check: `tests/block_file_test.cpp`, `tests/tap_test.cpp`.
 - [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
       sent as text, a time limit in one object, and names instead of addresses. Most of it
       belongs to `async-io` and `executor`, and `uring` gains the same.
@@ -2580,6 +2663,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         them, or encryption here too.
       - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
         network a test may change.
+      - [x] Names under a suffix that ends in `.local`, as a company's, are asked of the
+        servers (2026-12-25; `dns_windows_test`), as in `dns-linux` below.
       - [x] Numbers from a quiet machine, in the README: `dns_windows_bench` (2026-12-25).
       - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
         code.
@@ -2588,17 +2673,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
         names it.
       - Holds 3: other settings and another hosts file are an argument, and on Linux the
         object has the same calls.
-- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
-      cluster is found by its short name. New with batch 5 (0248 item 10).
-      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+- [x] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): graded shippable
+      (2026-12-25): a service of a Kubernetes cluster is found by its short name. New with
+      batch 5 (0248 item 10). Target example: `hal/linux/dns-linux/examples/host.cpp`, given
+      `db.shop` with the settings of a container in Kubernetes.
       - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
       - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
         `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
         network namespace).
       - [x] `options ndots`: a name with fewer dots goes through the search list first
-        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
-      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
-        cluster, so the target example fails there. Waits for the owner (0248 item 10).
+        (2026-12-24; `dns_linux_search_test`).
+      - [x] Names under a search domain that ends in `.local` are asked of the servers, so the
+        target example finds `db.shop` with a cluster's settings (2026-12-25; `host_runs`,
+        `dns_linux_search_test`, `dns_search_test`, `dns_windows_test`). It asks
+        them alone, a deviation from RFC 6762 3 that the owner accepted (0248 item 10).
+      - [ ] Not tested: a real Kubernetes cluster. A scripted server stands for one.
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
       - [x] A hosts file of 100,000 lines, as those that block advertisements have, kept

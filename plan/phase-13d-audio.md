@@ -236,6 +236,15 @@ the owner.
             takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
             and which signature the engine asks for. The record has the experiment as a
             list of steps, and what we do in each outcome.
+            - [x] Asked on 2026-12-25: "May I install `swtpm` in WSL and set up a temporary
+                  Windows 11 test machine with a local account from that ISO, using test
+                  mode inside it if needed?" The owner: "yes you may create a windows test
+                  image".
+            - [x] The machine and the steps as one command, `tools/winvm/`, shown as far as
+                  that goes without a Windows.
+            - [ ] The run itself. It waits for the evaluation's ISO, which the owner
+                  downloads. No step has run in a Windows yet.
+            - [ ] Spatial sound (step 8), which a person has to switch on in the machine.
 - [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
       operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
       with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,

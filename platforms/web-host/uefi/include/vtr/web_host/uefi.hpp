@@ -46,6 +46,9 @@
 //                                                     (default_limits otherwise)
 //   static constexpr bool reports_ready = true         S prints its own ready line; the
 //                                                     host's, at the first lease, is not
+//   static constexpr bool measures_busy = true         the run loop times its idle waits
+//                                                     into web_host::host_busy_meter
+//                                                     (<vtr/web_host/busy_meter.hpp>)
 //   using dhcp_host = link_local_dhcp_host;          the DHCP client's host type, and so
 //                                                     nic_machine<Nic, dhcp_host>, which S is
 //                                                     built from (console_dhcp_host otherwise)
@@ -76,6 +79,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
+#include <vtr/web_host/busy_meter.hpp>
 #include <vtr/web_host/machine.hpp>
 
 namespace vtr::web_host {
@@ -385,13 +389,19 @@ nic_machine<Nic, Host>* start(const net::stack_limits& limits) noexcept {
 }
 
 // Runs `serving` with the receive loop, the DHCP client and the link watch until it ends,
-// calling `hooks` on address and link changes.
-template <class Nic, class Host>
+// calling `hooks` on address and link changes; with `Timed`, its idle waits timed into
+// web_host::host_busy_meter (a NIC with its own run loop leaves the meter unstarted).
+template <bool Timed = false, class Nic, class Host>
 void run_loop(nic_machine<Nic, Host>& running, vtr::task<void> serving, io::cancel_source& stop,
               const service_hooks& hooks) noexcept {
   detail::use_hooks(hooks);
   if constexpr (requires { Nic::run(running, std::move(serving), stop); }) {
     Nic::run(running, std::move(serving), stop);
+  } else if constexpr (Timed) {
+    web_host::timed_idle<platform::idle_source> idle({}, web_host::host_busy_meter(),
+                                                     detail::stack_clock());
+    exec::run(running.ex, detail::main_task(running, std::move(serving), stop), idle,
+              detail::interrupts(), running.nic, running.stack);
   } else {
     platform::idle_source idle;
     exec::run(running.ex, detail::main_task(running, std::move(serving), stop), idle,
@@ -457,7 +467,7 @@ int run_services(Args&&... args) {
   if constexpr (requires { S::reports_ready; })
     hooks.reports_ready = S::reports_ready;
   io::cancel_source stop;
-  run_loop(*m, s.run(stop.token()), stop, hooks);
+  run_loop<requires { requires S::measures_busy; }>(*m, s.run(stop.token()), stop, hooks);
   return 0;
 }
 

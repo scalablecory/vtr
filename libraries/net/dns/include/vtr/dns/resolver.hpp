@@ -108,7 +108,7 @@ enum class status : std::uint8_t {
   bad_name,     // not a valid host name, or a record type that is not type_a or type_aaaa
   no_resources, // no socket or buffer was free: said at once, no further server asked
   canceled,     // the lookup's token was canceled
-  // A name under .local, which no server is told (RFC 6762 22.1). `resolver` never says it, but
+  // A name under .local that no server is told (RFC 6762 22.1). `resolver` never says it, but
   // the ones made of it do: net::resolver and system_resolver.
   local_name,
 };

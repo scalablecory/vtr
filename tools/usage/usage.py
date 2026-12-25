@@ -214,6 +214,8 @@ def table(comps, reasons):
     out.append('usage: %d of %d components done; steps done: %s' % (
         sum(c.done() for c in comps), len(comps),
         ', '.join('%s %d' % (s, sum(c.steps[s][0] == 'ok' for c in comps)) for s in STEPS)))
+    if not reasons and any(c.steps[s][0] == FAIL for c in comps for s in STEPS):
+        out.append('usage: why a step is FAIL: tools/usage/usage.py status NAME')
     loose = [c.name for c in comps if c.batch is None]
     if loose:
         out.append('usage: %d in no batch of plan/%s: %s' % (

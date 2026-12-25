@@ -642,6 +642,25 @@ class Precheck(unittest.TestCase):
             self.assertEqual((status, len(ran)), (1, len(self.ALL)), one)
             self.assertIn('precheck tcp: FAILED (%s)' % label, out)
 
+    def test_the_changed_public_headers_of_the_component_are_compiled_alone(self):
+        tcp = 'libraries/net/tcp/'
+        changed = [tcp + 'include/vtr/tcp/' + n for n in ('a.hpp', 'gone.hpp', 'detail/d.hpp')]
+        changed += [tcp + 'tests/t.hpp', 'libraries/net/ip/include/vtr/ip/a.hpp']
+        with tempfile.TemporaryDirectory() as root, patch.object(gate, 'ROOT', root):
+            for f in changed:
+                if 'gone' not in f:
+                    Path(root, f).parent.mkdir(parents=True, exist_ok=True)
+                    Path(root, f).write_text('')
+            for answer, status in ((0, 0), (1, 1), (2, 0)):
+                with patch.object(gate.sweep, 'alone', return_value=answer) as alone:
+                    got, out, ran = self.precheck(changed=changed)
+                self.assertEqual((got, len(ran)), (status, len(self.ALL)))
+                self.assertEqual(alone.call_args.args[0], [changed[0]])
+                self.assertEqual('FAILED (headers alone)' in out, status == 1)
+            with patch.object(gate.sweep, 'alone') as alone:
+                self.precheck(changed=changed[1:])
+            alone.assert_not_called()
+
     def test_the_probe_and_the_release_check_are_for_components_that_have_them(self):
         ran = self.precheck('uring')[2]
         self.assertEqual(ran[-1], 'precheck release')

@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Examples: the servers of `async_io_first` and `async_io_rude` end when the listener is
+  closed too, so a visitor that cannot connect no longer leaves them waiting; a ring that
+  cannot start says why.
+
+- Usage guide (`USAGE.md`): a greeting written once for any `byte_stream` and served over
+  io_uring (`async_io_first`), a limit for visitors who say nothing, leave or reset
+  (`async_io_rude`), and its test over `scripted_stream` (`async_io_greet_test`, now the
+  footprint gate's consumer). `async_io_example`, which the unit tests cover, is removed.
+  The README takes the common shape; the per-test detail moved to `tests/README.md`; the
+  hazard "`io::format` of an address writes no NUL" is named.
 - `within` takes every call that can say no (decision 0252): a `bool` and a `std::optional`
   come as the call gave them, and a call that returns nothing gives a `bool`, true when it
   ended without being asked. An `int` still does not compile, and the message says what to

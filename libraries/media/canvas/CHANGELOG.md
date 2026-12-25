@@ -41,3 +41,26 @@ shows.
 - Usage guide updated: its example draws on 1280 by 800 with Time beside Network, as
   hello-web's display does, and paints ten frames so the lanes' heights settle before its
   screen is read back; its NTP end gives the offset alone, as the web host's does.
+- A live waterfall bar has a bright head at its growing end, and an ended bar is drawn
+  fainter than before, so a finished request's bar no longer reads as one in flight
+  beside a zone whose header says it is idle. A live bar whose sub-row is not drawn (its
+  lane at its share of a busy waterfall) takes the row of an ended bar, which goes to the
+  "+N" count, so a lane never shows finished operations while hiding one in flight.
+
+Usage guide unchanged: the bars' look changes no call and no text the guide shows.
+- `srgb_of` is 1 KB (1024 entries, a linear value's top 10 bits), and `srgb_code` refines
+  its code by a few comparisons to the code nearest the whole value, which `mix_light`
+  now returns (it was the code nearest the value's 16-step bucket's middle).
+- `zoned_layout.hpp`: the zoned display's layout constants, which `zoned_draw.cpp` draws
+  by and `tools/test-runner/screen_text.py` reads from the header, so the reader cannot
+  drift from the drawing.
+
+Usage guide unchanged: the table's size and the layout's names change no call the guide
+makes and no text it shows.
+- `zoned_sink::busy(percent)`: the status bar shows "X% busy" between the operations in
+  flight and those served once the host gives a share; a sink never given one draws as
+  before. The bar's right part is `status_counts` wide (`zoned_layout.hpp`), so the host's
+  text has 105 columns at 1280 pixels, 120 before.
+
+Usage guide unchanged: the guide's example gives no busy share, and its status bar reads
+as before.

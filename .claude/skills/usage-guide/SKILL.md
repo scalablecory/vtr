@@ -197,9 +197,10 @@ are cheap to change. An example that exists already goes to the second reader be
 around it is written, asked what it does over a real transport with partial reads and
 writes; an in-memory test shows neither. An error table is written from the code paths
 that produce each error (a mapping in another component included), never from the header
-comments; the tests "Testing your program" names come from `check.py list NAME`. The
-newcomer sees the page alone and cannot find a sentence that is clear and wrong. The
-second reads it against the code:
+comments; the tests "Testing your program" names come from `check.py list NAME`. Before
+the readers see a server example, it runs under `ulimit -n 64` with many clients, and with
+its peer absent: both must end, not hang or spin. The newcomer sees the page alone and
+cannot find a sentence that is clear and wrong. The second reads it against the code:
 
 > Read `<path>/USAGE.md` against the code: find each sentence that is false, or true of the
 > example and false of a reader's program. "Then X happens": follow it to its end, through
@@ -243,9 +244,11 @@ tools/usage/usage.py status NAME
 
 Every step says `ok`, and the component's `gate NAME --only release,lint` passes, after
 its own commit: a batch cut short then leaves its finished guides gated. Rewrap only with
-`rewrap.py FILE LINE` on the lines you wrote; `--fix` on a whole file rewraps other
-people's text. A worker takes three or four guides: each costs one or two context
-compactions. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent review
+`rewrap.py --fix FILE` before the commit, which takes the paragraphs you changed;
+`--whole` rewraps other people's text. A worker takes three or four guides: each costs one
+or two context compactions. A brief's order is its cut order, and gives each guide's size
+(its README's lines and held headings); a worker that finds one will not fit says so at
+the start. For the batch, once: `tools/check.py gate NAME[,NAME...]`, the intent review
 (the `anti-monkeys-paw` skill) with the rubric and the owner's words,
 `usage.py status --batch N`, `tools/plan.py write`, and the self-review. A batch changes
 only what `plan/briefs/windows-pc-usage.md` ("What a batch may change") lists.

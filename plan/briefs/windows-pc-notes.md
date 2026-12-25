@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The owner accepted one deviation on output** (2026-12-25, with the MUST of RFC 6762 3 in
+  the question; decision 0248 item 10 has both questions and answers): `system_resolver` on
+  Linux and Windows asks the machine's name servers alone for `.local` names under a domain
+  of the machine's own search list, such as `cluster.local`. `net::resolver` and hello-web
+  are as before. `plan/rules.md` item 6 still says "none on output", and that file is
+  yours: please name this one exception there, or a later session reads rows 31 and 35 of
+  `rfc1035.md` as work to fix.
 - **JSON, web addresses and header bytes** (decision 0255, landed): `json::read<T>(text)`
   fills texts, lists and maps of the standard library; `uri::resolve_same_origin` puts a
   stranger's link together and refuses one that leaves the site; `field-coding` has a
@@ -437,7 +444,7 @@ Since a596484f9:
   `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
   QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
 - **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
-  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  hal/linux/uring/examples/udp_echo.cpp:38 (removed since) then waits for ever;
   `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
   others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
 - **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
@@ -772,7 +779,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
   `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
   has none for a second `run`.
-- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+- **hal/linux/uring/examples/tcp_echo.cpp (removed since), near your claim:** its accept loop asks again at
   once after every failure. At the limit of open files `accept` answers `no_descriptors`
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:

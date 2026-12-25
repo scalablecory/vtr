@@ -22,8 +22,12 @@ connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON po
 read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
 ms to each round trip, as for a client a wide-area hop away, so the TLS handshakes and the
 DNS and NTP lookups are seen in flight; a request is handled in microseconds once its head
-has arrived, so its line ends at once, and only the held `/log` streams stay live. Each
-frame is a QMP
+has arrived, so its line ends at once, and only the held `/log` streams stay live in the
+Web zone. The Network zone keeps a live line for each open connection, its protocol and
+the requests it has carried so far (four at once near the end), and the Time zone shows
+ten whole lines of NTP's queries, their offsets and the clock's moves. The status bar
+counts the operations in flight, the core's busy share (7 to 9% while the clients send)
+and the requests served. Each frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
@@ -35,6 +39,7 @@ build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 #include <hello_web/dashboard_js.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
+#include <hello_web/waterfall_js.hpp>
 #include <vtr/web/h2.hpp>
 #include <vtr/web/h3.hpp>
 #include <vtr/web/html.hpp>
@@ -88,6 +93,10 @@ web::script metrics_panel() {
 
 web::script log_panel() {
   return {hello_web::log_js};
+}
+
+web::script waterfall_panel() {
+  return {hello_web::waterfall_js};
 }
 
 web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
@@ -156,6 +165,7 @@ using api = web::routes<
   web::get<"/metrics.js", metrics_panel>,
   web::events<"/log", web::log_stream>,
   web::get<"/log.js", log_panel>,
+  web::get<"/waterfall.js", waterfall_panel>,
   web::get<"/cert", web::tls_identity_page>,
   web::get<"/fail", fail>,
   web::get<"/fail/plain", fail_plain>
@@ -250,14 +260,15 @@ of them is passed.
 
 **`web::zoned_display{hello_web::display_look}`** draws the event log's operations on the
 screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
-the address, the time and NTP's state, and the operations in flight and the requests
-served, a waterfall of the last seconds with a lane per subsystem, each operation a bar
-from its start to its end that grows while it waits (a short one a rounded mark), and
-zones (web, network, time) of lines that evolve: an anti-aliased ring while the operation
-is live, then a check, a cross or a dash, with its start, category, label, state and a
-duration that ticks. A line still live when newer ones would scroll it away stays pinned
-at its zone's foot until it ends. Its task paints only the rows that changed, and nothing
-at all while nothing moves. The colours are `hello_web::display_look`, from
+the address, the time and NTP's state, and the operations in flight, the core's busy share
+(the host times each idle halt of its run loop: "3% busy" while serving the traffic) and
+the requests served, a waterfall of the last seconds with a lane per subsystem, each
+operation a bar from its start to its end that grows while it waits (a short one a rounded
+mark), and zones (web, network, time) of lines that evolve: an anti-aliased ring while the
+operation is live, then a check, a cross or a dash, with its start, category, label, state
+and a duration that ticks. A line still live when newer ones would scroll it away stays
+pinned at its zone's foot until it ends. Its task paints only the rows that changed, and
+nothing at all while nothing moves. The colours are `hello_web::display_look`, from
 [colors.hpp](../examples/hello-web/colors.hpp): one theme, `vtr::theme`'s, built from a
 single brand colour and checked when it compiles (text contrast on its surface, the lanes
 told apart from each other and from the status colours, under the three common colour
@@ -276,17 +287,24 @@ pace: the logger never waits for a stream, and a stream that falls a ring's leng
 is told how many lines it missed (a `dropped` event) and goes on from the oldest line the
 ring still holds. Each line's event carries its sequence number as its `id`, so a browser
 that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
-it instead of repeating the ring.
+it instead of repeating the ring. The page's operations panel
+([waterfall.js](../examples/hello-web/waterfall.js), at `/waterfall.js`) reads the same
+events and draws what the display draws, by its rules: a lane per subsystem with a bar per
+operation over the last four seconds (whole while live, faint once ended, three sub-rows
+and "+N"), and below it the Web, Network and Time zones, a row per operation with a ring,
+a check or a cross. It needs nothing more from the image than the console's lines.
 
-<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters and the live event log" width="760">
+<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 
 *The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
 after boot: the clock synchronized to the lab's NTP server, the stability charts' first
 averaging time (they grow one octave at a time as NTP polls every 64 s), the server's
-counters after the traffic of the event log above, and the log panel's last lines over
-`/log`, the page's own polling among them. The run fails on any script error or failed
-request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
-[examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
+counters after the traffic of the event log above, the operations panel drawing the same
+lines as the display does (the held `/log` stream a live bar and row, the connections
+live in the Network zone, the requests just served checked), and the log panel's last
+lines over `/log`, the page's own polling among them. The run fails on any script error
+or failed request on the page. Taken by `tools/screenshots/screenshots.py`; the build is
+in [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
@@ -456,7 +474,7 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,782,784 bytes**, 1,321,306 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,790,976 bytes**, 1,326,330 bytes of them code. Its
 zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. The file
 holds the code grouped by role, then its data, its tables and its headers:
 
@@ -472,22 +490,22 @@ holds the code grouped by role, then its data, its tables and its headers:
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | HTTP/3 | QUIC transport, HTTP/3 server, QPACK | 174.2 KB |
-| HTTP/2 | HTTP/2 server, HPACK | 78.9 KB |
+| HTTP/2 | HTTP/2 server, HPACK | 79.5 KB |
 | HTTP | HTTP/1.1 server, URI parsing | 110.5 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.0 KB |
-| The web framework | routing, parameter binding, error pages, the host's services | 167.1 KB |
-| Event log and screen | the log, its serial and screen sinks, the text grid and font | 64.3 KB |
+| The web framework | routing, parameter binding, error pages, the host's services | 169.0 KB |
+| Event log and screen | the log, its serial and screen sinks, the text grid and font | 65.2 KB |
 | Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 34.4 KB |
-| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 51.3 KB |
-| Other | sorting, memory copies, compiler support | 68.0 KB |
+| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 51.5 KB |
+| Other | sorting, memory copies, compiler support | 69.6 KB |
 | Code outside the symbols | alignment between functions, code with no symbol size | 10.1 KB |
-| Read-only data | constants, strings, tables, the font | 141.9 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 177.7 KB |
+| Read-only data | constants, strings, tables, the font | 144.6 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 178.1 KB |
 | Data | initialized variables | 26.2 KB |
 | Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 75.7 KB |
 | Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.6 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.4 KB |
-| **Total** | | **1,782.8 KB** |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.5 KB |
+| **Total** | | **1,791.0 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **353,792 bytes**.

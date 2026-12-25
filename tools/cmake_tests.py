@@ -237,6 +237,7 @@ class Interp:
         self.functions = {}
         self.targets = {}  # name -> type
         self.sources = {}  # executable name -> absolute source paths
+        self.library_sources = {}  # library name -> the same
         self.commands = {}  # test name -> its COMMAND's first word
         self.words = {}  # test name -> its COMMAND's words
         self.wrapped = {}  # test name -> the targets whose files its later words name
@@ -797,13 +798,16 @@ class Interp:
     def c_target_sources(self, a, raw):
         if a and a[0] in self.sources:
             self._add_sources(a[0], a[1:])
+        elif a and a[0] in self.library_sources:
+            self._add_sources(a[0], a[1:], self.library_sources)
 
-    def _add_sources(self, target, items):
-        skip = {'WIN32', 'MACOSX_BUNDLE', 'EXCLUDE_FROM_ALL', 'PRIVATE', 'PUBLIC',
-                'INTERFACE', 'IMPORTED', 'ALIAS', 'GLOBAL'}
+    def _add_sources(self, target, items, into=None):
+        skip = {'WIN32', 'MACOSX_BUNDLE', 'EXCLUDE_FROM_ALL', 'PRIVATE', 'PUBLIC', 'STATIC',
+                'SHARED', 'OBJECT', 'MODULE', 'INTERFACE', 'IMPORTED', 'ALIAS', 'GLOBAL'}
+        found = (self.sources if into is None else into)[target]
         for s in items:
             if s not in skip and '$<' not in s:
-                self.sources[target].append(os.path.normpath(os.path.join(self.dir, s)))
+                found.append(os.path.normpath(os.path.join(self.dir, s)))
 
     def c_add_library(self, a, raw):
         kinds = {'STATIC': 'STATIC_LIBRARY', 'SHARED': 'SHARED_LIBRARY', 'OBJECT':
@@ -811,6 +815,9 @@ class Interp:
         kind = next((kinds[x] for x in a[1:2] if x in kinds), 'STATIC_LIBRARY')
         if len(a) > 2 and a[1] == 'ALIAS':
             kind = self.targets.get(a[2], kind)
+        else:
+            self.library_sources[a[0]] = []
+            self._add_sources(a[0], a[1:], self.library_sources)
         self._target(a[0], kind)
 
     def c_target_link_libraries(self, a, raw):

@@ -26,6 +26,7 @@ vtr_test(NAME http2_heads_test SOURCES tests/http2_heads_test.cpp DEPS http2 exe
 vtr_test(NAME http2_peer_test SOURCES tests/http2_peer_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_altsvc_test SOURCES tests/http2_altsvc_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_pool_test SOURCES tests/http2_pool_test.cpp DEPS http2 executor simulation)
+vtr_test(NAME http2_told_test SOURCES tests/http2_told_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_bodies_test SOURCES tests/http2_bodies_test.cpp DEPS http2 executor simulation)
 vtr_test(NAME http2_streaming_test SOURCES tests/http2_streaming_test.cpp DEPS http2 executor simulation)
 vtr_fuzz(NAME http2_hpack_fuzz SOURCES fuzz/hpack_fuzz.cpp DEPS http2 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/hpack_corpus)

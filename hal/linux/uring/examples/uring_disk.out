@@ -1,0 +1,8 @@
+uring_guide.img:
+  128 blocks of 512 bytes
+  block 1 reads: the kettle is on
+uring_disk.cpp:
+  ... blocks of 512 bytes
+  no mark: not ours, left alone
+missing.img:
+  failed: I/O failure

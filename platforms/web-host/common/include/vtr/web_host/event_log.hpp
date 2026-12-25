@@ -422,9 +422,10 @@ public:
     return op;
   }
   void request(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
-               std::uint16_t status, connection_watch* conn = nullptr) noexcept {
+               std::uint16_t status, connection_watch* conn = nullptr,
+               std::uint32_t stream = 0) noexcept {
     if (conn != nullptr && conn->holds() && op.open()) {
-      if (held_request* held = deliveries_.hold(*conn)) {
+      if (held_request* held = deliveries_.hold(*conn, stream)) {
         fitted_request(head, peer, request_status_columns,
                        [&](const auto&, std::string_view method, std::string_view target,
                            std::string_view version) { held->keep(method, target, version); });
@@ -447,11 +448,16 @@ public:
     if (conn == nullptr || conn->op.id == 0)
       return;
     auto op = resumed<log::cat::net>(conn->op);
-    op.template status<"{version} · {n} requests">(version, conn->requests);
+    op.template status<"{version} · {n} {noun}">(version, conn->requests,
+                                                 requests_noun(conn->requests));
     conn->op = parts_of(std::move(op));
   }
-  // `conn`'s HTTP/1.1 response written whole; then a held one written, not all sent (deliveries).
+  // `conn`'s HTTP/1.1 response written whole, or its HTTP/2 stream `stream`'s; then a held
+  // one written, not all sent (deliveries).
   void response_written(connection_watch& conn) noexcept { deliveries_.written(conn); }
+  void response_written(connection_watch& conn, std::uint32_t stream) noexcept {
+    deliveries_.written(conn, stream);
+  }
   void request_sending(held_request& held) noexcept {
     request_op op = resumed<log::cat::http>(held.op);
     op.template progress<"sending {status}">(held.status);
@@ -518,7 +524,7 @@ public:
     deliveries_.closed(conn);
     auto op = resumed<log::cat::net>(conn.op);
     conn.op = {};
-    op.template done<"closed after {n} requests">(conn.requests);
+    op.template done<"closed after {n} {noun}">(conn.requests, requests_noun(conn.requests));
   }
   // The ends held until their responses are sent (delivery.hpp).
   [[nodiscard]] web_host::deliveries<host_events>& deliveries() noexcept { return deliveries_; }
