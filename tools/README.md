@@ -210,6 +210,10 @@ Components:
   host, and the elevated runner it needs; `hv_traffic.py` and `hv_hello.py`, checks of the
   two web images there (`tools/hyperv/README.md`; tests `tools/tests/test_hv_run.py`,
   `test_hv_traffic.py`, `test_hv_relay.py`).
+- `winvm/`: `winvm.py run --iso FILE`, a Windows 11 in QEMU that sets itself up and tries
+  our audio effect in each form of installation, without a network or a window (decision
+  0254, `tools/winvm/README.md`; tests `tools/tests/test_winvm.py`, mutations
+  `tools/tests/winvm_mutations.json`, 20, all killed).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
   DISK.vhdx [--raw DISK.raw] [--first-bytes TEXT]`, the ESP in a GPT disk as a fixed VHDX
   for Hyper-V, with TEXT before the partition table for a program that looks for its mark

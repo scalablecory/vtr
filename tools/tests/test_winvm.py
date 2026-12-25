@@ -1,0 +1,427 @@
+"""tools/winvm: the parts of the Windows experiment that need no machine. `winvm.py prove` and
+`on_windows.py` have the rest, with QEMU and with this PC's Windows.
+"""
+import contextlib
+import io
+import json
+from pathlib import Path
+import re
+import socket
+import struct
+import sys
+import tempfile
+import threading
+import unittest
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / 'tools' / 'winvm'))
+import answer  # noqa: E402
+import experiment  # noqa: E402
+import infs  # noqa: E402
+import machine  # noqa: E402
+import on_windows  # noqa: E402
+import sound  # noqa: E402
+import stick  # noqa: E402
+import winvm  # noqa: E402
+
+GIB = 1 << 30
+CARD = infs.Card('HDAUDIO\\FUNC_01&VEN_1AF4&DEV_0012', ('eLineOutTopo',))
+
+
+class InFolder(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+
+class Sound(InFolder):
+    def level(self, hertz, raw=None):
+        path = self.folder / 'a.wav'
+        if raw is not None:
+            path.write_bytes(raw)
+        return sound.levels(path, [hertz])[hertz]
+
+    def tone(self, *how, **more):
+        sound.tone(self.folder / 'a.wav', *how, **more)
+        return (self.folder / 'a.wav').read_bytes()
+
+    def test_a_tone_has_the_level_it_was_made_with(self):
+        for db in (0, -12, -60):
+            self.tone(1000, db, 1)
+            for channel in self.level(1000):
+                self.assertAlmostEqual(channel['db'], db, delta=0.05)
+                self.assertGreater(channel['seconds'], 0.7)
+
+    def test_another_pitch_is_not_the_tone(self):
+        self.tone(1000, -12, 1)
+        self.assertEqual(self.level(440), [None, None])
+
+    def test_silence_around_the_tone_does_not_count(self):
+        raw = self.tone(1000, -12, 1)
+        quiet = bytes(48000 * 4)
+        raw = raw[:40] + struct.pack('<I', 3 * len(quiet)) + quiet + raw[44:] + quiet
+        self.assertAlmostEqual(self.level(1000, raw)[0]['db'], -12, delta=0.05)
+
+    def test_what_a_limiter_adds_is_told(self):
+        raw = bytearray(self.tone(1000, 0, 1))
+        for at in range(44, len(raw), 2):
+            value, = struct.unpack_from('<h', raw, at)
+            struct.pack_into('<h', raw, at, max(-16000, min(16000, value)))
+        self.assertGreater(self.level(1000, bytes(raw))[0]['rest_db'], -20)
+
+    def test_each_channel_is_its_own(self):
+        self.tone(600, -12, 1, channels=6, only=2)
+        self.assertEqual([one is not None for one in self.level(600)],
+                         [False, False, True, False, False, False])
+
+    def test_a_recording_whose_size_was_never_written(self):
+        raw = self.tone(1000, -12, 1)
+        self.assertIsNotNone(self.level(1000, raw[:40] + bytes(4) + raw[44:])[0])
+
+    def test_a_recording_that_was_cut_off(self):
+        raw = self.tone(1000, -12, 1)
+        self.assertIsNotNone(self.level(1000, raw[:len(raw) // 2 + 1])[0])
+
+    def test_six_channels_with_the_frame_that_qemu_writes(self):
+        raw = bytearray(self.tone(600, -12, 1, channels=6))
+        struct.pack_into('<H', raw, 32, 4)
+        self.assertAlmostEqual(self.level(600, bytes(raw))[5]['db'], -12, delta=0.05)
+
+    def test_what_is_no_recording_is_refused(self):
+        good = self.tone(1000, -12, 0.1)
+        wrong = [b'', good[:20], b'RIFX' + good[4:], good[:36], good[:12] + good[36:]]
+        for at, value in ((20, 3), (22, 0), (22, 9), (24, 1), (32, 6), (34, 24)):
+            raw = bytearray(good)
+            struct.pack_into('<H', raw, at, value)
+            wrong.append(bytes(raw))
+        for raw in wrong:
+            with self.subTest(len(raw)), self.assertRaises(sound.NoSound):
+                self.level(1000, raw)
+
+
+class Answer(unittest.TestCase):
+    def test_ours_has_nothing_but_documented_settings(self):
+        self.assertEqual(answer.check(answer.text()), [])
+
+    def test_what_the_owner_was_promised(self):
+        text = answer.text()
+        for words in ('<HideOnlineAccountScreens>true<', '<ProtectYourPC>3<', 'AllowTelemetry',
+                      f'<ComputerName>{answer.COMPUTER}<', '/d 0 /f'):
+            self.assertIn(words, text)
+
+    def test_what_is_wrong_is_found(self):
+        good = answer.text()
+        for old, new, says in (
+                ('<ProtectYourPC>3<', '<ProtectYourPC>4<', 'ProtectYourPC'),
+                ('<AcceptEula>true</AcceptEula>', '<AcceptEulas>true</AcceptEulas>', 'documented'),
+                ('pass="specialize"', 'pass="generalize"', 'generalize'),
+                ('<FullName>tester</FullName>', '<FullName>a</FullName><FullName>b</FullName>',
+                 'twice'),
+                (' wcm:action="add"', '', 'wcm:action'),
+                ('</unattend>', '', 'no XML'),
+                ('unattend xmlns', 'attend xmlns', 'no XML')):
+            with self.subTest(says):
+                self.assertIn(old, good)
+                self.assertIn(says, ' '.join(answer.check(good.replace(old, new))))
+
+
+class Infs(unittest.TestCase):
+    def test_the_ids_are_those_of_the_effects(self):
+        folder = ROOT / 'examples/contour-windows'
+        for effect, file in ((infs.QUIETER, 'machine/quieter_effect.cpp'),
+                             (infs.VENDOR, 'machine/vendor_effect.cpp'),
+                             (infs.CONTOUR, 'contour_effect.hpp')):
+            found = re.search(r'\.id = "([^"]+)"', (folder / file).read_text())
+            self.assertEqual('{%s}' % found[1].upper(), effect.id)
+
+    def test_every_form_brings_its_component(self):
+        for form in infs.FORMS:
+            files = infs.package(infs.QUIETER, form, CARD)
+            self.assertIn('SWC\\VEN_VTR&AID_QUIETER', files['quieter.inf'])
+            self.assertIn('ComponentIDs = VEN_VTR&AID_QUIETER', files['quieter_ext.inf'])
+            self.assertIn('<HASH>quieter_effect.dll', files['quieter.cdf'])
+
+    def test_a_pack_is_for_the_computer_and_says_where_the_effect_is(self):
+        for form, single in (('pack-efx', 7), ('pack-mfx', 6)):
+            files = infs.package(infs.QUIETER, form)
+            self.assertIn('COMPUTER\\Generic', files['quieter_ext.inf'])
+            self.assertIn(f'"{infs.FX},{single}",0,"{infs.QUIETER.id}"', files['quieter.inf'])
+            self.assertIn(f'"{infs.FX},{single + 8}",0x00010000,"{infs.QUIETER.id}"',
+                          files['quieter.inf'])
+
+    def test_the_card_keeps_what_others_have_in_the_list(self):
+        files = infs.package(infs.QUIETER, 'card', CARD)
+        self.assertNotIn('EffectPack', files['quieter.inf'])
+        self.assertIn(CARD.hardware, files['quieter_ext.inf'])
+        self.assertIn(f'"{infs.FX},15",0x00010008,"{infs.QUIETER.id}"', files['quieter_ext.inf'])
+        with self.assertRaises(ValueError):
+            infs.package(infs.QUIETER, 'card')
+
+    def test_a_dll_outside_is_in_no_catalogue(self):
+        files = infs.package(infs.QUIETER, 'pack-efx', None, True)
+        self.assertNotIn('.dll', files['quieter.cdf'])
+        self.assertNotIn('CopyFiles', files['quieter.inf'])
+        self.assertIn('%16422%\\vtr-test\\quieter_effect.dll', files['quieter.inf'])
+
+    def test_a_card_that_would_write_more_than_its_name_is_refused(self):
+        for hardware, names in (('HDAUDIO\\FUNC_01&VEN_1AF4&DEV_0012\n[x]', ('a',)),
+                                ('PCI\\VEN_8086', ('a',)), (CARD.hardware, ()),
+                                (CARD.hardware, ('a"\nAddReg = x',))):
+            with self.subTest(hardware), self.assertRaises(ValueError):
+                infs.Card(hardware, names)
+
+    def test_a_line_that_windows_read_otherwise_is_found(self):
+        text = 'HKR,"a","b,c",0,"d"\n'
+        self.assertEqual(on_windows.misread(text, 'x||HKR|a|b,c|0|d\n'), [])
+        self.assertEqual(on_windows.misread(text, 'x||HKR|a|b|c|0|d\n'), [text.strip()])
+
+
+class Machine(InFolder):
+    def test_it_stops_when_there_is_no_room(self):
+        room = 10 * GIB, 60 * GIB
+        machine.refuse_without_room('it', 10 * GIB, 60 * GIB, room)
+        for used, free in ((10 * GIB + 1, 100 * GIB), (0, 60 * GIB - 1)):
+            with self.assertRaises(machine.Stopped):
+                machine.refuse_without_room('it', used, free, room)
+
+    def test_both_places_are_looked_at(self):
+        vm = machine.Machine(self.folder / 'home', self.folder / 'images')
+        for full in ('home', 'images'):
+            with mock.patch.object(machine, 'used_bytes', lambda at, full=full:
+                                   100 * GIB if Path(at).name == full else 0), \
+                    mock.patch.object(machine.shutil, 'disk_usage',
+                                      lambda at: mock.Mock(free=900 * GIB)), \
+                    self.assertRaises(machine.Stopped):
+                vm.check_room()
+
+    def test_a_hole_takes_no_room(self):
+        with open(self.folder / 'sparse', 'wb') as file:
+            file.truncate(GIB)
+        (self.folder / 'full').write_bytes(b'x' * 100000)
+        self.assertTrue(100000 <= machine.used_bytes(self.folder) < 1000000)
+
+    def test_no_network_no_window_and_secure_firmware(self):
+        vm = machine.Machine(self.folder, self.folder)
+        for how in ({}, {'iso': 'a.iso'}, {'sound_as': '5.1'}):
+            line = vm.command(self.folder / 'run', **how)
+            self.assertEqual(line[line.index('-nic') + 1], 'none')
+            self.assertEqual(line[line.index('-display') + 1], 'none')
+            self.assertNotIn('-netdev', line)
+            self.assertIn('smm=on', line[line.index('-machine') + 1])
+            self.assertIn('driver=cfi.pflash01,property=secure,value=on', line)
+        self.assertNotIn('bootindex=2', ' '.join(vm.command(self.folder)))
+
+    def test_delete_leaves_what_is_not_the_machines(self):
+        images = self.folder / 'images'
+        images.mkdir()
+        vm = machine.Machine(self.folder, images)
+        for path in (vm.disk, vm.vars, images / 'other.iso', self.folder / 'other'):
+            path.write_text('x')
+        vm.runs.mkdir()
+        vm.delete()
+        self.assertEqual(sorted(path.name for path in self.folder.rglob('*')),
+                         ['images', 'other', 'other.iso'])
+
+    def test_one_user_at_a_time(self):
+        with machine.Machine(self.folder, self.folder).alone(), \
+                self.assertRaises(machine.Stopped), \
+                machine.Machine(self.folder, self.folder).alone():
+            pass
+
+    def test_qemu_is_asked_past_its_events(self):
+        path = self.folder / 'qmp'
+        server = socket.socket(socket.AF_UNIX)
+        self.addCleanup(server.close)
+        server.bind(str(path))
+        server.listen()
+
+        def serve():
+            peer, _ = server.accept()
+            with peer, peer.makefile('rb') as lines:
+                peer.sendall(b'{"QMP": {}}\n')
+                for line in lines:
+                    asked = json.loads(line)['execute']
+                    peer.sendall(b'{"event": "RESUME"}\n' + (
+                        b'{"error": {"desc": "no such thing"}}\n' if asked == 'wrong'
+                        else b'{"return": {"a": 1}}\n'))
+        thread = threading.Thread(target=serve)
+        thread.start()
+        qmp = machine.Qmp(path)
+        self.assertEqual(qmp.ask('query-status'), {'a': 1})
+        with self.assertRaisesRegex(machine.Stopped, 'no such thing'):
+            qmp.ask('wrong')
+        qmp.close()
+        thread.join()
+
+
+@unittest.skipUnless(stick.available(), 'no mtools')
+class Stick(InFolder):
+    def setUp(self):
+        super().setUp()
+        (self.folder / 'in/guest').mkdir(parents=True)
+        (self.folder / 'in/guest/job.ps1').write_text('job')
+        self.image = self.folder / 'stick.img'
+        with mock.patch.object(stick, 'BYTES', 64 << 20):
+            stick.make(self.image, self.folder / 'in')
+
+    def put(self, name, data):
+        (self.folder / 'file').write_bytes(data)
+        stick._mtools('mcopy', '-i', self.image, self.folder / 'file', f'::/out/{name}')
+
+    def test_files_go_in_and_results_come_out(self):
+        self.assertEqual(stick._mtools('mtype', '-i', self.image, '::/guest/job.ps1'), 'job')
+        self.assertEqual(stick.results(self.image, self.folder / 'none'), [])
+        self.put('state-a.reg', b'results')
+        self.assertEqual(stick.results(self.image, self.folder / 'out'), ['state-a.reg'])
+        self.assertEqual((self.folder / 'out/state-a.reg').read_bytes(), b'results')
+
+    def test_a_strange_name_is_refused(self):
+        self.put('a b;c', b'')
+        with self.assertRaises(stick.Unreadable):
+            stick.results(self.image, self.folder / 'out')
+
+    def test_too_much_is_refused(self):
+        self.put('big', bytes(300000))
+        with mock.patch.object(stick, 'MOST_OUT', 200000), self.assertRaises(stick.Unreadable):
+            stick.results(self.image, self.folder / 'out')
+
+
+class FakeWindows(experiment.Experiment):
+    """An experiment whose starts are a small model of Windows: what is installed, and how
+    loud it plays. `takes(form, test_mode)` is whether it runs an effect of that form."""
+
+    def __init__(self, vm, takes, keeps=False):
+        super().__init__(vm, None, say=lambda line: None)
+        self.takes, self.keeps, self.starts = takes, keeps, []
+        self.installed, self.test_mode = {}, False
+        vm.restore.side_effect = self._restored
+
+    def _restored(self, name):
+        self.starts.append(f'restore {name}')
+        self.installed, self.test_mode = {}, False
+
+    def _packages(self, effect, form, outside=False):
+        return {effect: form}
+
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card'):
+        self.starts.append(name)
+        out = self.vm.home / f'{len(self.starts)}/out'
+        out.mkdir(parents=True)
+        for one in steps:
+            word = one.get('effect')
+            if one['do'] == 'test_mode':
+                self.test_mode = True
+            elif one['do'] == 'install':
+                (effect, form), = packages.items()
+                self.installed[word] = self.takes(form, self.test_mode)
+            elif one['do'] == 'remove' and not self.keeps:
+                del self.installed[word]
+            elif one['do'] == 'card':
+                (out / 'card.json').write_text(json.dumps(
+                    [{'hardware': [CARD.hardware + '&REV_1001', CARD.hardware],
+                      'interfaces': list(CARD.interfaces)}]))
+            elif one['do'] == 'state':
+                (out / 'state-oem.txt').write_text('\n'.join(['own', *self.installed]))
+                (out / 'state-audio.reg').write_text(f'[HKEY]\n"clock"="{len(self.starts)}"\n')
+            elif one['do'] in ('as_user', 'play'):
+                (out / 'as-user.txt').write_text('said')
+                (out / 'volume.txt').write_text('level')
+        down = {'quieter': 6, 'vendor': 3}
+        db = -12 - sum(down.get(word, 0) for word, heard in self.installed.items() if heard)
+        self.loud = getattr(self, 'loud', {})
+        self.loud[out] = db
+        return out
+
+    def levels(self, out, hertz):
+        return [{'db': self.loud[out]}] * 2
+
+
+class Experiment(InFolder):
+    def run_with(self, takes, **more):
+        vm = mock.Mock(home=self.folder)
+        fake = FakeWindows(vm, takes, **more)
+        return fake, fake.run(Path('a.iso'))
+
+    def test_the_first_form_that_works_carries_contour(self):
+        fake, text = self.run_with(lambda form, test_mode: form != 'pack-efx')
+        self.assertIn('pack-efx: not heard (as it is 0 dB down, in test mode 0 dB down)', text)
+        self.assertIn('pack-efx-settings', fake.starts)
+        self.assertIn('pack-mfx: WORKS (as it is 6 dB down)', text)
+        self.assertIn("beside a vendor's effect: both (3 dB before, 9 dB with ours)", text)
+        self.assertIn('after its removal 0 dB down, and 0 places differ', text)
+        self.assertIn('contour-knob', fake.starts)
+        self.assertIn('surround-ours', fake.starts)
+
+    def test_test_mode_is_tried_when_it_is_refused_without(self):
+        fake, text = self.run_with(lambda form, test_mode: test_mode)
+        self.assertIn('card: WORKS (as it is 0 dB down, in test mode 6 dB down)', text)
+        self.assertTrue(fake.results['card: alone']['test_mode'])
+        fake.vm.secure_boot.assert_called_with(False)
+
+    def test_when_nothing_works(self):
+        fake, text = self.run_with(lambda form, test_mode: False)
+        self.assertEqual(text.count('not heard'), 3)
+        self.assertIn('contour: not run', text)
+        self.assertIn('unsigned', fake.results)
+
+    def test_what_a_removal_leaves_is_named_and_the_clock_is_not(self):
+        fake, _ = self.run_with(lambda form, test_mode: True, keeps=True)
+        self.assertEqual(fake.results['card: removed']['left'], ['state-oem.txt | quieter'])
+
+    def test_a_finished_part_is_not_done_again(self):
+        self.run_with(lambda form, test_mode: True)
+        again, text = self.run_with(lambda form, test_mode: False)
+        self.assertEqual(again.starts, [])
+        self.assertIn('WORKS', text)
+
+    def test_the_registry_of_an_export(self):
+        text = ('Windows Registry Editor Version 5.00\r\n\r\n[HKEY\\A]\r\n"b"=hex:01,\\\r\n'
+                '  02\r\n@="c"\r\n\r\n[HKEY\\D]\r\n')
+        (self.folder / 'state-a.reg').write_bytes(b'\xff\xfe' + text.encode('utf-16-le'))
+        self.assertEqual(experiment.state(self.folder), {
+            ('state-a.reg', 'HKEY\\A', ''): '', ('state-a.reg', 'HKEY\\A', '"b"'): 'hex:01,  02',
+            ('state-a.reg', 'HKEY\\A', '@'): '"c"', ('state-a.reg', 'HKEY\\D', ''): ''})
+
+    def test_a_drop_says_which_effects_run(self):
+        self.assertEqual([experiment.verdict(drop) for drop in (0.1, 2.9, 6.2, 9.0, 4.5, None)],
+                         ['none', "the vendor's alone", 'ours alone', 'both', 'not clear',
+                          'not clear'])
+
+    def test_every_step_is_one_of_the_scripts(self):
+        source = (ROOT / 'tools/winvm/experiment.py').read_text()
+        script = (ROOT / 'tools/winvm/guest/job.ps1').read_text()
+        asked = set(re.findall(r"step\(\s*'(\w+)'", source))
+        self.assertGreater(len(asked), 8)
+        self.assertLessEqual(asked, set(re.findall(r'^function Do-(\w+)', script, re.M)))
+
+
+class Command(InFolder):
+    def test_what_is_not_a_disc_is_refused(self):
+        disc = self.folder / 'a.iso'
+        self.assertTrue(winvm.wrong_disc(disc))
+        disc.write_bytes(bytes(40000))
+        self.assertTrue(winvm.wrong_disc(disc))
+        disc.write_bytes(bytes(16 * 2048 + 1) + b'CD001')
+        self.assertEqual(winvm.wrong_disc(disc), [])
+
+    def test_a_path_too_long_for_a_socket_is_refused(self):
+        self.assertTrue(any('too long' in line for line in
+                            winvm.missing(Path('/' + 'x' * 100), self.folder)))
+
+    def test_the_images_are_with_the_rest_unless_said(self):
+        self.assertEqual(winvm.parse(['--home', '/a', 'check']).images, Path('/a'))
+        self.assertEqual(winvm.parse(['--home', '/a', '--images', '/b', 'check']).images,
+                         Path('/b'))
+
+    def test_a_machine_that_stops_is_a_sentence_and_a_status(self):
+        said = io.StringIO()
+        with mock.patch.object(winvm, 'missing', lambda *_: ['no disc']), \
+                contextlib.redirect_stderr(said):
+            self.assertEqual(winvm.main(['--home', str(self.folder), 'check']), 1)
+        self.assertEqual(said.getvalue(), 'winvm: no disc\n')
+
+
+if __name__ == '__main__':
+    unittest.main()
