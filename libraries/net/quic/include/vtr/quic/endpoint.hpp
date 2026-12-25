@@ -51,7 +51,8 @@ struct endpoint_stats {
   std::uint64_t datagrams = 0, routed = 0, accepted = 0, version_negotiations = 0, retries = 0,
                 stateless_resets = 0;
   std::uint64_t dropped = 0, // unparsable, or a long header for no connection
-      refused = 0,           // no slot for a validated client, or the TLS factory refused
+      refused = 0,           // no slot for a validated client, or the TLS factory refused (answered
+                             // with CONNECTION_REFUSED)
       short_initials = 0,    // Initials under 1200 bytes, or first DCIDs under 8 bytes
       invalid_tokens = 0,    // a Retry token that failed its check or expired
       resets_limited = 0,    // stateless resets not sent (rate, or packet too small)
@@ -97,7 +98,11 @@ public:
     bool accepted = false;      // conn is new
   };
   // Handles one datagram from `from`. A reply (Version Negotiation, Retry, stateless
-  // reset) is written into `reply` (at least 1200 bytes; a smaller span gets none).
+  // reset, or the CONNECTION_CLOSE with CONNECTION_REFUSED of a client refused when no
+  // slot is free or the TLS factory refuses) is written into `reply` (at least 1200 bytes;
+  // a smaller span gets none). A short-header datagram no connection ID routes is first
+  // offered to the connection whose peer has its address, which takes it as a stateless
+  // reset when its last 16 bytes are a token that peer gave (10.3.1).
   outcome receive(std::span<std::byte> datagram, const path_address& from, instant now,
                   std::span<std::byte> reply) noexcept;
 
@@ -124,6 +129,10 @@ public:
 private:
   std::size_t stateless_reset(std::span<const std::byte> d, std::span<const std::byte> dcid,
                               instant now, std::span<std::byte> reply) noexcept;
+  // The answer to a client Initial `h` the endpoint refuses (RFC 9000 5.2.2): an Initial
+  // with CONNECTION_CLOSE (CONNECTION_REFUSED), written into `reply`; its size, 0 when it
+  // does not fit.
+  std::size_t refusal(const header& h, std::span<std::byte> reply) const noexcept;
   // The live record naming `dcid`, or null.
   closed_connection* closed_for(std::span<const std::byte> dcid, instant now) noexcept;
   // What the record answers a datagram of `size` bytes from `from` with, into `reply`.

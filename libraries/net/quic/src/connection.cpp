@@ -154,7 +154,10 @@ bool connection::connect(const config& cfg, tls_session& tls, const path_address
   state_ = conn_state::handshaking;
   restart_idle(now);
   if (const auto st = tls_->start(sink_); !st) {
+    // Nothing was sent, so no peer holds state to close: closed at once, with the error,
+    // and no packet goes (what the session wrote included).
     fail(st.error());
+    finish();
     return false;
   }
   set_loss_timer(now);
@@ -1193,10 +1196,20 @@ bool connection::on_stream(const frame& f) noexcept {
     fail(err, ft);
     return false;
   }
-  if (!s || s->rx_state == detail::recv_state::reset_recvd ||
-      s->rx_state == detail::recv_state::reset_read || s->rx_state == detail::recv_state::data_read)
+  if (!s)
     return true;
   const std::uint64_t end = f.offset + f.data.size();
+  if (s->rx_state == detail::recv_state::reset_recvd ||
+      s->rx_state == detail::recv_state::reset_read ||
+      s->rx_state == detail::recv_state::data_read) {
+    // The final size is known and the bytes are gone; data past it, or another FIN, is a
+    // changed final size (4.5).
+    if (end > s->final_size || (f.fin && end != s->final_size)) {
+      fail(transport_error::final_size_error, ft);
+      return false;
+    }
+    return true;
+  }
   const bool known = s->rx_state == detail::recv_state::size_known ||
                      s->rx_state == detail::recv_state::data_recvd;
   // Final size (4.5).
@@ -1246,15 +1259,19 @@ bool connection::on_reset_stream(const frame& f) noexcept {
     fail(err, ft);
     return false;
   }
-  if (!s || s->rx_state == detail::recv_state::reset_recvd ||
-      s->rx_state == detail::recv_state::reset_read || s->rx_state == detail::recv_state::data_read)
+  if (!s)
     return true;
-  const bool known = s->rx_state == detail::recv_state::size_known ||
+  const bool settled = s->rx_state == detail::recv_state::reset_recvd ||
+                       s->rx_state == detail::recv_state::reset_read ||
+                       s->rx_state == detail::recv_state::data_read;
+  const bool known = settled || s->rx_state == detail::recv_state::size_known ||
                      s->rx_state == detail::recv_state::data_recvd;
   if ((known && f.value != s->final_size) || f.value < s->rx.highest) {
     fail(transport_error::final_size_error, ft);
     return false;
   }
+  if (settled) // a repeat (4.5): nothing more to count or tell
+    return true;
   if (f.value > s->rx_limit) {
     fail(transport_error::flow_control_error, ft);
     return false;

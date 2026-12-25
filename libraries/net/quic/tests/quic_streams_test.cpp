@@ -1,0 +1,502 @@
+// Stream and flow-control bookkeeping against a peer's frames (RFC 9000 2 to 4, 19): which
+// frames open, which are refused and with what error, which are ignored, what each counts
+// against the connection's credit, and which control frames are sent again when lost.
+#include <algorithm>
+#include <vtr/quic/testing/harness.hpp>
+#include <vtr/testing/testing.hpp>
+
+#include "peer.hpp"
+
+using namespace vtr;
+using namespace vtr::quic;
+using namespace vtr::quic::testing;
+using namespace quic_test;
+
+namespace {
+
+std::vector<event> events_of(harness& h, connection& c) { return h.events(c); }
+
+bool opened(const std::vector<event>& es, stream_id id) {
+  for (const auto& e : es)
+    if (e.kind == event_kind::stream_opened && e.stream == id)
+      return true;
+  return false;
+}
+
+// Drains what `c` has in order on `id`.
+std::size_t drain(connection& c, stream_id id) {
+  std::size_t n = 0;
+  std::array<std::byte, 4096> b{};
+  for (;;) {
+    bool fin = false;
+    auto r = c.read(id, b, fin);
+    if (!r || *r == 0)
+      return n;
+    n += *r;
+  }
+}
+
+// An established pair whose server has `max_data` of its connection window left: the
+// window is one byte more, for the byte the established exchange sent.
+established<> small_window(std::uint64_t max_data) {
+  return established<>({}, [max_data](harness& h) {
+    h.scfg->max_data = max_data + 1;
+    h.reconfigure_server();
+  });
+}
+
+} // namespace
+
+TEST_CASE("quic streams: STREAM_DATA_BLOCKED for our send-only stream is STREAM_STATE_ERROR") {
+  {
+    established<> e;
+    // Stream 3 is the server's first unidirectional stream: the client only receives on it.
+    e.to_server(frames([](writer& w) { write_stream_data_blocked(w, 3, 0); }));
+    CHECK(e.server_failed(transport_error::stream_state_error));
+    CHECK_EQ(e.h.server.close_reason().frame, 0x15u);
+    CHECK(e.client_told(transport_error::stream_state_error));
+  }
+  {
+    // On a stream the client may send on, it is answered with MAX_STREAM_DATA.
+    established<> e;
+    auto s = sniff(e, dir::to_client);
+    e.h.tap = std::ref(s);
+    e.to_server(frames([](writer& w) { write_stream_data_blocked(w, 0, 8192); }));
+    CHECK(e.h.server.state() == conn_state::established);
+    REQUIRE(e.h.settle(time::milliseconds(100)));
+    REQUIRE(!s.of(frame_type::max_stream_data).empty());
+    CHECK_EQ(s.of(frame_type::max_stream_data)[0].second.stream, 0u);
+  }
+}
+
+TEST_CASE("quic streams: STOP_SENDING for a local stream not yet opened is STREAM_STATE_ERROR") {
+  established<> e;
+  // Stream 1: the server's first bidirectional stream, which it has not opened.
+  e.to_server(frames([](writer& w) { write_stop_sending(w, 1, 7); }));
+  CHECK(e.server_failed(transport_error::stream_state_error));
+  CHECK_EQ(e.h.server.close_reason().frame, 0x05u);
+}
+
+TEST_CASE("quic streams: STOP_SENDING for a peer stream not yet opened opens it and resets it") {
+  established<> e;
+  auto s = sniff(e, dir::to_client);
+  e.h.tap = std::ref(s);
+  (void)events_of(e.h, e.h.server);
+  // Stream 4: the client's second bidirectional stream; the server may send on it.
+  e.to_server(frames([](writer& w) { write_stop_sending(w, 4, 7); }));
+  CHECK(e.h.server.state() == conn_state::established);
+  const auto es = events_of(e.h, e.h.server);
+  CHECK(opened(es, 4));
+  REQUIRE(e.h.settle(time::milliseconds(100)));
+  const auto resets = s.of(frame_type::reset_stream);
+  CHECK_EQ(resets.size(), 1u);
+  REQUIRE(resets.size() == 1);
+  CHECK_EQ(resets[0].second.stream, 4u);
+  CHECK_EQ(resets[0].second.error_code, 7u); // 3.5: the code STOP_SENDING gave
+  CHECK_EQ(resets[0].second.value, 0u);
+}
+
+TEST_CASE("quic streams: an empty STREAM frame without FIN is harmless and counts nothing") {
+  auto e = small_window(3000);
+  e.to_server(stream_frame(4, 0, 1500, false));
+  // Empty frames at the end of what was sent, and at the start: no new credit used.
+  e.to_server(stream_frame(4, 1500, 0, false));
+  e.to_server(stream_frame(4, 1500, 0, false));
+  e.to_server(stream_frame(8, 0, 0, false));
+  CHECK(e.h.server.state() == conn_state::established);
+  // The window has exactly 1500 left: 1500 more fit, one more byte would not.
+  e.to_server(stream_frame(8, 0, 1500, false));
+  CHECK(e.h.server.state() == conn_state::established);
+  CHECK_EQ(drain(e.h.server, 4), 1500u);
+  bool fin = true;
+  std::array<std::byte, 8> b{};
+  CHECK_EQ(*e.h.server.read(12, b, fin), 0u); // stream 12 is not open
+}
+
+TEST_CASE("quic streams: a repeated FIN or RESET_STREAM with the same final size is accepted") {
+  established<> e;
+  e.to_server(stream_frame(4, 0, 10, true));
+  e.to_server(stream_frame(4, 0, 10, true));
+  e.to_server(stream_frame(4, 10, 0, true));
+  CHECK(e.h.server.state() == conn_state::established);
+  e.to_server(frames([](writer& w) { write_reset_stream(w, 8, 1, 100); }));
+  e.to_server(frames([](writer& w) { write_reset_stream(w, 8, 1, 100); }));
+  CHECK(e.h.server.state() == conn_state::established);
+  CHECK_EQ(drain(e.h.server, 4), 10u);
+}
+
+TEST_CASE("quic streams: a RESET_STREAM that changes a reset stream's final size is "
+          "FINAL_SIZE_ERROR") {
+  {
+    established<> e;
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 100); }));
+    CHECK(e.h.server.state() == conn_state::established);
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 101); }));
+    CHECK(e.server_failed(transport_error::final_size_error));
+    CHECK_EQ(e.h.server.close_reason().frame, 0x04u);
+  }
+  {
+    // STREAM data past the final size a reset gave is FINAL_SIZE_ERROR too.
+    established<> e;
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 100); }));
+    e.to_server(stream_frame(4, 90, 10, false));
+    CHECK(e.h.server.state() == conn_state::established);
+    e.to_server(stream_frame(4, 95, 10, false));
+    CHECK(e.server_failed(transport_error::final_size_error));
+  }
+  {
+    // ... and after all of a stream was read, a FIN at another size.
+    established<> e;
+    e.to_server(stream_frame(4, 0, 10, true));
+    CHECK_EQ(drain(e.h.server, 4), 10u);
+    e.to_server(stream_frame(4, 0, 12, true));
+    CHECK(e.server_failed(transport_error::final_size_error));
+  }
+}
+
+TEST_CASE("quic streams: a frame for stream N opens the lower-numbered streams of its type") {
+  established<> e;
+  (void)events_of(e.h, e.h.server);
+  e.to_server(stream_frame(12, 0, 1, false)); // the client's fourth bidirectional stream
+  e.to_server(stream_frame(10, 0, 1, false)); // its third unidirectional one
+  const auto es = events_of(e.h, e.h.server);
+  for (const stream_id id : {4u, 8u, 12u, 2u, 6u, 10u})
+    CHECK(opened(es, id));
+  CHECK(!opened(es, 16));
+  CHECK(!opened(es, 14));
+  // The streams it opened are usable: the server may send on stream 8, which no frame
+  // named, and stream 6 is receive-only for it.
+  CHECK(*e.h.server.write(8, hex("aa"), io::write_option::flush) == 1u);
+  const auto uni = e.h.server.write(6, hex("aa"));
+  REQUIRE(!uni);
+  CHECK(uni.error() == stream_error::wrong_direction);
+  CHECK(e.h.server.write(16, hex("aa")).error() == stream_error::unknown_stream);
+}
+
+TEST_CASE("quic streams: retransmitted or overlapping data is not counted twice") {
+  auto e = small_window(3000);
+  e.to_server(stream_frame(4, 0, 1500, false));
+  e.to_server(stream_frame(4, 0, 1500, false));
+  e.to_server(stream_frame(4, 500, 1000, false));
+  e.to_server(stream_frame(4, 200, 100, false));
+  e.to_server(stream_frame(8, 0, 1500, false));
+  CHECK(e.h.server.state() == conn_state::established);
+  // The window is used up exactly: one byte more is FLOW_CONTROL_ERROR.
+  e.to_server(stream_frame(8, 1500, 1, false));
+  CHECK(e.server_failed(transport_error::flow_control_error));
+}
+
+TEST_CASE("quic streams: a RESET_STREAM's final size counts against the connection window") {
+  {
+    auto e = small_window(3000);
+    e.to_server(stream_frame(4, 0, 100, false));
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 3000); }));
+    CHECK(e.h.server.state() == conn_state::established);
+  }
+  {
+    auto e = small_window(3000);
+    e.to_server(stream_frame(4, 0, 100, false));
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 3001); }));
+    CHECK(e.server_failed(transport_error::flow_control_error));
+    CHECK_EQ(e.h.server.close_reason().frame, 0x04u);
+  }
+  {
+    // Data on another stream and a reset share the window.
+    auto e = small_window(3000);
+    e.to_server(stream_frame(8, 0, 1000, false));
+    e.to_server(frames([](writer& w) { write_reset_stream(w, 4, 1, 2001); }));
+    CHECK(e.server_failed(transport_error::flow_control_error));
+  }
+}
+
+TEST_CASE("quic streams: a stream we stop gives its unread bytes' credit back at the peer's "
+          "reset") {
+  auto e = small_window(3000);
+  // The client fills most of the window on stream 0, which the server does not read.
+  const auto data = pattern(2500);
+  std::size_t sent = 0;
+  REQUIRE(e.h.run_until([&] {
+    if (sent < data.size()) {
+      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent),
+                                io::write_option::flush);
+      if (r)
+        sent += *r;
+    }
+    return sent == data.size() && e.h.client.statistics().packets_sent > 0 &&
+           e.h.server.statistics().bytes_received >= 2500;
+  }));
+  REQUIRE(e.h.settle(time::milliseconds(200)));
+  // Another 2500 bytes do not fit the window yet.
+  const auto id = *e.h.client.open_stream(stream_kind::bidi);
+  const auto more = pattern(2500, 1);
+  transfer t{e.h.client, e.h.server, id, more};
+  REQUIRE(e.h.settle(time::milliseconds(500), [&] { (void)t.pump(); }));
+  CHECK(t.got.size() < 2500);
+  // Stopping stream 0 makes the client reset it; its 2500 bytes count as read.
+  REQUIRE(e.h.server.stop_sending(0, 9).has_value());
+  REQUIRE(e.h.run_until([&] { return t.pump(); }, time::seconds(5)));
+  CHECK(t.got == more);
+  CHECK(e.h.server.state() == conn_state::established);
+}
+
+TEST_CASE("quic streams: MAX_DATA or MAX_STREAM_DATA below the current limit is ignored") {
+  established<> e;
+  auto s = sniff(e, dir::to_client);
+  e.h.tap = std::ref(s);
+  // The server's next packet carries them.
+  s.add = frames([](writer& w) {
+    write_max_data(w, 10);
+    write_max_stream_data(w, 0, 10);
+  });
+  REQUIRE(e.h.server.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.settle(time::milliseconds(100)));
+  REQUIRE(s.add.empty());
+  CHECK(e.h.client.state() == conn_state::established);
+  // The client still sends past 10 bytes on stream 0.
+  const auto data = pattern(3000);
+  transfer t{e.h.client, e.h.server, 0, data};
+  REQUIRE(e.h.run_until([&] { return t.pump(); }, time::seconds(5)));
+  CHECK(t.got == data);
+}
+
+TEST_CASE("quic streams: MAX_STREAMS below the current limit is ignored") {
+  established<> e({}, [](harness& h) {
+    h.scfg->max_streams_bidi = 3;
+    h.scfg->max_streams_uni = 2;
+    h.reconfigure_server();
+    // Fewer slots kept for the server's streams, so the client's own fit.
+    h.ccfg->max_streams_bidi = 2;
+    h.ccfg->max_streams_uni = 1;
+  });
+  e.to_client(frames([](writer& w) {
+    write_max_streams(w, stream_kind::bidi, 1);
+    write_max_streams(w, stream_kind::uni, 1);
+  }));
+  CHECK(e.h.client.state() == conn_state::established);
+  // The server's limits stay 3 bidirectional (one is open) and 2 unidirectional.
+  for (int i = 0; i < 2; ++i)
+    CHECK(e.h.client.open_stream(stream_kind::bidi).has_value());
+  CHECK(!e.h.client.open_stream(stream_kind::bidi).has_value());
+  for (int i = 0; i < 2; ++i)
+    CHECK(e.h.client.open_stream(stream_kind::uni).has_value());
+  CHECK(!e.h.client.open_stream(stream_kind::uni).has_value());
+  // A larger one is taken.
+  e.to_client(frames([](writer& w) { write_max_streams(w, stream_kind::uni, 3); }));
+  CHECK(e.h.client.open_stream(stream_kind::uni).has_value());
+}
+
+TEST_CASE("quic streams: a lost MAX_STREAMS is sent again") {
+  established<> e;
+  auto s = sniff(e, dir::to_client);
+  s.drop = [&](const std::vector<opened_packet>& ps) {
+    return has_frame(ps, frame_type::max_streams_bidi) &&
+           s.of(frame_type::max_streams_bidi).empty();
+  };
+  e.h.tap = std::ref(s);
+  // Stream 0 ends both ways: the server frees it and owes the client a stream.
+  REQUIRE(e.h.client.write(0, hex("03"), io::write_option::flush_and_shutdown_write));
+  REQUIRE(e.h.server.write(0, hex("04"), io::write_option::flush_and_shutdown_write));
+  REQUIRE(e.h.run_until(
+      [&] {
+        (void)drain(e.h.server, 0);
+        (void)drain(e.h.client, 0);
+        return s.of(frame_type::max_streams_bidi).size() >= 2;
+      },
+      time::seconds(5)));
+  CHECK_EQ(s.dropped, 1u);
+  const auto ms = s.of(frame_type::max_streams_bidi);
+  CHECK_EQ(ms[0].second.value, 9u); // one stream closed: 1 + 8
+  CHECK_EQ(ms[1].second.value, 9u);
+  CHECK(ms[1].first > ms[0].first);
+}
+
+TEST_CASE("quic streams: a reset stream stops sending its data; RESET_STREAM goes again "
+          "until acknowledged") {
+  established<> e;
+  auto wire = sniff(e, dir::to_server);
+  bool lossy = true;
+  wire.drop = [&](const std::vector<opened_packet>& ps) {
+    if (lossy)
+      return true;
+    return has_frame(ps, frame_type::reset_stream) && wire.of(frame_type::reset_stream).empty();
+  };
+  e.h.tap = std::ref(wire);
+  const auto data = pattern(3000);
+  REQUIRE(*e.h.client.write(0, data, io::write_option::flush) > 0u);
+  REQUIRE(e.h.settle(time::milliseconds(50)));
+  REQUIRE(!wire.of(frame_type::stream).empty()); // sent, and lost
+  REQUIRE(e.h.client.reset_stream(0, 5).has_value());
+  lossy = false;
+  const std::size_t seen = wire.packets.size();
+  REQUIRE(e.h.run_until(
+      [&] {
+        bool reset = false;
+        for (auto ev : events_of(e.h, e.h.server))
+          reset |= ev.kind == event_kind::stream_reset && ev.stream == 0;
+        return reset;
+      },
+      time::seconds(5)));
+  REQUIRE(e.h.settle(time::seconds(2)));
+  // After the reset, no STREAM frame for stream 0; RESET_STREAM twice (the first lost).
+  std::size_t stream_frames = 0, resets = 0;
+  for (std::size_t i = seen; i < wire.packets.size(); ++i)
+    for (const auto& f : wire.packets[i].frames()) {
+      stream_frames += f.type == frame_type::stream && f.stream == 0;
+      resets += f.type == frame_type::reset_stream;
+    }
+  CHECK_EQ(stream_frames, 0u);
+  CHECK_EQ(resets, 2u);
+  CHECK_EQ(wire.of(frame_type::reset_stream)[1].second.error_code, 5u);
+}
+
+namespace {
+
+// The client writes the first `size` bytes of a pattern on stream 0, from `already` on,
+// for `period` of virtual time, the server draining the stream when `read`; returns the
+// bytes written so far.
+std::size_t push(established<>& e, std::size_t size, duration period, bool read,
+                 std::size_t already = 0) {
+  const auto data = pattern(size);
+  std::size_t sent = already;
+  REQUIRE(e.h.settle(period, [&] {
+    if (read)
+      (void)drain(e.h.server, 0);
+    if (sent < data.size()) {
+      auto r = e.h.client.write(0, std::span(data.data() + sent, data.size() - sent),
+                                io::write_option::flush);
+      if (r)
+        sent += *r;
+    }
+  }));
+  return sent;
+}
+
+// The highest stream 0 offset the client sent before packet `pn`.
+std::uint64_t sent_before(const sniffer& s, std::uint64_t pn) {
+  std::uint64_t highest = 0;
+  for (const auto& [at, f] : s.of(frame_type::stream))
+    if (at < pn && f.stream == 0)
+      highest = std::max<std::uint64_t>(highest, f.offset + f.data.size());
+  return highest;
+}
+
+} // namespace
+
+TEST_CASE("quic streams: DATA_BLOCKED goes once per limit, at the limit, never under it") {
+  auto e = small_window(3000);
+  auto s = sniff(e, dir::to_server);
+  e.h.tap = std::ref(s);
+  std::size_t sent = push(e, 5000, time::seconds(3), false);
+  const auto blocked = s.of(frame_type::data_blocked);
+  CHECK_EQ(blocked.size(), 1u);
+  REQUIRE(blocked.size() == 1);
+  CHECK_EQ(blocked[0].second.value, 3001u); // the window, the established byte's included
+  // Never under the limit: the bytes before it reach the limit.
+  CHECK_EQ(sent_before(s, blocked[0].first), 3001u);
+  CHECK(s.of(frame_type::stream_data_blocked).empty()); // the stream window is larger
+  // The server reads: a new limit, the rest goes, and no DATA_BLOCKED at it.
+  sent = push(e, 5000, time::seconds(3), true, sent);
+  CHECK_EQ(sent, 5000u);
+  CHECK_EQ(s.of(frame_type::data_blocked).size(), 1u);
+}
+
+TEST_CASE("quic streams: a lost DATA_BLOCKED is sent again, at the same limit") {
+  auto e = small_window(3000);
+  auto s = sniff(e, dir::to_server);
+  s.drop = [&](const std::vector<opened_packet>& ps) {
+    return has_frame(ps, frame_type::data_blocked) && s.of(frame_type::data_blocked).empty();
+  };
+  e.h.tap = std::ref(s);
+  (void)push(e, 5000, time::seconds(3), false);
+  CHECK_EQ(s.dropped, 1u);
+  const auto blocked = s.of(frame_type::data_blocked);
+  CHECK(blocked.size() >= 2u); // a PTO's probe and the loss each send it again
+  for (const auto& [pn, f] : blocked)
+    CHECK_EQ(f.value, 3001u);
+}
+
+TEST_CASE("quic streams: STREAM_DATA_BLOCKED goes once per limit, at the limit, never under "
+          "it") {
+  established<> e;
+  auto s = sniff(e, dir::to_server);
+  e.h.tap = std::ref(s);
+  std::size_t sent = push(e, 20000, time::seconds(3), false);
+  auto blocked = s.of(frame_type::stream_data_blocked);
+  CHECK_EQ(blocked.size(), 1u);
+  REQUIRE(blocked.size() == 1);
+  CHECK_EQ(blocked[0].second.stream, 0u);
+  CHECK_EQ(blocked[0].second.value, 8192u); // the server's stream window
+  CHECK_EQ(sent_before(s, blocked[0].first), 8192u);
+  CHECK(s.of(frame_type::data_blocked).empty()); // the connection is not blocked
+  // The server reads half: a new limit, and at it a second STREAM_DATA_BLOCKED.
+  sent = push(e, 20000, time::seconds(3), true, sent);
+  CHECK_EQ(sent, 20000u);
+  blocked = s.of(frame_type::stream_data_blocked);
+  for (std::size_t i = 1; i < blocked.size(); ++i)
+    CHECK(blocked[i].second.value > blocked[i - 1].second.value);
+}
+
+TEST_CASE("quic streams: a lost STREAM_DATA_BLOCKED is sent again, at the same limit") {
+  established<> e;
+  auto s = sniff(e, dir::to_server);
+  s.drop = [&](const std::vector<opened_packet>& ps) {
+    return has_frame(ps, frame_type::stream_data_blocked) &&
+           s.of(frame_type::stream_data_blocked).empty();
+  };
+  e.h.tap = std::ref(s);
+  (void)push(e, 20000, time::seconds(3), false);
+  CHECK_EQ(s.dropped, 1u);
+  const auto blocked = s.of(frame_type::stream_data_blocked);
+  CHECK(blocked.size() >= 2u);
+  for (const auto& [pn, f] : blocked)
+    CHECK_EQ(f.value, 8192u);
+}
+
+TEST_CASE("quic streams: Retire Prior To retires the older IDs, also when frames come out of "
+          "order") {
+  established<> e;
+  auto s = sniff(e, dir::to_server);
+  e.h.tap = std::ref(s);
+  std::array<std::byte, reset_token_size> token{};
+  // The server issued sequences 0 to 3; sequence 5 retires those below 3.
+  token.fill(std::byte{5});
+  e.to_client(
+      frames([&](writer& w) { write_new_connection_id(w, 5, 3, hex("0505050505050505"), token); }));
+  // Then sequence 4, sent earlier with an older Retire Prior To, arrives: kept.
+  token.fill(std::byte{4});
+  e.to_client(
+      frames([&](writer& w) { write_new_connection_id(w, 4, 2, hex("0404040404040404"), token); }));
+  // And sequence 1 again, which Retire Prior To retired: retired again, not used.
+  token.fill(std::byte{1});
+  e.to_client(
+      frames([&](writer& w) { write_new_connection_id(w, 1, 0, hex("0101010101010101"), token); }));
+  CHECK(e.h.client.state() == conn_state::established);
+  REQUIRE(e.h.settle(time::milliseconds(100)));
+  std::vector<std::uint64_t> retired;
+  for (const auto& [pn, f] : s.of(frame_type::retire_connection_id))
+    retired.push_back(f.sequence);
+  std::sort(retired.begin(), retired.end());
+  retired.erase(std::unique(retired.begin(), retired.end()), retired.end());
+  CHECK(retired == std::vector<std::uint64_t>{0, 1, 2});
+}
+
+TEST_CASE("quic streams: a lost NEW_CONNECTION_ID is sent again") {
+  established<> e;
+  auto s = sniff(e, dir::to_client);
+  s.drop = [&](const std::vector<opened_packet>& ps) {
+    return has_frame(ps, frame_type::new_connection_id) &&
+           s.of(frame_type::new_connection_id).empty();
+  };
+  auto c = sniff(e, dir::to_server);
+  e.h.tap = [&](dir d, std::vector<std::byte>& b) { return c(d, b) && s(d, b); };
+  // The client retires the server's sequence 1: the server issues a replacement.
+  c.add = frames([](writer& w) { write_retire_connection_id(w, 1); });
+  REQUIRE(e.h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(e.h.run_until([&] { return s.of(frame_type::new_connection_id).size() >= 2; },
+                        time::seconds(5)));
+  const auto ids = s.of(frame_type::new_connection_id);
+  CHECK_EQ(s.dropped, 1u);
+  CHECK_EQ(ids[0].second.sequence, 4u);
+  CHECK_EQ(ids[1].second.sequence, 4u);
+  CHECK(ids[0].second.cid == ids[1].second.cid);
+}
