@@ -61,6 +61,29 @@ TEST_CASE("usb sockets: the contract") {
            std::string());
 }
 
+// The coroutine frames that are held now.
+std::uint64_t frames_held() {
+  const auto s = alloc::default_pool::stats();
+  return s.allocations + s.large - s.frees - s.large_frees;
+}
+
+TEST_CASE("usb sockets: a hub that waits holds five frames, and none once it is pulled out") {
+  bed b;
+  socket_case x(b);
+  x.start();
+  x.go(1000);
+  const std::uint64_t idle = frames_held();
+  b.plug(0, x.hub);
+  x.go(2000);
+  REQUIRE(x.usb.hubs() == 1);
+  // Its task and that one's starter, and the watcher's run(), watch() and read_changes().
+  CHECK_EQ(frames_held() - idle, 5u);
+  b.unplug(0);
+  x.go(1000);
+  CHECK_EQ(x.usb.hubs(), 0u);
+  CHECK_EQ(frames_held(), idle);
+}
+
 TEST_CASE("usb sockets: a hub of USB 3 is told as unsupported") {
   bed b;
   socket_case x(b);
