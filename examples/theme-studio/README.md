@@ -36,7 +36,8 @@ python3 -m http.server --directory build/wasm/vtr/theme-studio/site
 
 The folder `site` is the whole page (580 KB, 120 when a server compresses it). A browser
 does not load a module from `file:`, so it needs a server, and any server of plain files
-will do.
+will do. After every change, build `theme_studio_site` again: the target `theme_studio` is
+the module alone, and leaves the page in `site` as it was.
 
 ## How it is made
 
