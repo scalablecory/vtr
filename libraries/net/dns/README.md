@@ -283,7 +283,7 @@ the buffers and sockets away at each step of a lookup, and makes resolvers witho
 their types. `dns_failures_test` (14 cases) checks what is remembered of a failure and for
 how long, and the config's ranges. `dns_sweep_test` (7 cases) stops a lookup, or changes
 its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks for a year.
-`dns_order_test` (17 cases) lets servers die and come back under `silent_last`,
+`dns_order_test` (18 cases) lets servers die and come back under `silent_last`,
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names. `dns_connect_test`
 (17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack

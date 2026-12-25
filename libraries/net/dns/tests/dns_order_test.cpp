@@ -236,7 +236,9 @@ TEST_CASE("dns order: \"no such name\" from the first server is remembered, thou
   CHECK(t.resolve("a.test").code == dns::status::server_failure); // the second misses twice
   t.scripts[0].mode = reply::answer;
   CHECK(!t.resolve("nowhere.test").from_cache);
-  CHECK(t.resolve("nowhere.test").code == dns::status::no_such_name);
+  const dns::result again = t.resolve("nowhere.test");
+  CHECK(again.code == dns::status::no_such_name);
+  CHECK(again.from_cache);
 }
 
 TEST_CASE("dns order: flush and other servers forget who was silent") {
@@ -279,6 +281,20 @@ TEST_CASE("dns order: a lookup under way when the servers change asks none that 
   CHECK_EQ(t.scripts[1].queries, 0u);
   t.scripts[2].hosts[5] = {"new.test", addr(82), 300};
   CHECK_EQ(t.say("new.test"), "found, 0 s");
+}
+
+TEST_CASE("dns order: of three servers the last is taken away while a lookup is about to ask it, "
+          "and it is not asked") {
+  office t(3);
+  t.first_dies(); // from now on they are asked in the order 2, 3, 1
+  t.scripts[1].mode = reply::silent;
+  std::optional<dns::result> found;
+  t.sim.ex.spawn(office::look(t, "c.test", seconds(100), &found));
+  t.wait(seconds(1));
+  t.asked.set_servers(std::span(t.endpoints).first(2));
+  t.wait(seconds(20));
+  REQUIRE(found);
+  CHECK_EQ(t.scripts[2].queries, 0u);
 }
 
 TEST_CASE("dns order: with no buffer free a lookup ends at once, in this order too") {
