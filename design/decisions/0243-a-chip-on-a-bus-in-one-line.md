@@ -306,8 +306,8 @@ with `read_register` (Clang 20), 1600 and 1929 (GCC 14), by `tools/perf/insn.py`
 byte on the wire at 400 kHz takes 22 us.
 
 `hello_minimal` and `hello_web` are the same on kvm-x86_64 and qemu-aarch64, symbol by
-symbol. The GPSDO board's firmware has 32 bytes more code, 44 in `drain` for item 12 and 16
-fewer in `start`.
+symbol. The GPSDO board's firmware has 32 bytes more code, 44 in `drain` for item 12 and
+16 fewer in `start`.
 
 Not measured: a DCO step's time on a model. The 0.6 ms above is a count of clocks. The
 contract suites on the RP2350's new faces come with items 13 and 14.

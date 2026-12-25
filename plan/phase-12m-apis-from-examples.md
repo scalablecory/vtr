@@ -1853,9 +1853,11 @@ and is not changed, so nothing that is new here is used by an image yet.
       and of `gpio` are written with it.
 - [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
       13 to 15).
-      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous one.
+      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous
+            one.
       - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
-            timer as a clock; with them a program for a Pico 2 that does what the guides do.
+            timer as a clock; with them a program for a Pico 2 that does what the guides
+            do.
       - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
             answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
