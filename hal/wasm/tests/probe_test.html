@@ -25,6 +25,9 @@ line("one byte more", thrown(() => probe.ask("echo", full + "c")));
 line("half a character more", thrown(() => probe.ask("echo", "a".repeat(63) + "é")));
 line("no such export", thrown(() => probe.call("nothing")));
 line("still answers", probe.ask("echo", "yes"));
+const kept = probe.bytes(probe.call("text_at"), 3);
+probe.ask("echo", "abc");
+line("bytes are a copy", kept.join(" "));
 
 // The path of the file in a panic is this checkout's.
 const short = (text) => text.replace(/\(.*\/(\w+\.\w+):\d+\)/, "($1)");

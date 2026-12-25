@@ -22,7 +22,7 @@ Entry points: `VTR_WASM_EXPORT` and `text_buffer` in `<vtr/wasm/module.hpp>`; `M
 `page/module.js`; `vtr_wasm_module` and `vtr_browser_test` in `cmake/vtr-wasm.cmake`.
 
 Untrusted input: none parsed here; the bytes of `text_buffer::received` are for the module to check.
-Footprint gate: none; a module has what it calls, and only the preset `wasm` links one.
+Footprint gate: `wasm_footprint`.
 
 ## Files
 - `include/vtr/wasm/module.hpp`: the mark for an export, and `text_buffer`.
@@ -77,8 +77,8 @@ The stack has 512 KiB and lies below the module's data, so one that is full trap
 `wasm_module_test` (3 cases, on hosts) checks the 128-bit product against the compiler's
 and the text buffer at its limits. On the preset `wasm`, in a headless browser:
 `wasm_probe_test` checks the runtime and `module.js` (constructors, memory functions, text
-of every length, panics, a full stack, a missing file), and `wasm_greeting_test` uses the
-example's page as a person does. `wasm_throws_refused` and `wasm_catches_refused` check
+of every length, panics, a full stack, a missing file), and `wasm_greeting_test` and
+`wasm_moon_test` use the examples' pages as a person does. `wasm_throws_refused` and `wasm_catches_refused` check
 the linker's message. `wasm_answers_test` (`tests/wasm/`) compares what `fmath`, `color`,
 `charconv` and `theme` answer in a browser with what they answer natively, bit for bit.
 More in `tests/README.md`; mutations in `tests/mutations.json`. The browser tests skip on

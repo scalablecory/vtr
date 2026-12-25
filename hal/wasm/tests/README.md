@@ -15,7 +15,7 @@ A browser test is a page: it reports a text, which is compared with a file
 
 ## wasm_probe_test
 
-`probe.cpp` and `probe_test.html`:
+`wasm_probe.cpp` and `probe_test.html`:
 
 - The constructors run once, before the first call and not again at the next.
 - `memmove` over itself in both directions, `memcpy`, `memset`, `memcmp` with bytes above
@@ -28,9 +28,17 @@ A browser test is a page: it reports a text, which is compared with a file
 ## wasm_greeting_test
 
 `examples/greeting.html` in a frame: the first greeting, then a name with an accent, no name
-and a name that is too long, typed into its field.
+and a name that is too long, typed into its field. On hosts, `wasm_greeting_native_runs`
+compares what the same module says to the same three names with the same file.
+
+## wasm_moon_test
+
+`examples/moon.html` in a frame: pixels of the canvas at the left, the middle and the right
+on four days, and one beside the moon. They hold `Module.bytes` and numbers that are not
+whole. The first quarter (day 7) is light on the right, the last (day 22) on the left, and
+the new moon (day 0) is dark.
 
 ## wasm_throws_refused, wasm_catches_refused
 
-`throws.cpp`, linked as `vtr_wasm_module` links: the linker's error is the sentence that
-names decision 0238.
+`wasm_throws.cpp`, linked as `vtr_wasm_module` links: the linker's error is the sentence
+that names decision 0238.

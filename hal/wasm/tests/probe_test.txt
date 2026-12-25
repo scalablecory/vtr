@@ -7,8 +7,9 @@ one byte more: RangeError, echo: the text is too long for the module
 half a character more: RangeError, echo: the text is too long for the module
 no such export: TypeError, the module has no nothing()
 still answers: yes
-panic: ModuleStopped, asked to fail (probe.cpp)
-after it: ModuleStopped, asked to fail (probe.cpp)
+bytes are a copy: 121 101 115
+panic: ModuleStopped, asked to fail (wasm_probe.cpp)
+after it: ModuleStopped, asked to fail (wasm_probe.cpp)
 a length past the buffer: ModuleStopped, assertion failed: length <= Size (module.hpp)
 a deep call: true
 no more stack: true

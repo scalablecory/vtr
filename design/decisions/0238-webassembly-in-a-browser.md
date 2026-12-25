@@ -3,7 +3,7 @@
 - Status: proposed
 - Date: 2026-12-24
 - Phase: 12o
-- Governs: `cmake/`, `hal/wasm/`, `tools/browser/`, `tests/wasm/`
+- Governs: `CMakeLists.txt`, `cmake/`, `hal/wasm/`, `tools/browser/`, `tests/wasm/`
 
 ## Context
 The theme studio (phase 12o) is a static page that runs `vtr::theme` in the browser, so
