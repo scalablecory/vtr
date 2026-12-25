@@ -115,7 +115,9 @@ std::string written(const rich& value, std::size_t text_size) {
 }
 
 void through_router(std::string_view text) {
-  static constexpr std::uint32_t buffer_size = 2048;
+  // Room for the problem with a pointer as long as the text, each byte escaped to six at
+  // most: one that does not fit is answered without it.
+  const auto buffer_size = static_cast<std::uint32_t>(2048 + 6 * text.size());
   std::vector<std::byte> memory(vtr::buffer_pool::memory_required(buffer_size, 1));
   vtr::buffer_pool pool(memory, buffer_size, 1);
   // Every allocation a block of its own, at most eight at once: a body that decodes more
