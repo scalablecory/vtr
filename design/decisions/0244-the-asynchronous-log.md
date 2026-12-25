@@ -5,7 +5,8 @@
 - Phase: 12g (item (j), parts j1 and j2)
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
-  `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`,
+  `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`, `libraries/net/http/`,
+  `platforms/web-host/`, `examples/hello-web/`,
   `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
@@ -169,38 +170,56 @@ operations anywhere but in the operation's own frame.
   could carry it, at the end's cost), or if 32-bit ids wrap within an operation's life on
   a real load.
 
-## Amendment A1: a request ends when its response is delivered; connections (2026-12-24)
+## Amendment A1: a request ends when its response is on the wire; connections (2026-12-24)
 
-Proposed; decided by Claude under the delegation, with the lead's direction (12g (j3), the
-intent review of part 2: "a request's operation covers its I/O", and "the request isn't
-done until the peer has it").
+Proposed. The owner (2026-12-24): "on native stack, that'll be weird for the request times
+to include the ACK. i think it's useful info but the higher-value option is actually going
+to be (for HTTP at least) the moment the bytes are queued up to be put on wire." Claude's
+reading, the mechanism below, decided under the delegation with the lead's direction (12g
+(j3)).
 - **The end.** A server request answered over a transport that tells when its bytes are
-  acknowledged (the native stack's TCP: `net::tcp_stream::send_marks`, SND.UNA against
-  the end of what was written) ends when the peer has acknowledged its response. Its
-  answer is a `progress` record, "sending" and the status, and the end follows with the
-  text it had before, its elapsed time the delivered response's. Under a 150 ms path a
-  small GET now lasts a round trip instead of microseconds.
-- **Linux sockets** end the request when the answer is queued, as before: the kernel holds
-  the acknowledgment, and a query per poll (`TCP_INFO`) is not worth a request's cost
-  there. The Linux hosts' lines therefore read shorter than the images'.
-- **How it is read.** The host (`platforms/web-host/.../delivery.hpp`) keeps each held end
-  in a record from an `object_pool` over pages; a task reads the marks of the connections
-  that hold one every 4 ms and waits on a signal when none does, so an idle server takes
-  no wakeup. A response counts as written at the task's first look after the answer; one
-  the send window still holds back then counts what was written by then (its end can come
-  early), and on HTTP/2 another stream's later bytes can only delay an end. A closing
-  connection ends its held requests at once. A pool that refuses a record ends the
-  request at once.
+  handed to the device (the native stack's TCP) ends when its response's last byte is:
+  TCP's highest sequence sent (SND.MAX) reaches the end of what was written for it. The
+  end keeps the text it had, and its elapsed time is the request's to that instant. A
+  response that waits to be sent (the send or congestion window full, the device's queue
+  full) adds a `progress` record, "sending" and the status, so a large page shows a step
+  while it goes out; a small answer, sent with its write, ends as it did before.
+- **Linux sockets** end the request when the answer is written, as before: the kernel
+  holds its queue.
+- **How it is told, with no poll.** netstack's `tcp_stream::watch_sends` sets a watch
+  (`send_watch`, the watcher's storage) that the stack calls after each change it
+  processes on that connection (a write, an acknowledgment, a retried output), with the
+  stream's marks (written, sent, acknowledged), and once with none when the connection
+  goes. Which bytes are the response's: `http::connection` calls a handler's
+  `response_written()`, when it has one, after each response is written whole (a defaulted
+  hook in decision 0108 item 24's shape: a handler without it compiles nothing), and the
+  end's target is the written mark then. The host (`platforms/web-host/.../delivery.hpp`)
+  sets its connection's watch while it holds such an end and unsets it when it holds none,
+  so an idle server runs nothing. Held ends are records from an `object_pool` over pages;
+  a pool that refuses one ends the request at once, as does a closing connection. HTTP/2
+  has no such hook yet: its requests end when the answer is queued.
+- **Cost where no one watches**: two pointers in the stack (its list of watches, and the
+  walk of them, which the first `watch_sends` sets so that only a program that watches
+  links the walk) and a test per connection change and per write, in every image that
+  links netstack's TCP: hello_minimal +102 symbol bytes on kvm-x86_64, +80 on
+  qemu-aarch64. Zero would need the notification chosen at compile time (open in 12g
+  (j3)).
+- **The acknowledgment** is not shown: the owner calls it useful, but the end is already
+  out when it comes, and a console line cannot change once written. The watch reports it
+  (`acknowledged`); a later record or a sink could show it (12g (j3) keeps it open).
 - **Connections.** A server connection is an operation in category `net` from its accept
   to its close ("HTTP connection from {peer}", "closed after {n} requests"), the parent of
   its TLS handshake and its requests. It is `net`'s, not `http`'s, so a display that
   counts `http`'s done ends as served does not count it. HTTP/3's QUIC connections have no
   operation yet.
-- **Alternatives.** A defaulted hook in netstack called at ACK processing (exact, no
-  polling; a field and a branch in every image's stack, against strict pay-for-use); a
-  `write_option` that completes a write at its acknowledgment (stalls HTTP/2's writer, and
-  the HTTP/1.1 connection's next read, for a round trip); ending a request at the
-  connection's next request (a keep-alive client that idles holds it open).
+- **Alternatives.** The end at the acknowledgment (built first, the lead's direction
+  before the owner's: request times then read a round trip longer than the server's
+  work); a 4 ms poll of the marks while an end is held (recurring work and a timer, and an
+  end late by up to the period); taking the response's bytes from the transport alone
+  (the first write after the answer, or until no write is pending: a head written before
+  its body ends the request at the head); a `write_option` that completes a write when it
+  is sent (every caller's write path changes for one observer); a callback field in each
+  connection slot (a pointer per connection where one per stack does).
 
 ## Evidence
 

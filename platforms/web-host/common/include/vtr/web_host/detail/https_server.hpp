@@ -147,6 +147,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
     // The event log follows the connection (delivery.hpp): a handler copy for it.
     connection_watch conn;
     self.connection_started(conn, s, false);
+    conn.responses_told(); // HTTP/1.1: http::connection tells each response written
     Handler served = handler_for(h, conn);
     {
       http::connection<Stream, Timers, Handler, Frames> c(s, t, cp, rp, served, cfg, st, f,
@@ -178,7 +179,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
 template <io::stream_listener Listener, class Frames, class Reports, class Versions, class Provider>
 template <class Stream>
 void https_server<Listener, Frames, Reports, Versions, Provider>::connection_started(
-    connection_watch& conn, const Stream& transport, bool secure) const noexcept {
+    connection_watch& conn, Stream& transport, bool secure) const noexcept {
   io::ipv6_address peer{};
   if constexpr (http::peer_stream<Stream>)
     peer = io::ipv6_endpoint(transport.peer_endpoint()).address();
@@ -332,6 +333,8 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
           }
         }
         if (!served) {
+          if constexpr (followed)
+            shake.conn.responses_told(); // HTTP/1.1 tells each response written
           http::connection<decltype(ts), Timers, Handler, Frames> c(
               ts, t, cp, rp, handler_of(h, shake.served), cfg, st, f, *self.memory_);
           co_await c.run(stop);

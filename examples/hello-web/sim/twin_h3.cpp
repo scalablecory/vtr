@@ -283,6 +283,33 @@ TEST_CASE("hello-web h3 twin: port 80 announces h3 then h2 by Alt-Svc, TCP 443 h
   CHECK(secure.head.find("h2=") == std::string::npos);
 }
 
+TEST_CASE("hello-web h3 twin: on port 80 a request is its connection's and ends when its "
+          "response is sent, before the next request on the connection starts") {
+  h3_twin host;
+  std::string raw;
+  // Two pipelined requests through the Alt-Svc wrapper (announced_handler) on port 80.
+  REQUIRE(host.sim.run(hello_twin::converse(host.sim.hosts[2]->net, host.client_pool,
+                                            "GET / HTTP/1.1\r\nHost: vtr.local\r\n\r\n"
+                                            "GET /time.json HTTP/1.1\r\nHost: vtr.local\r\n"
+                                            "Connection: close\r\n\r\n",
+                                            &raw),
+                       seconds(120)));
+  CHECK(raw.find("HTTP/1.1 200") != std::string::npos);
+  const std::vector<std::string> lines = host.logged();
+  std::size_t first_end = lines.size(), second_start = lines.size(), closed = 0;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (lines[i].starts_with("I http 10.0.0.4 GET / HTTP/1.1 200 "))
+      first_end = i;
+    if (lines[i].starts_with("I http > 10.0.0.4 GET /time.json HTTP/1.1"))
+      second_start = i;
+    closed += lines[i].starts_with("I net closed after 2 requests ") ? 1 : 0;
+  }
+  CHECK_EQ(closed, std::size_t{1}); // both requests counted on their connection
+  REQUIRE(first_end < lines.size());
+  REQUIRE(second_start < lines.size());
+  CHECK(first_end < second_start); // ended when written, not held to the connection's close
+}
+
 TEST_CASE("hello-web h3 twin: a live-log stream over HTTP/2 on TCP 443 is logged when it ends, "
           "from the client's address") {
   h3_twin host;

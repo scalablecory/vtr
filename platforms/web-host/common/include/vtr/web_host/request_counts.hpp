@@ -70,6 +70,12 @@ public:
     else
       inner_->request(op, head, peer, status);
   }
+  // A followed connection's response written whole (logged_handler::response_written).
+  void response_written(connection_watch& conn) noexcept
+    requires requires(Events& e) { e.response_written(conn); }
+  {
+    inner_->response_written(conn);
+  }
   void request_failed(op_type& op, const http::request_head& head,
                       const io::ipv6_address& peer) noexcept {
     counts_.count(head.version_major, 500);

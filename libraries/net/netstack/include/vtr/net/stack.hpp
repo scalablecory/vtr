@@ -44,6 +44,7 @@
 #include <vtr/net/detail/port_index.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/detail/slot_list.hpp>
+#include <vtr/net/detail/stack_waits.hpp>
 #include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_reports.hpp> // IWYU pragma: export
 #include <vtr/net/stack_stats.hpp>
@@ -58,49 +59,6 @@ class stack;
 namespace testing {
 struct stack_access; // the netstack tests' view of a stack's slots and handles
 } // namespace testing
-
-struct wake_hook : list_hook {};
-
-// A suspended socket operation.
-struct wait_node : wake_hook, io::cancel_registration {
-  [[nodiscard]] bool in_wake_list() const noexcept {
-    return static_cast<const wake_hook&>(*this).linked();
-  }
-  std::coroutine_handle<> handle{};
-  wait_node** registered = nullptr; // the slot field pointing at this node
-  stack* owner = nullptr;
-  bool canceled = false;
-};
-
-namespace detail {
-// A TCP read's direct-delivery completion survives release of its protocol slot.
-struct read_wait_node : wait_node {
-  bool closed = false;      // local detach ended this still-pending TCP read
-  std::size_t received = 0; // captured when native input queues the reader's wake
-};
-inline constexpr std::size_t udp_queue = 8;
-inline constexpr std::size_t accept_backlog = 8;
-// How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
-// 6.3: about 10 minutes).
-inline constexpr time::duration path_mtu_age = time::seconds(600);
-// How soon blocked TCP output (no frame, device queue full) is tried again: after 1 ms,
-// then twice as long after each retry that is blocked again, up to 64 ms, so a shortage
-// that lasts costs about 16 scans a second rather than 1,000. Output that flows resets it.
-inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
-inline constexpr time::duration tx_retry_max_delay = time::milliseconds(64);
-// A failing device's receive is retried after 1 ms, doubling to 1 s (device_backoff()).
-inline constexpr time::duration rx_retry_delay = time::milliseconds(1);
-inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
-// An empty receive pool is retried after 1 ms, doubling to 64 ms (receive_loop).
-inline constexpr time::duration rx_pool_max_delay = time::milliseconds(64);
-
-// A socket's slot: its 32-bit number and the generation it was taken in.
-struct handle_id {
-  std::uint32_t index = 0xffffffff;
-  std::uint16_t generation = 0;
-  [[nodiscard]] bool valid() const noexcept { return index != 0xffffffff; }
-};
-} // namespace detail
 
 class tcp_stream;
 class tcp_listener;
@@ -157,14 +115,38 @@ public:
   void mark_urgent() noexcept;
   // Readable bytes before the peer's urgent mark, if urgent data is pending.
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
-  // Sequence marks (modulo 2^32) of the bytes written and acknowledged: those written so far
-  // are acknowledged once `acknowledged` reaches this `written`, by serial comparison (an
-  // event log's request ends when its response is delivered). Empty on a closed stream.
+  // Sequence marks (modulo 2^32) of the bytes written, sent and acknowledged: those written so
+  // far are handed to the device once `sent` reaches this `written`, and acknowledged once
+  // `acknowledged` does, by serial comparison (an event log's request ends when its response
+  // is on its way). Empty on a closed stream.
   struct marks {
     std::uint32_t written = 0;
+    std::uint32_t sent = 0;
     std::uint32_t acknowledged = 0;
   };
   [[nodiscard]] std::optional<marks> send_marks() const noexcept;
+  // A watch on this stream's send marks: while set (watch_sends), the stack calls `changed`
+  // with the marks after each change to the connection it processes (a write, an
+  // acknowledgment, a timer), and once with none when the connection is gone, after which
+  // the watch is no longer set. `changed` runs inside the stack's processing, on its core: it
+  // may unwatch any watch and read any stream, but not write or close one. The watch must
+  // outlive its setting; a stream has at most one. An unwatched stack pays one test per
+  // change.
+  struct send_watch {
+    void (*changed)(send_watch& watch, std::optional<marks> now) noexcept = nullptr;
+    void* context = nullptr; // the watcher's, untouched by the stack
+
+  private:
+    friend class stack;
+    friend class tcp_stream;
+    send_watch* next_ = nullptr; // the stack's list of watches
+    detail::handle_id id_{};     // the stream's connection
+    bool set_ = false;
+  };
+  // Sets `watch` (its `changed` given) on this stream; a closed stream calls it at once with
+  // no marks. Unwatching a watch not set does nothing.
+  void watch_sends(send_watch& watch) noexcept;
+  void unwatch_sends(send_watch& watch) noexcept;
 
 private:
   friend class stack;
@@ -456,6 +438,9 @@ public:
   [[nodiscard]] std::optional<tcp_stream::marks> send_marks() const noexcept {
     return s_.send_marks();
   }
+  using send_watch = tcp_stream::send_watch;
+  void watch_sends(send_watch& watch) noexcept { s_.watch_sends(watch); }
+  void unwatch_sends(send_watch& watch) noexcept { s_.unwatch_sends(watch); }
   // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).
   [[nodiscard]] const tcp_stream& v4() const noexcept { return s_; }
 
@@ -1161,6 +1146,9 @@ private:
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
+  // Calls the send watches set on `c` (after_change's first step once any was set, through
+  // notify_sends_).
+  void notify_send_watches(conn_slot& c) noexcept;
   // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
   std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
                         bool gather = false) noexcept;
@@ -1380,6 +1368,10 @@ private:
   void (*lost_hook_)(void*) noexcept = nullptr;
   void* lost_ctx_ = nullptr;
   intrusive_list<wait_node, wake_hook> wake_list_;
+  tcp_stream::send_watch* send_watches_ = nullptr; // set by watch_sends, newest first
+  // notify_send_watches, set by the first watch_sends: a program that sets no watch links
+  // no walk of them, only this test.
+  void (*notify_sends_)(stack& s, conn_slot& c) noexcept = nullptr;
   tcp_pools tcp_pools_; // the connections' buffers (alloc_conn leases, release_conn returns)
   time::instant next_deadline_ = time::instant::max();
   // While set, TCP output waits for this retry instead of taking segments it may not be

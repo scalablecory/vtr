@@ -457,11 +457,10 @@ private:
                                    const http::server_config& cfg, http::server_stats& st,
                                    https_server& self, io::cancel_token stop);
   // With the event log, a connection it follows (delivery.hpp): its operation started, from
-  // `peer` (the stream's, when it knows it), its acknowledgment read from `transport` (the TCP
-  // stream under it); connection_ended ends both.
+  // `peer` (the stream's, when it knows it), its sends watched on `transport` (the TCP stream
+  // under it); connection_ended ends both.
   template <class Stream>
-  void connection_started(connection_watch& conn, const Stream& transport,
-                          bool secure) const noexcept;
+  void connection_started(connection_watch& conn, Stream& transport, bool secure) const noexcept;
   void connection_ended(connection_watch& conn) const noexcept;
   // `h` for one connection the event log follows: its with_connection copy, when it has one
   // (a logged_handler), else a copy of it.

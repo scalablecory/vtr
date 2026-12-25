@@ -161,6 +161,10 @@ public:
         // (RFC 9112 9.6), so the client does not send another into the closing connection.
         last_ = served + 1 == cfg_->max_requests_per_connection;
         const bool keep = co_await one_request(std::allocator_arg, frames, in, stop);
+        // A handler that asks is told each response is written whole (an event log ends
+        // the request when the transport has sent those bytes); others pay nothing.
+        if constexpr (requires(Handler& h) { h.response_written(); })
+          h_->response_written();
         if (!keep)
           break;
       }

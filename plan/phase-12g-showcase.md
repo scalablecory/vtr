@@ -2022,19 +2022,52 @@ line), each part's absence still proven by a footprint gate.
               every sub-row ("+3"). Ways out: events (zero-length marks) take no sub-row,
               or a lane grows taller while it stacks (a layout change screen_text
               mirrors).
+          - [ ] The zones' layout. The owner (2026-12-24): "i think NTP needs to be able to
+                show more lines. perhaps we split horizontally too." Claude's reading: the
+                Web zone keeps the full width; below it the Network and Time zones sit side
+                by side, each half the width, sharing the height Network and Time split
+                today, so each has about twice the lines; a line too long for its half is
+                cut with "…", and the host's NTP lines are shortened where they do not read
+                at 640 px, not the font; screen_text learns the columns.
         - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
               a QUIC handshake never shows on the display or the console. An operation
               from the Initial to the handshake's confirmation, like https_server's
               handshake_started, would show it.
-        - [ ] A server-side HTTP operation runs from the head parsed to the response
-              queued, so it lasts microseconds whatever the link's delay: the display
-              shows a request in flight only when its handler waits (a held stream). The
-              intent review of part 2 (2026-12-24) ranked this first: the Web zone, the
-              showcase's headline, still reads as one finished line after another, against
-              the owner's "my goal is to show multiple things happening concurrently".
-              Claude's reading: a request's operation covers its I/O, from its first byte
-              read to its last byte sent, with steps its line shows (reading head, body,
-              writing response), as in the mockup.
+        - [x] A server request on the native stack ends when its response's last byte is
+              handed to the device, and a connection is an operation (decision 0244 A1).
+              The owner (2026-12-24): "on native stack, that'll be weird for the request
+              times to include the ACK. i think it's useful info but the higher-value
+              option is actually going to be (for HTTP at least) the moment the bytes are
+              queued up to be put on wire." Claude's reading: netstack's
+              `tcp_stream::watch_sends` (a watch the stack calls after each change to the
+              connection, no poll) tells the host when SND.MAX reaches the written mark
+              taken when `http::connection` calls the handler's `response_written()` (a
+              defaulted hook); a response that waits for the window adds a "sending
+              {status}" step; Linux sockets end at the write. Cost where nothing watches:
+              hello_minimal +102 symbol bytes on kvm-x86_64, +80 on qemu-aarch64 (the
+              stack's list head and walk pointer, a test per change and per write; the
+              walk links only with `watch_sends`). A connection (category `net`, accept to
+              close, "closed after {n} requests") is the parent of its handshake and its
+              requests, so the display's concurrency comes from the connections, which is
+              honest. Tests: netstack_test's "send watch" cases and "watching a closed
+              stream"; hello_web_events_twin's "a request ends when its response's last
+              byte is sent ..." and "a response larger than the congestion window says it
+              is sending ...", the request's parent its connection.
+          - [ ] The acknowledgment is not shown, though the owner called it useful: the end
+                is out before it comes, and a console line cannot change once written. The
+                watch reports it (`marks::acknowledged`); a later record ("acked +150 ms")
+                or a structured sink could show it.
+          - [ ] A request's other steps (reading its body, its handler waiting, streaming
+                its response) are not records: no hook in the logged handler sees them. A
+                held stream's line shows "…" for its whole life.
+          - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
+          - [ ] HTTP/2 requests end when the answer is queued: http2's server has no
+                `response_written` hook yet, and its connection's bytes interleave streams.
+          - [ ] Over TLS the written mark is the TCP stream's when http::connection tells:
+                a record TLS still holds then is not counted, so such an end can come early.
+          - [ ] Strict pay-for-use: a program with netstack's TCP and no event log pays the
+                watch list and its test (the numbers above); zero would need the stack's
+                notification chosen at compile time.
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a

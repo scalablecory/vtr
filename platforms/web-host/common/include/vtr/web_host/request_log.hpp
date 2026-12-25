@@ -281,6 +281,13 @@ public:
     copy.conn_ = &conn;
     return copy;
   }
+  // The HTTP/1.1 server wrote a response whole (http::connection's hook): on a followed
+  // connection, the held end waits for those bytes to be sent (delivery.hpp).
+  void response_written() noexcept {
+    if constexpr (requires(Events& e, connection_watch& c) { e.response_written(c); })
+      if (conn_ != nullptr)
+        events_->response_written(*conn_);
+  }
 
 private:
   Handler* handler_;

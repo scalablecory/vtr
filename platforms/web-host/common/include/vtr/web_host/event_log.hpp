@@ -456,9 +456,9 @@ public:
   // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
   // 5xx (warning) and for a throw (error, "threw: 500"). The console adds the elapsed time.
   // On a connection the events follow (`conn`, delivery.hpp), a request is its child, and its
-  // end waits for its response's acknowledgment when the transport tells it: the answer is
-  // a progress record ("sending" and the status) and the end follows (request_delivered),
-  // the same end as above, its elapsed time the delivered response's.
+  // end waits until its response's last byte is sent when the transport tells it, the same
+  // end as above (request_delivered), its elapsed time the sent response's; a response that
+  // waits to be sent adds a progress record, "sending" and the status (request_sending).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer,
@@ -484,7 +484,6 @@ public:
                            std::string_view version) { held->keep(method, target, version); });
         held->peer = peer;
         held->status = status;
-        op.template progress<"sending {status}">(status);
         held->op = parts_of(std::move(op));
         return;
       }
@@ -495,8 +494,14 @@ public:
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) { request_end(op, who, method, target, version, status); });
   }
-  // A held request's end (deliveries, once its response is acknowledged or its connection
-  // closed).
+  // `conn`'s HTTP/1.1 response written whole; then a held one written, not all sent (deliveries).
+  void response_written(connection_watch& conn) noexcept { deliveries_.written(conn); }
+  void request_sending(held_request& held) noexcept {
+    request_op op = resumed<log::cat::http>(held.op);
+    op.template progress<"sending {status}">(held.status);
+    held.op = parts_of(std::move(op));
+  }
+  // A held request's end (deliveries, once its response is sent or its connection closed).
   void request_delivered(const held_request& held) noexcept {
     ++requests_;
     request_op op = resumed<log::cat::http>(held.op);
@@ -551,7 +556,7 @@ public:
     conn.op = {};
     op.template done<"closed after {n} requests">(conn.requests);
   }
-  // The ends held for delivery (delivery.hpp), and the task a host runs to end them.
+  // The ends held until their responses are sent (delivery.hpp).
   [[nodiscard]] web_host::deliveries<host_events>& deliveries() noexcept { return deliveries_; }
   void handshake(handshake_op& op, std::string_view /*server_name*/,
                  std::string_view alpn) noexcept {

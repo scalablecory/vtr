@@ -455,9 +455,36 @@ void stack::retry_blocked_output() noexcept {
     tx_retry_backoff_ = detail::tx_retry_delay;
 }
 
+void stack::notify_send_watches(conn_slot& c) noexcept {
+  const bool gone = c.c.finished();
+  const tcp_stream::marks now{.written = c.c.written_mark(),
+                              .sent = c.c.sent_mark(),
+                              .acknowledged = c.c.acknowledged_mark()};
+  tcp_stream::send_watch** link = &send_watches_;
+  while (*link != nullptr) {
+    tcp_stream::send_watch& watch = **link;
+    if (conn(watch.id_) != &c) {
+      link = &watch.next_;
+      continue;
+    }
+    if (gone) { // unset before the call, which may unwatch others
+      *link = watch.next_;
+      watch.set_ = false;
+      watch.next_ = nullptr;
+      watch.changed(watch, std::nullopt);
+    } else {
+      watch.changed(watch, now);
+      if (*link == &watch) // still set: on to the next
+        link = &watch.next_;
+    }
+  }
+}
+
 void stack::after_change(conn_slot& c) noexcept {
   while (const auto t = c.c.take_released()) // acknowledged (or abandoned) lent leases
     c.lent[*t].reset();
+  if (send_watches_ != nullptr) [[unlikely]] // then notify_sends_ is set
+    notify_sends_(*this, c);
   const auto& connection = c.c;
   const bool dead = connection.finished();
   if (c.reader && (connection.sunk() > 0 || connection.readable_bytes() > 0 || connection.eof() ||

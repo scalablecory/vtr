@@ -344,7 +344,11 @@ request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 handler threw; a request an events route streams is reported when its stream ends, with
 its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), the line
 fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
-path (`request_line.hpp`), each DNS answer of the NTP service's and the fetcher's
+path (`request_line.hpp`); on the native stack a request ends when its response's last
+byte is sent, with a "sending" step when it waits for the window, and each server
+connection is an operation, the parent of its handshake and requests (`delivery.hpp`,
+decision 0244 A1; a Linux socket's request ends at its write); each DNS answer of the NTP
+service's and the fetcher's
 resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its failure, the
 NTP pool's sources added and replaced, each source's state change and kiss, each step and
 slew of the clock, each mDNS state change and before it the change of addresses that
@@ -482,8 +486,12 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web_host/display_out.hpp`: `display_out`, the display's sink in a
   host's fan-out: each record and each change of the lines' UTC offset, with its instant.
 - `common/include/vtr/web_host/status_line.hpp`: `format_status`, `ntp_sync`.
-- `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns` and the
-  console's widths: a request line's method and path shortened to fit.
+- `common/include/vtr/web_host/request_line.hpp`: `fitted_text`, `escaped_columns`,
+  `fitted_request` and the console's widths: a request line's method and path shortened to
+  fit.
+- `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
+  `deliveries`: a connection's operation, and request ends held until their responses'
+  last bytes are sent (decision 0244 A1).
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

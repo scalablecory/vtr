@@ -3,6 +3,7 @@
 // (the web-app's public TEST credentials; never deploy them) and no web::ntp, and serves:
 //
 //   /             the greeting
+//   /big          32 KiB of text, more than TCP sends before an acknowledgment
 //   /fetch        an awaited route: the Date of upstream.test's answer, found by name
 //                 through the host's fetcher (502 when the fetch fails)
 //   /fetch/fail   an awaited route that throws once its fetch ends
@@ -24,6 +25,8 @@
 // web::mdns("uncovered"), a name the credentials' leaf does not cover, and the host panics
 // at start (hello_web_uncovered_linux). It passes web::connection_limit, which the HTTPS
 // server's connection budget reads.
+#include <array>
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
@@ -48,6 +51,16 @@
 namespace web = vtr::web;
 
 std::string_view hello() { return "Hello from vtr!\n"; }
+
+// A body larger than TCP's first congestion window, so its last bytes wait for the client's
+// acknowledgments (the twin's "a request ends when its response's last byte is sent").
+constexpr std::size_t big_bytes = 32 * 1024;
+constexpr auto big_body = [] {
+  std::array<char, big_bytes> text{};
+  text.fill('v');
+  return text;
+}();
+std::string_view big() { return {big_body.data(), big_body.size()}; }
 
 // The fetcher a handler names: with web::ipv6 web::fetcher6 (AAAA and A, either family),
 // without it web::fetcher (the web-host README, "Fetching").
@@ -82,14 +95,14 @@ vtr::task<void> ticks(web::event_writer& events) {
       co_return;
 }
 
-using api = web::routes<web::get<"/", hello>, web::get<"/fetch", fetch>,
+using api = web::routes<web::get<"/", hello>, web::get<"/big", big>, web::get<"/fetch", fetch>,
                         web::get<"/fetch/fail", fetch_fail>, web::events<"/ticks", ticks>,
                         web::events<"/log", web::log_stream>>;
 
 // The live log's ring: small, so a stream falls behind a burst of a few requests, but as
 // large as one connection's records (its start and end, a fetching request's start, its
-// fetch's and its lookup's starts and ends, the fetch's progress, the request's "sending"
-// and its end), which one drain writes, and two such requests' lines.
+// fetch's and its lookup's starts and ends, the fetch's progress and the request's end),
+// which one drain writes, and two such requests' lines.
 constexpr web::live_log live{.records = 16};
 
 int vtr::platform::app_main() noexcept {

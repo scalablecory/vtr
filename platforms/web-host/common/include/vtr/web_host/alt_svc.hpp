@@ -12,10 +12,12 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
@@ -99,15 +101,22 @@ private:
   std::string_view h3_; // tls_'s field value
 };
 
+class connection_watch; // <vtr/web_host/delivery.hpp>
+
 // `Handler` with `fields` on every response (http::fielded_handler); it answers, streams,
-// pulls and fails as `Handler` does. Both must outlive it. `Handler` puts none of its own.
+// pulls and fails as `Handler` does. Both must outlive it. `Handler` puts none of its own. A
+// handler that makes copies for the connections the event log follows (logged_handler's
+// with_connection) is held as a copy, so this makes such copies too; any other by pointer.
 template <class Handler>
 class announced_handler {
   static_assert(!http::fielded_handler<Handler>, "the host's fields replace none of the handler's");
+  static constexpr bool follows = requires(const Handler& h, connection_watch& conn) {
+    { h.with_connection(conn) } -> std::same_as<Handler>;
+  };
 
 public:
   announced_handler(Handler& handler, const http::prepared_view& fields) noexcept
-      : handler_(&handler), fields_(&fields) {}
+      : handler_(held_of(handler)), fields_(&fields) {}
 
   static constexpr bool pulls_body = http::pulling_handler<Handler>;
   using prepared_heads = http::heads_of_t<Handler>;
@@ -116,12 +125,12 @@ public:
   template <class... Args>
     requires requires(Handler& h, Args&&... args) { h(std::forward<Args>(args)...); }
   decltype(auto) operator()(Args&&... args) {
-    return (*handler_)(std::forward<Args>(args)...);
+    return inner()(std::forward<Args>(args)...);
   }
   bool streams(const http::request_head& head) const noexcept
     requires(http::mixed_handler<Handler>)
   {
-    return handler_->streams(head);
+    return inner().streams(head);
   }
   // Streams as `Handler` does, in each form it has (with the peer,
   // http::peer_streaming_handler).
@@ -130,28 +139,63 @@ public:
                       const Peer&... peer) { h.stream(head, body, out, peer...); }
   vtr::task<void> stream(const http::request_head& head, Body& body, Out& out,
                          const Peer&... peer) {
-    return handler_->stream(head, body, out, peer...);
+    return inner().stream(head, body, out, peer...);
   }
   void on_failure(const http::request_head& head, const std::exception* thrown) noexcept
     requires requires(Handler& h) { h.on_failure(head, thrown); }
   {
-    handler_->on_failure(head, thrown);
+    inner().on_failure(head, thrown);
   }
   void failure_response(const http::request_head& head, const std::exception* thrown,
                         http::response& rs) noexcept
     requires requires(Handler& h) { h.failure_response(head, thrown, rs); }
   {
-    handler_->failure_response(head, thrown, rs);
+    inner().failure_response(head, thrown, rs);
   }
   [[nodiscard]] auto unix_time() const noexcept
     requires requires(const Handler& h) { h.unix_time(); }
   {
-    return handler_->unix_time();
+    return inner().unix_time();
   }
   [[nodiscard]] http::prepared_view always_fields() const noexcept { return *fields_; }
+  // A copy for one connection the event log follows (`Handler`'s with_connection copy in
+  // it); `conn` must outlive it.
+  [[nodiscard]] announced_handler with_connection(connection_watch& conn) const noexcept
+    requires follows
+  {
+    announced_handler copy = *this;
+    copy.handler_ = handler_.with_connection(conn);
+    return copy;
+  }
+  // The HTTP/1.1 server's hook, passed on (logged_handler::response_written).
+  void response_written() noexcept
+    requires requires(Handler& h) { h.response_written(); }
+  {
+    inner().response_written();
+  }
 
 private:
-  Handler* handler_;
+  using held_type = std::conditional_t<follows, Handler, Handler*>;
+  static held_type held_of(Handler& handler) noexcept {
+    if constexpr (follows)
+      return handler;
+    else
+      return &handler;
+  }
+  Handler& inner() noexcept {
+    if constexpr (follows)
+      return handler_;
+    else
+      return *handler_;
+  }
+  const Handler& inner() const noexcept {
+    if constexpr (follows)
+      return handler_;
+    else
+      return *handler_;
+  }
+
+  held_type handler_; // the handler, or a copy of it when it follows connections
   const http::prepared_view* fields_;
 };
 
@@ -167,6 +211,15 @@ public:
       : announced_handler<Handler>(handler, fields), value_(value) {}
 
   [[nodiscard]] std::string_view alt_svc() const noexcept { return value_; }
+  // announced_handler's, keeping `value`.
+  [[nodiscard]] h3_announced_handler with_connection(connection_watch& conn) const noexcept
+    requires requires(const announced_handler<Handler>& base) { base.with_connection(conn); }
+  {
+    h3_announced_handler copy = *this;
+    static_cast<announced_handler<Handler>&>(copy) =
+        announced_handler<Handler>::with_connection(conn);
+    return copy;
+  }
 
 private:
   std::string_view value_;

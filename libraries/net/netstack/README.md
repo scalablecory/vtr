@@ -284,6 +284,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
+- `include/vtr/net/detail/stack_waits.hpp`: `wait_node` (a suspended socket operation),
+  the slots' `handle_id` and the stack's fixed delays and queue sizes.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
   `tcp6_connect` and `ping`, declared in `stack` and defined there.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
@@ -635,13 +637,17 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
   application close reports late-data loss to its peer; shutdown_write retains reads.
   Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
-- `netstack_test` (68 cases): two or three simulated hosts on a shared segment
+- `netstack_test` (73 cases): two or three simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract
   suites, also over loss, duplication, jitter and corruption (the abort cases on a clean
   link only: a lost RST is not sent again); ARP, ICMP, hostile frames, slot recycling.
   Owned writes (`tests/netstack_owned_test.cpp`): a stalled reader holds one unsent lease
   beside what its window took, small writes none, a peer that stops acknowledging its
-  window's worth until retransmission gives up, and a download keeps its rate. Local
+  window's worth until retransmission gives up, and a download keeps its rate. A send
+  watch (`tests/netstack_watch_test.cpp`) reports a write sent with it and its later
+  acknowledgment, nothing once unset or after unsetting itself (the next watch still
+  called), nothing of another connection, and a gone or closed connection once with no
+  marks. Local
   close/abort end pending empty reads and blocked writes while the peer stays open; queued
   direct-read delivery survives cancellation and local detach. A read woken by direct
   delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
