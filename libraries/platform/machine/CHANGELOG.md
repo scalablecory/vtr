@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/machine/transfers.hpp` (decision 0250): `transfers`, a driver's buffers that are with
+  its device. Nothing but the driver's word that the device is done or stopped gives one
+  back: not a return, an exception or a cancelled coroutine. It has the barriers, and
+  refuses a buffer that shares a cache line. New hazards: "`transfers` believes the
+  driver", "a pool that ends after a driver which did not stop its device" and "a borrowed
+  buffer has no owner to keep it from".
+- `dma_error::shares_a_line`, which `transfers` gives. A `switch` over `dma_error` without
+  a `default` needs the case; there was none outside this library.
+- `console_on`, a console on a `serial_line`. `board_check`, what a new board still lacks.
+  `testing::cached_memory`, a board's memory behind a cache.
 - `vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain for the tests of
   drivers, and `host_dma_ref` for an object that copies its domain. The models of `e1000`,
   `cadence`, `nvme` and `virtio` each had a copy.

@@ -1,11 +1,12 @@
 # machine: the ground that drivers stand on
 
-You bring up a board, or write a driver that is to run on more than one. Then you meet two
-faults that are a pain to find with the hardware on the desk: a console that hangs the
-whole system because nobody reads it, and a buffer in which the device's data has not
-arrived although the transfer succeeded. This library has the parts that prevent both, and
-the short list of things that a board must offer for a driver to run on it. If you write
-an application, you will not need it: the driver that you use brings it along.
+You bring up a board, or write a driver that is to run on more than one. Then you meet
+three faults that are a pain to find with the hardware on the desk: a console that hangs
+the whole system because nobody reads it, a buffer in which the device's data has not
+arrived although the transfer succeeded, and one into which a device writes long after you
+gave up on it. This library has the parts that prevent them, and the short list of things
+that a board must offer for a driver to run on it. If you write an application, you will
+not need it: the driver that you use brings it along.
 
 ## A first program
 
@@ -15,14 +16,11 @@ This is a console on a serial port. In the middle of it somebody closes the term
 ```cpp
 // A console on a serial port, and what it costs when the far end stops reading. Port and far end
 // are simulated, with a clock of their own.
-#include <array>
-#include <charconv>
 #include <cstdint>
 #include <print>
 #include <string>
 #include <string_view>
-#include <vtr/machine/machine.hpp>
-#include <vtr/machine/serial_line.hpp>
+#include <vtr/machine/console_on.hpp>
 
 namespace machine = vtr::machine;
 
@@ -51,39 +49,9 @@ struct uart {
   void pause() noexcept { wire->pass_1us(); }
 };
 
-class console {
-public:
-  explicit console(far_end& wire) : line_(uart{&wire}) {}
-  void write(std::string_view text) {
-    // Before each text: starts its wait, and says what was lost if the port takes text again.
-    if (const std::uint64_t lost = line_.begin()) {
-      std::array<char, 20> digits; // no heap: a console is written to where there is none
-      const auto end = std::to_chars(digits.data(), digits.data() + digits.size(), lost).ptr;
-      put("[");
-      put(std::string_view(digits.data(), end));
-      put(" characters lost]\n");
-      line_.not_told(lost); // for next time, if the port has stalled on that very message
-    }
-    put(text);
-  }
-  // For a panic: waits for a stalled port once more.
-  void last_words(std::string_view text) {
-    line_.try_again();
-    write(text);
-  }
-
-private:
-  void put(std::string_view text) {
-    for (const char c : text)
-      line_.put(c);
-  }
-  machine::serial_line<uart> line_;
-};
-static_assert(machine::console<console>);
-
 int main() {
   far_end wire;
-  console out(wire);
+  machine::console_on out(uart{&wire});
   const auto timed = [&](std::string_view what, std::string_view text) {
     const std::uint64_t start = wire.now_us;
     out.write(text);
@@ -129,69 +97,196 @@ long may a text wait, and what to do between two looks. Use a clock that goes on
 interrupts off: a console is written to there too, and with a clock that stands still the
 wait has no end. And use a fine one, that counts microseconds: with a tick each
 millisecond, the sums below come out as zero or so, and a long text is cut off on a port
-that works. `console` is yours as well, and the same for each port: `begin()` before
-each text, `put` for each character, which also turns `\n` into `\r\n`. It is for one
-context at a time, so two cores need a lock around it.
+that works. `console_on` is the rest: `write(text)`, with `\n` sent as `\r\n`. It is for
+one context at a time, so two cores need a lock around it.
 
 A slow far end is not a dead one. The bound is for all the waiting in a text, and each
 character that gets through earns a 64th of it back. So with 100 ms a port that takes a
 character each 1.5 ms (6,400 baud) never runs out, however long the text. It also means
 that a port which takes one now and then holds a text of 4,096 characters for up to 6.5 s.
 A panic's text is worth one wait more, also on a port that has stalled: that is what
-`last_words` is for.
+`last_words(text)` is for.
 
 Link `vtr::machine`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Give a device a buffer that it can reach
+## Give a device a buffer, and get it back
 
 A device that reads and writes memory by itself (DMA) may count addresses its own way, may
 reach only part of the memory, and on many Arm boards does not see what is in the
-processor's cache. A `dma_domain` is memory as one device sees it. The driver asks it for
-each address, and says when the device is done:
+processor's cache. And it does not notice when you stop waiting for it. A driver keeps
+its `transfers`, and those take care of the four. This is one for a disk:
 
 <!-- example: examples/machine_dma.cpp#driver -->
 ```cpp
-// Reads a sector into an empty buffer. Null, or why not.
-template <machine::dma_domain Memory>
-const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
-  if (buffer.size() != 0 || buffer.tailroom() < 512)
-    return "not empty, or too small";
-  if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers
-    return "shares a cache line with other data";
-  const auto direction = machine::dma_direction::from_device;
-  const auto address = memory.map(buffer, direction);
-  if (!address)
-    return "out of the disk's reach";
-  device.read(*address);
-  memory.unmap(buffer, direction);
-  buffer.commit(512);
-  return nullptr;
-}
+template <machine::dma_domain Memory, machine::device_order Order>
+class disk_driver {
+public:
+  disk_driver(disk& device, Memory& memory) : disk_(device), transfers_(memory) {}
+  ~disk_driver() { stop(); } // before the buffers go
 
-// Writes the first sector of the buffer. The device changes nothing there, so it may share lines.
-template <machine::dma_domain Memory>
-bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
-  if (buffer.size() < 512)
-    return false;
-  const auto address = memory.map(buffer, machine::dma_direction::to_device);
-  if (!address)
-    return false;
-  device.write(*address);
-  memory.unmap(buffer, machine::dma_direction::to_device);
-  return true;
-}
+  // Reads a sector into `buffer`, which stays the caller's if the disk cannot have it.
+  std::expected<vtr::lease, const char*> read_sector(vtr::lease& buffer) {
+    if (buffer.tailroom() < 512)
+      return std::unexpected("no buffer, or too small");
+    auto transfer = transfers_.device_writes(buffer);
+    if (!transfer)
+      return std::unexpected(describe(transfer.error()));
+    transfer->give([&](vtr::dma_addr to) { disk_.read(to); });
+    if (!disk_.done) // a real driver waits here, and only so long
+      return std::unexpected("the disk does not answer");
+    return transfer->received(512);
+  }
+
+  // The disk writes nothing after its reset: now the buffers that it had can go back.
+  void stop() {
+    disk_.reset();
+    transfers_.device_stopped();
+  }
+  std::size_t held_back() const { return transfers_.held_back(); }
+
+  // Writes the first sector of `buffer`. Null, or why not.
+  const char* write_sector(vtr::lease buffer) {
+    if (buffer.size() < 512)
+      return "less than a sector";
+    auto transfer = transfers_.device_reads(buffer);
+    if (!transfer)
+      return describe(transfer.error());
+    transfer->give([&](vtr::dma_addr from) { disk_.write(from); });
+    if (!disk_.done)
+      return "the disk does not answer";
+    transfer->finished(); // and the buffer goes back to its pool
+    return nullptr;
+  }
+
+private:
+  disk& disk_;
+  machine::transfers<Memory, Order, 4> transfers_; // at most four at a time
+};
 ```
 
-All of it comes from `vtr/machine/machine.hpp`, and the test for shared lines from
-`vtr/machine/dma_lines.hpp`. A `vtr::lease` is a buffer with its owner's name on it, from
-the library `buffer`: `bytes()` are the filled ones, `append(n)` gives you room to fill,
-and `commit(n)` counts as filled what a device has written after them. The address from
-`map` is that of the first filled byte, or of the first free one in an empty buffer. Its
-`value` is the number for the device's register.
+**From `give` on the buffer is the device's, whatever you do.** You can return, an
+exception can go through, a coroutine that waits there can be cancelled: the buffer does
+not go back to its pool, where the next user would find the device writing into it. Two
+sentences only bring it back, and you say them:
 
-The direction says what a board without coherent devices has to do:
+- **"It is done":** `received(count)` for a device that wrote, `finished()` for one that
+  read.
+- **"It has stopped":** `device_stopped()`, after a reset that ends all of the device's
+  accesses to memory. The device's manual says which reset does. The processor's last
+  write to a register may still be on its way, so read one of the device's registers
+  first.
+
+Nobody can check them for you. Say one too early, and the device writes into somebody
+else's memory after all. That is why `stop()` stands beside `read_sector`: if you copy the
+one, you need the other.
+
+This is how it goes, with a disk that answers and one that does not:
+
+<!-- example: examples/machine_dma.cpp#use -->
+```cpp
+// The disk reaches the first 4 KiB of the memory, and calls them 0xc0000000.
+machine::linear_dma_domain<ram> memory({ram::start, disk_start, 4096});
+vtr::buffer_pool pool(ram::bytes().first(2048), 512, 2);
+disk_driver<decltype(memory), ram::order> driver(device, memory);
+
+const auto read_into = [&](const char* what, vtr::lease buffer) {
+  const auto sector = driver.read_sector(buffer);
+  std::println("{}: {}", what, sector ? text(sector->bytes()) : sector.error());
+};
+read_into("a buffer", pool.try_acquire());
+read_into("one at 3080", vtr::lease::borrow(ram::bytes().subspan(3080, 512)));
+read_into("one at 4096", vtr::lease::borrow(ram::bytes().subspan(4096, 512)));
+
+device.slow = true;
+read_into("a slow disk", pool.try_acquire());
+std::println("with the disk: {}; the pool has {} of 2", driver.held_back(), pool.available());
+
+auto other = pool.try_acquire(); // somebody else's work goes on
+std::memcpy(other.append(512).data(), "my notes", 8);
+device.finish(); // too late, and into a buffer that nobody else has
+std::println("the other buffer: {}", text(other.bytes()));
+
+driver.stop();
+std::println("after a reset: {}; the pool has {} of 2", driver.held_back(), pool.available());
+if (driver.write_sector(std::move(other)) == nullptr)
+  std::println("on the disk: {}", std::string_view(device.sector, 8));
+```
+
+<!-- output: examples/machine_dma.out -->
+```text
+a buffer: sector 7
+one at 3080: the buffer shares a cache line with other data
+one at 4096: the device cannot reach this memory
+a slow disk: the disk does not answer
+with the disk: 1; the pool has 1 of 2
+the other buffer: my notes
+after a reset: 0; the pool has 1 of 2
+on the disk: my notes
+```
+
+`device_writes` and `device_reads` take the buffer out of your hands, or leave it there
+and say why. `give` calls your function with the address for the device's register. The
+device's data goes behind what the buffer already holds. If you know how much there is
+room for, tell the device; if it claims more, `received` gives you an empty buffer and
+not somebody else's bytes. You get one too if the device was stopped while you waited.
+
+The number at the end of `transfers<Memory, Order, 4>` is how many buffers can be on their
+way at a time. One that you gave up on keeps its place, so a device that never answers
+runs into `exhausted` after four, instead of eating the pool. That is the moment to reset
+it, if you have not before.
+
+## Tell it about your board
+
+`transfers` asks the board for two things. One is how its memory looks to the device, a
+`dma_domain`. `linear_dma_domain` makes one of the board's `dma_memory`, four functions
+that you see below, and of a window: the part of the memory that the device reaches and
+what it calls it. On a board without coherent devices, `clean` and `invalidate` are cache
+instructions, complete when the function returns. Let `invalidate` write changed lines
+back before it drops them, as AArch64's `dc civac` does and this repository uses.
+
+The other is the order of memory and registers, because a processor may let the register
+that starts the device overtake the data. On a board take `vtr::barrier::dma_order`, from
+the component [`barrier`](../../../hal/barrier/USAGE.md). There is no default, since a
+forgotten one shows on no PC.
+
+If you start a new board, let the compiler tell you what is missing:
+
+<!-- example: examples/machine_board.cpp#board -->
+```cpp
+struct my_board {
+  // Each address is mapped at itself, and the devices see the processor's cache.
+  struct dma_memory {
+    static constexpr bool coherent = true;
+    static vtr::phys_addr phys_of(const void* p) noexcept {
+      return vtr::phys_addr{reinterpret_cast<std::uintptr_t>(p)};
+    }
+    static void clean(std::span<const std::byte>) noexcept {}
+    static void invalidate(std::span<const std::byte>) noexcept {}
+  };
+  using console = machine::console_on<standard_output>;
+};
+static_assert(machine::board_check<my_board, machine::has_dma, machine::has_console>);
+```
+
+Leave out the console, and it does not compile: "the board has no type `console`: where
+its texts go". Name the parts that your drivers ask for: `has_dma`, `has_console`, and
+`has_mmio`, which maps a device's registers. For a controller with message-signalled
+interrupts there is one concept more, `interrupt_lines`; the README lists the boards that
+have each.
+
+## Map by hand
+
+`transfers` is for one buffer at a time, handed over and got back. A ring of descriptors
+that driver and device share all the time is mapped once, with `map_static(span)` of the
+domain, and nothing is cleaned for it. A driver that relies on more says so with
+`static_assert(Memory::coherent)`, as this repository's virtio and NVMe drivers do, and
+then does not compile for a board that has less. There, a ring has to be in memory that is
+mapped uncached, or be cleaned entry by entry; the library has no part for that.
+
+For a ring's buffers, call the domain's `map(buffer, direction)` and `unmap` with the same
+two:
 
 | Direction | `map` | `unmap` |
 |---|---|---|
@@ -199,148 +294,46 @@ The direction says what a board without coherent devices has to do:
 | `from_device`: it writes | drops the cache's lines | drops them again |
 | `both` | the two of them | drops them |
 
-A mapping covers the bytes in the buffer and all the room after them, whatever the device
-uses of it, and so must the question to `owns_dma_lines`. When a device is to add to a
-buffer that holds something, give it the address plus `buffer.size()`, and let
-`dma_read_direction(buffer)` pick the direction: what is there already must not be
-dropped. Call `unmap` in each case; on a system that counts its mappings, it gives one
-back.
-
-What `map` and `unmap` do not do is keep the order. On any board, a coherent one too, a
-driver needs `dma_wmb` of the component `barrier` between its last write to memory and the
-register that starts the device, and `dma_rmb` between the read that says that the device
-is done and the first read of its data. The simulated disk works at once, so it needs
-neither.
-
-The board says how its memory looks. `linear_dma_domain` makes a domain of that and of a
-window, the part that the device reaches and what it calls it. On a real board, `phys_of`
-knows the page tables, and `clean` and `invalidate` are cache instructions, complete when
-the function returns. Let `invalidate` write changed lines back before it drops them, as
-AArch64's `dc civac` does and this repository uses: then a driver that forgets to ask for
-shared lines loses less. Here they copy between two arrays, so that a forgotten one shows
-on your PC:
-
-<!-- example: examples/machine_dma.cpp#board -->
-```cpp
-// 8 KiB of memory at 0x80000000, twice: as the processor sees it through its cache, and as it
-// is in the chips. Only clean and invalidate make the two agree, one line of 64 bytes at a time.
-struct board {
-  alignas(64) static inline std::array<std::byte, 8192> cache, chips;
-
-  static constexpr bool coherent = false;
-  static vtr::phys_addr phys_of(const void* p) noexcept {
-    const auto offset = static_cast<const std::byte*>(p) - cache.data();
-    return vtr::phys_addr{0x8000'0000 + static_cast<std::uint64_t>(offset)};
-  }
-  static void clean(std::span<const std::byte> s) noexcept { copy_lines(s, cache, chips); }
-  static void invalidate(std::span<const std::byte> s) noexcept { copy_lines(s, chips, cache); }
-
-private:
-  static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {
-    const auto start = static_cast<std::size_t>(s.data() - cache.data());
-    for (std::size_t at = start / 64 * 64; at < start + s.size(); at += 64)
-      std::memcpy(&to[at], &from[at], 64);
-  }
-};
-```
-
-<!-- example: examples/machine_dma.cpp#use -->
-```cpp
-// The disk reaches the first 4 KiB of the memory, and calls them 0xc0000000.
-machine::linear_dma_domain<board> memory(
-    {vtr::phys_addr{0x8000'0000}, vtr::dma_addr{0xc000'0000}, 4096});
-
-const auto try_at = [&](std::size_t offset) {
-  auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(offset, 512));
-  const char* problem = read_sector(device, memory, buffer);
-  std::println("buffer at {}: {}", offset, problem ? problem : text(buffer.bytes()));
-};
-try_at(1024);
-try_at(1032);
-try_at(4096);
-
-// The driver that nobody should write: the right address, and no map and unmap.
-device.read(vtr::dma_addr{0xc000'0000 + 2048});
-std::println("by hand at 2048: {}", text(std::span(board::cache).subspan(2048)));
-
-auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(1024, 512));
-std::ranges::fill(buffer.append(512), std::byte{'x'});
-if (write_sector(device, memory, buffer))
-  std::println("on the disk: {}", std::string_view(device.sector));
-```
-
-<!-- output: examples/machine_dma.out -->
-```text
-buffer at 1024: sector 7
-buffer at 1032: shares a cache line with other data
-buffer at 4096: out of the disk's reach
-by hand at 2048: --------
-on the disk: xxxxxxxx
-```
-
-The line at 2048 is the fault from the first paragraph. The disk has written its sector,
-and the processor reads what its cache had before. The second line is the same fault in a
-rarer form: when a line of the cache holds the end of your buffer and somebody else's
-counter, one of the two writes can be lost. `owns_dma_lines` finds that before the
-transfer, for lines of 64 bytes, as `machine::dma_line_bytes` says. A processor with
-longer ones needs another answer.
-
-On a board whose devices see the cache (`coherent` is true), the driver's text stays as it
-is, and the maintenance and the test for shared lines are not compiled into it.
-
-Memory that a driver shares with the device all the time, a ring of descriptors, is mapped
-once with `map_static(span)`, and nothing is cleaned for it. A driver that relies on more
-says so with `static_assert(Memory::coherent)`, as this repository's virtio and NVMe
-drivers do, and then does not compile for a board like the one above. There, a ring has to
-be in memory that is mapped uncached, or be cleaned entry by entry; the library has no
-part for that.
+Then what `transfers` did is yours to do: the two barriers, the question
+`owns_dma_lines` before a device writes, which buffers are out, and what becomes of them
+when you stop.
 
 ## When it goes wrong
 
-- `map` answers `dma_error::unaddressable` when any byte of the buffer is outside the
-  window. (A domain that has a limited number of mappings can also say `exhausted`.) The
-  mapping covers the whole room of the buffer, not only the part that you mean to use, so
-  a large buffer at the end of the window is refused for a small read. Copy through a
-  buffer in reach, or give the driver's pool memory that is.
-- Between `map` and `unmap` the buffer is the device's. What you write there can be
-  overwritten, and what you read can be old.
-- A type that is no `dma_domain` stops the compiler at the driver that wants one. Put a
-  `static_assert` beside your type, as the first program does for its console, and it
-  stops there, with the operation that is missing.
+- `shares_a_line`: the buffer begins or ends in the middle of a cache line, and somebody
+  else's counter may be in the rest. One of the two writes could be lost, so a device that
+  writes does not get it. Take buffers from a pool whose memory is aligned to 64 bytes, in
+  sizes that are multiples of it. On a board whose devices see the cache nothing is asked.
+- `unaddressable`: a byte of the buffer is outside the window. All of the buffer's room
+  counts, not only the part that you mean to use. Copy through a buffer in reach, or give
+  the driver's pool memory that is. An empty lease, from a pool that had none, says the
+  same.
+- `exhausted`: all places are taken, or the domain has no mapping left.
+- `held_back()` that grows: your device does not answer, and you have not stopped it.
+- The program panics when the pool ends: a buffer never came back. End the driver before
+  the pool, and let its destructor stop the device first, as above.
+- Memory that you only borrowed, with `lease::borrow`, has no owner to keep it from. It
+  has to outlive the device's use, also after you have given up.
 
 ## Testing your program
 
-Both programs above are tests as they stand. Your driver is a template over the domain,
-so on your PC it takes a model of the board and in the image the board itself. The model
-of a cache is ten lines, and it shows a forgotten `map` on the way out and a forgotten
-`unmap` on the way in each time, where a real cache may have dropped the line by luck.
+Both programs above are tests as they stand. Your driver is a template over the domain
+and the order, so on your PC it takes a model of the board and in the image the board
+itself. `machine::testing::cached_memory<8192>` is such a model: memory that is there
+twice, as the processor sees it through its cache and as the device sees it. If your
+driver goes around `transfers` and forgets to unmap, it reads old bytes there each time,
+where a real cache may have dropped the line by luck. A forgotten barrier it counts:
+`out_of_order()` is 0 at the end of a test. What a processor really does with the order of
+its loads and stores, no model on a PC shows.
+
+If you want to know that each mapping is given back, take `testing::host_dma`, which
+counts them.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It is ready for what it covers: the consoles of this repository's images are
-`serial_line`s, on x86-64, Arm and RISC-V, and its DMA drivers take a `dma_domain`. The
-rest of it is concepts, `mmio_mapper` and `interrupt_lines`, for you to satisfy on a new
-board; the README lists who has done so.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `for (const char c : text)` breaks 1: `serial_line` takes characters, so that each
-  console writes the same `write` around it, the message of what was lost included.
-  Wanted: `machine::console_on<uart>`.
-- `memory.unmap(buffer, direction);` breaks 1: the driver has to come back with the same
-  buffer and the same direction, on each way out. Wanted: a mapping that ends itself,
-  `const auto mapped = memory.map(buffer);`.
-- `if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers`
-  breaks 4: a driver that forgets the question, or asks for too few bytes, compiles, and
-  loses data now and then. Wanted: a `map` that refuses such a buffer.
-- `device.read(*address);` breaks 4: around this line a real driver needs two barriers
-  from another component, and nothing here reminds it. Wanted: a hand-over that has them,
-  `memory.give(buffer, doorbell)`.
-- `static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {`
-  breaks 4: the model of a cache is the best thing in the test, and everyone writes it.
-  Wanted: `machine::testing::cached_memory<8192>`.
-- "implements what its compositions use from this list" breaks 2: what a new board needs
-  is a table in the README. Wanted: a type to start from, that names each part that is
-  still missing.
+It is ready for what it covers. The consoles of this repository's images are
+`serial_line`s, on x86-64, Arm and RISC-V, and its DMA drivers take a `dma_domain`. Those
+drivers have rings and their own record of what is out: none uses `transfers` yet, which
+has run against models only.

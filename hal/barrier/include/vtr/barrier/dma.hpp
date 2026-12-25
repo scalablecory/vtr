@@ -116,4 +116,11 @@ inline void dma_mb() noexcept {
 #endif
 }
 
+// The first two as a type, for portable code that a board tells its barriers
+// (machine::device_order): around the word that starts a device and the one that says it is done.
+struct dma_order {
+  static void before_device() noexcept { dma_wmb(); }
+  static void after_device() noexcept { dma_rmb(); }
+};
+
 } // namespace vtr::barrier
