@@ -16,6 +16,8 @@ vtr_example(NAME parse_first SOURCES examples/parse_first.cpp examples/mail_text
   OUTPUT examples/parse_first.out FOOTPRINT parse)
 vtr_example(NAME parse_check SOURCES examples/parse_check.cpp DEPS parse
   OUTPUT examples/parse_check.out)
+vtr_example(NAME parse_settings SOURCES examples/parse_settings.cpp DEPS parse
+  OUTPUT examples/parse_settings.out)
 if(NOT WIN32) # read(2)
   vtr_example(NAME parse_stream SOURCES examples/parse_stream.cpp DEPS parse
     OUTPUT examples/parse_stream.out DRIVER examples/parse_stream.py)
