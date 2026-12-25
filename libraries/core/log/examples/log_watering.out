@@ -1,0 +1,12 @@
++0.000 I water > #1 night watering of 3 beds
++0.000 I valve > #2 bed 1 open (in #1)
++90.000 I valve < #2 (90.0 s) bed 1 watered
++90.000 I water ~ #1 1 of 3 done
++90.000 I valve > #3 bed 2 open (in #1)
++130.000 D valve bed 2: 2.5 l so far
++180.000 I valve < #3 (90.0 s) bed 2 watered
++180.000 I water ~ #1 2 of 3 done
++180.000 I valve > #4 bed 3 open (in #1)
++220.000 D valve bed 3: 2.5 l so far
++270.000 W valve x #4 (90.0 s) bed 3: no flow, valve stuck
++270.500 I water < #1 (270.5 s) cancelled

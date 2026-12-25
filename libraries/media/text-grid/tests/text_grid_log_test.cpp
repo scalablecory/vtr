@@ -172,6 +172,58 @@ TEST_CASE("log sink: the level letter, the category and a warning's message take
   CHECK(attr_at(g, 2, 16) == warn);
 }
 
+namespace {
+// One request with a child lookup, on logger `lg`: a start, the child's start and failed
+// end, a progress, the request's end, at the instants the clock gives them.
+template <class Logger>
+void request_with_lookup(Logger& lg, manual_clock& clock) {
+  auto request = lg.template start<log::cat::http, "GET {path}">(std::string_view("/now"));
+  auto lookup =
+      lg.template start<log::cat::dns, "A {name}">(request.id(), std::string_view("up.test"));
+  clock.at = clock.at + time::milliseconds(14);
+  lookup.template failed<"no such name">();
+  request.template progress<"retrying">();
+  clock.at = clock.at + time::milliseconds(29);
+  request.template done<"{code}">(std::uint16_t{502});
+}
+} // namespace
+
+TEST_CASE("log sink: an operation's lines are the console's: mark, number, parent and time") {
+  both b;
+  b.clock.at = time::instant{} + time::milliseconds(1204);
+  request_with_lookup(b.display, b.clock);
+  b.clock.at = time::instant{} + time::milliseconds(1204);
+  request_with_lookup(b.console, b.clock);
+  b.drain();
+  std::string rows;
+  for (std::uint32_t row = 1; row <= 5; ++row)
+    rows += row_text(b.fx.screen, row) + "\n";
+  CHECK_EQ(rows, b.console_text);
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+1.204 I http > #1 GET /now"));
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string("+1.204 I dns  > #2 A up.test (in #1)"));
+  CHECK_EQ(row_text(b.fx.screen, 3), std::string("+1.218 W dns  x #2 (14 ms) no such name"));
+  CHECK_EQ(row_text(b.fx.screen, 4), std::string("+1.218 I http ~ #1 retrying"));
+  CHECK_EQ(row_text(b.fx.screen, 5), std::string("+1.247 I http < #1 (43 ms) 502"));
+  CHECK_EQ(row_text(b.fx.screen, 6), std::string());
+}
+
+TEST_CASE("log sink: an operation's mark takes its kind's colour, its number is plain") {
+  both b;
+  request_with_lookup(b.display, b.clock);
+  b.drain();
+  const grid& g = b.fx.screen;
+  const auto mark = [](log::kind what) {
+    return attribute{static_cast<color>(log::kind_color(what)), color::black};
+  };
+  // "+0.000 I http > #1 ...": the mark at 14, its number from 16.
+  CHECK(attr_at(g, 1, 14) == mark(log::kind::start));
+  CHECK(attr_at(g, 1, 16) == attribute{});
+  CHECK(attr_at(g, 3, 14) == mark(log::kind::failed));
+  CHECK(attr_at(g, 4, 14) == mark(log::kind::progress));
+  CHECK(attr_at(g, 5, 14) == mark(log::kind::done));
+  CHECK(attr_at(g, 5, 16) == attribute{});
+}
+
 TEST_CASE("log sink: lines show UTC once an offset is set, uptime again once cleared") {
   both b;
   // 1970-01-02 03:04:05.678 UTC at instant 0.

@@ -53,6 +53,8 @@ import urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..', '..'))
 sys.path.insert(0, os.path.join(ROOT, 'tools', 'netns'))
+sys.path.insert(0, HERE)
+import log_lines  # noqa: E402
 import netns  # noqa: E402
 import run_dir  # noqa: E402
 
@@ -94,9 +96,11 @@ RUNS = [
      LOCAL_FAILED + [('I', POOL, NO_DATA), ('I', POOL, '→ 127.0.0.1')]),
 ]
 RCODES = {'nxdomain': 3, 'servfail': 2, 'refused': 5}
-# An event log dns line: the uptime (+S.mmm; the clock is never set here), the level, and
-# "NAME: TEXT" or "NAME → ADDRESS".
-LOGGED = re.compile(r'^\+\d+\.\d{3} ([A-Z]) dns  ([^\s:]+):? (.*)$', re.M)
+# An event log dns lookup's end, undecorated (log_lines.py): the uptime (+S.mmm; the clock
+# is never set here), the level, "NAME: TEXT" or "NAME → ADDRESS", and the lookup's time.
+# A lookup's start (`>`) is not one.
+LOGGED = re.compile(r'^\+\d+\.\d{3} ([A-Z]) dns  (?![>~] )([^\s:]+):? (.*) ' +
+                    log_lines.ELAPSED + '$', re.M)
 
 
 def question(msg):
@@ -307,7 +311,7 @@ def stop_problem(run, proc):
     if code != 0:
         return 'exit status %d after SIGTERM, wanted 0' % code
     logged = proc.stderr.read()
-    if LOGGED.findall(logged) != logged_wanted:
+    if LOGGED.findall(log_lines.undecorated(logged)) != logged_wanted:
         return 'the event log %r, wanted the dns lines %r' % (logged[-2000:], logged_wanted)
     print('now_linux (%s): exit 0; the event log %r' % (name, logged_wanted))
     return None

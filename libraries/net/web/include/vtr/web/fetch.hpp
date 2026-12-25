@@ -32,10 +32,13 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/web/cause.hpp>
 
 namespace vtr::web {
 
-// How a get ended.
+// How a get ended. The host's event log names them by value, in this order
+// (platforms/web-host/common/include/vtr/web_host/event_log.hpp's describe_fetch): change
+// both.
 enum class fetch_status : std::uint8_t {
   ok,               // a response, whatever its status (`fetched::code`), its body whole
   name_not_found,   // the name does not exist or has no address
@@ -82,6 +85,32 @@ struct fetch_stats {
   http::client_stats client{}; // every get's client, summed as each get ends
 };
 
+// A get's operation in the host's event log (decision 0244), as the fetcher's hook carries
+// it from the get's start to its end: the host's values (log::op_parts), opaque here.
+struct fetch_trace {
+  std::uint32_t id = 0, parent = 0;
+  std::int64_t started_ns = 0;
+};
+
+// What a get reports on the way (fetch_hook::stepped).
+enum class fetch_step : std::uint8_t {
+  connected, // the name resolved and a connection made: the request goes next
+};
+
+// Where a fetcher reports each get (report_to): a context and function pointers, each
+// tested before its call, so the type of web::fetcher does not depend on the host's event
+// log. `started` at the get's start, with the cause the handler gave (cause.hpp), the host,
+// port and target; `stepped` at each fetch_step; `ended` once, with what the get gave, or
+// null when it ended by a throw or by its frame's destruction. All noexcept, on the get's
+// core. Unset (the default), each get pays a test of `started`.
+struct fetch_hook {
+  void* context = nullptr;
+  fetch_trace (*started)(void* context, cause parent, const char* host, std::uint16_t port,
+                         std::string_view target) noexcept = nullptr;
+  void (*stepped)(void* context, fetch_trace& trace, fetch_step step) noexcept = nullptr;
+  void (*ended)(void* context, fetch_trace& trace, const fetched* got) noexcept = nullptr;
+};
+
 // Gets over `Connector` (dns::connector over a host's resolver and stream source) with
 // `Timers`; each get's two buffers (request and response) come from `pool`, whose
 // buffers must hold a response head and fetch_config's request head. The connector,
@@ -99,20 +128,50 @@ public:
 
   [[nodiscard]] const fetch_stats& stats() const noexcept { return stats_; }
 
+  // Where each get is reported from now on (fetch_hook; the host, once its event log is
+  // built). Its context must outlive every get.
+  void report_to(const fetch_hook& hook) noexcept { hook_ = hook; }
+
   // GET `target` (origin-form: "/path?query") from `host` (a host name, NUL-terminated,
   // also sent as the Host field, with `port` when it is not 80). The Date field and body
   // are copied into `into` (the request's arena), which must outlive their use. `stop`
   // ends the get at any point: the connection is closed and the get ends canceled.
+  // `parent`: the operation the get is done for (a handler's web::cause), for the report.
   // Throws: what the connector throws (none of this tree's; `std::bad_alloc` for a frame).
   vtr::task<fetched> get(const char* host, std::uint16_t port, std::string_view target,
-                         alloc::arena& into, io::cancel_token stop) {
+                         alloc::arena& into, io::cancel_token stop, cause parent = {}) {
     ++stats_.gets;
-    fetched out = co_await exchange(host, port, target, into, stop);
+    traced trace(&hook_);
+    if (hook_.started != nullptr)
+      trace.trace = hook_.started(hook_.context, parent, host, port, target);
+    fetched out = co_await exchange(host, port, target, into, stop, trace);
     ++(out.status == fetch_status::ok ? stats_.ok : stats_.failed);
+    trace.end(&out);
     co_return out;
   }
 
 private:
+  // A get's report (fetch_hook): ended once, by end() or, after a throw or the frame's
+  // destruction, by the destructor with nothing.
+  struct traced {
+    const fetch_hook* hook; // the fetcher's
+    fetch_trace trace{};    // what the hook's started gave
+    bool ended = false;     // set by end
+    explicit traced(const fetch_hook* h) noexcept : hook(h) {}
+    traced(const traced&) = delete;
+    traced& operator=(const traced&) = delete;
+    ~traced() { end(nullptr); }
+    void step(fetch_step s) noexcept {
+      if (hook->stepped != nullptr)
+        hook->stepped(hook->context, trace, s);
+    }
+    void end(const fetched* got) noexcept {
+      if (!ended && hook->ended != nullptr)
+        hook->ended(hook->context, trace, got);
+      ended = true;
+    }
+  };
+
   // Closes the stream when the caller's stop is requested, so a pending read or write
   // ends at once (the client's own deadlines take no token).
   struct closer : io::cancel_registration {
@@ -185,7 +244,7 @@ private:
   };
 
   vtr::task<fetched> exchange(const char* host, std::uint16_t port, std::string_view target,
-                              alloc::arena& into, io::cancel_token stop) {
+                              alloc::arena& into, io::cancel_token stop, traced& trace) {
     fetched out;
     if (!cfg_.valid()) {
       out.status = fetch_status::invalid_request;
@@ -196,6 +255,7 @@ private:
       out.status = from_connect(conn.status);
       co_return out;
     }
+    trace.step(fetch_step::connected);
     stream_type& stream = *conn.stream;
     closer on_stop;
     on_stop.stream = &stream;
@@ -270,6 +330,7 @@ private:
   buffer_pool* pool_;
   fetch_config cfg_;
   fetch_stats stats_{};
+  fetch_hook hook_{}; // set by report_to; unset, nothing is reported
 };
 
 } // namespace vtr::web

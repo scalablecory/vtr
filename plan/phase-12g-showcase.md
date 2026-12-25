@@ -1890,21 +1890,45 @@ line), each part's absence still proven by a footprint gate.
 
     Claude's reading, the design the mockup shows (the lead, 2026-12-24); a decision
     record for the breadcrumb format comes first, a proposal until the owner accepts it:
-    - [ ] (j1) Breadcrumbs in `libraries/core/log`: an operation emits `start` (id,
-          time, category, text, parent id), `progress` (id, a short state) and `end`
-          (id, time, result) records into the log's stream; its token lives in the
-          coroutine frame and allocates nothing, and its destructor writes `end`
-          ("cancelled") so no line is left open. Filtered as log records are: compiled
-          out by category and level (the token an empty type, no clock read, the image
-          unchanged) and off at run time by the same per-category level (one branch, an
-          inert token); an operation started while on always ends. A benchmark of ns per
-          start and end in each mode in log's README; footprint +0 when compiled out.
-          The console prints the breadcrumbs as lines tied by id.
-    - [ ] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
+    - [x] (j1) Breadcrumbs in `libraries/core/log` (decision 0244, proposed): an operation
+          emits `start` (id, time, category, text, parent id), `progress` (id, a short
+          state) and `end` (id, time, result) records into the log's stream; its token
+          lives in the coroutine frame and allocates nothing, and its destructor writes
+          `end` ("cancelled") so no line is left open. Filtered as log records are:
+          compiled out by category and level (the token an empty type, no clock read, the
+          image unchanged) and off at run time by the same per-category level (one branch,
+          an inert token); an operation started while on always ends. A benchmark of ns
+          per start and end in each mode in log's README; footprint +0 when compiled out.
+          The console prints the breadcrumbs as lines tied by id. Landed: `operation.hpp`
+          (start, progress, done, failed, cancelled; `release`/`resume`), `level_slots`
+          and `set_level`, the console's and text-grid's marked lines,
+          `log_operation_test` (15 cases), `log_refused_8`/`_9`, `log_watering` in
+          USAGE.md, the 32-bit freestanding probe; log_bench: an operation 12.6 ns, 0.4
+          off at run time, 0.3 compiled out (README); hello_minimal +0.
+    - [x] (j2) hello-web's operations instrumented: DHCP exchanges, DNS lookups, NTP
           queries, mDNS probes and answers, TLS handshakes, HTTP requests and the
           upstream fetch, each with its parent (a request's lookup, connect, handshake
           and fetch under it). The `dhcp` and `dns` lines go in with the PC's claims
-          (plan/claims.md).
+          (plan/claims.md). Landed in the host seams, the protocol libraries log-free
+          (callbacks defaulted to nothing: dhcp's `state_changed`, mdns's `probe_sent`,
+          ntp's `replied`, web's `fetch_hook`); parents explicit (`web::cause`, `get`'s
+          `parent`); hello.cpp sets NTP to debug through `event_log_levels`, and a twin
+          changes it while running; the events twin checks a request with its fetch and
+          the fetch's lookup; the twins fail on a ring drop (peak 18 of 64).
+      - [ ] A fetch's DNS lookup has no parent: `dns::connector` carries no context from
+            the get to its resolver, so the lookup shows as a top-level operation.
+      - [ ] A body route's handler gets cause 0 (the pulled path sets no cause_source).
+      - [ ] The TLS handshake and the connection's lookup are not under a request (the
+            handshake precedes it); the fetch's connect is a step, not an operation.
+      - [ ] Every `web::basic_fetcher` carries a `fetch_hook` (four words) and tests it once
+            per get even without the event log; hello_web grew +20,968 symbol bytes
+            (kvm-x86_64; +18,878 on qemu-aarch64), its EFI file 1,701,888 -> 1,720,832.
+      - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
+      - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
+            announcing) is an operation.
+      - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
+            responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
+            fail, so a mutant telling the observer there survives.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an

@@ -13,6 +13,13 @@ namespace web_app {
 struct host_https_reports {
   vtr::log::linux_stderr::fd_out output = vtr::log::linux_stderr::fd_out::never_blocking();
   unsigned emitted = 0;
+  // A handshake's operation (reports.hpp's handshake_started): none, so the server's frame
+  // holds an empty token.
+  struct no_operation {};
+  template <class... Args>
+  static no_operation handshake_started(const Args&...) noexcept {
+    return {};
+  }
   template <class... Args>
   void handshake(const Args&...) const noexcept {}
   template <class... Args>

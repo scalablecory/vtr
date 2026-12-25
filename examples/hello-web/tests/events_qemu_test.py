@@ -113,7 +113,9 @@ def exercise(address, upstream, out, guest):
     lines = plain(out)
     if len(re.findall(r'GET /fetch/fail HTTP/1.1 threw: 500', lines)) != 1:
         raise RuntimeError('awaited throw was not logged exactly once')
-    if not re.search(r'dns  upstream\.test → ' + re.escape(HOST_ADDR), lines):
+    # The lookup's end, undecorated (log_lines.py).
+    if not re.search(r'dns  upstream\.test → ' + re.escape(HOST_ADDR),
+                     hello_lab.log_lines.undecorated(lines)):
         raise RuntimeError('missing fetch DNS event')
 
 
@@ -216,11 +218,22 @@ def main():
         fetch(address, upstream)
         wait_for(out, guest, r'(?:GET /fetch HTTP/1.1 200[\s\S]*?){4}',
                  time.monotonic() + 5, 'four completed successful fetch logs')
-        lines = plain(out)
+        # Each request's end, undecorated (log_lines.py): its time after the status.
+        lines = hello_lab.log_lines.undecorated(plain(out))
         for status, count in ((200, 4), (502, 2)):
             if len(re.findall(r'GET /fetch HTTP/1.1 %d ' % status, lines)) != count:
                 raise RuntimeError('fetch status %d not logged exactly %d times' %
                                    (status, count))
+        # The upstream fetch is an operation under the request that made it (decision 0244:
+        # the handler's web::cause): its start names the request's number as its parent.
+        shown = plain(out)
+        parents = set(re.findall(r'^\S+ I http > #(\d+) \S+ GET /fetch HTTP/1\.1$', shown, re.M))
+        children = re.findall(r'^\S+ I http > #\d+ GET upstream\.test/ \(in #(\d+)\)$', shown,
+                              re.M)
+        if not children or not set(children) <= parents:
+            raise RuntimeError('no fetch logged under its request: requests %s, fetches under '
+                               '%s' % (sorted(parents), children))
+        print('events_qemu: %d fetches logged under their requests' % len(children))
     except Exception:
         print(plain(out)[-5000:])
         raise

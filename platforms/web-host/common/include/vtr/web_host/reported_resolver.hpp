@@ -25,10 +25,12 @@ public:
   // Where the answers go from now on (the host, once its event log is built).
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
-  // As Resolver::resolve, and the answer reported.
+  // As Resolver::resolve, and the lookup reported as an operation (decision 0244): its start
+  // before, its answer after.
   vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
+    auto op = reports_.lookup_started(name, type);
     dns::result answer = co_await resolver_->resolve(name, type, stop);
-    reports_.answered(name, type, answer);
+    reports_.answered(op, name, type, answer);
     co_return answer;
   }
 
