@@ -10,7 +10,6 @@
 #pragma once
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <expected>
 #include <optional>
@@ -131,7 +130,7 @@ public:
       apply(*to, std::make_index_sequence<std::tuple_size_v<parts>>());
     // Also what is no number.
     for (float& sample : block)
-      sample = std::abs(sample) <= loudest ? sample : 0.0F;
+      sample = sample >= -loudest && sample <= loudest ? sample : 0.0F;
     chain_->process(block);
     if (!silent) {
       quiet_ = 0;
