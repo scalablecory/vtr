@@ -15,26 +15,6 @@ namespace vtr::dns {
 
 namespace {
 
-// Closes its handle. Opened so that an editor may still replace the file.
-class open_file {
-public:
-  explicit open_file(const std::wstring& path) noexcept
-      : handle_(::CreateFileW(path.c_str(), GENERIC_READ,
-                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
-                              OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr)) {}
-  open_file(const open_file&) = delete;
-  open_file& operator=(const open_file&) = delete;
-  ~open_file() {
-    if (is_open())
-      ::CloseHandle(handle_);
-  }
-  [[nodiscard]] bool is_open() const noexcept { return handle_ != INVALID_HANDLE_VALUE; }
-  [[nodiscard]] ::HANDLE handle() const noexcept { return handle_; }
-
-private:
-  const ::HANDLE handle_;
-};
-
 std::uint64_t joined(::DWORD high, ::DWORD low) noexcept { return std::uint64_t{high} << 32 | low; }
 
 // `given` as Windows wants it, or where Windows itself has its hosts file.
@@ -56,6 +36,43 @@ std::wstring path_of_hosts(std::string_view given) {
 
 } // namespace
 
+system_file::identity system_file::look_at(const std::wstring& path) noexcept {
+  ::WIN32_FILE_ATTRIBUTE_DATA is{};
+  if (!::GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &is))
+    return {};
+  return {.size = joined(is.nFileSizeHigh, is.nFileSizeLow),
+          .created = joined(is.ftCreationTime.dwHighDateTime, is.ftCreationTime.dwLowDateTime),
+          .written = joined(is.ftLastWriteTime.dwHighDateTime, is.ftLastWriteTime.dwLowDateTime)};
+}
+
+// Opened so that an editor may still replace the file.
+system_file::system_file(const std::wstring& path) : was(look_at(path)) {
+  const ::HANDLE opened = ::CreateFileW(path.c_str(), GENERIC_READ,
+                                        FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                        nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (opened != INVALID_HANDLE_VALUE) {
+    handle_ = opened;
+    return;
+  }
+  const ::DWORD why = ::GetLastError();
+  if (why != ERROR_FILE_NOT_FOUND && why != ERROR_PATH_NOT_FOUND)
+    raise<io_failure>(files_error::hosts_unreadable);
+  was = {};
+}
+
+system_file::~system_file() {
+  if (handle_)
+    ::CloseHandle(handle_);
+}
+
+std::size_t system_file::read(std::span<char> into) {
+  ::DWORD got = 0;
+  if (handle_ &&
+      !::ReadFile(handle_, into.data(), static_cast<::DWORD>(into.size()), &got, nullptr))
+    raise<io_failure>(files_error::hosts_unreadable);
+  return got;
+}
+
 system_resolver::system_resolver(iocp::port& port, exec::executor& loop, const random::key& secret,
                                  const system_files& files)
     : system_resolver_base(loop,
@@ -71,44 +88,10 @@ system_resolver::system_resolver(iocp::port& port, exec::executor& loop, const r
   reload();
 }
 
-system_resolver::identity system_resolver::look_at_hosts() const noexcept {
-  ::WIN32_FILE_ATTRIBUTE_DATA is{};
-  if (!::GetFileAttributesExW(hosts_path_.c_str(), GetFileExInfoStandard, &is))
-    return {};
-  return {.size = joined(is.nFileSizeHigh, is.nFileSizeLow),
-          .created = joined(is.ftCreationTime.dwHighDateTime, is.ftCreationTime.dwLowDateTime),
-          .written = joined(is.ftLastWriteTime.dwHighDateTime, is.ftLastWriteTime.dwLowDateTime)};
-}
-
-system_resolver::file system_resolver::read_hosts() const {
-  // Before the text is read, so that a change in between is seen the next time.
-  file out{.was = look_at_hosts()};
-  const open_file from(hosts_path_);
-  if (!from.is_open()) {
-    const ::DWORD why = ::GetLastError();
-    if (why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND)
-      return {};
-    raise<io_failure>(files_error::hosts_unreadable);
-  }
-  constexpr std::size_t part = 16 * 1024;
-  while (true) {
-    const std::size_t before = out.text.size();
-    out.text.resize(before + part);
-    ::DWORD got = 0;
-    if (!::ReadFile(from.handle(), out.text.data() + before, part, &got, nullptr))
-      raise<io_failure>(files_error::hosts_unreadable);
-    out.text.resize(before + got);
-    if (got == 0)
-      return out;
-    if (out.text.size() > max_file)
-      raise<out_of_space>(files_error::too_large);
-  }
-}
-
 void system_resolver::reload() {
   changed_.store(false);
   const iphelper::name_settings names = names_();
-  hosts_ = read_hosts();
+  this->hosts_.take(system_file(hosts_path_));
   this->files_stats_.read += 2;
   looked_ = asked_ = now();
   take(names);
@@ -120,8 +103,8 @@ void system_resolver::look_again() {
   looked_ = now();
   if (changed_.exchange(false) || now() - asked_ >= ask_again_after)
     ask_again();
-  if (look_at_hosts() != hosts_.was)
-    read_hosts_again();
+  if (!this->hosts_.loading() && system_file::look_at(hosts_path_) != this->hosts_.was())
+    open_hosts_again();
 }
 
 void system_resolver::ask_again() {
@@ -135,13 +118,12 @@ void system_resolver::ask_again() {
 }
 
 // A file that is gone may be on its way back, from an editor that writes a new one: the old
-// answers stay then too.
-void system_resolver::read_hosts_again() {
+// answers stay then too. searching_resolver reads it, and counts how that ends.
+void system_resolver::open_hosts_again() {
   try {
-    file fresh = read_hosts();
-    if (fresh.was != identity{}) {
-      hosts_ = std::move(fresh);
-      ++this->files_stats_.read;
+    system_file from(hosts_path_);
+    if (from.was != system_file::identity{}) {
+      this->hosts_.begin(std::move(from));
       return;
     }
   } catch (const failure&) { // counted below: a lookup does not fail for it

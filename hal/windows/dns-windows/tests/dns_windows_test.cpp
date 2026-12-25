@@ -33,7 +33,7 @@ using reply = server_script::reply;
 
 namespace {
 
-static_assert(sizeof(dns::system_resolver) <= 5272); // the README names the size
+static_assert(sizeof(dns::system_resolver) <= 5384); // the README names the size
 
 // Two addresses of the loopback network that are this process's alone, where port 53 is free
 // also when another program has it at 127.0.0.1.
@@ -262,6 +262,44 @@ TEST_CASE(
   t.clock.by = seconds(8);
   CHECK_EQ(t.say(asked, "printer"), "printer: 192.0.2.79");
   CHECK_EQ(asked.files_stats().failed, 2u);
+}
+
+TEST_CASE("dns windows: a long hosts file is gone through in steps with other work between them, "
+          "from the start as after a change, and one that is too long leaves the old answers") {
+  std::string text;
+  for (int i = 0; i < 20'000; ++i)
+    text += "0.0.0.0 tracker" + std::to_string(i) + ".example\r\n";
+  lab t({}, text + "192.0.2.77 printer\r\n");
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  struct beside {
+    static task<void> look(dns::system_resolver& asked, std::optional<dns::system_result>* out) {
+      *out = co_await asked.resolve("printer", family::ipv4, seconds(20));
+    }
+    static task<void> run(exec::executor& loop, dns::system_resolver& asked,
+                          std::optional<dns::system_result>* out, int* turns) {
+      loop.spawn(look(asked, out));
+      while (!*out) {
+        ++*turns;
+        co_await loop.yield();
+      }
+    }
+  };
+  // The address that is found, once at least 78 steps have taken the 20,000 names.
+  const auto found = [&] {
+    std::optional<dns::system_result> out;
+    int turns = 0;
+    exec::run(t.loop, beside::run(t.loop, asked, &out, &turns), t.port);
+    CHECK(turns > 78);
+    return out->code == status::ok ? out->v4(0).value : 0;
+  };
+  CHECK_EQ(found(), 0xc000024du);
+  t.file.write(text + "192.0.2.78 printer\r\n");
+  t.clock.by = seconds(2);
+  CHECK_EQ(found(), 0xc000024eu);
+  t.file.write(std::string(dns::system_resolver::max_file + 1, '#'));
+  t.clock.by = seconds(4);
+  CHECK_EQ(t.say(asked, "printer"), "printer: 192.0.2.78");
+  CHECK_EQ(asked.files_stats().failed, 1u);
 }
 
 TEST_CASE(
