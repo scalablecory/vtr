@@ -143,10 +143,10 @@ TEST_CASE("a link has as many given colors as a recipe holds, and none more") {
 TEST_CASE("the check of a link under the fuzzer finds what it is for") {
   CHECK(check_link(full).empty());
   CHECK(check_link("seed=6d28d9&").empty()); // refused, which is right
-  for (const std::string_view text :
+  for (const std::string_view typed :
        {"#62d", "rec2020 20c04a", "color(display-p3 0 .76 .43)", "oklch(99.9999% 0.00004 -30)",
         "theme::oklch(0.70165, 0.22602, 158.12)", "color(rec2020 1 1 1)", "oklch(0.9 0.4 90)"})
-    CHECK_EQ(check_color(text), std::string_view{});
+    CHECK_EQ(check_color(typed), std::string_view{});
 }
 
 TEST_CASE("a given color stands until it is taken back, in the form that it was given for") {
