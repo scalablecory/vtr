@@ -99,9 +99,11 @@ carrier, at info and above (NTP's from debug). On Linux they go to stderr, colou
 terminal and plain otherwise (or with `NO_COLOR`); on the image to the serial console in
 colour, and when the firmware has a display, to the screen too, as zones
 (`web::zoned_display`, canvas's zoned sink): a waterfall of the last four seconds with a
-lane per category, and the zones Web, Network and Time, where each operation is a line
-with an activity ring while it runs and a check or a cross when it ends, its start time,
-label, state and ticking duration, a live line pinned at its zone's foot until it ends; in
+lane per category that grows while its operations overlap, and the zones Web, then Network
+and Time side by side, where each operation is a line with an activity ring while it runs
+and a check or a cross when it ends, its start time (in Web), label, state and ticking
+duration, a live line pinned at its zone's foot until it ends, a connection's state its
+version and requests so far; in
 the colours of one theme (`colors.cpp`, checked when it compiles for contrast and colour
 blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen and the
 browser match. Above them a status bar (the address, the time, requests served, and "ntp

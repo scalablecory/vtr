@@ -35,6 +35,26 @@ std::string_view number(std::span<char> out, std::uint64_t value) noexcept {
 
 // The activity ring's phases: one turn in 18 frames of frame_interval.
 constexpr std::uint64_t ring_phases = 18;
+// A zone's row narrower than this, at scale 1, has the narrow state column (draw_row).
+constexpr std::int32_t narrow_row_width = 900;
+// A screen narrower than this, at scale 1, stacks zones marked beside (lay_out): half its
+// row would leave a label too few glyphs. Mirrored in screen_text.py's BESIDE_MIN_WIDTH.
+constexpr std::int32_t beside_min_width = 1200;
+// A lane's pitch at scale 1 for the sub-rows it draws (lane_slots' rule): an idle lane 18,
+// its name's row 14 (the font's ink is in a glyph's rows 3 to 14, so its name still reads)
+// over a thin track; one bar the usual 24; more a 10-pixel bar each with a pixel between
+// and around, inside the track's 10 pixels of margin: 33, 44. Five idle lanes give up what
+// two busy ones take. read_waterfall in tools/test-runner/screen_text.py finds the tracks
+// from the pixels, so it follows any of these.
+constexpr std::int32_t lane_pitch_for(std::int32_t sub_rows) noexcept {
+  if (sub_rows == 0)
+    return 18;
+  if (sub_rows == 1)
+    return 24;
+  return 10 + 2 + sub_rows * 10 + (sub_rows - 1);
+}
+// How far a lane's height moves toward its target in a frame, at scale 1.
+constexpr std::int32_t lane_step = 3;
 } // namespace
 
 void zoned_sink::lay_out() noexcept {
@@ -46,8 +66,7 @@ void zoned_sink::lay_out() noexcept {
   at.status = {0, 0, wide, 40 * scale};
   const std::int32_t lanes = static_cast<std::int32_t>(config_.lanes.size());
   at.lane_top = at.status.bottom() + 14 * scale + 16 * scale + 8 * scale;
-  at.lane_pitch = 24 * scale;
-  at.lane_height = 20 * scale;
+  at.lane_pitch = 24 * scale; // the usual: each lane's share of the waterfall's height
   const std::int32_t waterfall_end =
       at.lane_top + lanes * at.lane_pitch - 4 * scale + 10 * scale + scale;
   at.waterfall = {0, at.status.bottom(), wide, waterfall_end - at.status.bottom()};
@@ -55,31 +74,64 @@ void zoned_sink::lay_out() noexcept {
   at.tracks = {track_left, at.lane_top, wide - 20 * scale - 64 * scale - track_left,
                lanes * at.lane_pitch};
   at.row_height = 21 * scale;
+  lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
   status_columns_ = static_cast<std::uint32_t>(
       std::max<std::int32_t>(0, (wide - 40 * scale - 280 * scale) / (8 * scale)));
-  // The zones share what is left by their weights; the last takes the remainder.
+  // The zones' rows share what is left by the weights of the zones that start them; the last
+  // row takes the remainder. A row's zones split its width evenly, the last the remainder; on
+  // a screen narrower than beside_min_width they split its height instead, each at full
+  // width. Mirrored in tools/test-runner/screen_text.py's zoned_layout: change both.
   const std::int32_t top = waterfall_end + 12 * scale, bottom = high - 14 * scale, gap = 10 * scale;
   const auto count = static_cast<std::int32_t>(config_.zones.size());
-  std::int32_t weights = 0;
+  std::int32_t weights = 0, rows_of_zones = 0;
   for (const zone_spec& z : config_.zones)
-    weights += z.weight;
-  const std::int32_t space = std::max<std::int32_t>(0, bottom - top - (count - 1) * gap);
-  std::int32_t y = top;
-  for (std::int32_t i = 0; i < count; ++i) {
-    zone_rows_t& z = zones_[static_cast<std::size_t>(i)];
+    if (!z.beside) {
+      weights += z.weight;
+      ++rows_of_zones;
+    }
+  const std::int32_t space = std::max<std::int32_t>(0, bottom - top - (rows_of_zones - 1) * gap);
+  std::int32_t y = top, row_index = 0;
+  for (std::int32_t first = 0; first < count;) {
+    std::int32_t last = first + 1; // past the row's last zone
+    while (last < count && config_.zones[static_cast<std::size_t>(last)].beside)
+      ++last;
+    ++row_index;
     const std::int32_t height =
-        i + 1 == count ? bottom - y
-                       : space * config_.zones[static_cast<std::size_t>(i)].weight / weights;
-    z.area = {20 * scale, y, wide - 40 * scale, height};
-    z.header = {z.area.left + 12 * scale, z.area.top + 8 * scale, z.area.width - 24 * scale,
-                22 * scale};
-    z.body = {z.area.left + 8 * scale, z.header.bottom(), z.area.width - 16 * scale,
-              std::max<std::int32_t>(0, z.area.bottom() - 8 * scale - z.header.bottom())};
-    z.rows = static_cast<std::uint32_t>(std::min<std::int32_t>(
-        static_cast<std::int32_t>(zone_lines), z.body.height / at.row_height));
-    z.slot.fill(-1);
+        row_index == rows_of_zones
+            ? bottom - y
+            : space * config_.zones[static_cast<std::size_t>(first)].weight / weights;
+    const std::int32_t across = last - first, row_width = wide - 40 * scale;
+    if (wide < beside_min_width * scale) { // too narrow for a label in half a row: stacked
+      const std::int32_t each = (height - (across - 1) * gap) / across;
+      for (std::int32_t i = first; i < last; ++i) {
+        const std::int32_t zone_top = y + (i - first) * (each + gap);
+        lay_out_zone(static_cast<std::size_t>(i), {20 * scale, zone_top, row_width,
+                                                   i + 1 == last ? y + height - zone_top : each});
+      }
+    } else {
+      const std::int32_t each = (row_width - (across - 1) * gap) / across;
+      for (std::int32_t i = first; i < last; ++i) {
+        const std::int32_t left = 20 * scale + (i - first) * (each + gap);
+        lay_out_zone(static_cast<std::size_t>(i),
+                     {left, y, i + 1 == last ? 20 * scale + row_width - left : each, height});
+      }
+    }
     y += height + gap;
+    first = last;
   }
+}
+
+void zoned_sink::lay_out_zone(std::size_t zone, const rect& area) noexcept {
+  const std::int32_t scale = layout_.scale;
+  zone_rows_t& z = zones_[zone];
+  z.area = area;
+  z.header = {z.area.left + 12 * scale, z.area.top + 8 * scale, z.area.width - 24 * scale,
+              22 * scale};
+  z.body = {z.area.left + 8 * scale, z.header.bottom(), z.area.width - 16 * scale,
+            std::max<std::int32_t>(0, z.area.bottom() - 8 * scale - z.header.bottom())};
+  z.rows = static_cast<std::uint32_t>(std::min<std::int32_t>(static_cast<std::int32_t>(zone_lines),
+                                                             z.body.height / layout_.row_height));
+  z.slot.fill(-1);
 }
 
 void zoned_sink::select_rows(std::size_t zone, std::array<std::int16_t, zone_lines>& slots,
@@ -153,12 +205,8 @@ void zoned_sink::draw_frame() noexcept {
             layout_.waterfall.width - 20 * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_top, note, colors.text_faint, scale);
-  for (std::size_t i = 0; i < config_.lanes.size(); ++i) {
-    const std::int32_t top = layout_.lane_top + static_cast<std::int32_t>(i) * layout_.lane_pitch;
-    draw_text(canvas_, 20 * scale, top + (layout_.lane_height - glyph_height * scale) / 2,
-              config_.lanes[i].name, config_.lanes[i].ink, scale, 48 * scale);
-  }
-  // The zones' bands: an outline, then the band inside it.
+  // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
+  // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
     fill_rounded(canvas_, zones_[z].area, 8 * scale, colors.border);
     fill_rounded(canvas_, zones_[z].area.grown(-scale), 7 * scale, colors.panel);
@@ -195,7 +243,73 @@ void zoned_sink::draw_status() noexcept {
   present(area);
 }
 
+bool zoned_sink::step_lanes(time::instant now) noexcept {
+  const std::int32_t scale = layout_.scale;
+  const time::instant from = now - config_.window;
+  const std::size_t lanes = config_.lanes.size();
+  // The sub-rows each lane's bars in the window use (ticks take none).
+  std::array<std::int32_t, max_lanes> rows{};
+  for (std::size_t lane = 0; lane < lanes; ++lane)
+    for (const bar& b : bars_[lane])
+      if (b.id != 0 && !b.tick && b.sub_row < lane_slots &&
+          (b.state == line_state::live ? now : b.ended) >= from)
+        rows[lane] = std::max<std::int32_t>(rows[lane], b.sub_row + 1);
+  // Within the waterfall's height (every lane at the usual pitch), the busiest lane gives
+  // up a sub-row until the targets fit; an idle lane keeps its name's row.
+  const auto pitch_of = [&](std::int32_t sub_rows) { return lane_pitch_for(sub_rows) * scale; };
+  const std::int32_t budget = static_cast<std::int32_t>(lanes) * layout_.lane_pitch;
+  for (;;) {
+    std::int32_t total = 0;
+    std::size_t busiest = 0;
+    for (std::size_t lane = 0; lane < lanes; ++lane) {
+      total += pitch_of(rows[lane]);
+      if (rows[lane] > rows[busiest])
+        busiest = lane;
+    }
+    if (total <= budget || rows[busiest] <= 1)
+      break;
+    --rows[busiest];
+  }
+  // Shrinking lanes step first, then growing ones into what that left, so the lanes never
+  // take more than the waterfall's height, even while they move.
+  const std::int32_t step = lane_step * scale;
+  std::int32_t used = 0;
+  for (std::size_t lane = 0; lane < lanes; ++lane) {
+    lane_rows_[lane] = static_cast<std::uint8_t>(rows[lane]);
+    std::int32_t& shown = lane_shown_[lane];
+    shown -= std::clamp(shown - pitch_of(rows[lane]), 0, step);
+    used += shown;
+  }
+  bool moving = false;
+  for (std::size_t lane = 0; lane < lanes; ++lane) {
+    const std::int32_t target = pitch_of(rows[lane]);
+    std::int32_t& shown = lane_shown_[lane];
+    const std::int32_t grow = std::clamp(target - shown, 0, std::min(step, budget - used));
+    shown += grow;
+    used += grow;
+    moving = moving || shown != target;
+  }
+  return moving;
+}
+
 bool zoned_sink::draw_waterfall(time::instant now) noexcept {
+  const std::int32_t scale = layout_.scale;
+  const bool moving = step_lanes(now);
+  // The lanes' area, names included, drawn whole: a lane's height change moves the ones below.
+  const rect area{20 * scale, layout_.lane_top, layout_.waterfall.width - 40 * scale,
+                  static_cast<std::int32_t>(config_.lanes.size()) * layout_.lane_pitch};
+  fill(canvas_, area, config_.palette.ground);
+  bool shown = false;
+  std::int32_t top = layout_.lane_top;
+  for (std::size_t lane = 0; lane < config_.lanes.size(); ++lane) {
+    shown = draw_lane(lane, top, now) || shown;
+    top += lane_shown_[lane];
+  }
+  present(area);
+  return shown || moving;
+}
+
+bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now) noexcept {
   const zoned_palette& colors = config_.palette;
   const std::int32_t scale = layout_.scale;
   const rect& tracks = layout_.tracks;
@@ -204,99 +318,91 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
   const auto x_of = [&](time::instant at) {
     return tracks.left + static_cast<std::int32_t>(static_cast<double>((at - from).ns) * per_ns);
   };
-  const std::int32_t rows_width = layout_.waterfall.width - 20 * scale - tracks.left;
+  // A lane of pitch P: its row P - 4 high, its track inside from 3 below the row's top, 10
+  // shorter than P; mirrored in tools/test-runner/screen_text.py's read_waterfall.
+  const std::int32_t pitch = lane_shown_[lane];
+  const std::int32_t row_height = pitch - 4 * scale;
+  const std::int32_t text_top = top + (row_height - glyph_height * scale) / 2;
+  const color ink = config_.lanes[lane].ink;
+  draw_text(canvas_, 20 * scale, text_top, config_.lanes[lane].name, ink, scale, 48 * scale);
+  const rect track{tracks.left, top + 3 * scale, tracks.width, pitch - 10 * scale};
+  fill_rounded(canvas_, track, std::min(4 * scale, track.height / 2), colors.track);
+  canvas_.set_clip(track);
+  // The sub-rows step_lanes gave the lane, their bars sharing the track's height (a pixel
+  // between and around) up to 10 pixels each: thinner while the lane grows; the bars past
+  // those sub-rows are "+N".
+  const std::int32_t drawn_rows = lane_rows_[lane];
+  const std::int32_t bar_height =
+      drawn_rows <= 1
+          ? std::min(10 * scale, track.height - 4 * scale)
+          : std::clamp((track.height - (drawn_rows + 1) * scale) / drawn_rows, scale, 10 * scale);
+  const std::int32_t first_top = track.top + (drawn_rows <= 1 ? 2 : 1) * scale;
+  std::uint32_t live = 0, over = 0;
   bool shown = false;
-  for (std::size_t lane = 0; lane < config_.lanes.size(); ++lane) {
-    const std::int32_t top =
-        layout_.lane_top + static_cast<std::int32_t>(lane) * layout_.lane_pitch;
-    const rect row{tracks.left, top, rows_width, layout_.lane_height};
-    fill(canvas_, row, colors.ground);
-    const rect track{tracks.left, top + 3 * scale, tracks.width, 14 * scale};
-    fill_rounded(canvas_, track, 4 * scale, colors.track);
-    canvas_.set_clip(track);
-    // The sub-rows the bars in the window use, and those past the last (the "+N").
-    std::int32_t sub_rows = 1;
-    std::uint32_t over = 0;
-    for (const bar& b : bars_[lane]) {
-      if (b.id == 0 || (b.state == line_state::live ? now : b.ended) < from)
-        continue;
-      if (b.sub_row >= lane_slots)
-        ++over;
-      else
-        sub_rows = std::max<std::int32_t>(sub_rows, b.sub_row + 1);
+  for (const bar& b : bars_[lane]) {
+    if (b.id == 0)
+      continue;
+    const bool open = b.state == line_state::live;
+    const time::instant end = open ? now : b.ended;
+    if (end < from)
+      continue;
+    shown = true;
+    if (b.tick) { // a one-shot event: a tick across the track at its time
+      fill(canvas_, {x_of(b.started) - scale, track.top, 2 * scale, track.height}, ink);
+      continue;
     }
-    // One sub-row: the bar 10 pixels high; more share the track's 12 inner pixels, a pixel
-    // between each.
-    const std::int32_t bar_height =
-        sub_rows == 1 ? 10 * scale : (12 * scale - (sub_rows - 1) * scale) / sub_rows;
-    std::uint32_t live = 0;
-    const color ink = config_.lanes[lane].ink;
-    for (const bar& b : bars_[lane]) {
-      if (b.id == 0)
-        continue;
-      const bool open = b.state == line_state::live;
-      const time::instant end = open ? now : b.ended;
-      if (end < from)
-        continue;
-      shown = true;
-      live += open ? 1 : 0;
-      if (b.sub_row >= lane_slots)
-        continue;
-      const time::instant begin = b.started < from ? from : b.started;
-      // A bar is at least bar_min_width wide, so an operation of microseconds reads as a
-      // rounded mark, not a hairline; one that ends at the window's right edge moves left to
-      // stay whole.
-      const std::int32_t width = std::max(x_of(end) - x_of(begin), bar_min_width * scale);
-      const std::int32_t left = std::min(x_of(begin), track.right() - width);
-      const std::int32_t bar_top = sub_rows == 1
-                                       ? track.top + 2 * scale
-                                       : track.top + scale + b.sub_row * (bar_height + scale);
-      const rect shape{left, bar_top, width, bar_height};
-      color fill_ink = ink;
-      unsigned alpha = 140;
-      if (b.state == line_state::failed)
-        fill_ink = colors.danger;
-      else if (b.state == line_state::unknown)
-        fill_ink = colors.warning;
-      else if (b.state == line_state::cancelled)
-        fill_ink = colors.text_faint;
-      if (open) { // a live bar at full strength, with a glow while it has the track alone
-        if (sub_rows == 1)
-          fill_rounded(canvas_, shape.grown(2 * scale), 7 * scale, ink, 60);
-        alpha = 255;
-      }
-      fill_rounded(canvas_, shape, 5 * scale, fill_ink, alpha);
+    live += open ? 1 : 0;
+    if (b.sub_row >= drawn_rows) {
+      ++over;
+      continue;
     }
-    blend(canvas_, {track.right() - 2 * scale, track.top, 2 * scale, track.height}, colors.text,
-          128);
-    canvas_.reset_clip();
-    // The bars with no sub-row: "+N" on a badge of the track's colour over the lane's row
-    // at the track's right end; its text ends glyph_width * scale before the end, where
-    // tools/test-runner/screen_text.py's read_waterfall reads it: change both.
-    if (over != 0) {
-      char more[24];
-      log::buffer_out text(more);
-      text.write("+");
-      log::write_unsigned(text, over);
-      const auto width = static_cast<std::int32_t>(text_width(text.text(), scale));
-      const std::int32_t text_left = track.right() - glyph_width * scale - width;
-      fill_rounded(canvas_, {text_left - 2 * scale, top, width + 4 * scale, layout_.lane_height},
-                   4 * scale, colors.track);
-      draw_text(canvas_, text_left, top + (layout_.lane_height - glyph_height * scale) / 2,
-                text.text(), colors.text, scale);
+    const time::instant begin = b.started < from ? from : b.started;
+    // A bar is at least bar_min_width wide, so an operation of microseconds reads as a
+    // rounded mark, not a hairline; one that ends at the window's right edge moves left to
+    // stay whole.
+    const std::int32_t width = std::max(x_of(end) - x_of(begin), bar_min_width * scale);
+    const std::int32_t left = std::min(x_of(begin), track.right() - width);
+    const rect shape{left, first_top + b.sub_row * (bar_height + scale), width, bar_height};
+    color fill_ink = ink;
+    unsigned alpha = 140;
+    if (b.state == line_state::failed)
+      fill_ink = colors.danger;
+    else if (b.state == line_state::unknown)
+      fill_ink = colors.warning;
+    else if (b.state == line_state::cancelled)
+      fill_ink = colors.text_faint;
+    if (open) { // a live bar at full strength, with a glow while it has the track alone
+      if (drawn_rows == 1)
+        fill_rounded(canvas_, shape.grown(2 * scale), 7 * scale, ink, 60);
+      alpha = 255;
     }
-    if (live != 0) {
-      char count[24];
-      log::buffer_out text(count);
-      log::write_unsigned(text, live);
-      text.write(" live");
-      const std::int32_t width = static_cast<std::int32_t>(text_width(text.text(), scale));
-      draw_text(canvas_, row.right() - width,
-                top + (layout_.lane_height - glyph_height * scale) / 2, text.text(),
-                colors.text_soft, scale);
-    }
+    fill_rounded(canvas_, shape, 5 * scale, fill_ink, alpha);
   }
-  present({tracks.left, tracks.top, rows_width, tracks.height});
+  blend(canvas_, {track.right() - 2 * scale, track.top, 2 * scale, track.height}, colors.text, 128);
+  canvas_.reset_clip();
+  // The bars with no sub-row drawn: "+N" on a badge of the track's colour over the lane's
+  // row at the track's right end; its text ends glyph_width * scale before the end, where
+  // tools/test-runner/screen_text.py's read_waterfall reads it: change both.
+  if (over != 0) {
+    char more[24];
+    log::buffer_out text(more);
+    text.write("+");
+    log::write_unsigned(text, over);
+    const auto width = static_cast<std::int32_t>(text_width(text.text(), scale));
+    const std::int32_t text_left = track.right() - glyph_width * scale - width;
+    fill_rounded(canvas_, {text_left - 2 * scale, top, width + 4 * scale, row_height}, 4 * scale,
+                 colors.track);
+    draw_text(canvas_, text_left, text_top, text.text(), colors.text, scale);
+  }
+  if (live != 0) {
+    char count[24];
+    log::buffer_out text(count);
+    log::write_unsigned(text, live);
+    text.write(" live");
+    const std::int32_t width = static_cast<std::int32_t>(text_width(text.text(), scale));
+    draw_text(canvas_, layout_.waterfall.width - 20 * scale - width, text_top, text.text(),
+              colors.text_soft, scale);
+  }
   return shown;
 }
 
@@ -372,19 +478,30 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     ring(canvas_, centre, 1.25f * fs, 2.5f * fs, lane.ink);
     break;
   }
-  // The columns: start time, category, label, state, duration.
-  const std::int32_t y = area.top + (area.height - glyph_height * scale) / 2;
+  // The columns: start time, category, label, state, duration. A row narrower than
+  // narrow_row_width (zones side by side) has no start time and a state of 24 glyphs, not 28,
+  // so its label keeps room; mirrored in tools/test-runner/screen_text.py's read_zones:
+  // change both.
+  const bool narrow = area.width < narrow_row_width * scale;
+  const std::int32_t text_top = area.top + (area.height - glyph_height * scale) / 2;
   std::int32_t x = mark.right() + 10 * scale;
-  draw_text(canvas_, x, y, {shown->start, shown->start_used}, colors.text_faint, scale);
-  x += 12 * glyph_width * scale + 10 * scale;
-  draw_text(canvas_, x, y, lane.name, lane.ink, scale, 5 * glyph_width * scale);
+  if (!narrow) {
+    draw_text(canvas_, x, text_top, {shown->start, shown->start_used}, colors.text_faint, scale);
+    x += 12 * glyph_width * scale + 10 * scale;
+  }
+  draw_text(canvas_, x, text_top, lane.name, lane.ink, scale, 5 * glyph_width * scale);
   x += 5 * glyph_width * scale + 10 * scale;
   const std::int32_t duration_width = 8 * glyph_width * scale;
-  const std::int32_t state_width = 28 * glyph_width * scale;
+  const std::int32_t state_width = (narrow ? 24 : 28) * glyph_width * scale;
   const std::int32_t state_left =
       area.right() - 4 * scale - duration_width - 10 * scale - state_width;
-  draw_text(canvas_, x, y, {shown->label, shown->label_used}, colors.text, scale,
-            state_left - 10 * scale - x);
+  // An event has no state: its label (its whole message) takes the state's column too, up
+  // to the duration's (screen_text.py's read_zones reads it so).
+  const std::int32_t label_right = state == line_state::event
+                                       ? area.right() - 4 * scale - duration_width - 10 * scale
+                                       : state_left - 10 * scale;
+  draw_text(canvas_, x, text_top, {shown->label, shown->label_used}, colors.text, scale,
+            label_right - x);
   color state_ink = colors.text_soft;
   if (state == line_state::live)
     state_ink = lane.ink;
@@ -400,9 +517,9 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     std::memcpy(open + shown->text_used, "\xe2\x80\xa6", 3);
     words = {open, shown->text_used + 3u};
   }
-  draw_text(canvas_, state_left, y, words, state_ink, scale, state_width);
+  draw_text(canvas_, state_left, text_top, words, state_ink, scale, state_width);
   const std::int32_t width = static_cast<std::int32_t>(text_width(elapsed, scale));
-  draw_text(canvas_, area.right() - 4 * scale - width, y, elapsed,
+  draw_text(canvas_, area.right() - 4 * scale - width, text_top, elapsed,
             state == line_state::live ? colors.text : colors.text_faint, scale);
   present(area);
 }

@@ -5,8 +5,8 @@
 - Phase: 12g (item (j), parts j1 and j2)
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
-  `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`, `libraries/net/http/`,
-  `platforms/web-host/`, `examples/hello-web/`,
+  `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
+  `libraries/net/http/`, `platforms/web-host/`, `examples/hello-web/`,
   `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
@@ -209,7 +209,7 @@ reading, the mechanism below, decided under the delegation with the lead's direc
   out when it comes, and a console line cannot change once written. The marks report it
   (`acknowledged`); a later record or a sink could show it (12g (j3) keeps it open).
 - **Connections.** A server connection is an operation in category `net` from its accept
-  to its close ("HTTP connection from {peer}", "closed after {n} requests"), the parent of
+  to its close ("HTTP client {peer}", "closed after {n} requests"), the parent of
   its TLS handshake and its requests. It is `net`'s, not `http`'s, so a display that
   counts `http`'s done ends as served does not count it. HTTP/3's QUIC connections have no
   operation yet.
@@ -223,6 +223,44 @@ reading, the mechanism below, decided under the delegation with the lead's direc
   connection slot (a pointer per connection where one per stack does); a list of watches
   the stack calls after each connection change (built, then replaced: +102 bytes on
   kvm-x86_64 in every program with netstack's TCP, against the owner's pay-for-use rule).
+
+## Amendment A2: a status states a line's current state (2026-12-25)
+
+A live connection's line showed only that it was open. The lead's direction: give it a
+status updated at each request's end, one record per request on the connection's line,
+and no new console line ("HTTP/1.1 · 3 requests").
+
+- **`operation::status<"...">(args)`** writes a progress record whose site is marked
+  `quiet` (`log::site::quiet`). A sink that draws a line per operation (canvas's zoned
+  display) treats it as any progress: the line's state. A sink that prints a line per
+  record (the console, text_grid's log sinks, and the /log stream, whose lines are the
+  console's) leaves it out, so the console shows a connection's start and end alone. It
+  is a progress record, not a new `kind`, so no switch over the kinds changes. The
+  browser's waterfall (12g (j4)) would take it from a stream of records, not of lines.
+- **The host's use:** after each request's end on a server connection (at once, or when a
+  held end's response is sent), the connection's status: "{version} · {n} requests".
+  The connection's label is shortened to "{port} client {peer}" so a half-width zone
+  shows it whole.
+- **Half-width zones.** hello-web's display puts Time beside Network (`zone_spec::beside`;
+  stacked on a screen under 1200 pixels wide), so the host's texts in those zones fit a
+  24-glyph state: a lookup's end repeats its start ("A pool.ntp.org → 10.0.0.10", "A
+  pool.ntp.org: no records of the type"), which the display strips to what it adds (the
+  colon too); an NTP query's end gives the offset alone (the elapsed time is its round
+  trip, /ntp its filtered delay); the ensemble's line says "{n} sources, offset {offset},
+  {f} ppb". The owner (2026-12-24): "i think NTP needs to be able to show more lines.
+  perhaps we split horizontally too." Alternatives: a smaller font for those zones (the
+  lead's brief: the host's text, not the font); a wider state column (the labels would cut
+  instead); a display-only text per record (two texts for one record, and every sink would
+  choose).
+- **Cost:** a program that never calls `status` has no quiet site; the console's and
+  text_grid's `write` read the site's flag (a load and a branch per record). The flag
+  sits in the site's padding, so no site grows.
+- **Alternatives.** A flag on `progress` (`progress<"...", log::quiet>`): it reads as a
+  step marked silent rather than a state; a new `kind::status` (every switch over the
+  kinds, the /log stream's names and the screen reader would change for one sink's
+  choice); a per-sink filter by category (the console would lose the connection's start
+  and end with it); a console line per request on the connection (the console's request
+  lines would double).
 
 ## Evidence
 

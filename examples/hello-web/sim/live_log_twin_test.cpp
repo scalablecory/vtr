@@ -93,6 +93,10 @@ TEST_CASE("hello-web events twin: the live log streams each record in order, as 
   CHECK_EQ(text.find("event:error"), std::string::npos);
   CHECK_EQ(site.env.live_log->streams(), 1u);
   CHECK_EQ(site.env.live_log->dropped(), 0u);
+  // A connection's status after each request (decision 0244 A2) has no console line, so
+  // the stream has no entry for it: no empty line, and no status text.
+  CHECK_EQ(text.find("data:\n"), std::string::npos);
+  CHECK_EQ(text.find("HTTP/1.1 · "), std::string::npos);
 }
 
 namespace {

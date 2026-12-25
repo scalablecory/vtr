@@ -295,13 +295,14 @@ TEST_CASE("hello-web IPv6 twin: the event log records the IPv6 address, DHCPv6's
   CHECK(addresses[1].starts_with("I net IPv6 address fe80::"));
   CHECK_EQ(t.logged_lines("I dhcp DHCPv6 DNS server "),
            std::vector<std::string>{"I dhcp DHCPv6 DNS server 2001:db8:76::1"});
-  CHECK(!t.logged_lines("I dns pool.ntp.org → 2001:db8:76::").empty());
+  CHECK(!t.logged_lines("I dns AAAA pool.ntp.org → 2001:db8:76::").empty());
   CHECK_EQ(t.logged_lines("I ntp 2001:db8:76::a added").size(), 1u);
   // The names have no A records here: an answer, not a warning.
-  CHECK(!t.logged_lines("I dns pool.ntp.org: no records of the type").empty());
+  CHECK(!t.logged_lines("I dns A pool.ntp.org: no records of the type").empty());
   // The pool waits for DHCPv6's DNS server: no lookup fails for want of one.
   for (const auto& line : t.logged_lines("W "))
-    CHECK(line.starts_with("W dns time.local: no such name ")); // then the lookup's time
+    CHECK((line.starts_with("W dns A time.local: no such name ") || // then the lookup's time
+           line.starts_with("W dns AAAA time.local: no such name ")));
 }
 
 TEST_CASE("hello-web IPv6 twin: without an IPv4 address the status line shows the SLAAC "

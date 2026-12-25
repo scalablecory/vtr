@@ -219,7 +219,8 @@ private:
 
 // The held ends of every connection (the header comment). `Events` (host_events) logs each
 // one's wait and ends it: `events.request_sending(held_request&)`,
-// `events.request_delivered(const held_request&)`. Both on the host's core.
+// `events.request_delivered(const held_request&, connection_watch&)` (the connection it was
+// held on). Both on the host's core.
 template <class Events>
 class deliveries {
 public:
@@ -339,7 +340,7 @@ private:
       held_request& record = **link;
       if (record.armed && mark_reached(now.sent, record.target)) {
         *link = record.next;
-        finish(record);
+        finish(record, conn);
         continue;
       }
       if (record.armed && !record.waited) {
@@ -353,11 +354,11 @@ private:
     while (conn.held_ != nullptr) {
       held_request& record = *conn.held_;
       conn.held_ = record.next;
-      finish(record);
+      finish(record, conn);
     }
   }
-  void finish(held_request& record) noexcept {
-    events_->request_delivered(record);
+  void finish(held_request& record, connection_watch& conn) noexcept {
+    events_->request_delivered(record, conn);
     pool_ptr<held_request> slot = std::move(record.self);
     slot.reset();
   }

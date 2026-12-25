@@ -2016,19 +2016,35 @@ line), each part's absence still proven by a footprint gate.
               frames, load 0.56): sub-rows used in the HTTP, NTP, mDNS lanes, the HTTP
               lane in all three with "+4" from frame 76 (frame 78: 16 bars drawn), the TLS
               bar about 43 px (one round trip), the DNS lookups 150 ms each.
-        - [ ] In the retake a lane with three sub-rows draws 3-pixel bars, hard to see at
-              1280x800: the boot's mDNS claim, live for 2.8 s, shrinks to a line under its
-              two advertisement events' marks, and the NTP lane's simultaneous events take
-              every sub-row ("+3"). Ways out: events (zero-length marks) take no sub-row,
-              or a lane grows taller while it stacks (a layout change screen_text
-              mirrors).
-          - [ ] The zones' layout. The owner (2026-12-24): "i think NTP needs to be able to
+        - [x] A lane grows with its overlapping bars: each sub-row a 10-pixel bar (24,
+              33, 44 pixels for 1, 2, 3 sub-rows), idle lanes shrinking to 18 (their name's
+              row) within the waterfall's usual height, the busiest lane giving up sub-rows
+              first when every lane is busy; heights move 3 pixels a frame; a one-shot
+              event is a tick across its track and takes no sub-row. screen_text's
+              read_waterfall finds the tracks from the pixels. Tests: canvas_zoned_test's
+              "a lane grows ...", "with every lane busy ...", "a lane's height moves ...",
+              "a one-shot event is a tick ...". In the trial retake (not kept), the NET
+              lane drew three sub-rows and HTTP two with "+13". The 0.25 s interval's GIF
+              is then 1,195,666 bytes, over MAX_GIF_BYTES (the moving heights repaint the
+              lanes); at 0.33 s it is 966,220 bytes.
+          - [x] The zones' layout. The owner (2026-12-24): "i think NTP needs to be able to
                 show more lines. perhaps we split horizontally too." Claude's reading: the
                 Web zone keeps the full width; below it the Network and Time zones sit side
                 by side, each half the width, sharing the height Network and Time split
                 today, so each has about twice the lines; a line too long for its half is
                 cut with "…", and the host's NTP lines are shortened where they do not read
-                at 640 px, not the font; screen_text learns the columns.
+                at 640 px, not the font; screen_text learns the columns. Landed:
+                `zone_spec::beside` (stacked in its row on a screen under 1200 pixels
+                wide), a half-width row with no start-time column and a 24-glyph state, an
+                event's label running on to the duration column; hello.cpp's Time zone
+                beside Network (10 rows each at 1280x800, was 6 and 3). The host's texts
+                (decision 0244 A2): a lookup's end repeats its start, which the display
+                strips to "→ addr" or the answer; an NTP query's end is the offset alone;
+                the ensemble's line "{n} sources, offset {o}, {f} ppb". A connection's line
+                gets its status ("HTTP/1.1 · 3 requests", `operation::status`, which the
+                console and /log leave out). screen_text reads the "9:9|3" zones line.
+            - [ ] The QEMU check and the twin's display check of the side-by-side layout on
+                  the image are not rerun yet (hello_web_qemu reads it with screen_text).
         - [ ] HTTP/3 has no handshake operation: the QUIC host logs its requests only, so
               a QUIC handshake never shows on the display or the console. An operation
               from the Initial to the handshake's confirmation, like https_server's
@@ -2060,7 +2076,9 @@ line), each part's absence still proven by a footprint gate.
                 ms") or a structured sink could show it.
           - [ ] A request's other steps (reading its body, its handler waiting, streaming
                 its response) are not records: no hook in the logged handler sees them. A
-                held stream's line shows "…" for its whole life.
+                held stream's line shows "…" for its whole life. Its connection's line
+                states its version and requests so far after each request ends (decision
+                0244 A2); a request's own steps are still none.
           - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
           - [ ] HTTP/2 requests end when the answer is queued: http2's server has no
                 `response_written` hook yet, and its connection's bytes interleave

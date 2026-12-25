@@ -8,12 +8,15 @@
 // that fits followed by "...". A width is the escaped text's (vtr/log/text.hpp: a byte the
 // log escapes takes four columns, a UTF-8 character one), and a shortened text also fits
 // the record's text area (log::text_capacity, shared by the line's text fields), so the
-// record never cuts it again. event_log.hpp's host_events writes the line.
+// record never cuts it again. event_log.hpp's host_events writes the line, its end through
+// request_end.
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <vtr/io/address.hpp>
+#include <vtr/log/message.hpp>
 #include <vtr/log/record.hpp>
 #include <vtr/log/text.hpp>
 #include <vtr/time/time.hpp>
@@ -117,6 +120,20 @@ void fitted_request(std::string_view method_text, std::string_view target_text,
     emit(peer.v4(), method.view(), target.view(), version);
   else
     emit(peer, method.view(), target.view(), version);
+}
+
+inline constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
+// A request's end (event_log.hpp's comment above host_events::request_started), `op` its
+// operation: `who` the peer as the line shows it.
+template <class Op, class Who>
+void request_end(Op& op, const Who& who, std::string_view method, std::string_view target,
+                 std::string_view version, std::uint16_t status) noexcept {
+  if (status >= 500)
+    op.template failed<log::level::warning, request_text>(who, method, target, version, status);
+  else if (status >= 400)
+    op.template done<log::level::notice, request_text>(who, method, target, version, status);
+  else
+    op.template done<request_text>(who, method, target, version, status);
 }
 
 } // namespace vtr::web_host

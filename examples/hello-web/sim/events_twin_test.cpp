@@ -72,9 +72,9 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   const auto* lookup = find(log::kind::start, "I dns > A upstream.test");
   const auto* connected = find(log::kind::progress, "I http ~ connected");
   const auto* fetched = find(log::kind::done, "I http 200 ");
-  const auto* found = find(log::kind::done, "I dns upstream.test → 10.0.0.3 ");
+  const auto* found = find(log::kind::done, "I dns A upstream.test → 10.0.0.3 ");
   const auto* answered = find(log::kind::done, "I http 10.0.0.4 GET /fetch HTTP/1.1 200 ");
-  const auto* connection = find(log::kind::start, "I net > HTTP connection from 10.0.0.4");
+  const auto* connection = find(log::kind::start, "I net > HTTP client 10.0.0.4");
   const auto* closed = find(log::kind::done, "I net closed after 1 requests ");
   REQUIRE(connection != nullptr);
   REQUIRE(closed != nullptr);
@@ -102,6 +102,14 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   // The fetch ends inside the request: its end before the request's.
   CHECK(fetched < answered);
   CHECK(request < fetch);
+  // After the request's end, the connection's status (decision 0244 A2): its version and its
+  // requests, on the connection's line.
+  const auto* status = find(log::kind::progress, "I net ~ HTTP/1.1 · 1 requests");
+  REQUIRE(status != nullptr);
+  CHECK_EQ(status->id, connection->id);
+  CHECK(status->quiet); // so the console prints no line for it
+  CHECK(answered < status);
+  CHECK(status < closed);
 }
 
 namespace {
@@ -238,9 +246,9 @@ TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the addres
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);
   CHECK_EQ(t.lines("I dns > A upstream.test").size(), 1u);
-  const auto found = t.lines("I dns upstream.test");
+  const auto found = t.lines("I dns A upstream.test →");
   REQUIRE(found.size() == 1u);
-  CHECK(found[0].starts_with("I dns upstream.test → 10.0.0.3 "));
+  CHECK(found[0].starts_with("I dns A upstream.test → 10.0.0.3 "));
 }
 
 TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS server") {
@@ -252,7 +260,7 @@ TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS
   t.env.dns_server = addr(1); // bound again
   t.env.address_changed();
   CHECK_EQ(t.request("/fetch").code, 200);
-  CHECK_EQ(t.lines("I dns upstream.test → 10.0.0.3").size(), 1u);
+  CHECK_EQ(t.lines("I dns A upstream.test → 10.0.0.3").size(), 1u);
 }
 
 TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {

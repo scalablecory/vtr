@@ -350,10 +350,10 @@ public:
       lg_.template warning<log::cat::net, "link down">();
   }
 
-  // A lookup is an operation (decision 0244): its start names the type and the name, its
-  // end the first address found ("{name} → {addr}"; each further one is a line of its own
-  // after it), or why there is none: done for no data (an IPv6-only name's A, an IPv4-only
-  // name's AAAA: no fault), failed for anything else.
+  // A lookup is an operation (decision 0244): "{type} {name}", ended by the first address
+  // ("{type} {name} → {addr}", each further one a line "{name} → {addr}"), or why there is
+  // none: done for no data (an IPv6-only name's A, an IPv4-only name's AAAA), failed for
+  // anything else. The end repeats the start: the zoned display shows what it adds.
   using lookup_op = log::operation<logger_type, log::level::info, log::cat::dns>;
   [[nodiscard]] lookup_op lookup_started(const char* name, std::uint16_t type) noexcept {
     return lg_.template start<log::cat::dns, "{type} {name}">(type_text(type), name);
@@ -361,18 +361,19 @@ public:
   void answered(lookup_op& op, const char* name, std::uint16_t type,
                 const dns::result& answer) noexcept {
     const std::string_view asked = name != nullptr ? std::string_view(name) : std::string_view();
+    const std::string_view kind = type_text(type);
     if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_a) {
-      op.template done<"{name} → {addr}">(asked, answer.v4(0));
+      op.template done<"{type} {name} → {addr}">(kind, asked, answer.v4(0));
       for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(i));
     } else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa) {
-      op.template done<"{name} → {addr}">(asked, answer.v6(0));
+      op.template done<"{type} {name} → {addr}">(kind, asked, answer.v6(0));
       for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(i));
     } else if (answer.code == dns::status::no_data) {
-      op.template done<"{name}: {answer}">(asked, describe(answer.code));
+      op.template done<"{type} {name}: {answer}">(kind, asked, describe(answer.code));
     } else {
-      op.template failed<"{name}: {answer}">(asked, describe(answer.code));
+      op.template failed<"{type} {name}: {answer}">(kind, asked, describe(answer.code));
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
@@ -493,6 +494,16 @@ public:
         head, peer, request_status_columns,
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) { request_end(op, who, method, target, version, status); });
+    connection_status(conn, head.version_text());
+  }
+  // A connection's line after each of its requests ends: its version and requests so far, a
+  // status (decision 0244 amendment A2: shown on the display, not the console or /log).
+  void connection_status(connection_watch* conn, std::string_view version) noexcept {
+    if (conn == nullptr || conn->op.id == 0)
+      return;
+    auto op = resumed<log::cat::net>(conn->op);
+    op.template status<"{version} · {n} requests">(version, conn->requests);
+    conn->op = parts_of(std::move(op));
   }
   // `conn`'s HTTP/1.1 response written whole; then a held one written, not all sent (deliveries).
   void response_written(connection_watch& conn) noexcept { deliveries_.written(conn); }
@@ -502,7 +513,7 @@ public:
     held.op = parts_of(std::move(op));
   }
   // A held request's end (deliveries, once its response is sent or its connection closed).
-  void request_delivered(const held_request& held) noexcept {
+  void request_delivered(const held_request& held, connection_watch& conn) noexcept {
     ++requests_;
     request_op op = resumed<log::cat::http>(held.op);
     if (held.peer.is_v4_mapped())
@@ -510,6 +521,7 @@ public:
                   held.status);
     else
       request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
+    connection_status(&conn, held.version());
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
                       const connection_watch* /*conn*/ = nullptr) noexcept {
@@ -540,14 +552,15 @@ public:
   // A server connection is an operation in category net (delivery.hpp; its requests, its
   // children, are http's, which counts them as served), from its accept (`secure`: on the
   // HTTPS port) to its close, whose end counts its requests; held request ends end with it.
+  // Its label is short ("HTTP client 10.0.0.4") so a half-width zone shows it whole.
   void connection_started(connection_watch& conn, const io::ipv6_address& peer,
                           bool secure) noexcept {
     log::operation<logger_type, log::level::info, log::cat::net> op;
     const std::string_view port = secure ? std::string_view("HTTPS") : std::string_view("HTTP");
     if (peer.is_v4_mapped())
-      op = lg_.template start<log::cat::net, "{port} connection from {peer}">(port, peer.v4());
+      op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer.v4());
     else
-      op = lg_.template start<log::cat::net, "{port} connection from {peer}">(port, peer);
+      op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer);
     conn.op = parts_of(std::move(op));
   }
   void connection_ended(connection_watch& conn) noexcept {
@@ -612,16 +625,17 @@ public:
     }
   }
   void ntp_ensemble(bool refined, std::size_t sources, double offset_s, double frequency) noexcept {
-    lg_.template info<log::cat::ntp, "ensemble {phase}: {sources} contributors, offset {offset}, "
-                                     "frequency correction {frequency} ppb">(
+    lg_.template info<log::cat::ntp, // a half-width zone's line; ppb: the frequency's unit
+                      "ensemble {phase}: {sources} sources, offset {offset}, {frequency} ppb">(
         refined ? std::string_view("refined") : std::string_view("acquired"), sources,
         time::duration{static_cast<std::int64_t>(offset_s * 1e9)},
         static_cast<std::int64_t>(frequency * 1e9));
   }
   // A query is an operation (decision 0244), from its send ("query {server}") to the reply
-  // (done with the server's filtered offset and delay), a kiss (failed with its code), or
-  // the association's next query with none between (failed: no reply). The NTP service
-  // holds each association's open query (ntp_service.hpp).
+  // (done with the server's filtered offset), a kiss (failed with its code), or the
+  // association's next query with none between (failed: no reply). The NTP service holds
+  // each association's open query (ntp_service.hpp). No delay, so a half-width zone's state
+  // holds it: the elapsed time is the round trip, and /ntp has the filtered delay.
   using query_op = log::operation<logger_type, log::level::info, log::cat::ntp>;
   [[nodiscard]] query_op ntp_query_started(const io::ipv6_endpoint& server) noexcept {
     if (server.is_v4())
@@ -630,9 +644,8 @@ public:
   }
   void ntp_replied(query_op& op, const ntp::association_event& event) noexcept {
     if (event.has_sample)
-      op.template done<"offset {offset}, delay {delay}">(
-          time::duration{static_cast<std::int64_t>(event.offset * 1e9)},
-          time::duration{static_cast<std::int64_t>(event.delay * 1e9)});
+      op.template done<"offset {offset}">(
+          time::duration{static_cast<std::int64_t>(event.offset * 1e9)});
     else
       op.template done<"replied">();
   }
@@ -893,19 +906,6 @@ private:
           "offset holds from (log::line_clock)");
   }
 
-  static constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
-  // A request's end (the comment above request_started): `who` the peer as the line shows it.
-  template <class Who>
-  static void request_end(request_op& op, const Who& who, std::string_view method,
-                          std::string_view target, std::string_view version,
-                          std::uint16_t status) noexcept {
-    if (status >= 500)
-      op.template failed<log::level::warning, request_text>(who, method, target, version, status);
-    else if (status >= 400)
-      op.template done<log::level::notice, request_text>(who, method, target, version, status);
-    else
-      op.template done<request_text>(who, method, target, version, status);
-  }
   // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
   template <log::level L, class Change>
   void address_lines(const Change& change, std::string_view hostname) noexcept {

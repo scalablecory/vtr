@@ -34,6 +34,8 @@ public:
     console_.set_approximate_utc_offset(utc_minus_monotonic, since);
   }
   void write(const log::record& rec) noexcept {
+    if (rec.where->quiet) // a status: the console's line is none, so the feed has no entry
+      return;
     feed_->begin();
     console_.write(rec);
     feed_->commit(rec.lvl());

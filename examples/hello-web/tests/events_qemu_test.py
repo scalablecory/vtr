@@ -114,7 +114,7 @@ def exercise(address, upstream, out, guest):
     if len(re.findall(r'GET /fetch/fail HTTP/1.1 threw: 500', lines)) != 1:
         raise RuntimeError('awaited throw was not logged exactly once')
     # The lookup's end, undecorated (log_lines.py).
-    if not re.search(r'dns  upstream\.test → ' + re.escape(HOST_ADDR),
+    if not re.search(r'dns  A upstream\.test → ' + re.escape(HOST_ADDR),
                      hello_lab.log_lines.undecorated(lines)):
         raise RuntimeError('missing fetch DNS event')
 
