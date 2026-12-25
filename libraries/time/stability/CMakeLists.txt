@@ -15,12 +15,11 @@ endif()
 vtr_test(NAME total_edf_test SOURCES tests/total_edf_test.cpp DEPS stability TIMEOUT 600)
 vtr_benchmark(NAME stability_bench SOURCES benchmarks/stability_bench.cpp DEPS stability)
 # The driver makes the clocks that the examples measure; ARGS says which.
-vtr_example(NAME stability_first SOURCES examples/stability_first.cpp DEPS stability
-  OUTPUT examples/stability_first.out DRIVER examples/stability_clocks.py ARGS day
+vtr_example(NAME stability_first SOURCES examples/stability_first.cpp DEPS stability robust
+  OUTPUT examples/stability_first.out DRIVER examples/stability_clocks.py ARGS holes
   FOOTPRINT stability)
-vtr_example(NAME stability_odd_days SOURCES examples/stability_first.cpp DEPS stability
-  OUTPUT examples/stability_odd_days.out DRIVER examples/stability_clocks.py
-  ARGS short glitch)
+vtr_example(NAME stability_odd_days SOURCES examples/stability_first.cpp DEPS stability robust
+  OUTPUT examples/stability_odd_days.out DRIVER examples/stability_clocks.py ARGS short)
 vtr_example(NAME stability_three SOURCES examples/stability_three.cpp DEPS stability
   OUTPUT examples/stability_three.svg DRIVER examples/stability_clocks.py ARGS three)
 vtr_example(NAME stability_holdover SOURCES examples/stability_holdover.cpp DEPS stability

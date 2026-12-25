@@ -1,9 +1,18 @@
 # Changelog: stability
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `steadiness<Longest>`: the Allan deviation from offsets, with holes, over 1, 10, 100,
+  ... readings, each with the range that holds the true value 19 times in 20.
+  `left_alone`: the same for how far a clock is off without its reference (decision 0249).
+- `holdover::reset(history)`, and `holdover` answers `history_too_small` where its window
+  and a horizon do not fit into the history. It answered `too_few_samples` for ever, or,
+  when exactly one sample was missing, gave the result of a single trial.
+  `update(history, usable)` leaves trials out.
 - A `history<0>` takes 8 bytes for each sample, as its comments said; it took 16.
   Usage guide unchanged: it says 8 already.
 - `describe(error)`: each error in words, for the person who runs the program.

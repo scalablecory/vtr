@@ -8,8 +8,8 @@ Streaming statistics for measurement filtering and integrity monitoring of clock
 Each statistic takes one sample at a time in bounded memory, and the integer ones are
 exact. Header-only.
 
-- outliers thrown out of a sensor's readings, and a small lasting change found, both in the
-  readings' own unit;
+- outliers thrown out of a sensor's readings, and a small lasting change found, both in
+  the readings' own unit;
 - exact and weighted moments, mergeable across sources;
 - a sliding window with median, MAD and Hampel outlier rejection;
 - one streaming quantile in constant memory;

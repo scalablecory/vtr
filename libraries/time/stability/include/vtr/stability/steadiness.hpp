@@ -104,7 +104,9 @@ public:
     double order = 1 + folded(rates_.correlation());
     if (order >= 1.25)
       order = 2 + folded(changes_.correlation());
-    const double exponent = 2 - 2 * order;
+    // Two standard deviations of the estimate are given away: a kind of which the record says
+    // more than of the true one would make the range too narrow.
+    const double exponent = 2 - 2 * order - 4 / fmath::sqrt(static_cast<double>(rates_.count()));
     const int kind = static_cast<int>(exponent < 0 ? exponent - 0.5 : exponent + 0.5);
     return kind > 2 ? 2 : (kind < -2 ? -2 : kind);
   }

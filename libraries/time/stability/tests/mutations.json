@@ -148,5 +148,16 @@
   "test": "stability_test",
   "filter": "a stored sample takes 8 bytes",
   "why": "the sums that are not kept take no room"
- }
+ },
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "now >= 2 * m && ps != hole && x(now - m) != hole && x(now - 2 * m) != hole", "to": "now >= 2 * m && ps != hole && x(now - m) != hole", "test": "stability_steadiness_test", "filter": "a hole costs the differences", "why": "each of the three readings has to be there"},
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "x(now - m) != hole && x(now", "to": "x(now", "test": "stability_steadiness_test", "filter": "a hole costs the differences", "why": "the middle one too"},
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "    if (!(fmath::fabs(ps) < 0x1p62))", "to": "    if (fmath::fabs(ps) >= 0x1p62)", "test": "stability_steadiness_test", "filter": "steadiness: a reading that is no number", "why": "a NaN is a hole"},
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "- 4 / fmath::sqrt(static_cast<double>(rates_.count()));", "to": ";", "test": "stability_steadiness_test", "filter": "the range holds the truth", "why": "a kind that the record says too much of makes the range too narrow"},
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "chi2_interval(made.deviation * made.deviation, edf < 1 ? 1.0 : edf, 0.05);", "to": "chi2_interval(made.deviation * made.deviation, 2 * edf, 0.05);", "test": "stability_steadiness_test", "filter": "the range holds the truth", "why": "the range is as wide as the record is short"},
+ {"file": "libraries/time/stability/include/vtr/stability/steadiness.hpp", "from": "(*config.sample_every).ps() + 0.5)", "to": "1e12 + 0 * (*config.sample_every).ps())", "test": "stability_steadiness_test", "filter": "the time between two readings", "why": "the rate is the offset over the time"},
+ {"file": "libraries/time/stability/include/vtr/stability/left_alone.hpp", "from": "return there && whole_[i] >= Learn;", "to": "return whole_[i] >= Learn;", "test": "stability_steadiness_test", "filter": "a loss next to a hole", "why": "a reading that is missing cannot say how far off the clock was"},
+ {"file": "libraries/time/stability/include/vtr/stability/left_alone.hpp", "from": "return there && whole_[i] >= Learn;", "to": "return there && whole_[i] + 1 >= Learn;", "test": "stability_steadiness_test", "filter": "a loss next to a hole", "why": "a rate learned over a hole is wrong"},
+ {"file": "libraries/time/stability/include/vtr/stability/left_alone.hpp", "from": "readings < static_cast<double>(Longest) + 0.5", "to": "readings < static_cast<double>(Longest) + 1.5", "test": "stability_steadiness_test", "filter": "times that it cannot answer", "why": "the record does not hold a longer time"},
+ {"file": "libraries/time/stability/include/vtr/stability/holdover.hpp", "from": "if (w_ + h + 1 > hist.capacity())", "to": "if (w_ + h > hist.capacity())", "test": "stability_steadiness_test", "filter": "a history that is too small", "why": "a single trial is no record"},
+ {"file": "libraries/time/stability/include/vtr/stability/holdover.hpp", "from": "    short_ = {};\n    next_ = hist.count();", "to": "    short_ = {};\n    (void)hist;", "test": "stability_steadiness_test", "filter": "a history that is too small", "why": "a record that was cleared begins again"}
 ]

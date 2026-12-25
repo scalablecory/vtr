@@ -10,7 +10,8 @@ This library takes the readings one at a time and keeps the best answer so far. 
 and the line also tell how far off that answer may be, which is the half of it that people
 usually leave out.
 
-![A clock's error found from scattered readings; the orange band, right 19 times in 20, widens while the network is down, and closes again](examples/estimation_network.svg)
+![A clock's error found from scattered readings; the orange band, right 19 times in 20,
+widens while the network is down, and closes again](examples/estimation_network.svg)
 
 ## A first program
 
@@ -57,11 +58,84 @@ whether the tank will be used in the same way tomorrow. Link `vtr::estimation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Follow something that moves by itself
+## Follow a clock
 
-The picture is a computer's clock. Its error grows by some microseconds each second, and
-how many changes slowly, with the temperature for example. A straight line would hold on
-to yesterday. The Kalman filter forgets as fast as the clock can change, and no faster:
+A computer's clock gains or loses some microseconds each second, and how many changes
+slowly, with the temperature for example. A straight line would hold on to yesterday. A
+Kalman filter forgets as fast as the clock can change, and no faster:
+
+<!-- example: examples/estimation_set.cpp -->
+```cpp
+// How far off a computer's clock is, from readings over a network that are off by 5 ms
+// themselves. At minute 100 somebody sets the clock a second ahead.
+#include <cstdio>
+#include <vtr/clocksim/clocksim.hpp>
+#include <vtr/estimation/clock_filter.hpp>
+
+using namespace vtr;
+
+int main() {
+  estimation::clock_filter clock({.kind = estimation::plain_crystal,
+                                  .offset_within = timebase::s(1),
+                                  .rate_within = timebase::per_million(100)});
+
+  clocksim::oscillator real(clocksim::quartz::plain_crystal, 1); // made up, so we know the truth
+  clocksim::normal_source noise(3);
+  for (int minute = 0; minute <= 180; ++minute) {
+    const auto truth = real.offset() + timebase::ahead(timebase::s(minute < 100 ? 0 : 1));
+    const auto reading = truth + timebase::ahead(timebase::ms(5 * noise.normal()));
+
+    const auto became = clock.add(reading, {.jitter = timebase::ms(5)});
+    if (became == estimation::reading::started_again)
+      std::printf("minute %d: the clock was set\n", minute);
+    if (minute % 30 == 0)
+      std::printf("minute %3d: %6.1f ms ahead, within %3.1f; in truth %6.1f\n", minute,
+                  clock.now().ahead().ms(), clock.within().ms(), truth.ahead().ms());
+
+    clock.pass(timebase::s(60));
+    real.step(timebase::s(60));
+  }
+}
+```
+
+<!-- output: examples/estimation_set.out -->
+```text
+minute   0:   -3.3 ms ahead, within 10.0; in truth    0.0
+minute  30:    2.9 ms ahead, within 3.5; in truth    2.7
+minute  60:    5.3 ms ahead, within 2.8; in truth    5.3
+minute  90:    8.1 ms ahead, within 2.7; in truth    8.0
+minute 107: the clock was set
+minute 120: 1010.6 ms ahead, within 5.1; in truth 1010.6
+minute 150: 1011.0 ms ahead, within 3.1; in truth 1013.2
+minute 180: 1016.3 ms ahead, within 2.8; in truth 1015.8
+```
+
+`add` takes a reading, and `.jitter` is by how much one is typically off, here 5 ms (one
+standard deviation). `pass` lets time go by, and `within()` grows with it: 19 times in 20
+the truth is nearer than that. While the network is down, go on calling `pass`; an hour
+later this one is still sure to 14 ms. `rate()` is how fast the clock runs, which nobody
+measured: it follows from the offset, which keeps moving.
+
+A reading that is five standard deviations from what can be is left out. When somebody
+sets the clock all of them are, so the eighth in a row is believed, and `add` says
+`started_again`. One that is no number is left out and tells nothing.
+
+What it cannot see is an error that all readings share. A network that takes longer one
+way than the other makes every one of them wrong by half the difference.
+
+`plain_crystal` is the crystal of a computer or a small board. For a better clock use
+`gpsdo::clock` ([gpsdo](../gpsdo/USAGE.md)), if it has a GPS receiver, or give two numbers
+of your own as `.kind`: `estimation::clock_noise{.q1 = 1e-10, .q2 = 1e-15}` is what
+`plain_crystal` stands for. By the first the time jitters, by 10 us in a second (its
+square root, 1e-5) and by 77 us in a minute (that times the square root of 60). By the
+second the rate wanders, in the same way by 0.03 ppm in a second and 0.24 ppm in a minute.
+`fit_noise` finds both from the numbers that `vtr::stability` measures. Link
+`vtr::timebase` too, for the units.
+
+## Follow something else that moves
+
+The same filter with numbers of its own, here for the picture at the top, which is again a
+clock. You bring the matrices:
 
 <!-- example: examples/estimation_network.cpp#filter -->
 ```cpp
@@ -90,14 +164,7 @@ of it in `vtr/estimation/clock_model.hpp`.
 A reading is off by 5 ms or so (one standard deviation), now and then by 15, and the
 filter knows to within 3 (two of them). While the network is down it goes on at the rate
 it found, and says that it is less and less sure, up to 14 ms after an hour. It closes in
-again with the first few readings.
-
-`wander` holds how much the clock changes by itself. The example has
-`estimation::clock_noise{.q1 = 1e-10, .q2 = 1e-15}` for the crystal of a computer. By the
-first the time jitters, by 10 us in a second (its square root, 1e-5) and by 77 us in a
-minute (that times the square root of 60). By the second the rate wanders, in the same way
-by 0.03 ppm in a second and 0.24 ppm in a minute. `fit_noise` finds both from the numbers
-that `vtr::stability` measures.
+again with the first few readings. `wander` has the two numbers of `plain_crystal`.
 
 Three numbers instead of two, with other matrices, follow a position, a speed and an
 acceleration. For something simple at a fixed interval, `abg_filter` does it without a
@@ -163,60 +230,29 @@ double surprise(double told) {
 <!-- output: examples/estimation_trouble.out -->
 ```text
 told 5 ms: 1.02, told 1 ms: 24.00, told 20 ms: 0.06
-starts again after 8 refused: knows after 7 minutes
-never starts again:           knows after 809 minutes
-949 of 1000 tanks were empty within the time given
+944 of 1000 tanks were empty within the time given
 ```
 
-(`fresh()` gives a new filter, begun like the one above, and `offset_only` is `{{1, 0}}`.)
-About 1 is right. Far above, the readings are worse than it was told, as at 24 here, or
-the clock changes more than `wander` says; far below, the reverse. Watch this number in a
-program that runs for long; `robust::nis_monitor` does.
+(`fresh()` gives a new filter, begun like the one with matrices above, and `offset_only`
+is `{{1, 0}}`.) About 1 is right. Far above, the readings are worse than it was told, as
+at 24 here, or the clock changes more than `wander` says; far below, the reverse. Watch
+this number in a program that runs for long; `robust::nis_monitor` does.
 
 **It is sure of a wrong answer from the start.** `init` returns false, and leaves a filter
 that is certain of 0, when a variance is 0 or negative. `{1, 0}`, for "the rate is known",
 does that: a clock that was 1 s off was said to be right within 0.2 ms after the first
 reading. Look at what `init` returns, and give what you know a small variance, not none.
+`clock_filter` stops the program for a bound of zero.
 
-**It refuses what is true.** `update` believes each reading, so people look with `preview`
-first and leave out what is far off. Then somebody sets the clock, and all readings are
-far off from now on:
+**It believes what cannot be, or refuses what is true.** `ud_kalman::update` believes each
+reading, a NaN too, which then stays for good. `preview` tells what `update` would find,
+and changes nothing: leave a reading out when `residual` squared is more than 25 times
+`variance`, and check `std::isfinite` first. But count what you leave out in a row, and
+begin again after some: a filter without that way out was wrong for 13 hours after
+somebody set the clock. `clock_filter` does all of this.
 
-<!-- example: examples/estimation_trouble.cpp#refuse -->
-```cpp
-// Refuses readings that are 5 times further off than expected. At minute 100 somebody sets the
-// clock 1 s ahead. Gives the minutes until the filter knows, or -1 if it does not in a week.
-int minutes_lost(int give_up_after) {
-  auto clock = fresh();
-  int refused = 0;
-  for (int minute = 0; minute < 7 * 1440; ++minute) {
-    clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));
-    const double reading = (minute < 100 ? 0 : 1) + 0.005 * noise();
-    const auto seen = clock.preview(offset_only, reading, 25e-6);
-    if (seen.residual * seen.residual > 25 * seen.variance) {
-      if (++refused < give_up_after)
-        continue;
-      clock = fresh(); // so many cannot all be wrong
-    }
-    refused = 0;
-    clock.update(offset_only, reading, 25e-6);
-    if (minute >= 100 && std::fabs(clock.state()[0] - 1) < 0.01)
-      return minute - 100;
-  }
-  return -1;
-}
-```
-
-`preview` tells what `update` would find, and changes nothing. `residual` is the reading
-less what was expected, and `variance` how large its square should be, with the error of
-the reading in it; 25 is 5 squared.
-
-Without a way to give up, this one was wrong for 13 hours, until its own doubt had grown
-enough.
-
-A NaN in a reading stays in the filter for good, and passes the test above, because each
-comparison with it is false: check `std::isfinite` first. A line has no slope before it
-has two different places: the division gives a NaN or an infinity, not an error.
+A line has no slope before it has two different places: the division gives a NaN or an
+infinity, not an error.
 
 ## Testing your program
 
@@ -237,25 +273,19 @@ for (int tank = 0; tank < 1000; ++tank) {
 std::printf("%d of 1000 tanks were empty within the time given\n", held);
 ```
 
-The last line of the output above has it: 949 of 1000, and 19 in 20 would be 950.
+The last line of the output above has it: 944 of 1000, and 19 in 20 would be 950.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-This project's network time client steers the clock with this filter, and its
-GPS-disciplined oscillator with the one of three numbers. It was made for clocks. For
-anything else you bring the two matrices, and need to know what they are.
+For a clock it is finished: `clock_filter` is compared with an independent implementation
+in 50 digits, and what it promises was counted on 2000 made-up clocks. This project's
+network time client steers the clock with the filter beneath it, and its GPS-disciplined
+oscillator with the one of three numbers. For anything else you bring the two matrices,
+and need to know what they are.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
-  breaks 2: two functions with a 2 in their name, and the 60 twice. Wanted:
-  `clock.pass(60s)` on an `estimation::clock_filter`.
-- `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: variances,
-  squared by the reader, and a `bool` that nobody looks at when they are refused. Wanted:
-  `{.offset_within = 1.0, .rate_within = 1e-4}`.
-- `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: every user has to
-  write the test, and the way out of it. Wanted: `clock.update_unless_absurd(reading)`.
 - "Extended and unscented filters" breaks 4: anything that turns or that is seen at an
   angle needs one. Wanted: the extended filter.

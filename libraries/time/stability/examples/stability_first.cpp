@@ -1,27 +1,27 @@
-// Says how steady a clock is, from how far it was off, in nanoseconds, a line each second.
-#include <array>
+// Says how steady a clock is, from how far it was ahead, in nanoseconds, a line each second,
+// with "-" where a second is missing.
 #include <cstdio>
-#include <vtr/stability/streaming.hpp>
+#include <cstdlib>
+#include <vtr/robust/outliers.hpp>
+#include <vtr/stability/steadiness.hpp>
 
-namespace stability = vtr::stability;
+using namespace vtr;
 
 int main() {
-  // The Allan deviation over 1 second to 10000, of samples a second (1e9 ns) apart.
-  stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);
-
-  static std::array<stability::history<>::entry, 32768> storage;
-  stability::history<> history(storage);
-  for (long long off; std::scanf("%lld", &off) == 1;) {
-    history.push(off);
-    steadiness.update(history);
-  }
-
-  std::puts("over        rate changes by");
-  for (std::size_t i = 0; i < 5; ++i) {
-    std::printf("%5d s     ", int(steadiness.m(i)));
-    if (const auto change = steadiness.deviation(i))
-      std::printf("%.1e\n", *change);
+  static stability::steadiness<10'000> clock({.sample_every = timebase::s(1)});
+  static robust::outliers<31> odd({.sigmas = 20, .step = 1});
+  for (char line[64]; std::scanf("%63s", line) == 1;) {
+    char* end;
+    const double ns = std::strtod(line, &end);
+    if (end == line || odd.add(ns))
+      clock.skip(); // missing, or it cannot be
     else
-      std::puts("(too few samples)");
+      clock.add(timebase::ahead(timebase::ns(ns)));
   }
+
+  std::printf("%d of %d seconds missing\n", int(clock.skipped()), int(clock.count()));
+  std::puts("over        rate changes by   19 times in 20 from, to");
+  for (const auto& over : clock.table()) // 1, 10, 100, ... seconds, as far as it has them
+    std::printf("%5.0f s     %.2e          %.2e  %.2e\n", over.span.seconds(), over.deviation,
+                over.low, over.high);
 }

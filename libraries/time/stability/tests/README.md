@@ -1,8 +1,25 @@
 # stability tests
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
-`mutations.json` (`tools/mutate.py --spec libraries/time/stability/tests/mutations.json`),
-each killed by `total_edf_test`.
+`mutations.json` (`tools/mutate.py --spec libraries/time/stability/tests/mutations.json`).
+
+## stability_steadiness_test
+
+`tests/steadiness_test.cpp` (9 cases). `steadiness` equals `adev` to the bit, and
+`left_alone` equals `holdover`, on records without a hole; with 48 holes in 3000 readings
+(39 in 1500) they equal their definitions, written straight into the test. How often the
+range held the true deviation, which is known for these three kinds of noise, in 1000
+records each (linux-gcc):
+
+| | 400 readings: over 1, 10, 100 | 5000 readings: over 1, 10, 100 |
+|---|---|---|
+| each reading jitters | 94.0%, 97.4%, 100% | 94.4%, 95.6%, 98.0% |
+| the rate jitters | 94.4%, 95.5%, 99.3% | 95.8%, 93.9%, 95.7% |
+| the rate walks | 96.6%, 95.3%, 96.8% | 97.4%, 93.7%, 94.9% |
+
+1.4 points either way are the chance of 1000 records. Two standard deviations are taken
+off the exponent that is found: without that, the range over 100 of 5000 readings held
+92.0% for a rate that jitters.
 
 ## stability_test
 
