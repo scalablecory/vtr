@@ -199,5 +199,21 @@
   "test": "x509_issue_test",
   "filter": "leaf_bound covers the largest profile",
   "why": "leaf_bound under the size of a leaf with IPv6 addresses"
+ },
+ {
+  "file": "libraries/security/x509/src/issue.cpp",
+  "from": "  if (signature.empty())",
+  "to": "  if (false && signature.empty())",
+  "test": "x509_issue_test",
+  "filter": "a signer that says no",
+  "why": "a signer that said no, or gave nothing, gets a certificate that nobody can verify"
+ },
+ {
+  "file": "libraries/security/x509/include/vtr/x509/issue.hpp",
+  "from": "    return s.has_value() ? signature_bytes(*s) : std::span<const std::byte>();",
+  "to": "    return !s.has_value() ? signature_bytes(*s) : std::span<const std::byte>();",
+  "test": "x509_issue_test",
+  "filter": "a signer that says no",
+  "why": "the signature inside an optional is the one that is written"
  }
 ]

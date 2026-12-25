@@ -17,6 +17,24 @@ using virtio::testing::sim_net_device;
 using driver = virtio::testing::net_driver;
 using fixture = virtio::testing::net_fixture;
 
+TEST_CASE("virtio: a device that left the bus gives its buffers back, and init refuses it") {
+  for (const bool seen : {false, true}) { // by link_changed(), whose status says NEEDS_RESET
+    fixture f;
+    REQUIRE(f.ok);
+    f.dev.gone = true;
+    if (seen)
+      CHECK(f.drv.link_changed() == std::optional<bool>(false));
+    else
+      f.drv.shutdown();
+    CHECK(!f.drv.ready());
+    CHECK_EQ(f.rx_pool.available(), virtio::testing::rx_count);
+    CHECK_EQ(f.dma.live, 0);
+    CHECK_EQ(f.dma.live_static, 0);
+    const auto again = f.drv.init(f.dev, f.dma, virtio::testing::net_dma_memory, f.rx_pool, {});
+    CHECK(!again && again.error() == virtio::init_error::reset_timeout);
+  }
+}
+
 TEST_CASE("virtio: an init on a running driver stops its device before it takes the next") {
   fixture f;
   REQUIRE(f.ok);

@@ -440,6 +440,50 @@ TEST_CASE("virtio-blk: shutdown with requests in flight throws state_conflict (c
   CHECK(!f.drv.running());
 }
 
+namespace {
+// Reads until the driver is stopped, starts it again itself, and reads once more.
+task<void> restart_and_read(fixture& f, io::result<std::size_t>& again) {
+  io::result<std::size_t> first = 1;
+  std::uint32_t committed = 0;
+  co_await do_read(f.drv, f.buffer(), 0, first, committed);
+  f.dev.hold = false;
+  if (!first && f.drv.init(f.dev, f.dma, f.dma_memory, {}))
+    co_await do_read(f.drv, f.buffer(), 0, again, committed);
+}
+} // namespace
+
+TEST_CASE("virtio-blk: a program that a shutdown wakes may start the driver again at once") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.hold = true;
+  io::result<std::size_t> again = std::unexpected(io::error::canceled), other = again;
+  std::uint32_t committed = 0;
+  start_detached(restart_and_read(f, again));
+  start_detached(do_read(f.drv, f.buffer(), 1, other, committed)); // told after the restart
+  f.drv.shutdown();
+  CHECK(!other && other.error() == io::error::closed);
+  CHECK(f.drv.running());
+  CHECK_EQ(f.dma.live_static, 1); // the new start's rings, not taken away again
+  for (int i = 0; i < 100; ++i)
+    f.drv.poll();
+  CHECK(again && *again == 512);
+  CHECK_EQ(f.pool.available(), buf_count);
+}
+
+TEST_CASE("virtio-blk: a disk that left the bus fails what is in flight, and nothing panics") {
+  fixture f;
+  REQUIRE(f.ok);
+  f.dev.hold = true;
+  io::result<std::size_t> st = 0;
+  std::uint32_t committed = 0;
+  start_detached(do_read(f.drv, f.buffer(), 0, st, committed));
+  f.dev.gone = true;
+  CHECK(f.drv.check_device()); // all ones has the NEEDS_RESET bit
+  CHECK(!f.drv.running());
+  CHECK(!st && st.error() == io::error::io_failure);
+  CHECK_EQ(f.pool.available(), buf_count);
+}
+
 TEST_CASE("virtio-blk: an init on a running driver ends its requests and stops its device") {
   fixture f;
   REQUIRE(f.ok);

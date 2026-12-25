@@ -765,6 +765,41 @@ TEST_CASE("sdhost: shutdown fails what runs and what waits with closed, and late
   CHECK(!f.host.poll());
 }
 
+TEST_CASE("sdhost: a program told of a stop may start the host and submit at once") {
+  // Told by shutdown(), or by the poll() that refuses what came after one.
+  for (const bool refused : {false, true}) {
+    fixture f;
+    REQUIRE(f.up);
+    struct restarting : bare_request {
+      explicit restarting(fixture& of)
+          : bare_request(sd::cmd::send_status, 0, sd::response_type::r1), f(of) {
+        on_complete = [](sd::request& r) noexcept {
+          auto& self = static_cast<restarting&>(r);
+          self.done = true;
+          self.f.host.init(self.f.dev.bus(), time::clock_ref(self.f.clock), {.core_hz = core_hz});
+          self.f.host.submit(self.next);
+        };
+      }
+      fixture& f;
+      bare_request next{sd::cmd::send_status, 0, sd::response_type::r1};
+    } a(f);
+    bare_request b(sd::cmd::send_status, 0, sd::response_type::r1);
+    if (refused)
+      f.host.shutdown();
+    f.host.submit(a);
+    f.host.submit(b);
+    f.host.poll();
+    if (!refused)
+      f.host.shutdown();
+    CHECK(a.error() == io::error::closed);
+    CHECK(b.error() == io::error::closed);
+    CHECK(!a.next.done); // the new start's
+    CHECK(f.host.set_bus_width(1).has_value());
+    f.host.shutdown();
+    CHECK(a.next.error() == io::error::closed);
+  }
+}
+
 TEST_CASE("sdhost: an interrupt with no request running is taken back") {
   fixture f;
   REQUIRE(f.up);

@@ -1,15 +1,28 @@
-a new card:                saved
-a note:                    saved
-a name with a ?:           a file cannot have that name
-in a missing directory:    there is no such file, or no such directory
-mounted to read:           the file or the card is marked read-only, or was opened so
-never formatted:           the card has no FAT file system, or a broken one
-a full card:               the card is full, or its first directory is
-after removing a file:     saved
-170 small files, then
-  one more:                the card is full, or its first directory is
-  in a directory:          saved
-pulled out:                the card does not answer: it is out, or worn out
-put in again:              the card was pulled out too early, and needs a repair
-bad sectors:               the card does not answer: it is out, or worn out
-a small file, elsewhere:   saved
+a new card:
+    saved
+a note:
+    saved
+a name with a ?:
+    that name cannot be used on a FAT volume
+in a missing directory:
+    there is no file or directory of that name
+mounted to read:
+    the file, the volume or the disk can only be read
+never formatted:
+    no FAT volume was found here: the disk may be empty, or hold another file system
+a full card:
+    the volume is full, or its first directory takes no more names
+after removing a file:
+    saved
+one more after 170 small files:
+    the volume is full, or its first directory takes no more names
+and in a directory:
+    saved
+pulled out:
+    the disk failed to read or write: see that it is still connected, and try again
+put in again:
+    the volume was not unmounted properly the last time: it needs a repair before anything can be written
+bad sectors:
+    the disk failed to read or write: see that it is still connected, and try again
+a small file, elsewhere:
+    saved

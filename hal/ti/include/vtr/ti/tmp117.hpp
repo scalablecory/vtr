@@ -7,7 +7,8 @@
 //   configure        mode (continuous or shutdown), conversion cycle, averaging; written
 //                    and read back (verify_failed if the writable bits differ); a config
 //                    that is not valid() is out_of_range, before the bus
-//   start_one_shot   one conversion, after which the sensor shuts down
+//   start_one_shot   clears Data_Ready, then one conversion, after which the sensor shuts
+//                    down
 //   data_ready       Data_Ready (configuration bit 13; reading the register clears it)
 //   read             the temperature register; refuses the reset value 0x8000 (-256 °C:
 //                    no conversion has finished) and anything outside -60 to +160 °C
@@ -159,8 +160,13 @@ public:
     return {};
   }
 
-  // One conversion with the configured averaging (MOD = 11).
+  // One conversion with the configured averaging (MOD = 11). The configuration is read
+  // first: an earlier result that nobody looked at (the part converts by itself from
+  // power-on) leaves Data_Ready set, only a read clears it, and `measure` would take that
+  // result for the new one.
   serial_bus::result<void> start_one_shot() noexcept {
+    if (const auto cleared = data_ready(); !cleared)
+      return std::unexpected(cleared.error());
     return write16(reg::configuration, config_word(cfg_, 3));
   }
 

@@ -337,3 +337,14 @@ TEST_CASE("a wait that begins on a host that is shut down ends") {
   CHECK(!f.host.poll());
   CHECK(!called); // once
 }
+
+TEST_CASE("a second shutdown ends a wait that began after the first") {
+  fixture f(false);
+  f.host.shutdown();
+  int calls = 0;
+  f.host.arm_card_interrupt([](void* to) noexcept { ++*static_cast<int*>(to); }, &calls);
+  f.host.shutdown(); // the last word of a program that polls no more
+  CHECK_EQ(calls, 1);
+  f.host.shutdown();
+  CHECK_EQ(calls, 1);
+}

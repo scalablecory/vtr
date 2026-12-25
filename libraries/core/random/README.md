@@ -12,15 +12,19 @@ long-term keys. Header-only, freestanding, no allocation, no global state.
 - the `entropy_source` abstraction, with one contract suite for its implementations;
 - SipHash-2-4, and keys that cannot be default-constructed;
 - a seeded generator with fast key erasure and unbiased bounded draws;
-- the retry and health-check policy for a CPU's random-number instructions.
+- the retry and health-check policy for a CPU's random-number instructions;
+- a predictable source refused, when a program compiles, where keys are made.
 
 Implementations of the entropy abstraction: `platform::cpu_entropy` (x86-64 bare metal),
 `random::getrandom_source` (`random-linux`), `random::bcrypt_source` (`random-windows`),
-`random::seeded_source` / `sim::entropy`.
+`random::seeded_source` / `sim::entropy`. A program for Linux and Windows names neither:
+`random::system_source` in `vtr/random/system.hpp` is the one of its system, from the
+CMake component `random-system`.
 
 API: `vtr/random/generator.hpp` (`generator`, `seed_from`), `vtr/random/entropy.hpp`
 (`entropy_source`, `make_key`, `seeded_source`), `vtr/random/siphash.hpp` (`key`,
-`derive`, the hashes), `vtr/random/hardware.hpp`.
+`derive`, the hashes), `vtr/random/predictable.hpp` (`refuse_predictable`,
+`predictable_on_purpose`), `vtr/random/hardware.hpp`.
 
 Examples: `examples/random_example.cpp` (six throws of a die), `examples/random_cards.cpp`
 (a fair shuffle, two independent generators), `examples/random_cloakroom.cpp` (a code only
@@ -45,6 +49,9 @@ Footprint gate: `random_footprint`.
   generator)`.
 - `include/vtr/random/hardware.hpp`: `hardware_source<Hw>`, the retry and health-check
   policy for a CPU RNG instruction pair (the platform plugs in RDSEED/RDRAND).
+- `include/vtr/random/predictable.hpp`: `predictable_source` (one that says so, as
+  `seeded_source` does), `refuse_predictable()`, which does not compile for one, and
+  `predictable_on_purpose` for tests.
 - `include/vtr/random/testing/entropy_contract.hpp`: the shared contract suite.
 - `examples/cards.hpp`: the pack and the shuffle of two of the examples.
 
@@ -67,6 +74,9 @@ coroutines, no frames, no allocation.
   and `derive(k, 7)` is the pair for `{7, 0}` and `{7, 1}`. One key for a generator and
   for codes that others see gives the generator's future away. `derive` a key for each
   use, and use the original for nothing else.
+- **A predictable source is not always noticed.** `refuse_predictable` sees only the type:
+  a source of your own that does not say `predictable`, or one behind an `entropy_ref`,
+  passes.
 - **A process that forks has two copies.** After `fork(2)` parent and child draw the same
   numbers: make a new key in the child.
 - **A range that is upside down is not refused.** `between(6, 1)` gives 6 and
@@ -87,7 +97,8 @@ and rejection of a stuck source. The contract also runs against getrandom
 (`random_linux_test`), Windows (`random_windows_test`), the simulator
 (`simulation_contracts_test`) and RDRAND under KVM (`entropy_contract_qemu`). The
 examples' output is compared line for line. `random_dropped_*`: a dropped `fill` draws a
-warning. Mutations: `tests/mutations.json`.
+warning. `random_predictable_*`: `refuse_predictable` stops a seeded source with its
+sentence, and lets the others compile. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

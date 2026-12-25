@@ -68,7 +68,6 @@ task<io::result<void>> ecm_device<H, T, Slots>::start(device& d, const ecm_funct
   else
     link_up_ = true;
   started_ = true;
-  lost_ = false;
   ready_ = true;
   co_return io::result<void>{};
 }
@@ -80,7 +79,6 @@ task<io::result<void>> ecm_device<H, T, Slots>::detach(io::cancel_token stop,
     co_return io::result<void>{};
   if (ready_) {
     ready_ = false;
-    lost_ = true;
     ++stats_.detaches;
     set_link(false);
   }
@@ -124,7 +122,7 @@ std::optional<bool> ecm_device<H, T, Slots>::link_changed() noexcept {
 
 template <host_controller H, io::timer_service T, std::size_t Slots>
 task<void> ecm_device<H, T, Slots>::run(io::cancel_token stop) {
-  if (!ready_ || !f_.notify)
+  if (started_ && !f_.notify)
     co_return;
   while (!stop.requested()) {
     if (ready_ && f_.notify) {
@@ -184,9 +182,8 @@ bool ecm_device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
     result_ = std::unexpected(io::error::canceled);
     return true;
   }
-  if (!d_->ready_ || d_->gone_) { // lost: not_connected, so a receive loop retries
-    result_ =
-        std::unexpected(d_->lost_ || d_->gone_ ? io::error::not_connected : io::error::closed);
+  if (!d_->ready_ || d_->gone_) { // lost, or not here yet: a receive loop retries
+    result_ = std::unexpected(io::error::not_connected);
     return true;
   }
   if (t_.buffer.empty() || t_.buffer.capacity() < d_->receive_room()) {
@@ -265,7 +262,7 @@ void ecm_device<H, T, Slots>::receive_awaiter::finish(io::result<std::size_t> r)
 template <host_controller H, io::timer_service T, std::size_t Slots>
 io::outcome<void> ecm_device<H, T, Slots>::try_transmit(vtr::lease l) {
   if (!ready_ || gone_)
-    io::raise_packet_failure(lost_ || gone_ ? io::error::not_connected : io::error::closed);
+    io::raise_packet_failure(io::error::not_connected);
   if (l.size() == 0 || l.size() > f_.max_segment)
     io::raise_packet_failure(io::error::invalid_argument);
   const bool zlp = l.size() % out_.max_packet == 0;
@@ -359,10 +356,14 @@ bool ecm_device<H, T, Slots>::take(transfer& t) noexcept {
       ++stats_.rx_errors;
     if (t.status.error() == io::error::not_connected)
       gone_ = true;
+    if (t.buffer.size() != 0 && !discarding_) { // ended inside a frame: its rest comes next
+      discarding_ = true;
+      discard_run_ = 0;
+    }
     return true;
   }
   const std::size_t n = *t.status;
-  if (discarding_) { // inside an over-long frame: up to its short packet
+  if (discarding_) { // inside an over-long or a cut frame: up to its short packet
     ++stats_.rx_discarded;
     discarding_ = n == t.requested;
     if (discarding_ && ++discard_run_ >= discard_limit) {

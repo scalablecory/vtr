@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- [A usage guide](USAGE.md), with an example for each task that a test runs, and one that
+  boots on both chips (`guides_e1000_qemu`).
+- Fixed: `shutdown()` of a card that was pulled, and that no `link_changed()` had noticed,
+  panicked after waiting for its reset. It is counted in `removals`, the buffers come back,
+  and later operations are `io_failure`.
+- Fixed: a frame shorter than 17 bytes, which both chips refuse, went to the chip as it
+  was. It is filled with zeros, and is `invalid_argument` when its buffer has no room.
+- Fixed: `link_up()` stayed true after `shutdown()`.
+- The hazard "No settle time after reset" is "Real cards need more than QEMU's", with what
+  Linux does for these chips and this driver does not.
 - Fixed: `pci_function::probe` of a second function without a usable MSI-X table kept the
   first one's, and `set_msix` then wrote to the wrong device; a refused probe kept the
   first one's registers. Breaking: `probe` is `[[nodiscard]]`.

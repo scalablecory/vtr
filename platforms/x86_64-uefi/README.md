@@ -48,6 +48,10 @@ takes about 11 ms.
 - `demo/tick_demo.cpp`: timer ticks plus a self-IPI interrupt handoff (`tick_demo_qemu`).
 - `demo/guides_demo.cpp`: the image examples of the usage guides of `acpi`, `cxxabi`,
   `x86_64` and `xhci` (what is plugged into the USB ports), booted (`guides_qemu`).
+- `demo/guides_e1000_demo.cpp`: the PC example of `e1000`'s usage guide, booted with
+  three emulated network cards (`guides_e1000_qemu`).
+- `demo/guides_nvme_demo.cpp`: the PC example of `nvme`'s usage guide, booted on two
+  emulated drives (`guides_nvme_qemu`).
 - `demo/setup_demo.cpp`: the local APIC set up a second time, in the other mode
   (`setup_x2apic_qemu`) and refused (`setup_xapic_qemu`).
 - `demo/guides_panic_demo.cpp`: the panic that `unwind`'s usage guide shows, its trace

@@ -43,7 +43,18 @@ volatile cache, and with FUA, a cut tears the write on its way and no completed 
 `tests/block_cache_test.cpp`, on `vtr/block/sector_cache.hpp`: the slot given up is unused,
 clean, data or metadata, the oldest of each, and never one of the three used last; a model
 of a step run again after each load gets two and four sectors from a cache of 4 or 16
-dirty ones with a load for each, and five from a cache of 4 never.
+dirty ones with a load for each, and five from a cache of 4 never. What a flush's answer
+makes of a cache's sectors (`flush_state.hpp`): after a failure those that were sent are
+dirty again, and writes are lost when file data had left the cache.
+
+## block_scores_test
+
+`tests/block_scores_test.cpp`: the guide's score (`examples/scores.hpp`) after a flush that
+failed, saved again on 4000 disks with a power cut at each write. With `make_sure` before
+the next save the last good score is never lost; without it, sometimes. On a disk full of
+other bytes `save` and `make_sure` write nothing; `prepare` makes two blocks the game's, and
+they are after a power cut too.
+
 ## block_run_test
 
 `tests/block_run_test.cpp`, on `vtr/block/sector_run.hpp`: a run's length at the transfer

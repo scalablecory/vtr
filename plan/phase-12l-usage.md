@@ -994,7 +994,7 @@ parts of the same area, each closed as a batch.
         dead frame, and `barrier`'s `send` wrote over a packet on its way. The first five
         guides were read again for the same faults: `x86_64` and `aarch64` say what follows
         a report, `bcm2835`, `rp1` and `rp2350` what the pins bear.
-- [ ] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
+- [x] Batch 15, device drivers: `hal/e1000`, `hal/lan95xx`, `hal/cadence`,
       `hal/designware`, `hal/dwc2`, `hal/xhci`, `hal/sdhci`, `hal/nvme`, `hal/sciosense`,
       `hal/skyworks`, `hal/ti`.
   - [x] The pilot, `xhci`: an informed demo, read and corrected. `today:` Linux, whose
@@ -1013,6 +1013,55 @@ parts of the same area, each closed as a batch.
         the device, `stop` waited for devices that hang, and an exchange meanwhile went
         unseen. The first two are fixed, the third is the driver's (12m) and the guide
         says for how long. The first page now says where the driver works today.
+  - [x] `nvme`: an informed demo, read and corrected. `today:` a file under Linux or
+        Windows, the firmware's block protocol in a UEFI program; speed not measured, for
+        want of a real drive. A fresh agent wrote a program that keeps a list on a drive.
+        It compiled, and its first write failed: a borrowed lease is empty until
+        `commit`, which the guide did not say. The guide has a section on it now, "Keep
+        something". Corrected: which failures are values, the kinds of the others, how
+        long `init` and `shutdown` hold up the program, and what the guard does not see.
+        The reader found that `init`'s wait for an admin command took milliseconds, not
+        seconds, and that a program that `shutdown` woke could not start the driver
+        again. Both are fixed.
+  - [x] `e1000`: an informed demo, read and corrected. `today:` a socket or a raw socket
+        under Linux; `virtio` in a virtual machine; not measured. A fresh agent wrote a
+        doorbell on bare frames from the guide. Corrected in the example: a cable pulled
+        while the question waits said "no router answers", and so did a pool without
+        buffers. The reader found that `shutdown` of a card that was pulled panicked, and
+        that a frame of less than 17 bytes went to a chip that refuses it. Both are fixed.
+  - [x] `sdhci`: an informed demo, read and corrected; its board code boots on QEMU's Pi 3.
+        `today:` a file under Linux; Circle without it; not measured. A fresh
+        agent wrote a program that counts its starts in one block; it had to guess how a
+        block is written, so an example does it now. The reader found that the door log
+        never wrote again after one power cut, and that the example of a card put back
+        stayed stuck: both corrected. In the driver, two writes to one register now keep
+        the time that the Pi's block needs, for a bus named `bcm2835_emmc` only.
+  - [x] `dwc2`: an informed demo, read and corrected; its board code boots on QEMU's Pi 3.
+        `today:` Linux; Circle; not measured. A fresh agent wrote a list of sticks that
+        come and go: a header and the clock's type were missing from the guide. The reader
+        found that the keyboard example turned off a real Pi 3B's network chip, which the
+        guide says now, and that `usb`'s requests said `canceled` for their own time limit,
+        which ended the watch of a slow hub: fixed in `usb`.
+  - [x] `cadence`: an informed demo, read and corrected; its board code boots on QEMU's
+        ZCU102. `today:` Linux's `macb`; AMD's `emacps` and `uartps`; not measured. A fresh
+        agent wrote a listener that compiled and ran at the first try. The reader compared
+        the driver with Linux's and found that a failed frame woke nobody and cost the next
+        one, that an empty bus passed for the controller, and that the serial port was used
+        before its reset had ended: all fixed. The guide now says that on a real chip the
+        driver must not run without the setting for the caches.
+  - [x] `lan95xx`: an informed demo, read and corrected; its board code only compiles, as
+        QEMU has no such chip, and no real one was met. `today:` Linux's `smsc95xx`;
+        Circle and U-Boot without it; not measured. A fresh agent wrote a greeter that ran
+        at the first try, but found its frames gone from the bench. The reader found that a
+        receive loop begun before the first start ended for good, and that a receive
+        stopped inside a frame left its rest to pass for the next one: both fixed, here
+        and in `usb`'s `ecm_device`.
+  - [x] The faults behind these, looked for in every driver of `hal/`: a function that
+        ends several requests and resumes a caller before its own state is final. `nvme`,
+        `virtio`'s disk, `sdhci` and `bcm2835`'s SDHOST had it and are fixed, each with a
+        test that starts the driver again from the program that is told. A reset waited
+        for on a device that has left the bus: `e1000` and `virtio` panicked, and no
+        longer do.
   - [x] `designware`: an informed demo, read and corrected. `today:` Linux, which has
         drivers for all four blocks; not measured: nobody takes these drivers for speed.
         Writing it found that `i2c_controller::start()` could only fail on the RP2040 and
@@ -1046,6 +1095,21 @@ parts of the same area, each closed as a batch.
         a chip for its status before it was ready; a trim by opening the `dco` anew adds
         to the last one; OEb, RSTb and the pull-ups; a guide for 1.8 V whose loop told the
         chip 3.3 V.
+  - [x] `ti`: an informed demo, read and corrected. `today:` two bytes and a factor;
+        Linux's `tmp117`; not measured, and nothing here has run on a chip. A fresh agent
+        wrote an oven that turns its heater off when the sensor is unplugged; it compiled
+        and ran at the first try. A second reader held the guide and the driver against
+        the data sheets: 19 points and some small ones, corrected, but for one that no
+        page can settle (whether a write clears Data_Ready; the README has it). Those that
+        cost something: `measure()` could return the conversion before, and stay one
+        behind from then on, fixed in the driver; the loop gave up after a number of turns
+        and not after a time; a reference of 4.096 V needs a DAC on 5 V; the pin has 6
+        kilohms in series.
+  - [x] After the intent review of the batch: `nvme`'s game and `sdhci`'s counter write
+        only to a block with their mark, and their output shows it on a medium that holds
+        something else. `nvme`, `e1000`, `sdhci`, `dwc2`, `cadence` and `lan95xx` say
+        what allocates and how large the frames are, and what they are good for before
+        they say when something else is better.
 - [ ] A component added after this list gets its guide and grade in the batch of its area;
       `usage.py status` reports one no batch lists as unassigned, and that fails the
       phase's close.

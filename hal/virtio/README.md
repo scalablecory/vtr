@@ -269,7 +269,10 @@ partition reader.
   time).
 - **A device that never resets is fatal at shutdown.** `init` fails cleanly with
   `reset_timeout`, but at `shutdown()` the driver panics, since the device may still write
-  its buffers.
+  its buffers. One that has left the PCI bus is no such device: its status reads all ones
+  at the end of the wait (`status::absent`), it does no DMA, and its buffers come back.
+  During the wait all ones decide nothing: a function whose link was just reset reads so
+  too, for a while, and then resets.
 - **A stale duplicate used entry is taken as a fresh one.** A used entry naming a slot
   whose buffer was just posted again is accepted (`slot_of` checks that a buffer is in
   flight there; the used ring has no generation to tell a repeat from a fill), handing back

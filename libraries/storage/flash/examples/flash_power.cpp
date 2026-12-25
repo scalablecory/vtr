@@ -20,6 +20,8 @@ vtr::task<void> save_until_cut(memory_device& flash, int celsius) {
 }
 
 vtr::task<void> two_cuts(memory_device& flash, unsigned first, unsigned second, int& lost) {
+  const auto erased = co_await flash.erase(0, flash.geometry().bytes); // as a new chip is
+  erased.value();
   co_await thermostat::save(flash, 18);
   co_await thermostat::save(flash, 19);
   flash.cut_at(first);

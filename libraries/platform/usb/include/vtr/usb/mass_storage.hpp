@@ -42,6 +42,15 @@
 // have the command is taken to have no cache (counted, `sync_refused`). A `fua` write is a
 // write and a flush.
 //
+// The device can lose them before that and still answer the flush well. When a write has
+// completed since the last good flush, the next flush fails (io_failure; counted, `writes_lost`)
+// after: a reset or a power loss that the unit reports, a deferred error, a medium that went, and
+// a detach() or another start(), since nobody can say whether the stick kept its power. It fails
+// once: what was written before a flush that failed, for any reason, is to be written again. One
+// that was canceled has told nothing yet. The driver's own reset recovery (5.3.4) leaves the
+// cache alone; a unit that takes it for a reset says so. The next flush is the one to fail on
+// another stick, too: the disk cannot tell sticks apart.
+//
 // Memory: data goes straight between the device and the caller's lease, which has to start at a
 // multiple of 64 bytes (a cache line, for controllers that are not coherent). The command, the
 // status and the last part of a read that is no whole packet go through the object's own
@@ -138,6 +147,7 @@ struct storage_stats {
   std::uint64_t attentions = 0;        // commands repeated after a unit attention
   std::uint64_t media_lost = 0;        // a medium taken out or changed
   std::uint64_t sync_refused = 0;      // SYNCHRONIZE CACHE is not a command of the device
+  std::uint64_t writes_lost = 0;       // flushes failed since the device may have lost writes
   std::uint64_t refused_busy = 0;      // requests while another ran
 };
 
@@ -209,6 +219,10 @@ private:
     std::uint32_t moved = 0;
   };
 
+  // The writes completed since the last good flush: there are none; they are in the device's
+  // cache, or on the medium; or some may be lost, which no flush has told yet.
+  enum class cached : std::uint8_t { nothing, writes, lost };
+
   // `busy_` while a request runs, however it ends (a frame that is refused throws).
   class running {
   public:
@@ -240,6 +254,12 @@ private:
   void lose_medium() noexcept {
     stats_.media_lost += ready_;
     ready_ = false;
+    lose_writes();
+  }
+  // The device may have lost what was written since the last good flush.
+  void lose_writes() noexcept {
+    if (cache_ == cached::writes)
+      cache_ = cached::lost;
   }
   // The code of a failed command whose sense is `sense_`; nothing if it goes again.
   std::optional<io::error> judge() noexcept;
@@ -261,6 +281,7 @@ private:
   bool busy_ = false;     // a request runs
   bool ready_ = false;    // a medium of info_.capacity is there
   bool recovery_ = false; // the device's state is unknown: recover() comes first
+  cached cache_ = cached::nothing;
   std::optional<scsi::sense> sense_;
   storage_info info_{};
   storage_stats stats_{};

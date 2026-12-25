@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A usage guide, [USAGE.md](USAGE.md), with examples that are tested; they replace
+  `gem_example` and `uart_example`.
+- Fixed: a frame that failed (an underrun, the retry limit, a frame cut by a bus error)
+  raised no interrupt, so a program that sleeps left the transmitter stopped until
+  something else woke it. `gem_bits::isr_enabled` has the three causes.
+- Fixed: a frame that came back with an error bit, as the last one on the ring, left the
+  error in the transmit status, and the next good frame was dropped for it.
+- Fixed: `gem_device::init` took a bus on which nobody answers (all ones) for a GEM; it is
+  `not_gem`.
+- Fixed: `uart::init` enabled the port without waiting for its FIFOs' reset to end, as
+  Linux's driver does. It waits, at most `uart_max_polls` reads, and returns false when the
+  reset does not end.
 - `uart` has `room` and `send`, for a writer with a wait of its own.
 - `gem.hpp` keeps the declarations and their contracts; the member functions' bodies
   moved, unchanged, into `detail/gem_impl.hpp`, which it includes. No change in

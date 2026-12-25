@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- `tmp117`: `measure()` could return an earlier conversion as the new one, and stay one
+  behind from then on: at first use, when the part had already converted by itself, or
+  after an error had ended a `measure()`. `start_one_shot()` now reads the configuration
+  first, which clears Data_Ready; it costs one transfer.
+- The guide says where the drivers work today, what the wires need and what neither chip
+  can tell. `ti_voltage` refuses a voltage that the DAC cannot give. Hazards: a
+  DAC8830 that is not there takes every write; a TMP117 that lost its power for a moment
+  converts with the EEPROM's settings again; neither driver has met its part.
 - The guide's faults are told with `serial_bus`'s `describe`; no code of its own for it.
 - `USAGE.md`, the usage guide, with four examples whose output is tested and one, the
   RP2350 side, that is compiled for the chip; they replace `ti_example.cpp`.

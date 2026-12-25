@@ -17,6 +17,15 @@ if(TARGET random_test)
   endforeach()
   set_tests_properties(random_dropped_1 random_dropped_2 PROPERTIES
     PASS_REGULAR_EXPRESSION "nodiscard")
+  # A predictable source where a key is made does not compile: tests/random_predictable.cpp.
+  foreach(n 0 1)
+    add_test(NAME random_predictable_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -Werror -DVTR_CASE=${n} @${dropped_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/random_predictable.cpp)
+    set_tests_properties(random_predictable_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+  endforeach()
+  set_tests_properties(random_predictable_1 PROPERTIES
+    PASS_REGULAR_EXPRESSION "same bytes again after a restart")
 endif()
 vtr_benchmark(NAME random_bench SOURCES benchmarks/random_bench.cpp DEPS random)
 vtr_example(NAME random_example SOURCES examples/random_example.cpp DEPS random

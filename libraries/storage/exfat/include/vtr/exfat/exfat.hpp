@@ -57,39 +57,18 @@
 #include <span>
 #include <string_view>
 #include <utility>
+#include <vtr/block/flush_state.hpp>
 #include <vtr/block/sector_cache.hpp>
 #include <vtr/block/sector_run.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/endian.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exfat/detail/bitmap.hpp>
+#include <vtr/exfat/error.hpp> // IWYU pragma: export
 #include <vtr/exfat/name.hpp>
 #include <vtr/io/concepts.hpp>
 
 namespace vtr::exfat {
-
-enum class error : std::uint8_t {
-  io = 1,      // the device failed a request
-  not_exfat,   // sector 0 is not exFAT's (whatever sector 12, the backup, holds), or it is
-               // and both boot regions have a field out of range or a wrong checksum
-  unsupported, // a sector size other than the device's, a revision other than 1.x, an
-               // up-case table with more mappings than the caller's room, a critical
-               // primary entry in the root this library does not know (8.2)
-  corrupt,     // a structure that cannot be right (a cluster out of range, a bad table)
-  not_found,
-  exists,
-  not_dir,
-  is_dir,
-  not_empty,
-  no_space, // no free cluster
-  invalid_name,
-  too_large, // an offset past 2^63
-  read_only,
-  invalid_argument, // a bad path or offset, a lease with no room, moving a directory into itself
-  needs_repair,     // found dirty at mount: writes wait for repair() (check.hpp)
-};
-template <class T>
-using result = std::expected<T, error>;
 
 namespace attr {
 inline constexpr std::uint16_t read_only = 0x01, hidden = 0x02, system = 0x04, directory = 0x10,
@@ -180,6 +159,7 @@ struct file {
   std::uint32_t create_time = 0;
   std::array<slot_pos, max_set_entries> slots{};
   std::uint8_t slot_count = 0;
+  std::uint16_t mount = 0; // which mount of its volume it belongs to: no other takes it
   // The cluster at `cached_index` of a chain (0 if none yet): sequential access walks on.
   std::uint32_t cached_index = 0, cached_cluster = 0;
   [[nodiscard]] bool is_dir() const noexcept { return root || (attributes & attr::directory); }
@@ -275,6 +255,9 @@ public:
   // repair() (check.hpp) has run. The same after an operation that a device error or a refused
   // frame broke off between those two sets: look here after any that failed.
   [[nodiscard]] bool needs_repair() const noexcept { return needs_repair_; }
+  // What was written since the last sync() that succeeded may be lost, and the volume cannot
+  // write it again: every change and sync() fail with writes_lost until a new mount.
+  [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] const upcase_map& upcase() const noexcept { return up_; }
   // The volume label (UTF-8), empty if none.
@@ -304,12 +287,31 @@ public:
 
   // Writes everything back (sync), clears VolumeDirty if its mount set it (a volume found
   // dirty stays dirty: it still needs a repair), and forgets the device. After an error
-  // the volume stays mounted.
+  // the volume stays mounted: call it again, or abandon(). When clearing VolumeDirty was what
+  // failed, everything is safe but the disk may call the volume clean, so changes fail with
+  // read_only from then on.
   task<result<void>> unmount();
+
+  // Ends the mount and writes nothing, whatever failed before; no operation may be running.
+  // What was written since the last sync() that succeeded is gone or not, as after a power
+  // cut, and the next mount asks for a repair.
+  void abandon() noexcept {
+    dev_ = nullptr;
+    flush_ = block::flush_state();
+    needs_repair_ = false;
+    ++mount_number_; // no handle fits any more
+  }
 
   // Writes every dirty sector in three groups, each followed by a device flush: data (and
   // fresh clusters), the bitmap and the FAT, directories.
+  //
+  // After io, call it again: the volume still has what is not safe yet and writes all of it
+  // once more, data first. After writes_lost it does not have it: see writes_lost().
   [[gnu::noinline]] task<result<void>> sync();
+
+  // Another user of the same device (a volume on another slice of the disk) had a flush fail,
+  // which may have lost writes of this volume too: as if it had been this one's.
+  void other_flush_failed() noexcept { (void)flush_answered(false); }
 
   // --- paths --------------------------------------------------------------------------------
   // The root directory as a file handle (for list()).
@@ -368,6 +370,9 @@ public:
   // with no space, nothing changes. The lease comes back.
   task<std::pair<result<std::size_t>, vtr::lease>> write(file& f, std::uint64_t offset,
                                                          vtr::lease l) {
+    if (f.mount != mount_number_)
+      co_return std::pair{result<std::size_t>(std::unexpected(error::invalid_argument)),
+                          std::move(l)};
     auto r = co_await write_bytes(f, offset, l.bytes());
     co_return std::pair{std::move(r), std::move(l)};
   }
@@ -428,10 +433,25 @@ private:
   // written back, and before a dirty metadata one everything is synced.
   task<result<std::size_t>> victim();
 
+  // Takes the answer to a flush: afterwards all that was written is safe, or waits in the
+  // cache to be written again (io), or is lost (writes_lost).
+  result<void> flush_answered(bool safe) noexcept {
+    if (safe) {
+      flush_.succeeded(std::span<cache_entry>(cache_));
+      return {};
+    }
+    flush_.failed(std::span<cache_entry>(cache_));
+    return std::unexpected(flush_.lost() ? error::writes_lost : error::io);
+  }
+
   // Whether a write may change the volume now.
   [[nodiscard]] result<void> may_write() const noexcept {
-    if (ro_)
+    if (dev_ == nullptr)
+      return std::unexpected(error::invalid_argument);
+    if (ro_ || closing_)
       return std::unexpected(error::read_only);
+    if (flush_.lost())
+      return std::unexpected(error::writes_lost);
     if (needs_repair_)
       return std::unexpected(error::needs_repair);
     return {};
@@ -453,7 +473,7 @@ private:
   task<result<layout>> boot_region(std::uint64_t base, std::uint64_t blocks);
 
   // Sets VolumeFlags in the main boot sector (outside the checksum) and makes it durable.
-  task<result<void>> write_flags(std::uint16_t flags);
+  [[gnu::noinline]] task<result<void>> write_flags(std::uint16_t flags);
 
   // The bitmap, up-case and label entries of the root directory (7.1 to 7.3); a critical
   // primary of another type there fails with unsupported (8.2). In detail/scan.hpp.
@@ -662,8 +682,12 @@ private:
   std::size_t label_size_ = 0;
   std::array<cache_entry, CacheSectors> cache_{};
   std::uint64_t clock_ = 0;
-  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, need_flush_ = false,
-       needs_repair_ = false;
+  bool ro_ = false, was_dirty_ = false, set_dirty_flag_ = false, needs_repair_ = false;
+  // VolumeDirty on the disk itself, which is set whenever the volume takes writes: set and
+  // flushed since the mount; and, after unmount() began to clear it, perhaps clear.
+  bool marked_dirty_ = false, closing_ = false;
+  block::flush_state flush_{};     // of what was written since the last flush that succeeded
+  std::uint16_t mount_number_ = 1; // file::mount of this mount's handles; it wraps
   std::uint32_t next_free_ = 2, alloc_tried_ = 0;
   std::uint32_t time_ = timestamp(1980, 1, 1);
   volume_stats stats_{};

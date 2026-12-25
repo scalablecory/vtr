@@ -1,4 +1,9 @@
 $ block_file game.img 700
+not saved: no score of this game is here, and something else may be
+changed by that: False
+$ block_file game.img --new
+ready for a score
+$ block_file game.img 700
 the score was 0
 $ block_file game.img 900
 the score was 700

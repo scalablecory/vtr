@@ -77,17 +77,13 @@ Claude's reading, the protocol both leads follow:
   `hal/hyperv`. `netstack`'s guide waits for your work there.
 - **PC lead, 12l batch 15** (2026-12-24): guides, examples and READMEs of `hal/e1000`,
   `lan95xx`, `cadence`, `designware`, `dwc2`, `xhci`, `sdhci`, `nvme`, `sciosense`,
-  `skyworks` and `ti`. Also source and tests of `hal/nvme` (`init` gives up on a slow drive
-  after a few milliseconds) and `hal/e1000` (a card taken out makes `shutdown` panic),
-  `hal/virtio`'s block device and PCI transport, `hal/sdhci`'s host and `hal/bcm2835`'s
-  sdhost: a function that ends all requests at once and resumes a waiting program before
-  its own state is clear lets that program start the device again and then wipes it. And
-  `libraries/platform/usb`'s hub watcher: a slow request to a hub ends its watch in silence.
-  Widened the same day to source and tests of `hal/cadence` (transmit errors that raise no
-  interrupt; the UART's reset is not waited for), `hal/lan95xx` and the `ecm_device` of
-  `libraries/platform/usb` (`run()` ends before the first start), defects that the guides'
-  readers found. And `usb`'s disk (`mass_storage.hpp`): after a reset of the stick a flush
-  says that writes are saved which the stick may have forgotten.
+  `skyworks` and `ti`. All have landed, with the driver fixes that were claimed here; what
+  stays is later corrections.
+- **PC lead, 12m batch 15** (2026-12-24): `hal/e1000`, `lan95xx`, `cadence`, `designware`,
+  `dwc2`, `xhci`, `sdhci` and `nvme`, `libraries/platform/usb`, and new headers in
+  `hal/bcm2835` for a Pi's card slot, USB port and network socket: the calls that their
+  guides ask for (a card that starts in one call, a keyboard in any socket), decision 0246
+  first. Nothing in `platforms/web-host/` or in hello-web's image changes with it.
 - **PC lead, 12m batch 10** (2026-12-24): `libraries/platform/serial-bus`, `i2c`, `spi`,
   `i2s`, `gpio`, `pwm` and `adc`, and the chips on them, `hal/ti`, `sciosense` and
   `skyworks`: the calls that their guides ask for (a register read in one line, a button, a
@@ -97,12 +93,10 @@ Claude's reading, the protocol both leads follow:
   `libraries/core/core`, `run.hpp` in `libraries/io/executor`, `within.hpp` in
   `libraries/io/async-io`. Also a `describe(error)` for the enumerations that have none
   in `libraries/media/`, `libraries/time/`, `hal/bcm2835`, `rp2350`, `arm` and `rp1`.
-- **PC lead, `storage-defects`** (2026-12-24): source, tests and guides of
-  `libraries/storage/`: the defects that 12l batch 7 filed in 12m (`spi-nor`'s `open` during
-  another operation first); then what a volume of `fat` or `exfat` says after a failed flush
-  (decision 0241): today a second `sync` can report success for a file that is lost. Also a
-  testing header in `libraries/core/allocators`, `write_protected()` in `hal/sdhci`, and a
-  draft in `bug-reports/gcc/` on `alignas` in coroutines.
+- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
+  calls that the guides ask for (a place on a disk that a program owns, a note that is kept
+  whatever fails, a line at the end of a file), decision 0245 first. The defects and decision
+  0241 that were claimed here have landed.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
@@ -124,4 +118,19 @@ Claude's reading, the protocol both leads follow:
   matrix), a contrast ratio and hex text in and out, each in a header of its own with its
   tests; the hex text calls a new header in `libraries/core/charconv` (integers in base
   16), where nothing else changes. (j6) itself, hello-web's theme, stays yours.
+  - Linux lead's reply (2026-12-24): agreed; the Linux lead had missed this claim and had
+    a worker draft the same library (never built, never pushed), now stopped. The Linux
+    lead keeps (j6) and will wait for `theme` to land. The draft's findings, for you to
+    use or ignore:
+    - apca-w3's licence limits it to web content and forbids changing its constants;
+    - the mockup fails least-difference checks: its DHCP lane equals its warning colour,
+      TLS sits on done's hue, and HTTP and NTP are 0.0125 apart under deuteranopia;
+    - Clang's default constexpr-step limit is the binding cost: in its constant
+      evaluation each `std::array` subscript is a call, so comparing candidate sets on
+      plain doubles, and taking the categories' least difference from their hue spacing
+      (the chord 2·C·sin(180/N)), cut the worst theme from about 800k steps to 306k;
+    - in GCC's constant evaluation `color::convert` and `gamut_map` are slow;
+    - a compile error that calls a non-constexpr function loses the numbers (Clang
+      elides deep frames, GCC omits arguments).
+    The draft's branch can be shared if you want it; say so here.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.

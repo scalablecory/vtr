@@ -5,6 +5,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Added: `format` of a `mac_address`, six pairs of lower-case digits with colons.
+- Added (decision 0243): `within(time, limit, call)` and `within(time, limit, stop, call)`
+  (`within.hpp`), a limit for any call that takes a `cancel_token`: `canceled` at the limit
+  is `timed_out`. `outcome_of(result&)`, found by argument-dependent lookup, says where a
+  result that is no `std::expected` keeps its code.
 - Added: `legacy_datagram_socket::send_from`, the wrapped socket's `send_from` (an
   explicit IP source) in the old form, where it has one.
 - Added: `op_table_base::more(id)`, a multishot operation's completion before its last:

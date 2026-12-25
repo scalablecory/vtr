@@ -185,15 +185,34 @@ steps of one fault alone (GCC takes a frame for every inner call, Clang for few)
 
 | Operation | GCC frames: steps, lost, long | Clang frames | Requests |
 |---|---|---|---|
-| create | 23, 0, 0 | 6, 0, 0 | 3, 0, 0 |
-| mkdir | 33, 12, 0 | 6, 0, 0 | 10, 0, 0 |
-| append 2000 bytes | 27, 0, 5 | 9, 0, 1 | 5, 0, 2 |
-| truncate to 700 of 3000 | 28, 1, 4 | 8, 0, 0 | 5, 0, 2 |
-| extend to 9000 | 71, 0, 49 | 31, 0, 23 | 16, 0, 13 |
-| open that empties | 23, 5, 4 | 5, 0, 0 | 4, 2, 2 |
-| remove | 20, 4, 0 | 5, 0, 0 | 4, 2, 0 |
+| create | 23, 0, 0 | 17, 0, 0 | 3, 0, 0 |
+| mkdir | 33, 12, 0 | 19, 3, 0 | 10, 0, 0 |
+| append 2000 bytes | 27, 0, 5 | 18, 0, 2 | 5, 0, 2 |
+| truncate to 700 of 3000 | 28, 1, 4 | 17, 0, 1 | 5, 0, 2 |
+| extend to 9000 | 71, 0, 49 | 51, 0, 35 | 16, 0, 13 |
+| open that empties | 23, 5, 4 | 15, 1, 1 | 4, 2, 2 |
+| remove | 20, 4, 0 | 14, 1, 0 | 4, 2, 0 |
 
 `lost`: a cluster that no file has; `long`: a chain longer than its file.
+
+## fat_flush_test
+
+`tests/fat_flush_test.cpp`, on `vtr/block/testing/failed_flush.hpp` (decision 0241), with
+the smallest cache and on a disk that loses writes in a failed flush and goes on showing
+them until the power goes. The sweeps, on FAT12, FAT16 and FAT32:
+
+| What fails in turn | Runs | Then |
+|---|---|---|
+| each write and flush of eight changes and their `sync()` | 928, 928, 132 | the change is made again and saved (`writes_lost`: by a new mount), the power goes, and every file is as it was called saved |
+| the same, and the power at each write of the next try | 1692, 1701 (FAT12, FAT16) | the volume mounts, a repair finds no more to do, and no other file has changed |
+| each write and flush of `unmount()` | 96, 104, 14 | a volume that took another write asks for a repair, one that did not is unmounted again |
+| each write and flush of `mount()` | 32, 48, 6 | the second mount takes a file, and the volume asks for a repair after a cut |
+
+For the second, every free cluster held a directory once: a new one that is named before
+it is emptied would show old files. Single cases: twenty failed flushes and a good one;
+the smallest cache full of sectors that wait; `writes_lost` until another mount; a device
+without a cache, which loses nothing; a flush whose answer never came; handles and cursors
+of an earlier mount; the free count in FSInfo.
 
 ## fat_fuzz
 

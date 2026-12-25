@@ -1,5 +1,15 @@
-13 bytes became 41
-my key: We meet at 8.
-as another file: refused
-another key: refused
-one bit changed: refused
+$ crypto_backup lock letter.txt
+letter.txt.locked is ready
+$ crypto_backup open letter.txt
+letter.txt is back
+$ cat letter.txt
+We meet at 8.
+# somebody calls the box will.txt.locked
+$ crypto_backup open will.txt
+will.txt.locked was changed, or is another file, or was locked with another key
+# somebody changes one bit of letter.txt.locked
+$ crypto_backup open letter.txt
+letter.txt.locked was changed, or is another file, or was locked with another key
+# backup.key is empty
+$ crypto_backup open letter.txt
+this is no private key: is the file whole, and was it ever filled in?

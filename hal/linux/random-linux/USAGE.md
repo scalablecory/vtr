@@ -14,6 +14,9 @@ buffer from the generator that Linux keeps for everybody. It needs no setup, hol
 nothing, and any thread may use it; a generator belongs to one thread. Seeding a generator
 takes as long, once ([README](README.md#benchmarks)).
 
+**A program for Windows too** links `vtr::random-system` and takes `random::system_source`
+from `<vtr/random/system.hpp>`. On Linux, that is this one.
+
 **Take a key for encryption from here directly,** or one that is kept for long, and not
 from a generator that was seeded here: `linux_source.fill(key)` fills a `std::array` or a
 `std::span` of `std::byte`. The generator is for the many small numbers, such as the

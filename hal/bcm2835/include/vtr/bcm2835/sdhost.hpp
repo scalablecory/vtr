@@ -231,6 +231,10 @@ private:
   // Ends it at a bound: the block is reset.
   progress fail_at_limit(io::error e) noexcept;
   void finish(io::result<void> status) noexcept;
+  // Completes `running` (or null) and every queued request with closed; true if there was
+  // one. The last act of a stop: a program that is told may call init and submit() at once,
+  // and those requests are the new start's.
+  bool close_all(sd::request* running) noexcept;
 
   // The clock until init() gives one: never read (nothing runs before init).
   struct no_clock {

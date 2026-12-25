@@ -18,10 +18,12 @@ values, transfers within MDTS and the namespace) and reports any it breaks:
 - forged completions (a tag not in flight, a stale generation, another queue, a repeat);
   a head pointer out of range; the stale phase; a full queue of forged entries; a full
   queue;
-- a DMA mapping refused; an abandoned request; shutdown with a request in flight;
+- a DMA mapping refused; an abandoned request; shutdown with a request in flight, and a
+  program that starts the driver again when the shutdown wakes it;
 - a controller that never disables (DMA stopped, a late answer not written); a fatal
-  status; a controller that never becomes ready, never answers an admin command, answers
-  stray ones, fails one, is absent or unusable;
+  status; a controller that never becomes ready, never answers an admin command (the wait
+  reads a register each turn), fails or goes away in one, answers stray ones, fails one,
+  is absent or unusable;
 - a doorbell stride past an 8 KiB register window and an MDTS below one block refused,
   the bounds themselves accepted;
 - the namespace chosen or missing; identify data with metadata, a bad block size or
@@ -39,6 +41,8 @@ with the fuzzer's bytes.
 `storage_demo_uefi` (`examples/storage-demo`) runs the block contract on the namespace of
 QEMU's emulated controller, formats a FAT volume on it and writes a file that the host
 then checks with fsck.fat and reads with mtools.
+`guides_nvme_qemu` (`platforms/x86_64-uefi`) boots `examples/nvme_pc.cpp` on two
+controllers, one with 4096-byte blocks, and checks that the first disk is unchanged.
 
 ## Equivalent mutants
 

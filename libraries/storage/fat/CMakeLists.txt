@@ -13,6 +13,7 @@ vtr_test(NAME fat_crash_test SOURCES tests/fat_crash_test.cpp DEPS fat block)
 vtr_test(NAME fat_claims_test SOURCES tests/fat_claims_test.cpp DEPS fat block)
 vtr_test(NAME fat_torn_test SOURCES tests/fat_torn_test.cpp DEPS fat block)
 vtr_test(NAME fat_step_test SOURCES tests/fat_step_test.cpp DEPS fat block REFUSES_NTH)
+vtr_test(NAME fat_flush_test SOURCES tests/fat_flush_test.cpp DEPS fat block REFUSES_NTH)
 vtr_test(NAME fat_repair_check_test SOURCES tests/fat_repair_check_test.cpp DEPS fat block)
 # The coroutine frames in fat_test, as linux-gcc and linux-clang build it, against
 # tests/frames.json. Mirrored in libraries/storage/exfat/CMakeLists.txt: change both.
@@ -49,6 +50,8 @@ vtr_example(NAME fat_log SOURCES examples/fat_log.cpp DEPS fat block partition
   OUTPUT examples/fat_log.out)
 vtr_example(NAME fat_power SOURCES examples/fat_power.cpp DEPS fat block partition
   OUTPUT examples/fat_power.out)
+vtr_example(NAME fat_keep SOURCES examples/fat_keep.cpp DEPS fat block
+  OUTPUT examples/fat_keep.out)
 vtr_example(NAME fat_trouble SOURCES examples/fat_trouble.cpp DEPS fat block
   OUTPUT examples/fat_trouble.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.
