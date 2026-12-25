@@ -63,9 +63,10 @@ a wait that was granted and then canceled succeeds, and one canceled first says
 Nothing throws. A wait that was called off returns `error::canceled`, and so does a send;
 a send to a closed channel returns `error::closed`, and its value is destroyed.
 `try_send` returns `sent`, `full` or `closed`, and moves from the value only when it was
-sent. A receive
-returns `nullopt` when canceled, and when the channel is closed and empty. Destroying a
-primitive that a task waits on panics, and so does destroying a locked mutex.
+sent. A receive returns `nullopt` when canceled, and when the channel is closed and empty.
+A channel's values have a `noexcept` move, or it does not compile: a value is moved after
+its receiver was chosen. Destroying a primitive that a task waits on panics, and so does
+destroying a locked mutex.
 
 ### Concurrency
 
@@ -127,7 +128,8 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
   close, and each primitive destroyed after it woke its waiters, under ASan.
 - `sync_take_test` (8 cases): turns and guards, however their task ends, limits around
   them, and what `try_send` leaves with its caller.
-- `sync_dropped_0` to `_3`: a dropped lock, turn or send is a warning with both compilers.
+- `sync_dropped_0` to `_4`: a dropped lock, turn or send is a warning with both compilers,
+  and a channel's value whose move may throw does not compile.
 - `sync_rings_test` (three shards): the real ring and wake-flag code under the model
   checker (every schedule with up to 3 preemptions, and the wake flag under TSO), then
   real threads, and under TSan on linux-tsan.

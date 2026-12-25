@@ -168,6 +168,33 @@ TEST_CASE("exec callback: an answer without a value, and a failure, which is thr
   CHECK_EQ(log, std::string("rang failed "));
 }
 
+namespace {
+struct fragile { // a value that cannot be made
+  explicit fragile(int /*n*/) { throw connection_failure(errc::no_space); }
+};
+task<void> wait_fragile(fixture& f, callback_done<fragile>& source, bool& failed) {
+  try {
+    (void)co_await exec::callback<fragile>(f.ex, {}, [&](auto done) { source = done; });
+  } catch (const connection_failure& e) {
+    failed = e.code() == errc::no_space;
+  }
+}
+} // namespace
+TEST_CASE("exec callback: an answer that cannot be made is thrown from the await") {
+  fixture f;
+  callback_done<fragile> source{{}};
+  bool failed = false, thrown_at_the_source = false;
+  start_detached(wait_fragile(f, source, failed));
+  try {
+    source(1);
+  } catch (const connection_failure&) {
+    thrown_at_the_source = true;
+  }
+  CHECK(!thrown_at_the_source);
+  f.run([](fixture& all) -> task<void> { co_await all.ex.yield(); }(f));
+  CHECK(failed);
+}
+
 TEST_CASE("exec callback: destroyed while it waits, or with its answer not yet taken, it leaves "
           "nothing") {
   fixture f;

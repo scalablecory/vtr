@@ -356,6 +356,8 @@ template <class T, std::size_t N>
 class channel {
   static_assert(N > 0);
   static_assert(!std::is_const_v<T>);
+  static_assert(std::is_nothrow_move_constructible_v<T>,
+                "a channel moves its values between tasks, so their move must be noexcept");
   struct send_waiter : waiter {
     T* value = nullptr;
     bool sent = false;

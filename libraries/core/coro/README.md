@@ -124,7 +124,10 @@ coro throws one failure of its own, and carries what a task's body lets escape (
   later ones are released unseen, and so are the results of the others. It owns no
   cancellation source, so the other children run on; `exec::when_all` stops them.
 - `co_await callback(...)` throws what `done.fail` was given, what `begin` throws, and
-  `out_of_space` (`no_space`), with `begin` not called, when its table cannot grow.
+  `out_of_space` (`no_space`), with `begin` not called, when its table cannot grow. It also
+  throws what making the answer from the arguments of `done(...)` threw: `done` catches
+  that, a conversion boundary, since the task waits for it and the source could do nothing
+  about it. `done` throws nothing.
 - A started task's exception goes to `start`'s handler. It panics as below when there is
   none, when the handler takes a `std::exception` and it is not one, and when the handler
   throws.
@@ -249,7 +252,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
   early.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
-- `coro_callback_test` (10 cases): answers, failures, late calls, a place used again.
+- `coro_callback_test` (12 cases): answers, failures, late calls, a place used again.
 - `coro_start_test` (7 cases): the handler, a refused frame, and `fixed_frames`.
 - `coro_refused_test` (3 cases): no memory under `when_all`, `callback` and a detached
   start.

@@ -1,5 +1,6 @@
-// Compiled by sync_dropped_0 to _3 (CMakeLists.txt) with -Werror: an await whose answer is
-// dropped is a warning, with GCC as with Clang. Case 0 uses each answer and must compile.
+// Compiled by sync_dropped_0 to _4 (CMakeLists.txt) with -Werror: an await whose answer is
+// dropped is a warning, with GCC as with Clang (cases 1 to 3), and a channel of values whose
+// move may throw is an error (case 4). Case 0 uses each answer and must compile.
 #include <tuple>
 #include <vtr/sync/sync.hpp>
 
@@ -19,3 +20,10 @@ task<void> uses_all(sync::mutex& m, sync::semaphore& s, sync::channel<int, 2>& c
   co_await c.send(3);
 #endif
 }
+
+#if VTR_CASE == 4
+struct heavy {
+  heavy(heavy&& other); // may throw
+};
+bool is_empty(const sync::channel<heavy, 1>& c) { return c.size() == 0; }
+#endif

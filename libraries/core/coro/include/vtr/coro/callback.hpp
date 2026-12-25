@@ -23,8 +23,9 @@
 //
 // Allocates: nothing for the first 32 callbacks awaited at once on a thread. When there are
 // more than ever before, the table grows, from the default pool.
-// Throws: what `done.fail` was given; what `begin` throws; `out_of_space` (`no_space`), with
-// `begin` not called, when the table cannot grow.
+// Throws, from the await: what `done.fail` was given; what making a T from the arguments of
+// `done(...)` throws (`done` itself throws nothing); what `begin` throws; `out_of_space`
+// (`no_space`), with `begin` not called, when the table cannot grow.
 #pragma once
 
 #include <concepts>
@@ -88,6 +89,20 @@ struct callback_answer {
   void (*const answered)(callback_answer&) noexcept; // called once the answer is here
 
   explicit callback_answer(void (*call)(callback_answer&) noexcept) noexcept : answered(call) {}
+  // The wait is off the table already, so a T that cannot be made is an answer too: the
+  // coroutine would wait for ever if only the source heard of it.
+  template <class... Value>
+  void set(Value&&... from) noexcept {
+    if constexpr (std::is_nothrow_constructible_v<value_or_nothing<T>, Value&&...>) {
+      value.emplace(std::forward<Value>(from)...);
+    } else {
+      try {
+        value.emplace(std::forward<Value>(from)...);
+      } catch (...) {
+        failure.keep(std::current_exception());
+      }
+    }
+  }
   [[nodiscard]] bool here() const noexcept { return value.has_value() || failure.raise; }
   T take() {
     if (failure.raise) [[unlikely]]
@@ -108,12 +123,12 @@ concept answers = std::is_void_v<T> == (sizeof...(Value) == 0) &&
 template <class T>
 class callback_done {
 public:
-  // The answer: anything a T can be made from.
+  // The answer: anything a T can be made from. What making it throws, the await throws.
   template <class... Value>
     requires detail::answers<T, Value...>
-  void operator()(Value&&... value) const {
+  void operator()(Value&&... value) const noexcept {
     if (auto* to = static_cast<detail::callback_answer<T>*>(detail::take_wait(number_))) {
-      to->value.emplace(std::forward<Value>(value)...);
+      to->set(std::forward<Value>(value)...);
       to->answered(*to);
     }
   }
@@ -134,15 +149,32 @@ private:
 };
 static_assert(sizeof(callback_done<int>) == 8 && std::is_trivially_copyable_v<callback_done<int>>);
 
+namespace detail {
+
+// A call that takes a question back: it throws nothing, and is kept without a step that could
+// (one returned by value is not moved), since the source has been asked by then.
+template <class Returned, class Undo = std::remove_cvref_t<Returned>>
+concept takes_back =
+    std::is_nothrow_invocable_v<Undo&> &&
+    (std::is_object_v<Returned> || std::is_nothrow_constructible_v<Undo, Returned>);
+
+} // namespace detail
+
 // `begin` takes the callback_done of a T, and returns nothing or the call that takes it back.
 template <class Begin, class T>
-concept begins_callback =
-    std::invocable<Begin&, callback_done<T>> &&
-    (std::is_void_v<std::invoke_result_t<Begin&, callback_done<T>>> ||
-     std::is_nothrow_invocable_v<
-         std::remove_cvref_t<std::invoke_result_t<Begin&, callback_done<T>>>&>);
+concept begins_callback = std::invocable<Begin&, callback_done<T>> &&
+                          (std::is_void_v<std::invoke_result_t<Begin&, callback_done<T>>> ||
+                           detail::takes_back<std::invoke_result_t<Begin&, callback_done<T>>>);
 
 namespace detail {
+
+// What `begin` returned, made in its place.
+template <class Undo>
+struct kept_undo {
+  Undo call;
+  template <class Begin, class Done>
+  kept_undo(Begin& begin, Done done) : call(begin(done)) {}
+};
 
 // A wait from `begin` to the answer, for callback and exec::callback. `Undo` is what `begin`
 // returns, or void.
@@ -162,7 +194,7 @@ protected:
     if constexpr (std::is_void_v<Undo>)
       begin(callback_done<T>(number_));
     else
-      undo_.emplace(begin(callback_done<T>(number_)));
+      undo_.emplace(begin, callback_done<T>(number_));
   }
   // Ends a wait that has no answer yet; false when there is one, or nothing was asked.
   bool give_up() noexcept {
@@ -170,14 +202,14 @@ protected:
       return false;
     if constexpr (!std::is_void_v<Undo>)
       if (undo_)
-        (*undo_)();
+        undo_->call();
     return true;
   }
 
 private:
   wait_number number_{};
-  [[no_unique_address]] std::conditional_t<std::is_void_v<Undo>, nothing,
-                                           std::optional<value_or_nothing<Undo>>> undo_{};
+  [[no_unique_address]] std::conditional_t<
+      std::is_void_v<Undo>, nothing, std::optional<kept_undo<value_or_nothing<Undo>>>> undo_{};
 };
 
 template <class T, class Begin>
@@ -196,7 +228,7 @@ public:
 
   bool await_ready() const noexcept { return this->here(); }
   void await_suspend(std::coroutine_handle<> waiter) noexcept { waiter_ = waiter; }
-  // Throws: what `done.fail` was given.
+  // Throws: what `done.fail` was given, or what making the T threw.
   T await_resume() { return this->take(); }
 
 private:

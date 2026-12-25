@@ -14,6 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Breaking: `channel::try_send` returns `send_outcome::sent`, `full` or `closed` in place of
   a `bool`, and takes the value by reference: it is moved from only when it was sent. An
   old `if (c.try_send(v))` does not compile.
+- Breaking: a `channel` of values whose move may throw does not compile. Such a throw ended
+  the program.
 - Fix: a primitive destroyed after it woke a task and before that task ran was used after
   it was freed. It may now be destroyed as soon as nobody waits. A unit or value that was
   handed to a task stays with it, and goes with it if the task never runs; a task handed a
