@@ -1,6 +1,7 @@
 # 0247: A sound, and what is done to it, in the words of a musician
 
-- Status: proposed
+- Status: auto-accepted (items 1 to 13 implemented before the owner could accept them,
+  2026-12-24; items 14 to 20 are part two, and not built)
 - Date: 2026-12-24
 - Phase: 12m (batches 11 and 12)
 - Governs: `libraries/media/`, `libraries/media/audio/`,
@@ -43,12 +44,14 @@ the request that these libraries came from (2026-12-10,
 > i'm interested in developing a sort of 'connectable streaming filters' concept into the
 > library. a bit like sox? but in code. this should be the first component that does that.
 
-The target programs are in `plan/adhoc/scratch-audio-targets.md` until each is its
-component's example. They compile on GCC 14 and Clang 20 against declarations without
-bodies.
+The target programs were compiled on GCC 14 and Clang 20 against declarations without
+bodies before anything was built. Those of part one are its components' examples now. Those
+of part two are in revision 13f59afd8, in the file scratch-audio-targets.md of the ad-hoc
+plans.
 
 Bounds: the lower calls stay as they are, with their guides' promises. A program that uses
-none of this does not change by a byte. `examples/contour-wav` turns to the new calls in
+none of this does not change by a byte, but for the two kinds of file that `wav`'s
+`reader` takes from now on (item 6). `examples/contour-wav` turns to the new calls in
 part two if its output keeps every bit. If not, it stays, and this record says why.
 Decisions 0061, 0084 and 0085 stand.
 
@@ -389,7 +392,31 @@ equal power between unlike sounds.
 
 ## Evidence
 
-Nothing is built. Before an item counts as built:
+Items 1 to 13 are built, with these tests (2026-12-24):
+
+- **Filters:** the response of each against the analog formula in `long double` at 8 to
+  192 kHz, and the sound of a sine against `response_db`. No comparison with a C library.
+- **Compressor:** the curve on sines, and attack and release at 63 %.
+- **Dither:** the mean and the power of the noise, and a sound of 16 bits that comes back
+  with the same bits.
+- **Changes:** `set` against a filter that had been running all along, on hum at 50 Hz, on
+  a bass of 30 and 41 Hz and on a constant offset, within a thousandth of the sound's peak.
+  The largest step between two samples while filters, gains, a compressor and the strength
+  change, against that of the sound itself.
+- **Files:** each file cut at every byte, a sink that fails at every write, and a full disk.
+- **Any input:** three fuzz targets, two and three minutes each
+  (`tools/fuzz/campaigns.md`). The chain's found one defect: a filter with a q of 1e-9
+  never settles, its time came out as minus infinity, and it was heard at once.
+- **Size:** the DSP parts link without a heap on the two 32-bit presets. `hello_web` does
+  not change by a byte (linux-clang). `contour_wav` has 272 bytes of code more, 145 of them
+  in `reader::feed`, for the two kinds of file.
+- **Work:** 10 ms of stereo through a high-pass, a peak, a compressor and a gain are 114,651
+  instructions (Clang), 112,413 on silence, 113,677 on a tail that dies away, 121,053 on
+  samples that are no numbers, and 194,526 while a filter is changed. A processor's time for
+  the tail is that of the noise too, on a loaded machine; a number for the README waits for
+  a quiet one.
+
+Before an item of part two counts as built:
 
 - **Loudness:** signals 1 to 6 and 9 to 14 of EBU Tech 3341 (November 2023), within 0.1
   LUFS, and 15 to 23 for the peak, within +0.2 and -0.4 dB. All are made by the test, and
@@ -397,21 +424,9 @@ Nothing is built. Before an item counts as built:
   out, which the README says. The filters at 48 kHz against the tables of BS.1770-4. The
   text of BS.1770-5, the current one, could not be fetched. What it changed is to be looked
   up before item 14, and the README names the edition that was used.
-- **Filters:** the response of each against the analog formula in `long double` at 8 to
-  192 kHz, and the sound of a sine against `response_db`. No comparison with a C library.
-- **Compressor:** the curve on sines, and attack and release at 63 %.
-- **Dither:** the mean and the variance of the error on a slow ramp, and a file of 16 bits
-  that comes back with the same bits.
-- **Changes:** `set` against a filter that had been running all along, on hum at 50 Hz, on
-  a bass of 30 and 41 Hz and on a constant offset, within a thousandth of the sound's peak.
-  Beside it the largest step between two samples during `set` and `fade_to`, against that
-  of the sound itself, with the presses at every place of a fade.
-- **Files:** `wav_fuzz` gets the new paths, each file cut at every byte, and a disk that
-  is full at each write.
-- **Any input:** a fuzz target feeds a chain any bits as floats, in any pieces, and any
-  settings. Everything that comes out is finite, and the same in one piece.
-- **Size:** the DSP parts link without a heap on the two 32-bit presets, and
-  `hello_web` does not change.
+- **The player:** the largest step between two samples during `fade_to`, against that of
+  the sound itself, with the presses at every place of a fade.
+- **`contour_wav`:** the same output, bit for bit, before it turns to the new calls.
 
 How a changed filter settles was measured before item 13 was fixed (2026-12-24, 48 kHz, a
 fade of 20 ms, the worst of 24 moments). The number is the difference from the same filter

@@ -2043,6 +2043,13 @@ Decision 0247 has the design for the eleven audio and signal components, a twelf
 `audio`, on top of them, the two parts it is built in, and which of the wishes below it
 does not follow. Not `color`, `theme` and `text-grid`.
 
+- [x] Part one of 0247, items 1 to 13 (2026-12-24): units, files, named filters, effects and
+      the chain.
+- [ ] Part two of 0247, items 14 to 20: loudness and the peak between the samples, the
+      player, `switcher`, `hold_back`, `contour::enhancer`, and `contour_wav` on the new
+      calls if its output keeps every bit. BS.1770-5 is looked up first.
+- [ ] First numbers of `audio_bench`, on a quiet machine, into `audio`'s README.
+
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
