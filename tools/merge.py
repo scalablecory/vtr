@@ -425,7 +425,7 @@ def plan_tests(root, components, words, presets):
             own = {t for t, d in dirs.items() if (d + '/').startswith(directory + '/')}
             hits = {t for t in dirs if word.lower() in t.lower()}
             met.update([name] if own | hits else [])
-            options = ['--like', word]
+            options = ['--like', word] if hits else []
             if len(hits - own) > MANY:
                 notes.append('[note] %s: "%s" is in %d tests of others, too many to mean it: '
                              'only its own %d run' % (preset, word, len(hits - own), len(own)))

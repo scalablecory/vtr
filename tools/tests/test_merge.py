@@ -389,6 +389,10 @@ class Tests(Fixture):
         self.assertEqual(self.plan({'x': 'libraries/core/x'})[0], [
             ('linux-clang', '--like x', 1), ('windows-clang', '--like x', 1)])
 
+    def test_a_component_whose_tests_have_other_names_runs_them(self):
+        self.assertEqual(self.plan({'board-7': 'libraries/core/arena'}), (
+            [('linux-clang', '--component-set board-7', 2)], []))
+
     def test_one_without_a_test_anywhere_is_said_and_no_failure(self):
         self.assertEqual(self.plan({'y': 'libraries/core/y'}),
                          ([], ['[note] y: no test on linux-clang, windows-clang']))
