@@ -28,15 +28,18 @@
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
   <div class="field" id="field">
     <canvas id="canvas" aria-hidden="true"></canvas>
+    <svg class="srgb-line" id="srgb-line" preserveAspectRatio="none" aria-hidden="true"><path/><path/></svg>
+    <small class="srgb-word" id="srgb-word" aria-hidden="true" hidden>beyond sRGB</small>
+    <p class="outside" id="outside" role="status" hidden></p>
     <div class="knob" id="knob" role="slider" tabindex="0" aria-label="Hue and lightness"
          aria-valuemin="0" aria-valuemax="360"></div>
   </div>
   <div class="tune">
     <label class="hex"><span class="unseen">Color</span><input type="text" id="hex" spellcheck="false" autocomplete="off" maxlength="7"></label>
     <div class="sliders">
-      <label><span>Hue</span><input type="range" id="hue" min="0" max="359" step="1"></label>
-      <label><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.5"></label>
-      <label><span>Strength</span><input type="range" id="strength" min="0" max="100" step="0.5"></label>
+      <label><span>Hue</span><input type="range" id="hue" min="0" max="360" step="0.1"></label>
+      <label><span>Lightness</span><input type="range" id="lightness" min="0" max="100" step="0.1"></label>
+      <label><span>Strength</span><b class="ends" id="ends"><input type="range" id="strength" min="0" max="100" step="0.1"></b></label>
     </div>
   </div>
   <div class="recipe">

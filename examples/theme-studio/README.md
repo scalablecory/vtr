@@ -35,11 +35,14 @@ the JavaScript (`page/`) draws, and passes on what a person does. So the tests o
 code run natively.
 
 - `studio/design.hpp`: the choices of a person, and the changes to them.
+- `studio/field.hpp`: the field of colors, for a screen of sRGB and one of Display P3: how
+  strong it is at each place, without an edge that an eye finds.
 - `studio/link.hpp`: a design as the last part of an address, and back.
 - `studio/snippet.hpp`: a design as C++, each line with the part that it writes.
 - `studio/notes.hpp`: the library's findings and remarks as sentences, and the ways out.
 - `studio/names.hpp`: the words for each role.
-- `studio/page.cpp`: the exports of the module.
+- `studio/page.cpp`, `page_field.cpp`: the exports of the module; `page_text.hpp`, the text
+  that they pass.
 - `page/index.html`, `studio.css`, `studio.js`, `preview.js`: the page, and what wears the
   theme.
 
@@ -58,17 +61,24 @@ content security policy allows its own files only.
 
 - A theme holds as many given colors, exemptions and so on as a recipe
   (`libraries/media/theme/README.md`, "Limits and frames"), and a chart has 2 to 8 colors.
-- Colors are those of sRGB.
+- The theme holds colors of sRGB. On a screen that shows Display P3 the field goes on to its
+  limit, a line stands where sRGB ends, and a color beyond it is held as the nearest that
+  sRGB has, which the page says.
+- The brightness of an HDR screen is not used: every color stays at or below the white of a
+  page, on any screen.
 - On a telephone the page works, but the field does not stay in sight while a part is
   changed.
-- Not there yet (`plan/phase-12o-theme-studio.md`): the edge of Display P3, a view for the
-  color blind, a snippet pasted back, hello-web's display, a guide on the page, and a
+- Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors of Display P3, a
+  view for the color blind, a snippet pasted back, hello-web's display, a guide on the page, and a
   check with a screen reader.
 
 ## Tests
 
 - `studio_core_test` (15 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures.
+- `studio_field_test` (8 cases): on both screens, a bound on the difference of neighboring
+  columns in every row; how vivid the field is; that a color comes back from the knob to the
+  bit, and that the sliders reach pure blue.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.
@@ -79,6 +89,9 @@ content security policy allows its own files only.
 - `theme_studio_page_test` (preset `wasm`, in a headless browser): the page as a person
   uses it, with the keyboard too; that every snippet of `tests/snippets.txt` is what
   "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote.
+- `theme_studio_screen_test` (the same way, in a browser told that its screen has Display
+  P3): the field, the line and the sentence there, and a window that moves to a screen
+  without it and back.
 - `studio_link_fuzz`: what `read_link` takes, it writes and reads back unchanged.
 
 Mutations are in `tests/mutations.json`. When a snippet changes on purpose,

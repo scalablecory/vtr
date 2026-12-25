@@ -29,7 +29,7 @@ let module, words, briefs, forms;
 // What a person moves: the seed, the second color, or a role in form 0, 1 or 2 (both).
 let target = { kind: "seed" };
 let part = null;   // the part of a preview that was chosen, whose other roles are offered
-const spot = { x: 0, y: 0, strength: 1 }; // the knob
+const spot = { hue: 0, lightness: 0, strength: 1 }; // the knob; field.hpp says what a strength is
 let shownColor = -1;  // the color that the knob stands for
 let fieldDrawn = "";    // the strength and the step that the field was drawn with
 let moving = false;     // a slider is being dragged
@@ -39,6 +39,13 @@ let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
+// Whether the screen shows Display P3, and this browser can draw in it. A window moves between
+// screens, so the answer changes.
+const p3Screen = matchMedia("(color-gamut: p3)");
+const drawsP3 = CSS.supports("color", "color(display-p3 0 1 0)") &&
+  document.createElement("canvas").getContext("2d", { colorSpace: "display-p3" })
+    .getContextAttributes?.().colorSpace === "display-p3";
+let space = "srgb"; // of the field
 const chosenIn = (id) => document.querySelector(`#${id} :checked`)?.value;
 const choose = (id, value) => {
   for (const each of document.querySelectorAll(`#${id} input`)) each.checked = each.value === String(value);
@@ -74,7 +81,8 @@ function put(code) {
     notice("This theme has as many colors of its own as it can hold.");
   later();
 }
-const putSpot = () => put(module.call("pick", spot.x, spot.y, spot.strength));
+const spotNow = () => [spot.hue, spot.lightness, spot.strength];
+const putSpot = () => put(module.call("pick", ...spotNow()));
 
 // A change is complete: the address has it, and it can be undone.
 function settle() {
@@ -140,44 +148,79 @@ function placeKnob() {
   const code = colorOf(target);
   if (code !== shownColor) {
     shownColor = code;
-    const strength = module.call("place", code, 2);
-    if (strength > 0.01) spot.x = within(module.call("place", code, 0)); // a gray has no hue
-    spot.y = module.call("place", code, 1);
+    const strength = module.call("spot_of", code, 2);
+    if (strength > 0.01) spot.hue = module.call("spot_of", code, 0); // a gray has no hue
+    spot.lightness = module.call("spot_of", code, 1);
     spot.strength = strength;
   }
-  // The field depends on the strength alone.
-  const step = moving ? coarse : 1;
-  if (fieldDrawn !== `${spot.strength} ${step}`) {
-    fieldDrawn = `${spot.strength} ${step}`;
-    const [width, height] = [module.call("field_width") / step, module.call("field_height") / step];
-    const pixels = module.bytes(module.call("draw_field", spot.strength, step), width * height * 4);
-    if ($("canvas").width !== width || $("canvas").height !== height) {
-      $("canvas").width = width;
-      $("canvas").height = height;
-    }
-    $("canvas").getContext("2d").putImageData(new ImageData(pixels, width, height), 0, 0);
-  }
+  drawField();
+  const outside = module.call("is_outside", ...spotNow()) === 1;
+  placeWord(outside);
+  $("outside").hidden = !outside;
+  if (outside) $("outside").textContent = `Beyond sRGB: the theme holds ${css(code)}, the nearest`;
+  const shown = outside ? module.ask("paint", "", ...spotNow()) : css(code);
   const knob = $("knob");
-  knob.style.left = spot.x * 100 + "%";
-  knob.style.top = spot.y * 100 + "%";
-  knob.style.background = css(code);
-  const hue = Math.round(spot.x * 360) % 360, lightness = Math.round((1 - spot.y) * 100);
+  knob.style.left = module.call("place_of", spot.hue) * 100 + "%";
+  knob.style.top = module.call("height_of", spot.lightness) * 100 + "%";
+  knob.style.background = shown;
+  const hue = Math.round(spot.hue) % 360, lightness = Math.round(spot.lightness * 100);
   knob.setAttribute("aria-valuenow", hue);
   knob.setAttribute("aria-valuetext", `${css(code)}, hue ${hue} degrees, lightness ${lightness} percent`);
   if (document.activeElement !== $("hex") || $("hex").getAttribute("aria-invalid") !== "true") {
     if (document.activeElement !== $("hex")) $("hex").value = css(code);
     $("hex").removeAttribute("aria-invalid");
   }
-  const track = (id, value, stops, color) => {
-    const slider = $(id);
-    slider.value = value;
-    const colors = Array.from({ length: stops + 1 }, (_, i) => css(color(i / stops)));
-    slider.style.setProperty("--track", `linear-gradient(90deg, ${colors.join(", ")})`);
-    slider.style.setProperty("--at", css(code));
-  };
-  track("hue", spot.x * 360, 18, (t) => module.call("pick", t, spot.y, spot.strength));
-  track("lightness", (1 - spot.y) * 100, 8, (t) => module.call("pick", spot.x, 1 - t, spot.strength));
-  track("strength", spot.strength * 100, 6, (t) => module.call("pick", spot.x, spot.y, t));
+  const values = [spot.hue, spot.lightness * 100, module.call("part_of_limit", ...spotNow()) * 100];
+  ["hue", "lightness", "strength"].forEach((id, which) => {
+    $(id).value = values[which];
+    $(id).style.setProperty("--track", `linear-gradient(90deg, ${module.ask("track", "", which, ...spotNow())})`);
+    $(id).style.setProperty("--at", shown);
+  });
+  const end = module.call("srgb_end", spot.hue, spot.lightness);
+  $("ends").classList.toggle("go-on", end < 0.995);
+  $("ends").style.setProperty("--srgb", end);
+}
+
+// The field depends on the strength and the screen alone.
+function drawField() {
+  const strength = Math.min(1, spot.strength), step = moving ? coarse : 1;
+  const key = `${space} ${strength} ${step}`;
+  if (fieldDrawn === key) return;
+  fieldDrawn = key;
+  const [wide, high] = [module.call("field_width"), module.call("field_height")];
+  const [width, height] = [wide / step, high / step];
+  const pixels = module.bytes(module.call("draw_field", strength, step), width * height * 4);
+  if ($("canvas").width !== width || $("canvas").height !== height) {
+    $("canvas").width = width;
+    $("canvas").height = height;
+  }
+  const image = space === "srgb" ? new ImageData(pixels, width, height)
+    : new ImageData(pixels, width, height, { colorSpace: space });
+  $("canvas").getContext("2d", { colorSpace: space }).putImageData(image, 0, 0);
+
+  const line = module.ask("srgb_line", "", strength);
+  $("srgb-line").setAttribute("viewBox", `0 0 ${wide} ${high}`);
+  for (const path of $("srgb-line").children) path.setAttribute("d", line);
+}
+
+// The word for what is beyond that line, away from the knob; not when a sentence says it.
+function placeWord(said) {
+  const at = (which) => module.call("beyond_at", which, spot.strength, spot.hue, spot.lightness);
+  const word = $("srgb-word"), x = at(0);
+  word.hidden = said || x < 0;
+  if (word.hidden) return;
+  word.style.left = `${x * 100}%`;
+  word.style.top = `${at(1) * 100}%`;
+}
+
+// Takes the space of the screen that the window is on. A canvas keeps its first space, so each
+// has its own.
+function takeScreen() {
+  space = p3Screen.matches && drawsP3 ? "display-p3" : "srgb";
+  module.call("show_on", Number(space === "display-p3"));
+  $("canvas").replaceWith($("canvas").cloneNode());
+  fieldDrawn = "";
+  shownColor = -1;
 }
 
 // Replaces the children of `place` when `key` changed, and keeps the keyboard where it was.
@@ -515,8 +558,9 @@ function listen() {
   const field = $("field"), knob = $("knob");
   const drag = (event) => {
     const box = field.getBoundingClientRect();
-    spot.x = within((event.clientX - box.left) / box.width);
-    spot.y = within((event.clientY - box.top) / box.height);
+    spot.hue = module.call("hue_at", within((event.clientX - box.left) / box.width));
+    spot.lightness = module.call("lightness_at", within((event.clientY - box.top) / box.height));
+    spot.strength = Math.min(1, spot.strength); // the field shows no more
     putSpot();
   };
   field.onpointerdown = (event) => {
@@ -537,8 +581,8 @@ function listen() {
     const step = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
     if (!step) return;
     event.preventDefault();
-    spot.x = (spot.x + step[0] * far / 360 + 1) % 1; // the hues are a circle
-    spot.y = within(spot.y + step[1] * far / 100);
+    spot.hue = (spot.hue + step[0] * far + 360) % 360; // the hues are a circle
+    spot.lightness = within(spot.lightness - step[1] * far / 100);
     putSpot();
   };
   knob.onkeyup = (event) => event.key.startsWith("Arrow") && settle();
@@ -550,10 +594,20 @@ function listen() {
       putSpot();
     };
     $(id).onchange = settle;
+    // The steps are fine enough for every color; a key takes ten of them, or with Shift one.
+    $(id).onkeydown = (event) => {
+      const step = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[event.key];
+      if (!step) return;
+      event.preventDefault();
+      event.target.value = Number(event.target.value) + step * (event.shiftKey ? 0.1 : 1);
+      moved(Number(event.target.value));
+      putSpot();
+    };
+    $(id).onkeyup = (event) => event.key.startsWith("Arrow") && settle();
   };
-  slider("hue", (value) => (spot.x = value / 360));
-  slider("lightness", (value) => (spot.y = 1 - value / 100));
-  slider("strength", (value) => (spot.strength = value / 100));
+  slider("hue", (value) => (spot.hue = value % 360));
+  slider("lightness", (value) => (spot.lightness = value / 100));
+  slider("strength", (value) => (spot.strength = module.call("pull", spot.hue, spot.lightness, value / 100)));
 
   $("hex").oninput = () => {
     const code = module.tell("read_color", $("hex").value.trim());
@@ -627,6 +681,10 @@ function listen() {
   $("page-look").onchange = later;
   $("not-yet").onclick = () => openNote(groups.find((each) => each.weight === 2), $("not-yet"));
   wantsDark.addEventListener("change", later);
+  p3Screen.addEventListener("change", () => {
+    takeScreen();
+    later();
+  });
   addEventListener("resize", () => placeMarks(true));
   addEventListener("hashchange", () => {
     notice("");
@@ -649,6 +707,7 @@ briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));
 for (let count = 2; count <= 8; ++count) $("members").append(make("option", { value: count }, String(count)));
 $("notes-title").tabIndex = -1;
 forms = makePreviews($("shown"), words);
+takeScreen();
 listen();
 const linked = readAddress();
 $("stopped").hidden = true;

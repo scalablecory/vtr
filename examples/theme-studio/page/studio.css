@@ -56,6 +56,12 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 
 .field { position: relative; touch-action: none; cursor: crosshair }
 .field canvas { display: block; width: 100%; height: 126px; border-radius: 12px }
+/* Where sRGB ends in a field of Display P3: light and dark beside each other, seen on any color. */
+.srgb-line { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none }
+.srgb-line path { fill: none; vector-effect: non-scaling-stroke; stroke-linecap: round; stroke: #0007; stroke-width: 2.5 }
+.srgb-line path + path { stroke: #fffb; stroke-width: 1 }
+.srgb-word { position: absolute; transform: translate(-50%, -50%); white-space: nowrap; pointer-events: none; padding: 0 6px; border-radius: 8px; background: #000a; color: #fff; font-size: 11px; line-height: 16px }
+.outside { position: absolute; left: 8px; bottom: 7px; pointer-events: none; padding: 1px 8px; border-radius: 9px; background: #000b; color: #fff; font-size: 12px }
 .knob { position: absolute; width: 38px; height: 38px; margin: -19px; border-radius: 50%; border: 4px solid #fff; box-shadow: 0 0 0 1.5px #0009, 0 6px 18px #0006 }
 .knob:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 1.5px #0009, 0 0 0 8px #fff }
 .tune { display: flex; align-items: center; gap: 14px; margin-top: 9px }
@@ -67,6 +73,10 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 input[type=range] { appearance: none; flex: 1; min-width: 90px; height: 14px; border-radius: 7px; margin: 5px 0; background: var(--track, var(--border)); box-shadow: inset 0 0 0 1px #8886; cursor: pointer }
 input[type=range]::-webkit-slider-thumb { appearance: none; width: 22px; height: 22px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
 input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 50%; background: var(--at, var(--accent)); border: 3px solid #fff; box-shadow: 0 0 0 1.5px #0009 }
+/* The strength where sRGB ends, on a screen that goes on. The thumb's middle stops 11 px from
+   either end. */
+.ends { display: flex; flex: 1; position: relative }
+.ends.go-on::after { content: ""; position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
 /* It has its room always, so that the page does not jump when a part is chosen. */
 .role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }
 .role-row .quiet { padding: 4px 11px }

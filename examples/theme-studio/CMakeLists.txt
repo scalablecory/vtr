@@ -1,10 +1,11 @@
 # The theme studio: a static page that runs vtr::theme (README.md). On the preset `wasm` its
 # module, its files in one folder and its tests in a browser; on a host the tests of the same
 # code natively, and those that compile the C++ that the page writes.
-set(studio_sources studio/design.cpp studio/link.cpp studio/notes.cpp studio/snippet.cpp)
+set(studio_sources studio/design.cpp studio/field.cpp studio/link.cpp studio/notes.cpp
+  studio/paste.cpp studio/snippet.cpp)
 
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
-  vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp ${studio_sources}
+  vtr_wasm_module(NAME theme_studio SOURCES studio/page.cpp studio/page_field.cpp ${studio_sources}
     DEPS wasm theme color fmath charconv)
   # The page as a server needs it: these files and no other.
   set(site ${CMAKE_CURRENT_BINARY_DIR}/site)
@@ -17,12 +18,17 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     DEPENDS theme_studio)
   vtr_browser_test(NAME theme_studio_page_test PAGE tests/page_test.html MODULES theme_studio
     FILES page/index.html page/studio.css page/studio.js page/preview.js
-    EXPECT tests/page_test.txt)
+    EXPECT tests/page_test.txt SCREEN srgb)
+  vtr_browser_test(NAME theme_studio_screen_test PAGE tests/screen_test.html MODULES theme_studio
+    FILES page/index.html page/studio.css page/studio.js page/preview.js
+    EXPECT tests/screen_test.txt SCREEN p3)
   return()
 endif()
 
 set(studio_deps theme color fmath charconv)
 vtr_test(NAME studio_core_test SOURCES tests/studio_core_test.cpp ${studio_sources}
+  DEPS ${studio_deps})
+vtr_test(NAME studio_field_test SOURCES tests/studio_field_test.cpp studio/field.cpp
   DEPS ${studio_deps})
 vtr_test(NAME studio_snippet_test SOURCES tests/studio_snippet_test.cpp ${studio_sources}
   DEPS ${studio_deps})

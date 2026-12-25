@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The studio on a screen with Display P3, and moved to one without</title>
+<style>iframe { border: 0; width: 1366px; height: 650px }</style>
+<iframe id="page"></iframe>
+<script type="module">
+import { report, until } from "/_test/page.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const frame = document.getElementById("page");
+
+// The page gets a color-gamut that this test can change, which starts as the browser's own.
+let screen = null;
+frame.src = "/index.html#seed=0000ff";
+await until(() => {
+  const inside = frame.contentWindow;
+  if (inside.location.pathname !== "/index.html") return false;
+  const really = inside.matchMedia.bind(inside);
+  inside.matchMedia = (query) => {
+    if (!query.includes("color-gamut")) return really(query);
+    screen = new inside.EventTarget();
+    screen.matches = really(query).matches;
+    return screen;
+  };
+  return true;
+}, "the page's window");
+await until(() => frame.contentDocument.getElementById("studio")?.hidden === false, "the studio");
+const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const send = (at, kind, name, more = {}) => at.dispatchEvent(new page[kind](name, { bubbles: true, cancelable: true, ...more }));
+const set = async (what, value) => {
+  find(what).value = value;
+  send(find(what), "Event", "input");
+  send(find(what), "Event", "change");
+  await drawn();
+};
+const space = () => find("#canvas").getContext("2d").getContextAttributes().colorSpace;
+const knob = () => page.getComputedStyle(find("#knob")).backgroundColor;
+const seen = () => `${space()}, a line: ${find("#srgb-line path").getAttribute("d") !== ""}, ` +
+  `a word: ${!find("#srgb-word").hidden}, a mark: ${find("#ends").classList.contains("go-on")}`;
+
+say("the page asked for the screen", screen !== null);
+say("blue from the address", `${find("#hex").value}, ${knob()}`);
+say("at first", seen());
+
+await set("#hex", "#16a34a");
+say("typed", `${find("#hex").value}, ${knob()}, ${find("#outside").hidden}`);
+await set("#strength", 100);
+const sentence = find("#outside").textContent, held = find("#hex").value;
+say("beyond", `${knob().startsWith("color(display-p3")}, said: ${!find("#outside").hidden}, ${sentence.replace(held, "HELD")}, ${page.location.hash.includes(held.slice(1))}`);
+
+screen.matches = false;
+screen.dispatchEvent(new page.Event("change"));
+await drawn();
+say("on another screen", seen());
+say("the color stays", `${find("#hex").value === held}, ${find("#outside").hidden}, ${knob().startsWith("rgb(")}`);
+await set("#strength", 100);
+say("the strongest is sRGB's", find("#outside").hidden);
+
+screen.matches = true;
+screen.dispatchEvent(new page.Event("change"));
+await drawn();
+say("and back", seen());
+await set("#hex", "#0000ff");
+say("blue typed", `${find("#hex").value}, ${page.location.hash.includes("0000ff")}`);
+
+// Pure blue by the sliders alone, from another color.
+await set("#hex", "#d97706");
+await set("#hue", 264.1);
+await set("#lightness", 45.2);
+await set("#strength", 99.2);
+const [red, green, blue] = [1, 3, 5].map((at) => parseInt(find("#hex").value.slice(at, at + 2), 16));
+say("blue by the sliders", red <= 4 && green <= 4 && blue >= 251);
+find("#hue").focus();
+send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowRight" });
+await drawn();
+const one = Number(find("#hue").value);
+send(find("#hue"), "KeyboardEvent", "keydown", { key: "ArrowLeft", shiftKey: true });
+await drawn();
+say("a key, and one with Shift", `${one}, ${find("#hue").value}`);
+say("stopped", !find("#stopped").hidden);
+await report(true, lines.join("\n") + "\n");
+</script>
