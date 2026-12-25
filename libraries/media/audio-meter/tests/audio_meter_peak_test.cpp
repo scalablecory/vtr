@@ -92,11 +92,35 @@ TEST_CASE("true peak: the EBU's signals 20 to 23 read the same at each of four o
 }
 
 TEST_CASE("true peak: a tone of any pitch up to 0.45 of the rate is off by 0.17 dB at most") {
-  for (const double part : {0.01, 0.1, 0.2499, 0.3333, 0.4001, 0.4444, 0.45})
-    for (const double degrees : {0.0, 30.0, 77.0}) {
+  // At a quarter of the rate and 22.5 degrees no sample ever comes nearer to the peak, and no
+  // place in the middle of two.
+  for (const double part : {0.01, 0.1, 0.2499, 0.25, 0.3333, 0.4001, 0.4444, 0.45})
+    for (const double degrees : {0.0, 22.5, 30.0, 77.0}) {
       const double read = peak_of(48000, sine(part, 1, degrees, 9600));
       CHECK(read <= 0.04 && read >= -0.17);
     }
+}
+
+TEST_CASE("true peak: each place between two samples has every pitch at its height") {
+  std::size_t place = 0;
+  for (const auto& taps : detail::peak_filter) {
+    ++place;
+    double sum = 0;
+    for (const float tap : taps)
+      sum += static_cast<double>(tap);
+    CHECK(std::fabs(sum - 1) < 1e-6);
+    for (const double part : {0.01, 0.1, 0.2, 0.3, 0.4, 0.45}) {
+      // What the filter makes of a wave whose top is at the place itself.
+      double along = 0, across = 0;
+      for (std::size_t i = 0; i < taps.size(); ++i) {
+        const double away = static_cast<double>(i) - 15 - static_cast<double>(place) / 8;
+        along += static_cast<double>(taps[i]) * std::cos(2 * pi * part * away);
+        across += static_cast<double>(taps[i]) * std::sin(2 * pi * part * away);
+      }
+      CHECK(std::fabs(20 * std::log10(along)) < 0.04);
+      CHECK(std::fabs(across) < 0.01);
+    }
+  }
 }
 
 TEST_CASE("true peak: a constant is what it is, and no sample is above its own peak") {

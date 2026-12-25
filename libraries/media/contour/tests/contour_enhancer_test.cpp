@@ -163,29 +163,32 @@ TEST_CASE("enhancer: hold turns a loud bass down, and leaves a soft one and the 
 }
 TEST_CASE("enhancer: a knob turns while it plays, without a step, and hold comes and goes") {
   const double rate = 48000;
-  auto sound = tone(rate, 60, 0.4, 6);
+  auto sound = tone(rate, 60, 0.4, 11);
   const std::span<float> all(sound);
   double own = 0;
   for (std::size_t i = 1; i < 1000; ++i)
     own = std::max(own, std::fabs(static_cast<double>(sound[i]) - sound[i - 1]));
   audio::chain runs{audio::mono(rate), contour::enhancer{.bass_db = 0, .treble_db = 1.6}};
   const contour::enhancer wishes[]{{5, 1.6}, {5, 4, true}, {5, 4}, {-6, 4, true}, {0, 1.6}};
-  std::size_t at = 0;
   runs.process(all.first(24000));
-  at = 24000;
+  std::size_t at = 24000;
+  std::vector<double> levels;
   for (const auto& how : wishes) {
     CHECK(runs.set(how));
     CHECK(runs.set(how));
-    runs.process(all.subspan(at, 48000));
-    at += 48000;
+    runs.process(all.subspan(at, 96000));
+    at += 96000;
+    levels.push_back(level_db(all.first(at), rate, 60));
   }
+  CHECK(levels[1] < levels[0] - 4); // held, by 6 dB at most
+  CHECK(levels[2] > levels[1] + 4); // and let go
   runs.process(all.subspan(at));
   double most = 0;
   for (std::size_t i = 24001; i < sound.size(); ++i)
     most = std::max(most, std::fabs(static_cast<double>(sound[i]) - sound[i - 1]));
   CHECK(most < 1.85 * own); // 5 dB are a factor of 1.78
   // Back at the first setting it is the first setting.
-  auto fresh = tone(rate, 60, 0.4, 6);
+  auto fresh = tone(rate, 60, 0.4, 11);
   audio::chain other{audio::mono(rate), contour::enhancer{.bass_db = 0, .treble_db = 1.6}};
   other.process(fresh);
   double off = 0;

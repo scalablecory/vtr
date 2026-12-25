@@ -221,6 +221,14 @@ TEST_CASE("player: a mono sound goes to every loudspeaker, and what does not fit
   audio::player to(audio::layout<6>{rate, 3});
   CHECK(to.play(one));
   CHECK(next(to, 1) == std::vector<float>(3, 0.005f));
+  const auto wave = tone(50, 0);
+  audio::player pair(audio::stereo(rate));
+  CHECK(pair.play(wave));
+  const auto both = next(pair, 10);
+  for (std::size_t i = 0; i < 10; ++i) {
+    CHECK_EQ(both[2 * i], wave.samples[i]);
+    CHECK_EQ(both[2 * i + 1], wave.samples[i]);
+  }
 
   using audio::error;
   const auto no = [](error why) { return std::expected<void, error>(std::unexpected(why)); };

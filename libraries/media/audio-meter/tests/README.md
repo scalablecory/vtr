@@ -19,10 +19,10 @@ test from its description; no recording is in the tree.
 
 ## audio_meter_peak_test
 
-`tests/audio_meter_peak_test.cpp`, 8 cases. Signals 15 to 23 of the same table within +0.2
+`tests/audio_meter_peak_test.cpp`, 9 cases. Signals 15 to 23 of the same table within +0.2
 and -0.4 dB, at four rates. Tones up to 0.45 of the rate, whose peak lies between two
-samples. The peak at the very end, which `finish` finds. `meter` against `processor`, and
-NaN as silence.
+samples, and the filter of each of the seven places by itself, within 0.04 dB. The peak at
+the very end, which `finish` finds. `meter` against `processor`, and NaN as silence.
 
 ## audio_meter_test
 

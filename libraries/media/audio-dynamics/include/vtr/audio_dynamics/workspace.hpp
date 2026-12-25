@@ -44,10 +44,10 @@ struct workspace {
   std::array<double, Channels> bands{};
   std::array<double, Groups> energy{};
 
+  // Not for a temporary one, which would be gone while the processor refers to it.
   constexpr operator workspace_view() & noexcept {
     return {band_states, controls, links, bands, energy};
   }
-  constexpr operator workspace_view() && = delete;
 };
 // The element counts `workspace_view`'s spans need, and their alignments.
 struct storage {

@@ -130,6 +130,75 @@ TEST_CASE("hold_back: after a change it is what a band is that always ran so") {
   CHECK(std::memcmp(changed.data(), alone.data(), 49000 * sizeof(float)) == 0);
   CHECK(std::memcmp(changed.data(), alone.data(), 60000 * sizeof(float)) != 0);
 }
+TEST_CASE("hold_back: a change goes on from how far the band is down") {
+  // So slow a band would need seconds to be down again.
+  audio::holding slow{.ratio = 10, .attack = audio::duration(2), .release = audio::duration(2)};
+  const auto sound = tone(73, 0.5, 960000);
+  auto heard = sound;
+  audio::chain one{audio::mono(rate), audio::hold_back(73_Hz, slow)};
+  one.process(std::span(heard).first(900000));
+  slow.ratio = 9;
+  CHECK(one.set(audio::hold_back(73_Hz, slow)));
+  one.process(std::span(heard).subspan(900000));
+  const std::span<const float> all(heard);
+  const double before = db(height(all.first(900000), 73) / 0.5);
+  CHECK(before < -10);
+  CHECK(std::fabs(db(height(all.first(930000), 73, 9600) / 0.5) - before) < 0.5);
+}
+TEST_CASE("hold_back: a sound that dies away ends in nothing, not in numbers that are slow") {
+  double least = 1;
+  bool late = false, nothing = true;
+  const auto watch = [&](double x) noexcept { // what a `float` cannot show
+    least = x != 0 ? std::min(least, std::fabs(x)) : least;
+    nothing = nothing && (!late || x == 0);
+    return x;
+  };
+  audio::chain runs{audio::mono(rate),
+                    audio::hold_back(73_Hz, {.q = 1, .ratio = 10, .release = audio::duration(5)}),
+                    watch};
+  auto sound = tone(73, 0.8, 48000);
+  sound.resize(192000);
+  runs.process(std::span(sound).first(144000));
+  late = true;
+  runs.process(std::span(sound).subspan(144000));
+  CHECK(least < 1e-50);
+  CHECK(nothing);
+}
+TEST_CASE("hold_back: a sound louder than any number's square is held as far as it goes") {
+  auto sound = tone(80, 0.5, 96000);
+  // A function may give what a `float` can hold, 1e30 here, and 22 gains make 1e162 of it.
+  const auto up = [](double x) noexcept { return x * 1e30; };
+  const auto down = [](double x) noexcept { return x * 1e-162; };
+  const auto g = audio::gain(120_dB);
+  audio::chain runs{audio::mono(rate),
+                    up,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    g,
+                    audio::hold_back(80_Hz, {.most = 6_dB}),
+                    down};
+  runs.process(sound);
+  CHECK(std::fabs(db(height(sound, 80) / 0.5) + 6) < 0.01);
+}
 TEST_CASE("hold_back: a change at any place of the sound, and of a change, does not click") {
   const auto old = audio::hold_back(73_Hz, {.q = 1.5, .ratio = 10});
   const auto fresh = audio::hold_back(120_Hz, {.threshold = -40_dB, .ratio = 4});

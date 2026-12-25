@@ -154,8 +154,8 @@ struct workspace {
   std::array<section_state, Sections * Channels> states{};
   std::array<double, Channels> scratch{};
 
+  // Not for a temporary one, which would be gone while the cascade refers to it.
   constexpr operator workspace_view() & noexcept { return {states, scratch}; }
-  constexpr operator workspace_view() && = delete;
 };
 // Why `process` returned: all input consumed, output full, the frame budget spent, or a
 // failure (the progress carries it).

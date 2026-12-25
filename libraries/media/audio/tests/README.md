@@ -16,8 +16,8 @@ the last accepted value of each setting. The sentence of each refusal, whole.
 frames, compared bit for bit, with settings that change at the same frames. NaN,
 infinities and what grows beyond `float`, through 32 effects too. What the program's own
 effect is given, and what it returns. `operator new` is replaced and fails the test if the
-audio thread's calls reach it, the player's and the held band's too; each of them is `noexcept` by the compiler. A sound that
-dies away ends in exact zeros.
+audio thread's calls reach it, the player's and the held band's too; each of them is
+`noexcept` by the compiler. A sound that dies away ends in exact zeros.
 
 ## audio_change_test
 
@@ -38,10 +38,12 @@ once. The input is the seed `widest_band_pass`.
 
 ## audio_band_test
 
-`tests/audio_band_test.cpp`, 11 cases. A tone in the band goes down as the threshold, the
+`tests/audio_band_test.cpp`, 14 cases. A tone in the band goes down as the threshold, the
 ratio and the most say, worked out from the settings; the threshold is the compressor's. What
 is quiet passes bit for bit, and tones outside the band stay. A changed band against one that
-always ran so. A setting that cannot be is refused by name.
+always ran so, and a slow one, which goes on from how far it is down. Sounds of 1e162, whose
+power no `double` can hold, and sounds that die away to exact zeros. A setting that cannot be
+is refused by name.
 
 ## audio_player_test
 

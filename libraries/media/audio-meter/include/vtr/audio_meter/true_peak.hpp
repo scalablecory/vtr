@@ -101,11 +101,10 @@ public:
   // Ends the sound: hears the silence after it, for a peak between its last samples. What
   // comes next is a new sound, whose peaks count on.
   void finish() noexcept {
+    // More than the samples that are remembered, so what comes next begins after silence.
     const std::array<float, detail::peak_taps> silence{};
-    for (unsigned channel = 0; channel < channels_; ++channel) {
+    for (unsigned channel = 0; channel < channels_; ++channel)
       (void)hear(silence, channel, 1);
-      channel_[channel].samples.fill(0);
-    }
   }
 
   // The highest peak of all channels, or of one, the first being 0. Never below -120 dB,
