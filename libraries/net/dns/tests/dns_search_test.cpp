@@ -129,6 +129,14 @@ TEST_CASE("dns search list: the suffix `local` has the domain of no name") {
   CHECK(list.has_domain_of("db.corp.local"));
 }
 
+TEST_CASE("dns search list: the suffix `local` completes no name with a dot (RFC 6762 21)") {
+  const auto list = list_of({"LOCAL.", "corp.local"});
+  CHECK(list.complete("www.example.com", 0).c_str() == nullptr);
+  CHECK(list.complete("www.corp", 0).c_str() == nullptr); // though corp.local is listed too
+  CHECK_EQ(list.complete("printer", 0).view(), "printer.LOCAL");
+  CHECK_EQ(list.complete("db.shop", 1).view(), "db.shop.corp.local");
+}
+
 TEST_CASE("dns search list: a completed name is as long as a host's name may be, and no longer") {
   const std::string suffix(100, 's'); // no domain's name, so it is joined here by hand
   const std::string longest(153, 'n');

@@ -223,7 +223,10 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
       `corp.local` that has an address of its own is not found, and `dns::resolver` is the
       way out.
     - **A suffix `local` opens nothing** (Claude's reading). Every computer's mDNS name is
-      under it, so it would send them all out, which is what 22.1 is about.
+      under it, so it would send them all out, which is what 22.1 is about. Nor is it put
+      behind a name with a dot, which `ndots` can make a short one (RFC 6762 21: a host
+      "MUST NOT append the search suffix ".local.", if present, to any relative (partially
+      qualified) host name containing two or more labels").
     - **`grinder.local`, under no suffix, goes to no server.** It is refused at once under
       `ndots:5` too, and `grinder.local.cluster.local` is asked of nobody (Claude's
       reading).

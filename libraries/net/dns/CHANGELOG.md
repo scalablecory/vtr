@@ -7,7 +7,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Short names (decision 0248): `search_list`, `parse_search_line`, `parse_ndots` and
   `system_result`, whose `full_name()` says which name was found. `system_resolver`
   completes a name without a dot, or with fewer than the system's `ndots`; `resolver` and
-  `net::resolver` still do not.
+  `net::resolver` still do not. The suffix `local` completes no name with a dot
+  (RFC 6762 21).
 - `system_resolver` asks the servers for a name under `.local` that is under a suffix of
   the machine's list, as `db.shop.svc.cluster.local` under `cluster.local`:
   `search_list::has_domain_of`. All others under `.local` still go to no server.

@@ -2571,9 +2571,9 @@ Done:
   `default_pool`'s), or lists those missing. (From the core/arena adversarial review's
   self-review, 2026-12-17.)
 - [ ] **N5.** `probe.py --sizes -p PRESET` (each function's size, to compare forms of one
-  change) and `--sizeof TYPE...` (`sizeof` of private nested types through a generated
-  probe; gdb has no type information for `vtr::net` in the image). (From tools batch 5,
-  2026-12-15.)
+  change), and private nested types for `--sizeof TYPE`, which gives the size of a type
+  that a program can name (N73); gdb has no type information for `vtr::net` in the image.
+  (From tools batch 5, 2026-12-15.)
 - [ ] **N6.** `probe.py --callgrind` (instructions per iteration of a marked loop) or
   `--insn FILTER`, building and counting in one step, with `tools/bench/include` on its
   include path. (From the exception-traces research self-review, 2026-12-14; also
@@ -2682,11 +2682,27 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names` prints
+  every source or header with an error, not one and a count; for a header that most of the
+  tree includes it checks one source of each component first, so that a run cut by its
+  limit says more; the `headers alone` step does not take `[INCOMPLETE]` for a pass where
+  the header belongs to a component that this machine builds. And `prechecks` and
+  `windows_note` move out of `tools/gate.py` (893 lines) into a file of their own.
 - [ ] **N76.** From the self-review of the `.local` names (2026-12-25): a script in
   `tools/compliance/`, given an RFC's number and a word, prints each sentence that has the
   word and a MUST, SHOULD or MAY, with its section; and `compliance.py` names the sections
   with such a sentence that no row of the matrix cites. Today a MUST without a row is
-  reported by nothing, and one was missing from a question to the owner.
+  reported by nothing, and one was missing from a question to the owner. Would it be built
+  as described? The first half yes, the second as a list to ask for and not as a check
+  (tools batch 13, tried on four RFCs with a scratch script, 2026-12-25). By word: for
+  6762 and `.local`, section 3's MUST comes first, and the list has section 21's MUST NOT
+  on the search suffix `.local.`, which `dns` did not keep until then (row 66). With
+  `--section N` the same script is the rfc.py that N12 asks for. It prints lower-case
+  "must" too for an RFC older than 2119 (1035 has no others), and says so. Sections
+  without a row: 11 of 6762's 42 with a MUST, both of the above among them; but 24 of
+  8446's 64, many of them appendices and section introductions, and 29 of 9293's 30, whose
+  matrix cites the RFC's own numbers (MUST-60) and not sections. So it leaves out a matrix
+  that cites no sections, and says that it did.
 - [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done: its `release` step did already, once a component has more than three files, and a
   test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
@@ -2717,12 +2733,11 @@ Done:
   preset that has them; `tools/footprint/call_cost.py FILE` prints the bytes that each
   call of a list adds with both compilers at `-Os`, the first and each further one, for
   decision records.
-- [ ] **N75.** Twelve public headers of `platforms/web-host` do not compile as the first
-  of a source (`sweep.py --alone --all`), so the gate of a change to one of them fails on
-  it: `sim/include/vtr/web/app.hpp` uses `web_host::ipv6_view` where it is only declared,
-  and its `web_host/host_*.hpp` with it (`host_zoned_display.hpp` needs its option's
-  header); `uefi/include/vtr/web_host/uefi_services.hpp` uses `web_host::reports_for`
-  without `reports.hpp`, and the UEFI `host_*.hpp` with it. (Tools 13, 2026-12-25.)
+- [x] **N75.** Every public header of `platforms/web-host` compiles as the first of a
+  source, and with them all 1,130 of the tree (`sweep.py --alone --all`): three includes
+  were missing, `ipv6_option.hpp` in the simulated host's `vtr/web/app.hpp`, the option's
+  own header in its `host_zoned_display.hpp` and `reports.hpp` in the UEFI host's
+  `uefi_services.hpp`. (Tools 13, 2026-12-25.)
 - [x] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
   `tools/sweep.py --alone` with the headers, `--changed` or `--all` (1,109 headers in 69 s
   with eight jobs), and `check.py gate` and `precheck` do it for the changed ones (0.3 s

@@ -54,7 +54,8 @@ standard library already does. Mutation in general is `.claude/rules/tests.md`.
   another tool's (`tools/run.py` and `tools/ci/run.py` both import as `run`).
 - **Sweep the tree in memory first:** a tool that reads or rewrites the tree's files runs
   over every tracked file in memory (writing nothing) before its fixtures are written;
-  the sweep finds the cases fixtures miss.
+  the sweep finds the cases fixtures miss. One that compiles or takes minutes is tried
+  first on the component with the oddest layout, `platforms/web-host`.
 - **Its mutation spec** (`tools/tests/<tool>_mutations.json`) runs the tool's tests under
   `mutate.py` (`--cmd`). Run new entries alone (`--only new`, `--match`, or `--only
   branch` once committed): `--since main` on a spec whose oracles share one test glob

@@ -100,6 +100,11 @@ Claude's reading, the protocol both leads follow:
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
     beside `bad_name`, `case dns::status::local_name:` (no resolver of the web host says
     it). Change them as you like.
+  - The PC lead (2026-12-25): three headers of `platforms/web-host` got one missing include
+    each, as item 3 allows: `web/app.hpp` and `web_host/host_zoned_display.hpp` of the
+    simulated host, `web_host/uefi_services.hpp` of the UEFI one. Twelve headers did not
+    compile as the first of a source, which the gate checks now for changed headers. The
+    image of hello-web is the same to the byte.
   - The PC lead (2026-12-24): two size checks of `hello_web` fail on kvm-x86_64 since the
     zoned display (c52321343), also without our merges: `hello_web_footprint_event_log`
     requires `text_grid::marked_log_sink::write`, which the image no longer has, and
@@ -209,8 +214,3 @@ Claude's reading, the protocol both leads follow:
   decision 0256 first. Additions beside what is there; where a call must change (a
   generator that is not copied in silence), its uses in your components are changed as
   forced additions and told here. Not `log`, yours.
-- **PC lead, tools from the last self-reviews** (2026-12-25): `plan/tools.md` G28, G29 and
-  N69 to N74: `tools/commit_checks.py`, `check.py`, `mutate.py` and `mutate/`, `probe.py`,
-  `decisions.py`, `indexes.py`, `merge.py`, `merge_tests.py`, `lint/rewrap.py`,
-  `sessions/stats.py`, `usage/usage.py`, and new `sweep.py` and
-  `footprint/call_cost.py`. Not `tools/ci/` or `tools/hooks/`.
