@@ -346,34 +346,30 @@ modelled; use qErr), and averaging times beyond the characterizer's ring.
 - Evidence: `tests/README.md`; mutation specs: `tests/mutations.json`.
 
 ## Benchmarks
-`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`). 2026-12-16, Intel Core i7-4810MQ (Haswell,
-2.8 GHz, 8 hardware threads), Clang 20 optimized (linux-clang), not pinned, under the
-measurement lock on a quiet machine (1-minute load 0.99 to 1.14, no other work),
-`tools/bench/collect.py --runs 5 gpsdo_bench`, fastest median of five:
+`benchmarks/gpsdo_bench.cpp` (`gpsdo_bench`), Clang 20 optimized (linux-clang), not
+pinned, under the measurement lock on a quiet machine, `tools/bench/collect.py --runs 5
+gpsdo_bench`, fastest median of five, ns for each operation. 5950X: 2026-12-25, AMD Ryzen
+9 5950X, 1-minute load 0.97 to 1.26 on 32 threads. i7: 2026-12-16, Intel Core i7-4810MQ
+(Haswell, 2.8 GHz), load 0.99 to 1.14 on 8 threads.
 
-| Operation | ns/op |
-|---|---|
-| capture one edge (decode, calibrate, extend, window check) | 44.9 |
-| clock-rate input sample (frequency unwrap) | 35.3 |
-| code-density add (one uncorrelated edge) | 6.1 |
-| discipline update (one PPS second) | 1,352 |
-| ensemble update (two measurements) | 2,510 |
-| `clock_ensemble` update (7 members, 1 group, 25 states) | 42,040 |
-| `characterizer` add (7 members, 28 pairs, 8 taus) | 3,537 |
+| Operation | 5950X | i7 |
+|---|---|---|
+| capture one edge (decode, calibrate, extend, window check) | 11.3 | 44.9 |
+| clock-rate input sample (frequency unwrap) | 13.8 | 35.3 |
+| code-density add (one uncorrelated edge) | 1.4 | 6.1 |
+| discipline update (one PPS second) | 102.1 | 1,352 |
+| ensemble update (two measurements) | 380.3 | 2,510 |
+| `clock_ensemble` update (7 members, 1 group, 25 states) | 18,340 | 42,040 |
+| `characterizer` add (7 members, 28 pairs, 8 taus) | 1,146 | 3,537 |
+| `clock`, one second, locked | 181.0 | not measured |
+| the same with an `ensemble_clock` of 3 receivers | 2,898 | not measured |
 
-At one update per second, a few microseconds a second: negligible on any core vtr
-targets, including a Cortex-M at a few hundred MHz.
+The i7's numbers for the discipline and ensemble updates are from before `fmath::sqrt`
+used the processor's instruction. With the integer root of that day the 5950X takes 518
+and 1,027 ns for them. Processors without a root for doubles still use that one.
 
-The capture path, first numbers: 2026-12-12, the same machine and build, median of 5 per
-run, fastest of 3 runs, not pinned. The machine was heavily loaded by other sessions:
-the load average was 60 on 8 threads (`uptime`), and the runs spread by up to 3x. Treat
-these as upper bounds.
-
-| Operation | ns/op |
-|---|---|
-| capture one edge (decode, calibrate, extend, window check) | 316.3 |
-| clock-rate input sample (frequency unwrap) | 357.1 |
-| code-density add (one uncorrelated edge) | 16.0 |
+At one update per second this is at most some tens of microseconds a second on these
+machines. On a microcontroller none of it was timed.
 
 A few hundred edges a second cost well under a millisecond a second. A calibration burst
 at the SPI's rate needs only `add` per edge, with `update` once a second.
