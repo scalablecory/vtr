@@ -66,10 +66,26 @@ class FromTheTree(unittest.TestCase):
         self.assertIn('no rights are granted to use, modify or redistribute this work', text)
 
     def test_the_sizes_are_all_there_and_add_up(self):
-        kb = [float(size) for size in re.findall(r'<span>([\d.]+) KB</span>', self.page)]
         total = int(re.search(r'What is in the ([\d,]+) bytes', self.page)[1].replace(',', ''))
-        self.assertAlmostEqual(sum(kb), total / 1000, delta=0.1 * len(kb))
-        self.assertEqual(kb, sorted(kb, reverse=True))
+        sums = []
+        for group in re.findall(r'<details><summary><b>.*?</table>', self.page, re.S):
+            kb = [float(size) for size in re.findall(r'<i>([\d.]+) KB</i>', group)]
+            self.assertAlmostEqual(sum(kb[1:]), kb[0], delta=0.05 * len(kb) + 0.001)
+            sums.append(kb[0])
+            parts = re.search(r'<small>(.*?)</small>', group)[1]
+            self.assertEqual(', '.join(re.findall(r'<th scope="row">(.*?)</th>', group)), parts)
+            # The group's bar is as many pieces as it has parts, on the scale of theirs.
+            widths = [float(width) for width in re.findall(r'width="([\d.]+)"', group)]
+            self.assertEqual(widths[:len(kb) - 1], widths[len(kb) - 1:])
+        self.assertAlmostEqual(sum(sums), total / 1000, delta=0.05 * len(sums) + 0.001)
+        self.assertEqual(len(sums), 7)
+
+    def test_the_layers_are_in_the_order_of_the_wire(self):
+        names = re.findall(r'<details><summary><b>(.*?)</b>', self.page)
+        self.assertEqual(names[:4], ['Network', 'Security', 'HTTP', 'Addresses, names and time'])
+        stack = ('Ethernet and IP', 'TCP', 'QUIC', 'TLS', 'HTTP/1.1', 'HTTP/2', 'HTTP/3')
+        order = [self.page.index('<th scope="row">%s</th>' % name) for name in stack]
+        self.assertEqual(order, sorted(order))
 
     def test_the_rows_of_a_line_are_where_its_text_is_on_the_screen(self):
         screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
@@ -133,6 +149,29 @@ class Refusals(unittest.TestCase):
     def test_a_document_without_the_sizes(self):
         with self.assertRaisesRegex(Stale, 'sizes'):
             make_site.sizes('# hello-web\n')
+
+    def test_the_groups_of_a_table_and_a_table_without_them(self):
+        def read(*lines):
+            return make_site.sizes('## What is in the image\n%s\n<!-- end generated -->' %
+                                   '\n'.join(lines))[0]
+        group, row = '| **Web** | | **1,002.0 KB** |', '| JSON | the `reader` | 1,002.0 KB |'
+        total = '| **Total** | | **1,002.0 KB** |'
+        self.assertEqual(read(group, row, total),
+                         [('Web', 1002.0, [('JSON', 'the `reader`', 1002.0)])])
+        for lines in ((), (row, total), (group, row), (group, total), (total,),
+                      (group, row, group, row)):
+            with self.subTest(lines), self.assertRaisesRegex(Stale, 'table of sizes'):
+                self.assertTrue(read(*lines))
+
+    def test_a_row_of_sizes_that_is_gone(self):
+        screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
+        program = make_site.read('examples/hello-web/hello.cpp')
+        with self.assertRaisesRegex(Stale, r'web::tls_identity\{\}: .* no row X\.509'):
+            make_site.options(program, screen, [('Web', 1.0, [('JSON', '', 1.0)])])
+
+    def test_the_pieces_of_a_bar(self):
+        pieces = re.findall(r'x="([\d.]+)" width="([\d.]+)"', make_site.bar([10, 30, 0.1], 50))
+        self.assertEqual(pieces, [('0.00', '19.60'), ('20.00', '59.60'), ('80.00', '0.20')])
 
 
 class Pictures(unittest.TestCase):

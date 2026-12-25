@@ -143,5 +143,14 @@
     "test": "website_keys_test",
     "preset": "wasm",
     "why": "a screen reader gets the hue with its unit"
-  }
+  },
+ {"file": "examples/website/make_site.py", "from": "    if len(groups) < 2 or groups.pop()[0] != 'Total' or not all(rows for _, _, rows in groups):", "to": "    if len(groups) < 2 or groups.pop()[0] != 'Total':", "test": "website_make_test", "why": "a group whose rows are lost is shown"},
+ {"file": "examples/website/make_site.py", "from": "if len(groups) < 2 or", "to": "if not groups or", "test": "website_make_test", "why": "a table with nothing but its total is read"},
+ {"file": "examples/website/make_site.py", "from": "        if not set(parts) <= set(size_of):", "to": "        if False:", "test": "website_make_test", "why": "a line may name a row of sizes that is gone, and the run ends with a trace"},
+ {"file": "examples/website/make_site.py", "from": "        at += size\n", "to": "        at += 0\n", "test": "website_make_test", "why": "each piece of a group's bar starts at its left"},
+ {"file": "examples/website/make_site.py", "from": "bar([size for _, _, size in rows], most)", "to": "bar([size for _, _, size in rows], total)", "test": "website_make_test", "why": "a group's bar has a scale of its own"},
+ {"file": "examples/website/make_site.py", "from": "    for name, total, rows in groups:\n", "to": "    for name, total, rows in sorted(groups, key=lambda group: -group[1]):\n", "test": "website_make_test", "why": "the largest group comes first, not the wire's order"},
+ {"file": "examples/website/page/site.css", "from": "  .sizes details { padding-left: 1.1rem; }", "to": "  .sizes summary { padding-left: 1.1rem; }", "test": "website_page_test", "why": "on a telephone a group's bar is on another scale than those of its parts", "preset": "wasm"},
+ {"file": "examples/website/page/site.css", "from": ".sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%;", "to": ".sizes tr { grid-template-columns: 24% 1fr 30% !important; } .sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%;", "test": "website_page_test", "why": "the rows have other columns than their group's line", "preset": "wasm"},
+ {"file": "examples/website/make_site.py", "from": "groups.pop()[0] != 'Total'", "to": "groups.pop()[0] == ''", "test": "website_make_test", "why": "a table without its total is read"}
 ]

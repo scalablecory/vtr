@@ -27,7 +27,6 @@ ROOT = HERE.parents[1]
 REPOSITORY = 'https://github.com/scalablecory/vtr'
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
-LARGE = 9  # the parts of the image that the page shows before it is asked for all
 LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
 
 
@@ -163,33 +162,58 @@ class Screen:
 
 
 def sizes(showcase):
-    """The rows (part, contents, KB) of the showcase's table, and its text around them."""
+    """The groups (name, KB, rows) of the showcase's table, each row (part, contents, KB), in
+    its order, and the text around the table."""
     block, = one(r'## What is in the image\n(.*?)<!-- end generated -->', showcase,
                  "the showcase's sizes", re.S)
-    rows = [(part, what, float(kb.replace(',', '')))
-            for part, what, kb in re.findall(r'^\| (\w.*?) \| (.*?) \| ([\d,.]+) KB \|$', block,
-                                             re.M)]
-    if len(rows) < 10:
+    groups = []
+    for bold, name, what, kb in re.findall(
+            r'^\| (\*\*)?(\w.*?)(?:\*\*)? \| (.*?) ?\| (?:\*\*)?([\d,.]+) KB(?:\*\*)? \|$',
+            block, re.M):
+        size = float(kb.replace(',', ''))
+        if bold:
+            groups.append((name, size, []))
+        elif groups:
+            groups[-1][2].append((name, what, size))
+    if len(groups) < 2 or groups.pop()[0] != 'Total' or not all(rows for _, _, rows in groups):
         raise Stale("the showcase's table of sizes")
-    return rows, block
+    return groups, block
 
 
-def size_rows(rows, first=0, last=None):
-    """The rows FIRST to LAST of the table on the page, the largest part first."""
-    most = max(size for _, _, size in rows)
-    return '\n'.join(
-        '<tr><th scope="row">%s</th><td>%s</td><td><svg viewBox="0 0 100 8" '
-        'preserveAspectRatio="none" aria-hidden="true"><rect width="%.1f" height="8"/></svg>'
-        '<span>%.1f KB</span></td></tr>' % (html.escape(part), prose(what), 100 * size / most, size)
-        for part, what, size in sorted(rows, key=lambda row: -row[2])[first:last])
+def bar(sizes, most):
+    """SIZES as pieces of one bar, on a scale that ends at MOST."""
+    scale, at, pieces = 100 / most, 0, ''
+    for size in sizes:  # a gap of 0.4 between two pieces
+        pieces += '<rect x="%.2f" width="%.2f" height="8"/>' % (
+            at * scale, max(size * scale - 0.4, 0.2))
+        at += size
+    return ('<svg viewBox="0 0 100 8" preserveAspectRatio="none" aria-hidden="true">%s</svg>'
+            % pieces)
 
 
-def options(program, screen, rows):
+def size_groups(groups):
+    """The groups on the page: each says its sum and its parts, and opens to their rows."""
+    most = max(total for _, total, _ in groups)
+    out = []
+    for name, total, rows in groups:
+        parts = ', '.join(part for part, _, _ in rows)
+        out.append('<details><summary><b>%s</b> <small>%s</small> <span>%s<i>%.1f KB</i></span>'
+                   '</summary>\n<table aria-label="%s">' % (
+                       html.escape(name), html.escape(parts),
+                       bar([size for _, _, size in rows], most), total, html.escape(name)))
+        out += ['<tr><th scope="row">%s</th><td>%s</td><td><span>%s<i>%.1f KB</i></span></td></tr>'
+                % (html.escape(part), prose(what), bar([size], most), size)
+                for part, what, size in rows]
+        out.append('</table></details>')
+    return '\n'.join(out)
+
+
+def options(program, screen, groups):
     """(app_main as HTML with a mark on each line that lines.toml explains, how many lines it
     has, those explanations as a list)."""
     main = program[program.index('int vtr::platform::app_main()'):].rstrip('\n')
     known = tomllib.loads((HERE / 'lines.toml').read_text(encoding='utf-8'))
-    size_of = {part: size for part, _, size in rows}
+    size_of = {part: size for _, _, rows in groups for part, _, size in rows}
     code, list_of = [], []
     for text in main.split('\n'):
         inner = text.strip()
@@ -204,6 +228,9 @@ def options(program, screen, rows):
         if not places and 'unseen' not in line:
             raise Stale('lines.toml: %s is not on the screen, and "unseen" is missing' % name)
         parts = line.get('parts', [])
+        if not set(parts) <= set(size_of):
+            raise Stale('%s: the table of sizes has no row %s' % (
+                name, ', '.join(sorted(set(parts) - set(size_of)))))
         said = prose(line['says']) + (' ' + prose(line['unseen']) if 'unseen' in line else '')
         if parts:
             total = sum(size_of[part] for part in parts)
@@ -252,8 +279,8 @@ def values(address):
     readme, showcase = read('README.md'), read('showcases/hello-web.md')
     program, record = read('examples/hello-web/hello.cpp'), read(DOCS + 'README.md')
     screen = Screen(ROOT / DOCS / 'event-log.png')
-    rows, block = sizes(showcase)
-    app_main, main_lines, explained = options(program, screen, rows)
+    groups, block = sizes(showcase)
+    app_main, main_lines, explained = options(program, screen, groups)
     failure = struct.unpack('>II', (ROOT / DOCS / 'error-page-fail.png').read_bytes()[16:24])
     image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
     if 'adds a round trip of about 150 ms' not in record:
@@ -274,9 +301,7 @@ def values(address):
         'minimal_bytes': one(r'is \*\*([\d,]+) bytes\*\*\.', block.split('hello_minimal.efi')[1],
                              "the small image's size")[0],
         'measured': one(r'measured on (\d{4}-\d\d-\d\d)', block, "the sizes' date")[0],
-        'large_parts': size_rows(rows, last=LARGE), 'small_parts': size_rows(rows, LARGE),
-        'small_count': str(len(rows) - LARGE),
-        'small_kb': '%.0f' % sum(sorted(size for _, _, size in rows)[:-LARGE]),
+        'sizes': size_groups(groups),
         'failure_width': str(failure[0]), 'failure_height': str(failure[1]),
         'license': prose(one(r'\n## License\n\n(.*)', readme, "the README's license",
                              re.S)[0]),
