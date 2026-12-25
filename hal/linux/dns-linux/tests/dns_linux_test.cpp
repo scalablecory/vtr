@@ -385,9 +385,12 @@ task<void> answer_over_tcp(uring::ring& ring, const server_script& script, unsig
   const auto head = from.read_header();
   dns::reader::question asked;
   REQUIRE(head && from.read_question(asked));
-  lease out = buffers.try_acquire();
+  fixed_buffer_pool<4096, 1> large;
+  lease out = large.try_acquire();
+  // With 3,000 bytes behind the answer: over TCP a message is as long as the server likes.
   const std::size_t size =
-      dns::testing::build_reply(script, head->id, asked, out.spare().subspan(2));
+      dns::testing::build_reply(script, head->id, asked, out.spare().subspan(2)) + 3000;
+  std::ranges::fill(out.spare().subspan(size + 2 - 3000, 3000), std::byte{0});
   store_be16(out.spare().data(), static_cast<std::uint16_t>(size));
   out.commit(static_cast<std::uint32_t>(size + 2));
   (void)co_await stream->write(std::move(out), stop);
@@ -402,7 +405,8 @@ task<void> connect_to(auto& connector, const char* name, std::uint16_t port,
 
 } // namespace
 
-TEST_CASE("dns linux: an answer that is cut short over UDP is asked for again over TCP") {
+TEST_CASE("dns linux: an answer that is cut short over UDP is asked for again over TCP, where one "
+          "of three kilobytes has room") {
   lab t;
   t.scripts[0].mode = reply::truncated;
   server_script whole = t.scripts[1];
