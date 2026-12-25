@@ -17,15 +17,17 @@ wrote that part by hand, and so do the platforms:
 | by hand | where |
 |---|---|
 | memory less the reservations, console, processors, "is it in use" | `platforms/aarch64-kernel/include/vtr/platform/board.hpp` |
-| the size of a tree from its first eight bytes, twice; processors | `platforms/aarch64-uefi/src/` (`entry.cpp`, `smp.cpp`) |
+| the size of a tree from its first eight bytes, three times; processors | `platforms/aarch64-uefi/src/` (`entry.cpp`, `smp.cpp`) |
 | every loop over `max_cpus` | `examples/multicore-http/main.cpp`, the guides |
 | begin, "characters lost", end of a console's text | the consoles of four HALs |
 | map, unmap, and which of the two directions | each driver with DMA |
 
 The copies differ. `aarch64-kernel` skips a disabled device but not a disabled memory
-node. `aarch64-uefi` skips neither, takes a processor that is listed twice as two, and
-bounds the size that a tree claims for itself in one of its two places. Those are read
-from the code; no machine is known to have such a tree. Neither platform is in this batch.
+node. `aarch64-uefi` skips neither, and takes a processor that is listed twice as two. It
+bounds the size that a tree claims for itself at boot and in `smp.cpp`; its
+`rtc_seconds` relies on the check at boot. Those are read from the code; no machine is
+known to have such a tree. Converting the platforms is an item of its own, after this
+batch.
 
 The wishes are Claude's, from writing the guides (phase 12m, batch 9). The owner has not
 asked for them.
@@ -45,6 +47,8 @@ wish for `pci`, and it is not built twice. The same branch adds
   old calls stay and mean what they meant; the new ones are beside them.
 - **Return vectors.** Short to write, but these libraries run before there is a heap.
   Ranges that look as they go need no memory.
+- **`usable_memory` without any memory of its own**, looking through all reservations for
+  each piece. This record had it first. It ends, but on a hostile tree only in theory.
 
 ## Decision
 
@@ -56,7 +60,11 @@ wish for `pci`, and it is not built twice. The same branch adds
   first build of each library.
 - **2. A question about a list is a range** for `for`, forward only, without allocation,
   and it ends at a malformed entry as the old walk does. The iterators point into the
-  table: the table outlives them.
+  table: the table outlives them. Going through one takes time in proportion to the
+  table's bytes, whatever they say. An answer that must compare entries with each other
+  (items 16, 17 and 25) does so in room of a fixed size: without that, a hostile tree of
+  16 MiB with some hundred thousand entries costs their square, before there is a
+  watchdog.
 - **3. What cannot be known is said**, as no value or a count beside the result, never as
   a guess that looks like an answer.
 
@@ -126,25 +134,41 @@ for (const topo::cpu_set& group : pc.groups(work, 3)) ... // who share an L3
 ```cpp
 const auto tree = dt::blob::at(address, 16 << 20); // a boot loader's pointer
 for (dt::node port : tree->compatible("arm,pl011")) ...
-for (dt::memory piece : tree->usable_memory(mine)) ... // mine: the image, the tree
+const auto free = tree->usable_memory(mine); // mine: the image, the tree
+if (!free)
+  return free.error();
+for (dt::memory piece : *free) ...
 ```
 
 - **14. `blob::at(address, limit)`** reads the header, and refuses a size above `limit`
   before it reads further. What it cannot check is that `limit` bytes are mapped; the
   comment says so.
 - **15. Devices in use only.** `nodes()`, `children()` and `compatible(name)` leave out a
-  node whose `status` is neither `okay` nor `ok`, with everything below it. With
-  `dt::every` they give all. The `each_` calls give all, as before.
-- **16. `cpus()` is different**, because the specification is: `disabled` on a processor
-  means "not running yet". It gives each processor once, by its `reg`, with its
-  `enable-method`, its release address and whether it runs, waits to be started or has
-  failed.
+  node whose `status` is neither `okay` nor `ok`, with everything below it. The `each_`
+  calls give all, as before.
+  **`dt::every`** as an argument makes the new calls give all too. The reason is a device
+  that the firmware keeps for itself: UEFI on QEMU's `virt` marks the clock (PL031)
+  `disabled` because it is the firmware's, and `aarch64-uefi` reads it nevertheless, on
+  purpose. A test has that tree: `compatible("arm,pl031")` finds nothing, and with
+  `dt::every` it finds the clock. The guide says it in one line, where somebody looks who
+  misses a device.
+- **16. `cpus(out)` is different**, because the specification is: `disabled` on a
+  processor means "not running yet". It fills the caller's list with each processor once,
+  by its `reg`, with its `enable-method`, its release address and whether it runs, waits
+  to be started or has failed. It says whether the list has them all. A kernel gives it
+  room for the cores that it can run. The cost is one walk, and for each processor node a
+  look through the list.
 - **17. `memory()`** gives the pieces of all memory nodes in use, in the processor's
-  addresses. **`usable_memory(also)`** gives them less the header's reservations, the
-  children of `/reserved-memory` that have an address, and the caller's own ranges. A
-  reservation whose address does not translate is taken as it is written: to keep back
-  too much is safe. It takes no memory and has no limit on the number of reservations; it
-  looks through all of them for each piece it gives.
+  addresses, as the tree has them. **`usable_memory<N>(also)`** gives them less the
+  header's reservations, the children of `/reserved-memory` that have an address, and the
+  caller's own ranges, in the order of their addresses, and no byte twice where two nodes
+  overlap. A reservation whose address does not translate is taken as it is written: to
+  keep back too much is safe.
+  It holds at most `N` pieces and `N` reservations (64 unless told otherwise, 2 KiB on
+  the stack). A tree with more gets no answer but a reason, `too_many`: a reservation
+  that is left out would be memory given away. So it always ends: one walk over the tree,
+  and for each entry a look through at most `N` others. A test gives it 16 MiB of
+  reservations and counts the steps.
 - **18. `console()`** gives the node of `stdout-path`, through aliases, and the options
   after the colon (`115200n8`); nothing if the tree does not say.
 - **19. `node.text("model")`** is empty for a property that is not there or not text;
@@ -170,9 +194,11 @@ if (const auto input = pc.interrupt_input(4)) ... // where the old COM1 arrives
   and trigger, with the MADT's overrides applied; nothing if no I/O APIC has the input.
 - **24. `acpi::search(mapped, address)`** finds the root pointer on its 16-byte steps in
   memory that the caller has mapped, its checksum good.
-- **25. `count_processors(boot)`** gives the number that `processor_ids` would with room
-  for all. `madt().processors` keeps its meaning, which is another: it counts those that
-  could be plugged in later.
+- **25. `list_processors(out, boot)`** fills the list as `processor_ids` does, and says
+  whether it has them all. The wish was the exact number beside the list. Without room to
+  tell doubles apart that number costs the square of the table, so it is known only when
+  the list is complete. `madt().processors` keeps its meaning, which is another: it
+  counts doubles, and those that could be plugged in later.
 
 ### `machine`
 
