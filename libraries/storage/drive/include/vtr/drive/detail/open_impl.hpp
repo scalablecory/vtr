@@ -417,7 +417,7 @@ auto basic_drive<D, System>::format_volume(typename System::format_options how) 
     co_return failed;
   if (how_.ours.empty())
     co_return cause{};
-  const auto made = co_await open_file(how_.ours, {.create = true});
+  const auto made = co_await open_or_make(how_.ours);
   if (!made)
     co_return made.error();
   const auto synced = co_await volume_.sync();

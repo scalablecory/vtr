@@ -262,6 +262,9 @@ private:
                                       std::span<const std::byte> bytes);
   [[gnu::noinline]] task<step_result<typename System::file>>
   open_file(std::string_view path, typename System::open_mode how);
+  [[gnu::noinline]] task<cause> make_file(std::string_view path);
+  task<step_result<typename System::file>> open_or_make(std::string_view path,
+                                                        typename System::open_mode how = {});
   [[gnu::noinline]] task<cause> remove_file(std::string_view path);
   [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
   [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>

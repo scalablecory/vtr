@@ -98,9 +98,9 @@ frames.
   into a new cluster, and a `keep()` 12 flushes over FAT and 7 over exFAT. FAT takes one
   more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
-- A step that looks up a name takes 7.3 KB of frames with an optimizing Clang, and gives
-  them back; what waits around it takes about 1 KB. `tests/frames.json` has each
-  coroutine's limit.
+- A step that looks up a name takes 7.3 KB of frames with an optimizing Clang (exFAT: 12.4
+  KB), and gives them back; what waits around it takes about 1 KB. `tests/frames.json` has
+  each coroutine's limit.
 
 ## Known hazards
 

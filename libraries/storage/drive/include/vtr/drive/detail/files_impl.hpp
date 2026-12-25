@@ -211,7 +211,7 @@ auto basic_drive<D, System>::append_once(std::string_view path, std::span<const 
         co_return failed;
       tidied = true;
     }
-    file = co_await open_file(path, {.create = true});
+    file = co_await open_or_make(path);
     if (!file)
       co_return file.error();
     if (file->is_dir())
@@ -266,7 +266,7 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
   if (beside.empty())
     co_return volume_error::invalid_name;
   {
-    auto file = co_await open_file(beside, {.create = true, .truncate = true});
+    auto file = co_await open_or_make(beside, {.truncate = true});
     if (!file)
       co_return file.error();
     if (file->is_dir()) // somebody's, and it stays
@@ -329,30 +329,38 @@ auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<ca
 // --- the volume's calls that look up a name ---
 
 // Clang puts a call that is awaited at once into its caller's frame, once for each place, and
-// these take 6 to 8 KB. Here each is there once, and only while it runs.
+// these take up to 8 KB with FAT and 13 with exFAT. Here each is there once, and only while it
+// runs.
 
 template <io::block_device D, class System>
 auto basic_drive<D, System>::open_file(std::string_view path, typename System::open_mode how)
     -> task<step_result<typename System::file>> {
-  // FAT makes a file with create(), so that a power cut leaves none under a short name. An
-  // exFAT file has only one name.
-  constexpr bool has_create = requires { volume_.create(path); };
-  bool make = how.create;
-  if constexpr (has_create)
-    how.create = false;
-  for (;;) {
-    const auto opened = co_await volume_.open(path, how);
-    if (opened)
-      co_return *opened;
-    if constexpr (has_create) {
-      if (std::exchange(make, false) && opened.error() == volume_error::not_found) {
-        const auto made = co_await volume_.create(path);
-        if (!made)
-          co_return std::unexpected(why(made.error()));
-        continue;
-      }
-    }
+  const auto opened = co_await volume_.open(path, how);
+  if (!opened)
     co_return std::unexpected(why(opened.error()));
+  co_return *opened;
+}
+
+template <io::block_device D, class System>
+auto basic_drive<D, System>::make_file(std::string_view path) -> task<cause> {
+  const auto made = co_await volume_.create(path);
+  co_return made ? cause{} : why(made.error());
+}
+
+// Opens the file, and makes it when it is not there. FAT makes one with create(), so that a power
+// cut leaves none under a short name. An exFAT file has only one name.
+template <io::block_device D, class System>
+auto basic_drive<D, System>::open_or_make(std::string_view path, typename System::open_mode how)
+    -> task<step_result<typename System::file>> {
+  constexpr bool has_create = requires { volume_.create(path); };
+  how.create = !has_create;
+  for (bool made = !has_create;; made = true) {
+    auto file = co_await open_file(path, how);
+    if (made || file || file.error() != cause(volume_error::not_found))
+      co_return file;
+    if constexpr (has_create)
+      if (const cause failed = co_await make_file(path))
+        co_return std::unexpected(failed);
   }
 }
 
