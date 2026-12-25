@@ -1,0 +1,12 @@
+contour: more bass and treble for everything that an output of Windows plays
+
+  contour status         what is set, on every output
+  contour on             or off
+  contour strength 0.5   from 0, the sound as it came, to 1
+  contour bass 5         decibels, from -11.7 to 5.5
+  contour treble 4       decibels, from 0 to 6.4
+  contour hold on        hold back loud bass, or off
+
+  --output NAME          another output than the default one: a part of its name will do
+
+It cannot install Contour yet. Until Contour is installed, there is nothing to set.

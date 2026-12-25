@@ -38,7 +38,11 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
 
 ## Files
 
-- `include/vtr/audio_effect/settings.hpp`, `settings_error.hpp`: for a program with knobs.
+- `include/vtr/audio_effect/settings.hpp`, `include/vtr/audio_effect/settings_error.hpp`: for
+  a program with knobs.
+- `include/vtr/audio_effect/output.hpp`: the outputs of this computer, and whether an effect
+  is installed.
+- `src/devices.hpp`, `src/output.cpp`: how these are read.
 - `include/vtr/audio_effect/testing/engine.hpp`: for tests.
 - `audio_effect.cmake`: `vtr_audio_effect`.
 - `src/effect_object.hpp`, `src/effect_object.cpp`: the object that the engine calls.

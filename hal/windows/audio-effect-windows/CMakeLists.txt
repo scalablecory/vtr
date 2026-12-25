@@ -3,9 +3,10 @@ project(vtr-audio-effect-windows VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME audio-effect-windows KIND hosted DEPS core audio audio-effect
-  SOURCES src/effect_object.cpp src/exports.cpp src/locked_pages.cpp src/settings.cpp
-    src/store.cpp src/testing_engine.cpp src/testing_engine_here.cpp src/testing_watch.cpp)
-target_link_libraries(vtr_audio_effect_windows PUBLIC ole32)
+  SOURCES src/effect_object.cpp src/exports.cpp src/locked_pages.cpp src/output.cpp
+    src/settings.cpp src/store.cpp src/testing_engine.cpp src/testing_engine_here.cpp
+    src/testing_watch.cpp)
+target_link_libraries(vtr_audio_effect_windows PUBLIC ole32 advapi32 cfgmgr32)
 include(${CMAKE_CURRENT_LIST_DIR}/audio_effect.cmake)
 
 vtr_test(NAME audio_effect_object_test SOURCES tests/audio_effect_windows_object_test.cpp
@@ -15,6 +16,8 @@ if(VTR_BUILD_EXAMPLES OR VTR_BUILD_TESTS)
   vtr_audio_effect(NAME night SOURCES examples/night.cpp VERSION 1.0)
 endif()
 vtr_test(NAME audio_effect_settings_test SOURCES tests/audio_effect_windows_settings_test.cpp
+  DEPS audio-effect-windows)
+vtr_test(NAME audio_effect_output_test SOURCES tests/audio_effect_windows_output_test.cpp
   DEPS audio-effect-windows)
 # They try the DLL, whose two files are named here for the guide: this output is their test.
 vtr_example(NAME audio_effect_night_try
