@@ -2,12 +2,17 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-nvme VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../cmake/vtr.cmake)
 
-vtr_library(NAME nvme KIND driver HEADER_ONLY DEPS core buffer async-io pci machine barrier)
+vtr_library(NAME nvme KIND driver HEADER_ONLY DEPS core buffer async-io pci machine barrier
+  allocators coro time)
 # The simulated controller (include/vtr/nvme/testing/sim_controller.hpp) serves the tests,
 # the fuzz target, the benchmark and the examples.
 vtr_test(NAME nvme_test SOURCES tests/nvme_test.cpp DEPS nvme pools coro)
 if(TARGET nvme_test) # the model checks a dma_wmb before each submission doorbell (0095)
   target_compile_definitions(nvme_test PRIVATE VTR_BARRIER_TRACE)
+endif()
+vtr_test(NAME nvme_drive_test SOURCES tests/nvme_drive_test.cpp DEPS nvme executor simulation)
+if(TARGET nvme_drive_test)
+  target_compile_definitions(nvme_drive_test PRIVATE VTR_BARRIER_TRACE)
 endif()
 vtr_fuzz(NAME nvme_fuzz SOURCES fuzz/nvme_fuzz.cpp DEPS nvme pools coro
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

@@ -129,4 +129,20 @@ struct host_dma {
 };
 static_assert(dma_domain<host_dma>);
 
+// The same domain for something that copies the one it is given, as a pci::host does.
+struct host_dma_ref {
+  static constexpr bool coherent = true;
+  host_dma* to;
+
+  std::expected<dma_addr, dma_error> map(const lease& buffer, dma_direction dir) const noexcept {
+    return to->map(buffer, dir);
+  }
+  void unmap(const lease& buffer, dma_direction dir) const noexcept { to->unmap(buffer, dir); }
+  std::expected<dma_addr, dma_error> map_static(std::span<const std::byte> memory) const noexcept {
+    return to->map_static(memory);
+  }
+  void unmap_static(std::span<const std::byte> memory) const noexcept { to->unmap_static(memory); }
+};
+static_assert(dma_domain<host_dma_ref>);
+
 } // namespace vtr::machine::testing
