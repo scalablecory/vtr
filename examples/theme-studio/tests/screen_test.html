@@ -14,7 +14,8 @@ const frame = document.getElementById("page");
 // The page gets a color-gamut that this test can change, which starts as the browser's own. No
 // browser here is on a screen with Rec. 2020: what the page draws for one is read back from its
 // canvas, and nobody has seen it.
-const asked = new Map();
+const asked = new Map(), pictures = [];
+let firstLines = "";
 frame.src = "/index.html#seed=0000ff";
 await until(() => {
   const inside = frame.contentWindow;
@@ -28,11 +29,22 @@ await until(() => {
     asked.set(gamut, screen);
     return screen;
   };
+  // Every picture of the field, with what else of the field there was when the next one came.
+  const canvas = inside.CanvasRenderingContext2D.prototype, put = canvas.putImageData;
+  canvas.putImageData = function (image, ...at) {
+    pictures.push(image.width);
+    if (pictures.length === 2) firstLines = seen();
+    return put.call(this, image, ...at);
+  };
   return true;
 }, "the page's window");
 await until(() => frame.contentDocument.getElementById("studio")?.hidden === false, "the studio");
 const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
-const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+// Two frames on, and the field in all its pixels: 50 in a row are the first, coarse picture.
+const drawn = async () => {
+  do await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+  while (find("#canvas").width === 50);
+};
 const send = (at, kind, name, more = {}) => at.dispatchEvent(new page[kind](name, { bubbles: true, cancelable: true, ...more }));
 const set = async (what, value) => {
   find(what).value = value;
@@ -68,7 +80,10 @@ const said = () => (find("#outside").hidden ? "nothing" : find("#outside").textC
 
 say("the page asked for", [...asked.keys()].join(", "));
 say("blue from the address", `${hex()}, ${knob()}`);
-say("at first", seen());
+await drawn();
+say("the field's first pictures", pictures.join(", "));
+say("with the first", firstLines);
+say("with the second", seen());
 
 await set("#hex", "#16a34a");
 say("typed", `${hex()}, ${knob()}, said: ${said()}`);

@@ -21,8 +21,9 @@ constexpr double needed_difference(double asked, const Color& fill) noexcept {
   return asked > 0 && chroma < grey ? for_grey + (asked - for_grey) * chroma / grey : asked;
 }
 
-// The spans given to `add` must outlive the object.
-template <class Color>
+// The spans given to `add` must outlive the object. What apart_from asks holds on a screen
+// that has the color, and with two `Screens` on one that cuts it to sRGB, too.
+template <class Color, int Screens = 1>
 class demands {
 public:
   constexpr demands(const Color& start, level wanted, mode shown) noexcept
@@ -31,7 +32,7 @@ public:
   // One need, at least one color of which is `named`. At most as many as a rule has.
   constexpr void add(const need& each, std::span<const Color> named) noexcept {
     if (each.what == need::kind::apart) {
-      others_[apart_] = {sights(named.front()), named.subspan(1), each.least[0]};
+      others_[apart_] = {seen(named.front()), named.subspan(1), each.least[0]};
       ++apart_;
       return;
     }
@@ -59,6 +60,16 @@ public:
     return nearest(false);
   }
 
+  // The nearest shade for a color that is seen well enough and was found too near another one: to
+  // 1/100 of the lightness, because each shade is compared on two kinds of screen.
+  [[nodiscard]] constexpr Color moved_apart() noexcept {
+    return nearest_shade<7>(start_, ends_.roomier_end(), [&](const Color& value) {
+      // The sight that refused the last shade refuses the next one with the least work.
+      return is_apart_at(hardest_, value.template as<color::srgb_linear>()) && is_seen(value) &&
+             is_apart(value);
+    });
+  }
+
   // Whether a color has all that is asked: `met` gives the best there is.
   [[nodiscard]] constexpr bool holds(const Color& value) noexcept {
     return is_seen(value) && is_apart(value);
@@ -70,6 +81,8 @@ public:
   }
 
 private:
+  using seen = sights_on<Screens>;
+
   constexpr Color nearest(bool as_mark) noexcept {
     return nearest_shade(start_, ends_.roomier_end(), [&](const Color& value) {
       return is_seen(value, as_mark) && is_apart(value);
@@ -83,7 +96,7 @@ private:
     double least = 0;
   };
   struct other {
-    sights first{};
+    seen first{};
     std::span<const Color> rest{};
     double least = 0;
   };
@@ -112,22 +125,27 @@ private:
     if (apart_ == 0)
       return true;
     const auto light = value.template as<color::srgb_linear>();
-    for (int step = 0; step < sights::kinds; ++step) {
-      const int who = (hardest_ + step) % sights::kinds;
-      if (!is_apart_to(sight<typename screens_of<Color>::linear>(light, sights::each[who]), who)) {
-        hardest_ = who;
+    for (int step = 0; step < seen::count; ++step) {
+      const int at = (hardest_ + step) % seen::count;
+      if (!is_apart_at(at, light)) {
+        hardest_ = at;
         return false;
       }
     }
     return true;
   }
-  constexpr bool is_apart_to(const color::color<color::oklab, double>& here,
-                             int who) const noexcept {
+  // The same for one of the sights that a `seen` has.
+  constexpr bool is_apart_at(int at,
+                             const color::color<color::srgb_linear, double>& light) const noexcept {
+    const int screen = at / sights::kinds;
+    const vision who = sights::each[at % sights::kinds];
+    const auto here = sight_on<Color>(screen, light, who);
     for (std::size_t i = 0; i < apart_; ++i) {
-      if (color::delta_e_ok(here, others_[i].first.by[who]) < others_[i].least)
+      if (color::delta_e_ok(here, others_[i].first.by[at]) < others_[i].least)
         return false;
       for (const Color& each : others_[i].rest)
-        if (color::delta_e_ok(here, sight_of(each, sights::each[who])) < others_[i].least)
+        if (color::delta_e_ok(here, sight_on<Color>(screen, each.template as<color::srgb_linear>(),
+                                                    who)) < others_[i].least)
           return false;
     }
     return true;
@@ -141,7 +159,7 @@ private:
   ground grounds_[most]{};
   other others_[most]{};
   std::size_t fills_ = 0, apart_ = 0;
-  int hardest_ = 0; // the vision to which the last shade was too close: the next most likely too
+  int hardest_ = 0; // the sight in which the last shade was too close: the next most likely too
 };
 
 } // namespace vtr::theme::detail

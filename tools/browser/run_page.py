@@ -6,9 +6,11 @@
 
 Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a
 frame and waits for its report. The page imports `report` from /_test/page.js (page.js here),
-and an error that it does not catch is a report that failed. Exit status: 0 the page passed,
-and with --expect its text is FILE's; 1 not; 77 no browser on this machine, a skip for ctest.
-Tests: tools/tests/test_browser.py; mutations: tools/tests/browser_mutations.json."""
+and an error that it does not catch is a report that failed. A page that imports
+/_test/tree.js, too, can ask the browser what a screen reader gets, and press real keys; it
+gives no picture. Exit status: 0 the page passed, and with --expect its text is FILE's; 1 not;
+77 no browser on this machine, a skip for ctest. Tests: tools/tests/test_browser.py; mutations:
+tools/tests/browser_mutations.json."""
 import argparse
 import contextlib
 import difflib
@@ -19,6 +21,7 @@ import sys
 import threading
 import time
 import urllib.parse
+from pathlib import Path
 
 import browser
 
@@ -26,6 +29,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
          '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
          '.txt': 'text/plain; charset=utf-8'}
+TREE = '/_test/tree.js'
+OURS = ('/_test/page.js', TREE)  # beside this file
 MOST_REPORT = 16 << 20
 NO_BROWSER = 77  # ctest's SKIP_RETURN_CODE (cmake/vtr-wasm.cmake)
 
@@ -49,6 +54,10 @@ class Site(http.server.ThreadingHTTPServer):
         self.reported = threading.Event()
         self.report = None
         self.missing = []  # paths that were asked for and are not there
+        source = self.file_of('/' + page.split('?')[0])
+        self.tools = None  # the browser's, for a page that names tree.js
+        if source and TREE.encode() in Path(source).read_bytes():
+            self.tools = browser.Tools(lambda: self.reached, self.reported.is_set)
 
     def file_of(self, path):
         """The file that PATH names, or None: never one outside of its mount."""
@@ -91,7 +100,11 @@ class Request(http.server.BaseHTTPRequestHandler):
             site.reported.wait(site.timeout_seconds)
             self.answer(204)
             return
-        found = os.path.join(HERE, 'page.js') if path == '/_test/page.js' else site.file_of(path)
+        if path == '/_test/tools':  # asked again until the browser has opened its port
+            address = site.tools and site.tools.address()
+            self.answer(200 if address else 404, body=(address or '').encode())
+            return
+        found = os.path.join(HERE, path[7:]) if path in OURS else site.file_of(path)
         if found is None:
             if path != '/favicon.ico':  # a browser asks for it on its own
                 site.missing.append(path)
@@ -116,13 +129,14 @@ class Request(http.server.BaseHTTPRequestHandler):
 
 def run(mounts, page, timeout, visit, attempts=6):
     """(report, missing): the page's report, a dict, or None when none came, and the paths that
-    were not there. VISIT(url, seconds) opens a page. Windows learns of a new port in WSL a
-    moment after it is opened, and until then a browser there finds nobody: it tries again."""
+    were not there. VISIT(url, seconds, tools) opens a page, TOOLS a browser.Tools or None.
+    Windows learns of a new port in WSL a moment after it is opened, and until then a browser
+    there finds nobody: it tries again."""
     site = Site(mounts, page, timeout)
     threading.Thread(target=site.serve_forever, args=(0.05,), daemon=True).start()
     try:
         for _ in range(attempts):
-            visit('http://localhost:%d/_test/frame' % site.server_port, timeout + 20)
+            visit('http://localhost:%d/_test/frame' % site.server_port, timeout + 20, site.tools)
             if site.reached:
                 break
         else:
@@ -174,8 +188,8 @@ def main(argv):
     width, height = (int(n) for n in args.size.split('x'))
     begun = time.monotonic()
     report, missing = run(args.mount, args.page, args.timeout,
-                          lambda url, seconds: browser.visit(found, url, seconds, args.shot,
-                                                             (width, height), args.screen))
+                          lambda url, seconds, tools: browser.visit(
+                              found, url, seconds, args.shot, (width, height), args.screen, tools))
     status, lines = judge(report, missing, expected)
     for line in lines:
         print(line)

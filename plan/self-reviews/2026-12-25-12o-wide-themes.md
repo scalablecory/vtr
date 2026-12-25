@@ -61,13 +61,13 @@
 ## 6. Scripts and tools
 
 - `build/scratch/wide/bytes.sh` built a sweep against the headers before and after a
-  change, and `moved.py` compared them; I ran them about ten times. A tool for it: `sweep.py
-  PROGRAM.cpp --base REV`, output the count of lines that differ, the largest differences
-  and the time. It would serve every library whose output is numbers.
+  change, and `moved.py` compared them; I ran them about ten times. A tool for it:
+  `sweep.py PROGRAM.cpp --base REV`, output the count of lines that differ, the largest
+  differences and the time. It would serve every library whose output is numbers.
 - To probe while `mutate.py` holds the tree I unpacked `git archive HEAD` by hand.
   `probe.py --at HEAD` would do it.
-- `mutate.py` cannot say that a mutant changes nothing. For #0 it could have: the program's
-  output was the same over the whole range. Only a person can judge that today.
+- `mutate.py` cannot say that a mutant changes nothing. For #0 it could have: the
+  program's output was the same over the whole range. Only a person can judge that today.
 
 ## 7. Instructions
 

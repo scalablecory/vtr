@@ -29,8 +29,9 @@ const harmonyWords = [
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
 ];
-// While the strength moves, the field is drawn at a part of its size: a pixel for so many.
-const coarse = 3;
+// While the strength moves, the field is drawn at a part of its size, a pixel for so many; and
+// at a smaller one until the module has worked out all of it.
+const coarse = 3, coarsest = 6;
 
 let module, words, briefs, forms;
 // What a person moves: the seed, the second color, or a role in form 0, 1 or 2 (both).
@@ -142,8 +143,12 @@ function go(from, to) {
   drawUndo();
 }
 function drawUndo() {
+  const was = document.activeElement;
   $("undo").disabled = done.length < 2;
   $("redo").disabled = undone.length === 0;
+  // The keyboard does not stay on a button that has nothing more to do.
+  if (was === $("undo") && was.disabled) $("redo").focus();
+  if (was === $("redo") && was.disabled) $("undo").focus();
 }
 
 function notice(text) {
@@ -237,9 +242,11 @@ function placeKnob() {
   $("strength").setAttribute("aria-valuetext", `${Math.round(values[2])} percent${ends}`);
 }
 
-// The field depends on the strength, the range, the screen and the eyes alone.
+// The field depends on the strength, the range, the screen and the eyes alone. Until the module
+// has worked all of it out, it has few pixels and no lines.
 function drawField() {
-  const strength = Math.min(1, spot.strength), step = moving ? coarse : 1;
+  const whole = module.call("field_missing") === 0;
+  const strength = Math.min(1, spot.strength), step = !whole ? coarsest : moving ? coarse : 1;
   const key = `${screen} ${range} ${strength} ${step} ${lentEyes || eyes}`;
   if (fieldDrawn === key) return;
   fieldDrawn = key;
@@ -260,10 +267,19 @@ function drawField() {
   $("canvas").getContext("2d", { colorSpace, colorType: screen === 2 ? "float16" : "unorm8" }).putImageData(image, 0, 0);
 
   for (const gamut of [0, 1]) {
-    const line = module.ask("gamut_line", "", gamut, strength);
+    const line = whole ? module.ask("gamut_line", "", gamut, strength) : "";
     $(`line-${gamut}`).setAttribute("viewBox", `0 0 ${wide} ${high}`);
     for (const path of $(`line-${gamut}`).children) path.setAttribute("d", line);
   }
+}
+// Works out the rest of the field between the frames, a few milliseconds at a time, and then the
+// fields of the other ranges, so that the page waits for none of them.
+function workAhead() {
+  const waited = module.call("field_missing") !== 0, until = performance.now() + (moving ? 4 : 10);
+  let left = 0;
+  do left = module.call("field_ahead"); while (left !== 0 && performance.now() < until);
+  if (waited && module.call("field_missing") === 0) later();
+  if (left !== 0) setTimeout(workAhead);
 }
 
 // The person chose how far the colors go. One that goes farther comes with them.
@@ -281,10 +297,11 @@ function chooseRange(wanted) {
 
 // The words for what is beyond those lines, away from the knob; not when a sentence says it.
 function placeWords(said) {
+  said ||= module.call("field_missing") !== 0;
   for (const gamut of [0, 1]) {
     const at = (axis) => module.call("beyond_at", gamut, axis, spot.strength, spot.hue, spot.lightness);
-    const word = $(`word-${gamut}`), x = at(0);
-    word.hidden = said || x < 0;
+    const word = $(`word-${gamut}`), x = said ? -1 : at(0);
+    word.hidden = x < 0;
     if (word.hidden) continue;
     word.textContent = gamut === screen ? "beyond this screen" : `beyond ${gamutNames[gamut]}`;
     word.style.left = `${x * 100}%`;
@@ -313,7 +330,7 @@ function rebuild(place, key, build, built = () => {}) {
   built();
   if (focused === null) return;
   const again = [...place.querySelectorAll("[data-at]")];
-  (again.find((each) => each.dataset.at === focused) ?? again[0])?.focus();
+  (again.find((each) => each.dataset.at === focused) ?? again[0] ?? place).focus();
 }
 
 function drawChips(given) {
@@ -382,7 +399,9 @@ function drawRole() {
     paint($("shades").children[i].querySelector("i"), module.ask("color_of", role, formOf(target)));
   });
   const inForms = target.form === 2 ? [0, 1] : [target.form];
-  $("take-back").disabled = !inForms.some((form) => module.tell("is_given", target.role, form));
+  const nothing = !inForms.some((form) => module.tell("is_given", target.role, form));
+  if (nothing && document.activeElement === $("take-back")) $("shades").querySelector("[aria-pressed=true]").focus();
+  $("take-back").disabled = nothing;
 }
 
 function drawRecipe() {
@@ -447,11 +466,15 @@ function drawPreviews() {
     form.querySelector(".top small").textContent = seenBy();
     for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
-  document.querySelectorAll(".chosen").forEach((each) => each.classList.remove("chosen"));
+  document.querySelectorAll(".chosen").forEach((each) => {
+    each.classList.remove("chosen");
+    each.setAttribute("aria-pressed", false);
+  });
   if (target.kind === "role") {
     for (const form of target.form === 2 ? [0, 1] : [target.form]) {
       const at = part?.closest("[data-form]") === forms[form] ? part : partFor(form, target.role);
       at?.classList.add("chosen");
+      at?.setAttribute("aria-pressed", true);
     }
   }
   const charted = module.call("charted");
@@ -474,7 +497,7 @@ function select(tab, selected) {
 // ---- the notes
 
 function markOf(group) {
-  return make("button", { type: "button", class: `mark w${group.weight}`, "aria-label": group.says },
+  return make("button", { type: "button", class: `mark w${group.weight}`, "aria-label": group.says, "aria-haspopup": "dialog" },
     group.weight === 0 ? "i" : "!");
 }
 function drawNotes() {
@@ -497,7 +520,7 @@ function drawNotes() {
   rebuild($("notes"), JSON.stringify([groups]), () => groups.map((group, i) => {
     const more = group.more ? ` And ${group.more} more like it.` : "";
     const mark = make("span", { class: `mark w${group.weight}`, "aria-hidden": "true" }, group.weight === 0 ? "i" : "!");
-    const button = make("button", { type: "button", "data-at": i }, mark,
+    const button = make("button", { type: "button", "data-at": i, "aria-haspopup": "dialog" }, mark,
       make("span", {}, group.says, make("small", {}, `In the ${formNames[group.form]} form. ${group.numbers}${more}`)));
     button.onclick = () => openNote(group, button);
     return make("li", {}, button);
@@ -577,7 +600,7 @@ function openNote(group, from) {
 // Opens a box below what was pressed, or above it, inside the window.
 function openAt(over, from) {
   const box = from.getBoundingClientRect();
-  over.showPopover();
+  over.showPopover({ source: from }); // the Tab key then goes on from there
   const room = document.documentElement.clientWidth - over.offsetWidth - 12;
   const below = box.bottom + 8 + over.offsetHeight < innerHeight;
   over.style.left = `${Math.max(12, Math.min(room, box.left - 20))}px`;
@@ -736,6 +759,7 @@ function tabs(id, chosen) {
 function choosePart(at, form) {
   const roles = at.dataset.roles?.split(" ") ?? [at.dataset.surface];
   keepInSight(at, () => aim({ kind: "role", role: roles[0], form }, at.dataset.roles ? at : null));
+  $("told").textContent = `${words.get(roles[0])}, ${formNames[form]}: the color field and the sliders change it now.`;
 }
 
 function listen() {
@@ -892,6 +916,14 @@ function listen() {
     later();
   };
 
+  // The button itself opens and closes the guide (index.html); it stands below that button.
+  $("guide").onbeforetoggle = (event) => {
+    if (event.newState !== "open") return;
+    const box = $("how").getBoundingClientRect(), wide = document.documentElement.clientWidth;
+    $("guide").style.left = `${Math.max(12, Math.min(box.left, wide - 12 - Math.min(440, wide - 24)))}px`;
+    $("guide").style.top = `${box.bottom + 8}px`;
+    $("guide").style.setProperty("--top", `${box.bottom + 8}px`);
+  };
   $("copy").onclick = copy;
   $("paste").onclick = () => {
     $("paste-why").hidden = true;
@@ -966,3 +998,4 @@ draw();
 done.push(module.ask("link"));
 if (linked) history.replaceState(null, "", "#" + done[0]);
 drawUndo();
+setTimeout(workAhead);

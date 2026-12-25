@@ -394,6 +394,40 @@ TEST_CASE("field: while the strength moves it draws one sample of each step") {
   CHECK_EQ(others, 0);
 }
 
+TEST_CASE("field: a drawing at a step works out its own rows and no others, the same as of all") {
+  const auto whole = std::make_unique<color_field>(), field = std::make_unique<color_field>();
+  std::vector<std::uint8_t> all(wide * high * 4), few(wide / 6 * (high / 6) * 4), again = few;
+  whole->draw(screen::p3, screen::srgb, 1, 1, all);
+  CHECK_EQ(whole->missing(screen::p3) + whole->missing(screen::srgb), 0);
+  CHECK_EQ(whole->missing(screen::rec2020), high);
+  whole->draw(screen::p3, screen::srgb, 1, 6, again);
+  field->draw(screen::p3, screen::srgb, 1, 6, few);
+  CHECK(few == again);
+  CHECK_EQ(field->missing(screen::p3), high - high / 6);
+  CHECK_EQ(field->missing(screen::srgb), high - high / 6);
+}
+
+TEST_CASE("field: a color takes two rows of the field, and the same whatever else is there") {
+  const auto whole = std::make_unique<color_field>();
+  std::vector<std::uint8_t> all(wide * high * 4);
+  whole->draw(screen::srgb, screen::srgb, 1, 1, all);
+  for (const double lightness : {0.02, 0.45, 0.452, 0.8, 0.99}) {
+    const auto field = std::make_unique<color_field>();
+    CHECK_EQ(field->edge(screen::srgb, lightness, 264), whole->edge(screen::srgb, lightness, 264));
+    CHECK_EQ(field->missing(screen::srgb), high - 2);
+  }
+}
+
+TEST_CASE("field: ahead of its use it is worked out a row at a time, until none is missing") {
+  const auto field = std::make_unique<color_field>();
+  for (int left = high; left > 0; --left) {
+    CHECK_EQ(field->missing(screen::rec2020), left);
+    CHECK_EQ(field->work_ahead(screen::rec2020), left - 1);
+  }
+  CHECK_EQ(field->work_ahead(screen::rec2020), 0);
+  CHECK_EQ(field->missing(screen::p3), high);
+}
+
 TEST_CASE("field: what the screen does not have is as strong as the screen's own field") {
   const auto field = std::make_unique<color_field>();
   constexpr double strength = 0.9;
