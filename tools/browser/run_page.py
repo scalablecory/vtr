@@ -2,7 +2,7 @@
 """Runs a test page in a headless browser and checks what it reports.
 
     run_page.py --mount / DIR [--mount /lib DIR2 ...] [--expect FILE] [--timeout 60]
-                [--shot FILE.png] [--size 1280x900] PAGE
+                [--shot FILE.png] [--size 1280x900] [--screen srgb|p3] PAGE
 
 Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a
 frame and waits for its report. The page imports `report` from /_test/page.js (page.js here),
@@ -160,6 +160,7 @@ def main(argv):
     parser.add_argument('--timeout', type=float, default=60, metavar='SECONDS')
     parser.add_argument('--shot', metavar='PNG')
     parser.add_argument('--size', default='1280x900')
+    parser.add_argument('--screen', choices=sorted(browser.SCREENS))
     args = parser.parse_args(argv)
     found = browser.find()
     if found is None:
@@ -174,7 +175,7 @@ def main(argv):
     begun = time.monotonic()
     report, missing = run(args.mount, args.page, args.timeout,
                           lambda url, seconds: browser.visit(found, url, seconds, args.shot,
-                                                             (width, height)))
+                                                             (width, height), args.screen))
     status, lines = judge(report, missing, expected)
     for line in lines:
         print(line)
