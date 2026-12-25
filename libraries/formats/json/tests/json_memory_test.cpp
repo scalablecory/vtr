@@ -6,12 +6,12 @@
 #include <cstddef>
 #include <cstdlib>
 #include <map>
-#include <memory_resource>
 #include <new>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 #include <vtr/json/json.hpp>
 #include <vtr/testing/testing.hpp>
@@ -20,10 +20,23 @@ namespace {
 std::size_t asked = 0;     // bytes asked for since the last reset
 std::size_t pieces = 0;    // in how many calls
 std::size_t fail_from = 0; // this call and all after it fail; 0: none
+
+// What a container asked its allocator for, when the allocator then asks for `bytes`.
+// Microsoft's std::allocator adds a pointer and 31 bytes to a piece of 4096 bytes or more, to
+// align it to 32 (its <xmemory>, a release build), and nothing to a smaller one; the others
+// add nothing.
+constexpr std::size_t without_alignment(std::size_t bytes) {
+#ifdef _MSVC_STL_VERSION
+  constexpr std::size_t added = sizeof(void*) + 31;
+  return bytes >= 4096 + added ? bytes - added : bytes;
+#else
+  return bytes;
+#endif
+}
 } // namespace
 
 void* operator new(std::size_t bytes) {
-  asked += bytes;
+  asked += without_alignment(bytes);
   ++pieces;
   if (fail_from != 0 && pieces >= fail_from)
     throw std::bad_alloc();
@@ -39,14 +52,40 @@ using json::error;
 
 namespace {
 
-// A store that counts what it hands out, and is never full.
-struct counting_store {
-  void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    used += bytes;
-    return buffer.allocate(bytes, align);
+// A store that counts what it hands out, and is never full. Its memory is malloc's, which
+// `operator new` above does not see, or the same bytes would count twice.
+class counting_store {
+public:
+  counting_store() = default;
+  counting_store(const counting_store&) = delete;
+  counting_store& operator=(const counting_store&) = delete;
+  ~counting_store() {
+    while (blocks_ != nullptr)
+      std::free(std::exchange(blocks_, blocks_->next));
   }
-  std::pmr::monotonic_buffer_resource buffer;
-  std::size_t used = 0;
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    REQUIRE(align <= alignof(std::max_align_t));
+    auto* const made = static_cast<block*>(std::malloc(sizeof(block) + bytes));
+    REQUIRE(made != nullptr);
+    made->next = std::exchange(blocks_, made);
+    last_ = made + 1;
+    last_bytes_ = bytes;
+    used_ += bytes;
+    return made + 1;
+  }
+  // The bytes handed out, but not those of a refusal's pointer, which come last.
+  std::size_t used_without(std::string_view pointer) const {
+    return pointer.data() == last_ && last_ != nullptr ? used_ - last_bytes_ : used_;
+  }
+
+private:
+  struct alignas(std::max_align_t) block {
+    block* next;
+  };
+  block* blocks_ = nullptr;
+  const void* last_ = nullptr; // the latest piece, and its size
+  std::size_t last_bytes_ = 0;
+  std::size_t used_ = 0;
 };
 
 struct big { // nothing in it is required
@@ -90,7 +129,7 @@ struct cost {
   bool good = false;
   error code{};
 };
-// What reading `text` as a T asks for; a refusal's pointer goes elsewhere.
+// What reading `text` as a T asks for, without a refusal's pointer.
 template <class T>
 cost cost_of(std::string_view text) {
   counting_store store;
@@ -98,9 +137,8 @@ cost cost_of(std::string_view text) {
   const auto got = json::read<T>(text, store);
   const std::size_t heap = asked;
   cost c{heap, got.has_value(), {}};
-  if (got.has_value())
-    c.bytes += store.used;
-  else
+  c.bytes += store.used_without(got.has_value() ? std::string_view{} : got.error().pointer);
+  if (!got.has_value())
     c.code = got.error().code;
   return c;
 }
@@ -117,6 +155,23 @@ void check_bound(std::string_view text, const char* what) {
 }
 
 } // namespace
+
+TEST_CASE("json-memory: the count is what a container asks for, and nothing of its allocator's") {
+  for (const std::size_t bytes : {1u, 4095u, 4096u, 4134u, 4135u, 100'000u}) {
+    asked = 0;
+    std::vector<char> list;
+    list.reserve(bytes);
+    CHECK_EQ(asked, bytes);
+  }
+  asked = 0;
+  counting_store store;
+  const void* const first = store.allocate(5000, 8);
+  const void* const second = store.allocate(20, 1);
+  CHECK_EQ(asked, 0u); // or the store's bytes would count twice
+  CHECK_EQ(store.used_without({}), 5020u);
+  CHECK_EQ(store.used_without({static_cast<const char*>(second), 5}), 5000u);
+  CHECK_EQ(store.used_without({static_cast<const char*>(first), 5}), 5020u);
+}
 
 TEST_CASE("json-memory: a list takes its elements' room once, and no more") {
   const cost ints = cost_of<std::vector<int>>("[1,2,3,4,5]");
@@ -187,6 +242,9 @@ TEST_CASE("json-memory: at_most refuses before it takes memory, and lowers the b
   CHECK(!c.good);
   CHECK(c.code == error::too_long);
   CHECK(c.bytes <= 3 * sizeof(big));
+  const cost views = cost_of<std::span<const big>>("[{},{},{},0]"); // refused at its last
+  CHECK(!views.good);
+  CHECK_EQ(views.bytes, 4 * sizeof(big));
   CHECK(json::most_memory<limited>(64 * 1024) < 4 * sizeof(big));
   CHECK(json::most_memory<std::vector<big>>(64 * 1024) > 20'000 * sizeof(big));
   const std::string name = "{\"list\":[],\"name\":\"" + std::string(100'000, 'x') + "\"}";

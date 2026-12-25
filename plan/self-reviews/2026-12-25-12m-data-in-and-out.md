@@ -63,6 +63,16 @@ the approval of the record included, were about an hour of the 2 hours 21 minute
   I should format before I copy the line.
 - Two slips of mine: a command with a stray `cat > /dev/null` hung for its 120 seconds,
   and a placeholder went into json's guide for a minute.
+- **After the merge `json_memory_test` failed on windows-clang, 4 of 8 cases, and held up
+  the push.** I had never built the batch there, although the worker file asks for it at
+  a component's first build. One run at that time takes about half a minute. The library
+  was right and the test's counting was not: its store took its memory from the
+  `operator new` that the test counts, and Microsoft's `std::allocator` adds 39 bytes to
+  a piece of 4096 bytes or more. On Linux the first was hidden, as libstdc++ asks an
+  aligned `operator new` that the test does not replace. While I looked I found that the
+  bytes that a refused text takes from the store were counted nowhere, so one check could
+  not fail. A program that counts allocations needs a case for its own counter first; it
+  has one now.
 - The lead's fix: the blank line at the end of the guide. I had printed that very tail
   while grading, and no check of ours looks for it.
 
@@ -121,6 +131,10 @@ the approval of the record included, were about an hour of the 2 hours 21 minute
   start.
 - **prompt:** fresh readers get the header and the examples before the guide is written
   out.
+- **rule:** (`tests.md`) a test that counts what it is asked for first tests its counter:
+  a known request on each standard library, and that its own fixtures are not counted.
+- **script:** `check.py gate` says when a component of the gate is built on
+  windows-clang and has not run there at this code.
 - **rule:** (`tests.md`) a fuzz check of an answer sizes its buffer from the input, or
   names the answer given when it does not fit.
 - **code:** ask members' `check()` with the pointer prefixed (12m, `web-json`).

@@ -28,10 +28,12 @@ The summary is in the component's [README](../README.md#verification).
   that turn the reading direction, long lines, empty ones), `read_at` with every form of
   pointer and a text that is broken before and behind the value, `each`, `to_text`,
   `find`, `more`, `read_next`, and a list in the store, also a store that is full.
-- `json_memory_test` (8 cases): every byte that `operator new` and the store are asked
+- `json_memory_test` (9 cases): every byte that the containers and the store are asked
   for, against `most_memory`, for the texts that take most and for ones that are refused;
   one piece for a list; the heap full at each point in turn, and an element that throws,
-  with nothing lost.
+  with nothing lost. The first case checks the counting itself: what Microsoft's
+  `std::allocator` adds to a piece of 4096 bytes or more is not in it, nor a refusal's
+  pointer.
 - `json_fields_refused_*` (15): a description with a name that is not plain ASCII, a name
   twice, or a member under two names, a struct that `members` cannot take apart, and a
   type that `read(text)` refuses: each fails with the message that says what to do. One
