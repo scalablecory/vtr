@@ -25,8 +25,8 @@ PARSE = r"""
 $bad = 0
 foreach ($file in 'agent.ps1', 'job.ps1', 'installer.ps1') {
   $errors = $null
-  $tree = [Management.Automation.Language.Parser]::ParseFile("$PWD\$file", [ref]$null,
-    [ref]$errors)
+  $tree = [Management.Automation.Language.Parser]::ParseFile("$($PWD.ProviderPath)\$file",
+    [ref]$null, [ref]$errors)
   foreach ($one in $errors) { "${file}: $($one.Extent.StartLineNumber): $($one.Message)"; $bad++ }
   foreach ($text in $tree.FindAll({ $args[0] -is
       [Management.Automation.Language.StringConstantExpressionAst] -and

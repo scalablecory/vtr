@@ -113,9 +113,10 @@ bool has_makers_effects(const effect_key& in, string_view ours) {
 
 std::vector<edit> to_bring(const effect_key& in, string_view ours) {
   const texts list = named(in, endpoints);
-  // Beside a list, Windows does not play what is named in the ways of Vista: then it was silent
-  // before ours came.
-  if (!named(in, endpoint).empty() || (list.empty() && any_in(in, vista)))
+  // Beside a list or one of the later ways, Windows does not play what is named in the ways of
+  // Vista: then it was silent before ours came.
+  if (!named(in, endpoint).empty() ||
+      (list.empty() && any_in(in, vista) && !any_in(in, heard_beside)))
     raise<state_conflict>(install_error::makers_effects);
   if (has(list, ours))
     return {};

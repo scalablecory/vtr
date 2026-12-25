@@ -46,10 +46,22 @@ class Files:
     effects: Path  # with the DLLs of quieter, vendor and contour
     contour: Path  # contour.exe, with those of ALSO beside it
 
+    def built(self):
+        return [self.contour, *map(self.contour.with_name, ALSO)] + [
+            self.effects / effect.dll for effect in (infs.QUIETER, infs.VENDOR, infs.CONTOUR)]
+
     def missing(self):
-        need = [self.kit / name for name in KIT] + [self.contour.with_name(name) for name in ALSO]
-        need += [self.effects / effect.dll for effect in (infs.QUIETER, infs.VENDOR, infs.CONTOUR)]
-        return [str(path) for path in [*need, self.contour] if not path.is_file()]
+        need = [self.kit / name for name in KIT] + self.built()
+        return [str(path) for path in need if not path.is_file()]
+
+    def kept(self, folder):
+        """The same with copies of what was built, so that a run of hours tries one build,
+        whatever is built meanwhile."""
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        for path in self.built():
+            shutil.copyfile(path, folder / path.name)
+        return Files(self.kit, folder, folder / self.contour.name)
 
 
 def step(do, **values):

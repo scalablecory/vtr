@@ -8,10 +8,12 @@
 // changed. Windows was seen to play so (tools/winvm, build 26300; decision 0254, Evidence):
 //
 //   an endpoint effect named by itself hides the whole list, ours with it;
-//   one named in the way of Windows Vista falls silent when there is a list;
+//   one named in the way of Windows Vista falls silent when there is a list, and says nothing
+//   where the driver has a stream or a mode effect as well: then that one plays, also beside
+//   ours;
 //   a mode effect named by itself, or in a list, is heard beside ours.
 //
-// The first two are refused.
+// The first is refused, and the second where nothing but it plays.
 #pragma once
 #include <cstddef>
 #include <cstdint>

@@ -118,7 +118,10 @@ def main(argv=None):
                 (args.home / 'results.json').unlink(missing_ok=True)
         else:
             with vm.alone():
-                its = experiment.Experiment(vm, files())
+                here = files()
+                if args.command != 'report':
+                    here = here.kept(args.home / 'built')
+                its = experiment.Experiment(vm, here)
                 if args.command == 'ask':
                     ask(its, args)
                     return 0

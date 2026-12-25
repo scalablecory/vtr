@@ -427,7 +427,7 @@ class FakeInstaller(FakeWindows):
         for one in steps:
             if one['do'] == 'install' and one['effect'] == 'vendor':
                 (form,) = how['packages'].values()
-                self.refuses = form['named'] in ('efx', 'postmix', 'postmix and mfx')
+                self.refuses = form['named'] in ('efx', 'postmix')
             for words in one.get('commands', []) if one['do'] in (
                     'contour', 'while_it_plays') else []:
                 lines.append(f'> {words}\n= {self._run("contour", words)}\nsaid\n')
@@ -514,7 +514,7 @@ class Installer(InFolder):
         self.assertEqual(wrong['installed and removed'], ['the bass is 0.00 dB up'])
         self.assertIn('restart: not heard', wrong['the card begins anew'])
         self.assertIn('not heard when the card is back', wrong['the card is taken out'])
-        self.assertEqual(len(wrong["beside a maker's effect"]), 3)
+        self.assertEqual(len(wrong["beside a maker's effect"]), 4)
 
     def test_a_planted_file_that_ran_and_a_volume_that_changed(self):
         wrong = self.wrong(self.run_with('plants', 'volume'))
@@ -684,6 +684,23 @@ class Experiment(InFolder):
         self.assertEqual(seen[0], ('ask-a', ['a.ps1', 'b.inf'], [{'do': 'ask', 'script': 'a.ps1'}]))
         self.assertEqual(seen[1][1], ['a.ps1'])
         self.assertEqual(its._beside, [])  # a later start is not given them
+
+    def test_a_run_keeps_what_was_built_when_it_began(self):
+        built, kept = self.folder / 'built', self.folder / 'kept'
+        for folder in (built, kept):
+            folder.mkdir()
+        (kept / 'of an old run').write_text('')
+        files = experiment.Files(built, built, built / 'contour.exe')
+        self.assertEqual(len(files.missing()), len(experiment.KIT) + len(files.built()))
+        for path in files.built():
+            path.write_text('first')
+        its = files.kept(kept)
+        for path in files.built():
+            path.write_text('second')
+        self.assertEqual({path.read_text() for path in its.built()}, {'first'})
+        self.assertEqual({path.parent for path in its.built()}, {kept})
+        self.assertEqual(len(list(kept.iterdir())), len(its.built()))
+        self.assertEqual(its.kit, built)
 
     def test_a_vendor_that_is_named_alone(self):
         fake, _ = self.run_with(lambda form, test_mode: True)

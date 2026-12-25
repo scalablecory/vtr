@@ -272,7 +272,7 @@ def makers(its):
     plain = its.results['base']['soft bass'][0]['db']
     for named in (*infs.NAMED, 'every list'):
         word = named.replace(' ', '-')
-        silent = named in ('efx', 'postmix', 'postmix and mfx')
+        silent = named in ('efx', 'postmix')
         its._from_base(False)
         its._install(f'maker-{word}', infs.VENDOR, 'card', named=named)
         out = its.start(f'maker-{word}-install', play('soft-bass'), contour(INSTALL), REMAINS)

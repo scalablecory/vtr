@@ -132,6 +132,12 @@ TEST_CASE("install: effects that cannot be heard beside ours are refused, and od
       {.number = "0",
        .values = {{place(7), win::text_value(theirs)}, {place(15), win::list_value({theirs})}},
        .keys = {}}));
+  // One that was silent already, as a driver for old and new Windows has it.
+  for (const int plays : {5, 6, 13, 14})
+    CHECK(!refused(
+        {.number = "0",
+         .values = {{place(2), win::text_value(theirs)}, {place(plays), win::text_value(theirs)}},
+         .keys = {}}));
   const win::reg_value number{.type = 4, .bytes = std::vector<std::byte>(4)};
   const win::reg_value half{.type = 1, .bytes = std::vector<std::byte>(3)};
   const win::reg_value foreign{.type = 1, .bytes = {std::byte{1}, std::byte{4}}};
