@@ -1,6 +1,6 @@
 [
  {"file": "libraries/storage/partition/include/vtr/partition/partition.hpp", "from": "  case error::bad_revision:\n    return errc::unsupported;", "to": "  case error::bad_revision:\n    break;", "test": "partition_test", "filter": "an error that is thrown", "why": "each code has its own errc"},
- {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (found && !found->empty())", "to": "  if (found && !found->empty() && false)", "test": "partition_test", "filter": "finds a table, sound", "why": "an MBR with a partition is a table"},
+ {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (found && (found->protective() || !found->empty()))", "to": "  if (found && found->protective())", "test": "partition_test", "filter": "finds a table, sound", "why": "an MBR with a partition is a table"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "  if (!found && found.error() != error::no_signature)", "to": "  if (!found && found.error() != error::no_signature && false)", "test": "partition_test", "filter": "finds a table, sound", "why": "a damaged table is a table"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "std::ranges::all_of(s.first(440), zero) && ", "to": "", "test": "partition_test", "filter": "no boot program", "why": "a program in block 0 is no empty table"},
  {"file": "libraries/storage/partition/include/vtr/partition/identify.hpp", "from": "if (s[3] == std::byte{'E'} && ", "to": "if (s[3] == std::byte{'e'} && ", "test": "partition_test", "filter": "by its boot sector", "why": "exFAT is told from FAT"},
@@ -122,5 +122,13 @@
   "test": "partition_test",
   "filter": "build_mbr keeps boot code",
   "why": "a disk's boot code is kept"
+ },
+ {
+  "file": "libraries/storage/partition/include/vtr/partition/identify.hpp",
+  "from": "  if (found && (found->protective() || !found->empty()))",
+  "to": "  if (found && !found->empty())",
+  "test": "partition_test",
+  "filter": "before a GPT without a length",
+  "why": "identify() and read_table() agree on whether there is a table"
  }
 ]

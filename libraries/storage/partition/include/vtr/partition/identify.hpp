@@ -65,11 +65,12 @@ enum class contents : std::uint8_t {
 namespace detail {
 
 // What block 0 says, or nothing when it leaves the question to the other blocks. The order is
-// read_table()'s: entries that are sound make a table, also of a boot sector.
+// read_table()'s: entries that are sound make a table, also of a boot sector, and one entry of
+// the kind that stands before a GPT does it without a length.
 constexpr std::expected<contents, error> contents_of_block_0(std::span<const std::byte> s,
                                                              std::uint64_t disk_blocks) noexcept {
   const std::expected<mbr, error> found = parse_mbr(s, disk_blocks);
-  if (found && !found->empty())
+  if (found && (found->protective() || !found->empty()))
     return contents::table;
   if (is_volume_boot_record(s)) {
     // is_volume_boot_record() has compared the whole of these names.

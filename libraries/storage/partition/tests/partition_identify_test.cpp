@@ -99,6 +99,14 @@ TEST_CASE("partition: identify() finds a table, sound or damaged") {
   CHECK(identify(mbr) == contents::table);
 }
 
+TEST_CASE("partition: an entry before a GPT without a length is a table, as read_table() says") {
+  disk d(4096);
+  d.block(0)[pt::mbr_entry_offset + 4] = std::byte{0xee};
+  d.block(0)[510] = std::byte{0x55};
+  d.block(0)[511] = std::byte{0xaa};
+  CHECK(identify(d) == contents::table); // with a damaged GPT
+}
+
 TEST_CASE("partition: identify() finds an MBR without partitions, and no boot program for one") {
   disk d(4096);
   pt::build_mbr(d.block(0), {}, 0x12345678);
