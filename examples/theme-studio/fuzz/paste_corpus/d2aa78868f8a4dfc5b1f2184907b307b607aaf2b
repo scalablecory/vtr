@@ -1,0 +1,7 @@
+#include <vtr/ties"
+constexpr auto look = theme::from(0x6d28d9)
+         .exempt(series, series)
+   .exempt(accent, danger)
+    .exempt(series, accent)
+    .h(t( 0x)
+    .with(srs]

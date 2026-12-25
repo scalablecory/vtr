@@ -27,12 +27,13 @@ function(vtr_wasm_module)
 endfunction()
 
 # vtr_browser_test(NAME name PAGE dir/page.html MODULES target... [FILES file...]
-#   [EXPECT file]): opens the page in a headless browser and passes when it reports success
-# (tools/browser/run_page.py), and with EXPECT when what it reports is the file's text. At
-# the page's address are the files of its directory, each module as /<target>.wasm, each of
-# FILES by its name, and /module.js. Skipped where there is no browser.
+#   [EXPECT file] [SCREEN srgb|p3]): opens the page in a headless browser and passes when it
+# reports success (tools/browser/run_page.py), and with EXPECT when what it reports is the
+# file's text. SCREEN is what the browser takes its screen for. At the page's address are the
+# files of its directory, each module as /<target>.wasm, each of FILES by its name, and
+# /module.js. Skipped where there is no browser.
 function(vtr_browser_test)
-  cmake_parse_arguments(A "" "NAME;PAGE;EXPECT" "MODULES;FILES" ${ARGN})
+  cmake_parse_arguments(A "" "NAME;PAGE;EXPECT;SCREEN" "MODULES;FILES" ${ARGN})
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
@@ -49,6 +50,9 @@ function(vtr_browser_test)
   endforeach()
   if(A_EXPECT)
     list(APPEND options --expect ${CMAKE_CURRENT_SOURCE_DIR}/${A_EXPECT})
+  endif()
+  if(A_SCREEN)
+    list(APPEND options --screen ${A_SCREEN})
   endif()
   add_test(NAME ${A_NAME} COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/browser/run_page.py
     ${options} ${page})

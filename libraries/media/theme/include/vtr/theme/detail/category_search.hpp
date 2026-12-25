@@ -353,7 +353,7 @@ private:
 
 // Whether a whole set of these options has the contrasts. `last` is the hue that failed last:
 // the next lightness most likely fails there too.
-constexpr bool is_readable_on(const category_options& options, const needed_contrasts& grounds,
+constexpr bool is_readable_on(const category_options& options, const needed_contrasts<hex>& grounds,
                               int& last) noexcept {
   // The members nearest to the grounds decide.
   const double edge = grounds.roomier_end() == 0 ? options.stagger : -options.stagger;
@@ -374,7 +374,7 @@ constexpr bool is_readable_on(const category_options& options, const needed_cont
 // The options with their lightness moved, no further than it takes, to where the whole set has
 // the contrasts. All move together: moved one by one, two could become one.
 constexpr category_options readable_on(category_options options,
-                                       const needed_contrasts& grounds) noexcept {
+                                       const needed_contrasts<hex>& grounds) noexcept {
   const double end = grounds.roomier_end();
   int last = 0;
   const auto enough = [&](double lightness) {

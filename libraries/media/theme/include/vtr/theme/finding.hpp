@@ -14,9 +14,10 @@
 
 namespace vtr::theme {
 
-// One thing wrong with a theme, or worth knowing about it.
-struct finding {
-  // What it is about, and which members say more.
+namespace detail {
+// finding::kind, one type whatever the colors.
+struct finding_kinds {
+  // What a finding is about, and which of its members say more.
   enum class kind {
     // From check, for which a theme does not compile:
     contrast,     // `first` on `second`: `got` is below `needed`
@@ -42,21 +43,32 @@ struct finding {
     bare,      // the same, though other colors lie on it: which text does?
     still,     // the step `first` has nearly the color of its fill, `second`
   };
+};
+} // namespace detail
+
+// One thing wrong with a theme, or worth knowing about it.
+template <class Color>
+struct basic_finding {
+  using kind = detail::finding_kinds::kind;
 
   kind what = kind::contrast;
   role first{}, second{};
-  hex first_color{}, second_color{};
+  Color first_color{}, second_color{};
   double got = 0, needed = 0;
   vision who = vision::normal;
   bool has_suggestion = false;
-  hex suggestion{};              // the nearest shade of `first` that satisfies this one check
+  Color suggestion{};            // the nearest shade of `first` that satisfies this one check
   bool for_second = false;       // or of `second`, the one of the two that the program gave
   std::uint32_t fingerprint = 0; // changed: the one the seeds have now
 };
 
+using finding = basic_finding<hex>;
+
 // The findings of one theme.
-struct report {
+template <class Color>
+struct basic_report {
   static constexpr int most = 48;
+  using finding = basic_finding<Color>;
 
   finding items[most]{};
   int count = 0;
@@ -73,6 +85,7 @@ struct report {
       items[count++] = found;
   }
 };
+using report = basic_report<hex>;
 
 // Text of a bounded length, held by value. What does not fit is cut off.
 template <std::size_t Most>
@@ -118,9 +131,12 @@ struct bounded_text {
 namespace detail {
 using line = bounded_text<240>;
 
-constexpr line& name(line& out, const role& who, hex value) noexcept {
+template <class Color>
+constexpr line& name(line& out, const role& who, const Color& value) noexcept {
   return out.add_role(who).add(" ").add(value.css());
 }
+// As C++ gives the color to a recipe.
+constexpr line& add_given(line& out, hex value) noexcept { return out.add_code(value.code); }
 
 constexpr std::string_view to_vision(vision who) noexcept {
   switch (who) {
@@ -137,7 +153,9 @@ constexpr std::string_view to_vision(vision who) noexcept {
 }
 
 // The words for a remark.
-constexpr void describe_remark(line& out, const finding& found) noexcept {
+template <class Color>
+constexpr void describe_remark(line& out, const basic_finding<Color>& found) noexcept {
+  using finding = basic_finding<Color>;
   if (found.what == finding::kind::close) {
     name(out, found.first, found.first_color).add(" is close to ");
     name(out, found.second, found.second_color);
@@ -184,14 +202,15 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
   name(out, found.first, found.first_color).add(", not ").add(found.second_color.css());
   out.add(found.what == finding::kind::faint ? ", which would not stand out from the surfaces"
                                              : ", on which no text would be readable");
-  out.add("; .with(").add_role(found.first).add(", ").add_code(found.second_color.code);
-  out.add(") insists");
+  out.add("; .with(").add_role(found.first).add(", ");
+  add_given(out, found.second_color).add(") insists");
 }
 } // namespace detail
 
 // One finding in a line: both roles, their colors and the numbers.
-[[nodiscard]] constexpr bounded_text<240> describe(const finding& found) noexcept {
-  using kind = finding::kind;
+template <class Color>
+[[nodiscard]] constexpr bounded_text<240> describe(const basic_finding<Color>& found) noexcept {
+  using kind = detail::finding_kinds::kind;
   detail::line out;
   switch (found.what) {
   case kind::contrast:

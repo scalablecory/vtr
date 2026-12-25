@@ -31,9 +31,36 @@ added: 3 lines, true
 pinned: true
 high: true
 sheet: true, true, true
+seen by others: form field track knob chip partner snippet button
+what stays: the theme: true, #dc2626, #dc2626
+the samples are the library's: rgb(143, 128, 27), rgb(143, 128, 27), #8f801b
+the page says so: true, This page as green-blind people see it, Dark, green-blind
+the way back: none, true, 0, true
+a note lends its eyes: none, 2, Now, green-blind
+and takes them back: none, 0
+hue: along the field as along the slider: stays
+hue: the height stays
+lightness: the place from left to right stays
+strength: the place stays
+the strength's handle while the hue or the lightness moves: stays, stays, stays, stays
+black, white, gray, by the sliders and typed: the hue stays: true, true, true, true, true, true
+the hue's track: 37 colors, as the field has them: true
+a telephone, no part chosen: the field in sight: false, as wide as the window: true
+a part chosen at the top: in sight: true, below what stays: true
+the hue for a screen reader: out of sight: true, with the focus: hue, in sight: true
+changed there: true
+done: the field in sight: false, the part moved by 0, the row: false
+wide again: the row is over the previews: shown
 a bad address: The address is not a theme that this studio can read. It may have been cut off. The theme stays: true, no element of it: true
 an old address: This link is from another version of the library: the same choices give somewhat other colors today.
 a long address: The address is not a theme that this studio can read. It may have been cut off.
+pasted, no snippet: Line 7: Here should be a color like 0x6d28d9, not '<'. Marked:     .with(theme::dark, accent, <img src=x onerror=alert(1)>);, the theme stays: true, no element of it: true
+pasted, too long: This is longer than any snippet.
+typed, it waits for the button: true, still open: true
+told: The theme of the snippet is here. Everything here can be read and told apart.
+a snippet back: true, in the address: true, closed: true
+undone: true
+pasted, an old one: This snippet is from another version of the library: the same choices give somewhat other colors today.
 snippets: true, others: 0
 requests to elsewhere: 0
 stopped: false

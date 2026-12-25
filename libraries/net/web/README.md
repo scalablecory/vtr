@@ -93,8 +93,8 @@ API: `vtr/web/routes.hpp` (`route`, `routes`, `group`, `get`, ..., `route_count`
 `vtr/web/wall_clock.hpp` (`wall_clock`, `wall_time`, `time_status`,
 `time_source`, `replaced_time_source`), `vtr/web/time_page.hpp` (`format_time`,
 `format_server`, `clock_system`, `format_status`, `time_status_page`), `vtr/web/fetch.hpp`
-(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`, `fetch_hook`, `fetch_trace`,
-`fetch_step`), `vtr/web/bind.hpp` (`arena`,
+(`basic_fetcher`, `fetched`, `fetch_status`, `fetch_config`, `fetch_hook`, `no_fetch_hook`,
+`fetch_trace`, `fetch_step`), `vtr/web/bind.hpp` (`arena`,
 `query`, `required_query`, `from_text`, `takes_any_bytes`), `vtr/web/predicates.hpp`,
 `vtr/web/results.hpp` (`status`, `status_of`, `result`, `not_found`, ...),
 `vtr/web/negotiate.hpp` (`match_accept`, `match_accepts`, `accept_weight`,
@@ -151,6 +151,9 @@ timeouts, 502 for the rest). A get is `timed_out` only when its own client's dea
 passed, whatever other gets of the fetcher do meanwhile. A host names the type
 `web::fetcher` and binds it as state only when `web::binds_state<Table, web::fetcher>`;
 with `web::ipv6` a handler names `web::fetcher6` instead (`platforms/web-host/README.md`).
+`basic_fetcher`'s third parameter is its hook: `no_fetch_hook` (the default) holds and tests
+nothing; `fetch_hook`, which the hosts' `web::fetcher` takes, reports each get to the
+host's event log.
 
 Example: `examples/web_example.cpp` (a REST table with a query parameter, a result
 type, a controller and a lambda, driven with requests as the server would give them).
@@ -193,6 +196,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   page with no buffer left for it is a 500; decision 0116 item 2).
 - `include/vtr/web/script.hpp`: `script`, static JavaScript as a handler result
   (text/javascript, as `html`; decision 0116 amendment A1).
+- `include/vtr/web/style.hpp`: `style`, a static style sheet as a handler result (text/css,
+  as `script`).
 - `include/vtr/web/event_format.hpp`: `server_event`, `format_event`, `format_comment`,
   `format_retry`: the event stream's lines for server-sent events (decision 0117 item 4).
 - `include/vtr/web/events.hpp`: `events` (a GET route streamed as server-sent events) and

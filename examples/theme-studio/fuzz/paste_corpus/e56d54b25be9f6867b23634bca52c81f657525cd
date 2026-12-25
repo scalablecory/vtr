@@ -1,0 +1,3 @@
+#pragma once
+#include <c
+inline constexpr auto brand=theme::from(0X0F766E).partner(0Xf0x0tale

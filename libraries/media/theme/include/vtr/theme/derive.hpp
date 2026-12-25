@@ -23,14 +23,14 @@ namespace vtr::theme {
 // The colors of a recipe in both modes, [light] and [dark]. It always gives a theme; whether
 // that theme is any good is what check (check.hpp) says.
 [[nodiscard]] constexpr by_mode<palette> derive(const recipe& from) noexcept {
+  using derivation = detail::derivation<hex>;
   by_mode<palette> out;
-  out.in_light = detail::nothing_yet(from, mode::light);
-  out.in_dark = detail::nothing_yet(from, mode::dark);
-  detail::derivation light(from, out.in_light), dark(from, out.in_dark);
-  for (int part = 0; part < detail::derivation::parts(from); ++part) {
-    if (const addition* const set = detail::derivation::set_of(from, part)) {
-      const detail::both_sets placed =
-          detail::derivation::place_sets(*set, out.in_light, out.in_dark);
+  out.in_light = detail::nothing_yet<hex>(from, mode::light);
+  out.in_dark = detail::nothing_yet<hex>(from, mode::dark);
+  derivation light(from, out.in_light), dark(from, out.in_dark);
+  for (int part = 0; part < derivation::parts(from); ++part) {
+    if (const addition* const set = derivation::set_of(from, part)) {
+      const detail::both_sets placed = detail::place_sets(*set, out.in_light, out.in_dark);
       light.take(*set, placed);
       dark.take(*set, placed);
       continue;
@@ -44,12 +44,13 @@ namespace vtr::theme {
 // The same in one mode. It takes half the time, unless the recipe has a set of categories,
 // whose hues suit both modes: then ask for both at once when you need both.
 [[nodiscard]] constexpr palette derive(const recipe& from, mode which) noexcept {
-  const int parts = detail::derivation::parts(from);
+  using derivation = detail::derivation<hex>;
+  const int parts = derivation::parts(from);
   for (int part = 0; part < parts; ++part)
-    if (detail::derivation::set_of(from, part) != nullptr)
+    if (derivation::set_of(from, part) != nullptr)
       return derive(from)[which];
-  palette out = detail::nothing_yet(from, which);
-  detail::derivation work(from, out);
+  palette out = detail::nothing_yet<hex>(from, which);
+  derivation work(from, out);
   for (int part = 0; part < parts; ++part)
     work.run(part);
   return out;
@@ -58,8 +59,8 @@ namespace vtr::theme {
 // The partner of the brand color, given or found, as the theme has it in both modes. It takes a
 // fraction of the work of a theme: for a picker that shows what each harmony would give.
 [[nodiscard]] constexpr hex partner_of(const recipe& from) noexcept {
-  palette out = detail::nothing_yet(from, mode::light);
-  detail::derivation(from, out).run(0);
+  palette out = detail::nothing_yet<hex>(from, mode::light);
+  detail::derivation<hex>(from, out).run(0);
   return out.find(roles::partner).value_or(from.seed.value);
 }
 
@@ -101,11 +102,10 @@ constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark
 // Overrides and additions do not change it, nor does a role that a later version adds: it
 // differs only when the seeds do, or when the library has learnt to derive them differently.
 [[nodiscard]] constexpr std::uint32_t fingerprint(const recipe& of) noexcept {
-  using detail::derivation;
   const by_mode<palette> colors = derive(of.seeds_only());
   const palette &light = colors.in_light, &dark = colors.in_dark;
-  return detail::fingerprint_of(light, dark, derivation::place_sets(detail::probes[0], light, dark),
-                                derivation::place_sets(detail::probes[1], light, dark));
+  return detail::fingerprint_of(light, dark, detail::place_sets(detail::probes[0], light, dark),
+                                detail::place_sets(detail::probes[1], light, dark));
 }
 
 } // namespace vtr::theme

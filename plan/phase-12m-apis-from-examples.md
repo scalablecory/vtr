@@ -414,6 +414,16 @@ Each batch of 12l appends its components' items under its own heading below.
         that overwrites what goes back, as `test_memory` does.
       - Holds 2: each call does what its name says, `mark` and `rewind` included.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] **Where an arena's memory comes from is plain in the first program.** The owner
+        (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
+        from an arena. that doesn't make any sense to me as a realistic example. the arena
+        would be pulling from potentially an object/buffer pool or gheap". Claude's
+        reading: `arena_memory` is no arena but the place that pages come from (a buffer
+        pool, else the default heap), and `alloc::arena party(memory)` does not say so.
+        Wanted: a call that names the pool or the heap where the arena is made, a name for
+        `arena_memory` that no one takes for an arena, and a first program that is a real
+        use (a request whose arena takes its pages from the server's buffer pool) in place
+        of the badges. The other guides that make an arena follow. Decision 0251.
   - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
         2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
         memory, drops all that `a` holds. A position carries its block's address and

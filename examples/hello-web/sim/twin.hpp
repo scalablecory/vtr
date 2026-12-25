@@ -42,7 +42,9 @@ inline bool has(const std::string& page, const char* pattern) {
                            std::regex(pattern, std::regex::ECMAScript | std::regex::multiline));
 }
 
-// What the client saw: the status code (0: no response), the head and the body.
+// What the client saw: the status code, the head and the body. A code of 0: not ended yet;
+// below 0, the client's get ended without a response (get: -1 no connection, -2 the request
+// not sent, -3 no HTTP response).
 struct reply {
   int code = 0;
   std::string head;
@@ -61,24 +63,30 @@ struct reply {
 };
 
 // GET `path` from the application, Connection: close, with `fields` ("Name: value\r\n"
-// lines) if any, the response read to its end.
+// lines) if any, the response read to its end; `out->code` set however it ends (reply).
 inline task<void> get(net::stack& client, buffer_pool& pool, std::string path, reply* out,
                       std::string fields = {}) {
   net::legacy::tcp_stream_source streams(net::tcp_stream_source{&client});
   auto s = co_await streams.connect({addr(2), 80}, {});
-  if (!s)
+  if (!s) {
+    out->code = -1;
     co_return;
+  }
   const std::string request =
       "GET " + path + " HTTP/1.1\r\nHost: hello\r\n" + fields + "Connection: close\r\n\r\n";
   vtr::lease req = pool.try_acquire();
   std::memcpy(req.append(static_cast<std::uint32_t>(request.size())).data(), request.data(),
               request.size());
-  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status)
+  if (!(co_await io::write_all(*s, std::move(req), {}, io::write_option::flush)).status) {
+    out->code = -2;
     co_return;
+  }
   std::string text;
   co_await read_all(*s, pool, &text);
-  if (text.size() < 12 || !text.starts_with("HTTP/1.1 "))
+  if (text.size() < 12 || !text.starts_with("HTTP/1.1 ")) {
+    out->code = -3;
     co_return;
+  }
   out->code = std::stoi(text.substr(9, 3));
   const auto blank = text.find("\r\n\r\n");
   out->head = text.substr(0, blank == std::string::npos ? text.size() : blank + 2);
@@ -208,7 +216,9 @@ struct twin {
   // The pools and the environment (which owns the application's pools) before the
   // network: its stacks hold buffers until they are destroyed.
   fixed_buffer_pool<2048, 4> dns_pool;
-  fixed_buffer_pool<4096, 32> client_pool;
+  // The client's: a get holds two at once (its request while it goes, then each read's), so
+  // 64 hold the 24 requests the plain port serves at once and more.
+  fixed_buffer_pool<4096, 64> client_pool;
   web::sim_host::environment env;
   hello_twin::twin_network sim; // IPv6 on every host (hello.cpp passes web::ipv6), no router
   std::optional<net::udp_socket> dns_socket;

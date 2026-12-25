@@ -51,10 +51,18 @@ split_complement(hex value, double degrees = neighbour_degrees) noexcept {
   return {turned(value, 90), turned(value, 180), turned(value, 270)};
 }
 
+namespace detail {
+template <class Color>
+constexpr Color mix_of(const Color& from, const Color& to, double part) noexcept {
+  const auto between =
+      color::mix(from.template as<color::oklab>(), to.template as<color::oklab>(), part);
+  return Color::fitted(color::convert<color::oklch>(between));
+}
+} // namespace detail
+
 // Two colors mixed in Oklab, 0 giving the first and 1 the second.
 [[nodiscard]] constexpr hex mixed(hex from, hex to, double part) noexcept {
-  const auto between = color::mix(from.as<color::oklab>(), to.as<color::oklab>(), part);
-  return fitted(color::convert<color::oklch>(between));
+  return detail::mix_of(from, to, part);
 }
 
 // The color at another lightness, as a painter shades it. The hue and the chroma stay, with
@@ -102,7 +110,8 @@ template <std::size_t N>
 
 namespace detail {
 // Whether white or black is readable on a fill.
-constexpr bool carries_text(hex fill, double ratio) noexcept {
+template <class Color>
+constexpr bool carries_text(const Color& fill, double ratio) noexcept {
   const double light = luminance(fill);
   return color::contrast_of_luminance(light, 1) >= ratio ||
          color::contrast_of_luminance(light, 0) >= ratio;
@@ -113,13 +122,13 @@ constexpr bool carries_text(hex fill, double ratio) noexcept {
 // neither end satisfies it. `enough` should hold from some lightness on towards an end; where
 // it holds in several stretches, one of them is found. A color that already satisfies it is
 // returned untouched.
-template <class Enough>
-constexpr hex nearest_shade(hex like, double likely, Enough enough) noexcept {
+template <class Color, class Enough>
+constexpr Color nearest_shade(const Color& like, double likely, Enough enough) noexcept {
   if (enough(like))
     return like;
   const tone from = tone_of(like);
-  const auto at = [&](double lightness) { return fitted(shaded(from, lightness)); };
-  hex best = at(likely);
+  const auto at = [&](double lightness) { return Color::fitted(shaded(from, lightness)); };
+  Color best = at(likely);
   double best_move = 2;
   for (const double end : {likely, 1 - likely}) {
     // Towards the other end only what is nearer than the shade found towards the first.
@@ -141,18 +150,19 @@ constexpr hex nearest_shade(hex like, double likely, Enough enough) noexcept {
 
 // The grounds of a color and the contrast it needs on each, with the luminance of the first
 // few worked out once.
+template <class Color>
 class needed_contrasts {
 public:
   static constexpr std::size_t kept = 8;
 
   constexpr needed_contrasts() = default;
-  constexpr needed_contrasts(std::span<const hex> grounds, double ratio) noexcept {
+  constexpr needed_contrasts(std::span<const Color> grounds, double ratio) noexcept {
     add(grounds, ratio);
   }
 
   // The same contrast on any number of grounds, which must outlive the object. At most `kept`
   // calls, as many as a rule has needs.
-  constexpr void add(std::span<const hex> grounds, double ratio) noexcept {
+  constexpr void add(std::span<const Color> grounds, double ratio) noexcept {
     for (; !grounds.empty() && count_ < kept; grounds = grounds.subspan(1)) {
       light_[count_] = luminance(grounds.front());
       ratio_[count_++] = ratio;
@@ -182,7 +192,7 @@ private:
         if (least = now; least < enough && enough < 21)
           return least;
     for (std::size_t i = 0; i < lists_; ++i)
-      for (const hex ground : more_[i].grounds)
+      for (const Color& ground : more_[i].grounds)
         if (const double now =
                 color::contrast_of_luminance(light, luminance(ground)) / more_[i].ratio;
             now < least)
@@ -192,13 +202,35 @@ private:
 
   // The grounds beyond those whose luminance is kept.
   struct list {
-    std::span<const hex> grounds{};
+    std::span<const Color> grounds{};
     double ratio = 1;
   };
   list more_[kept]{};
   double light_[kept]{}, ratio_[kept]{};
   std::size_t count_ = 0, lists_ = 0;
 };
+
+// What theme::readable and theme::ink give, for any type of color.
+template <class Color>
+constexpr Color readable_shade(const Color& like, std::span<const Color> grounds,
+                               double ratio) noexcept {
+  const needed_contrasts<Color> needed(grounds, ratio);
+  return nearest_shade(like, needed.roomier_end(),
+                       [&](const Color& value) { return needed.met_by(luminance(value)); });
+}
+template <class Color>
+constexpr Color ink_for(const Color& fill, double ratio) noexcept {
+  const Color white(hex{0xffffff}), black(hex{0x000000});
+  if (contrast(white, fill) >= ratio)
+    return white;
+  const tone from = tone_of(fill);
+  constexpr double dark_lightness = 0.2, dark_chroma = 0.035;
+  const Color dark =
+      Color::fitted({dark_lightness, from[1] < dark_chroma ? from[1] : dark_chroma, from[2]});
+  if (contrast(dark, fill) >= ratio)
+    return dark;
+  return contrast(white, fill) > contrast(black, fill) ? white : black;
+}
 } // namespace detail
 
 // The shade of `like` nearest to it with a contrast of at least `ratio` on every ground:
@@ -206,9 +238,7 @@ private:
 // When no shade reaches the ratio, the result is white or black, whichever comes closer.
 [[nodiscard]] constexpr hex readable(hex like, std::span<const hex> grounds,
                                      double ratio = 4.5) noexcept {
-  const detail::needed_contrasts needed(grounds, ratio);
-  return detail::nearest_shade(like, needed.roomier_end(),
-                               [&](hex value) { return needed.met_by(luminance(value)); });
+  return detail::readable_shade(like, grounds, ratio);
 }
 [[nodiscard]] constexpr hex readable(hex like, hex ground, double ratio = 4.5) noexcept {
   return readable(like, std::span<const hex>(&ground, 1), ratio);
@@ -217,15 +247,7 @@ private:
 // The text color for a fill: white where white reaches the ratio, else nearly black in the
 // fill's hue, else whichever of black and white has more contrast.
 [[nodiscard]] constexpr hex ink(hex fill, double ratio = 4.5) noexcept {
-  const hex white = 0xffffff, black = 0x000000;
-  if (contrast(white, fill) >= ratio)
-    return white;
-  const tone from = tone_of(fill);
-  constexpr double dark_lightness = 0.2, dark_chroma = 0.035;
-  const hex dark = fitted({dark_lightness, from[1] < dark_chroma ? from[1] : dark_chroma, from[2]});
-  if (contrast(dark, fill) >= ratio)
-    return dark;
-  return contrast(white, fill) > contrast(black, fill) ? white : black;
+  return detail::ink_for(fill, ratio);
 }
 
 } // namespace vtr::theme

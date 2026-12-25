@@ -209,6 +209,12 @@ class BrowserTest(Tree):
                 self.assertIn('--window-size=10,20', words)
                 self.assertEqual(words[-1], 'http://x/')
 
+    def test_a_screen_is_the_color_profile_of_the_browser(self):
+        for screen, profile in ((None, []), ('srgb', ['--force-color-profile=srgb']),
+                                ('p3', ['--force-color-profile=display-p3-d65'])):
+            words = browser.command('edge', 'C:\\t', 'http://x/', None, (10, 20), screen)
+            self.assertEqual([w for w in words if 'color' in w], profile)
+
     def test_a_visit_ends_with_the_browser_and_leaves_no_folder(self):
         said = os.path.join(self.dir, 'said')
         name = self.stand_in('mkdir "$own"; echo "$own" > ' + said)
@@ -280,7 +286,8 @@ class BrowserTest(Tree):
 
 class MainTest(Tree):
     def main(self, found, report, *options):
-        def visit(_browser, url, _seconds, _shot, _size):
+        def visit(_browser, url, _seconds, _shot, _size, screen):
+            self.screen = screen
             get(url)
             post(url.replace('frame', 'report'), report)
         out = io.StringIO()
@@ -302,6 +309,10 @@ class MainTest(Tree):
         status, says = self.main('x', {**good, 'passed': False})
         self.assertEqual(status, 1)
         self.assertIn('a.html: FAILED', says)
+
+    def test_the_browser_is_told_the_screen(self):
+        self.main('x', {'passed': True, 'text': ''}, '--screen', 'p3')
+        self.assertEqual(self.screen, 'p3')
 
 
 if __name__ == '__main__':
