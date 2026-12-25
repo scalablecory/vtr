@@ -50,9 +50,9 @@ selected, a select changed while busy, an overrun.
 
 `spi_test.cpp` covers the rate search against brute force; write-then-read framing;
 three devices of different modes and rates; 32 + 32 bytes with the CPU away at several
-points and no overrun; bad requests touching nothing; timeout with nothing left queued,
-and recovery; a clock change; the GPIO chip selects; the slave in both directions with
-underrun and overrun.
+points and no overrun; bad requests touching nothing; timeout within its bound, with
+nothing left queued, and recovery; a byte left in the FIFO by somebody else; a clock
+change; the GPIO chip selects; the slave in both directions with underrun and overrun.
 
 ## rp2350_i2c_test
 
@@ -97,6 +97,18 @@ lapped consumer told and resynced; bad rings.
 
 The ring's period being a multiple of its size (positions kept across the count's reload
 every 2^28 words) is a static_assert: the model cannot run that far.
+
+## rp2350_tasks_test
+
+What a task awaits, over the models above. `gpio_bank`: the `gpio` contract suite with pins
+known when it is compiled and pins chosen at run time; the level an output starts at, and
+that its wire moves once at most; each pull; a claim, and what a pin does when it is given
+back; the edges of two pins in one register, each with its kind; an edge from before;
+edges and a level on one pin; an interrupt that the program enabled by itself; no register
+read while nobody waits. `timer_clock`: the clock contract, its rate over years, a delay's
+length. The masters under `i2c::immediate` and `spi::immediate`: a register read and
+written, a command, a bus that is not open, a clock that the chip or the block cannot do,
+nobody at the address, SDA held low, a stuck shifter.
 
 ## Equivalent mutants
 

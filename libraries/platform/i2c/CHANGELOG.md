@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/i2c/immediate.hpp`: `immediate` makes a controller for tasks out of a driver that
+  waits for its bus, such as the RP2350's or `serial-bus`'s simulated one (decision 0243).
+- The guide gives the Pi 3's controller its two wires, so that a short is `bus_stuck`.
 - `vtr/i2c/chip.hpp`: `chip_at` gives a chip that takes its buffers from a pool,
   `read_register<N>` and `write_register` ask it in one line each, and `when_ready` asks
   again while it is busy (decision 0243).

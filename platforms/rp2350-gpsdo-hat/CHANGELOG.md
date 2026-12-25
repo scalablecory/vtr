@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- A converter that gave no result for a second is asked with `check()`: one that lost its
+  settings is started again at that second's end, where it stayed silent until the image
+  started again. New counters: `converter_restarts`, `converter_absent`.
+- Fixed: a result that the converters' FIFOs held from before the common index 0 was taken
+  for one after it.
 - Fixed: with the SPI's transmit FIFO full, one byte of a frame for the Pi went out after
   newer ones, or was lost. The queue and its pump are in `byte_ring.hpp`.
 - The twin uses `ti`'s renamed register models (`dac8830_model.hpp`, `tmp117_model.hpp`).

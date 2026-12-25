@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- The models serve a program's own tasks too, under `i2c::immediate` and `spi::immediate`:
+  the guide says so, and `ti_tasks_test` does it. `ti_board.cpp` takes its delay from
+  `rp2350::timer_clock`.
 - `tmp117`: `measure()` could return an earlier conversion as the new one, and stay one
   behind from then on: at first use, when the part had already converted by itself, or
   after an error had ended a `measure()`. `start_one_shot()` now reads the configuration

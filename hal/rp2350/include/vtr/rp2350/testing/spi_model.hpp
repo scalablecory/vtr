@@ -100,6 +100,7 @@ public:
     return static_cast<spi_mode>(((c & spi_regs::cr0_spo) ? 2 : 0) |
                                  ((c & spi_regs::cr0_sph) ? 1 : 0));
   }
+  [[nodiscard]] std::uint64_t status_reads() const noexcept { return sr_reads_; }
   [[nodiscard]] std::size_t tx_size() const noexcept { return tx_.size(); }
   [[nodiscard]] std::size_t rx_size() const noexcept { return rx_.size(); }
   // One SSPCLK-scale step of the master: a frame starts by taking the TX FIFO's head into

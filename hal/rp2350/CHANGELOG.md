@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- For tasks (decision 0243): `gpio_bank`, pins that are taken once and waited for;
+  `timer_clock`, a timer as the program's clock and as a delay; `clock_hz` and
+  `chip_selects` of the two masters, which `i2c::immediate` and `spi::immediate` ask. The
+  guide has a program with two tasks, the examples `rp2350_house` and
+  `rp2350_house_pico2`. A new dependency on `gpio`, `time` and `async-io`.
+- The bodies of `spi.hpp` are in `detail/spi_impl.hpp`.
 - Breaking: `spi_master::transfer` and `i2c_master::write_read` are `[[nodiscard]]`.
 - `describe` for `pio_error`, `pio::asm_error`, `dma_error`, `clock_error` and `pll_fault`:
   each error in words, for the person who runs the program.

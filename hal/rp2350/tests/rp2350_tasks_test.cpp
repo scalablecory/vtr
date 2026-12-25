@@ -177,6 +177,9 @@ TEST_CASE("rp2350 pins: a report names the edge that came, for each pin of a reg
   CHECK(first.arm(edge::rising).has_value());
   CHECK(second.arm(edge::falling).has_value());
   CHECK(third.arm(edge::both).has_value());
+  REQUIRE(p.enabled(8) == 0x8u); // else the waits below would have no end
+  REQUIRE(p.enabled(9) == 0x4u);
+  REQUIRE(p.enabled(15) == 0xcu);
   for (const unsigned pin : {8u, 9u, 15u}) {
     p.chip.drive(pin, ext::high);
     p.chip.drive(pin, ext::low);

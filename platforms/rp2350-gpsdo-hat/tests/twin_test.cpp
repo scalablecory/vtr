@@ -427,6 +427,7 @@ TEST_CASE("twin: a converter that does not answer is counted, and goes on when i
   r->step();
   CHECK_EQ(r->fw.core().counters().pps_used, used + 1);
   CHECK_EQ(r->fw.counters().converter_absent, 5u);
+  CHECK_EQ(r->b.rstidx_releases, 1u); // the other one kept its index 0 all the time
 }
 
 // The converter that started first measures while the other is not there: its results count
