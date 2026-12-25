@@ -18,8 +18,7 @@ int main() {
   std::printf("too long: %s, first: %s, second: %s\n", too_long ? "taken" : "refused",
               first ? "taken" : "refused", second ? "taken" : "refused");
   mailbox.clear();
-  std::printf("the text is right: %s, all envelopes are back: %s\n",
-              text == "Dear Anna," ? "yes" : "no",
-              envelopes.available() == envelopes.count() ? "yes" : "no");
+  std::printf("the text is right: %s, envelopes not back: %d\n",
+              text == "Dear Anna," ? "yes" : "no", static_cast<int>(envelopes.in_use()));
 }
 // guide: end

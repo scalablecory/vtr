@@ -10,9 +10,7 @@ and it tells you when there are no more instead of throwing.
 <!-- example: examples/pools_example.cpp -->
 ```cpp
 // A post office lends an envelope for each letter, and gets it back when the letter is read.
-#include <cstdint>
 #include <cstdio>
-#include <cstring>
 #include <deque>
 #include <string_view>
 #include <utility>
@@ -26,14 +24,13 @@ int main() {
     vtr::lease letter = envelopes.try_acquire();
     if (!letter)
       return 1; // the computer has no more memory
-    const auto length = static_cast<std::uint32_t>(text.size());
-    std::memcpy(letter.append(length).data(), text.data(), length);
+    letter.append(text);
     mailbox.push_back(std::move(letter));
   }
 
   while (!mailbox.empty()) {
     const auto text = mailbox.front().bytes();
-    std::printf("%d in use: %.*s\n", static_cast<int>(envelopes.count() - envelopes.available()),
+    std::printf("%d in use: %.*s\n", static_cast<int>(envelopes.in_use()),
                 static_cast<int>(text.size()), reinterpret_cast<const char*>(text.data()));
     mailbox.pop_front(); // the envelope goes back
   }
@@ -110,8 +107,7 @@ inline bool write_letter(vtr::buffer_pool& envelopes, std::deque<vtr::lease>& ma
   vtr::lease letter = envelopes.try_acquire();
   if (!letter)
     return false;
-  const auto length = static_cast<std::uint32_t>(text.size());
-  std::memcpy(letter.append(length).data(), text.data(), length);
+  letter.append(text);
   mailbox.push_back(std::move(letter));
   return true;
 }
@@ -208,13 +204,14 @@ write_letter(envelopes, mailbox, "I love you, but do not tell anybody.");
 mailbox.clear(); // read, and the envelope is back
 
 vtr::lease next = envelopes.try_acquire();
-const auto text = next.append(36); // room for 36 bytes, and nothing written yet
-std::printf("the end of it: %.*s\n", 12, reinterpret_cast<const char*>(text.data() + 24));
+const auto room = next.append(36); // room for 36 bytes, and nothing written yet
+const bool empty = std::ranges::all_of(room, [](std::byte b) { return b == std::byte{0}; });
+std::printf("the envelope is empty: %s\n", empty ? "yes" : "no");
 ```
 
 <!-- output: examples/pools_used.out -->
 ```text
-the end of it: ell anybody.
+the envelope is empty: no
 ```
 
 `append` only makes room. Write all of it before you send it, or somebody else's secret
@@ -256,16 +253,15 @@ int main() {
   std::printf("too long: %s, first: %s, second: %s\n", too_long ? "taken" : "refused",
               first ? "taken" : "refused", second ? "taken" : "refused");
   mailbox.clear();
-  std::printf("the text is right: %s, all envelopes are back: %s\n",
-              text == "Dear Anna," ? "yes" : "no",
-              envelopes.available() == envelopes.count() ? "yes" : "no");
+  std::printf("the text is right: %s, envelopes not back: %d\n",
+              text == "Dear Anna," ? "yes" : "no", static_cast<int>(envelopes.in_use()));
 }
 ```
 
 <!-- output: examples/pools_post_test.out -->
 ```text
 too long: refused, first: taken, second: refused
-the text is right: yes, all envelopes are back: yes
+the text is right: yes, envelopes not back: 0
 ```
 
 Look at `available() == count()` at the end of each test: a buffer that is missing is

@@ -3,10 +3,13 @@
 // self-held release, peaks, a caller's room, extend and shrink, typed allocation and the test
 // memory.
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <numeric>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
@@ -18,7 +21,7 @@
 #include <vtr/testing/testing.hpp>
 
 using vtr::alloc::arena;
-using vtr::alloc::arena_memory;
+using vtr::alloc::page_supply;
 using vtr::alloc::testing::test_memory;
 using vtr::testing::panics;
 
@@ -149,15 +152,16 @@ TEST_CASE("arena: a request larger than a page's room is a run of exactly its si
   CHECK_EQ(mem.memory().stats.runs_taken, 1u);
 }
 
-TEST_CASE("arena: a page the pool refuses becomes a run of the request's size") {
+TEST_CASE("arena: a page the pool refuses comes from the heap, and becomes current") {
   vtr::fixed_buffer_pool<1024, 1> pool;
   auto taken = pool.try_acquire(); // the pool is empty
   test_memory mem(&pool);
   arena a(mem);
   void* p = a.allocate(100, 8);
   REQUIRE(p != nullptr);
+  CHECK_EQ(bytes(a.allocate(8, 8)), bytes(p) + 104);
   CHECK_EQ(mem.takes, 1u);
-  CHECK_EQ(mem.live_bytes, header + 100);
+  CHECK_EQ(mem.live_bytes, 1024u);
   CHECK_EQ(mem.memory().stats.pages_taken, 0u);
   CHECK_EQ(mem.memory().stats.runs_taken, 1u);
 }
@@ -194,7 +198,7 @@ TEST_CASE("arena: with no pool, pages of page_bytes come from the heap") {
 }
 
 TEST_CASE("arena: the default memory takes pages and runs from default_pool") {
-  arena_memory mem;
+  page_supply mem;
   {
     arena a(mem);
     auto* p = static_cast<char*>(a.allocate(100, 8));
@@ -308,7 +312,7 @@ TEST_CASE("arena: with keep_spare false every heap page goes back") {
 TEST_CASE("arena: the memory's destruction gives its spare back") {
   test_memory heap(nullptr, 0);
   {
-    arena_memory memory{
+    page_supply memory{
         .page_bytes = 1024, .take = heap.memory().take, .give = heap.memory().give, .ctx = &heap};
     {
       arena a(memory);
@@ -327,7 +331,7 @@ TEST_CASE("arena: arenas over the default memory take pages past the heap's firs
   constexpr std::size_t chunk = VTR_ALLOC_CPU_CHUNK_BYTES; // default_pool's chunk
   constexpr std::size_t count = 2 * chunk / 4096 + 8;
   const vtr::alloc::pool_stats before = vtr::alloc::default_pool::stats();
-  arena_memory memory;
+  page_supply memory;
   {
     std::optional<arena> arenas[count];
     std::uintptr_t low = UINTPTR_MAX, high = 0;
@@ -363,12 +367,12 @@ TEST_CASE("arena: memory that refuses is nullptr, counted, and the arena goes on
   void* p = a.allocate(100, 8); // the page
   REQUIRE(p != nullptr);
   CHECK(a.allocate(5000, 8) == nullptr);      // a run: refused
-  CHECK(a.allocate(page_room, 8) == nullptr); // a page: the pool is out, the run refused
+  CHECK(a.allocate(page_room, 8) == nullptr); // a page: pool, heap page and run refused
   CHECK_EQ(mem.memory().stats.refusals, 2u);
   CHECK(a.allocate(8, 8) != nullptr);                           // the page still serves
   CHECK(a.allocate(vtr::alloc::max_request + 1, 8) == nullptr); // never asked of the heap
   CHECK_EQ(mem.memory().stats.refusals, 3u);
-  CHECK_EQ(mem.takes, 2u);
+  CHECK_EQ(mem.takes, 3u);
 }
 
 TEST_CASE("arena: alignments above sixteen and run-time ones are honoured, in pages and runs") {
@@ -725,6 +729,23 @@ TEST_CASE("arena: `if (!x)` says no for make, make_array and copy, and none is a
   CHECK(!a.copy("x"));
 }
 
+TEST_CASE("arena: what make_array gives is a view, and can be cut like a span") {
+  using numbers = vtr::alloc::arena_array<int>;
+  CHECK(std::ranges::view<numbers> && std::ranges::borrowed_range<numbers>);
+  test_memory mem;
+  arena a(mem);
+  numbers all = a.make_array<int>(4);
+  REQUIRE(static_cast<bool>(all));
+  std::ranges::iota(all, 1);
+  // The view outlives the array it was made of, so it must refer to the elements.
+  const auto rest = [](numbers of) { return of | std::views::drop(1); }(all);
+  CHECK(std::ranges::equal(rest, std::array{2, 3, 4}));
+  all = all.first(2);
+  CHECK(std::ranges::equal(all, std::array{1, 2}));
+  all = {};
+  CHECK(!all);
+}
+
 TEST_CASE("arena: make aligns for its type, and make_array zeroes reused memory") {
   vtr::fixed_buffer_pool<1024, 1> pool;
   test_memory mem(&pool);
@@ -936,7 +957,7 @@ struct one_block_heap {
 void rewind_past_reused_run(bool by_release) {
   vtr::fixed_buffer_pool<1024, 2> pool;
   one_block_heap heap;
-  arena_memory memory{
+  page_supply memory{
       .pages = &pool, .take = &one_block_heap::take, .give = &one_block_heap::give, .ctx = &heap};
   arena a(memory);
   (void)a.allocate(8, 8); // a page

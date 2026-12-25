@@ -33,8 +33,11 @@ endif()
 vtr_benchmark(NAME arena_bench SOURCES benchmarks/arena_bench.cpp DEPS arena)
 vtr_example(NAME arena_example SOURCES examples/arena_example.cpp DEPS arena
   OUTPUT examples/arena_example.out)
+vtr_example(NAME arena_large SOURCES examples/arena_large.cpp DEPS arena
+  OUTPUT examples/arena_large.out)
+# The guide's example of a heap is the one that a reader on Linux would take.
 vtr_example(NAME arena_guests SOURCES examples/arena_guests.cpp examples/guest_list.hpp
-  DEPS arena OUTPUT examples/arena_guests.out)
+  DEPS arena gheap-linux OUTPUT examples/arena_guests.out)
 vtr_example(NAME arena_room SOURCES examples/arena_room.cpp DEPS arena
   OUTPUT examples/arena_room.out FOOTPRINT arena)
 vtr_example(NAME arena_order SOURCES examples/arena_order.cpp DEPS arena

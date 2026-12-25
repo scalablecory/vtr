@@ -4,8 +4,9 @@
 //
 // Memory: an arena draws from a page_supply (made by the composition, one per core,
 // outliving its arenas). A request that fits a page's room takes a page from
-// `page_supply::pages` (no pool: a heap run of `page_bytes`); a larger one, or one the pool
-// refuses, takes a run of its own from the heap (`take`, default_pool by default). The arena
+// `page_supply::pages`, or, when the pool has none, one of the same size from the heap
+// (`take`, default_pool by default); with no pool, a heap page of `page_bytes`. A larger one
+// takes a run of its own from the heap. The arena
 // has no ceiling: a refusal means the memory is short, and is a value (nullptr, counted in
 // arena_stats::refusals): exhaustion, answered at once by the caller (decision 0096 item 4,
 // as decision 0124 amends it).
@@ -18,15 +19,23 @@
 //
 // Positions: mark() records where the arena is; rewind(position) gives back every block
 // taken after it and drops what the current page handed out after it. A position is valid
-// until a rewind to an earlier one, release(), reset() or adopt(); rewinding to one the
-// arena has already gone back past is a contract violation. It panics when a block the
-// position names has gone back, even when a later block has its address (each block
-// carries a serial number); within the current page it cannot be seen, and the rewind
-// keeps the page's position where it is. A shrink below a position does not end it: a
-// rewind to it gives back the blocks taken after it and leaves the page where the shrink
-// left it.
+// until a rewind to an earlier one, release(), reset() or adopt(), and only for its own
+// arena; rewinding to another is a contract violation. What of it is noticed, and panics:
+//   - in every build, a position whose newest block this arena does not hold, by the block's
+//     address and by its number, which no two blocks of one page_supply share; and one taken
+//     with no block, by the arena's address;
+//   - in a Debug build, that number is unique in the program. In others, two page_supplies
+//     number alike, and rooms not at all: a position of an arena that is gone passes for one
+//     of the next arena when that has a supply of its own (arena_from) and got the same first
+//     block, or has the same room;
+//   - never, a position within a page that an earlier rewind went back past (the rewind then
+//     keeps the page's position where it is), and one taken with no block from an arena that
+//     has gone, when this one stands at its address.
+// A shrink below a position does not end it: a rewind to it gives back the blocks taken
+// after it and leaves the page where the shrink left it.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -50,12 +59,13 @@ namespace vtr::alloc {
 struct arena_stats {
   std::size_t pages_taken = 0; // page-sized blocks taken (from the pool, or the heap)
   std::size_t pages_given = 0; // page-sized blocks given back
-  std::size_t runs_taken = 0;  // blocks of one request's size taken from the heap
-  std::size_t runs_given = 0;  // runs given back
-  std::size_t refusals = 0;    // allocations refused: the pool and the heap both said no
-  std::size_t peak_used = 0;   // the largest used() an arena had, seen at rewind or release
-  std::size_t peak_held = 0;   // the largest held() an arena had, seen when it took a block
-  std::size_t arenas = 0;      // releases that gave back at least one block
+  // Other blocks taken from the heap: of one request's size, or a page's where a pool had none.
+  std::size_t runs_taken = 0;
+  std::size_t runs_given = 0; // runs given back
+  std::size_t refusals = 0;   // allocations refused: the pool and the heap both said no
+  std::size_t peak_used = 0;  // the largest used() an arena had, seen at rewind or release
+  std::size_t peak_held = 0;  // the largest held() an arena had, seen when it took a block
+  std::size_t arenas = 0;     // releases that gave back at least one block
 };
 
 // The heap a page_supply uses unless set: default_pool (allocators' pool.hpp).
@@ -105,19 +115,37 @@ struct page_supply {
   bool keep_spare = true; // keep one heap page given back for the next take
   arena_stats stats{};
   spare_page spare{}; // the page kept; written by the arenas' slow path
-  // The serial number the newest block an arena over this memory took was given (each
-  // block's header keeps its own, which rewind checks); written by the slow path only.
+  // The number of the newest block that an arena over this memory took (each block's header
+  // keeps its own, which rewind checks): counted from 1 here, or in a Debug build across the
+  // program. Written by the slow path only.
   std::size_t serial = 0;
 };
 using arena_memory = page_supply; // an older name of the same type
 
 // What make_array gives: the elements, as a std::span, and whether there was memory for
-// them. True for an array of none, which is empty() and yet not refused.
+// them. True for an array of none, which is empty() and yet not refused. A view and a
+// borrowed range, as the span is: a copy of it, or a view of it, does not hold its elements.
 template <class T>
 struct arena_array : std::span<T> {
   using std::span<T>::span;
+  // A part of an array, or any other span.
+  template <class S>
+    requires(!std::derived_from<S, arena_array> && std::is_convertible_v<const S&, std::span<T>>)
+  arena_array& operator=(const S& elements) noexcept {
+    std::span<T>::operator=(elements);
+    return *this;
+  }
   [[nodiscard]] explicit operator bool() const noexcept { return this->data() != nullptr; }
 };
+
+} // namespace vtr::alloc
+
+template <class T>
+inline constexpr bool std::ranges::enable_view<vtr::alloc::arena_array<T>> = true;
+template <class T>
+inline constexpr bool std::ranges::enable_borrowed_range<vtr::alloc::arena_array<T>> = true;
+
+namespace vtr::alloc {
 
 // The per-request arena (see the top of this file).
 class arena {
@@ -253,7 +281,8 @@ public:
   // Takes `from`'s blocks and position whole and leaves `from` empty; no byte moves, so
   // pointers into the blocks stay valid. This arena must hold no block (a caller's room is
   // one) and draw from the same memory (both asserted). A room `from` holds comes along and
-  // must outlive this arena.
+  // must outlive this arena. Two arenas with a supply of their own each (arena_from) never
+  // draw from the same memory. An arena_vector in `from` still grows from it afterwards.
   void adopt(arena& from) noexcept;
 
   // Bytes handed out (alignment padding included, headers not), now.

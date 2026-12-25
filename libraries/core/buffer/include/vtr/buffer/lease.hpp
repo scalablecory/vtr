@@ -107,6 +107,15 @@ public:
   std::span<std::byte> append(std::string_view text) noexcept {
     return append(std::as_bytes(std::span<const char>(text.data(), text.size())));
   }
+  // The same for a literal: all of it but the 0 that ends it (asserted). An array that is
+  // written to does not say how much of it is text: pass a string_view of that much.
+  template <std::size_t N>
+  std::span<std::byte> append(const char (&literal)[N]) noexcept {
+    VTR_ASSERT(literal[N - 1] == '\0');
+    return append(std::string_view(literal, N - 1));
+  }
+  template <std::size_t N>
+  std::span<std::byte> append(char (&)[N]) = delete;
   // The same for bytes, which are not in this lease's own spare.
   std::span<std::byte> append(std::span<const std::byte> bytes) noexcept {
     VTR_ASSERT(bytes.size() <= tailroom());

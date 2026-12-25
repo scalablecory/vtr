@@ -45,8 +45,9 @@ void counted_give(counts& c, void* block, std::size_t bytes, std::size_t align) 
 // A heap with state: found through the reference that pages_from keeps.
 struct counting_heap {
   counts seen;
+  std::size_t most = SIZE_MAX; // refuse a larger block
   void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    return counted_take(seen, bytes, align);
+    return bytes > most ? nullptr : counted_take(seen, bytes, align);
   }
   void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
     counted_give(seen, block, bytes, align);
@@ -121,12 +122,34 @@ TEST_CASE("arena_from: with `then_heap`, what the pool cannot give is the defaul
   CHECK_EQ(pool.in_use(), 0u);
   CHECK_EQ(pieces(a, 400), 100);
   CHECK_EQ(a.memory()->stats.pages_taken, 2u);
-  CHECK_EQ(a.memory()->stats.runs_taken, 97u);
+  CHECK_EQ(a.memory()->stats.runs_taken, 49u); // 96 pieces, two a page, and the large one
   CHECK_EQ(a.memory()->stats.refusals, 0u);
   CHECK(a.memory()->take == &alloc::default_take);
   a.release();
   CHECK_EQ(pool.in_use(), 0u);
-  CHECK_EQ(a.memory()->stats.runs_given, 97u);
+  CHECK_EQ(a.memory()->stats.pages_given, 2u);
+  CHECK_EQ(a.memory()->stats.runs_given, 49u);
+}
+
+TEST_CASE("arena_from: an empty pool's small pieces share pages from the heap") {
+  vtr::fixed_buffer_pool<4096, 1> pool;
+  const vtr::lease packet = pool.try_acquire();
+  counting_heap heap;
+  {
+    auto a = alloc::arena_from(pool, heap);
+    for (int i = 0; i < 1000; ++i)
+      REQUIRE(a.allocate(16) != nullptr);
+    CHECK_EQ(heap.seen.taken, 4); // 253 pieces a page
+    CHECK_EQ(heap.seen.last_bytes, 4096u);
+    a.release();
+    CHECK_EQ(heap.seen.out, 0); // to the heap, not kept as a spare
+    CHECK_EQ(pool.in_use(), 1u);
+    heap.most = 1000; // no page there either: a block of the piece's size
+    REQUIRE(a.allocate(16) != nullptr);
+    CHECK_EQ(heap.seen.last_bytes, header + 16);
+  }
+  CHECK_EQ(heap.seen.out, 0);
+  CHECK_EQ(heap.seen.out_bytes, 0u);
 }
 
 TEST_CASE("arena_from: a heap of the caller's follows the pool, with state or without") {
@@ -137,7 +160,7 @@ TEST_CASE("arena_from: a heap of the caller's follows the pool, with state or wi
     CHECK_EQ(pieces(a, 900), 100);
     CHECK_EQ(pool.in_use(), 1u);
     CHECK_EQ(heap.seen.out, 99);
-    CHECK_EQ(heap.seen.last_bytes, header + 900);
+    CHECK_EQ(heap.seen.last_bytes, 1024u); // one a page
   }
   CHECK_EQ(pool.in_use(), 0u);
   CHECK_EQ(heap.seen.out, 0);
@@ -172,7 +195,7 @@ TEST_CASE("arena_from: each block goes back to where it came from, at a rewind a
     CHECK_EQ(heap.seen.out, 1);
     REQUIRE(a.allocate(800) != nullptr); // no room there, and the pool is empty
     CHECK_EQ(heap.seen.out, 2);
-    CHECK_EQ(heap.seen.last_bytes, header + 800);
+    CHECK_EQ(heap.seen.last_bytes, 1024u);
     a.rewind(mark);
     CHECK_EQ(pool.in_use(), 1u);
     CHECK_EQ(heap.seen.out, 0);
@@ -229,12 +252,14 @@ TEST_CASE("pages_from: arenas over one supply share its spare page and its count
 }
 
 TEST_CASE("pages_from: a pool whose buffers the arena's header fills panics") {
-  vtr::fixed_buffer_pool<header, 1> small;
-  vtr::fixed_buffer_pool<header + 1, 1> enough;
+  vtr::fixed_buffer_pool<header + 15, 1> small; // the arena uses 16 bytes at a time
+  vtr::fixed_buffer_pool<header + 16, 1> enough;
   CHECK(panics([&] { (void)alloc::pages_from(small, alloc::only); }));
   CHECK(panics([&] { (void)alloc::pages_from(small, alloc::then_heap); }));
   CHECK(panics([&] { (void)alloc::pages_from(small, shared_heap{}); }));
-  CHECK(!panics([&] { (void)alloc::pages_from(enough, alloc::only); }));
+  auto a = alloc::arena_from(enough, alloc::only);
+  CHECK(a.allocate(16) != nullptr);
+  CHECK(a.allocate(1) == nullptr);
 }
 
 TEST_CASE("arena_from: the arena is an alloc::arena, and an object's bytes can be its room") {

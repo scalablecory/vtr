@@ -33,8 +33,8 @@ vtr::fixed_buffer_pool<1 << 16, 3>& page_pool() {
   static vtr::fixed_buffer_pool<1 << 16, 3> pool;
   return pool;
 }
-vtr::alloc::arena_memory& page_memory() {
-  static vtr::alloc::arena_memory memory{.pages = &page_pool()};
+vtr::alloc::page_supply& page_memory() {
+  static vtr::alloc::page_supply memory{.pages = &page_pool()};
   return memory;
 }
 
@@ -122,7 +122,7 @@ BENCHMARK("arena: alloc::arena make<field>", iters) { run<make_adapter>(iters); 
 // gives it back.
 BENCHMARK("arena: a page taken and given back", iters) {
   static vtr::fixed_buffer_pool<4096, 1> pool;
-  vtr::alloc::arena_memory memory{.pages = &pool};
+  vtr::alloc::page_supply memory{.pages = &pool};
   vtr::alloc::arena a(memory);
   for (std::uint64_t i = 0; i < iters; ++i) {
     vtr::bench::do_not_optimize(a.allocate(64, 8));
@@ -132,7 +132,7 @@ BENCHMARK("arena: a page taken and given back", iters) {
 // A request over a page's room: a run from default_pool, given back at release.
 BENCHMARK("arena: a run taken and given back", iters) {
   static vtr::fixed_buffer_pool<4096, 1> pool;
-  vtr::alloc::arena_memory memory{.pages = &pool};
+  vtr::alloc::page_supply memory{.pages = &pool};
   vtr::alloc::arena a(memory);
   for (std::uint64_t i = 0; i < iters; ++i) {
     vtr::bench::do_not_optimize(a.allocate(8192, 8));

@@ -13,10 +13,14 @@
 // reference, and a temporary does not compile.
 //
 // A pool lends whole buffers, each a page, of which arena::header_bytes are the arena's: a
-// pool whose buffers hold no more than that is a contract violation. What the pool cannot
-// give, a piece larger than a page's room or a page when it is empty, comes from the heap
-// named after it. After `only` it comes from nowhere: the arena refuses it, as it does when
-// a heap has no memory.
+// pool whose buffers have no 16 bytes besides is a contract violation. What the pool cannot
+// give comes from the heap named after it: a piece larger than a page's room in a block of
+// its own size, and a page, when the pool has none, in a block of the same size as a buffer.
+// Each block goes back to where it came from. After `only` it comes from nowhere: the arena
+// refuses it, as it does when a heap has no memory.
+//
+// Two standalone arenas have two supplies, so neither can adopt() the other, and only a
+// Debug build tells the marks of all their arenas apart (arena.hpp, "Positions").
 #pragma once
 
 #include <cstddef>
@@ -31,7 +35,8 @@ namespace vtr::alloc {
 // The heap that arenas use unless they are told another: default_pool.
 inline constexpr default_pool default_heap{};
 
-// After a pool: nothing else, so that the pool's size is a limit.
+// After a pool: nothing else, so that a pool of a fixed size is a limit. One that grows (a
+// paged_buffer_pool) is none, but for each piece, which must fit into a buffer.
 struct only_t {};
 inline constexpr only_t only{};
 // After a pool: default_heap, so that nothing is refused while the machine has memory.
@@ -57,9 +62,10 @@ void supply_give(void* ctx, void* block, std::size_t bytes, std::size_t align) n
 // The hook of a supply that has nothing after its pool.
 inline void* supply_nothing(void*, std::size_t, std::size_t) noexcept { return nullptr; }
 
-// `pool`, whose buffers have room for more than an arena's header (asserted).
+// `pool`, whose buffers have room besides an arena's header (asserted). An arena uses a
+// buffer in steps of fast_align.
 inline vtr::buffer_pool* pages_of(vtr::buffer_pool& pool) noexcept {
-  VTR_ASSERT(pool.buffer_size() > arena::header_bytes);
+  VTR_ASSERT(pool.buffer_size() >= arena::header_bytes + arena::fast_align);
   return &pool;
 }
 } // namespace detail

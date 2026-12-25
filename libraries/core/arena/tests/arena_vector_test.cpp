@@ -1,9 +1,11 @@
 // arena_vector (decision 0251 item 4): order, growth in place and into a new piece, growth
 // near the memory's end, refusals that change nothing, its own elements as arguments, moves.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ranges>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -36,6 +38,9 @@ bool counts_up(const arena_vector<int>& list, int count) {
 struct wide { // aligned to more than the arena's own 16
   alignas(64) int value;
 };
+
+template <class Text>
+constexpr bool takes = requires(arena_vector<char>& list, Text text) { list.append(text); };
 
 static_assert(std::ranges::contiguous_range<arena_vector<int>>);
 static_assert(std::ranges::contiguous_range<const arena_vector<int>>);
@@ -146,6 +151,69 @@ TEST_CASE("arena_vector: append takes all, an empty span, and text without its 0
   const int more[] = {0, 1, 2};
   CHECK(list.append(more));
   CHECK(counts_up(list, 3));
+}
+
+TEST_CASE("arena_vector: append takes every kind of text whole, zeros inside it too") {
+  test_memory memory;
+  arena a(memory);
+  arena_vector<char> text(a);
+  const std::string owned = "a string, ";
+  REQUIRE(text.append(owned));
+  REQUIRE(text.append("a\0b"));
+  const std::array<char, 2> array{'x', 'y'}; // no 0 at its end
+  REQUIRE(text.append(array));
+  const char* const pointer = "z";
+  REQUIRE(text.append(pointer));
+  CHECK(std::string_view(text) == std::string_view("a string, a\0bxyz", 16));
+  static const char no_text[4] = {'a', 'b', 'c', 'd'};
+  CHECK(panics([&] { (void)text.append(no_text); }));
+  CHECK(!takes<char (&)[4]>); // what a char array written to holds is not known
+  CHECK(takes<const char (&)[4]> && takes<std::string>);
+}
+
+TEST_CASE("arena_vector: elements it was cut back from can be added again") {
+  test_memory memory;
+  arena a(memory);
+  arena_vector<int> list(a);
+  for (int i = 0; i < 10; ++i)
+    REQUIRE(list.push_back(i));
+  const std::span<const int> tail(list.data() + 2, 8);
+  list.truncate(1);
+  REQUIRE(list.append(tail)); // from one place further on, over itself
+  CHECK_EQ(list.size(), 9u);
+  for (std::size_t i = 1; i < 9; ++i)
+    CHECK_EQ(list[i], static_cast<int>(i + 1));
+}
+
+TEST_CASE("arena_vector: one refused growth is one refusal, and a smaller one granted is none") {
+  vtr::fixed_buffer_pool<4096, 1> pool;
+  auto a = alloc::arena_from(pool, alloc::only);
+  arena_vector<int> list(a);
+  while (list.size() < 5000 && list.push_back(0)) {
+  }
+  // The buffer's last bytes are reached by growing by less than the list's size.
+  CHECK_EQ(list.size(), (4096 - arena::header_bytes) / sizeof(int));
+  CHECK_EQ(a.memory()->stats.refusals, 1u);
+  CHECK(!list.push_back(0));
+  CHECK_EQ(a.memory()->stats.refusals, 2u);
+
+  alignas(16) std::byte room[256];
+  arena alone(room); // with no supply there is nothing to count in
+  arena_vector<int> in_room(alone);
+  while (in_room.size() < 5000 && in_room.push_back(0)) {
+  }
+  CHECK_EQ(in_room.size(), (256 - arena::header_bytes) / sizeof(int));
+}
+
+TEST_CASE("arena_vector: a list that moves each time holds at most four times its bytes") {
+  test_memory memory;
+  arena a(memory);
+  arena_vector<int> list(a);
+  for (int i = 0; i < 65537; ++i)
+    REQUIRE(list.push_back(i));
+  CHECK_EQ(a.used(), 2 * list.capacity() * sizeof(int) - 64);
+  CHECK(a.used() <= 4 * list.size() * sizeof(int));
+  CHECK(a.used() > 3 * list.size() * sizeof(int));
 }
 
 TEST_CASE("arena_vector: its own elements can be added while it moves") {

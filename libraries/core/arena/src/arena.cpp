@@ -6,13 +6,18 @@
 //   release  how it goes back: a pool page's release function (from lease::detach()), with
 //            `ctx` its pool; keep_room for a caller's room, which never goes back; nullptr
 //            for a block from the heap, given back through page_supply::give, with `ctx`
-//            telling a heap page (heap_page) from a run (nullptr);
+//            telling a heap page (heap_page), a page in place of one that a pool refused
+//            (page_run) and a run (nullptr) apart;
 //   bytes    its size, header included;
 //   held     its bytes plus every older block's (held() is the newest block's);
-//   serial   its number from page_supply::serial (0 for a caller's room): a position
-//            names its newest block by address and number, so a block taken later at the
-//            same address is not taken for it.
+//   serial   its number from page_supply::serial (0 for a caller's room), or in a Debug build
+//            one that no other block of the program has: a position names its newest block
+//            by address and number, so a block taken later at the same address is not taken
+//            for it.
 // Every block's room starts header_bytes after its header and ends on fast_align.
+#ifdef VTR_DEBUG_FILL
+#include <atomic>
+#endif
 #include <vtr/allocators/pool.hpp>
 #include <vtr/arena/arena.hpp>
 #include <vtr/buffer/lease.hpp>
@@ -33,9 +38,12 @@ namespace {
 
 // A caller's room: never given back. Only its address is used.
 void keep_room(void*, std::byte*) noexcept {}
-// The `ctx` of a page-sized block from the heap.
-char heap_page_tag;
-void* const heap_page = &heap_page_tag;
+// The `ctx` of a page-sized block from the heap. heap_page: the supply has no pool, and may
+// keep it as its spare. page_run: in place of a page that the pool refused; it goes back to
+// the heap, and counts as a run.
+char page_tags[2];
+void* const heap_page = &page_tags[0];
+void* const page_run = &page_tags[1];
 
 constexpr std::uintptr_t align_down(std::uintptr_t v, std::size_t a) noexcept {
   return v & ~(std::uintptr_t{a} - 1);
@@ -43,6 +51,19 @@ constexpr std::uintptr_t align_down(std::uintptr_t v, std::size_t a) noexcept {
 constexpr std::uintptr_t align_to(std::uintptr_t v, std::size_t a) noexcept {
   return (v + (a - 1)) & ~(std::uintptr_t{a} - 1);
 }
+
+// A caller's room's serial number, and the next block's from `memory`.
+#ifdef VTR_DEBUG_FILL
+// A Debug build numbers the blocks of the whole program, so that no two have one number.
+std::size_t room_serial() noexcept {
+  static constinit std::atomic<std::size_t> last{0};
+  return last.fetch_add(1, std::memory_order_relaxed) + 1;
+}
+std::size_t next_serial(page_supply& memory) noexcept { return memory.serial = room_serial(); }
+#else
+constexpr std::size_t room_serial() noexcept { return 0; }
+std::size_t next_serial(page_supply& memory) noexcept { return ++memory.serial; }
+#endif
 
 } // namespace
 
@@ -55,8 +76,8 @@ arena::arena(std::span<std::byte> room, page_supply* more) noexcept : memory_(mo
   if (room.empty() || start > stop || stop - start <= header_bytes)
     return; // no room
   const std::size_t bytes = stop - start;
-  blocks_ = current_ =
-      ::new (reinterpret_cast<void*>(start)) block{nullptr, &keep_room, nullptr, bytes, bytes, 0};
+  blocks_ = current_ = ::new (reinterpret_cast<void*>(start))
+      block{nullptr, &keep_room, nullptr, bytes, bytes, room_serial()};
   cur_ = reinterpret_cast<std::byte*>(start) + header_bytes;
   end_ = reinterpret_cast<std::byte*>(stop);
 }
@@ -95,11 +116,10 @@ void* take_page(page_supply& memory, std::size_t bytes) noexcept {
   return memory.take(memory.ctx, bytes, arena::fast_align);
 }
 
-// A block for `n` bytes at `align`, linked before `next`: a page when the request fits a
-// page's room and a page is to be had (from the pool, else the heap), else a run of the
-// request's size from the heap; nullptr when the heap refuses. Counted in `memory`'s stats,
-// numbered from its serial. A spare that can no longer be taken (a pool set, or pages too
-// small) goes back first.
+// A block for `n` bytes at `align`, linked before `next`: a page when the request fits a page's
+// room and a page is to be had (from the pool, else the heap), else a run of the request's size
+// from the heap; nullptr when the heap refuses. Counted in `memory`'s stats. A spare that can no
+// longer be taken (a pool set, or pages too small) goes back first.
 template <class B>
 B* take_block(page_supply& memory, B* next, std::size_t n, std::size_t align) noexcept {
   constexpr std::size_t header = arena::header_bytes;
@@ -109,28 +129,32 @@ B* take_block(page_supply& memory, B* next, std::size_t n, std::size_t align) no
   page = align_down(page, arena::fast_align);
   if (memory.spare.page != nullptr && (memory.pages != nullptr || page <= header))
     memory.spare.drain();
-  const std::size_t serial = ++memory.serial;
+  const std::size_t serial = next_serial(memory);
+  void* got = nullptr;
+  void* kind = nullptr; // the block's ctx
+  std::size_t bytes = page;
   if (page > header && need <= page - header) {
-    B* fresh = nullptr;
+    kind = heap_page;
     if (memory.pages != nullptr) {
       if (vtr::lease lent = memory.pages->try_acquire()) {
         const vtr::lease::raw raw = lent.detach();
-        fresh = ::new (static_cast<void*>(raw.storage))
+        ++memory.stats.pages_taken;
+        return ::new (static_cast<void*>(raw.storage))
             B{next, raw.release, raw.ctx, raw.capacity, 0, serial};
       }
-    } else if (void* got = take_page(memory, page)) {
-      fresh = ::new (got) B{next, nullptr, heap_page, page, 0, serial};
+      kind = page_run; // a page all the same, for the small pieces that follow
     }
-    if (fresh != nullptr) {
-      ++memory.stats.pages_taken;
-      return fresh;
-    }
+    got = take_page(memory, page); // with a pool there is no spare: from the heap
   }
-  void* got = memory.take(memory.ctx, header + need, arena::fast_align);
-  if (got == nullptr)
-    return nullptr;
-  ++memory.stats.runs_taken;
-  return ::new (got) B{next, nullptr, nullptr, header + need, 0, serial};
+  if (got == nullptr) {
+    kind = nullptr;
+    bytes = header + need;
+    got = memory.take(memory.ctx, bytes, arena::fast_align);
+    if (got == nullptr)
+      return nullptr;
+  }
+  ++(kind == heap_page ? memory.stats.pages_taken : memory.stats.runs_taken);
+  return ::new (got) B{next, nullptr, kind, bytes, 0, serial};
 }
 
 } // namespace
@@ -147,7 +171,7 @@ void* arena::first_from_spare(page_supply& memory, std::size_t n) noexcept {
     return nullptr; // take_block's general path decides
   spare.page = nullptr;
   blocks_ = current_ =
-      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, ++memory.serial};
+      ::new (page) block{nullptr, nullptr, heap_page, bytes, bytes, next_serial(memory)};
   ++memory.stats.pages_taken;
   if (bytes > memory.stats.peak_held)
     memory.stats.peak_held = bytes;

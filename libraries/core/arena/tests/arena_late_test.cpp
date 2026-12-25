@@ -18,8 +18,10 @@ using vtr::testing::panics;
 namespace {
 
 #ifdef VTR_DEBUG_FILL
+constexpr bool debug = true;
 constexpr unsigned char after = vtr::returned_byte; // what a late read finds
 #else
+constexpr bool debug = false;
 constexpr unsigned char after = 0x5a; // what was written
 #endif
 
@@ -64,6 +66,44 @@ TEST_CASE("arena: a rewind to a mark of another arena panics, empty or not") {
   CHECK_EQ(mine.used(), 100u);
   mine.rewind(my_empty);
   CHECK_EQ(mine.used(), 0u);
+}
+
+TEST_CASE("arena: only a Debug build notices the mark of an arena gone, for the same buffer") {
+  vtr::fixed_buffer_pool<1024, 1> pool;
+  arena::position mark;
+  {
+    auto gone = alloc::arena_from(pool, alloc::only);
+    REQUIRE(gone.allocate(100) != nullptr);
+    mark = gone.mark();
+  }
+  auto next = alloc::arena_from(pool, alloc::only);
+  REQUIRE(next.allocate(200) != nullptr);
+  CHECK_EQ(panics([&] { next.rewind(mark); }), debug);
+
+  alignas(16) std::array<std::byte, 512> room{};
+  {
+    arena gone(room);
+    REQUIRE(gone.allocate(100) != nullptr);
+    mark = gone.mark();
+  }
+  arena in_room(room);
+  REQUIRE(in_room.allocate(200) != nullptr);
+  CHECK_EQ(panics([&] { in_room.rewind(mark); }), debug);
+}
+
+TEST_CASE("arena: one supply's arenas in the same page tell their marks apart in every build") {
+  alloc::page_supply pages;
+  arena::position mark;
+  void* first = nullptr;
+  {
+    arena gone(pages);
+    first = gone.allocate(100);
+    mark = gone.mark();
+  }
+  arena next(pages);
+  REQUIRE(first != nullptr);
+  REQUIRE(next.allocate(200) == first); // the spare page again
+  CHECK(panics([&] { next.rewind(mark); }));
 }
 
 TEST_CASE("arena: a Debug build overwrites the page and the run that a release gives back") {

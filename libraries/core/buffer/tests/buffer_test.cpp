@@ -120,6 +120,22 @@ TEST_CASE("buffer: append copies text and bytes behind what is there") {
   CHECK_EQ(letter.size(), 14u);
 }
 
+TEST_CASE("buffer: append takes a literal whole, and no array that is written to") {
+  std::byte storage[16];
+  vtr::lease letter = vtr::lease::borrow(storage);
+  letter.append("a\0b");
+  CHECK_EQ(text(letter.bytes()), std::string_view("a\0b", 3));
+  static const char no_text[4] = {'a', 'b', 'c', 'd'};
+  CHECK(vtr::testing::panics([&] { letter.append(no_text); }));
+  const auto takes_array = [](auto& to, char (&typed)[4]) {
+    return requires { to.append(typed); };
+  };
+  char typed[4] = {'a', 'b', 'c', 'd'};
+  CHECK(!takes_array(letter, typed)); // how much of it is text is not known
+  letter.append(std::string_view(typed, 4));
+  CHECK_EQ(letter.size(), 7u);
+}
+
 TEST_CASE("buffer: append fills the spare to its last byte, and panics one past it") {
   std::byte storage[8];
   vtr::lease letter = vtr::lease::borrow(storage);
