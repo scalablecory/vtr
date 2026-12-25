@@ -11,7 +11,7 @@
 namespace vtr::throw_trace {
 namespace {
 
-constexpr std::uint32_t magic = 0x324c5456;   // "VTL2", the layout's version in it
+constexpr std::uint32_t magic = 0x334c5456;   // "VTL3", the layout's version in it
 constexpr std::uint32_t rows_per_block = 32;  // of calls and of inlined calls
 constexpr std::uint32_t texts_per_block = 16; // of functions and of files
 
@@ -187,7 +187,24 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
   const std::size_t size = name + 1 + count;
   return {.inlined =
               at->inlined != 0 ? function(in->function, out.subspan(size)) : std::string_view(),
-          .at = {out.data(), size}};
+          .at = {out.data(), size},
+          .source = source(at->file, at->line)};
+}
+
+// The text of a line, or empty: the part's rows one after the other, since it has only those
+// of the application's calls.
+[[gnu::noinline]] std::string_view line_table::source(std::uint32_t file,
+                                                      std::uint32_t line) const noexcept {
+  reader rows = block(source_rows, 0);
+  while (!rows.past && !rows.bytes.empty()) {
+    const std::uint32_t in = rows.number(), number = rows.number(), size = rows.number();
+    if (rows.past || size > rows.bytes.size())
+      break;
+    if (in == file && number == line)
+      return {reinterpret_cast<const char*>(rows.bytes.data()), size};
+    rows.bytes = rows.bytes.subspan(size);
+  }
+  return {};
 }
 
 } // namespace vtr::throw_trace

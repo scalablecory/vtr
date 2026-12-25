@@ -35,10 +35,12 @@ public:
     bool application = false;
   };
   // A place as text, "hello.cpp:104", and the application's function inlined there that it
-  // lies in, or empty when it lies in the function that holds the call.
+  // lies in, or empty when it lies in the function that holds the call; and the line's own
+  // text, without its indentation, in the table: empty when the table does not have it.
   struct named_place {
     std::string_view inlined;
     std::string_view at;
+    std::string_view source;
   };
 
   // The table at the start of `bytes`, which may run on past it; std::nullopt when the bytes
@@ -47,7 +49,7 @@ public:
   // The table at `at`, whose size its header gives: for an image's table, which the linker
   // places and whose first `header_bytes` are readable.
   [[nodiscard]] static std::optional<line_table> open_at(const std::byte* at) noexcept;
-  static constexpr std::size_t header_bytes = 32;
+  static constexpr std::size_t header_bytes = 36;
 
   // Where the call stands that returns to `offset` (from the program's start); std::nullopt
   // when the table has no such call.
@@ -61,8 +63,8 @@ public:
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
   // Where the call that returns to `offset` stands for a reader of the application's sources:
   // in the innermost of the application's functions inlined there, else in the function that
-  // holds the call; what else is inlined there is passed over. Both texts lie in `out`, the
-  // function's cut to what the place leaves. Both are empty when the table has no such call or
+  // holds the call; what else is inlined there is passed over. Name and place lie in `out`, the
+  // function's cut to what the place leaves. All are empty when the table has no such call or
   // `out` is too short for the place.
   [[nodiscard]] named_place place_at(std::uint32_t offset, std::span<char> out) const noexcept;
 
@@ -82,12 +84,20 @@ private:
     std::uint32_t number() noexcept;
     std::int32_t difference() noexcept;
   };
-  enum part_name : std::uint8_t { call_rows, inlined_rows, function_rows, file_rows, parts };
+  enum part_name : std::uint8_t {
+    call_rows,
+    inlined_rows,
+    function_rows,
+    file_rows,
+    source_rows,
+    parts
+  };
 
   line_table() = default;
   [[nodiscard]] reader block(part_name from, std::uint32_t index) const noexcept;
   [[nodiscard]] std::string_view text(part_name from, std::uint32_t number,
                                       std::span<char> out) const noexcept;
+  [[nodiscard]] std::string_view source(std::uint32_t file, std::uint32_t line) const noexcept;
 
   std::span<const std::byte> bytes_; // the whole table
   std::uint32_t calls_ = 0;          // its rows of calls

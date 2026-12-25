@@ -45,8 +45,8 @@ The line table (decision 0257 item 7), which a program can have right behind tha
 for each call the file, the line and the functions inlined there, as llvm-symbolizer-20 reads
 them from the debug information. Its reader is
 libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); little-endian:
-  header, 32 bytes: magic b'VTL2', u32 total bytes, u32 calls, u32 inlined calls, u32 size of
-    each of the four parts, which follow
+  header, 36 bytes: magic b'VTL3', u32 total bytes, u32 calls, u32 inlined calls, u32 size of
+    each of the five parts, which follow
   each part: one u32 per block of rows, where the block starts in the part, then the rows,
     whose numbers are in seven-bit groups (`number`), signed ones folded (`difference`)
   calls, 32 a block, by the offset each returns to: a block's first is (offset, inlined call
@@ -58,6 +58,8 @@ libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); litt
     always smaller than the call's own
   functions, then files, 16 a block: (length shared with the one before, length of the rest,
     the rest)
+  source lines, one block: (file, line, length, the line's text); only of the application's
+    calls, so none in a table of every call
 
 A hosted program (a Linux executable, a twin's test binary) has no linker script to put
 the table in memory: `--append` writes it after the last byte of the program's file, its
@@ -99,7 +101,8 @@ MAX_NAME = 255
 # After a table appended to a hosted program's file: the table's size, then MAGIC.
 FOOTER = struct.Struct('<I4s')
 PT_LOAD = 1
-LINES_MAGIC = b'VTL2'
+LINES_MAGIC = b'VTL3'
+MAX_SOURCE = 100  # bytes of a source line's text
 CALLS_PER_BLOCK = 32
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
@@ -321,11 +324,11 @@ def part_of(rows, per_block):
     return struct.pack('<%dI' % len(starts), *starts) + b''.join(blocks)
 
 
-def encode_lines(calls, inlined, functions, files):
+def encode_lines(calls, inlined, functions, files, sources=()):
     """The line table from calls [(offset it returns to, inlined call or 0, file, line)], inlined
     calls [(the inlined call it stands in or 0, file, line, function, whether that is one of the
-    application's)], numbered from 1, and the names (bytes) that the function and file numbers
-    mean."""
+    application's)], numbered from 1, the names (bytes) that the function and file numbers
+    mean, and the text of source lines [(file, line, bytes)]."""
     calls = sorted(calls)
     inlined = [(i, file, line, 2 * function + mine) for i, file, line, function, mine in inlined]
 
@@ -353,9 +356,11 @@ def encode_lines(calls, inlined, functions, files):
              part_of([lambda _, c=c: b''.join(number(n) for n in c) for c in inlined],
                      CALLS_PER_BLOCK),
              part_of([text(functions, i) for i in range(len(functions))], BLOCK),
-             part_of([text(files, i) for i in range(len(files))], BLOCK)]
-    total = 32 + sum(len(p) for p in parts)
-    return LINES_MAGIC + struct.pack('<7I', total, len(calls), len(inlined),
+             part_of([text(files, i) for i in range(len(files))], BLOCK),
+             part_of([lambda _, r=r: number(r[0]) + number(r[1]) + number(len(r[2])) + r[2]
+                      for r in sorted(sources)], max(1, len(sources)))]
+    total = 36 + sum(len(p) for p in parts)
+    return LINES_MAGIC + struct.pack('<8I', total, len(calls), len(inlined),
                                      *(len(p) for p in parts)) + b''.join(parts)
 
 
@@ -420,14 +425,15 @@ def application_places(path, application, functions, mine):
     return out
 
 
-def lines(path, base, places=None, mine=lambda _: False):
+def lines(path, base, places=None, mine=lambda _: False, text=None):
     """The line table of the ELF at `path`, its offsets from the address `base`: every call's
     place, or only those of `places` (application_places). `mine` tells which of the inlined
-    functions are the application's (application_test)."""
+    functions are the application's (application_test). `text` gives the source line of a call
+    (source_text), which the table then holds, unless two files of one name differ there."""
     if places is None:
         returns = return_addresses(path)
         places = zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)
-    calls, inlined, functions, files = [], {}, {}, {}
+    calls, inlined, functions, files, texts = [], {}, {}, {}, {}
     for at, chain in places:
         if not chain or any(not s['FileName'] or not s['Line'] for s in chain):
             continue
@@ -441,13 +447,17 @@ def lines(path, base, places=None, mine=lambda _: False):
             outer = inlined.setdefault((outer, file_of(s), s['Line'], name, mine(inner)),
                                        len(inlined) + 1)
         calls.append((at - base, outer, file_of(chain[0]), chain[0]['Line']))
+        if text and 'FunctionName' in chain[0]:
+            texts.setdefault(calls[-1][2:], set()).add(text(chain[0]))
     if not calls:
         raise Unclassable('no debug information (build it with -g)')
     functions, function_at = sorted_names(short_names(list(functions)))
     files, file_at = sorted_names(list(files))
     return encode_lines([(a, i, file_at[f], n) for a, i, f, n in calls],
                         [(i, file_at[f], n, function_at[g], m) for i, f, n, g, m in inlined],
-                        functions, files)
+                        functions, files,
+                        [(file_at[f], n, t.pop()) for (f, n), t in texts.items()
+                         if len(t) == 1 and t != {b''}])
 
 
 def sorted_names(names):
@@ -623,7 +633,31 @@ def tables(elf, path, sources, root, base, with_lines):
     if with_lines:
         return followed(names, lines(path, base, mine=mine))
     places = application_places(path, application, functions, mine)
-    return followed(names, lines(path, base, places, mine)) if places else names
+    if not places:
+        return names
+    return followed(names, lines(path, base, places, mine, source_text(sources, root)))
+
+
+def source_text(sources, root=None):
+    """A function that gives the text (bytes) of the source line where a call stands (one of
+    `symbolized`'s functions): of a file of `sources` alone (is_source), without its
+    indentation and cut at MAX_SOURCE; empty for another file. A row of application_places for
+    a coroutine's start, which is no call, has none either."""
+    root = os.path.realpath(root) if root else None
+
+    @functools.lru_cache(maxsize=None)
+    def read(file):
+        for source in map(os.path.realpath, sources):
+            if is_source(os.path.realpath(file), {source}, root):
+                with open(source, encoding='utf-8', errors='replace') as f:
+                    return f.read().split('\n')
+        return []
+
+    def text(s):
+        rows = read(s['FileName']) if 'FunctionName' in s else []
+        row = ' '.join(rows[s['Line'] - 1].split()) if s['Line'] <= len(rows) else ''
+        return row.encode('utf-8')[:MAX_SOURCE].decode('utf-8', 'ignore').encode('utf-8')
+    return text
 
 
 def followed(names, line_table):

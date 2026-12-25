@@ -83,7 +83,7 @@ struct hosted_symbols {
     if (!lines || !in_program(pc))
       return {};
     const auto place = lines->place_at(offset_of(pc), out);
-    return {.inlined = place.inlined, .at = place.at};
+    return {.inlined = place.inlined, .at = place.at, .source = place.source};
   }
   // The demangled type name (std::type_info::name's mangled form), or `mangled` as is.
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {

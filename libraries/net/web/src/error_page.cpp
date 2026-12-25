@@ -174,6 +174,7 @@ constexpr std::string_view style =
     "section{margin:1rem 0 0 .25rem;padding-left:1.25rem;border-left:3px solid var(--loud)}"
     "i,summary,pre,.by{color:var(--soft);font-style:normal}"
     "b,div,summary,pre{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.875rem}"
+    "code{display:block;color:var(--soft);font:.875rem/1.5 ui-monospace,Consolas,Menlo,monospace}"
     "div,summary,.by{padding:.25rem .75rem}"
     ".app{background:#8882}"
     "summary{cursor:pointer}"
@@ -242,29 +243,36 @@ struct naming {
   const std::span<char> room(buffer);
   const std::uintptr_t pc = frame + (awaited ? 1 : 0);
   frame_place place = mine ? names.place(pc, room) : frame_place{};
-  if (!place.inlined.empty()) {
+  const bool inlined = !place.inlined.empty();
+  if (inlined) {
     p.strong(place.inlined);
     p.raw(" at ");
     p.strong(place.at);
-    if (p.markup)
-      return;
-    p.raw(", inlined into ");
-    place = {}; // written, so its room is free
+    if (!p.markup)
+      p.raw(", inlined into ");
+    place.at = {}; // written, so its room is free
   }
-  std::uintptr_t offset = 0;
-  const std::string_view fn = names.function(pc, awaited, room.subspan(place.at.size()), offset);
-  if (fn.empty() && p.markup)
-    p.text(number(frame, 16, digits));
-  else if (mine)
-    p.strong(fn);
-  else
-    p.text(fn);
-  if (!place.at.empty()) {
-    p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
-    p.strong(place.at);
-  } else if (!awaited && !p.markup && !fn.empty()) {
-    p.raw("+");
-    p.raw(number(offset, 16, digits));
+  if (!inlined || !p.markup) {
+    std::uintptr_t offset = 0;
+    const std::string_view fn = names.function(pc, awaited, room.subspan(place.at.size()), offset);
+    if (fn.empty() && p.markup)
+      p.text(number(frame, 16, digits));
+    else if (mine)
+      p.strong(fn);
+    else
+      p.text(fn);
+    if (!place.at.empty()) {
+      p.raw(awaited ? ", which begins at " : " at "); // where it waits is not known
+      p.strong(place.at);
+    } else if (!awaited && !p.markup && !fn.empty()) {
+      p.raw("+");
+      p.raw(number(offset, 16, digits));
+    }
+  }
+  if (!awaited && !place.source.empty()) {
+    p.raw(p.markup ? "<code>" : "\n       ");
+    p.text(place.source);
+    p.raw(p.markup ? "</code>" : "");
   }
 }
 

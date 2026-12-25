@@ -73,7 +73,7 @@ struct image_symbols {
     if (!lines)
       return {};
     const auto place = lines->place_at(static_cast<std::uint32_t>(pc - base), out);
-    return {.inlined = place.inlined, .at = place.at};
+    return {.inlined = place.inlined, .at = place.at, .source = place.source};
   }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.

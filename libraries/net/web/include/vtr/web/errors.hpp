@@ -76,10 +76,12 @@ enum class frame_origin : std::uint8_t { unclassed, platform, application };
 
 // Where a frame stands in the application's sources (a source's `place_at`): the file and
 // line, "hello.cpp:104", empty when the source does not know; and, when the compiler inlined a
-// function of the application's there, that function, in which the line then lies.
+// function of the application's there, that function, in which the line then lies; and the
+// text of the line, empty when the source does not have it.
 struct frame_place {
   std::string_view inlined;
   std::string_view at;
+  std::string_view source;
 };
 
 // Symbols for a host that has none: frames are shown as addresses, types by their mangled
