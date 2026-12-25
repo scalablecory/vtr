@@ -318,12 +318,13 @@ forgotten_page: still waiting, given up
   `start_detached` a name as its third argument, that name. An exception that leaves
   `on_failure` itself ends the program too, hence the `catch (...)`.
 - **The answer never comes.** The coroutine waits for ever and keeps its frame.
-  `destroy()` gives it up and frees the frames of the coroutines it was waiting for. Make
-  sure first that no callback will still call it, and do it only while `on_done` has not
-  come. One that waits in a `when_all`, as `show_page` does, cannot be given up: the
-  program ends with a panic. So see that each question gets an answer, a failure at the
-  latest. `vtr::executor` has time limits, but they end only what listens to its cancel
-  token. Its sleeps do, and a `question` of your own does not until you write that.
+  `destroy()` gives it up and frees the frames of the coroutines it was waiting for, those
+  in a `when_all` too. Make sure first that no callback will still call any of them, and
+  do it only while `on_done` has not come. A coroutine in the middle of reading or writing
+  one of vtr's streams must not be destroyed: that ends the program. So it is better to
+  see that each question gets an answer, a failure at the latest. `vtr::executor` has time
+  limits, but they end only what listens to its cancel token. Its sleeps do, and a
+  `question` of your own does not until you write that.
 
 The hook has to outlive the coroutine. When the machine is out of memory, calling a
 coroutine throws `vtr::out_of_space`, and `make_detached` returns an empty handle.
@@ -399,9 +400,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   print why a page failed takes a struct, function pointers, a cast to one's own type and
   a rethrow. Wanted:
   `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
-- `running.destroy(); // nobody will call it back: the loop has nothing left` breaks 2:
-  the same line ends the program when the page waits in a `when_all`. Wanted: a
-  `destroy()` that works wherever the coroutine waits.
 - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
   breaks 2: a start that finds no memory throws or returns `false`, depending on which of
   two frames was refused, so a careful caller checks both. Wanted: one of the two.

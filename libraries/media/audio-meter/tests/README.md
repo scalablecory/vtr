@@ -22,11 +22,12 @@ double`; every other preset runs all of it.
 
 ## audio_meter_peak_test
 
-`tests/audio_meter_peak_test.cpp`, 10 cases. Signals 15 to 23 of the same table within
+`tests/audio_meter_peak_test.cpp`, 11 cases. Signals 15 to 23 of the same table within
 +0.2 and -0.4 dB, at four rates. Tones up to 0.45 of the rate, whose peak lies between two
 samples, and the filter of each of the seven places by itself, within 0.04 dB. The peak at
 the very end, which `finish` finds. `meter` against `processor`, and NaN as silence.
-`frame_peak` finds what `true_peak` finds, at the frame that it belongs to.
+`frame_peak` finds what `true_peak` finds, at the frame that it belongs to. 150 short noises
+at three rates read, to the bit, what a program with each tap for each sample finds.
 
 ## audio_meter_test
 

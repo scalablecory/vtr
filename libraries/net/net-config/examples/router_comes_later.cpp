@@ -44,6 +44,5 @@ int main() {
   std::puts("   (it is pulled out)");
   office.dhcp.now = manner::silent;
   office.run_for(vtr::time::seconds(3600));
-  stop.request_cancel();
-  return office.run_to_the_end() ? 0 : 1;
+  office.finish(stop);
 }

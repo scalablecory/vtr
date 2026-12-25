@@ -180,7 +180,7 @@ record needs only its file; the record holds the full status.
 | [0236](0236-dns-failures-are-remembered.md) | The DNS resolver remembers a failed lookup in its cache, longer each time | auto-accepted |
 | [0237](0237-a-wait-opens-its-interrupt-line.md) | A wait that goes to sleep opens its interrupt line | auto-accepted |
 | [0238](0238-webassembly-in-a-browser.md) | WebAssembly in a browser | proposed |
-| [0239](0239-a-theme-for-the-gamut-of-each-screen.md) | A theme for the gamut of each screen | proposed |
+| [0239](0239-a-theme-for-the-gamut-of-each-screen.md) | A theme for the gamut of each screen | auto-accepted |
 | [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 | [0241](0241-a-volume-after-a-failed-flush.md) | After a failed flush, a volume writes again what it still holds, or says it is lost | auto-accepted |
 | [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
@@ -193,7 +193,8 @@ record needs only its file; the record holds the full status.
 | [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | auto-accepted |
 | [0250](0250-what-machine-this-is-in-the-words-of-the-question.md) | What machine this is, in the words of the question | auto-accepted |
 | [0251](0251-an-arena-says-where-its-memory-comes-from.md) | An arena says where its memory comes from | auto-accepted |
+| [0252](0252-a-program-is-its-tasks.md) | A program is its tasks: started, awaited together, limited and stopped in a line | proposed |
 | [0253](0253-numbers-and-text.md) | Numbers and text, in one call each | proposed |
 
-Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0239](0239-a-theme-for-the-gamut-of-each-screen.md), [0244](0244-the-asynchronous-log.md), [0253](0253-numbers-and-text.md).
+Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0252](0252-a-program-is-its-tasks.md), [0253](0253-numbers-and-text.md).
 <!-- end generated -->

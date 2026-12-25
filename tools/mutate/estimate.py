@@ -197,19 +197,25 @@ class Costs:
 
 
 class Total:
-    """The low and high seconds of a selection, its first builds, and what they rest on."""
+    """The low and high seconds of a selection, its first builds, and what they rest on.
+    `likely` is what it takes at least by all that is known: the middle of what was measured
+    and the low end of the rest, whose high end can be several times too high. The load is
+    not in it: it changes within a run."""
 
     def __init__(self, load=0):
         self.entries, self.low, self.high, self.builds = 0, 0.0, 0.0, 0.0
+        self.likely = 0.0
         self.load, self.slower = load, 1 + CROWDED * load / (os.cpu_count() or 1)
         self.basis = {'measured': 0, 'similar': 0, 'guessed': 0}
 
-    def add(self, r):
+    def add(self, r, basis=None):
         self.low, self.high = self.low + r[0], self.high + r[1]
+        self.likely += sum(r) / 2 if basis == 'measured' else r[0]
 
     def merge(self, other):
         self.entries += other.entries
-        self.add((other.low, other.high))
+        self.low, self.high = self.low + other.low, self.high + other.high
+        self.likely += other.likely
         self.builds += other.builds
         for b, n in other.basis.items():
             self.basis[b] += n
@@ -243,13 +249,13 @@ def total(sel, costs, seen, baseline=True, load=0):
         t.entries += 1
         t.add(costs.compile(m))
         r, basis = costs.range('mutant', m)
-        t.add(r)
+        t.add(r, basis)
         t.basis[basis] += 1
         key = times.oracle_name(m, costs.preset)
         if key in seen or not baseline:
             continue
         seen.add(key)
-        t.add(costs.range('run', m)[0])
+        t.add(*costs.range('run', m))
         built, more = costs.rebuild(m)
         t.add(built)
         # The cases of one test share its binary, built once.
@@ -284,6 +290,21 @@ def summary(groups, preset, tests, tree, baseline=True, since=None, load=None):
         lines.append('mutate: estimate: %d spec(s), %d entries, %s' % (
             len(groups), whole.entries, whole.text()))
     return lines, whole
+
+
+def part(groups, preset, tests, tree, limit, baseline=True, since=None, load=None):
+    """(the first of `groups` that fit in `limit` seconds whole, the first entries of the next
+    one that still do), by the middle of the range at the machine's load: so a run of either
+    is not refused for its `likely` seconds."""
+    costs = Costs(times.known(tree), preset, tests, tree.root)
+    used, seen = Total(os.getloadavg()[0] if load is None else load), set()
+    used.add(costs.tool([m for _, sel in groups for _, m in sel], since))
+    for n, (_, sel) in enumerate(groups):
+        for i, entry in enumerate(sel):
+            used.merge(total([entry], costs, seen, baseline))
+            if used.low + used.high * used.slower > 2 * limit:
+                return groups[:n], sel[:i]
+    return groups, []
 
 
 def span(low, high):

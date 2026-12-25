@@ -172,8 +172,8 @@ TEST_CASE("a finding names a color that the program gave, and offers a shade of 
   CHECK_EQ(count(remarked(faint, dark), kind::blends), 1);
 }
 
-TEST_CASE("a color that sRGB does not have is refused, with the nearest it has") {
-  const auto wide = vtr::color::color<vtr::color::display_p3>{0.4f, 0.0f, 0.9f};
+TEST_CASE("a color that no screen has is refused, with the nearest") {
+  const auto wide = vtr::color::color<vtr::color::rec2020>{-0.2f, 0.9f, 0.1f};
   const auto seed = only(found(theme::from(wide)));
   CHECK(seed.what == kind::outside);
   CHECK(seed.first == brand);
@@ -832,7 +832,8 @@ TEST_CASE("a repair removes the findings, changes one role and says how far it w
   const auto look = plain.with(text_soft, 0x9a9a9a);
   const auto better = theme::repair(look, light, text_soft);
   REQUIRE(better.has_value());
-  CHECK_EQ(better->moved, theme::difference(0x9a9a9a, better->value));
+  CHECK(!better->value.fine);
+  CHECK_EQ(better->moved, theme::difference(0x9a9a9a, better->value.value));
   CHECK(better->moved > 0.05 && better->moved < 0.2);
   CHECK(found(look.instead(light, text_soft, better->value)).ok());
 }
@@ -849,7 +850,7 @@ TEST_CASE("a repair goes past a nearer shade that would bring a finding somewher
   CHECK(theme::contrast(0x878787, 0x4c4c4c) > 2.0); // the nearer shade
   const auto better = theme::repair(torn, light, badge);
   REQUIRE(better.has_value());
-  CHECK(theme::tone_of(better->value)[0] < theme::tone_of(0x4c4c4c)[0]);
+  CHECK(theme::tone_of(better->value.value)[0] < theme::tone_of(0x4c4c4c)[0]);
   CHECK(found(torn.instead(light, badge, better->value)).ok());
 }
 
@@ -885,7 +886,7 @@ TEST_CASE("a remark has a way out, the nearest shade with which it is gone") {
   REQUIRE(about.what == kind::blends);
   const auto better = theme::repair(plain, dark, accent, about);
   REQUIRE(better.has_value());
-  CHECK_EQ(better->moved, theme::difference(0x6d28d9, better->value));
+  CHECK_EQ(better->moved, theme::difference(0x6d28d9, better->value.value));
   CHECK(better->moved < 0.1);
   const auto mended = plain.instead(dark, accent, better->value);
   CHECK(found(mended, dark).ok());

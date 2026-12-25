@@ -56,12 +56,105 @@ namespace vtr::theme {
   return out;
 }
 
+// One mode of a theme for every kind of screen: `srgb` is what derive gives (hexes, or the
+// shades of derive_unrounded), and the wider ones are there up to `widest`, the first gamut that
+// has every color given.
+template <class Plain>
+struct basic_wide_palette {
+  basic_palette<Plain> srgb{};
+  basic_palette<p3_shade> p3{};
+  basic_palette<rec2020_shade> rec2020{};
+  gamut widest = gamut::srgb;
+};
+using wide_palette = basic_wide_palette<hex>;
+
+namespace detail {
+// A theme in the type of a wider one: the same colors.
+template <class Color, class Narrower>
+constexpr basic_palette<Color> widened(const basic_palette<Narrower>& from) noexcept {
+  basic_palette<Color> out;
+  out.count = from.count;
+  out.shown = from.shown;
+  out.wanted = from.wanted;
+  out.dropped = from.dropped;
+  for (int i = 0; i < from.count; ++i) {
+    out.who[i] = from.who[i];
+    out.value[i] = Color(from.value[i]);
+  }
+  return out;
+}
+// The theme of a wider gamut, from that of the one before, out of line for the stack.
+template <class Color, class Narrower>
+[[gnu::noinline]] constexpr void widen(const recipe& from, const basic_palette<Narrower>& narrower,
+                                       basic_palette<Color>& out) noexcept {
+  const basic_palette<Color> before = widened<Color>(narrower);
+  out = nothing_yet<Color>(from, narrower.shown);
+  derivation<Color> work(from, out, before);
+  for (int part = 0; part < work.parts(from); ++part)
+    work.run(part);
+}
+template <class Plain>
+constexpr void widen_all(const recipe& from, basic_wide_palette<Plain>& out) noexcept {
+  out.widest = from.widest();
+  if (out.widest >= gamut::p3)
+    widen(from, out.srgb, out.p3);
+  if (out.widest >= gamut::rec2020)
+    widen(from, out.p3, out.rec2020);
+}
+} // namespace detail
+
+// The colors of a recipe for every kind of screen, in both modes. For a recipe of sRGB colors
+// it is derive's theme and no other.
+[[nodiscard]] constexpr by_mode<wide_palette> derive_wide(const recipe& from) noexcept {
+  by_mode<wide_palette> out;
+  {
+    const by_mode<palette> plain = derive(from);
+    out.in_light.srgb = plain.in_light;
+    out.in_dark.srgb = plain.in_dark;
+  }
+  detail::widen_all(from, out.in_light);
+  detail::widen_all(from, out.in_dark);
+  return out;
+}
+[[nodiscard]] constexpr wide_palette derive_wide(const recipe& from, mode which) noexcept {
+  wide_palette out;
+  out.srgb = derive(from, which);
+  detail::widen_all(from, out);
+  return out;
+}
+
 // The partner of the brand color, given or found, as the theme has it in both modes. It takes a
 // fraction of the work of a theme: for a picker that shows what each harmony would give.
 [[nodiscard]] constexpr hex partner_of(const recipe& from) noexcept {
   palette out = detail::nothing_yet<hex>(from, mode::light);
   detail::derivation<hex>(from, out).run(0);
   return out.find(roles::partner).value_or(from.seed.value);
+}
+
+namespace detail {
+template <class Color>
+constexpr given_color wider_partner(const recipe& from, const palette& plain) noexcept {
+  basic_palette<Color> out = nothing_yet<Color>(from, mode::light);
+  const basic_palette<Color> before = widened<Color>(plain);
+  derivation<Color>(from, out, before).run(0);
+  return *out.find(roles::partner);
+}
+} // namespace detail
+// The same as the theme for the widest gamut of the recipe has it: the color to give `partner`
+// for a theme that keeps it.
+[[nodiscard]] constexpr given_color widest_partner_of(const recipe& from) noexcept {
+  if (from.has_second)
+    return from.second_seed;
+  palette out = detail::nothing_yet<hex>(from, mode::light);
+  detail::derivation<hex>(from, out).run(0);
+  switch (from.widest()) {
+  case gamut::srgb:
+    return *out.find(roles::partner);
+  case gamut::p3:
+    return detail::wider_partner<p3_shade>(from, out);
+  default:
+    return detail::wider_partner<rec2020_shade>(from, out);
+  }
 }
 
 namespace detail {
@@ -95,6 +188,28 @@ constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark
   }
   return sum == 0 ? 1 : sum;
 }
+// The same, going on with a theme for a wider gamut.
+template <class Color>
+constexpr std::uint32_t fingerprint_with(std::uint32_t sum,
+                                         const basic_palette<Color>& wide) noexcept {
+  constexpr int given = 2, rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
+  for (int i = 0; i < given + rules; ++i)
+    if (i < given || core_rules[i - given].in_fingerprint)
+      for (const std::int32_t each :
+           {wide.value[i].lightness, wide.value[i].chroma, wide.value[i].hue})
+        for (int shift = 16; shift >= 0; shift -= 8)
+          sum = (sum ^ (static_cast<std::uint32_t>(each) >> shift & 0xff)) * 16777619u;
+  return sum == 0 ? 1 : sum;
+}
+// Out of line, so that a recipe of sRGB colors does not reserve the stack for it.
+[[gnu::noinline]] constexpr std::uint32_t with_wider(std::uint32_t sum, const recipe& seeds,
+                                                     const palette& plain) noexcept {
+  wide_palette all;
+  all.srgb = plain;
+  widen_all(seeds, all);
+  sum = fingerprint_with(sum, all.p3);
+  return all.widest >= gamut::rec2020 ? fingerprint_with(sum, all.rec2020) : sum;
+}
 } // namespace detail
 
 // A number for what this version of the library derives from the seeds, the partner and the
@@ -102,10 +217,15 @@ constexpr std::uint32_t fingerprint_of(const palette& light, const palette& dark
 // Overrides and additions do not change it, nor does a role that a later version adds: it
 // differs only when the seeds do, or when the library has learnt to derive them differently.
 [[nodiscard]] constexpr std::uint32_t fingerprint(const recipe& of) noexcept {
-  const by_mode<palette> colors = derive(of.seeds_only());
+  const recipe seeds = of.seeds_only();
+  const by_mode<palette> colors = derive(seeds);
   const palette &light = colors.in_light, &dark = colors.in_dark;
-  return detail::fingerprint_of(light, dark, detail::place_sets(detail::probes[0], light, dark),
-                                detail::place_sets(detail::probes[1], light, dark));
+  const std::uint32_t sum =
+      detail::fingerprint_of(light, dark, detail::place_sets(detail::probes[0], light, dark),
+                             detail::place_sets(detail::probes[1], light, dark));
+  if (seeds.widest() == gamut::srgb)
+    return sum;
+  return detail::with_wider(detail::with_wider(sum, seeds, light), seeds, dark);
 }
 
 } // namespace vtr::theme

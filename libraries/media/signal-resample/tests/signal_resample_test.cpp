@@ -18,6 +18,14 @@
 using namespace vtr::signal_resample;
 
 namespace {
+// How many frames of each pair of rates are held against the formula. An emulator
+// (CMakeLists.txt) works out `long double` in software, and would take over a minute.
+#ifdef SIGNAL_RESAMPLE_TESTS_EMULATED
+constexpr std::size_t formula_frames = 12;
+#else
+constexpr std::size_t formula_frames = 60;
+#endif
+
 struct pair {
   double from, to;
 };
@@ -123,12 +131,14 @@ TEST_CASE("resampler: each frame is the sum that the filter's formula says") {
                            {48000, 44100},
                            {8000, 11025.5},
                            {48000, 16000},
+                           {192000, 48000},
+                           {48000, 96000},
                            {1000, 7919},
                            {7919, 1000}}) {
     const auto heard = convert(in, rates);
     const long double low = std::min(rates.from, rates.to), scale = low / rates.from;
     double worst = 0;
-    for (std::size_t n = 0; n < heard.size(); n += 1 + heard.size() / 60) {
+    for (std::size_t n = 0; n < heard.size(); n += 1 + heard.size() / formula_frames) {
       long double sum = 0;
       for (std::size_t i = 0; i < in.size(); ++i)
         sum +=
@@ -141,6 +151,21 @@ TEST_CASE("resampler: each frame is the sum that the filter's formula says") {
     CHECK(worst > 0); // it is not compared with itself
   }
 }
+TEST_CASE("resampler: at a row of the table the weights are that row, as the curve has them") {
+  namespace detail = vtr::signal_resample::detail;
+  for (std::uint32_t row = 0; row < detail::places; ++row) {
+    const double part = static_cast<double>(row) / detail::places;
+    detail::filter_row room{}, beside{};
+    const auto& there = detail::weights(part, room);
+    const auto& near = detail::weights(part + 1e-9, beside);
+    CHECK(&there != &room && &near == &beside); // no curve is worked out where none is needed
+    float worst = 0;
+    for (std::size_t i = 0; i < there.size(); ++i)
+      worst = std::max(worst, std::fabs(there[i] - near[i]));
+    CHECK(worst < 2e-7f);
+  }
+}
+
 TEST_CASE("resampler: a tone stays as loud and as early as it was, with -130 dB beside it") {
   for (const pair rates : pairs) {
     const double low = std::min(rates.from, rates.to);

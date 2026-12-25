@@ -8,9 +8,11 @@
 #include <vtr/theme/derive.hpp>
 
 #include "../fuzz/check_link.hpp"
+#include "../studio/field.hpp"
 #include "../studio/link.hpp"
 #include "../studio/names.hpp"
 #include "../studio/notes.hpp"
+#include "../studio/screens.hpp"
 
 namespace theme = vtr::theme;
 using namespace theme::roles;
@@ -33,7 +35,7 @@ std::string link_of(const studio::design& what) {
 }
 studio::note_list notes_of(const studio::design& what) {
   const theme::recipe whole = what.built();
-  return studio::find_notes(whole, theme::derive(whole));
+  return studio::find_notes(whole, theme::derive_wide(whole));
 }
 int faults_of(const studio::note_list& notes) {
   int out = 0;
@@ -109,6 +111,10 @@ TEST_CASE("a link that the studio did not write is refused whole") {
                                       "seed=6d28d9&leave=accent.nothing",
                                       "seed=6d28d9&leave=accent.danger&leave=danger.accent",
                                       "seed=6d28d9&leave=series.danger",
+                                      "seed=6d28d9&pixel=yes",
+                                      "seed=6d28d9&pixel=no&pixel=no",
+                                      "seed=6d28d9&hdr=p3",
+                                      "seed=6d28d9&hdr=rec2020&hdr=rec2020",
                                       "seed=6d28d9&unknown=1",
                                       "seed=6d28d9&<b>=1"})
     if (read(link))
@@ -137,6 +143,10 @@ TEST_CASE("a link has as many given colors as a recipe holds, and none more") {
 TEST_CASE("the check of a link under the fuzzer finds what it is for") {
   CHECK(check_link(full).empty());
   CHECK(check_link("seed=6d28d9&").empty()); // refused, which is right
+  for (const std::string_view typed :
+       {"#62d", "rec2020 20c04a", "color(display-p3 0 .76 .43)", "oklch(99.9999% 0.00004 -30)",
+        "theme::oklch(0.70165, 0.22602, 158.12)", "color(rec2020 1 1 1)", "oklch(0.9 0.4 90)"})
+    CHECK_EQ(check_color(typed), std::string_view{});
 }
 
 TEST_CASE("a given color stands until it is taken back, in the form that it was given for") {
@@ -256,21 +266,141 @@ TEST_CASE("a chart with too many colors is offered the most that everyone can te
 TEST_CASE("the picture of a note has the colors that it is about") {
   const studio::design what = design_of("seed=6d28d9&light.text-soft=9a9a9a");
   const auto notes = notes_of(what);
+  const auto wide = theme::derive_wide(what.built());
   const auto colors = theme::derive(what.built());
   bool text_seen = false, button_seen = false;
   for (const studio::note& each : notes) {
-    const studio::sample shown = studio::show(each, colors[each.shown]);
-    CHECK_EQ(shown.front.code, colors[each.shown].find(each.found.first)->code);
-    CHECK_EQ(shown.behind.code, colors[each.shown].find(each.found.second)->code);
+    const studio::sample shown = studio::show(each, wide[each.shown], theme::gamut::rec2020);
+    CHECK_EQ(shown.front.value.code, colors[each.shown].find(each.found.first)->code);
+    CHECK_EQ(shown.behind.value.code, colors[each.shown].find(each.found.second)->code);
     text_seen = text_seen || shown.drawn == studio::sample::kind::text;
     if (shown.drawn != studio::sample::kind::button)
       continue;
     button_seen = true;
     CHECK(each.found.first == accent);
-    CHECK_EQ(shown.on_front.code, colors[each.shown].find(on_accent)->code);
+    CHECK_EQ(shown.on_front.value.code, colors[each.shown].find(on_accent)->code);
   }
   CHECK(text_seen);
   CHECK(button_seen);
+}
+
+TEST_CASE("a design takes colors beyond sRGB from a link, and gives the same link again") {
+  constexpr std::string_view link =
+      "seed=oklch-0.70165-0.22602-158.12&second=oklch-0.71474-0.23756-43.517"
+      "&dark.accent=oklch-0.69989-0.31889-158.136&css=oklch&pixel=no&hdr=rec2020&made=1234abcd";
+  CHECK_EQ(link_of(design_of(link)), link);
+  const studio::design what = design_of(link);
+  CHECK(what.look.seed.widest == theme::gamut::p3);
+  CHECK(what.no_pixel);
+  CHECK(what.rec2020_on_hdr);
+  for (const std::string_view other :
+       {"seed=oklch-0.70-0.2-158", "seed=oklch-0.4-0.2-30", "seed=oklch-0.70165-0.22602",
+        "seed=oklch-0.70165-0.92602-158.12", "seed=6d28d9&pixel=yes", "seed=6d28d9&hdr=p3",
+        "seed=6d28d9&pixel=no&pixel=no", "seed=oklch-0.70165-0.22602-458.12"})
+    if (read(other))
+      CHECK_EQ(other, std::string_view("(refused)"));
+}
+
+TEST_CASE("each kind of screen has the colors of its own theme, and the widest of a narrow one") {
+  const studio::design what = design_of("seed=oklch-0.70165-0.22602-158.12");
+  const auto wide = theme::derive_wide(what.built(), theme::light);
+  REQUIRE(wide.widest == theme::gamut::p3);
+  const auto on = [&](theme::gamut screen, const theme::role& who) {
+    const auto found = studio::color_on(wide, screen, who);
+    REQUIRE(found.has_value());
+    return found->css();
+  };
+  CHECK_EQ(on(theme::gamut::p3, accent).view(), "oklch(0.70165 0.22602 158.12)");
+  CHECK_EQ(on(theme::gamut::rec2020, accent).view(), on(theme::gamut::p3, accent).view());
+  CHECK_EQ(on(theme::gamut::srgb, accent).view(), wide.srgb.find(accent)->css().view());
+  CHECK_EQ(on(theme::gamut::p3, on_accent).view(), wide.srgb.find(on_accent)->css().view());
+  CHECK(!studio::color_on(wide, theme::gamut::p3, theme::role{"nothing"}));
+}
+
+TEST_CASE("a note says on which screens it is so, and is one for several kinds of screen") {
+  const studio::design both = design_of("seed=oklch-0.70165-0.22602-158.12&light.text-soft=9a9a9a");
+  const auto notes = notes_of(both);
+  REQUIRE(faults_of(notes) != 0);
+  CHECK(notes.items[0].on[0]);
+  CHECK(notes.items[0].on[1]);
+  CHECK_EQ(studio::numbers(notes.items[0]).view(), "Contrast 2.60. It needs 4.5.");
+  for (int i = 0; i < notes.count; ++i)
+    for (int j = 0; j < i; ++j)
+      CHECK(notes.items[i].shown != notes.items[j].shown ||
+            notes.items[i].found.first != notes.items[j].found.first ||
+            notes.items[i].found.second != notes.items[j].found.second ||
+            notes.items[i].found.what != notes.items[j].found.what ||
+            notes.items[i].found.who != notes.items[j].found.who);
+  studio::note one = notes.items[0];
+  one.on[1] = false;
+  CHECK_EQ(studio::numbers(one).view(), "Contrast 2.60. It needs 4.5. Only on sRGB screens.");
+  one.widest = theme::gamut::rec2020;
+  one.on[0] = false;
+  one.on[1] = one.on[2] = true;
+  CHECK_EQ(studio::numbers(one).view(),
+           "Contrast 2.60. It needs 4.5. Only on P3 and Rec. 2020 screens.");
+}
+
+TEST_CASE("the faults of a theme beyond sRGB have ways out for every kind of screen") {
+  for (const std::string_view link :
+       {"seed=oklch-0.70165-0.22602-158.12&both.accent=oklch-0.70165-0.22602-158.12"
+        "&both.on-accent=ffffff",
+        "seed=oklch-0.70165-0.22602-158.12&light.text-soft=oklch-0.70165-0.22602-158.12",
+        "seed=oklch-0.82978-0.46833-152.595&contrast=high&dark.text-soft=oklch-0.4-0.15-30"}) {
+    studio::design what = design_of(link);
+    auto notes = notes_of(what);
+    REQUIRE(faults_of(notes) != 0);
+    for (int left = faults_of(notes); left != 0;) {
+      const auto ways = studio::ways_out(what, what.built(), notes.items[0]);
+      REQUIRE(ways.count != 0);
+      CHECK(studio::take(what, notes.items[0], ways.items[0]));
+      notes = notes_of(what);
+      REQUIRE(faults_of(notes) < left);
+      left = faults_of(notes);
+    }
+  }
+}
+
+TEST_CASE("the very color is no way out where it would fail on P3 screens alone") {
+  using kind = theme::finding::kind;
+  // As the main button this one passes in the themes of sRGB and Rec. 2020, not in that of P3.
+  const studio::design what = design_of("seed=oklch-0.53249-0.22741-169.921");
+  const theme::recipe whole = what.built();
+  int seen = 0;
+  for (const studio::note& each : notes_of(what)) {
+    if (each.found.what != kind::faint && each.found.what != kind::wordless)
+      continue;
+    ++seen;
+    const auto wide = theme::derive_wide(whole, each.shown);
+    const auto exact = studio::color_on(wide, theme::gamut::rec2020, each.found.second);
+    const auto next = whole.instead(each.shown, each.found.first, *exact);
+    const auto then = theme::derive_wide(next, each.shown);
+    CHECK(theme::check(next, then.srgb).ok());
+    CHECK(!theme::check(next, then.p3).ok());
+    CHECK(theme::check(next, then.rec2020).ok());
+    for (const studio::way& out : studio::ways_out(what, whole, each))
+      CHECK(out.what != studio::way::kind::exact);
+  }
+  CHECK_EQ(seen, 2);
+}
+
+TEST_CASE("a color is written for the screen that shows it") {
+  using theme::gamut;
+  using theme::vision;
+  const theme::tone green = theme::p3(0x00ff00).exact.exact();
+  const theme::tone far = theme::rec2020(0x00ff00).exact.exact();
+  const auto css = [](const theme::tone& wanted, gamut on, vision who = vision::normal) {
+    return std::string(studio::as_shown(wanted, on, who).view());
+  };
+  const theme::tone violet = theme::tone_of(theme::hex(0x6d28d9));
+  CHECK_EQ(css(violet, gamut::p3), "#6d28d9");
+  CHECK_EQ(css(green, gamut::srgb), studio::color_field::nearest(green).css().view());
+  CHECK_EQ(css(green, gamut::p3), "color(display-p3 0.0001 0.9999 0.0001)");
+  CHECK(css(far, gamut::p3).starts_with("color(display-p3 0"));
+  CHECK(css(far, gamut::rec2020).starts_with("color(display-p3 -"));
+  CHECK_EQ(css(violet, gamut::srgb, vision::deutan),
+           theme::seen_by(theme::hex(0x6d28d9), vision::deutan).css().view());
+  CHECK(css(violet, gamut::p3, vision::deutan).starts_with("color("));
 }
 
 TEST_CASE("notes speak in a person's words") {

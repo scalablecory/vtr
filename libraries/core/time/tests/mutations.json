@@ -1,4 +1,12 @@
 [
+ {"file": "libraries/core/time/include/vtr/time/timer_heap.hpp", "from": "  timer_node(const timer_node&) = delete;", "to": "  timer_node(const timer_node&) = default;", "test": "time_test", "filter": "a node is neither copied", "why": "a node, whose links others point at, cannot be copied or moved into a new one"},
+ {"file": "libraries/core/time/include/vtr/time/timer_heap.hpp", "from": "  timer_node& operator=(const timer_node&) = delete;", "to": "  timer_node& operator=(const timer_node&) = default;", "test": "time_test", "filter": "a node is neither copied", "why": "a node cannot be assigned another's links"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "  duration operator*(F) const = delete;", "to": "  duration operator*(F) const;", "test": "time_test", "filter": "a floating value is no count", "why": "a duration is not scaled by a floating value"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "  duration operator/(F) const = delete;", "to": "  duration operator/(F) const;", "test": "time_test", "filter": "a floating value is no count", "why": "a duration is not divided by a floating value"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration nanoseconds(F) = delete;", "to": "duration nanoseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of nanoseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration microseconds(F) = delete;", "to": "duration microseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of microseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration milliseconds(F) = delete;", "to": "duration milliseconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of milliseconds"},
+ {"file": "libraries/core/time/include/vtr/time/time.hpp", "from": "duration seconds(F) = delete;", "to": "duration seconds(F);", "test": "time_test", "filter": "a floating value is no count", "why": "a floating value is no count of seconds"},
  {
   "file": "libraries/core/time/include/vtr/time/timer_heap.hpp",
   "from": "if (n.prev_->child_ == &n)",

@@ -403,13 +403,13 @@ TEST_CASE("the fingerprint is that of the seeds, whatever a recipe adds or overr
 
 TEST_CASE("a color outside sRGB is given as its nearest, and one with no numbers is a color") {
   const theme::given_color strong = vtr::color::color<vtr::color::display_p3>{0.0f, 1.0f, 0.0f};
-  CHECK(strong.outside);
+  CHECK(strong.widest == theme::gamut::p3);
   CHECK(hue_off(strong.value, 0x00ff00) < 6);
   const theme::given_color inside = vtr::color::color<vtr::color::oklch>{0.6f, 0.1f, 40.0f};
-  CHECK(!inside.outside);
+  CHECK(inside.widest == theme::gamut::srgb);
   const double no_number = std::numeric_limits<double>::quiet_NaN();
   const theme::given_color none = vtr::color::color<vtr::color::srgb, double>{no_number, 0, 0};
-  CHECK(none.outside);
+  CHECK(none.widest == theme::gamut::none);
   CHECK(none.value.code <= 0xffffffu);
 }
 
@@ -579,7 +579,7 @@ TEST_CASE("the rules and the checks are the same for another type of color") {
           .with(light, ground, 0xe0f0e0)
           .with(text_soft, 0x8a8f98)
           .with(success, 0x204010)
-          .with(track, theme::given_color(vtr::color::color<vtr::color::display_p3>{0, 1, 0}))
+          .with(track, theme::given_color(vtr::color::color<vtr::color::rec2020>{-1, 1, 0}))
           .add(track, theme::fixed(0x808080).seen_on(ground, 0.1))
           .add(note, theme::step(accent, on_accent, {-0.1, 0.1}).clear_of(warning))
           .add(lane, theme::distinct().clear_of(danger))};

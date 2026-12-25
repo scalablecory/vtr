@@ -181,6 +181,30 @@ def parse_disk_text(text):
     return int(offset), wanted.encode()
 
 
+def parse_bound(text):
+    """--at-most's argument: (the regex, whose group 1 is a number; the most it may be)."""
+    pattern, eq, most = text.rpartition('=')
+    try:
+        if not eq or re.compile(pattern).groups != 1 or not most.isdigit():
+            raise ValueError
+    except (re.error, ValueError):
+        raise argparse.ArgumentTypeError('%r is not REGEX=N with one group in REGEX' % text)
+    return pattern, int(most)
+
+
+def over_bound(output, bounds):
+    """[what is wrong] with the numbers in `output`: one over its bound, or none there."""
+    wrong = []
+    for pattern, most in bounds:
+        found = re.findall(pattern, output, re.MULTILINE)
+        if not found:
+            wrong.append('no number matches %r' % pattern)
+        for n in found:
+            if not n.isdigit() or int(n) > most:
+                wrong.append('%s is over %d: %r' % (n, most, pattern))
+    return wrong
+
+
 def disk_lacks(path, texts):
     """The first of `texts` (offset, bytes) that the image does not hold, as a message."""
     with open(path, 'rb') as f:
@@ -450,7 +474,7 @@ class Guest:
                  serial=0, drives=(), nvme_drives=(), input_text=None, input_after=None,
                  sd_mib=0, monitor=False, blockdevs=(), own_group=False, no_vga=False,
                  vhdx=False, pause_after=None, pause_seconds=0.0, flash_mib=0, far_cores=None,
-                 options=(), blank_mib=0, disk_texts=(), more_netdevs=()):
+                 options=(), blank_mib=0, disk_texts=(), more_netdevs=(), icount=False):
         self.pause_after = re.compile(pause_after) if pause_after else None
         self.pause_seconds = pause_seconds
         self.tmp = run_dir.make('qemu')
@@ -476,6 +500,8 @@ class Guest:
                            devices=devices, dtb=dtb, serial=serial, drives=drives,
                            nvme_drives=nvme_drives, sd_card=sd_card, flash=self.flash,
                            far_cores=far_cores)
+        if icount:
+            cmd += ['-icount', 'shift=0']
         for b in blockdevs:
             cmd += ['-blockdev', b]
         for n in more_netdevs:
@@ -690,6 +716,14 @@ def arg_parser():
     ap.add_argument('--forbid', action='append', default=[],
                     help='a regex (multiline: ^ and $ match at each line) the output must '
                          'not match')
+    ap.add_argument('--icount', action='store_true',
+                    help='cortex-m and riscv32: the guest\'s clock moves on by 1 ns for each '
+                         'instruction (-icount shift=0), so its times are instructions, the '
+                         'same in every run')
+    ap.add_argument('--at-most', action='append', default=[], metavar='REGEX=N',
+                    type=parse_bound,
+                    help='the number that the one group of REGEX matches (multiline) is at '
+                         'most N; a REGEX that matches nothing fails (repeatable)')
     ap.add_argument('--timeout', type=float, default=60)
     ap.add_argument('--netdev', help='a QEMU -netdev with id n0 (the board NIC or virtio-net)')
     ap.add_argument('--expect-status', type=int, default=SUCCESS)
@@ -801,6 +835,8 @@ def main(argv=None):
     input_text = args.input.encode().decode('unicode_escape') if args.input else None
     if (args.screen_text or args.save_screen) and not args.screendump_after:
         ap.error('--screen-text and --save-screen read the --screendump-after picture')
+    if args.icount and args.arch not in ('cortex-m', 'riscv32'):
+        ap.error('--icount is for cortex-m and riscv32')
     if args.no_vga and args.arch != 'x86_64':
         ap.error('--no-vga is for x86-64 (the other machines have no default display)')
     if args.vhdx and args.arch != 'x86_64':
@@ -833,7 +869,7 @@ def main(argv=None):
               no_vga=args.no_vga, vhdx=args.vhdx, pause_after=args.pause_after,
               pause_seconds=args.pause_seconds, flash_mib=args.flash_check,
               far_cores=args.far_cores, options=args.drive, blank_mib=args.blank_disk,
-              disk_texts=args.disk_text, more_netdevs=args.more_netdev)
+              disk_texts=args.disk_text, more_netdevs=args.more_netdev, icount=args.icount)
     try:
         if args.serve:
             return serve(g, args.forward)
@@ -857,6 +893,9 @@ def main(argv=None):
             if m:
                 print('qemu_run: forbidden output: %r matched %r' % (f, m.group(0)[:200]))
                 ok = False
+        for problem in over_bound(g.output, args.at_most):
+            print('qemu_run: ' + problem)
+            ok = False
         if args.flash_check and status is not None:
             problem = nor_flash.problem_after(g.flash, args.flash_check)
             if problem:

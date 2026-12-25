@@ -182,9 +182,10 @@ does, on a network inside the program.
 
 The object is a little over five kilobytes. A lookup that waits for a server takes about
 5 kilobytes for its coroutines and a buffer of 4; one that the hosts file answers takes
-no buffer. The hosts file stays in memory, and is searched from its start each time, so
-one with a hundred thousand lines against advertisements makes itself felt
-([README](README.md#limits-and-frames)).
+no buffer. The hosts file stays in memory. One with a hundred thousand lines against
+advertisements takes 1.6 MB besides its text, and answers as fast as a short one. The
+first lookup after such a file changed waits about 20 ms, and your loop goes on meanwhile
+([README](README.md#ownership-cancellation-allocation)).
 
 ## Where it stands
 
