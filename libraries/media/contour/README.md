@@ -98,11 +98,14 @@ per-test evidence, the reports and the composition spec that holds the model's m
 
 ## Benchmarks
 
-`contour_bench` waits for a quiet machine. Until then, one run on an AMD Ryzen 9 5950X with a
-load of about 8, GCC 14 at `-Og` and Clang 20 with optimization:
+`contour_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang,
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.82 to
+1.23):
 
-| | GCC | Clang |
-|---|---|---|
-| both knobs turned | 13.7 µs | 8.5 µs |
-| 1 ms of stereo at 48 kHz | 2.3 µs | 1.0 µs |
-| the same, both knobs turned before each block | 18.6 µs | 9.5 µs |
+| | time |
+|---|---|
+| both knobs turned | 7.6 µs |
+| 1 ms of stereo at 48 kHz | 0.90 µs |
+| the same, both knobs turned before each block | 8.6 µs |
+
+So a block of 1 ms with both knobs turned before it takes 0.9% of its time.

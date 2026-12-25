@@ -1107,9 +1107,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `tests/drbg_test.cpp`, `tests/ecdsa_test.cpp`, `tests/ed25519_test.cpp`,
         `tests/hash_test.cpp`, `tests/mp_test.cpp`, `tests/rsa_test.cpp`,
         `tests/x25519_test.cpp`.
-      - [ ] MEASURE: the time of `crypto_bench`'s "aes-128-gcm (cpu) seal of 64 bytes" in a
-            quiet window, at cfca41241 against 36a483949: the check for overlapping bytes
-            (decision 0242 item 3) adds 29 instructions to 1,080. It blocks nothing.
+      - [x] The check for overlapping bytes (decision 0242 item 3) costs no time that
+            shows (2026-12-25): a seal of 64 bytes takes 87.2 ns at cfca41241 and 87.3 at
+            36a483949, for 29 instructions more on 1,080.
 - [ ] `x509` ([guide](../libraries/security/x509/USAGE.md)): a certificate file read as it
       lies on the disk, errors that name the certificate, and a device's own certificate in
       one call. Target example: examples/x509_first.cpp, and examples/x509_device.cpp: both
@@ -2045,8 +2045,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
   - [ ] The EBU's test signals 7 and 8, and the recordings of ITU-R BS.2217, are not tried
         against `loudness`: they have to be fetched, and their licences looked at.
   - [ ] No loudness range (LRA, EBU Tech 3342).
-- [ ] First numbers of `audio_bench` and `audio_meter_bench`, on a quiet machine, into the
-      READMEs of `audio` and `audio-meter`.
+- [x] First numbers of `audio_bench` and `audio_meter_bench`, on a quiet machine, in the
+      READMEs of `audio` and `audio-meter` (2026-12-25), and those of `contour_bench`.
 
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
@@ -2104,7 +2104,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `limiter{.ceiling = -1_dB}`, which turns down only the peaks.
       - [x] `to_rate(48_kHz)`, and a `player` that takes sounds of any rate.
       - [ ] Echo and reverb want memory of the caller's in a chain (0247, "Not now").
-      - [ ] Its times in the README, from a quiet machine (`audio_bench`).
+      - [x] Its times in the README, from a quiet machine (`audio_bench`, 2026-12-25).
       - Held by the release check: `tests/audio_chain_test.cpp`.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
@@ -2181,7 +2181,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
       and 22; the target program is `examples/resample_card.cpp`).
       - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
-      - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
+      - [x] Its times in the README, from a quiet machine (`signal_resample_bench`,
+            2026-12-25).
       - [ ] A processor without a floating-point unit wants a shorter filter.
       - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
