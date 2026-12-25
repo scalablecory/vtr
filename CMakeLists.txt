@@ -18,6 +18,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     vtr_require(${c})
   endforeach()
   add_subdirectory(tests/wasm)
+  add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
   return()
 endif()
 

@@ -1,0 +1,228 @@
+#include "link.hpp"
+
+#include <cstddef>
+#include <vtr/charconv/hex.hpp>
+
+#include "names.hpp"
+
+namespace studio {
+
+namespace {
+constexpr std::string_view harmonies[] = {"analogous", "triad", "split", "opposite"};
+constexpr theme::harmony usual_harmony = theme::harmony::split_complement;
+
+void add_code(link_text& out, std::uint32_t code, std::size_t digits) noexcept {
+  char buffer[8]{};
+  out.add({buffer, vtr::charconv::format_hex(code, buffer, digits)});
+}
+
+// The text before the first `mark`, which is taken off `rest` with the mark; all of it when
+// there is none.
+std::string_view cut(std::string_view& rest, char mark) noexcept {
+  const std::size_t at = rest.find(mark);
+  const std::string_view out = rest.substr(0, at);
+  rest = at == std::string_view::npos ? std::string_view() : rest.substr(at + 1);
+  return out;
+}
+
+// Exactly `digits` lower-case digits, as write_link writes them.
+std::optional<std::uint32_t> read_code(std::string_view text, std::size_t digits) noexcept {
+  if (text.size() != digits)
+    return std::nullopt;
+  for (const char c : text)
+    if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
+      return std::nullopt;
+  const auto code = vtr::charconv::hex_to_integer<std::uint32_t>(text);
+  return code ? std::optional(*code) : std::nullopt;
+}
+
+std::optional<where> read_where(std::string_view text) noexcept {
+  if (text == "light")
+    return where::light;
+  if (text == "dark")
+    return where::dark;
+  if (text == "both")
+    return where::both;
+  return std::nullopt;
+}
+
+// The two roles of "accent.danger"; no names when it is no pair.
+struct pair {
+  theme::role first{}, second{};
+};
+theme::role role_named(std::string_view name) noexcept {
+  if (name == series.name)
+    return series;
+  const named_role* const known = find_role(name);
+  return known != nullptr ? known->who
+         : name == theme::roles::brand.name ? theme::roles::brand
+         : name == theme::roles::partner.name ? theme::roles::partner
+                                              : theme::role{};
+}
+std::optional<pair> read_pair(std::string_view text) noexcept {
+  const theme::role first = role_named(cut(text, '.')), second = role_named(text);
+  if (first.name.empty() || second.name.empty())
+    return std::nullopt;
+  return pair{first, second};
+}
+
+// Puts one part, "key=value", in the design. False for one that write_link would not write
+// there, a second one of a kind included.
+bool take_part(linked& to, std::string_view part) noexcept {
+  design& what = to.what;
+  theme::recipe& look = what.look;
+  const std::string_view key = cut(part, '='), value = part;
+  if (key == "second") {
+    const auto code = read_code(value, 6);
+    if (!code || look.has_second || look.turn != usual_harmony)
+      return false;
+    look = look.partner(theme::given_color(*code));
+    return true;
+  }
+  if (key == "harmony") {
+    if (look.has_second || look.turn != usual_harmony)
+      return false;
+    for (std::size_t i = 0; i < std::size(harmonies); ++i)
+      if (value == harmonies[i])
+        look.turn = static_cast<theme::harmony>(i);
+    return look.turn != usual_harmony;
+  }
+  if (key == "contrast") {
+    const bool fits = value == "high" && look.wanted != theme::level::high;
+    look.wanted = theme::level::high;
+    return fits;
+  }
+  if (key == "series") {
+    if (value.size() != 1 || what.charted != 0 || value[0] < '0' + fewest_series ||
+        value[0] > '0' + most_series)
+      return false;
+    chart(what, value[0] - '0');
+    return true;
+  }
+  if (key == "pin") {
+    const bool fits = value == "1" && !what.pinned;
+    what.pinned = true;
+    return fits;
+  }
+  if (key == "made") {
+    const auto code = read_code(value, 8);
+    if (!code || *code == 0 || to.made != 0)
+      return false;
+    to.made = *code;
+    return true;
+  }
+  if (key == "leave") {
+    const auto named = read_pair(value);
+    return named && !look.exempts(named->first, named->second) &&
+           leave(what, named->first, named->second);
+  }
+  std::string_view name = key;
+  const auto in = read_where(cut(name, '.'));
+  const named_role* const who = find_role(name);
+  const auto code = read_code(value, 6);
+  if (!in || who == nullptr || !code || look.replacements.count == look.replacements.most)
+    return false;
+  const bool now[2] = {*in != where::dark, *in != where::light};
+  for (const theme::replacement& each : look.replacements)
+    if (each.who == who->who && each.in[0] == now[0] && each.in[1] == now[1])
+      return false;
+  look.replacements.add({who->who, theme::hex(*code), {now[0], now[1]}});
+  return true;
+}
+} // namespace
+
+std::string_view name_of(theme::harmony which) noexcept {
+  return harmonies[static_cast<std::size_t>(which)];
+}
+
+link_text write_link(const design& what, std::uint32_t made) noexcept {
+  const theme::recipe& look = what.look;
+  link_text out;
+  out.add("seed=");
+  add_code(out, look.seed.value.code, 6);
+  if (look.has_second) {
+    out.add("&second=");
+    add_code(out, look.second_seed.value.code, 6);
+  } else if (look.turn != usual_harmony) {
+    out.add("&harmony=").add(name_of(look.turn));
+  }
+  if (look.wanted == theme::level::high)
+    out.add("&contrast=high");
+  for (const theme::replacement& each : look.replacements) {
+    out.add(!each.in[1] ? "&light." : !each.in[0] ? "&dark." : "&both.");
+    out.add(each.who.name).add("=");
+    add_code(out, each.color.value.code, 6);
+  }
+  if (what.charted != 0)
+    out.add("&series=").add_number(static_cast<std::uint64_t>(what.charted));
+  for (const theme::exemption& each : look.exemptions)
+    out.add("&leave=").add(each.first.name).add(".").add(each.second.name);
+  if (what.pinned)
+    out.add("&pin=1");
+  out.add("&made=");
+  add_code(out, made, 8);
+  return out;
+}
+
+std::optional<linked> read_link(std::string_view text) noexcept {
+  if (text.ends_with('&'))
+    return std::nullopt;
+  std::string_view first = cut(text, '&');
+  const std::string_view key = cut(first, '=');
+  const auto seed = read_code(first, 6);
+  if (key != "seed" || !seed)
+    return std::nullopt;
+  std::optional<linked> out(std::in_place);
+  out->what.look = theme::from(theme::given_color(*seed));
+  while (!text.empty())
+    if (!take_part(*out, cut(text, '&')))
+      return std::nullopt;
+  if (out->what.charted == 0) // a pair names a set that is not there
+    for (const theme::exemption& each : out->what.look.exemptions)
+      if (each.first == series || each.second == series)
+        return std::nullopt;
+  return out;
+}
+
+bool undo_part(design& in, std::string_view part) noexcept {
+  const design before = in;
+  theme::recipe& look = in.look;
+  if (part == "second" || part == "harmony") {
+    look = look.partner(usual_harmony);
+    return before.look.has_second || before.look.turn != usual_harmony;
+  }
+  if (part == "contrast") {
+    look.wanted = theme::level::standard;
+    return before.look.wanted != look.wanted;
+  }
+  if (part == "series") {
+    chart(in, 0);
+    return before.charted != 0;
+  }
+  if (part == "pin") {
+    in.pinned = false;
+    return before.pinned;
+  }
+  if (part.starts_with("leave=")) {
+    const auto named = read_pair(part.substr(6));
+    return named && look_again(in, named->first, named->second);
+  }
+  const auto form = read_where(cut(part, '.'));
+  const named_role* const who = find_role(part);
+  if (!form || who == nullptr)
+    return false;
+  // The line alone: a color for both forms and one for this form are two lines.
+  for (int i = 0; i < look.replacements.count; ++i) {
+    const theme::replacement& each = look.replacements.items[i];
+    if (each.who != who->who || each.in[0] != (*form != where::dark) ||
+        each.in[1] != (*form != where::light))
+      continue;
+    for (int k = i + 1; k < look.replacements.count; ++k)
+      look.replacements.items[k - 1] = look.replacements.items[k];
+    --look.replacements.count;
+    return true;
+  }
+  return false;
+}
+
+} // namespace studio
