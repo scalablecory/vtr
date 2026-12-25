@@ -410,7 +410,8 @@ if (const auto scale = points.fit())
   unknowns). It says how far the line misses the points that it was made from, not how
   wrong one new answer can be; the guide and the programs use those words. With as many
   points as unknowns nothing is known about it, and it is infinite. So a limit then
-  refuses, where 0 would look perfect.
+  refuses, where 0 would look perfect. That holds for two points of weight 4 as well, and
+  for points whose weights add up to no more than the unknowns.
 - **24. `line_fitter`, `polynomial_fitter<2>` and `linear_fitter<2>`** take one point at a
   time and hold a triangle of at most (unknowns + 1)² numbers, however many points come.
   They add each by rotations (Givens), so the condition number is not squared. The
@@ -418,8 +419,10 @@ if (const auto scale = points.fit())
   milliseconds since 1970 no longer lose their digits, a trap that the guide has to warn
   of today. `lstsq` stays below them, for equations of another shape.
 - **25. `nnls` says `full_rank`:** the columns are independent, so its answer is the only
-  one. False means that there may be others. It is found with one more factorization,
-  whose cost to `estimation`, the only caller, is measured.
+  one. False means that there may be others. It is found with one more factorization.
+  `estimation`'s `fit_noise`, the only caller, does not read it and pays 318 bytes with
+  Clang and 38 with GCC (`-Os`), and 57,134 instructions for a fit of 12 points in place
+  of 51,433. That is once for each characterization of a clock.
 
 ### What each new call does when it cannot
 
@@ -432,7 +435,7 @@ are measured the same way, against a program that has a panic already (GCC: 2,57
 parsers of a program share, 1,100 bytes with Clang and 2,100 with GCC. Of Clang's 2,246,
 the seven texts of the rules are 318, joining the bytes at a cut about 420, the loop over
 the pieces about 430, and the compiled `step` with its `until` about 560. `wide`'s and
-`linalg`'s are above their goals (GCC: 733, 449, 297; 1,975, 2,076, 3,081): the goals had
+`linalg`'s are above their goals (GCC: 733, 449, 297; 2,023, 3,020, 3,126): the goals had
 been written without a trial. The first `wide::text` took 2,326, since it brought the
 division by a number of any length along.
 
@@ -448,7 +451,7 @@ division by a number of any length along.
 | `wide::to<T>` | no value | does not compile | | 123 from 256 bits to 64 |
 | `chi2_test` | | no value for a NaN, a negative count, an `expected` that is not above 0, or no degree of freedom left | no value, also for counts that are all 0 | ~300 beside `chi2_sf` |
 | `share_interval` | | no value for a NaN, `yes` outside 0 to `asked`, a confidence outside 0 to 1 | no value for nobody asked | ~300 beside `normal_quantile` |
-| `fit_line` and the other fits | no value for an overflow | no value | no value | 1,783 for a line, 2,030 for a parabola, 3,191 for two inputs |
+| `fit_line` and the other fits | no value for an overflow | no value | no value | 1,802 for a line, 2,047 for a parabola, 3,226 for two inputs |
 | `sinf` and the others | infinite, as C has it | NaN | | ~200 to 900 each |
 
 ## How a duration becomes a text

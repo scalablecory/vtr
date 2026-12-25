@@ -728,19 +728,25 @@ Each batch of 12l appends its components' items under its own heading below.
         wanted the same functions for `float`.
       - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
         nothing is worked around.
-- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
-      that say when they are none. Target example: examples/linalg_target.cpp (new): the
-      scale with `fit_line`, an optional and a limit in grams.
-      - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
-        `fit_polynomial<2>`.
-      - `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: wanted a
-        `std::optional`, and a `typical_miss()` in the unit of the measurements.
-      - "`converged` does not mean that there is one answer." breaks 2: wanted a
-        `full_rank` in the result of `nnls`, too.
-      - Holds 3: any small shape, constants included.
+- [x] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
+      that say when they are none (decision 0253 items 22 to 25). Target example:
+      examples/linalg_first.cpp, the scale with `fit_line`, an optional and a limit in
+      grams; with linalg_disk.cpp, points that come one at a time, and linalg_wire.cpp, in
+      which `parse`, `charconv` and `linalg` work together. A second reader first called
+      it an informed demo: the guide did not say that the scale of the weights matters,
+      nor where `lstsq`'s answer is.
+      - Holds 1: `fit_line(readings, grams)` is called like a function.
+      - Holds 2: a fit is an optional, `typical_miss()` is in the unit of the
+        measurements, and `nnls` says with `full_rank` whether its answer is the only one.
+      - Holds 3: any small shape, points in a list of any length or one at a time,
+        constants included.
       - Holds 4: amounts that cannot be negative, solvers and a Kalman filter's update are
         more than a reader expects of one header.
       - Holds 5: nothing is worked around.
+  - [ ] How wrong one new answer of a fit can be (`typical_miss()` does not say it): it
+        needs Student's t distribution, which `fmath` does not have.
+  - [ ] A line's fit is 1,802 bytes of code with Clang and 2,023 with GCC (x86-64, `-Os`),
+        where decision 0253 hoped for about 900.
   - [x] `nnls` ends where the data fit, and `lstsq`'s rank test ignores the columns' units
         and order. Of 199,998 exact problems 20,279 were reported as not converged and 12
         were wrong (branch `math-defects`, 2026-12-24; `linalg_test`).

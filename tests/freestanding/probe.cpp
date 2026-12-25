@@ -42,6 +42,7 @@
 #include <vtr/io/slot_awaiter.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/within.hpp>
+#include <vtr/linalg/fit.hpp>
 #include <vtr/parse/feeder.hpp>
 #include <vtr/parse/word.hpp>
 #include <vtr/pools/buffer_pool.hpp>
@@ -49,6 +50,7 @@
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/sync.hpp>
 #include <vtr/time/timer_heap.hpp>
+#include <vtr/wide/text.hpp>
 
 #if __STDC_HOSTED__
 #error "probe must be compiled freestanding"
@@ -124,6 +126,30 @@ int listed(vtr::buffer_pool& pool) {
   return added ? static_cast<int>(numbers.size() + text.size()) : 0;
 }
 } // namespace
+
+// A wide number from a text, back to one, and into a register.
+extern "C" std::size_t vtr_freestanding_wide(const char* digits, std::size_t size) {
+  const auto typed = vtr::wide::from_text<vtr::wide::int256>({digits, size});
+  if (!typed)
+    return 0;
+  return vtr::wide::text(*typed).size() + vtr::wide::to<std::uint32_t>(*typed).value_or(0);
+}
+
+// The three fits, each from points that come one at a time.
+extern "C" double vtr_freestanding_fit(const double* points, std::size_t count) {
+  vtr::linalg::line_fitter line({.typical_miss_below = 2.0});
+  vtr::linalg::polynomial_fitter<2> curve;
+  vtr::linalg::linear_fitter<2> mixture({.through_zero = true});
+  for (std::size_t i = 0; i + 3 <= count; i += 3) {
+    line.add(points[i], points[i + 1]);
+    curve.add(points[i], points[i + 1], points[i + 2]);
+    mixture.add({points[i], points[i + 1]}, points[i + 2]);
+  }
+  const auto straight = line.fit();
+  const auto bent = curve.fit();
+  const auto mixed = mixture.fit();
+  return straight && bent && mixed ? (*straight)(1) + bent->coefficient(2) + (*mixed)(1, 2) : 0.0;
+}
 
 extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;
