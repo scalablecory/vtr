@@ -231,6 +231,11 @@ the owner.
         hardware offload are not in the pages that were read.
       - Which headers and import libraries the `windows-clang` toolchain has. The
         interfaces are implemented here, not taken from Microsoft's sample base class.
+      - [ ] Written as a proposal: decision 0254. The lead's answer on it is open.
+      - [ ] What reading could not settle, and the virtual machine must: whether Windows
+            takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
+            and which signature the engine asks for. The record has the experiment as a
+            list of steps, and what we do in each outcome.
 - [ ] The adapter: `IAudioProcessingObject`, `IAudioProcessingObjectConfiguration`,
       `IAudioProcessingObjectRT`, `IAudioSystemEffects3` and
       `IAudioProcessingObjectNotifications`, with the class factory. What holds:
@@ -241,7 +246,9 @@ the owner.
         that cannot go on passes the sound through unchanged. Windows turns effects off for
         an output after ten failures, so a refusal is told apart from a fault.
       - Float32 at the engine's rate, with the channel counts and rates that the chain
-        takes; for any other it says so at the format question, never by silence.
+        takes. Another rate or more channels pass through unchanged, and the effect shows
+        as off and says why: a refusal would count towards the ten failures, which turn
+        the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
