@@ -2161,8 +2161,31 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.
-    - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
-          the same waterfall and evolving lines.
+    - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
+          `/waterfall.js`, 3,439 bytes, held to decision 0116's 3,584 by its generated
+          header's `static_assert`) draws the display's lanes and zones from `/log`'s
+          events, which already carry what it needs: each line as the console writes it,
+          an operation's mark, id, elapsed time and parent (`vtr/log/console.hpp`). So
+          `/log` gained nothing, and a build without the event log has neither route. By
+          the display's rules: a lane per category, a bar per operation over the last 4 s,
+          whole with a bright head while live, at 0.3 once ended, 3 sub-rows and "+N", "N
+          live"; the Web, Network and Time zones, a row per operation or event with its
+          mark (ring, check, cross, dot), what its end said and its time, a live row kept
+          when a zone trims to 9. Colours from the theme's `--lane-N` and `--track`
+          (colors.cpp's sheet gained `track` and `lane`). hello_web against the merge
+          base, with the batch's other items: kvm-x86_64 .text +3,568, .rodata +2,656,
+          .bss -36,864; qemu-aarch64 .text +2,048, .rodata +2,664; hello_minimal and
+          web_app_uefi +0 on both. Tests: test_screenshots_dashboard's "the operations
+          panel draws the log's operations by lane and zone" (console lines over a
+          stand-in `/log` in headless Chromium: each zone's rows, a live bar's pixel, an
+          ended bar's 0.3 blend, an empty lane's track) and "... needs its script";
+          hello_web_twin's "the operations panel's script is served as JavaScript ...".
+      - [ ] `dashboard.png` predates the panel: the next retake (a quiet window) shows
+            it, and its caption in `screenshots.py`'s SHOTS names it then.
+      - [ ] A live bar takes the first sub-row no live bar holds, drawn over the ended
+            bars there; the display instead sends those ended bars to "+N".
+      - [ ] Times come from the lines' own stamps, so a stream that switches from uptime
+            to UTC (NTP's first step) starts its window again.
     - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
           be even better?"): a QR code for `http://vtr.local` on the display, with a
           visitor's own request highlighted when it lands; the core's busy share beside

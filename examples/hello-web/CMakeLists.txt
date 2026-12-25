@@ -46,6 +46,21 @@ inline constexpr std::string_view log_js = R\"vtrpage(@log_js_text@)vtrpage\";
 static_assert(log_js.size() <= 3584, \"log.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The operations panel's script (12g j4): waterfall.js embedded as
+# <hello_web/waterfall_js.hpp> (hello_web::waterfall_js), served at /waterfall.js, bounded as
+# the page is. It draws the display's lanes and zones from the log panel's /log feed.
+set(waterfall_js ${CMAKE_CURRENT_SOURCE_DIR}/waterfall.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${waterfall_js})
+file(READ ${waterfall_js} waterfall_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/waterfall_js.hpp CONTENT
+  "// Generated from examples/hello-web/waterfall.js by its CMakeLists.txt: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view waterfall_js = R\"vtrpage(@waterfall_js_text@)vtrpage\";
+static_assert(waterfall_js.size() <= 3584, \"waterfall.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Clock and chart script, separate from the styled page; the same response bound.
 set(dashboard_js ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.js)

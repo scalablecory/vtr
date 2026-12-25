@@ -266,11 +266,12 @@ Components:
   `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
   `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
   `fake_cdp_browser.py`) and `test_screenshots_dashboard.py` (the real page and scripts in
-  headless Chromium against a local stand-in for the image; about 25 s) (fixtures, no
-  QEMU), mutations `tools/tests/screenshots_mutations.json`, 152 entries: two expected
-  survivors, the run's traffic start (recorded only under QEMU) and the dashboard's wait
-  on its log lines (the fixture's lines always come before the server panel's refresh,
-  which is waited on too).
+  headless Chromium against a local stand-in for the image, the operations panel's lanes
+  and zones drawn from console lines; about 30 s) (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 179 entries, four expected survivors, each
+  with its reason in its `why` (among them the run's traffic start, recorded only under
+  QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
+  the server panel's refresh, which is waited on too).
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

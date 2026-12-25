@@ -1,8 +1,8 @@
 // hello-web's twin: /metrics (decision 0116 amendments A1 and A3), the host's counters and
 // memory gauges as JSON through the host view the simulated host binds for web::metrics,
 // the pool registry they read, and the dashboard's
-// panel script at /metrics.js, and the log panel's at /log.js (amendment A2). The fixture is
-// twin.hpp's.
+// panel script at /metrics.js, the log panel's at /log.js (amendment A2) and the operations
+// panel's at /waterfall.js. The fixture is twin.hpp's.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +10,7 @@
 #include <hello_web/dashboard.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
+#include <hello_web/waterfall_js.hpp>
 #include <string>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
@@ -277,6 +278,24 @@ TEST_CASE("hello-web twin: the log panel's script is served as JavaScript and th
   CHECK(hello_web::log_js.find("new EventSource('/log')") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<script src="/log.js">)") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<pre id="l")") != std::string_view::npos);
+}
+
+TEST_CASE("hello-web twin: the operations panel's script is served as JavaScript and the "
+          "page loads it after the log panel's") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto js = t.request("/waterfall.js");
+  CHECK_EQ(js.code, 200);
+  CHECK_EQ(js.field("Content-Type"), "text/javascript; charset=utf-8");
+  CHECK_EQ(js.body, hello_web::waterfall_js);
+  // It listens on the log panel's feed, so it loads after log.js.
+  CHECK(hello_web::waterfall_js.find("feed.addEventListener") != std::string_view::npos);
+  const std::size_t log = hello_web::dashboard.find(R"(<script src="/log.js">)");
+  const std::size_t ops = hello_web::dashboard.find(R"(<script src="/waterfall.js">)");
+  REQUIRE(log != std::string_view::npos);
+  REQUIRE(ops != std::string_view::npos);
+  CHECK(log < ops);
+  CHECK(hello_web::dashboard.find(R"(<canvas id="wc")") != std::string_view::npos);
 }
 
 namespace {

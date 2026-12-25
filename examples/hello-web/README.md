@@ -38,7 +38,9 @@ panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log
 live log as server-sent events (`web::live_log{}`, amendments A2 and A4: each console line
 as an event named for its level, an error line's "err", "dropped" with the count a stalled
 reader missed), which the log panel shows through `/log.js` (`log.js`, embedded the same
-way), `/cert`, the fingerprint and key pin of the certificate the host made, and two
+way) and the operations panel through `/waterfall.js` (`waterfall.js`: the display's
+lanes and zones, a bar and a row per operation, drawn from the same lines), `/cert`, the
+fingerprint and key pin of the certificate the host made, and two
 routes that fail: `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises
 a `vtr::failure`, which `fail` wraps in its own `order_failed` (`std::throw_with_nested`),
 `/fail/plain` throws an exception of its own whose what() holds markup. Responses carry
@@ -336,7 +338,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   heap where the build has one, the arenas; a load of five held connections seen as five
   more conn buffers leased, and none once they end) and the pool registry past its first
   page and with its page source refusing (the pools left out in `pools_unlisted`, those
-  listed kept), `/metrics.js` and `/log.js` as JavaScript, and a view with no hooks answering 404;
+  listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
+  loading the operations' after the log's), and a view with no hooks answering 404;
   `/now` 503 with Retry-After and no Date until the first step, then the servers' time
   within a second as JSON (its quality, stratum, offset and age) and Date on every
   response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with four

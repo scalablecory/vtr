@@ -40,31 +40,29 @@ so a run under load shows them slow and uneven. docs/README.md records the load 
 end. --unlocked takes a draft without the lock, and docs/README.md says so: such a set is for
 looking at, not for committing. Then in an unprivileged network namespace (the lab of
 examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org, and
-as time.local at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it) boots
-it under QEMU with `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's
-web::zoned_display at scale 1, its waterfall and three zones with room for a dozen lines in
-the Web zone; an image with text_grid's log there has 50 rows). The live log's /log stream is
-held open through the traffic (HeldStream), an operation in flight beside the requests. From the
-display's first
-picture it takes a QMP screendump every --interval seconds (0.25). It waits for NTP's first
-adjustment, logged as the clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC
-follows the host's clock, so it is usually a slew). It then drives TRAFFIC; live modes wait for
-distinct-server queries and ensemble acquisition and refinement after the HTTP requests, before
-taking their final pictures. TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the
-HTTP/2 requests on one connection (one handshake line, then its requests), with HTTP/3 GETs on UDP
-443 among them (aioquic's client, examples/hello-web/tests/h3_client.py, a QUIC connection a step;
-without aioquic's Python a run whose traffic has HTTP/3 steps refuses before booting,
-http3_interpreter), JSON GETs and POSTs, a 404, a 400 and the
-two failing routes. Then, the console quiet, the last screendump; and each failing route's page
-(fetched as text/html during the traffic) rendered by headless Chromium (Playwright's, in
-~/.cache/ms-playwright) or else `firefox --headless` at --page-width pixels, cropped to its content.
-Last, the dashboard: GET / loaded live in headless Chromium (driven over its DevTools pipe, cdp.py)
---dashboard-width pixels wide, waited on until the page's script has filled each panel (PANELS: the
-clock, the NTP sources, both stability charts, the server panel and LOG_LINES lines of the log over
-SSE; up to --dashboard-wait seconds, 360: the charts need regularly spaced phase measurements), then
-DASHBOARD_TRAFFIC driven until the server panel and the log show it, and the page taken whole. Any
-script exception, console error, failed request or status of 400 or more on the page fails the run,
-naming each.
+as time.local at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it) boots it
+under QEMU with `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's web::zoned_display
+at scale 1, its waterfall and three zones with room for a dozen lines in the Web zone; an image with
+text_grid's log there has 50 rows). The live log's /log stream is held open through the traffic
+(HeldStream), an operation in flight beside the requests. From the display's first picture it takes
+a QMP screendump every --interval seconds (0.25). It waits for NTP's first adjustment, logged as the
+clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC follows the host's clock,
+so it is usually a slew). It then drives TRAFFIC; live modes wait for distinct-server queries and
+ensemble acquisition and refinement after the HTTP requests, before taking their final pictures.
+TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one
+connection (one handshake line, then its requests), with HTTP/3 GETs on UDP 443 among them
+(aioquic's client, examples/hello-web/tests/h3_client.py, a QUIC connection a step; without
+aioquic's Python a run whose traffic has HTTP/3 steps refuses before booting, http3_interpreter),
+JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console quiet, the last
+screendump; and each failing route's page (fetched as text/html during the traffic) rendered by
+headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at
+--page-width pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless
+Chromium (driven over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the
+page's script has filled each panel (PANELS: the clock, the NTP sources, both stability charts, the
+server panel, the operations' zones and LOG_LINES lines of the log over SSE; up to --dashboard-wait
+seconds, 360: the charts need regularly spaced phase measurements), then DASHBOARD_TRAFFIC driven
+until the server panel and the log show it, and the page taken whole. Any script exception, console
+error, failed request or status of 400 or more on the page fails the run, naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (PLAYBACK_SPEED during driven
@@ -210,9 +208,10 @@ SHOTS = [
 ]
 
 # The dashboard's panels, each true once the page's script has filled it from its route
-# (dashboard.html, metrics.js, log.js): a panel the script marked stale is not filled; the
-# stability charts are filled once each has a point (a circle: the first estimate is one
-# averaging time, whose line has no length).
+# (dashboard.html, metrics.js, log.js, waterfall.js): a panel the script marked stale is not
+# filled; the stability charts are filled once each has a point (a circle: the first estimate
+# is one averaging time, whose line has no length); the operations once waterfall.js has
+# written its zones' headers.
 PANELS = '''(() => {
 const $ = i => document.getElementById(i), fresh = i => $(i).className == '';
 return {
@@ -221,6 +220,7 @@ return {
  stability: fresh('stab') && $('t').textContent != '' &&
    !!$('a').querySelector('circle') && !!$('d').querySelector('circle'),
  server: fresh('srv') && $('u').textContent != '' && $('m').rows.length > 0,
+ operations: $('z2').textContent.startsWith('Time'),
  log: fresh('log') && $('l').children.length >= %d};
 })()'''
 LOG_LINES = 3  # the log panel's lines over SSE before it counts as filled
