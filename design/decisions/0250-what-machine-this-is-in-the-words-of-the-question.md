@@ -1,0 +1,272 @@
+# 0250: What machine this is, in the words of the question
+
+- Status: proposed
+- Date: 2026-12-24
+- Phase: 12m (batch 9)
+- Governs: `libraries/platform/machine/`, `libraries/platform/regs/`,
+  `libraries/platform/devicetree/`, `libraries/platform/acpi/`,
+  `libraries/platform/pci/`, `libraries/platform/topology/`
+
+## Context
+
+Six header-only libraries say what a machine is and give access to it. Each reads its
+table or register correctly and leaves the question to the program: which memory is free,
+which processors may be started, which workers share a cache. The guides of 12l each
+wrote that part by hand, and so do the platforms:
+
+| by hand | where |
+|---|---|
+| memory less the reservations, console, processors, "is it in use" | `platforms/aarch64-kernel/include/vtr/platform/board.hpp` |
+| the size of a tree from its first eight bytes, twice; processors | `platforms/aarch64-uefi/src/` (`entry.cpp`, `smp.cpp`) |
+| every loop over `max_cpus` | `examples/multicore-http/main.cpp`, the guides |
+| begin, "characters lost", end of a console's text | the consoles of four HALs |
+| map, unmap, and which of the two directions | each driver with DMA |
+
+The copies differ. `aarch64-kernel` skips a disabled device but not a disabled memory
+node. `aarch64-uefi` skips neither, takes a processor that is listed twice as two, and
+bounds the size that a tree claims for itself in one of its two places. Those are read
+from the code; no machine is known to have such a tree. Neither platform is in this batch.
+
+The wishes are Claude's, from writing the guides (phase 12m, batch 9). The owner has not
+asked for them.
+
+Batch 15 (decision record 0246, branch `driver-apis`, not on main yet) has built
+`pci::host`: find a device, `open` its registers, `send_interrupts`. That is the largest
+wish for `pci`, and it is not built twice. The same branch adds
+`machine::testing::host_dma`.
+
+## Alternatives
+
+- **One object for the machine**, `machine::describe()`, over ACPI or a device tree. It
+  would need both readers in every image, and a kernel needs its console long before its
+  memory. Rejected.
+- **Convert the old calls** (`each_node`, `uart.template get<F>()`, `read_msix`). The
+  register calls alone are in 63 headers of `hal/`, and most are claimed by others. The
+  old calls stay and mean what they meant; the new ones are beside them.
+- **Return vectors.** Short to write, but these libraries run before there is a heap.
+  Ranges that look as they go need no memory.
+
+## Decision
+
+### For all six
+
+- **1. Additions only.** No existing call changes its meaning, its result or its size;
+  items 5 and 6 refuse two mistakes that compiled. An image that uses none of this is the
+  same to the byte, checked by a footprint diff on `kvm-x86_64` and `qemu-aarch64` at the
+  first build of each library.
+- **2. A question about a list is a range** for `for`, forward only, without allocation,
+  and it ends at a malformed entry as the old walk does. The iterators point into the
+  table: the table outlives them.
+- **3. What cannot be known is said**, as no value or a count beside the result, never as
+  a guess that looks like an answer.
+
+### `regs`
+
+```cpp
+struct flags : reg<0x18, std::uint32_t, access::ro> {
+  static constexpr bit<5> fifo_full{};
+};
+struct control : reg<0x20, std::uint32_t, access::rw, w1c<29, 30>, sc<31>> {
+  static constexpr bit<0> enable{};
+  static constexpr bits<1, 2, speed> rate{};
+  static constexpr bit<29> write_error{};
+};
+
+if (uart.get(flags::fifo_full)) ...
+uart.set(control::enable(true), control::rate(speed::fast)); // one read, one write
+uart.clear(control::write_error);
+```
+
+- **4. A field is a value** that knows its register, so no call needs `.template`. A
+  field takes its access from the register, which names its bits that are not plain
+  (`w1c`, `w1s`, `rc`, `sc`). There is no second list to forget. `set` of a flag or of a
+  read-only field does not compile, and neither does a field over bits of two kinds.
+- **5. `set` with several fields** is one read and one write. It writes flags as "no
+  change", as `set` does now. `modify` with its lambda stays, but what the lambda gets no
+  longer has `set` for a flag or a read-only field. The five uses in the tree set plain
+  fields. A `value` that is built to be written whole can set every field, as before.
+- **6. An old field that its register's `fields` does not list**, though its access is
+  special, is refused by the compiler where it is used. The tree has three such fields
+  outside this library: two in `rp2350`, listed, and `tx_overrun` in `cortex_m`'s UART,
+  not listed and not used. So no file of another's changes. Items 5 and 6 are the only
+  tightenings of old calls.
+- **7. `<vtr/regs/wait.hpp>`**: `wait_until(uart, flags::fifo_full, false, 5ms, clock)`
+  spins, for a program that has nothing else to do, and is `[[nodiscard]] bool`. It looks
+  once more after the limit, so an interrupt that took the time is not a fault of the
+  device. The clock is an argument: a library cannot know the board's.
+- **8. Arrays**: `struct channels : array<0x100, 0x40, 8, channel>`, then
+  `dma.at(channels{}, n).set(channel::enable(true))`. An `n` past the end panics.
+- **9. The model's hooks take a lambda** that captures, stored in the slot: up to two
+  pointers' worth, and a larger one does not compile. The function pointers stay.
+
+### `topology`
+
+```cpp
+for (unsigned id : pc.usable()) ...
+const topo::cpu_set work = ours - its_core;
+for (const topo::cpu_set& group : pc.groups(work, 3)) ... // who share an L3
+```
+
+- **10. `cpu_set`** can be gone through in order, and has `|`, `-` and their `=` forms.
+- **11. `groups(workers, level)`** puts each worker into exactly one group. Where two
+  caches claim one worker, the first has it. Workers whose cache of that level is not
+  known are one group for each memory node: a machine that says nothing is then one
+  group, not as many as it has processors.
+- **12. `machine::uniform({.packages = 1, .cores = 16, .threads = 2})`** for tests and for
+  kernels that know, and **`add_cpu`**, which refuses a double and counts what does not
+  fit, as `add_cache` does.
+- **13. `cpu_time` and `node_of(device)` are functions of `topology-linux`**, not members
+  of `machine` as the wish had them: only a Linux process has a quota or a sysfs, and a
+  member would grow every machine. `linux_sysfs::cpu_time()` gives the smallest quota on
+  the way up the cgroup tree in processors (1.5), or nothing without one.
+  `linux_sysfs::node_of_interface("eth0")` gives the node or nothing.
+
+### `devicetree`
+
+```cpp
+const auto tree = dt::blob::at(address, 16 << 20); // a boot loader's pointer
+for (dt::node port : tree->compatible("arm,pl011")) ...
+for (dt::memory piece : tree->usable_memory(mine)) ... // mine: the image, the tree
+```
+
+- **14. `blob::at(address, limit)`** reads the header, and refuses a size above `limit`
+  before it reads further. What it cannot check is that `limit` bytes are mapped; the
+  comment says so.
+- **15. Devices in use only.** `nodes()`, `children()` and `compatible(name)` leave out a
+  node whose `status` is neither `okay` nor `ok`, with everything below it. With
+  `dt::every` they give all. The `each_` calls give all, as before.
+- **16. `cpus()` is different**, because the specification is: `disabled` on a processor
+  means "not running yet". It gives each processor once, by its `reg`, with its
+  `enable-method`, its release address and whether it runs, waits to be started or has
+  failed.
+- **17. `memory()`** gives the pieces of all memory nodes in use, in the processor's
+  addresses. **`usable_memory(also)`** gives them less the header's reservations, the
+  children of `/reserved-memory` that have an address, and the caller's own ranges. A
+  reservation whose address does not translate is taken as it is written: to keep back
+  too much is safe. It takes no memory and has no limit on the number of reservations; it
+  looks through all of them for each piece it gives.
+- **18. `console()`** gives the node of `stdout-path`, through aliases, and the options
+  after the colon (`115200n8`); nothing if the tree does not say.
+- **19. `node.text("model")`** is empty for a property that is not there or not text;
+  `find` tells the two apart. `dma_address(node, address, size)` has a value only if the
+  whole range lies in one window.
+
+### `acpi`
+
+```cpp
+for (const acpi::table table : pc) std::println("{}", table.name());
+for (const acpi::memory_piece piece : pc.memory_nodes()) ...
+if (const auto input = pc.interrupt_input(4)) ... // where the old COM1 arrives
+```
+
+- **20. The translation may capture.** `basic_tables<Translate>` holds it, and `tables` is
+  the one with the function pointer, as today and as large.
+- **21. Going through** the tables, and `acpi::entries(table)` for the records of an
+  MADT, SRAT or the like. A record of length 0, or one that runs past its table, ends it.
+- **22. `memory_nodes()`** and `processor_nodes()` from the SRAT, entries in use only.
+  `topology` is not a dependency: a program adds them to a `machine` in a loop, since only
+  it knows how it numbers its processors.
+- **23. `interrupt_input(irq)`**: which I/O APIC, which of its inputs, and the polarity
+  and trigger, with the MADT's overrides applied; nothing if no I/O APIC has the input.
+- **24. `acpi::search(mapped, address)`** finds the root pointer on its 16-byte steps in
+  memory that the caller has mapped, its checksum good.
+- **25. `count_processors(boot)`** gives the number that `processor_ids` would with room
+  for all. `madt().processors` keeps its meaning, which is another: it counts those that
+  could be plugged in later.
+
+### `machine`
+
+```cpp
+auto mapped = machine::map_for_reading(memory, buffer, order{}); // takes the buffer
+if (!mapped)
+  return mapped.error(); // and the buffer is still the caller's
+mapped->give([&](vtr::dma_addr to) { device.read(to); });
+... // the device says that it is done
+buffer = mapped->received(512);
+```
+
+- **26. A mapping that ends itself.** `map_for_reading` (the device writes) and
+  `map_for_writing` take the lease, and only when they succeed. `received(n)` and `take()`
+  end the mapping, then hand the buffer back. They work over every `dma_domain`; the
+  concept does not change, and neither do the drivers, which keep their own records of
+  what is in flight.
+- **27. `map_for_reading` refuses** a buffer that shares a cache line, with a new
+  `dma_error::shares_a_line`. The only `switch` over `machine::dma_error`, on main and on
+  `driver-apis`, is its own `describe`; the others are over `bcm2835`'s and `rp2350`'s
+  types of the same name.
+- **28. The order of memory is the board's.** `give` and `received` put the two barriers
+  where they belong, and `order` is a type with `before_device()` and `after_device()`:
+  portable code names no barrier. It has no default, because a missing barrier shows on
+  no PC.
+- **29. The hazard that stays:** the destructor frees the buffer. Before that the device
+  must have stopped, and no library can check it. A driver whose operation can be
+  cancelled needs more than this class; the README says so under Known hazards.
+- **30. `machine::console_on<Port>`**: `write` with the "characters lost" line, for one
+  core, over the `Port` that `serial_line` has. The four HALs keep theirs, which also
+  hold several cores apart.
+- **31. `machine::board_check<Board, machine::has_dma, machine::has_console>`** fails to
+  compile with one sentence for each part that is missing or has the wrong form.
+- **32. `machine::testing::cached_memory<8192>`**: memory with a cache in front that only
+  `clean` and `invalidate` bring together, and a count of accesses in the wrong order.
+  The models in `dwc2` and `sdhci` stay.
+
+### `pci`
+
+Built on `pci::host` once batch 15 is on main, not before.
+
+- **33. `device.kind()`** and the names in `pci::kind` (`nvme`, `ahci`, `xhci`,
+  `ethernet`, `bridge`, ...), with `describe`. A kind may leave the programming interface
+  open. `pc.first(pci::kind::nvme)` works beside a function.
+- **34. `bridge()`, `msix()` and `msi()`** give an optional. `read_msix` stays.
+- **35. `pci::reset_below(port, storage, now, sleep)`** saves, resets, waits and restores
+  what the configuration space held, whoever assigned it, MSI and MSI-X control included.
+  The MSI-X table itself lies in a BAR: with a mapper it is saved too, and without one
+  the result names how many functions need theirs again.
+- **36. A topology on the caller's memory**, `topology_view` over a span; `topology<N>`
+  stays. No growing one: it is used before there is a heap.
+- **37. `enumerate(access, first_bus, f)`**, and `sim_config` takes its reset values at
+  the program's first write, where nobody called `snapshot()`.
+
+## Order
+
+1. `regs`, `topology`, `devicetree`: nothing outside the claim is touched.
+2. `acpi`, `machine`.
+3. `pci`, after batch 15 has merged.
+
+Each target program is written first and is the library's example at the end. Parsers
+that gain a walk (`devicetree`, `acpi`) gain it in their fuzz targets in the same commit.
+The gates run once for each of the two merges, 1 with 2, and 3.
+
+## What needs another's file
+
+| file | what | without it |
+|---|---|---|
+| `hal/linux/topology-linux` | item 13 | the two wishes stay open |
+| `hal/barrier` | a type `dma_order` with item 28's two functions | the board writes it, two lines |
+| `platforms/aarch64-uefi`, `aarch64-kernel` | items 14 to 18 in the place of their own loops | the differences in Context stay |
+
+The third changes what an image does and gets its own check on QEMU, after this batch.
+
+## Not now
+
+- A device tree's changes (overlays), and a writer.
+- The SLIT's distances, hot plug, AML.
+- Converting the drivers to fields as values.
+- One mapping over several buffers.
+
+## Consequences
+
+- Two ways to name a register's field exist side by side. New drivers use the new one, and
+  the guides show only that.
+- `devicetree` gives two answers to "every node", by the name of the call. The README has
+  them side by side.
+- To be revisited if a second operating system knows a quota (item 13), or if a driver
+  outside the examples wants item 26.
+
+## Evidence
+
+Item 4 was tried in a scratch file, 2026-12-24, with Clang 20 and GCC 14 at `-O2` for
+x86-64: `set(control::enable, true)` through a field that is a value has the same load,
+mask, or and store as the line written by hand, and one load more for the base address
+that the block holds. `set` of a write-1-to-clear or a read-only field is refused. No
+other item has been built.
