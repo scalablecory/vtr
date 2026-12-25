@@ -15,7 +15,8 @@ Kept out of `dns` so that portable library stays free of OS headers.
 - Completes a name without a dot from the file's `search` or `domain` line, or one with
   fewer dots than its `options ndots` says, and tells which name was found.
 - Knows the names of `/etc/hosts`, and `localhost`. Names under `.local`, `.invalid` and
-  `.onion` go to no server.
+  `.onion` go to no server, but for those under a search domain of the file that ends in
+  `.local`, as a Kubernetes cluster's.
 - Sees within a second that one of the files is another, and `reload` reads them at once.
 - Works without IPv6 too, with IPv4 sockets.
 
@@ -105,14 +106,21 @@ How a lookup ended is a value, `result::code`. What is thrown:
   sees that it has changed again and reads the rest. A program that writes a new file and
   renames it has no such moment.
 
+- **A search domain that ends in `.local` is asked for, but not by its own name.** With
+  `corp.local` in the file `files.corp.local` goes to the servers, and `corp.local` is
+  refused, as a computer of the local network may have that name. A search domain `local`
+  lets no name through. Whoever needs such a name asks a `dns::resolver`.
+- **Who writes the search domains hears of the names under them,** under `.local` too, and
+  can answer. That may be a stranger's network, where a DHCP client writes the file.
+
 ## Not supported
 
 - The other `options` of resolv.conf. The variables `LOCALDOMAIN` and `RES_OPTIONS`, and a
   search domain from the machine's own name where the file has none.
 - A name with `ndots` dots or more is not completed after its own question found nothing,
   as glibc does: that sends whole names to other servers (RFC 1535).
-- A domain under `.local`, a company's or a Kubernetes cluster's: its servers are not
-  asked (RFC 6762 22.1).
+- Names of the local network's computers under `.local`: `mdns` asks for them. Those under
+  a search domain are asked of the servers alone, where RFC 6762 3 wants multicast.
 - `/etc/nsswitch.conf` and what it names: LDAP, mDNS, a container's own names.
 - A server with a link-local IPv6 address (`fe80::1%eth0`), which is skipped.
 - What `dns` does not support: DNSSEC, EDNS, and records other than addresses.
@@ -124,17 +132,18 @@ How a lookup ended is a value, `result::code`. What is thrown:
   read or are too long; a long hosts file taken in steps, and without memory; a dead first
   server; the limit and the token; TCP; `dns::connector`; an object that goes before its
   lookup.
-- `dns_linux_search_test` (12 cases), in the same network: which names the servers are
-  asked for, in which order, and what ends the search.
+- `dns_linux_search_test` (17 cases), in the same network: which names the servers are
+  asked for, those under `.local` too, in which order, and what ends the search.
 - `dns_linux_family_test` (7 cases): a process whose kernel refuses IPv6 sockets (a
   seccomp filter), a network with IPv6 switched off, neither family, and the sockets of
   either.
-- `host_runs`: the guide's program, with a hosts file, and with a dead first server.
+- `host_runs`: the guide's program, with a hosts file, with the settings of a container in
+  Kubernetes, and with a dead first server.
 - `knock_runs`: a connect to a name of the hosts file, and to one of the server's. Both
   are skipped where io_uring is refused, as under qemu-user.
 - Mutations: `tests/mutations.json`.
-- **Not tested**: a kernel built without IPv6 (the filter stands for one), and a read that
-  a signal interrupts.
+- **Not tested**: a real Kubernetes cluster, a kernel built without IPv6 (the filter stands
+  for one), and a read that a signal interrupts.
 
 ## Benchmarks
 

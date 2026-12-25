@@ -1,0 +1,3 @@
+first: connected 1 alpn hq-interop ok 1 "hello from vtr quic: /hello
+"; second: ok 1, 100000 bytes, pattern 1; served 3
+crowd: 9 streams, reset 1 (code 1) stop 1 (code 1), 8 answered, refused 1

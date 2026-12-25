@@ -11,7 +11,10 @@
       {"test": "^dns_linux_(\\w+_)?test$", "preset": "^linux-aarch64$",
        "reason": "gives no network namespace", "why": "no network namespace under qemu-user"},
       {"test": "^(host|knock)_runs$", "preset": "^linux-aarch64$",
-       "reason": "^this system does not allow io_uring$", "why": "no io_uring under qemu-user"}
+       "reason": "^this system does not allow io_uring$", "why": "no io_uring under qemu-user"},
+      {"test": "^(gheap_linux|allocators_hosted_huge)_test$", "preset": "^linux-aarch64$",
+       "reason": "^/proc/self/smaps (counts no byte|does not show the advice) ",
+       "why": "smaps under qemu-user is not the program's"}
     ]
   }
 }

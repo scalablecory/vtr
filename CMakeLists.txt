@@ -19,6 +19,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   endforeach()
   add_subdirectory(tests/wasm)
   add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
+  add_subdirectory(examples/website "${CMAKE_BINARY_DIR}/vtr/website")
   return()
 endif()
 
@@ -88,13 +89,13 @@ if(VTR_FREESTANDING)
     tests/freestanding/storage_probe.cpp tests/freestanding/x509_probe.cpp
     tests/freestanding/log_probe.cpp tests/freestanding/audio_probe.cpp
     tests/freestanding/time_probe.cpp tests/freestanding/device_probe.cpp
-    tests/freestanding/data_probe.cpp)
+    tests/freestanding/data_probe.cpp tests/freestanding/memory_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
     vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
     vtr_audio_effect vtr_audio_transition vtr_contour vtr_gpsdo vtr_hatproto vtr_nmea vtr_servo vtr_timebase
     vtr_robust vtr_stability vtr_estimation vtr_oscillator vtr_wide_text
-    vtr_json vtr_uri vtr_field_coding vtr_arena
+    vtr_json vtr_uri vtr_field_coding vtr_arena vtr_gheap vtr_random vtr_telemetry
     vtr_nvme vtr_pci vtr_e1000 vtr_xhci vtr_usb vtr_raspberry_pi vtr_virtio
     vtr_warnings vtr_profile)
 
@@ -402,6 +403,7 @@ endif()
 if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   add_subdirectory(examples/contour-wav "${CMAKE_BINARY_DIR}/vtr/contour-wav")
   add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
+  add_subdirectory(examples/website "${CMAKE_BINARY_DIR}/vtr/website")
 endif()
 if(NOT VTR_FREESTANDING)
   add_subdirectory(tests/consumer)

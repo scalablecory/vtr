@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """The zoned display's pixels read back (ctest canvas_zoned_screen): the zoned_display example saves
 its screen, and tools/test-runner/screen_text.py's zone reader, which the QEMU tests read
-screendumps with, must find in it what zoned_screen.txt holds: the status bar, each lane's bars by
-sub-row (HTTP's live stream, its other requests in the badge: every lane has a bar, so
-none has room to grow), and each zone's lines with their marks (live,
-done, failed, event), categories, labels and states as drawn (a state cut with an ellipsis where its
-column ends).
+screendumps with, must find in it what zoned_screen.txt holds: the status bar (the host's text, and
+at its right the operations in flight and served, no busy share: the example gives none), each
+lane's bars by sub-row (HTTP's live stream, its other requests in the badge: every lane has a bar,
+so none has room to grow), and each zone's lines with their marks (live, done, failed, event),
+categories, labels and states as drawn (a state cut with an ellipsis where its column ends).
 
     zoned_screen_test.py EXAMPLE
 """

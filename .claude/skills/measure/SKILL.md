@@ -105,6 +105,9 @@ change must leave a program that does not opt in at +0, price the opting-in prog
 duplicated code in the same diff, and report both shapes: one shared out-of-line body, or
 copies inlined into each caller.
 
+Before a long before/after run, a short one of both sides, whose logs show that they start
+in the same state (tree built, caches filled or empty, load).
+
 For a ratio or a before/after of a micro-benchmark, count instructions first: they do not
 depend on the machine's load.
 `tools/perf/insn.py BENCH [--filter T | --exact NAME] [--by-function K] [--base OTHER]`

@@ -2,10 +2,13 @@
 // cancelled, an event, a drop warning), pinning a live line at its zone's foot, a zone with
 // more live operations than slots, the status bar's counts, the pixels a line's mark draws,
 // repainting only what changed (nothing for a still screen), and the paint task's timing.
+#include <algorithm>
 #include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
+#include <vtr/canvas/text.hpp>
+#include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/log/logger.hpp>
@@ -349,6 +352,49 @@ TEST_CASE("zoned: a bar that ends at the window's right edge moves left to show 
   CHECK(shown <= bar_min_width + 2);
 }
 
+// The pixels of a bar on the HTTP lane's middle row at scale 1: from the track's last
+// pixel of its own colour on, up to the row's ground.
+std::vector<std::uint32_t> bar_at_right(const screen& s) {
+  const std::int32_t y = 78 + 3 + 7;
+  std::int32_t last = -1;
+  for (std::int32_t x = 0; x < 1024; ++x)
+    if (s.pixel(x, y) == config.palette.track)
+      last = x;
+  std::vector<std::uint32_t> out;
+  for (std::int32_t x = last + 1; last >= 0 && x < 1024 && s.pixel(x, y) != config.palette.ground;
+       ++x)
+    out.push_back(s.pixel(x, y));
+  return out;
+}
+
+// How far `v`'s green channel is from the track's, in eighths of the way to `ink`'s.
+int eighths_toward(std::uint32_t v, std::uint32_t ink) {
+  const int track = int(config.palette.track >> 8 & 0xff);
+  return (int(v >> 8 & 0xff) - track) * 8 / (int(ink >> 8 & 0xff) - track);
+}
+
+TEST_CASE("zoned: a live bar has a bright head at its growing end; an ended bar has none and "
+          "is faint") {
+  screen s;
+  auto op = s.lg.start<log::cat::http, "GET /">();
+  s.at(300);
+  s.paint();
+  REQUIRE(s.sink.scale() == 1);
+  const std::vector<std::uint32_t> live = bar_at_right(s);
+  REQUIRE(live.size() >= 4);
+  CHECK(std::count(live.begin(), live.end(), config.palette.text) >= 1);
+  op.done<"200">();
+  s.at(301);
+  s.paint();
+  const std::vector<std::uint32_t> ended = bar_at_right(s);
+  REQUIRE(ended.size() >= 4);
+  CHECK(std::count(ended.begin(), ended.end(), config.palette.text) == 0);
+  // The ended bar's body, short of the now mark: well short of the lane's ink.
+  const int toward = eighths_toward(ended[1], lanes[0].ink);
+  CHECK(toward >= 1);
+  CHECK(toward <= 3);
+}
+
 TEST_CASE("zoned: operations of one lane in flight together stack in sub-rows, a bar each") {
   screen s;
   auto first = s.lg.start<log::cat::http, "GET /a">();
@@ -462,6 +508,86 @@ TEST_CASE("zoned: with every lane busy the lanes keep their usual height, a sub-
     CHECK_EQ(track_of(s, lane).top, lanes_top + 3 + 24 * static_cast<std::int32_t>(lane));
     CHECK(badge_ink(s, lane) >= 10);
   }
+}
+
+// Starts an operation in every lane but HTTP, `per_lane` each, so that every lane is busy
+// and each keeps one drawn sub-row.
+void busy_other_lanes(screen& s, std::vector<log::op_parts>& open, int per_lane) {
+  for (int i = 0; i < per_lane; ++i) {
+    open.push_back(s.lg.start<log::cat::tls, "a">().release());
+    open.push_back(s.lg.start<log::cat::dns, "a">().release());
+    open.push_back(s.lg.start<log::cat::ntp, "a">().release());
+    open.push_back(s.lg.start<log::cat::dhcp, "a">().release());
+    open.push_back(s.lg.start<log::cat::mdns, "a">().release());
+  }
+}
+
+// The pixels of the text colour that `text` draws at scale 1, as the badge draws it.
+std::size_t text_ink(std::string_view text) {
+  std::vector<std::uint32_t> pixels(64 * 16);
+  surface on(pixels, 64, 16, 64);
+  draw_text(on, 0, 0, text, config.palette.text);
+  return static_cast<std::size_t>(std::count(pixels.begin(), pixels.end(), config.palette.text));
+}
+
+// The pixels of the lane's ink at full strength (a live bar's) in lane `lane`'s track, the
+// badge's place left out.
+std::size_t full_ink(const screen& s, std::size_t lane) {
+  const track_rows track = track_of(s, lane);
+  std::size_t full = 0;
+  for (std::int32_t y = track.top; y < track.top + track.height; ++y)
+    for (std::int32_t x = track_left + 4; x < track_right - 8 - 4 * 8; ++x)
+      full += s.pixel(x, y) == lanes[lane].ink ? 1 : 0;
+  return full;
+}
+
+TEST_CASE("zoned: a live bar past a lane's drawn sub-rows takes the row of an ended one") {
+  screen s;
+  // Every lane busy: each keeps one sub-row. The HTTP lane's three operations hold sub-rows
+  // 0, 1 and 2; the one in sub-row 0, the first to start, ends, so the two live ones, started
+  // after it, have no drawn row of their own.
+  std::vector<log::op_parts> open;
+  auto first = s.lg.start<log::cat::http, "a">();
+  s.at(300);
+  open.push_back(s.lg.start<log::cat::http, "a">().release());
+  open.push_back(s.lg.start<log::cat::http, "a">().release());
+  busy_other_lanes(s, open, lane_slots);
+  s.at(500);
+  first.done<"200">();
+  s.at(1000);
+  settle(s);
+  const track_rows track = track_of(s, 0);
+  REQUIRE(track.height == one_track);
+  // A live bar is the lane's ink at full strength; an ended one is fainter.
+  CHECK(full_ink(s, 0) >= 100);
+  // Where only the ended bar was (from 0 to 300 ms: x 723 to 788 at 1000 ms), the track:
+  // the ended bar gave its row up.
+  std::size_t ended = 0;
+  for (std::int32_t x = 726; x < 786; ++x)
+    ended += s.pixel(x, track.top + track.height / 2) == config.palette.track ? 0 : 1;
+  CHECK_EQ(ended, 0u);
+  // The ended bar and the second live one are counted in the badge.
+  CHECK_EQ(badge_ink(s, 0), text_ink("+2"));
+}
+
+TEST_CASE("zoned: a live bar past a lane's drawn sub-rows takes no row a live bar holds") {
+  screen s;
+  // The HTTP lane's sub-row 0 holds a live operation, sub-row 1 one that ends, sub-row 2
+  // one still live: with one sub-row drawn, the last has none to take.
+  std::vector<log::op_parts> open;
+  open.push_back(s.lg.start<log::cat::http, "a">().release());
+  auto second = s.lg.start<log::cat::http, "a">();
+  s.at(300);
+  open.push_back(s.lg.start<log::cat::http, "a">().release());
+  busy_other_lanes(s, open, lane_slots);
+  s.at(500);
+  second.done<"200">();
+  s.at(1000);
+  settle(s);
+  REQUIRE(track_of(s, 0).height == one_track);
+  CHECK(full_ink(s, 0) >= 100);
+  CHECK_EQ(badge_ink(s, 0), text_ink("+2"));
+  REQUIRE(text_ink("+2") != text_ink("+1"));
 }
 
 TEST_CASE("zoned: a lane's height moves toward its target a step each frame") {
@@ -755,6 +881,40 @@ TEST_CASE("zoned: the status bar shows the host's text and the counts") {
   CHECK(s.sink.stats().pixels_presented > before);
   CHECK_EQ(s.sink.served(), 1u);
   CHECK(s.sink.status_columns() >= 60u);
+}
+
+namespace {
+// The status bar's pixels of colour `ink` in its right part (the counts').
+std::size_t status_ink(const screen& s, std::uint32_t ink) {
+  std::size_t n = 0;
+  for (std::int32_t y = 0; y < layout::status_height - 1; ++y)
+    for (std::int32_t x = 1024 - layout::margin - layout::status_counts; x < 1024; ++x)
+      n += s.pixel(x, y) == ink ? 1 : 0;
+  return n;
+}
+} // namespace
+
+TEST_CASE("zoned: the status bar shows the busy share beside the counts once the host gives "
+          "one, at most 100%") {
+  screen s;
+  s.sink.status("host");
+  s.paint();
+  const std::size_t bright = status_ink(s, config.palette.text);
+  const std::size_t faint = status_ink(s, config.palette.text_faint);
+  CHECK_EQ(bright, text_ink("0") + text_ink("0")); // "0 in flight   0 served"
+  s.sink.busy(37);
+  s.paint();
+  CHECK_EQ(status_ink(s, config.palette.text), bright + text_ink("37"));
+  std::vector<std::uint32_t> pixels(128 * 16);
+  surface on(pixels, 128, 16, 128);
+  draw_text(on, 0, 0, "% busy   ", config.palette.text_faint);
+  const auto share =
+      static_cast<std::size_t>(std::count(pixels.begin(), pixels.end(), config.palette.text_faint));
+  CHECK(share > 0);
+  CHECK_EQ(status_ink(s, config.palette.text_faint), faint + share);
+  s.sink.busy(250);
+  s.paint();
+  CHECK_EQ(status_ink(s, config.palette.text), bright + text_ink("100"));
 }
 
 namespace {

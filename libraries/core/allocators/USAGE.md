@@ -3,10 +3,10 @@
 A small board has 32 KiB of memory that is always fast, and some megabytes that are not.
 The sounds that a drum machine plays now belong in the first, and there is no room for all
 of them. In C++ the container does not choose: `std::vector` asks its allocator, and the
-allocator that you get by default asks `malloc`. With `vtr::allocators` a place for memory
-is a small type of your own, two functions, and containers, coroutines and vtr's own
-libraries take it. It also brings the places that programs need most: a pool for what
-comes and goes, a heap in a block of your own, and pages.
+allocator that you get by default asks `malloc`. `vtr::allocators` has the places that
+programs need most: a heap in a block of your own, a pool for what comes and goes, and
+pages. They combine in a line, a place of your own is a type with two functions, and
+containers, coroutines and vtr's own libraries take them all.
 
 ## A first program
 
@@ -14,74 +14,46 @@ Each sound goes to the fast memory while there is room, and to ordinary memory a
 
 <!-- example: examples/allocators_example.cpp -->
 ```cpp
-// A drum machine on a small board. Sounds in the board's 32 KiB of fast memory play without
-// a hitch, so each goes there while there is room, and to ordinary memory after that.
-#include <cstddef>
+// A drum machine on a small board: each sound goes to the fast memory while there is room.
 #include <cstdio>
 #include <vector>
+#include <vtr/allocators/first_of.hpp>
 #include <vtr/allocators/heap.hpp>
 #include <vtr/allocators/std_adapter.hpp>
 
-alignas(16) std::byte fast_memory[32 * 1024]; // on the board, placed there by the linker
-vtr::alloc::free_list_heap fast_heap(fast_memory);
+namespace alloc = vtr::alloc;
 
-bool is_fast(const void* p) { return p >= fast_memory && p < fast_memory + sizeof fast_memory; }
+std::byte fast_memory[32 * 1024]; // on the board, placed there by the linker
+alloc::free_list_heap fast_heap(fast_memory);
 
-struct fast_first {
-  static void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    if (align <= 16)
-      if (void* block = fast_heap.allocate(bytes, 16))
-        return block;
-    return vtr::alloc::default_pool::allocate(bytes, align);
-  }
-  static void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
-    if (is_fast(block))
-      fast_heap.deallocate(block);
-    else
-      vtr::alloc::default_pool::deallocate(block, bytes, align);
-  }
-};
-
-using sound = std::vector<float, vtr::alloc::std_allocator<float, fast_first>>;
-
-void show(const char* name, const sound& s) {
-  std::printf("%-6s %5zu samples, %s\n", name, s.size(), is_fast(s.data()) ? "fast" : "ordinary");
-}
+using fast_first = alloc::first_of<alloc::global<fast_heap>, alloc::default_pool>;
+using sound = std::vector<float, alloc::std_allocator<float, fast_first>>;
 
 int main() {
-  sound kick(4'000), snare(3'000), cymbal(6'000);
-  show("kick", kick);
-  show("snare", snare);
-  show("cymbal", cymbal);
-
-  kick = sound(); // no longer played
-  const sound hat(2'000);
-  show("hat", hat);
-
-  const auto room = fast_heap.stats();
-  std::printf("%zu of %zu bytes of fast memory in use\n", room.used, room.capacity);
+  const sound kick(4'000), snare(3'000), cymbal(6'000);
+  for (const sound* s : {&kick, &snare, &cymbal})
+    std::printf("%zu samples: %s\n", s->size(), fast_heap.owns(s->data()) ? "fast" : "ordinary");
 }
 ```
 
 <!-- output: examples/allocators_example.out -->
 ```text
-kick    4000 samples, fast
-snare   3000 samples, fast
-cymbal  6000 samples, ordinary
-hat     2000 samples, fast
-20064 of 32768 bytes of fast memory in use
+4000 samples: fast
+3000 samples: fast
+6000 samples: ordinary
 ```
 
-`fast_first` is the whole allocator. Its functions are `noexcept`, `allocate` returns
-`nullptr` when it has nothing, and `deallocate` is told the size and the alignment that
-were asked for. `std_allocator` makes it one that every standard container takes. The
-functions are static and the type holds nothing, so all sounds share one fast memory and
-the vectors stay as small as they were. An allocator that is an object works too, as in
-the test below; a container then takes `allocator_ref` of it, a pointer.
+`free_list_heap` turns a block of memory into a heap for one thread. `global` makes that
+heap, a global variable, an allocator that the type names, so the vectors stay as small as
+they were. `first_of` asks it first, and `default_pool` when it has no room.
+`std_allocator` makes the pair one that every standard container takes. When a sound goes
+away, its memory goes back to the place it came from, and the next sound may use it.
 
-`free_list_heap` turns a block of memory into a heap for one thread. It adds 32 bytes to
-each block and aligns to 16, and ends the program when the memory you give it is smaller
-than 64 bytes, counted between multiples of 16. Link `vtr::allocators`.
+`owns` says which place served a block. `first_of` asks it at each free too: two
+comparisons. The heap adds 32 bytes to each block and looks through its free blocks in
+turn, so it is for tens of blocks, not for thousands. `fast_heap.stats()` says how much is
+used. Define the heap above whatever uses it, in the same source file: a static container
+elsewhere may ask it before it exists. Link `vtr::allocators`.
 
 The standard has another way, `std::pmr`: a container there keeps a pointer to a
 `memory_resource`, and each call is a virtual one. Take that if the choice is made while
@@ -89,6 +61,69 @@ the program runs. Here the choice is part of the type, and it works without an o
 system too.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Give strangers a limit
+
+A server lets anyone send measurements, and each says first how many will come. All of
+them together may have 64 KiB, and no more, whatever they say:
+
+<!-- example: examples/allocators_upload.cpp#budget -->
+```cpp
+namespace alloc = vtr::alloc;
+
+constinit alloc::limited<> upload_memory(64 * 1024); // of the pool
+using upload =
+    std::vector<std::uint32_t, alloc::std_allocator<std::uint32_t, alloc::global<upload_memory>>>;
+
+// `count` is what the stranger says that he will send.
+const char* begin(upload& measurements, std::size_t count) {
+  try {
+    measurements.resize(count);
+    return "200 go on";
+  } catch (const std::bad_alloc&) {    // above the limit
+  } catch (const std::length_error&) { // more than a vector can ever hold
+  }
+  return "413 too large";
+}
+
+int main() {
+  upload anna, mallory, ben;
+  std::printf("anna, 5,000:              %s\n", begin(anna, 5'000));
+  std::printf("mallory, 4,000,000,000:   %s\n", begin(mallory, 4'000'000'000));
+  std::printf("ben, 10,000:              %s\n", begin(ben, 10'000));
+  std::printf("left: %zu bytes\n", upload_memory.left());
+}
+```
+
+<!-- output: examples/allocators_upload.out -->
+```text
+anna, 5,000:              200 go on
+mallory, 4,000,000,000:   413 too large
+ben, 10,000:              200 go on
+left: 5536 bytes
+```
+
+`limited`, from `<vtr/allocators/limited.hpp>`, takes from the pool until 64 KiB are out,
+on however many threads. Then it has nothing, and the container throws `std::bad_alloc`,
+as it does with `std::allocator`, and stays as it was. For a count that no vector can hold
+the vector itself throws `std::length_error` first, so catch both, where you can answer the
+stranger: from a function that is `noexcept` they end the program.
+
+Two things about counting. A vector that grows by `push_back` holds its old block until it
+has the new one, so it is refused well before the limit: ask for the size at once, as here.
+And the limit is on this container's own blocks. In a vector of `std::string` each text
+goes to `malloc`, uncounted, unless the string has the allocator too.
+
+A limit for each visitor beside the one for all is `limited` over the first,
+`alloc::limited<alloc::global<upload_memory>> hers(16 * 1024);`. That is an object, so her
+containers take `allocator_ref` of it, as in [the test below](#testing-your-program). It
+has to outlive them. When one container is assigned to another, the other takes over its
+allocator, and so its limit, too.
+
+An allocator of your own is two functions, `void* allocate(std::size_t bytes, std::size_t
+align)`, which returns `nullptr` when it has nothing, and `void deallocate(void* block,
+std::size_t bytes, std::size_t align)`, which is told what was asked for. Both are
+`noexcept`. Everything on this page takes it.
 
 ## Let a class of yours take its memory from anywhere
 
@@ -223,14 +258,15 @@ morning     50 jobs taken in,  50 blocks of new memory
 evening    850 jobs taken in,  50 blocks of new memory
 ```
 
-`stats()` counts for the thread that asks. Blocks of more than 32 KiB come from the pages
-and are counted apart, in `large`. `carved` counts the blocks that had to be cut from new
+`stats()` counts for the thread that asks. Blocks of more than 32 KiB, or aligned to more
+than 64 bytes, come from the pages, at least one each, and are counted apart, in `large`,
+once the thread has taken a small block too. `carved` counts the blocks that had to be cut from new
 memory: a test that compares it before and after shows that a program at work needs no
 more. One that compares `allocations` finds the line that began to allocate. Compare, and
 do not expect a number: with Microsoft's library each count here is one more, since its
 `std::list` takes a block even when it is empty.
 
-A block may be freed on another thread.
+A block of the pool may be freed on another thread. One of a `free_list_heap` may not.
 
 ### Which memory for what
 
@@ -245,8 +281,8 @@ and the rest in a heap. If you have not measured, the heap that you have is a go
 | `default_pool` | small blocks that come and go; also what coroutines use |
 | `vtr::alloc::arena`, of `vtr::arena` | all that one request needs, freed together. It has no `deallocate`, so containers do not take it |
 | `vtr::object_pool`, of `vtr::pools` | objects of one type that are used again at once, or counted. When any of many goes next, it takes [up to twice as long as `new`](../pools/USAGE.md#lend-out-objects) for objects of up to 200 bytes. In a queue that outgrows the processor's cache it is slower than `new` too |
-| `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, and nothing notices |
-| `pages` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
+| `single_instance_pool` | a coroutine called in a loop: one block, used again each time. A second block while the first is in use is the same memory, or frees it when it is larger, and nothing notices (`<vtr/allocators/single_instance.hpp>`) |
+| `pages`, in `<vtr/allocators/pages.hpp>` | 4 KiB and more, on page boundaries; the size is rounded up to 1, 2, 4, 8 ... pages |
 | `free_list_heap` | a block of memory of your own, for one thread |
 
 The pool wins on what comes and goes, and is close to `malloc` on what is freed at once.
@@ -276,16 +312,22 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
 
 ## When it goes wrong
 
-- **There is no memory.** `allocate` and `create` return `nullptr`. A standard container
-  cannot take that for an answer, so `std_allocator` ends the program:
-  `vtr panic: std_allocator: out of memory`. An allocator for containers should therefore
-  have somewhere else to go, as `fast_first` has. And a stranger who sends a length ends
-  your program if you pass it to `resize` unchecked, where `std::allocator` would throw.
-  `from_pmr` returns `nullptr` when its resource throws.
+- **There is no memory.** `allocate` and `create` return `nullptr`, and a container on
+  `std_allocator` throws `std::bad_alloc`. So does `memory_resource_adapter`. `from_pmr`
+  returns `nullptr` when its resource throws. In a build for a board without an operating
+  system it is the same exception, and one that nobody catches ends the program.
 - **A type is refused with "constraints not satisfied".** Your two functions are not
   `noexcept`, or cannot be called with a size and an alignment. The concept is
-  `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<fast_first>);` checks
-  it where you wrote it.
+  `vtr::alloc::allocator`, and `static_assert(vtr::alloc::allocator<my_memory>);` checks it
+  where you wrote it. `first_of` asks more of the one it tries first: a third function,
+  `bool owns(const void* block) const noexcept`. The pool has none, so it comes last.
+- **An allocator that is an object was copied.** `std_allocator<int, my_memory>` holds a
+  copy of it, with a limit or a count of its own. `std_allocator<int,
+  allocator_ref<my_memory>>` holds a reference. Those of this library that count refuse to
+  be copied.
+- **The memory is too small for a heap.** `free_list_heap` ends the program when you give
+  it less than 64 bytes, counted between multiples of 16. It also comes to pieces: after
+  many blocks of mixed sizes a large one may find no room, though enough bytes are free.
 - **A block goes back twice, or with another size.** The pool does not notice, and two
   owners later get the same memory. AddressSanitizer finds it only for blocks of more than
   32 KiB. `std_allocator` and `create` pass the right size for you, so use them where you
@@ -294,46 +336,27 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
   been handed out again in between.
 - **An interrupt handler allocates.** None of these can be used there.
 
-An `align` of 0 means that the caller has no wish. The pool then aligns by the size, up to
-64 bytes, so that a small block does not lie across two cache lines. `free_list_heap` does
-not know this wish and returns `nullptr`; ask it for 16, as `fast_first` does.
+An `align` of 0 means that the caller has no wish. The pool and the heap then align by the
+size, up to 64 bytes, so that a small block does not lie across two cache lines.
 
 ## Testing your program
 
-Does the class give back all that it takes? Write the allocator that counts:
-
-<!-- example: examples/allocators_playlist_test.cpp#counting -->
-```cpp
-// The pool, with a count of the blocks that are out, and an end to them if a test wants one.
-struct counting_memory {
-  int out = 0, most = 1'000'000;
-
-  void* allocate(std::size_t bytes, std::size_t align) noexcept {
-    if (out == most)
-      return nullptr;
-    void* block = vtr::alloc::default_pool::allocate(bytes, align);
-    out += block != nullptr;
-    return block;
-  }
-  void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
-    --out;
-    vtr::alloc::default_pool::deallocate(block, bytes, align);
-  }
-};
-```
+Does the class give back all that it takes, and what does it do when there is no more?
+`counting`, from `<vtr/allocators/testing/counting.hpp>`, is the pool with a count, and
+with an end where you want one:
 
 <!-- example: examples/allocators_playlist_test.cpp#cases -->
 ```cpp
-counting_memory memory;
+vtr::alloc::testing::counting<> memory;
 {
   playlist evening(memory);
   for (const char* title : {"Blue in Green", "So What", "Naima"})
     evening.add(title);
-  std::printf("three songs: %d blocks out\n", memory.out);
+  std::printf("three songs: %zu blocks out\n", memory.out());
 }
-std::printf("the playlist is gone: %d out\n", memory.out);
+std::printf("the playlist is gone: %zu out\n", memory.out());
 
-memory.most = 2;
+memory.allow(2);
 playlist small(memory);
 for (const char* title : {"Blue in Green", "So What", "Naima"})
   std::printf("%s: %s\n", title, small.add(title) ? "added" : "no memory");
@@ -349,43 +372,37 @@ So What: added
 Naima: no memory
   Blue in Green
   So What
-a vector of 3: 1 out
+no memory for a fourth: still 3 stars
 ```
 
-The end of memory is then a number that the test sets. Count your blocks even if you test
-with AddressSanitizer: it reports no block that the pool handed out and never got back.
+`allow(2)` refuses a block while two are out. `taken()`, `bytes_out()` and `refused()`
+count too, and more blocks or bytes back than are out end the test. It keeps no list, so a
+block that is lost and another that comes back twice look right together. `counting<A>`
+counts over another allocator than the pool. Count your blocks even if you test with AddressSanitizer: it reports no block that the pool
+handed out and never got back.
 
-This allocator is an object, so a container gets a reference to it, which makes the
-container one pointer larger:
+This allocator is an object, so a container gets a reference to it. The last line of the
+output above is from here:
 
 <!-- example: examples/allocators_playlist_test.cpp#container -->
 ```cpp
-counting_memory another;
-using counted = vtr::alloc::std_allocator<int, vtr::alloc::allocator_ref<counting_memory>>;
-const std::vector<int, counted> stars({5, 4, 5}, counted(another));
-std::printf("a vector of %zu: %d out\n", stars.size(), another.out);
+using counting = vtr::alloc::testing::counting<>;
+using counted = vtr::alloc::std_allocator<int, vtr::alloc::allocator_ref<counting>>;
+counting another;
+std::vector<int, counted> stars({5, 4, 5}, counted(another));
+another.allow(1);
+try {
+  stars.push_back(3); // needs a larger block beside the old one
+} catch (const std::bad_alloc&) {
+  std::printf("no memory for a fourth: still %zu stars\n", stars.size());
+}
 ```
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Most of vtr that needs memory gets it through here, on Linux and on boards without an
-operating system. A place of your own is easy to write. It should often not be needed:
-the heap in a block, the second choice and the counter are things that a library should
-have ready.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: `free_list_heap` frees
-  without a size, so it is no allocator of this family and needs a type around it. Wanted:
-  `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
-- `bool is_fast(const void* p) {` breaks 4: a heap cannot say whether a block is its own,
-  and there is nothing for "here first, then there". Wanted:
-  `vtr::alloc::first_of<fast, default_pool>`.
-- `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2: when memory
-  runs out the program ends, where every other allocator of a standard container throws
-  `std::bad_alloc`. Wanted: the same line, and the exception.
-- `struct counting_memory {` breaks 4: each test writes this again. Wanted:
-  `vtr::alloc::testing::counting<> memory;`, with the refusals.
-- Held by the release check: `tests/family_test.cpp`.
+Most of vtr that needs memory gets it through here, on Linux, on Windows and on boards
+without an operating system. The pool is the part to be proud of. `free_list_heap` is a
+simple heap, for the few large things of a small memory. If you have not measured, stay
+with `malloc`: the pool is worth its line where a program allocates all day.

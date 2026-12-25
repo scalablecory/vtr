@@ -106,7 +106,14 @@ auto segment_store<Provider, Policy>::take(std::size_t bytes, std::size_t align,
         return uncache(i);
     }
   }
-  return obtain(bytes, align);
+  run got = obtain(bytes, align);
+  // Refused, while the cache has memory that would do: it goes back, the oldest first.
+  while (got.base == nullptr && drop_oldest(true))
+    got = obtain(bytes, align);
+  // As at a small block's new page: a program of large blocks alone gives memory back too.
+  if (how == fit::roomy)
+    purge(1);
+  return got;
 }
 
 template <alloc::paging_provider Provider, class Policy>

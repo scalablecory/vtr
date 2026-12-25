@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/net/testing/sim_network.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/h2.hpp>
@@ -50,7 +51,7 @@ std::span<const x509::certificate> test_root() {
 using client_tls = hello_tls::client_tls<authenticator, virtual_wall_clock>;
 
 struct twin {
-  twin() : env(random::key{5, 2}), sim(5) {
+  explicit twin(sim::link_config link = {}) : env(random::key{5, 2}), sim(5, link) {
     for (std::uint8_t host = 1; host <= 4; ++host)
       sim.add_host(host);
     env.stack = &sim.hosts[1]->net;
@@ -165,7 +166,68 @@ TEST_CASE("hello-web events h2 twin: a live-log stream over HTTP/2 is logged whe
   // its status too (decision 0244 A2), quiet: the console prints no line for it.
   bool status = false;
   for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log))
-    if (op.what == log::kind::progress && op.line.starts_with("I net ~ HTTP/2 · 1 requests"))
+    if (op.what == log::kind::progress && op.line == "I net ~ HTTP/2 · 1 request")
       status = op.quiet;
   CHECK(status);
+}
+
+namespace {
+// An operation's records in the log: its start and its end, with the end's place.
+struct stream_ops {
+  hello_twin::logged_op start, done;
+  std::size_t done_at = 0; // the end's place among the records
+  bool ended = false;
+};
+stream_ops ops_of(const std::vector<hello_twin::logged_op>& ops, std::string_view start) {
+  stream_ops out;
+  for (std::size_t i = 0; i < ops.size(); ++i) {
+    const hello_twin::logged_op& op = ops[i];
+    if (op.what == log::kind::start && op.line == start) {
+      out.start = op;
+    } else if (out.start.id != 0 && op.id == out.start.id && op.what == log::kind::done) {
+      out.done = op;
+      out.done_at = i;
+      out.ended = true;
+    }
+  }
+  return out;
+}
+} // namespace
+
+TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own response's last "
+          "byte is sent, its streams interleaved") {
+  // Over a link of 40 ms each way, / (stream 1, one segment) and /big (stream 3, 32 KiB,
+  // more than the first congestion window) on one connection, both answered in one turn:
+  // / goes whole in the first flush with /big's first bytes and ends with it; /big ends when
+  // its last segment goes, round trips later, which its own stream's mark alone decides
+  // (taken when /'s response was written, it would end with /).
+  constexpr duration one_way = milliseconds(40);
+  twin t(sim::link_config{.latency = one_way});
+  REQUIRE(t.started == 0);
+  hello_tls::h2_seen seen;
+  REQUIRE(
+      t.sim.run(hello_tls::h2_frames(
+                    t.sim.hosts[3]->net, *t.tls_side, io::ipv4_endpoint{addr(2), 443},
+                    {hello_tls::h2_get("vtr.local", "/"), hello_tls::h2_get("vtr.local", "/big")},
+                    {}, 2, &seen),
+                seconds(120)));
+  REQUIRE(seen.h2);
+  (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const stream_ops big = ops_of(ops, "I http > 10.0.0.4 GET /big HTTP/2");
+  const stream_ops small = ops_of(ops, "I http > 10.0.0.4 GET / HTTP/2");
+  REQUIRE(big.ended);
+  REQUIRE(small.ended);
+  // / ends with the flush that carried it (a round trip here: the stream takes it as the
+  // client acknowledges); /big's last segment goes round trips after.
+  CHECK(small.done.elapsed <= one_way * 2);
+  CHECK(small.done_at < big.done_at);
+  CHECK(big.done.line.starts_with("I http 10.0.0.4 GET /big HTTP/2 200 "));
+  CHECK(big.done.elapsed >= small.done.elapsed + one_way * 2);
+  CHECK(big.done.elapsed < one_way * 9);
+  // Both ended before their connection closed, not by its close.
+  const stream_ops conn = ops_of(ops, "I net > HTTPS client 10.0.0.4");
+  REQUIRE(conn.ended);
+  CHECK(small.done_at < conn.done_at);
+  CHECK(big.done_at < conn.done_at);
 }

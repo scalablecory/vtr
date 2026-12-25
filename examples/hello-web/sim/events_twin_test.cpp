@@ -75,7 +75,7 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   const auto* found = find(log::kind::done, "I dns A upstream.test → 10.0.0.3 ");
   const auto* answered = find(log::kind::done, "I http 10.0.0.4 GET /fetch HTTP/1.1 200 ");
   const auto* connection = find(log::kind::start, "I net > HTTP client 10.0.0.4");
-  const auto* closed = find(log::kind::done, "I net closed after 1 requests ");
+  const auto* closed = find(log::kind::done, "I net closed after 1 request ");
   REQUIRE(connection != nullptr);
   REQUIRE(closed != nullptr);
   CHECK_EQ(connection->parent, 0u);
@@ -104,8 +104,9 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   CHECK(request < fetch);
   // After the request's end, the connection's status (decision 0244 A2): its version and its
   // requests, on the connection's line.
-  const auto* status = find(log::kind::progress, "I net ~ HTTP/1.1 · 1 requests");
+  const auto* status = find(log::kind::progress, "I net ~ HTTP/1.1 · 1 request");
   REQUIRE(status != nullptr);
+  CHECK_EQ(status->line, "I net ~ HTTP/1.1 · 1 request"); // the singular noun for one
   CHECK_EQ(status->id, connection->id);
   CHECK(status->quiet); // so the console prints no line for it
   CHECK(answered < status);

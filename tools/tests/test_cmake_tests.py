@@ -61,6 +61,13 @@ class LinksAndWords(unittest.TestCase):
                  'target_link_libraries(a INTERFACE d)\ntarget_link_libraries(e f)\n')
         self.assertEqual(it.links, {'a': ['b', 'c', 'd'], 'e': ['f']})
 
+    def test_the_sources_of_a_library_are_kept_apart_from_an_executables(self):
+        it = run('add_library(a STATIC a.cpp)\ntarget_sources(a PRIVATE b.cpp)\n'
+                 'add_library(v::a ALIAS a)\nadd_library(h INTERFACE)\nadd_executable(x x.cpp)\n')
+        names = {n: [os.path.basename(f) for f in s] for n, s in it.library_sources.items()}
+        self.assertEqual(names, {'a': ['a.cpp', 'b.cpp'], 'h': []})
+        self.assertEqual(list(it.sources), ['x'])
+
     def test_words_are_the_tests_whole_command(self):
         it = run('set(m --machine virt)\nadd_test(NAME t COMMAND python3 r.py ${m} "a b")\n')
         self.assertEqual(it.words, {'t': ['python3', 'r.py', '--machine', 'virt', 'a b']})

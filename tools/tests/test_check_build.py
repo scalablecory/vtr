@@ -195,6 +195,23 @@ class Build(unittest.TestCase):
             self.assertEqual(check.cmd_build(args), 0)
         build.assert_called_once_with('p', ['a', 'b', 'c', 'd'], False)
 
+    def test_several_presets_are_built_in_turn_and_one_failure_fails(self):
+        import argparse
+        import contextlib
+        import io
+
+        def run(preset, **kw):
+            built = []
+            args = argparse.Namespace(preset=preset, targets=['a'], keep_going=False, **kw)
+            with patch.object(check, 'build', side_effect=lambda p, *_: (
+                    built.append(p), p != 'q')[1]), contextlib.redirect_stdout(io.StringIO()):
+                return check.cmd_build(args), built
+        self.assertEqual(run('p,q,r,p'), (1, ['p', 'q', 'r']))
+        self.assertEqual(run('p,r'), (0, ['p', 'r']))
+        self.assertEqual(run('no-os'), (0, list(check.NO_OS)))
+        self.assertEqual(run(','), (2, []))
+        self.assertEqual(run('p,r', at='HEAD', out='d'), (2, []))
+
     def test_a_failed_build_shows_its_errors(self):
         ok, out = self.build(['img'], fake_build=lambda cmd: (1, 'a.cpp:1:1: error: boom\n', 1.0))
         self.assertFalse(ok)

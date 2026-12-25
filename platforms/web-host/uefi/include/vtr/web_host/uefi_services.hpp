@@ -46,15 +46,17 @@
 #include <vtr/web_host/limits_report.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>
+#include <vtr/web_host/reports.hpp>
 #include <vtr/web_host/request_counts.hpp>
 #include <vtr/web_host/request_log.hpp>
 #include <vtr/web_host/uefi.hpp>
 
 namespace vtr::web {
-struct mdns;       // <vtr/web/mdns.hpp>
-struct ipv6;       // <vtr/web/ipv6.hpp>
-struct link_local; // <vtr/web/link_local.hpp>
-struct h3;         // <vtr/web/h3.hpp>
+struct mdns;          // <vtr/web/mdns.hpp>
+struct ipv6;          // <vtr/web/ipv6.hpp>
+struct link_local;    // <vtr/web/link_local.hpp>
+struct h3;            // <vtr/web/h3.hpp>
+struct zoned_display; // <vtr/web/zoned_display.hpp>
 } // namespace vtr::web
 
 namespace vtr::web_host {
@@ -193,6 +195,8 @@ public:
                                                   web_host::connection_limit_of(options));
   }
   static constexpr bool reports_ready = (detail::ready_reporter<part_type<Options>> || ...);
+  // With web::zoned_display the run loop times its idle waits: the status bar's busy share.
+  static constexpr bool measures_busy = has<web::zoned_display>;
   using log_option = web_host::event_log_of<Options...>;
   using events_type = typename detail::events_of<log_option, context_type>::type;
   using handler_type = std::remove_reference_t<decltype(std::declval<App&>().handler())>;

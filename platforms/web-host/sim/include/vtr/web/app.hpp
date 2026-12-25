@@ -48,6 +48,7 @@
 #include <vtr/web_host/application.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/hosted_symbols.hpp>
+#include <vtr/web_host/ipv6_option.hpp>
 #include <vtr/web_host/listed_resolver.hpp>
 #include <vtr/web_host/metrics_fill.hpp>
 #include <vtr/web_host/options.hpp>

@@ -22,7 +22,14 @@ renamed file under its old name too). Each check has one line:
                                                  case it renamed; every spec after a
                                                  change to cmake/ or tools/mutate
   usage        tools/usage/usage.py check
-  tool-tests   tools/ci/unit_tests.py --of       the tests that import or name a changed
+  lines        tools/lint/added_lines.py         always: white space, conflict markers and
+                                                 paths of your home directory in added lines
+  deps         tools/check-deps/check_deps.py    for C++ and CMake files: what each library
+                                                 includes and names, and a changed .cpp that
+                                                 nothing builds
+  boards       tools/boards.py check             the board pages, for code of a component; a
+                                                 change of the plan alone leaves it to deps
+  tool-tests  tools/ci/unit_tests.py --of       the tests that import or name a changed
                                                  tool; one that reaches it through another
                                                  tool runs only in `ci.sh deps`
 
@@ -31,7 +38,10 @@ working tree: a [note] says when a commit of what is staged would hold less. No 
 runs here, nor does the C++ lint (`tools/check.py lint`); `tools/ci.sh deps` before a report
 runs these checks and the rest.
 
-Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV)."""
+While tools/mutate.py runs in this checkout, or has left a mutant in it, nothing is checked:
+what is staged then may be a mutant, and the checks would read one.
+
+Exit: 0 all passed, 1 one failed, 2 a usage error (an unknown REV) or that refusal."""
 import argparse
 from concurrent.futures import ThreadPoolExecutor
 import os
@@ -40,6 +50,8 @@ import sys
 import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'tools'))
+from mutate import held  # noqa: E402
 
 
 def under(*prefixes):
@@ -68,9 +80,24 @@ def for_tool_tests(f):
         or f.endswith('.py')
 
 
+COMPONENTS = under('libraries/', 'hal/', 'platforms/', 'examples/')
+
+
+def is_cxx(f):
+    """Whether tools/check-deps reads `f`."""
+    return f.endswith(('.hpp', '.cpp', '.h', '.inc', '.cmake', 'CMakeLists.txt')) or \
+        under('tools/check-deps/', 'cmake/', 'tools/cmake_tests.py')(f)
+
+
+def shows_on_boards(f):
+    """Whether a board page may say something else after a change of `f`."""
+    return COMPONENTS(f) and not f.endswith('.md') or \
+        under('platforms/support/', 'tools/boards.py', 'cmake/')(f)
+
+
 # (name, the command, whether a changed file is one that the check reads). A command's {rev}
-# is what the change is counted from, and its last word {files} stands for `--of` and the
-# files it reads, or for nothing when everything runs.
+# is what the change is counted from, and its last word {files} or {of} stands for the files it
+# reads, after `--of` for {of}, or for nothing when everything runs.
 CHECKS = (
     ('plan', ['tools/plan.py', 'check'],
      under('PLAN.md', 'plan/', 'tools/plan', 'tools/generated_block.py')),
@@ -83,7 +110,10 @@ CHECKS = (
      lambda f: f.endswith('.py')),
     ('check-spec', ['tools/mutate.py', '--check-spec'], lambda f: not f.endswith('.md')),
     ('usage', ['tools/usage/usage.py', 'check'], shows_usage),
-    ('tool-tests', ['tools/ci/unit_tests.py', '{files}'], for_tool_tests),
+    ('lines', ['tools/lint/added_lines.py', '{rev}'], lambda f: True),
+    ('deps', ['tools/check-deps/check_deps.py', '--commit', '{files}'], is_cxx),
+    ('boards', ['tools/boards.py', 'check'], shows_on_boards),
+    ('tool-tests', ['tools/ci/unit_tests.py', '{of}'], for_tool_tests),
 )
 
 
@@ -124,6 +154,10 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     ap.add_argument('--since', metavar='REV', default='HEAD')
     ap.add_argument('--all', action='store_true')
     a = ap.parse_args(argv)
+    why = held.refusal(root, held.COMMIT)
+    if why:
+        print(why)
+        return 2
     base = git(root, 'merge-base', a.since, 'HEAD')
     if base is None:
         ap.error('--since: git finds no merge base of %s and HEAD' % a.since)
@@ -135,8 +169,9 @@ def main(argv=None, root=ROOT, checks=CHECKS):
     if 'check-spec' in todo and not whole and not any(map(for_every_spec, files)):
         todo['check-spec'] += ['--changed', base]
     for name, _, reads in checks:
-        if name in todo and todo[name][-1] == '{files}':
-            todo[name][-1:] = [] if whole else ['--of', *sorted(filter(reads, files))]
+        if name in todo and todo[name][-1] in ('{files}', '{of}'):
+            of = ['--of'] if todo[name][-1] == '{of}' else []
+            todo[name][-1:] = [] if whole else [*of, *sorted(filter(reads, files))]
     with ThreadPoolExecutor(len(checks)) as pool:
         jobs = {name: pool.submit(run, cmd, root) for name, cmd in todo.items()}
     failed = []

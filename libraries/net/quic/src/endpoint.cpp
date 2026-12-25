@@ -207,6 +207,19 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     return out;
   }
   if (h.type == packet_type::one_rtt) {
+    // 10.3.1: a datagram no connection ID routes may be the stateless reset of a client
+    // that lost its state; the connection talking to that address checks its last bytes.
+    for (auto* c : slots_) {
+      const conn_state cs = c->state();
+      if ((cs != conn_state::established && cs != conn_state::handshaking) ||
+          !(c->peer_address() == from))
+        continue;
+      c->receive(d, from, 0, now);
+      if (c->state() == conn_state::draining) {
+        out.conn = c;
+        return out;
+      }
+    }
     out.reply = stateless_reset(d, h.dcid, now, reply);
     return out;
   }
@@ -286,6 +299,7 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     if (!tls || !c->accept(cfg_.connection, *tls, info, from, now)) {
       c->reset();
       ++stats_.refused;
+      out.reply = refusal(h, reply);
       return out;
     }
     c->receive(d, from, 0, now);
@@ -295,7 +309,42 @@ endpoint::outcome endpoint::receive(std::span<std::byte> d, const path_address& 
     return out;
   }
   ++stats_.refused;
+  out.reply = refusal(h, reply);
   return out;
+}
+
+std::size_t endpoint::refusal(const header& h, std::span<std::byte> reply) const noexcept {
+  // 5.2.2: one Initial packet with CONNECTION_CLOSE (CONNECTION_REFUSED), under the
+  // Initial keys of the client's DCID, so nothing is kept. Some 70 bytes answer an Initial
+  // of at least 1200: well within three times what arrived (8.1). Not ack-eliciting, so
+  // not padded (14.1).
+  packet_key read, write;
+  initial_keys(h.dcid, role::server, read, write, cfg_.connection.cpu);
+  constexpr std::size_t pn_len = 1; // packet number 0; the frame leaves room for the sample
+  writer w(reply);
+  w.u8(static_cast<std::uint8_t>(0xc0 | (pn_len - 1))); // Initial (17.2.2)
+  w.uint(version_1, 4);
+  w.u8(static_cast<std::uint8_t>(h.scid.size()));
+  w.bytes(h.scid);
+  w.u8(static_cast<std::uint8_t>(h.dcid.size()));
+  w.bytes(h.dcid);
+  w.varint(0); // no token
+  std::byte* length_at = w.reserve(2);
+  const std::size_t pn_at = w.size();
+  w.uint(0, pn_len);
+  const std::size_t hdr = w.size();
+  write_connection_close(w, false, static_cast<std::uint64_t>(transport_error::connection_refused),
+                         0, {});
+  const std::size_t body = w.size() - hdr;
+  w.zeros(aead_tag_size);
+  if (!w.ok() || length_at == nullptr)
+    return 0;
+  put_varint_at(length_at, pn_len + body + aead_tag_size, 2);
+  const std::size_t total = hdr + body + aead_tag_size;
+  if (!write.seal(0, reply.first(hdr), reply.subspan(hdr, body), reply.subspan(hdr, total - hdr)) ||
+      !protect_header(write, reply.first(total), pn_at, pn_len))
+    return 0;
+  return total;
 }
 
 } // namespace vtr::quic

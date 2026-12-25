@@ -10,6 +10,7 @@ vtr_test(NAME gheap_retention_test SOURCES tests/gheap_retention_test.cpp DEPS g
 vtr_test(NAME gheap_hardening_test SOURCES tests/gheap_hardening_test.cpp DEPS gheap)
 vtr_test(NAME gheap_remote_test SOURCES tests/gheap_remote_test.cpp DEPS gheap)
 vtr_test(NAME gheap_system_test SOURCES tests/gheap_system_test.cpp DEPS gheap)
+vtr_test(NAME gheap_pages_test SOURCES tests/gheap_pages_test.cpp DEPS gheap)
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
   vtr_test(NAME gheap_reentry_test SOURCES tests/gheap_reentry_test.cpp DEPS gheap)
 endif()
@@ -21,7 +22,9 @@ vtr_test(NAME gheap_model_test SOURCES tests/gheap_model_test.cpp DEPS gheap)
 if(TARGET gheap_model_test)
   target_compile_options(gheap_model_test PRIVATE -O2)
 endif()
-# The guide's examples run on Linux's ready-made heap where a reader would.
+# The guide's examples run on Linux's ready-made heap where a reader would; Windows' has its
+# own (gheap-windows).
+if(NOT WIN32)
 vtr_example(NAME gheap_example SOURCES examples/gheap_example.cpp DEPS gheap gheap-linux
   DRIVER examples/gheap_example.py OUTPUT examples/gheap_example.out FOOTPRINT gheap)
 vtr_example(NAME gheap_cache SOURCES examples/gheap_cache.cpp DEPS gheap gheap-linux
@@ -37,6 +40,7 @@ if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize")
 endif()
 vtr_example(NAME gheap_note_test SOURCES examples/gheap_note_test.cpp
   DEPS gheap gheap-linux simulation OUTPUT examples/gheap_note_test.out)
+endif()
 vtr_benchmark(NAME gheap_bench SOURCES benchmarks/gheap_bench.cpp DEPS gheap)
 
 # Decision 0205 item 8: a single-core page or heap has no atomic instruction, no remote list

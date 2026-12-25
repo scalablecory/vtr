@@ -15,6 +15,17 @@ vtr_test(NAME quic_recovery_test SOURCES tests/recovery_test.cpp DEPS quic)
 vtr_test(NAME quic_connection_test SOURCES tests/connection_test.cpp DEPS quic TIMEOUT 900)
 vtr_test(NAME quic_misbehaviour_test SOURCES tests/misbehaviour_test.cpp DEPS quic TIMEOUT 600)
 vtr_test(NAME quic_endpoint_test SOURCES tests/endpoint_test.cpp DEPS quic)
+# A peer's stream and flow-control frames, and lost control frames, one behaviour a case.
+vtr_test(NAME quic_streams_test SOURCES tests/quic_streams_test.cpp DEPS quic)
+# The handshake's edges: keys per level, early and late packets, Retry and Version
+# Negotiation, key updates, stateless resets, the anti-deadlock probe.
+vtr_test(NAME quic_handshake_test SOURCES tests/quic_handshake_test.cpp DEPS quic)
+# Paths: validation datagrams' sizes, what moves the connection, 9.3.3's check of the
+# previous path, NO_VIABLE_PATH.
+vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
+# Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
+# closing.
+vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
 # QUIC over the TLS library's handshake (tls_adapter.hpp, RFC 9001), with the TLS tests'
 # certificates.
 vtr_test(NAME quic_tls_test SOURCES tests/tls_test.cpp DEPS quic random TIMEOUT 900)
@@ -33,11 +44,22 @@ vtr_fuzz(NAME quic_packet_fuzz SOURCES fuzz/packet_fuzz.cpp DEPS quic
 vtr_fuzz(NAME quic_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS quic
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME quic_bench SOURCES benchmarks/quic_bench.cpp DEPS quic)
-vtr_example(NAME quic_initial SOURCES examples/initial.cpp DEPS quic RUN FOOTPRINT quic)
+vtr_example(NAME quic_initial SOURCES examples/initial.cpp DEPS quic OUTPUT examples/initial.out
+  FOOTPRINT quic)
+# The guide's first program: a question over QUIC on io_uring, and a refused server name.
+vtr_example(NAME quic_first SOURCES examples/quic_first.cpp examples/thermometer.hpp
+  DEPS quic uring executor pools random-linux OUTPUT examples/quic_first.out)
+if(TARGET quic_first)
+  target_include_directories(quic_first PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+endif()
+# The guide's test: the same two applications over the test harness's lossy link.
+vtr_example(NAME quic_thermometer_test SOURCES examples/quic_thermometer_test.cpp
+  examples/thermometer.hpp DEPS quic
+  OUTPUT examples/quic_thermometer_test.out)
 # HTTP/0.9 over QUIC with the TLS library's handshake on io_uring UDP sockets; the run is
 # hermetic (--self-test: server and client in one process on loopback).
-vtr_example(NAME quic_hq SOURCES examples/hq.cpp DEPS quic uring executor random-linux RUN
-  ARGS --self-test)
+vtr_example(NAME quic_hq SOURCES examples/hq.cpp DEPS quic uring executor random-linux
+  OUTPUT examples/hq.out ARGS --self-test)
 if(TARGET quic_hq)
   target_include_directories(quic_hq PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
   if(VTR_BUILD_TESTS)

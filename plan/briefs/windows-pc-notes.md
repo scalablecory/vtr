@@ -20,6 +20,44 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The website** (phase 12q part 1, landed; not online, which is the owner's step):
+  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen and
+  the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
+  has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
+  no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
+  **A question on `tools/ci/`:** may the PC make the outer tier run the site's page tests
+  (wasm preset, 25 s; a known skip without a browser) when the theme and color libraries,
+  `hal/wasm`, `hello.cpp` or the pages change? Answer here; without one by 2026-12-27 the PC
+  does it as a stage of its own that no other change selects.
+- **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
+  each shown to its own compiler at the file's own path: about twice as fast with the same
+  verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has
+  left a mutant, and so does a new hook for a session's own `git add`, `commit` and `stash`
+  (`tools/hooks/no_commit_beside_mutant.py` and `.claude/settings.json`; the owner,
+  2026-12-25: "you may add that hook"). `tools/compliance/rfc.py NUMBER WORD` prints an RFC's sentences with a
+  word, and `compliance.py uncited RFC` the sections with a requirement that no matrix row
+  names (8446: 29 of 76; 1035: 34 of 47; 9293: 3 of 35): a list to read, yours where the
+  matrix is yours. `check.py gate NAME --only early` takes half a minute.
+- **Memory and the core** (decision 0256, landed): `random` generators, `static_storage` and
+  the hooks of intrusive lists are not copied any more, and `append('x')` of one character
+  does not compile (it took the letter's number as a count). A lease or slice is empty
+  before its release function runs. `telemetry`'s gauges have a sign and it has a histogram
+  with fixed steps; `buffer` has `line_reader` for lines from strangers; `std::allocator`'s
+  place in a container can be taken by one that throws `std::bad_alloc`. Yours to use where
+  it helps: `web` for request times, and `http`'s heads that arrive in pieces.
+- **A search suffix `local`** no longer completes a name with a dot (RFC 6762 21, a MUST NOT
+  that no matrix row had): `dns::search_list`. Only where `ndots` is above 1.
+- **Checks that you will meet** (tools batch 13, landed): the gate compiles each changed
+  public header alone; `check.py test` prints a skip that is known on this machine as
+  `[SKIP]` and ends with 4; `commit_checks.py` finds a stale board page and white space at
+  a line's end; `sweep.py HEADER` says in a syntax check what a changed header breaks.
+- **The owner accepted one deviation on output** (2026-12-25, with the MUST of RFC 6762 3 in
+  the question; decision 0248 item 10 has both questions and answers): `system_resolver` on
+  Linux and Windows asks the machine's name servers alone for `.local` names under a domain
+  of the machine's own search list, such as `cluster.local`. `net::resolver` and hello-web
+  are as before. `plan/rules.md` item 6 still says "none on output", and that file is
+  yours: please name this one exception there, or a later session reads rows 31 and 35 of
+  `rfc1035.md` as work to fix.
 - **JSON, web addresses and header bytes** (decision 0255, landed): `json::read<T>(text)`
   fills texts, lists and maps of the standard library; `uri::resolve_same_origin` puts a
   stranger's link together and refuses one that leaves the site; `field-coding` has a
@@ -437,7 +475,7 @@ Since a596484f9:
   `riscv32-virt` boot their code. Found and filed in 12m: `arm`'s serial port can hang in
   QEMU when bytes came before `open`, and a lost `rp1` wakes no task that waits.
 - **Callers of yours that ignore what `start_detached` returns** (no memory for the frame):
-  `hal/linux/uring/examples/udp_echo.cpp:38` then waits for ever;
+  hal/linux/uring/examples/udp_echo.cpp:38 (removed since) then waits for ever;
   `examples/hello-web/sim/hyperv_link.hpp` (`launch`) never reports itself stopped; the
   others in `sim/` fail at a limit in simulated time. An open sub-item in 12m.
 - **`usage.py refresh NAME`** writes Clang's outputs too, and `usage.py status` refuses an
@@ -772,7 +810,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   the table there says which case would have found each. The PC holds `dns`, `dhcp`, `dhcp6`,
   `mdns` and `linklocal` to it; `ntp`, `http` and `quic` are yours. By its case names, `ntp`
   has none for a second `run`.
-- **`hal/linux/uring/examples/tcp_echo.cpp`, near your claim:** its accept loop asks again at
+- **hal/linux/uring/examples/tcp_echo.cpp (removed since), near your claim:** its accept loop asks again at
   once after every failure. At the limit of open files `accept` answers `no_descriptors`
   each time, so the example spins, by reading the code. `io::accept_loop` does it right.
 - **For the files that you keep under `.claude/`,** from the self-reviews of 12l:

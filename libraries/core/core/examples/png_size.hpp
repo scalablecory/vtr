@@ -11,26 +11,21 @@ namespace png {
 
 enum class error : std::uint8_t { not_png = 1, cut_short };
 
-inline constexpr vtr::error_domain domain{
-    "png", [](std::uint16_t code) noexcept {
-      return code == static_cast<std::uint16_t>(error::not_png) ? "not a PNG file"
-                                                                : "the file is cut short";
-    }};
-
-// vtr::raise and is() find these two by the type of the code.
-constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }
-constexpr vtr::errc to_errc(error) noexcept { return vtr::errc::malformed; }
+// vtr::raise and is() find this by the type of the code.
+constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
+  return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+}
 
 struct size {
   unsigned width, height;
 };
 
 inline size read_size(std::span<const std::byte> file) {
-  if (file.size() >= 4 && vtr::load_be32(file.data()) != 0x89504e47)
+  if (file.size() >= 4 && vtr::load_be32(file, 0) != 0x89504e47)
     vtr::raise<vtr::malformed_data>(error::not_png);
   if (file.size() < 24)
     vtr::raise<vtr::malformed_data>(error::cut_short);
-  return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};
+  return {vtr::load_be32(file, 16), vtr::load_be32(file, 20)};
 }
 
 } // namespace png

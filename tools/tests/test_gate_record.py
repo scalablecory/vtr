@@ -397,7 +397,7 @@ class Gate(gate_fakes.Alone):
         self.gate(same=[['a']], again=True)
         self.assertEqual((self.tested, list(self.kept)), (['a', 'b'], ['a', 'b']))
         self.gate(same=[['a']], only='tests')
-        self.assertEqual((self.tested, self.kept), (['a', 'b'], {}))
+        self.assertEqual((self.tested, list(self.kept)), (['a', 'b'], ['a', 'b']))
 
     def test_a_failed_step_is_not_noted(self):
         self.gate('new', same=[[]])
@@ -440,6 +440,47 @@ class Gate(gate_fakes.Alone):
         self.assertEqual(sorted(times), ['deps', 'lint', 'precheck'])
         self.gate(same=[[]])
         self.assertIn('tests p a', gate_record.load(gate.ROOT, 'times.json'))
+
+
+    def test_a_green_gate_says_what_has_not_passed_on_windows(self):
+        self.windows_note.return_value = '[note] windows'
+        status, out = self.gate(same=[[]])
+        self.assertEqual((status, out[-2]), (0, '[note] windows'))
+        self.assertIn('all steps passed', out[-1])
+        self.windows_note.assert_called_with({'a': 'examples/a', 'b': 'examples/b'})
+        self.assertNotIn('[note] windows', self.gate('new', same=[[]])[1])
+        self.assertNotIn('[note] windows', self.gate(same=[[]], only='release,lint')[1])
+
+
+class Windows(unittest.TestCase):
+    """gate_checks.windows_note, with the tests that windows-clang registers and the passes
+    given."""
+
+    def note(self, passed=(), absent=False):
+        asked = []
+
+        def was(tree, name, steps):
+            asked.extend(steps)
+            return 'Mon' if (name, *steps) in passed else None
+        with patch.object(gate.gate_checks, 'absent_here', return_value=absent), \
+                patch.object(gate.cmake_tests, 'test_dirs', return_value={
+                    'a_test': 'libraries/x/a', 'b_test': 'libraries/x/b/tests'}), \
+                patch.object(gate.gate_record, 'Tree'), \
+                patch.object(gate.check, 'components', return_value=[]), \
+                patch.object(gate.gate_record, 'passed', side_effect=was):
+            return gate.gate_checks.windows_note({'a': 'libraries/x/a', 'b': 'libraries/x/b',
+                                                  'bb': 'libraries/x/bb'})
+
+    def test_the_components_with_tests_there_that_did_not_pass(self):
+        self.assertEqual(self.note(), (
+            '[note] not passed on windows-clang at this code: a, b; tools/check.py gate a,b '
+            '--presets windows-clang --only tests'))
+        self.assertIn(' code: b;', self.note([('a', 'tests windows-clang')]))
+        self.assertIsNone(self.note([('a', 'tests windows-clang'),
+                                     ('b', 'tests windows-clang +interop')]))
+
+    def test_nothing_without_the_toolchain(self):
+        self.assertIsNone(self.note(absent=True))
 
 
 class Skips(unittest.TestCase):

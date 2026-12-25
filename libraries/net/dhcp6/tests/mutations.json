@@ -140,8 +140,8 @@
  },
  {
   "file": "libraries/net/dhcp6/include/vtr/dhcp6/dhcp6.hpp",
-  "from": "    const std::int64_t r = positive ? rng_.between(1, 100) : rng_.between(-100, 100);",
-  "to": "    const std::int64_t r = positive ? rng_.between(-100, 100) : rng_.between(-100, 100);",
+  "from": "    const std::int64_t r = rng_.between(std::int64_t{positive ? 1 : -100}, 100);",
+  "to": "    const std::int64_t r = rng_.between(std::int64_t{positive ? -99 : -100}, 100);",
   "test": "dhcp6_test",
   "why": "the first Solicit's RAND is positive (18.2.1)"
  },

@@ -4,6 +4,40 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- RFC 9000 9.3.3: after an apparent migration the server validates the previous path
+  too, so a copy an off-path attacker forwards no longer holds the connection on the
+  attacker's path until that validation fails; with neither path answering, the
+  connection ends silently with NO_VIABLE_PATH (9.3.2).
+- The endpoint answers a refused Initial (no slot, or the TLS factory refuses) with an
+  Initial carrying CONNECTION_CLOSE and CONNECTION_REFUSED (RFC 9000 5.2.2), and offers
+  an unrouted short header to the connection at its source address, which then sees its
+  client's stateless reset (10.3.1). New hazards: "Unrouted short headers go to the
+  connection at their address", "A refused Initial is answered", and "RTT samples only
+  from recorded packets" (old behaviour, now named).
+- `connection::ping()`: a keep-alive PING for the application's timer (RFC 9000 10.1.2).
+- Fixes: a STREAM frame or RESET_STREAM that changes the final size of a reset or fully
+  read stream is FINAL_SIZE_ERROR (RFC 9000 4.5), and a repeated RESET_STREAM is
+  accepted and told to the application once; a ClientHello that fails to build closes the
+  connection at once without a packet (RFC 9001 4.8); the side that follows a peer's key
+  update starts none of its own until a packet of the new phase is acknowledged (RFC 9001
+  6.1, which binds both sides).
+- Tests: `quic_streams_test`, `quic_handshake_test`, `quic_paths_test` and
+  `quic_timing_test`, one behaviour a case, with `tests/peer.hpp`'s sniffer; the harness's
+  `tap_to` names the address the server sent a datagram to.
+Usage guide unchanged: `ping()` and the refusal add no task to the guide's walk-through;
+the README's API list and Not supported section name them.
+
+- A usage guide, `USAGE.md`, graded an informed demo, with tested examples: `quic_first`
+  (a thermometer served over io_uring with TLS 1.3, a client's question and its answer,
+  and a server name the certificate does not hold, refused with `bad_certificate`) and
+  `quic_thermometer_test` (the same two applications, `examples/thermometer.hpp`, over
+  the test harness's lossy link). `quic_initial` and `quic_hq --self-test` now compare
+  their output with `examples/initial.out` and `examples/hq.out`.
+- README in the common shape: a `Names:` line, the guide's link, "Limits and frames" with
+  the storage, connection and TLS session sizes and the driver's coroutine frames, Known
+  hazards before Not supported, a shorter Verification (the detail moved to
+  `tests/README.md`).
+
 - `endpoint::limit_receive`, called by `driver::serve` with its datagram pool's buffer
   size: a server the driver runs advertises what its buffers receive as
   max_udp_payload_size (under a configured value, within the send size and 65527), not

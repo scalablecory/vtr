@@ -1954,6 +1954,27 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
+    - [ ] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
+          gif re-taken without a test network -- i want it on a live network, to resolve
+          pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as
+          well, without simulated latencies." Claude's reading: the guest itself resolves
+          both names through the network's real DNS and queries their real servers, with
+          no lab DNS or NTP, no relay and no netem delay; hello.cpp's local NTP name
+          becomes `time.home.arpa` (RFC 8375's name for a home network, a unicast DNS
+          name, where `time.local` was a multicast one resolved by unicast). This host is
+          on Wi-Fi only, which cannot bridge a guest's MAC, so the capture uses QEMU's
+          user-mode network (NAT through the host's own connection, no root, no host
+          change): DHCP and the DNS forwarder are QEMU's, every lookup and query goes out
+          to the real network. What that mode does not carry (mDNS on the LAN, the LAN's
+          IPv6) is said in the captions; `--lan-tap` stays for a wired bridge.
+      - [ ] `screenshots.py --live-net`: the user-mode network with host forwards for the
+            driven HTTP/1.1, HTTP/2 and HTTP/3 traffic; no lab, relay or netem; one boot;
+            the NTP request bound of the ordinary poll schedule; refuses when either name
+            does not resolve on the host first.
+      - [ ] hello.cpp, the lab fixtures and the tests name `time.home.arpa`.
+      - [ ] The GIF, event-log.png and the dashboard retaken with it in a quiet window;
+            captions in the README, the showcase and SHOTS say it is a live network,
+            with real pool addresses and the local server, and no added delay.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
@@ -2089,14 +2110,53 @@ line), each part's absence still proven by a footprint gate.
                 states its version and requests so far after each request ends (decision
                 0244 A2); a request's own steps are still none.
           - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
-          - [ ] HTTP/2 requests end when the answer is queued: http2's server has no
-                `response_written` hook yet, and its connection's bytes interleave
-                streams.
+          - [x] HTTP/2 requests on the native stack end when their own response's last
+                byte is sent, as HTTP/1.1's do: http2's server tells a handler with
+                `response_written(stream)` each stream once the write carrying its
+                END_STREAM (or an orphaned task's reset) is done, and `stream_started`
+                each call's stream before it; a handler without them compiles to the same
+                code. The host holds each request's end by its stream and arms it at its
+                own stream's tell (`deliveries::written(conn, stream)`), so one stream's
+                answer no longer ends another's. hello_minimal and web_app_uefi +0 on
+                kvm-x86_64 and qemu-aarch64; hello_web +2,449 symbol bytes on kvm-x86_64
+                (+1,284 on qemu-aarch64), hello_web_events +1,227 (+1,024), most of it the
+                connection status's count noun. Tests: http2_told_test's "each call is
+                told its stream first ...", hello_web_events_h2_twin's "each HTTP/2
+                request ends when its own response's last byte is sent ...".
+            - [ ] Up to eight streams wait for one flush to be told; past eight, the
+                  oldest are told a flush early (their end can come before their last
+                  frame is written).
+            - [ ] HTTP/3 requests still end at the answer: quic's stream slot knows when
+                  its FIN is packed (`fin_pending` cleared), but neither quic nor http3
+                  reports it, and the server would need a per-turn watch over a public
+                  accessor quic lacks, as `h3_handshakes.hpp` has for the handshake.
           - [ ] Over TLS the written mark is the TCP stream's when http::connection
                 tells: a record TLS still holds then is not counted, so such an end can
                 come early.
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
+        - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
+              "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside
+              a Web zone saying idle were ended bars, drawn at the alpha a live one nearly
+              had: an ended bar is now fainter and a live one has a bright head at its
+              growing end, so the lane and the zone agree (canvas_zoned_test's "a live bar
+              has a bright head ..."). A trial retake then showed a live NET bar hidden in
+              "+2" behind two ended ones (the waterfall busy, each lane one sub-row): a
+              live bar past the drawn sub-rows now takes an ended bar's row, never a live
+              one's ("a live bar past a lane's drawn sub-rows takes the row of an ended
+              one", "... takes no row a live bar holds").
+        - [x] Part 2's leftovers: the UEFI host's zoned sink is built in pages of its own
+              when the display opens (`zoned_screen`, placement new; given back with the
+              back buffer at its end), not in a `std::optional` in .bss; `srgb_of` is 1 KB
+              (a linear value's top 10 bits) and `srgb_code` refines it to the nearest
+              code by at most `srgb_steps_up` comparisons (4); the waterfall's and zones'
+              distances are `canvas/zoned_layout.hpp`, which zoned_draw.cpp draws by and
+              screen_text.py reads (`load_layout`). hello_web on kvm-x86_64 against the
+              merge base, with items 1 and 2: .bss -36,864, .rodata -3,008 (srgb_of
+              -3,072), .text +2,640; qemu-aarch64 .bss -36,864, .rodata -2,992.
+              hello_minimal, web_app_uefi and hello_web_events (no display) unchanged by
+              it. Tests: canvas_test's "every linear value goes to the code ... nearest",
+              test_screen_text's "the distances are read from the canvas header".
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
@@ -2104,17 +2164,50 @@ line), each part's absence still proven by a footprint gate.
       - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
             193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
             something is live, about 0.4% of a core per live line.
-        - [ ] No image now shows text_grid::log_sink on its display: hello_web (and the
-              Hyper-V image, from the same hello.cpp) select the zoned display, and
-              hello_web_events has no `DISPLAY`. The UEFI host's grid path keeps its build
-              (an image without the option compiles it) but lost hello_web_qemu's pixel
-              replay; an image with `DISPLAY` and without web::zoned_display (a variant of
-              hello_web_events) would bring it back.
+        - [x] The text grid's log stays shown and tested on a display: hello_web_events
+              selects `DISPLAY` without web::zoned_display, so its display is
+              text_grid::log_sink's grid, and hello_web_events_qemu (`--display`, q35's
+              VGA at 1280x800, AArch64's ramfb) checks its screendump against the
+              console's lines pixel for pixel (hello_qemu_test's check_screen_shows), its
+              status line a host's with no NTP and a row a fetch's 200. hello_web (and the
+              Hyper-V image) keep the zoned display.
+        - [x] The README's GIF and screenshots retaken (2026-12-25, at ed4384346, after
+              j4 and j5's busy share; 0.4 s a frame, as 0.33 s made 1,011,442 bytes, over
+              MAX_GIF_BYTES): event-log.gif 815,257 bytes, 56 frames. Read with
+              screen_text before the commit: near the end the Network zone holds four
+              live connections (the HTTP/1.1 client's at "5 requests", the HTTP/2 one at
+              "10 requests", the two `/log` streams'), the Web zone two held `/log`
+              streams, the status bar "6 in flight   9% busy   19 served", and the Time
+              zone ten whole NTP lines (no "dela…"); dashboard.png shows the operations
+              panel. The README's, the showcase's and docs/README.md's captions say so.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.
-    - [ ] (j4) The browser: `/log`'s events carry the breadcrumbs, and the dashboard draws
-          the same waterfall and evolving lines.
+    - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
+          `/waterfall.js`, 3,439 bytes, held to decision 0116's 3,584 by its generated
+          header's `static_assert`) draws the display's lanes and zones from `/log`'s
+          events, which already carry what it needs: each line as the console writes it,
+          an operation's mark, id, elapsed time and parent (`vtr/log/console.hpp`). So
+          `/log` gained nothing, and a build without the event log has neither route. By
+          the display's rules: a lane per category, a bar per operation over the last 4 s,
+          whole with a bright head while live, at 0.3 once ended, 3 sub-rows and "+N", "N
+          live"; the Web, Network and Time zones, a row per operation or event with its
+          mark (ring, check, cross, dot), what its end said and its time, a live row kept
+          when a zone trims to 9. Colours from the theme's `--lane-N` and `--track`
+          (colors.cpp's sheet gained `track` and `lane`). hello_web against the merge
+          base, with the batch's other items: kvm-x86_64 .text +3,568, .rodata +2,656,
+          .bss -36,864; qemu-aarch64 .text +2,048, .rodata +2,664; hello_minimal and
+          web_app_uefi +0 on both. Tests: test_screenshots_dashboard's "the operations
+          panel draws the log's operations by lane and zone" (console lines over a
+          stand-in `/log` in headless Chromium: each zone's rows, a live bar's pixel, an
+          ended bar's 0.3 blend, an empty lane's track) and "... needs its script";
+          hello_web_twin's "the operations panel's script is served as JavaScript ...".
+      - [x] `dashboard.png` shows the panel (the retake at ed4384346), and its caption in
+            `screenshots.py`'s SHOTS names it.
+      - [ ] A live bar takes the first sub-row no live bar holds, drawn over the ended
+            bars there; the display instead sends those ended bars to "+N".
+      - [ ] Times come from the lines' own stamps, so a stream that switches from uptime
+            to UTC (NTP's first step) starts its window again.
     - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
           be even better?"): a QR code for `http://vtr.local` on the display, with a
           visitor's own request highlighted when it lands; the core's busy share beside
@@ -2124,6 +2217,25 @@ line), each part's absence still proven by a footprint gate.
           ("timer, 180 ms left"). Later, not M5: fault toggles in lab builds only, h2 and
           h3 streams drawn inside their connection's bar, pause and rewind on the page,
           a memory gauge.
+      - [x] The busy share: with web::zoned_display the UEFI host's run loop runs over
+            `web_host::timed_idle` (`busy_meter.hpp`), which times each idle wait (the
+            halt) on the stack's clock, and the zoned status refresh gives the sink the
+            share of each second spent outside them (`busy_share`, rounded);
+            `zoned_sink::busy` draws "N in flight   X% busy   M served". A NIC with its
+            own run loop (Hyper-V's) leaves the meter unstarted, and the bar shows no
+            share, never 0. hello_web on QEMU reads "0 in flight   3% busy   51 served".
+            Bytes, hello_web against the merge base after item 6: kvm-x86_64 symbols
+            +1,479 (draw_status +959, the timed event loop +66 net); hello_web_events,
+            hello_minimal and web_app_uefi +0 from it. Tests: hello_web_twin's "the
+            display's busy share is the time outside the run loop's idle waits ...",
+            canvas_zoned_test's "the status bar shows the busy share ...",
+            hello_web_qemu's ZONED_COUNTS (screen_text's new `read_counts`).
+      - [ ] The causal chain: a start's parent is in its console and `/log` line ("(in
+            #N)"), but neither the display nor the dashboard's operations panel draws it,
+            nor highlights a selected request's chain.
+      - [ ] The QR code for `http://vtr.local`, a visitor's own request highlighted, boot
+            as the first screen's timeline, and what a live operation waits on: not
+            started (each needs drawing and state the sink lacks; the QR code an encoder).
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:

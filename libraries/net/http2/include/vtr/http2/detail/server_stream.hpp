@@ -485,6 +485,7 @@ void server_connection<Stream, Timers, Handler, Storage>::start_pulled(stream_ct
   } else {
     c.head->body = http::framing::chunked;
   }
+  stream_started(c.id);
   detail::stream_run run;
   // A mixed handler that does not pull bodies pulls a streamed request's only (on_request).
   if constexpr (streaming || (mixed && !pulling)) {

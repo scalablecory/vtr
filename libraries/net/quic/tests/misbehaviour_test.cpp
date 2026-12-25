@@ -6,121 +6,13 @@
 #include <vtr/testing/testing.hpp>
 
 #include "decode.hpp"
+#include "peer.hpp"
 #include "util.hpp"
 
 using namespace vtr;
 using namespace vtr::quic;
 using namespace vtr::quic::testing;
 using namespace quic_test;
-
-namespace {
-
-template <class F>
-std::vector<std::byte> frames(F&& f) {
-  std::vector<std::byte> buf(4096);
-  writer w(buf);
-  f(w);
-  REQUIRE(w.ok());
-  buf.resize(w.size());
-  return buf;
-}
-
-// An established pair, with the connection IDs each side's short headers carry, so a test
-// can speak for either peer.
-template <class Storage = storage>
-struct established {
-  basic_harness<Storage> h;
-  std::vector<std::byte> server_cid, client_cid;
-  std::uint64_t pn = 1'000'000;
-  cipher_suite suite;
-
-  explicit established(harness_options o = {},
-                       std::function<void(basic_harness<Storage>&)> setup = {})
-      : h(o), suite(o.client_tls.suite) {
-    if (setup)
-      setup(h);
-    h.record = true;
-    REQUIRE(h.handshake());
-    // One exchange each way in 1-RTT.
-    const auto id = *h.client.open_stream(stream_kind::bidi);
-    REQUIRE(h.client.write(id, hex("01"), io::write_option::flush).has_value());
-    REQUIRE(h.run_until([&] {
-      std::array<std::byte, 8> b{};
-      bool fin = false;
-      auto r = h.server.read(id, b, fin);
-      return r && *r == 1;
-    }));
-    REQUIRE(h.server.write(id, hex("02"), io::write_option::flush).has_value());
-    REQUIRE(h.run_until([&] {
-      std::array<std::byte, 8> b{};
-      bool fin = false;
-      auto r = h.client.read(id, b, fin);
-      return r && *r == 1;
-    }));
-    for (const auto& [d, b] : h.log) {
-      if (is_long_header(b[0]))
-        continue;
-      auto& cid = d == dir::to_server ? server_cid : client_cid;
-      cid.assign(b.begin() + 1, b.begin() + 9);
-    }
-    REQUIRE(server_cid.size() == 8);
-    REQUIRE(client_cid.size() == 8);
-    h.record = false;
-  }
-
-  // A 1-RTT packet from the client to the server with these frames.
-  void to_server(std::span<const std::byte> f, std::uint8_t reserved = 0) {
-    packet_key k;
-    REQUIRE(k.install(suite, h.ctls.secret(level::application, true)));
-    h.inject(dir::to_server, seal_packet(k, packet_type::one_rtt, server_cid, {}, pn++, f, 0,
-                                         h.client.key_phase(), reserved));
-  }
-  void to_client(std::span<const std::byte> f) {
-    packet_key k;
-    REQUIRE(k.install(suite, h.stls.secret(level::application, true)));
-    h.inject(dir::to_client, seal_packet(k, packet_type::one_rtt, client_cid, {}, pn++, f, 0,
-                                         h.server.key_phase()));
-  }
-
-  // The server closed the connection with `e` (frame type `ft` when given).
-  bool server_failed(transport_error e) const {
-    const auto& c = h.server.close_reason();
-    return (h.server.state() == conn_state::closing || h.server.state() == conn_state::closed) &&
-           c.local && !c.app && c.code == static_cast<std::uint64_t>(e);
-  }
-  bool client_failed(transport_error e) const {
-    const auto& c = h.client.close_reason();
-    return (h.client.state() == conn_state::closing || h.client.state() == conn_state::closed) &&
-           c.local && !c.app && c.code == static_cast<std::uint64_t>(e);
-  }
-  // ... and the client learned it from the server's CONNECTION_CLOSE.
-  bool client_told(transport_error e) {
-    h.run_until(
-        [&] {
-          return h.client.state() == conn_state::draining || h.client.state() == conn_state::closed;
-        },
-        time::seconds(5));
-    CHECK(!h.stalled);
-    const auto& c = h.client.close_reason();
-    return !c.local && c.code == static_cast<std::uint64_t>(e);
-  }
-};
-
-template <class E>
-eavesdropper app_eavesdropper_for_server(const E& e) {
-  eavesdropper ev;
-  REQUIRE(ev.keys[2].install(e.suite, e.h.stls.secret(level::application, true)));
-  return ev;
-}
-
-std::vector<std::byte> stream_frame(stream_id id, std::uint64_t off, std::size_t len, bool fin) {
-  return frames([&](writer& w) {
-    write_stream_header(w, id, off, len, fin);
-    w.zeros(len);
-  });
-}
-
-} // namespace
 
 TEST_CASE("quic misbehaviour: STREAM past the stream's flow-control limit is FLOW_CONTROL_ERROR") {
   established<> e;
@@ -338,6 +230,41 @@ TEST_CASE("quic misbehaviour: reserved header bits set are PROTOCOL_VIOLATION") 
   established<> e;
   e.to_server(hex("01"), 1);
   CHECK(e.server_failed(transport_error::protocol_violation));
+}
+
+TEST_CASE("quic misbehaviour: either reserved bit of a short header is PROTOCOL_VIOLATION, "
+          "told to the peer (17.3.1)") {
+  for (const std::uint8_t reserved : {std::uint8_t{1}, std::uint8_t{2}, std::uint8_t{3}}) {
+    established<> e;
+    e.to_server(hex("01"), reserved);
+    CHECK(e.server_failed(transport_error::protocol_violation));
+    CHECK(e.client_told(transport_error::protocol_violation));
+  }
+  established<> e;
+  e.to_server(hex("01"), 0); // the twin: clear bits, taken
+  CHECK(e.h.server.state() == conn_state::established);
+}
+
+TEST_CASE("quic misbehaviour: the CONNECTION_CLOSE for an unknown or forbidden frame names its "
+          "type (12.4, 19.19)") {
+  // Unknown types of one, two and four bytes; frames only a server sends (19.7, 19.20).
+  const std::pair<const char*, std::uint64_t> table[] = {
+      {"1f", 0x1f}, {"4021", 0x21}, {"80003fff", 0x3fff}, {"1e", 0x1e}, {"070102", 0x07},
+  };
+  for (const auto& [payload, type] : table) {
+    established<> e;
+    auto down = sniff(e, dir::to_client);
+    e.h.tap = std::ref(down);
+    e.to_server(hex(payload));
+    CHECK_EQ(e.h.server.close_reason().frame, type);
+    REQUIRE(e.h.settle(time::milliseconds(50)));
+    const auto closes = down.of(frame_type::connection_close);
+    REQUIRE(!closes.empty());
+    CHECK_EQ(closes[0].second.frame_kind, type);
+    const auto want =
+        type <= 0x1e ? transport_error::protocol_violation : transport_error::frame_encoding_error;
+    CHECK_EQ(closes[0].second.error_code, static_cast<std::uint64_t>(want));
+  }
 }
 
 TEST_CASE("quic misbehaviour: a packet with no frames is PROTOCOL_VIOLATION") {

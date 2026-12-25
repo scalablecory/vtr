@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
+import gate_checks  # noqa: E402
 import gate_fakes  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
@@ -62,6 +63,7 @@ class Steps(unittest.TestCase):
     def test_every_step_by_default_and_the_named_ones_with_only(self):
         self.assertEqual(gate.gate_steps(None), set(gate.GATE_STEPS))
         self.assertEqual(gate.gate_steps('tests,standalone'), {'tests', 'standalone'})
+        self.assertEqual(gate.gate_steps('early,lint'), {'precheck', 'standalone', 'lint'})
 
     def test_an_unknown_step_is_refused(self):
         with self.assertRaisesRegex(ValueError, 'unknown gate step build'):
@@ -176,6 +178,35 @@ class Gate(gate_fakes.Alone):
         self.assertFalse(comp.call_args.args[4])
         comp = self.run_gate(standalone=True)[4]
         self.assertTrue(comp.call_args.args[4])
+
+    def test_early_is_precheck_s_checks_and_the_standalone_step_of_what_changed(self):
+        result, out, lint, script, comp, build = self.run_gate(only='early')
+        self.assertEqual(result, 0, out)
+        self.assertEqual(self.prechecks.call_args.args[0], ['tcp'])
+        self.assertTrue(self.prechecks.call_args.args[4])  # the 32-bit link probes too
+        for one in (lint, script, build):
+            one.assert_not_called()
+        self.assertIn('standalone', comp.call_args.args[3])
+        self.assertNotIn('tests', comp.call_args.args[3])
+        self.assertFalse(comp.call_args.args[4])  # not whatever changed
+        self.assertIn('gate tcp: the steps precheck, standalone passed (only these ran', out)
+        self.assertTrue(self.run_gate(only='early', standalone=True)[4].call_args.args[4])
+
+    def test_early_runs_both_whatever_fails_and_what_precheck_did_is_not_done_again(self):
+        self.prechecks.return_value = ['docs']
+        result, out, lint, script, comp, build = self.run_gate(only='early,release,probe')
+        self.assertEqual(result, 1)
+        comp.assert_called_once()
+        self.assertNotIn('release', comp.call_args.args[3])
+        self.assertEqual([c.args[0] for c in build.call_args_list],
+                         ['kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel'])
+        self.assertIn('gate tcp: precheck failed (shared by all)', out)
+        self.assertNotIn('passed', out)
+
+    def test_a_file_that_early_formatted_is_named(self):
+        with patch.object(gate, 'file_ids', side_effect=[{'a.cpp': 1}, {'a.cpp': 2}]):
+            out = self.run_gate(only='early', no_fix=False)[1]
+        self.assertIn('; its formatter rewrote a.cpp: read and commit them', out)
 
     def test_a_whole_gate_runs_every_step(self):
         result, out, lint, script, comp, build = self.run_gate()
@@ -463,6 +494,13 @@ class Changed(gate_fakes.Alone):
         return (result, out.getvalue(), {c.args[0]: c.args[3] for c in comp.call_args_list},
                 build.called)
 
+    def test_early_leaves_out_the_probes_that_the_change_does_not_reach(self):
+        for path, probed in (('src/a.cpp', True), ('tests/a.cpp', False)):
+            with patch.object(gate_checks, 'prechecks', return_value=[]) as prechecks:
+                result, out, ran, _ = self.run_gate({'libraries/net/tcp/' + path}, only='early')
+            self.assertEqual((result, ran), (0, {'tcp': {'precheck', 'standalone'}}), out)
+            self.assertEqual(prechecks.call_args.args[4], probed, path)
+
     def test_the_components_with_a_changed_file_are_gated(self):
         result, out, ran, probe = self.run_gate({'libraries/net/tcp/src/a.cpp', 'PLAN.md'})
         self.assertEqual(result, 0, out)
@@ -618,10 +656,10 @@ class Precheck(unittest.TestCase):
                 patch.object(check, 'changed_files', side_effect=lambda base: list(
                     changed) if base == 'origin/main' else self.fail(base)), \
                 patch.object(gate.merge_base, 'with_main', return_value=('x', 'origin/main')), \
-                patch.object(gate, 'tidy_coverage', side_effect=coverage), \
+                patch.object(gate_checks, 'tidy_coverage', side_effect=coverage), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 contextlib.redirect_stdout(out):
-            status = gate.cmd_precheck(argparse.Namespace(component=component))
+            status = gate_checks.cmd_precheck(argparse.Namespace(component=component))
         return status, out.getvalue(), ran
 
     ALL = ['precheck docs', 'precheck indexes', 'precheck plan', 'precheck decisions', 'lint',
@@ -641,6 +679,56 @@ class Precheck(unittest.TestCase):
             status, out, ran = self.precheck(failing=[one])
             self.assertEqual((status, len(ran)), (1, len(self.ALL)), one)
             self.assertIn('precheck tcp: FAILED (%s)' % label, out)
+
+    def test_the_changed_public_headers_of_the_component_are_compiled_alone(self):
+        tcp = 'libraries/net/tcp/'
+        changed = [tcp + 'include/vtr/tcp/' + n for n in ('a.hpp', 'gone.hpp', 'detail/d.hpp')]
+        changed += [tcp + 'tests/t.hpp', 'libraries/net/ip/include/vtr/ip/a.hpp']
+        with tempfile.TemporaryDirectory() as root, patch.object(gate_checks, 'ROOT', root):
+            for f in changed:
+                if 'gone' not in f:
+                    Path(root, f).parent.mkdir(parents=True, exist_ok=True)
+                    Path(root, f).write_text('')
+            for answer, status in ((0, 0), (1, 1), (2, 0)):
+                with patch.object(gate_checks.sweep, 'alone', return_value=answer) as alone:
+                    got, out, ran = self.precheck(changed=changed)
+                self.assertEqual((got, len(ran)), (status, len(self.ALL)))
+                self.assertEqual(alone.call_args.args[0], [changed[0]])
+                self.assertEqual('FAILED (headers alone)' in out, status == 1)
+            with patch.object(gate_checks.sweep, 'alone') as alone:
+                self.precheck(changed=changed[1:])
+            alone.assert_not_called()
+
+    def test_a_header_that_was_not_checked_fails_where_its_component_is_built(self):
+        header = 'libraries/net/tcp/include/vtr/tcp/a.hpp'
+
+        def answer(*args, unchecked):
+            unchecked.append(header)
+            return 2
+
+        def told(units=(), tests=(), absent=(), unread=False):
+            out = io.StringIO()
+            with patch.object(gate_checks.sweep, 'alone', side_effect=answer), \
+                    patch.object(gate_checks.sweep, 'units_of', side_effect=lambda root, p: [
+                        (f, {}) for one, f in units if one == p]), \
+                    patch.object(gate_checks.cmake_tests, 'test_dirs', side_effect=OSError
+                                 if unread else lambda p, root: {
+                                     d: d for one, d in tests if one == p}), \
+                    patch.object(gate_checks, 'absent_here', side_effect=lambda p: p in absent), \
+                    contextlib.redirect_stdout(out):
+                ok = gate_checks.headers_alone([header])
+            self.assertEqual('[FAIL] headers alone: not checked, though this machine builds'
+                             in out.getvalue(), not ok)
+            return ok
+        self.assertTrue(told())
+        self.assertTrue(told(unread=True))
+        self.assertTrue(told(units=[('linux-gcc', 'libraries/net/tcp2/src/a.cpp')],
+                             tests=[('linux-gcc', 'libraries/net/tcp2')]))
+        self.assertFalse(told(units=[('qemu-riscv32', 'libraries/net/tcp/src/a.cpp')]))
+        for where in ('libraries/net/tcp', 'libraries/net/tcp/tests'):
+            tests = [('windows-clang', where)]
+            self.assertFalse(told(tests=tests))
+            self.assertTrue(told(tests=tests, absent=['windows-clang']))
 
     def test_the_probe_and_the_release_check_are_for_components_that_have_them(self):
         ran = self.precheck('uring')[2]
@@ -667,11 +755,11 @@ class TidyCoverage(unittest.TestCase):
 
             def covered(*files):
                 self.out = io.StringIO()
-                with patch.object(gate, 'ROOT', root), \
+                with patch.object(gate_checks, 'ROOT', root), \
                         patch.object(check, 'ensure_configured', return_value=True), \
                         patch.object(check, 'build', return_value=True), \
                         contextlib.redirect_stdout(self.out):
-                    return gate.tidy_coverage(files)
+                    return gate_checks.tidy_coverage(files)
             self.assertTrue(covered('libraries/net/tcp/src/a.cpp', 'hal/cortex_m/src/b.cpp'))
             self.assertFalse(covered('libraries/net/tcp/src/a.cpp', 'libraries/net/tcp/src/c.cpp'))
             self.assertIn('    libraries/net/tcp/src/c.cpp: register it', self.out.getvalue())

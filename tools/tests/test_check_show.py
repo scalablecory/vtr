@@ -141,6 +141,12 @@ class WrongName(unittest.TestCase):
         self.assertEqual(out[1:], [
             '    gone is a test of q, r: tools/check.py test -p q gone'])
 
+    def test_a_program_names_the_test_that_runs_it(self):
+        with patch.dict(self.LISTED, p=['app', 'demo_runs']):
+            self.assertEqual(self.find('demo')[1:], [
+                '    demo is a program; the test that runs it is demo_runs'])
+            self.assertEqual(len(self.find('emo')), 1)
+
     def test_a_preset_given_as_a_test_says_how_to_name_several(self):
         self.assertEqual(self.find('q')[1:], [
             '    q is a preset: several go after -p with commas, -p p,q'])

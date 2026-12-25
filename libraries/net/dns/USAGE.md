@@ -33,6 +33,7 @@ yours to choose. What each of them knows, beside Linux' C library with its usual
 | The same, with `options ndots:2` in the file | tries the search domains, then it | the same | there is no file | asks for it alone |
 | The file's other `options` | yes | no | there are none | `config` |
 | `grinder.local` | with a plugin, if installed | says `local_name`; ask [mdns](../mdns/USAGE.md) | the same; `machine_name::find` finds it | asks a server |
+| `db.cluster.local`, with the search domain `cluster.local` | asks a server | the same | says `local_name` | asks a server |
 | `.invalid`, `.onion` | asks a server | do not exist | do not exist | asks a server |
 | Remembers answers | no | yes, 8 | yes, 8 | yes, as many as you say |
 | Addresses of one name | all | 4 at most | 4 at most | 4 at most |
@@ -48,9 +49,13 @@ The two on the right never complete a name, because that sends it to more server
 program thinks. `system_resolver` completes one with a dot only if whoever set the machine
 up asked for it, by `ndots`: otherwise `www.bank.example` would be asked for as
 `www.bank.example.office.example` too, and whoever has that name could answer (RFC 1535).
-And where the domain itself ends in `.local`, a company's or a Kubernetes cluster's
-(`cluster.local`), only `dns::resolver` finds its names: the other two ask no server about
-`.local`.
+
+Some domains end in `.local` themselves, a company's or a Kubernetes cluster's.
+`system_resolver` asks the servers for a name under one, such as
+`db.shop.svc.cluster.local`, when the domain is a search domain of the system. It does not
+ask for `cluster.local` itself, which could be a computer of the local network, and a
+search domain `local` changes nothing. For those, and on the native stack, take
+`dns::resolver`: it asks for whatever you say.
 
 **On Windows** its own lookup is another program, the DNS Client service, and
 `system_resolver` does not go through it:
@@ -63,6 +68,7 @@ And where the domain itself ends in `.local`, a company's or a Kubernetes cluste
 | Suffixes for a bare `printer` | the list for all adapters if there is one, else the PC's domain and the adapters' | the same, 6 at most |
 | A PC of the local network, without a server | asks it (LLMNR, mDNS, NetBIOS) | no |
 | `grinder.local` | asks the local network | says `local_name`; ask [mdns](../mdns/USAGE.md) |
+| `files.corp.local`, with the suffix `corp.local` | asks the servers, too | asks the servers |
 | Remembers answers | for all programs | 8, for itself |
 | The hosts file | yes | yes |
 

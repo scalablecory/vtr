@@ -183,6 +183,13 @@ public:
   }
 #endif
 
+  // The bytes that this heap has from the system now: blocks, free memory that it keeps for
+  // the next ones, and its own tables. It falls when memory goes back, not at each free.
+  [[nodiscard]] static std::size_t footprint() noexcept {
+    const store_stats now = stats().store;
+    return now.held + now.overhead - now.returned;
+  }
+
   [[nodiscard]] static system_heap_stats stats() noexcept {
     const shared* const all = shared_.load(std::memory_order_acquire);
     if (all == nullptr)

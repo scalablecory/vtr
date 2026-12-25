@@ -1,0 +1,3 @@
+client: first datagram 1200 bytes (padded to 1200, RFC 9000 14.1)
+server: accepted yes, TLS got 9 ClientHello bytes
+server: answered with 51 bytes (at most 3x what it received, RFC 9000 8.1)

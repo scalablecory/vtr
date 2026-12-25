@@ -23,15 +23,16 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   ellipsis; what the font lacks draws as U+FFFD.
 - Presenting a rectangle to any GOP pixel format (a line copy for QEMU's BGR 8:8:8:8),
   writing the framebuffer once and never reading it.
-- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category
-  that grows with its overlapping operations, and zones (full width or side by side) of
-  evolving lines (an activity ring, then a check or a cross); a live line
-  pinned at its zone's foot until it ends; open lines marked unknown after a ring's drops;
-  only what changed repainted, nothing for a still screen.
+- `zoned_sink`: a status bar (the host's text, the operations in flight, the core's busy
+  share when the host gives one, the operations served), a waterfall of the last seconds
+  with a lane per category that grows with its overlapping operations, and zones (full
+  width or side by side) of evolving lines (an activity ring, then a check or a cross); a
+  live line pinned at its zone's foot until it ends; open lines marked unknown after a
+  ring's drops; only what changed repainted, nothing for a still screen.
 
 API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cover`),
 `vtr/canvas/shapes.hpp` (`point`, `fill_rounded`, `arc`, `ring`, `stroke`, `check`,
-`cross`), `vtr/canvas/light.hpp` (`linear_of`, `srgb_of`, `mix_light`),
+`cross`), `vtr/canvas/light.hpp` (`linear_of`, `srgb_of`, `srgb_code`, `mix_light`),
 `vtr/canvas/text.hpp` (`draw_text`, `draw_glyph`, `text_width`, `glyph_count`,
 `glyph_width`, `glyph_height`, `max_scale`), `vtr/canvas/present.hpp` (`present`),
 `vtr/canvas/zoned_sink.hpp` (`zoned_sink`, `zoned_config`, `lane_spec`, `zone_spec`,
@@ -62,6 +63,8 @@ Footprint gate: `canvas_footprint`.
 - `include/vtr/canvas/present.hpp`: the copy of a rectangle to a framebuffer.
 - `include/vtr/canvas/zoned_sink.hpp`: the zoned display's sink, its config and palette,
   and its paint task.
+- `include/vtr/canvas/zoned_layout.hpp`: the zoned display's layout constants, which
+  `tools/test-runner/screen_text.py` reads from this file to find the same places.
 - `src/present.cpp`: the copy, one loop per pixel size.
 - `src/zoned_sink.cpp`: the zoned display's model: records into lines and bars.
 - `src/zoned_draw.cpp`: the zoned display's layout and drawing.
@@ -118,8 +121,9 @@ caller's (3 MiB at 1024 by 768). The paint task draws a frame at most every
 - Ending an operation whose start the sink never saw changes no line; after a drop warning
   the lines it left open show "unknown" until their end arrives, if it does.
 - A lane with more than `lane_slots` operations overlapping, or with every lane busy at
-  once, draws the extra ones only as a count ("+N"), and a bar keeps the sub-row it
-  started in, so a lane stays tall while any of its bars in the window uses the last.
+  once, draws the extra ones only as a count ("+N"), live ones first (a live bar past the
+  drawn sub-rows takes an ended bar's row), and a bar keeps the sub-row it started in, so
+  a lane stays tall while any of its bars in the window uses the last.
 
 ## Not supported
 
@@ -129,19 +133,21 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
 
 ## Verification
 
-- `canvas_test` (22 cases): linear light against the sRGB formula and the round trip of
-  every code, blending at 0, 255 and between, the surface's refusals, fills and text
-  clipped at every edge and at the integer limits, the clip, text pixels per font bit and
-  scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
-  untouched.
-- `canvas_zoned_test` (28 cases): records into lines (start, progress, status, done,
-  failed, cancelled, event, drops), operations live at once among events counted in
-  flight, an end's text without its start's repeated (and a colon after it), long labels
-  cut with an ellipsis, a bar's least width and its place at the window's edge, a lane's
-  sub-rows and its "+N" badge, a lane's height with 1, 2, 3 and 8 bars and with every lane
-  busy, its step a frame within the height, an event's tick, zones side by side, pinning,
-  slots run out, counts, the marks' pixels, repaint only of what changed, and the paint
-  task's timing.
+- `canvas_test` (23 cases): linear light against the sRGB formula and the round trip of
+  every code, every linear value to its nearest code through the 1 KB table, blending at
+  0, 255 and between, the surface's refusals, fills and text clipped at every edge and at
+  the integer limits, the clip, text pixels per font bit and scale, U+FFFD, the ellipsis,
+  and presenting in three pixel formats with the stride untouched.
+- `canvas_zoned_test` (32 cases): the status bar's busy share (none until given, at most
+  100%), records into lines (start, progress, status, done, failed, cancelled, event,
+  drops), operations live at once among events counted in flight, an end's text without
+  its start's repeated (and a colon after it), long labels cut with an ellipsis, a bar's
+  least width and its place at the window's edge, a live bar's bright head and an ended
+  bar's faint fill, a live bar past the drawn sub-rows taking an ended bar's row but never
+  a live one's, a lane's sub-rows and its "+N" badge, a lane's height with 1, 2, 3 and 8
+  bars and with every lane busy, its step a frame within the height, an event's tick,
+  zones side by side, pinning, slots run out, counts, the marks' pixels, repaint only of
+  what changed, and the paint task's timing.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding

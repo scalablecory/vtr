@@ -76,7 +76,9 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   segment returned, and none of its huge pages split, in 30,000 steps of a steady load;
   free pages returned above a memory target; the one-second delay; threads that come and
   go; children forked while four threads allocate; the reserved-pool heap on whatever pool
-  there is. **Not run: a pool with pages in it**, which needs `nr_hugepages` set.
+  there is. The three cases that need what `smaps` counts skip where it says nothing of a
+  mapping of the test's own (qemu's user mode). **Not run: a pool with pages in it**,
+  which needs `nr_hugepages` set.
 - The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
@@ -102,8 +104,9 @@ each tick of 16 ms: `examples/gheap_linux_first.cpp` on this heap, with a `colle
 each tick, and `examples/gheap_linux_malloc.cpp` on glibc 2.39's `malloc`, with a
 `malloc_trim(0)` at the end. 2026-12-24, the machine and build above, under the
 measurement lock at a 1-minute load average of 0.42 to 0.97; medians of 5 runs, with the
-range of the times. MiB are what Linux counts as resident; `gheap_linux_first` itself
-prints what the heap holds, 392 and 42.
+range of the times. MiB are what Linux counts as resident. The table is from before the two
+programs reserved their vectors' room, when `gheap_linux_first` printed 392 and 42 for what
+the heap holds; it prints 374 and 34 now.
 
 | | full | closed | after the trim | longest tick | the trim |
 |---|---:|---:|---:|---:|---:|

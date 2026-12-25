@@ -144,23 +144,14 @@ Each batch of 12l appends its components' items under its own heading below.
         are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
         in a hosted build (decision 0113 item 5; `tests/consumer/`).
-- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): memory in use as one number,
-      and a heap over one's own memory in one line. Target example:
-      examples/gheap_target.cpp (new): the photo cache on a heap declared in one line over
-      the program's own pages, its memory in use read from one number, and most of it back
-      without `give_back()` once most pictures are gone (the defects in phase 13i, "Memory
-      return").
-      - `using picture = std::vector<std::byte, vtr::alloc::std_allocator<std::byte, heap>>;`
-        breaks 2, a little: wanted the same line, and `std::bad_alloc`. The panic is
-        `allocators`' choice for every heap, so its item decides it.
-      - `bytes >> 20, (store.held - store.returned) >> 20);` breaks 2: wanted
-        `heap::stats().in_use`.
-      - `static provider& memory() noexcept {` breaks 3: wanted
-        `using heap = vtr::gheap::heap_over<my_pages, my_entropy>;`.
-      - "A ready-made heap anywhere but on Linux" breaks 4: wanted
-        `vtr::gheap::general_heap` on Windows, which needs an `alloc::paging_provider`
-        there.
-      - A question for its design (batch 13a, 2026-12-24): what should bound the memory kept
+- [ ] `gheap` ([guide](../libraries/core/gheap/USAGE.md)): what it has from the system is
+      one number, a heap over one's own memory is one line, and Windows has a ready heap
+      (decision 0256 items 24 to 26). What is left is the memory that a few small blocks
+      keep.
+      Target example: examples/gheap_cache.cpp.
+      - "Small blocks that stay cost more" breaks 4: wanted a bound that sees the bytes in
+        use and a `give_back()` that returns the 4 KiB pages on which nothing is left. The
+        question for its design (batch 13a, 2026-12-24): what should bound the memory kept
         when a few small blocks stay? One in a hundred of 200,000 blocks of 100 to 1,999
         bytes stays (examples/gheap_linux_frugal.cpp of `gheap-linux`): 1.9 MiB of blocks
         keep 198 of 228 MiB, and 103 after `give_back()`; glibc keeps 12 to 15 after
@@ -174,91 +165,96 @@ Each batch of 12l appends its components' items under its own heading below.
         blocks that stay touch 2,243 of them, 9 MiB), whose free list then has to be
         rebuilt, since it lies in the free blocks.
       - Holds 1: allocating, freeing and giving back are one call each, with no object to
-        make or pass, and Linux's heap needs no setting up.
+        make or pass, and the ready heaps need no setting up.
+      - Holds 2: a container without memory throws `std::bad_alloc`, and `footprint()` is
+        what the heap has now.
+      - Holds 3: any pages and any source of entropy make a heap in one line.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] The game server's table in `gheap-linux`' README and guide (389 and 39 MiB resident)
+        is from before its vectors reserved their room: take it again on a quiet machine.
+  - [ ] `gheap::pages_in` belongs in `allocators`, beside `span_provider`, which joins
+        nothing that comes back though its name does not say so; and a canary in its test
+        kills the mutation that survives by a weak reason. (Self-review of 0256.)
+- [ ] `gheap-windows` ([guide](../hal/windows/gheap-windows/USAGE.md)): the ready heap for
+      a Windows process, new with decision 0256.
+      Target example: examples/gheap_windows_burst.cpp.
+      - "Large pages of 2 MiB" breaks 4: wanted large pages, where the account may have
+        them; with `allocators-windows`' item.
+      - Holds 1: the heap has a name and needs no setting up.
+      - Holds 2: a refusal is a null pointer or `std::bad_alloc` when it is asked for, and
+        `footprint()` is what the heap has in memory.
+      - Holds 3: other `store_options` go in a type derived from `windows_heap_system`.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] Its benchmark beside `malloc` (`gheap_windows_bench`) waits for a quiet machine; the
+        README has a first look on a machine at work.
 - [ ] `core` ([guide](../libraries/core/core/USAGE.md)): a library's error codes written
       once, loads that know where their bytes end, and an object that leaves its list by
-      itself. Target example: examples/core_target.cpp (new): the picture reader with its
-      two errors declared in three lines and its numbers read from a span, and the chat
-      sessions with no destructor.
-      - `vtr::raise<vtr::malformed_data>(vtr::errc::malformed);` breaks 1: wanted
-        `vtr::raise<vtr::malformed_data>();`.
-      - `constexpr const vtr::error_domain& domain_of(error) noexcept { return domain; }`
-        breaks 1: wanted the names and texts of the codes, once.
-      - `return {vtr::load_be32(file.data() + 16), vtr::load_be32(file.data() + 20)};`
-        breaks 5: wanted `vtr::load_be32(file, 16)`, checked. A parser of packets pays for
-        each check, so the pointer form stays for code that has checked the whole header.
-      - `session(const session&) = delete; // a copy would have the links of the original`
-        breaks 5: wanted hooks that are not copied.
-      - `vtr::intrusive_list<session>::erase(*this);` breaks 1: wanted a hook that leaves
-        its list by itself, beside today's, which costs no destructor.
-      - `quietest_first_.for_each([](session& s) { std::printf(" %s", s.name); });` breaks
-        1: wanted `for (const session& s : quietest_first_)`.
-      - "no 64-bit big-endian form" breaks 4: wanted `load_be64` and `store_be64`.
+      itself (decision 0256 items 1 to 8). Target example: examples/core_example.cpp, with
+      png_size.hpp and core_sessions.cpp: the picture reader with its two errors declared in
+      three lines and its numbers read from a span, and the chat sessions with no
+      destructor.
+      - `constexpr vtr::error_list<error, 2> errors_of(error) noexcept {` breaks 5: wanted
+        a missing code that does not compile. A `switch` finds it, and costs the two
+        functions and the object that the list replaces.
+      - `quietest_first_.push_back(s);` breaks 4: wanted `insert(before, s)` and `back()`,
+        for a list in order of anything but time (found by a reader, 2026-12-25).
+      - Holds 1: a load, a throw, an element that leaves its list and a loop over it are
+        one short line each.
       - Holds 2: the kinds are thrown and caught by names that say what failed.
       - Holds 3: the same headers serve a program on an operating system and one without,
         and a library's own codes need no change where the kind is caught.
-  - [ ] Defect: copying an element that is in an `intrusive_list` or `intrusive_queue`
-        copies its links, and the copy says `linked()`. Erasing the copy then cuts the
-        list at the original's neighbors, and destroying it goes unnoticed. Assigning one
-        linked element to another overwrites its links: `a = d` in a list of three left
-        `size()` at 1 and the list's destructor panicked. A test that copies and one that
-        assigns a linked element would show it.
-  - [ ] An `intrusive_queue` destroyed with elements in it says nothing, where
-        `intrusive_list` asserts that it is empty: assert it too, or say why not.
-- [ ] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
-      that combine in a line, and containers that hear of the end of memory. Target
-      example: examples/allocators_target.cpp (new): the drum machine whose sounds are
-      vectors on `vtr::alloc::first_of<fast, default_pool>`, with no allocator written by
-      hand.
-      - `if (void* block = fast_heap.allocate(bytes, 16))` breaks 3: wanted
-        `vtr::alloc::std_allocator<float, vtr::alloc::allocator_ref<free_list_heap>>`.
-      - `bool is_fast(const void* p) {` breaks 4: wanted
-        `vtr::alloc::first_of<fast, default_pool>`.
-      - `using job_list = std::list<job, vtr::alloc::std_allocator<job>>;` breaks 2:
-        wanted the same line, and `std::bad_alloc`. It decides `gheap`'s item too. The
-        panic dates from builds without exceptions; `memory_resource_adapter` panics for
-        the same reason.
-      - `struct counting_memory {` breaks 4: wanted
-        `vtr::alloc::testing::counting<> memory;`, with the refusals. `coro`'s
-        `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` are two of it.
-      - Holds 1: one name to link and one line for a container on this memory.
+  - [x] A copy of an element that is in an `intrusive_list` or `intrusive_queue` is in none,
+        and assigning to an element leaves its links alone. Before, erasing the copy cut the
+        list at the original's neighbors.
+  - [x] An `intrusive_queue` asserts that it is empty when it is destroyed, as
+        `intrusive_list` does, and is not copied: a copy was two queues over the same
+        elements (found with decision 0256).
+  - [ ] `crypto` (`bytes.hpp`), `hyperv` (`storvsc_message.cpp`), `netstack`
+        (`steering.hpp`) and `devicetree` each have a `load_be64` of their own, which
+        `core`'s can replace.
+- [x] `allocators` ([guide](../libraries/core/allocators/USAGE.md)): places for memory
+      that combine in a line, a limit for strangers, and containers that hear of the end
+      of memory (decision 0256 items 20 to 23).
+      Target example: examples/allocators_example.cpp.
+      - Holds 1: a container on two places for memory is one line, and so is a limit.
+      - Holds 2: a container without memory throws `std::bad_alloc`, as the standard's do.
+      - Holds 3: every allocator, one of the program's own too, goes under the same
+        containers, coroutines and libraries.
+      - Holds 4: two places as one, a limit for all and one for each, and an allocator for
+        tests that counts and refuses.
       - Holds 5: no example reaches inside the library or works around a defect.
-      - Held by the release check: `tests/family_test.cpp`.
+  - [ ] `coro`'s `testing/counting_frames.hpp` and `simulation`'s `faulty_allocator` count
+        and refuse as `testing::counting<>` does; one of them could serve all three.
   - [x] `vtr::allocators` alone is enough to link: it brings the system's page source in a
         hosted build (decision 0113 item 5; `tests/consumer/`).
   - [x] `from_pmr::allocate` and `from_std::allocate` return `nullptr` when the resource
         or allocator under them throws, whatever it throws, as the concept promises. A
         full `monotonic_buffer_resource` ended the program before.
-- [ ] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
-      lease in one call, and a lease is shared without planning for it. Target example:
-      examples/buffer_target.cpp (new): the page with its header and the chat message,
-      with no `memcpy`, cast or length written by hand.
-      - `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));`
-        breaks 1: wanted `page.prepend(header);`, as `append` has.
-      - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
-        breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
-      - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
-        `auto line = vtr::share(std::move(message));`, with room that the lease kept.
-      - `return !packets_.full() && packets_.push_back(std::move(packet));` breaks 5:
-        wanted `return packets_.push_back(std::move(packet));`, which leaves a refused
-        packet with the caller.
-      - "A chain of more than its N pieces" breaks 4: wanted a `vtr::line_reader`.
+- [x] `buffer` ([guide](../libraries/core/buffer/USAGE.md)): text and bytes go into a
+      lease at either end in one call, a lease is shared without planning for it, and lines
+      from strangers have a reader (decision 0256 items 28 to 34).
+      Target example: examples/buffer_example.cpp.
+      - Holds 1: a header in front, memory that finds its way home and a message for many
+        are one line each.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+      - Holds 4: a camera, a chat, a photo in packets and lines from strangers are each
+        shown and tested.
+      - Holds 5: what is refused stays with the caller, and no example works around a
+        defect.
   - [x] `message.append("anna: lunch at 12")` and `page.append(line)`: text and bytes go
         into a lease in one call (decision 0251 item 8).
-  - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
-        one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
-        the same bytes get the same answer however they are cut, one letter to a packet
-        and empty packets included; the limit is in bytes, exact, and checked before a
-        packet is kept; one-letter packets do not hold a buffer each; an exhausted pool,
-        and buffers smaller than the limit, are refused and do not end the program, with
-        the packet left to the caller; the most memory it holds is said and tested.
-  - [ ] No library, driver or application uses `share`, `chain` or `io_vector`
-        (`git grep`, 2026-12-23): only `lease.hpp` is included outside `buffer`. Use them
-        where a body is sent to many or a head arrives in pieces, or remove them.
+  - [x] A `line_reader` for lines from strangers. The same bytes get the same answer
+        however they are cut; the limit is in bytes and exact; it holds the one lease it is
+        made with, and never a packet; made without room it refuses every line and says so.
+        Every text of up to seven letters is tried cut in every way, and
+        `buffer_line_reader_fuzz` tries longer ones against the same plain reference.
+  - [ ] No library, driver or application uses `share`, `chain` or `line_reader`
+        (`git grep`, 2026-12-25; `io_vector` had no user either and is gone): only
+        `lease.hpp` is included outside `buffer`. Use them where a body is sent to many, a
+        head arrives in pieces or a peer sends lines, or remove them. hello-web's log page
+        is no such place (decision 0256 item 34).
   - [x] A `chain` that was moved from is empty, and a move onto itself changes nothing
         (found by a reader, 2026-12-24, as a read past the array in `consume`).
   - [x] A piece of no bytes takes no place in a `chain`: `push_back` lets it go and says
@@ -334,41 +330,29 @@ Each batch of 12l appends its components' items under its own heading below.
         with `-std=c++23`, where the call does not compile. Wanted: one answer. `json` has
         the same (Batch 3); a concept that names `float`, `double` and `long double` may
         serve both.
-- [ ] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
-      where they are named, a page into a string, and how long things took. Target
-      example: examples/telemetry_target.cpp (new): the cinema's page with no array, no
-      `void*`, and a histogram of the waiting times.
-      - `emit("tickets", numbers);` breaks 1: wanted
-        `emit("tickets", counter("sold", sold), gauge("free_seats", free_seats));`.
-      - `void add_to_page(void* to, std::string_view line) noexcept {` breaks 1: wanted
-        `telemetry::text(page)`.
-      - `return {telemetry::metric{"visitors", visitors},` breaks 3: wanted that a negative
-        number or a fraction does not compile.
-      - `if (!telemetry::accumulate(sum, south.numbers()))` breaks 3: wanted a warning when
-        the answer is dropped (`[[nodiscard]]`).
-      - "Tracing, histograms and rates" breaks 4: wanted a histogram with fixed steps, as
-        lines of the same format.
+- [x] `telemetry` ([guide](../libraries/core/telemetry/USAGE.md)): numbers handed over
+      where they are named, a page into a string, and how long things took (decision
+      0256, items 14 to 19).
+      Target example: examples/telemetry_cinema.cpp.
+      - Holds 1: a part names its numbers where it hands them over, and a page is a string.
       - Holds 2: any sink, any emitter and any source can be the program's own.
+      - Holds 3: a negative count and a fraction do not compile, and a dropped answer of
+        `accumulate` draws a warning.
+      - Holds 4: a histogram with fixed steps says how long things took.
       - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
-        a reader, 2026-12-24): `gauge("temperature", temperature)` with an `int` of -5
-        prints 18446744073709551611, and 36.9 prints 36. Refuse a floating-point value at
-        compile time, and give a signed gauge a sign or refuse it too; then change the
-        guide ("Values are whole numbers") and the hazard.
-- [ ] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
-      cannot be forgotten, no silent copies, and the standard's algorithms. Target
-      example: examples/random_target.cpp (new): the die and the pack with a key that is
-      made or throws, `std::ranges::shuffle`, and an `int` from `between(1, 6)`.
-      - `random::key secret{0, 0};` breaks 3: wanted
-        `const auto secret = random::make_key(chance);`, which throws when there is no
-        chance to be had.
-      - `random::generator bob = ada; // a copy: he will throw what she throws` breaks 3:
-        wanted that this does not compile, and `ada.copy()`.
-      - `std::printf("%d\n", static_cast<int>(dice.between(1, 6)));` breaks 1: wanted an
-        `int` from `dice.between(1, 6)`.
-      - `std::swap(cards[left - 1], cards[luck.below(left)]);` breaks 4: wanted
-        `std::ranges::shuffle(cards, luck);`.
+  - [x] `gauge` and `metric` convert any number to a `std::uint64_t` in silence (found by
+        a reader, 2026-12-24). A gauge has a sign now (text format 3); a signed variable
+        as a count and a fraction do not compile (`telemetry_refused_*`).
+- [x] `random` ([guide](../libraries/core/random/USAGE.md)): a secret in one line that
+      cannot be forgotten, no silent copies, and the standard's algorithms (decision 0256
+      items 9 to 13). Target example: examples/random_example.cpp, with cards.hpp and
+      random_no_chance.cpp: the die and the pack with a key that is made or throws,
+      `std::ranges::shuffle`, and an `int` from `between(1, 6)`.
+      - Holds 1: a key, a throw of the die and a shuffle are one line each.
       - Holds 2: any source of chance, a key of one's own, and one key for each purpose.
+      - Holds 3: a source with nothing to give throws, and a generator is not copied by
+        mistake.
+      - Holds 4: the standard's algorithms and distributions take a generator.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `generator::between` is even and defined for every range of `int64_t` (found with
         this guide, 2026-12-24: over three quarters of 2^64 the lowest third came 149,750
@@ -379,16 +363,16 @@ Each batch of 12l appends its components' items under its own heading below.
         (x86-64), and one copy of the whole saves 1,822. `between(6, 1)` stays 6 and
         `below(0)` 0, documented: an empty range of jitter is a harmless setting, and a
         panic would end an image for it.
-  - [ ] Decide whether `generator` and `derive` separate themselves from a key's other
-        uses (found by a reader, 2026-12-24). `generator(secret)` gives exactly
-        `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000 compared, and
-        `derive(secret, 7)` is the pair of codes for `{7, 0}` and `{7, 1}`: whoever uses
-        one key for a generator and for codes that others see gives the generator's
-        future away. A constant of its own in the words that each of them hashes would
-        end that. The cost: every seeded sequence changes, and with it the expected
-        values of the tests that hold one. In the tree nothing is affected: `netstack`
-        derives a key for each purpose, and the others use theirs in one way. Until
-        then the guide and the README say that a key has one use.
+  - [x] Decided: `generator` and `derive` do not separate themselves from a key's other
+        uses (decision 0256 item 13; found by a reader, 2026-12-24). `generator(secret)`
+        gives exactly `siphash24_words(secret, {0})`, `{1}` and so on, 1000 of 1000
+        compared, and `derive(secret, 7)` is the pair of codes for `{7, 0}` and `{7, 1}`:
+        whoever uses one key for a generator and for codes that others see gives the
+        generator's future away. A constant of its own in the words that each of them
+        hashes would end that. The cost: every seeded sequence changes, and with it the
+        expected values of the tests that hold one. In the tree nothing is affected:
+        `netstack` derives a key for each purpose, and the others use theirs in one way.
+        The guide and the README say that a key has one use.
 - [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
       calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
       `.ns`.
@@ -421,7 +405,7 @@ Each batch of 12l appends its components' items under its own heading below.
         `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
         `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
         `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
         Linux lead's files.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
@@ -569,8 +553,8 @@ Each batch of 12l appends its components' items under its own heading below.
     - [x] `examples/storage-demo` and the examples of `sdhci`, `uring` (TCP), `iocp`, `rio`
           and `ioring` end when `start_detached` finds no memory. They waited for a task
           that never began. No test refuses them a frame.
-    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`) and
-          `uring`'s `udp_echo.cpp` still ignore its answer.
+    - [ ] hello-web's `sim/` (`hyperv_link.hpp`, `memory_test.cpp`, `twin_pages.cpp`)
+          still ignores its answer (`uring`'s `udp_echo.cpp`, which did too, is removed).
   - [x] The stall threshold does not see what a task does before its first wait. Its
         comment, the README and the guide say so. Timing the first step would cost every
         spawn 17 instructions (Clang, +6 %; GCC 15, +2 %), threshold or not.
@@ -623,6 +607,30 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/sim/devices.hpp link_config`.
       - Held by the release check: `tests/contracts_test.cpp`.
       - Held by the release check: `tests/lifetime_test.cpp`.
+- [ ] `async-io` ([guide](../libraries/io/async-io/USAGE.md)): a protocol reads a line and
+      writes text over any `byte_stream` in one call each. Target example:
+      examples/async_io_target.cpp (new): the greeting with `read_line` and `write_text`,
+      no cast, no buffer taken by hand and no code mapped to an outcome.
+      - `text = {reinterpret_cast<const char*>(got.bytes().data()), got.size()};` breaks 1:
+        wanted `got.text()`.
+      - `while (!text.contains('\n')) {` breaks 4: wanted
+        `co_await io::read_line(stream, buffers, longest_name, stop)`; `io::reader` reads
+        lines over the `stream` prototype, which a `byte_stream` becomes only through
+        `byte_stream_as_stream` and a buffer source.
+      - `answer.append("hello, ");` breaks 1: wanted
+        `co_await io::write_text(stream, buffers, "hello, ", name, "\n")`.
+      - `co_return ended_by(read.status.error());` breaks 2: wanted a read and a write
+        result whose type holds only its values (`canceled`, `no_buffer_space`, and
+        `write_all`'s `io_failure`).
+      - `co_await io::pause_until(loop, loop.now() + vtr::time::milliseconds(100), {});`
+        breaks 1: wanted `co_await io::accept_each(listener, loop, welcome)`, the accept
+        loop's back-off without `accept_loop`'s policy of five members.
+      - `vtr::uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});`
+        breaks 1: wanted `io::ipv4_address::loopback()`, as IPv6 has.
+      - The empty lease of a `receive_from` (`simulation`'s item above) is this
+        component's to say, for every backend.
+      - Holds 3: the same `greet` runs over io_uring and a scripted stream, unchanged.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
 - [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
@@ -641,15 +649,10 @@ Each batch of 12l appends its components' items under its own heading below.
         type.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
       - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
-  - [ ] `trace_names.py` classes some of an application's functions as the platform's
-        (found with this guide, 2026-12-24). `declaring_files` reads llvm-symbolizer's
-        "Function start filename", which for a function that begins with an inlined call is
-        the inlined function's file: in optimized Clang's `throw_trace_awaited`, `main`
-        gets `libraries/core/allocators/include/vtr/allocators/pool.hpp`, and
-        `application_at` says false (`llvm-symbolizer-20 --verbose --no-inlines` at
-        `main`'s address shows it). hello-web's error page shades frames by this class.
-        Likely fix: the outermost entry of `--output-style=JSON` with inlines, or
-        `llvm-dwarfdump`'s `decl_file`.
+  - [x] A function that begins with an inlined call is classed by its own file, not by the
+        inlined function's: `trace_names.py` takes the outermost entry of
+        `llvm-symbolizer-20 --output-style=JSON`. In optimized Clang's
+        `throw_trace_awaited` seven of 63 functions had another's file, `main` among them.
   - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
         child of `fork()` that throws, and a signal handler that calls `find`, get on
         whatever other threads were doing (`throw_trace_linux_test`).
@@ -661,8 +664,8 @@ Each batch of 12l appends its components' items under its own heading below.
   - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
         and fails a link with `-s`, each at build time. Wanted: a CMake error, at
         configure time, that names the package.
-  - [ ] `trace_names.py` names a coroutine without parameters `bill(...)` in GCC's builds and
-        `bill()` in Clang's (the same example): GCC's clone takes the frame's pointer.
+  - [x] A coroutine without parameters is `bill()` in GCC's builds as in Clang's: GCC's
+        clone takes the frame's pointer, and `trace_names.py` names the coroutine itself.
 
 - [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
       handler reaches the code that was interrupted, on every target. Target example:
@@ -678,9 +681,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: an image has it without a line of code.
       - Holds 2: there is no call that anybody could forget or get wrong.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
-  - [ ] Defect: `tools/symbolize/symbolize.py` ends in a Python traceback (`KeyError:
-        'Address'`) when a frame's address lies before the image, such as `#3 0x0` in a
-        log. `guides_panic_qemu` shows it when `unwind_image.cpp` does not stop at 0.
+  - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
+        `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
 - [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
       image, and an exception that is too large found by the build. Target example:
       examples/cxxabi_target.cpp (new): the coffee machine without exception classes of
@@ -882,6 +884,82 @@ Each batch of 12l appends its components' items under its own heading below.
         compile: "non-constant condition for static assertion", from
         `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
         fine). It is `web`'s, the Linux lead's.
+- [ ] `http2` ([guide](../libraries/net/http2/USAGE.md)): a client whose response bodies are
+      read in pieces, as `http`'s are, over the same buffers as the server; one call that
+      serves a handler over both versions.
+      Target example: examples/http2_target.cpp (new): the station served over HTTP/1.1
+      and HTTP/2 by one call, and asked for a log of a million rows by the client, read as
+      it comes, with no storage sized in advance and no buffer size chosen for the client.
+      - `vtr::http2::serve(*h2, executor, executor, connections, answers, handler, h2_config,`
+        breaks 1: wanted `http2::serve(listener, handler)`, the rest defaulted (as `http`'s
+        item).
+      - `executor.spawn(vtr::http::serve(*h1, executor, executor, connections, answers, handler, h1_config,`
+        breaks 1: wanted one call for both versions, given a TLS listener.
+      - `std::vector<std::byte> room(paths.size() * 65536); // each body's, 64 KiB` breaks
+        4: wanted a response body read in pieces, as `http::client::read` does.
+      - `vtr::paged_buffer_pool<> client_buffers{16384 + 9}; // a whole frame and its header`
+        breaks 5: wanted the client taking frames in pieces as the server does, or a
+        failure that says why.
+      - `const char* said(http2::outcome result) {` breaks 2: wanted `to_string(outcome)`.
+      - "A streamed write that finds no response buffer is not answered" breaks 5: wanted
+        the stream reset, or answered 503 before its head, at once and counted.
+      - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
+        a field away, and the handler is `http`'s.
+- [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
+      library, so that a routed program outside the tree does not repeat `http`'s setup;
+      text answers formatted into the arena; state that wakes its events routes.
+      Target example: examples/web_target.cpp (new): the lamps, their switch and their
+      changes in thirty lines, with no pool, no `snprintf` and no polling loop.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
+        executor, at)`.
+      - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
+        a result that takes the literal.
+      - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted
+        `web::text(arena, "{}: {}\n", ...)`, the size found by the writer.
+      - `} else if (quiet == 150) {` breaks 4: wanted an events route that sends its own
+        keep-alive comment, so a vanished client is found without code in each handler.
+      - `#include <vtr/web/testing/ask.hpp>` breaks 3: wanted `ask` in `web` itself.
+      - `if (!co_await loop.sleep_for(vtr::time::milliseconds(100), events.stop()))`
+        breaks 4: wanted a change that wakes every listener.
+      - "The reason phrase of a status that `http` does not name" breaks 2: wanted every
+        RFC 9110 reason, `http`'s `reason_phrase`.
+      - "A coroutine handler that streams its response" breaks 4: wanted a route that
+        writes its answer in pieces, as `http`'s streaming handler does.
+      - Holds 5: the examples reach into no `detail/` and work around no defect.
+- [ ] `http` ([guide](../libraries/net/http/USAGE.md)): a server started from a listener
+      and a handler, with named body and response types, and a client that fetches a URL
+      and keeps its answer's head itself. Target example: examples/http_target.cpp (new):
+      the word counter, the report and the station's two questions in fifty lines, with
+      no pool sized by hand, no template over unnamed types and no arena for the client.
+      - `vtr::http::serve(*listener, executor, executor, requests, answers, counter,
+        config, stats, connections, stop.token())` breaks 1: wanted
+        `http::serve(listener, counter)`, the rest defaulted.
+      - `vtr::uring::legacy::listen(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});`
+        breaks 2: wanted the server over `uring::tcp_listener`, the throwing form.
+      - `template <class Body, class Out> vtr::task<void> stream(const
+        vtr::http::request_head& request, Body& body, Out& out)` breaks 2: wanted
+        `http::body_reader&` and `http::response_writer&`, types a reader can look up.
+      - `config.limits.max_body = 1ull << 30;` breaks 3: a body the handler reads itself is
+        held to the buffered kind's 64 KiB. Wanted: a limit the handler sets for its own.
+      - `vtr::alloc::arena heads{memory};` breaks 1: wanted `co_await client.receive()`, the
+        head kept by the client until the next request.
+      - `vtr::to_string(head.error())` breaks 2: a timeout reads `canceled`. Wanted:
+        `timed_out`.
+      - "connection pooling or name resolution (the composition connects the stream)"
+        breaks 4: wanted `co_await http::fetch(url)`, with redirects and cookies.
+      - `bool run_until(Done done)` breaks 3: wanted `http::testing::bench` with
+        `talk(request)`, so a test does not write the loop of the world.
+      - `if (!piece && piece.error() == vtr::io::error::connection_reset) {` breaks 3: a
+        cut-off body gets the handler's answer, an empty 200 unless it writes one. Wanted:
+        the server's 400 (the sub-item below).
+      - `config.body_timeout = vtr::time::seconds(600);` breaks 3: one deadline for the
+        whole body, spent by a slow handler too. Wanted: a bound on progress beside it.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 3: a slow reader is bounded per buffer only. Wanted: a bound on the
+        whole response or its progress.
+      - Holds 5: no example reaches into `detail/`; the cut upload's 400 is written by the
+        handler, which the friction above names.
 - [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
       with lengths, a section written whole, streams whose cut instructions and owed
       acknowledgments the library keeps, and the blocked-stream limit counted. Target
@@ -911,6 +989,39 @@ Each batch of 12l appends its components' items under its own heading below.
         reference, and Duplicate.
       - Holds 3: the table's size, the blocked streams and the list size are the program's,
         each a value; no OS, no allocation.
+- [ ] `quic` ([guide](../libraries/net/quic/USAGE.md)): a client and a server each one
+      object over today's sockets, streams that a coroutine awaits, storage sized by the
+      config, and a close reason that says itself. Target example:
+      examples/quic_target.cpp (new): the thermometer and both clients in forty lines,
+      with no template argument, no C-style callback and no cast.
+      - `using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;`
+        breaks 1: wanted `quic::driver client(socket, loop, datagrams);` over
+        `uring::udp_socket`, the throwing form.
+      - `using storage = quic::connection_storage<4, 4096>;` breaks 1: wanted storage from
+        the datagram pool's pages, sized by the config's stream limits, which today must
+        agree with it by hand.
+      - `std::puts("connect refused: a config the storage cannot hold, or TLS failed to start");`
+        breaks 2: wanted `invalid_argument` naming the limit, where `connect` says false.
+      - `// in this coroutine's frame, which the connection and the session alone make 50 KiB.`
+        breaks 5: wanted a connection small to hold, its state in its storage.
+      - `static quic::tls_session* make(void* self, std::size_t i) noexcept {` breaks 1:
+        wanted `quic::server server(socket, loop, {.slots = 2, .tls = scfg});`.
+      - `while (c.poll_event(e)) {` breaks 1: wanted `auto stream = co_await
+        connection.open_stream();` and `co_await stream.read_all(answer)`, beside the
+        handler.
+      - `answer.append(reinterpret_cast<const char*>(got.data()), *n);` breaks 1: wanted
+        `c.read_text(stream, answer, fin)`.
+      - `vtr::tls::alert_name(static_cast<vtr::tls::alert>(why.code - 0x100)));` breaks 2:
+        wanted `why.describe()`, "TLS refused by us: bad_certificate".
+      - "0-RTT, NEW_TOKEN issuance" breaks 4: wanted `client_tls::config{.early_data =
+        true}` with a ticket.
+      - Holds 3: the same connection runs over the harness's lossy link with the TLS
+        double, and the driver takes any `io::datagram_socket`.
+      - Held by the release check: `vtr/quic/connection.hpp config`,
+        `vtr/quic/endpoint.hpp endpoint_config`, `tests/adapter_test.cpp`,
+        `tests/codec_test.cpp`, `tests/connection_test.cpp`, `tests/endpoint_test.cpp`,
+        `tests/misbehaviour_test.cpp`, `tests/protection_test.cpp`,
+        `tests/recovery_test.cpp`, `tests/tls_test.cpp`.
 
 ### Batch 4, the network stack, lower layers
 
@@ -2452,12 +2563,38 @@ does not follow. Not `color`, `theme` and `text-grid`.
 
 ### Batches 13a to 13c, the Linux, Windows, firmware and hypervisor backends
 
-- [ ] Defect: `hal/linux/uring/examples/tcp_echo.cpp` accepts again at once after every
-      failure (`if (!s) continue;`). `connection_aborted` is right that way; at the limit
-      of open files `accept` gives `no_descriptors` at once, again and again, so the loop
-      spins on the one thread that serves the connections too. The comment above it says
-      that such a failure ends the program. Found by reading, not run. Take
-      `io::accept_loop`, or its gate. The Linux lead's claim covers part of `uring`.
+- [x] `uring`'s `tcp_echo.cpp`, which accepted again at once after every refusal (a spin
+      at the descriptor limit), is removed with `udp_echo.cpp`: the guide's servers take a
+      bounded count (`uring_first`) or pause after a refusal (`async-io`'s examples).
+- [ ] `uring` ([guide](../hal/linux/uring/USAGE.md)): one loop object instead of a ring,
+      a clock and an executor, a ring that throws why it cannot start, and failures that
+      name what failed. The loop and the text are `iocp`'s item's too.
+      Target example: examples/uring_target.cpp (new): the two hundred visitors and the
+      disk note, with `uring::loop`, text read as text, and a missing image that says so.
+      - `vtr::exec::executor loop{vtr::time::clock_ref(clock)};` breaks 1: wanted
+        `uring::loop loop;`.
+      - `if (const auto ready = ring.init(); !ready) { // an old kernel, or io_uring forbidden here`
+        breaks 2: wanted `uring::ring ring;` that throws `unsupported` or
+        `permission_denied`, as the sockets throw; today both read `io_failure`.
+      - `listener.close(); // the server's accept then ends closed` breaks 1: wanted
+        `io::accept_each` (`async-io`'s item) with a stop token.
+      - `vtr::lease answer = buffers.try_acquire();` breaks 2: wanted `no_buffer_space` from
+        `receive_from` for an empty lease, which today takes the datagram as no bytes.
+      - `std::memset(rest.data(), 0, rest.size()); // a pool's buffer holds what it held before`
+        breaks 1: wanted `block.append_zeros(n)`.
+      - `std::printf("  failed: %s\n", f.what());` breaks 2: wanted "no such file:
+        missing.img" where it reads "I/O failure".
+      - `co_return std::string(reinterpret_cast<const char*>(text.data()), text.size());`
+        breaks 1: wanted `got.buffer.text()` (`async-io`'s `got.text()`).
+      - "files other than as block devices (`block_file`): no byte-granular file I/O"
+        breaks 4: wanted `co_await uring::read_file(ring, path, buffers)`.
+      - "Unix sockets, and files other than as block devices" breaks 4: wanted
+        `uring::unix_listener::listen(ring, "/run/app.sock")`.
+      - Holds 3: the same conversation runs on the native stack and the simulator through
+        `async-io`'s concepts; IPv6, multishot accept and the exchange stream are a type
+        away.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
+      - Held by the release check: `tests/block_file_test.cpp`, `tests/tap_test.cpp`.
 - [ ] `iocp` ([guide](../hal/windows/iocp/USAGE.md)): a server in twenty lines, with text
       sent as text, a time limit in one object, and names instead of addresses. Most of it
       belongs to `async-io` and `executor`, and `uring` gains the same.
@@ -2526,9 +2663,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `gheap-linux` ([guide](../hal/linux/gheap-linux/USAGE.md)): a heap with other limits
       in one line, and names for the containers on it.
       Target example: examples/gheap_linux_target.cpp (new): the game server on a heap for a
-      container of 64 MiB, declared in one line, whose memory in use is one number.
-      - `const auto memory = heap::stats().store;` breaks 2: wanted `heap::stats().in_use`,
-        as in `gheap`'s item.
+      container of 64 MiB, declared in one line.
+      - Holds 2: the heap says what to do next (`more`), and what it has from Linux
+        (`footprint()`).
       - `using thing = std::basic_string<char, std::char_traits<char>, on_heap<char>>; // a chest, a door`
         breaks 1: wanted `vtr::gheap::string`, and `vector`, for the ready-made heap.
       - `static vtr::gheap::store_options options() noexcept { return {.memory_target = 64 << 20}; }`
@@ -2599,6 +2736,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         them, or encryption here too.
       - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
         network a test may change.
+      - [x] Names under a suffix that ends in `.local`, as a company's, are asked of the
+        servers (2026-12-25; `dns_windows_test`), as in `dns-linux` below.
       - [x] Numbers from a quiet machine, in the README: `dns_windows_bench` (2026-12-25).
       - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
         code.
@@ -2607,17 +2746,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
         names it.
       - Holds 3: other settings and another hosts file are an argument, and on Linux the
         object has the same calls.
-- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
-      cluster is found by its short name. New with batch 5 (0248 item 10).
-      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+- [x] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): graded shippable
+      (2026-12-25): a service of a Kubernetes cluster is found by its short name. New with
+      batch 5 (0248 item 10). Target example: `hal/linux/dns-linux/examples/host.cpp`, given
+      `db.shop` with the settings of a container in Kubernetes.
       - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
       - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
         `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
         network namespace).
       - [x] `options ndots`: a name with fewer dots goes through the search list first
-        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
-      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
-        cluster, so the target example fails there. Waits for the owner (0248 item 10).
+        (2026-12-24; `dns_linux_search_test`).
+      - [x] Names under a search domain that ends in `.local` are asked of the servers, so the
+        target example finds `db.shop` with a cluster's settings (2026-12-25; `host_runs`,
+        `dns_linux_search_test`, `dns_search_test`, `dns_windows_test`). It asks
+        them alone, a deviation from RFC 6762 3 that the owner accepted (0248 item 10).
+      - [ ] Not tested: a real Kubernetes cluster. A scripted server stands for one.
       - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
       - [x] Numbers from a quiet machine, in the README: `dns_linux_bench` (2026-12-25).
       - [x] A hosts file of 100,000 lines, as those that block advertisements have, kept
@@ -2739,8 +2882,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - `windows.deallocate(*got, 1 << 21);` breaks 1: wanted
         `const vtr::alloc::region memory(1 << 20, 1 << 21);`. In `allocators`, over any
         provider.
-      - "Huge pages and giving pages back inside a live run" breaks 4: wanted large pages,
-        where the account may have them.
+      - "Large pages, which need a privilege" breaks 4: wanted large pages, where the
+        account may have them.
       - Holds 2: a refusal is a value that says why.
       - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.

@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed (decision 0256): `std_allocator` and `memory_resource_adapter` throw
+  `std::bad_alloc` when there is no memory, where they ended the program.
+- Known hazard (README): "A container on `std_allocator` may throw `std::bad_alloc`"
+- New: `first_of<First, Second>` and `global<object>` (`first_of.hpp`), `limited<>`
+  (`limited.hpp`), which refuses past a number of bytes, and for tests
+  `testing::counting<>`. `allocator_ref` says what it `owns` when its allocator does.
+- Changed: `free_list_heap` is an allocator of the family. It aligns to any power of two,
+  where it refused more than 16, takes `natural`, and says what it `owns`.
+- Fixed: `free_list_heap` answered a size near `SIZE_MAX` with a block of 16 bytes.
+- Fixed: on Windows a container on `std_allocator` was a pointer larger than on
+  `std::allocator`.
+- The guide starts with a shorter program and has a new part, a limit for strangers.
+
 - `testing/free_blocks.hpp`: `take_free_blocks()`, which was copied in five examples, tells
   how much of the default pool an operation used.
   Usage guide unchanged: the header is for tests and measuring programs.

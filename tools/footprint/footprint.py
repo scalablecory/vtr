@@ -115,12 +115,17 @@ OBJDUMP = 'llvm-objdump-20'
 # Atomic read-modify-write instructions: x86 (a lock prefix, xchg with memory, cmpxchg),
 # Arm exclusives and LSE atomics, RISC-V's A extension (amo*, lr.w, sc.w).
 ATOMIC_INSN = re.compile(r'^(lock\b|xchg|cmpxchg|ldrex|strex|ldaex|stlex|ldx|stx|ldax|stlx|'
-                         r'cas|ldadd|ldclr|ldset|swp|amo|(lr|sc)\.[wd]\b)')
+                         r'cas|ldadd|ldclr|ldeor|ldset|swp|amo|(lr|sc)\.[wd]\b)')
+# What -moutline-atomics, the default for Linux on Arm, calls instead of them: a function of the
+# compiler's runtime. An object names it in the call's relocation, a linked program in the call.
+OUTLINED = r'__aarch64_(?:cas|swp|ldadd|ldclr|ldeor|ldset)\d+_\w+'
+OUTLINED_CALL = re.compile(r'R_AARCH64_(?:CALL|JUMP)26\t%s$|\tbl?\t.*<%s>$' % (OUTLINED, OUTLINED))
 
 
 def atomic_functions(binary):
-    """The functions holding an atomic instruction, with how many each has."""
-    out = subprocess.run([OBJDUMP, '-d', '-C', '--no-show-raw-insn', binary],
+    """The functions holding an atomic instruction or a call that stands for one, with how many
+    each has. The runtime's functions behind those calls are left out: their callers count."""
+    out = subprocess.run([OBJDUMP, '-d', '-r', '-C', '--no-show-raw-insn', binary],
                          capture_output=True, text=True, check=True).stdout
     found = {}
     fn = None
@@ -129,6 +134,11 @@ def atomic_functions(binary):
         if m:
             if not m.group(1).startswith('.L'):  # a RISC-V object keeps its branch labels
                 fn = m.group(1)
+            if re.fullmatch(OUTLINED, m.group(1)):
+                fn = None
+            continue
+        if fn and OUTLINED_CALL.search(line):
+            found[fn] = found.get(fn, 0) + 1
             continue
         parts = line.split('\t')
         if fn and len(parts) >= 2 and ATOMIC_INSN.match(parts[1].strip()):

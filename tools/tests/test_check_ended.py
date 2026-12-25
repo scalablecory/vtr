@@ -45,7 +45,7 @@ class Ended(unittest.TestCase):
                 patch.object(check, 'run', side_effect=lambda cmd, log, **kw: (
                     Path(log).write_text(output), (status, output, 1.0))[1]), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            check.run_one_test(args, 'p', '/nowhere', 'x', ['x'], {})
+            self.status = check.run_one_test(args, 'p', '/nowhere', 'x', ['x'], {})
         return out.getvalue()
 
     def test_only_a_signal_from_outside_is_named(self):
@@ -123,6 +123,28 @@ class Ended(unittest.TestCase):
         out = self.run_test(*self.ctest('skipped'))
         self.assertIn('SKIPPED (whole or in part), not passed', out)
         self.assertRegex(out, r'\n    \d+: SKIP: no curl here\n')
+        self.assertTrue(out.startswith('[FAIL] '), out)
+
+    def test_a_skip_known_on_this_machine_is_no_failure_and_no_pass(self):
+        known = [{'test': '^x$', 'preset': '^p$', 'reason': 'no curl', 'why': 'curl is missing'}]
+        says = 'Start 1: x\n1: skipped: %s\n1: a line\n'
+        end = '1/1 Test #1: x ....***Skipped 0.01 sec\n'
+        with patch.object(check.known_skips, 'here', return_value=known):
+            out = self.run_test(0, (says % 'no curl here') + end)
+            self.assertEqual(self.status, check.KNOWN_SKIPS)
+            self.assertEqual(out, '[SKIP] test p x: SKIPPED, not passed; known on this machine: '
+                                  'curl is missing (1.0 s)\n    1: skipped: no curl here\n')
+            for text in ('no memory', 'no curl here\n1: skipped: no memory'):
+                out = self.run_test(0, (says % text) + end)
+                self.assertEqual(self.status, 1)
+                self.assertTrue(out.startswith('[FAIL] '), out)
+            # A test that failed is one, whatever it skipped first.
+            self.run_test(8, (says % 'no curl here') + '1/1 Test #1: x ....***Failed 0.01 sec\n')
+            self.assertEqual(self.status, 1)
+
+    def test_a_failure_counts_before_what_did_not_run_and_that_before_a_skip(self):
+        for statuses, want in (((), 0), ((0, 0), 0), ((0, 4), 4), ((4, 2, 0), 2), ((4, 2, 1), 1)):
+            self.assertEqual(check.worst(statuses), want)
 
 
 if __name__ == '__main__':

@@ -129,11 +129,11 @@ with its reason): `cxxabi`, `unwind`, `throw-trace`, `barrier`, `cortex_m`, `uef
 guides teach their use: `allocators-windows`, `log-windows`, `random-windows`,
 `throw-trace-windows`, `x509-windows`. From batch 13a the Linux sides for the same reason:
 `allocators-hosted`, `log-linux`, `random-linux`, `throw-trace-linux`, `topology-linux`,
-`x509-linux`;
-and `malloc-shim`, which a program is started with and does not call. From batch 14
-`sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins and
-buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is how the
-chip is found, and no board here starts with it yet.
+`x509-linux`; `gheap-windows`, from phase 12m's batch 1, whose use `gheap`'s guide
+teaches; and `malloc-shim`, which a program is started with and does not call. From batch
+14 `sifive`, one bus driver whose use is taught by `spi`'s guide, and `rp1`, whose pins
+and buses the guides of `gpio`, `i2c`, `spi`, `pwm` and `i2s` teach: what is its own is
+how the chip is found, and no board here starts with it yet.
 
 ## Who does it
 
@@ -403,12 +403,26 @@ parts of the same area, each closed as a batch.
         Its sceptical pass found the check that a storm breaks, a shop that remembered one
         order, and that an allocator which refuses in the middle of a run changes nothing.
         Cut: "Every network test runs on it".
-  - [ ] `async-io`, the last of the batch: left to the Linux lead, not the PC's
-        (`plan/claims.md`, "Free to take").
-    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
-          took the session); no USAGE.md yet. Found on the way: `io::format` of an address
-          (`address.hpp`) returns a length and writes no terminating NUL, so a caller
-          printing its buffer with `%s` reads past it; `%.*s` is the call.
+  - [x] `async-io`: an informed demo. A greeting written once for any stream: served over
+        io_uring with a task per visitor, with a limit for visitors who say nothing, leave
+        or reset, and tested over `scripted_stream` with the name in pieces and a write cut
+        short. `today:` blocking `recv`/`send`, a thread each and `SO_RCVTIMEO`: the same
+        server and visitors in 70 lines, about as many; the guide says so. A fresh agent
+        wrote a voting server from the guide alone (not compiled): it had to guess the
+        headers, how a stream closes, how `within` finds `timed_out` and `describe`, now
+        all on the page. The sceptic ran a probe: a visitor who sends its name and closes
+        without reading made the linked shutdown throw `state_conflict` (`not_connected`),
+        which both servers let escape into a panic; the first server served one visitor at
+        a time with no limit; an accept failure spun; the error table lacked
+        `invalid_argument`, `write_all`'s `io_failure` value and `not_connected`. All
+        corrected: `welcome` catches `vtr::failure`, each visit is a task, `closed` ends
+        the loop and other refusals pause, `greet` takes `converted_stream`. Cut: "a read
+        allocates nothing" (it takes a slot of the ring's growing table). The README's
+        hazards now name the missing NUL of `io::format`.
+    - [ ] `uring`'s linked `IORING_OP_SHUTDOWN` that fails with `ENOTCONN` after its send
+          (the peer reset first) throws `state_conflict` (`not_connected`) out of a write,
+          where the byte-stream contract says a reset is `connection_failure`
+          (`hal/linux/uring/src/ring.cpp`, `finish_send`; the async-io sceptic's probe).
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
@@ -441,9 +455,90 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-  - [ ] `http`, `web`, `http2`, `http3` and `quic`: left to the Linux lead, not the PC's
+  - [ ] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
         that item below.
+    - [x] `http`: an informed demo. Today: Boost.Beast, cpp-httplib, or nginx in front;
+          not measured, none installed. Four examples: a word counter that reads uploads
+          of any size as they come (100 MiB through a 16 KiB buffer, the server under
+          16 MiB at its peak), a report of up to ten million rows written as the client
+          takes it, a client asking stations that answer, are absent, say nothing or hang
+          up, and the counter tested on simulated streams and virtual time. Under `ulimit
+          -n 64` with 200 clients the server took no CPU while full and served again
+          after. Two readers. The newcomer's summing server compiled from the page alone
+          and failed only at link outside CMake; it guessed a dozen things (the piece's
+          type, `max_body`'s, whether `write` copies, the framing of a short answer, the
+          default content type, the headers, the simulation's library), all said now. The
+          sceptic's thirteen findings, all corrected: `body_timeout` is one deadline for
+          the whole body (a 1 GiB upload had 30 s), a failed body after the response
+          started sends what was written as whole, a cut upload got an empty 200 (the
+          example now answers 400; a README hazard and a 12m sub-item), a short report goes
+          out with a length and an HTTP/1.0 one unframed, a streamed 408 is counted twice,
+          an empty pool can close without a 503, the client's error table had four rows
+          wrong, a slow reader is bounded per buffer only (a new hazard), the fetch's
+          connect and body had no deadline, a refused body's answer waits for the body,
+          `serve_connection` lets `out_of_space` escape, the test ignored its refusals, and
+          the report answered HEAD with 400.
+    - [x] `web`: an informed demo. Today: Drogon, Crow or cpp-httplib; not measured, none
+          installed. Two examples: the lamps of a house, served on io_uring with a list
+          that takes a query, a switch per lamp and a server-sent events route that keeps
+          a vanished page from holding its connection, and the same routes tested by
+          `ask` without a server. Under `ulimit -n 64` with 200 clients the server took no
+          CPU while full and served again after. Two readers. The newcomer's thermostat
+          compiled from the page once the two names it guessed were in it (the 422 tag
+          `unprocessable_t`; it was not linked outside CMake); it guessed the query
+          syntax, the error tags, the includes, the head type and where `lamp_api` is
+          defined, all said now. The sceptic's fifteen findings, all corrected: `list`
+          wrote past its arena array for longer names (now sized from the names), an
+          optional query that does not convert takes its default and a query value is not
+          checked for `..`, an events stream held its connection for ever after a vanished
+          client (the example sends a comment; a 12m sub-item), a full server may reset
+          rather than answer 503, a literal beside a capture compiles, `/lamps/7` is the
+          handler's 404, `ask` answers an events path 404, the error table lacked 413 and
+          three 500s, the error page shows internals, 507 for exhaustion where the project
+          answers 503, the driver spun at end of stream, `send`'s false has three causes,
+          the router (not `fetch.hpp`) does no I/O, `ask` leaves out more than it said, and
+          `8080x` was taken as a port (in all five servers of the batch).
+    - [x] `http2`: an informed demo. Today: nghttp2, or nginx or a proxy in front of an
+          HTTP/1.1 server; not measured, none compared. Two examples: a weather station
+          served over HTTP/2 and HTTP/1.1 by one streaming handler, asked by curl (the
+          same log byte for byte from both, the reading beside a log of a million rows on
+          one connection ending first), and asked by this library's client over simulated
+          streams. Under `ulimit -n 64` with 200 idle connections on each port the server
+          took no CPU while full and answered both after. Two readers. The newcomer's
+          program did not compile: it guessed the test's headers, the client's type,
+          `said()` and `main`, which were outside the regions shown (the guide now shows
+          the test whole), and found eight unclear sentences, all rewritten. The sceptic's
+          findings, all corrected in the guide: a streamed write that finds no response
+          buffer is neither answered nor reset (a defect: a README hazard and a 12m
+          sub-item), a streamed response holds two `answers` buffers, a connection is
+          115,576 bytes and not 54 KiB, the 408 and REFUSED_STREAM rows were true only of
+          some handler kinds, body buffers are held while the handler runs (five a
+          stream), `exchange` has four ways to return false and `failed` does not cover
+          the others, the client's 16 slots, the log compared by length only, the request
+          timeout comment, and the server's end unreported.
+    - [ ] `http3`: not started in this batch (cut by the brief's order); next batch.
+  - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
+        client's question and its answer, a server name the certificate does not hold
+        (`bad_certificate`) and a port where nobody serves (the handshake's time out);
+        the same two applications over the harness's lossy link, twenty seeds.
+        `quic_initial` and `quic_hq --self-test` now compare their output. `today:`
+        ngtcp2 (the same shape, a TLS library from outside), MsQuic, quiche; not
+        compared. A fresh agent's echo server and client, from the guide alone, compiled
+        and ran; it had to find the libraries to link by hand outside CMake, and asked how
+        to send a stream in pieces, when `readable` comes again, what the ALPN must match
+        and how the server stops: the guide now says each. The sceptic found four wrong
+        claims, now right: `write` takes what fits the ring (the peer's credit holds back
+        the sending), no event follows a `limit` from `open_stream`, the close reason of a
+        timer leaves `local` true and the code 0 (the program named a timeout "closed by
+        us, code 0x0"; it now reads the flags first, and a third client shows it), and a
+        close before the handshake reaches the peer as APPLICATION_ERROR. Also `run`'s
+        return, and the rings `send_rings` lends.
+    - [ ] `vtr/quic/connection.hpp`'s comments disagree with the code: `write` "takes
+          what fits of `data` (the send ring and the peer's credit decide)", where only
+          the ring does (`src/connection.cpp`, `connection::write`); `close_info::local`
+          says "else the peer, a reset or the idle timer", where the idle and handshake
+          timers leave it true (`src/closing.cpp`). A header change, not this batch's.
   - [x] `qpack`: an informed demo. Today: ls-qpack (pylsqpack 1.1.3 run on the guide's
         three responses: 36, 11 and 11 octets, where this encoder writes 21 each time and
         19 once on the encoder stream) or nghttp3. The first program compresses three
@@ -564,8 +659,8 @@ parts of the same area, each closed as a batch.
         stops the clock, that the tables are not those of an image, and what the servers do
         not check. It doubted the grade "shippable", rightly.
   - [x] `net-config` came with its guide in 12m's batch 5 (2026-12-24): shippable. So did
-        `dns-linux` and `dns-windows`, informed demos. No fresh agent has written a program
-        from `dns-windows`' guide yet.
+        `dns-linux`, shippable since 2026-12-25, and `dns-windows`, an informed demo. No fresh
+        agent has written a program from `dns-windows`' guide yet.
   - [x] `ntp`: an informed demo. Today: chronyd or systemd-timesyncd for the machine, and
         `chronyd -Q`, which measured the guide's server in a line in 0.2 s and said "No
         suitable source" for a refusal, an unsynchronized server and silence alike, after
@@ -841,12 +936,31 @@ parts of the same area, each closed as a batch.
         no clip is stored in the tree. The alternative, short clips of before and after,
         is heard without a compiler and adds binary files.
       - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
-- [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
+- [x] Batch 13a, the Linux backends: `hal/linux`. All eight have their guide, all
       informed demos, each tried by a fresh reader.
-  - [ ] `uring`, the last of the batch: left to the Linux lead, not the PC's
-        (`plan/claims.md`, "Free to take"). It has the full form.
-    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
-          took the session); no USAGE.md yet.
+  - [x] `uring`, the last of the batch, in the full form: an informed demo. Two hundred
+        echo visitors on one thread, each with a limit; a UDP question with a limit and a
+        taken port; a note kept in a disk image only where its mark is. `today:` blocking
+        sockets and a thread each, 55 lines: 6475 system calls under `strace -f` against
+        885 (206 ring entries), not timed. `tcp_echo` and `udp_echo` are removed (the
+        contract suites cover them; `tcp_echo` spun at the descriptor limit). A fresh
+        agent's daytime server compiled once it had `within.hpp` and a result `within`
+        takes: the guide now names both, the tokens, the pool's argument and the close at
+        destruction. The sceptic reproduced a hang: with `ulimit -n 150` the first program
+        waited for ever for visitors that could not connect; it now ends after a second.
+        Corrected: an empty buffer is refused (`invalid_argument`), not `no_buffer_space`,
+        and a UDP receive takes it as no bytes; `out_of_space` for a socket with no
+        descriptor; accept's values; the disk mark checked on the file that is written;
+        "an idle connection holds no buffer" is `tcp_exchange_stream`'s alone; the tests
+        do run in a container that forbids io_uring. Cut: "a client who finds no memory
+        is turned away at once" for frames (a frame throws). The README's accept and bind
+        errors were wrong the same way, now right.
+    - [ ] `ring::init` called again after a failure that came after `io_uring_setup`
+          (a missing feature, a failed `mmap`) overwrites `fd_` and the mappings and leaks
+          them (`hal/linux/uring/src/ring.cpp`, the sceptic's reading; not run).
+    - [ ] `vtr/uring/block.hpp`'s header says `no_buffer_space` means "the caller waits
+          for a completion and retries", against decision 0124's answer at once; the
+          header's comment, not the code, is to change.
   - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
         and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
         program shows, so the guide opens with them. A fresh agent wrote a server that loads

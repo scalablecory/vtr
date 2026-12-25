@@ -197,6 +197,9 @@ record needs only its file; the record holds the full status.
 | [0253](0253-numbers-and-text.md) | Numbers and text, in one call each | auto-accepted |
 | [0254](0254-an-effect-for-everything-an-output-plays.md) | An effect for everything that a Windows output plays | proposed |
 | [0255](0255-data-in-and-out.md) | Data in and out: JSON, web addresses, header bytes | auto-accepted |
+| [0256](0256-memory-and-the-core-from-their-examples.md) | Memory and the core, from their examples | auto-accepted |
+| [0257](0257-what-a-program-says-when-it-fails.md) | What a program says when it fails | proposed |
+| [0258](0258-the-website-is-made-from-the-tree.md) | The website is made from the tree and published by hand | proposed |
 
-Proposed, waiting on the owner (4): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md).
+Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0257](0257-what-a-program-says-when-it-fails.md), [0258](0258-the-website-is-made-from-the-tree.md).
 <!-- end generated -->

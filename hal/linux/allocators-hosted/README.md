@@ -82,13 +82,16 @@ None of its own: the process's address space and `RLIMIT_AS`. No coroutines, no 
 ## Verification
 
 - `tests/mmap_provider_test.cpp`: the provider contract
-  (`vtr/allocators/testing/provider_contract.hpp`) and large alignments.
-- `allocators_hosted_huge_test` (10 cases): both providers against the provider and paging
+  (`vtr/allocators/testing/provider_contract.hpp`), large alignments, and threads that share
+  a provider.
+- `allocators_hosted_huge_test` (11 cases): both providers against the provider and paging
   contracts on the running kernel; decommitted pages gone from the resident set; the
   requests made with transparent huge pages on, off and refused, that setting read once a
   provider, and with a reserved pool full, short and empty, over a scripted kernel (the
-  linker's `--wrap`). **Not run: a real reserved pool's success path**, which needs a
-  machine with `nr_hugepages` set.
+  linker's `--wrap`); and the advice on a huge request's mapping as `/proc/self/smaps`
+  shows it, a case skipped where that file does not show the test's own (qemu's user
+  mode). **Not run: a real reserved pool's success path**, which needs a machine with
+  `nr_hugepages` set.
 - `allocators_hosted_pages_test` (three cases a build): a chunk aligned to its size, still
   mapped and released once given back and taken again first; a larger run aligned and
   unmapped; refusals; the system page heap over it growing and giving chunks back (under a

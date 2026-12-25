@@ -47,6 +47,15 @@
 // (http2::prepared_head), :status included; one it does not list is encoded field by field.
 // A handler that names alternative services (alt_svc_handler) has them sent once per
 // connection in an ALTSVC frame on stream 0 (RFC 7838 4), before a response's HEADERS.
+// Told: a handler with `response_written(std::uint32_t stream) noexcept` is told a
+// stream's id once its slot has ended and the flush that carried its last frame (the
+// response's END_STREAM, or a reset) has handed it to the stream; one whose task still
+// runs when its response ends, at the task's end (after the next flush if out_ holds bytes
+// then). With `stream_started(std::uint32_t stream) noexcept` it is told the id of the
+// stream each call (or task) serves, just before it starts. An event log ends a request
+// when its response is written (web_host's delivery.hpp); a handler without them pays
+// nothing. Up to eight streams are held for one flush; past that they are told a flush
+// early.
 //
 // A handler may throw anything (decision 0096 item 19: the per-stream boundary). The
 // throw is caught where the handler is called or awaited, counted (handler_failures), and
@@ -328,6 +337,10 @@ private:
   static constexpr bool streamed = streaming || mixed;
   // Each stream's handler runs as a task of its own.
   static constexpr bool tasked = awaited || streaming;
+  // The handler is told each stream's id before its call and when its response is written
+  // whole (the header comment's "Told").
+  static constexpr bool tells_streams =
+      requires(Handler& h, std::uint32_t id) { h.response_written(id); };
   // The handler answers its own failures (failure_response, decision 0105).
   static constexpr bool answers_failures =
       requires(Handler& h, const http::request_head& hd, const std::exception* e, response& rs) {
@@ -632,6 +645,22 @@ private:
   void announce(std::string_view authority) noexcept;
   // Wakes the loop: its read (or its wait on parked DATA) is canceled, and it looks again.
   void wake() noexcept;
+
+  // The streams whose slot ended while out_ held unflushed bytes, told after the flush
+  // (tells_streams; stream_done, told_written). Past `ids`' room those held are told at
+  // once, a flush early.
+  struct written_streams {
+    std::array<std::uint32_t, 8> ids{};
+    std::uint8_t count = 0;
+  };
+  struct not_telling {};
+  [[no_unique_address]] std::conditional_t<tells_streams, written_streams, not_telling> written_{};
+  // Tells the handler the stream its next call (or task) serves (tells_streams).
+  void stream_started(std::uint32_t id) noexcept;
+  // A stream's slot ended (release): its response, if any, is in out_ or already flushed.
+  void stream_done(std::uint32_t id) noexcept;
+  // After a flush: tells the handler the streams stream_done held.
+  void told_written() noexcept;
 };
 
 // --- the connection loop --------------------------------------------------------------------

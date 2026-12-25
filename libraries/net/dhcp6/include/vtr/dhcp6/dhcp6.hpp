@@ -303,7 +303,7 @@ private:
   // RT scaled by 1 + RAND, RAND uniform in [-0.1, 0.1]; in (0, 0.1] when `positive`
   // (the first Solicit's RT must exceed IRT, 18.2.1).
   time::duration jitter(time::duration rt, bool positive = false) noexcept {
-    const std::int64_t r = positive ? rng_.between(1, 100) : rng_.between(-100, 100);
+    const std::int64_t r = rng_.between(std::int64_t{positive ? 1 : -100}, 100);
     return time::duration{rt.ns + rt.ns / 1000 * r};
   }
   time::duration random_below(time::duration d) noexcept {

@@ -15,10 +15,7 @@ using on_heap = vtr::alloc::std_allocator<T, heap>;
 using text = std::basic_string<char, std::char_traits<char>, on_heap<char>>;
 using book = std::vector<text, on_heap<text>>;
 
-void show(const char* when) {
-  const auto memory = heap::stats().store;
-  std::printf("%-15s %3zu MiB\n", when, (memory.held - memory.returned) >> 20);
-}
+void show(const char* when) { std::printf("%-15s %3zu MiB\n", when, heap::footprint() >> 20); }
 
 // guide: idle
 // Gives a little back, and says how long poll() may sleep, in milliseconds.

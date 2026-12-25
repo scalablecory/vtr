@@ -79,6 +79,46 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A74.** `mutate.py --append-to` takes an earlier verdicts file and skips entries
+  already killed at unchanged code: a batch ran 45 killed entries twice. (QUIC tests,
+  2026-12-25.)
+- [x] **A70.** While `mutate.py` runs in a checkout, or a killed run has left a mutant
+  there, `commit_checks.py` checks nothing and refuses (exit 2), naming the run and the
+  command that waits for it. A run compares git's ids of its mutants with the index and
+  with the commits made meanwhile when it ends, also when it was stopped: a staged or
+  committed mutant is a `[FAIL]` with the file or the commit, and the run fails;
+  `--restore` says it of a killed run (`tools/mutate/staged.py`). (2026-12-25;
+  `tools/tests/test_mutate_held.py`, `tools/tests/test_commit_checks.py`.) (From the 12m
+  memory-and-the-core self-review, 2026-12-25: it happened, and was seen by luck.)
+  - [x] A session's plain `git add` or `git commit` is refused too, by a hook on its shell
+    commands, `tools/hooks/no_commit_beside_mutant.py` (the owner, 2026-12-25: "you may
+    add that hook"; `tools/tests/test_no_commit_beside_mutant.py`).
+- [x] **A71.** `mutate.py` compiles each mutant once. The pass before the oracles was a
+  second full compile of each; it now runs the build's own command through the same
+  ccache, so the oracle's build and every later run at the same code take the object from
+  there, and four mutants compile at once (`-j N`), each shown to its own compiler at the
+  file's own path (`tools/mutate/shown.py`). The oracles still run one after another, on
+  the mutant written into the file. Forty entries of `gheap` in a built tree with an empty
+  cache: 4 min 32 s before, 1 min 55 s now. All 256 entries of `linalg` and `gheap`: 11
+  min 51 s, and 7 min 21 s when run again; the old tool took 21 min 34 s in a tree not yet
+  built, where it could compile only 66 of them ahead. The three runs gave each entry the
+  same verdict, the eight survivors included. (Load 4 to 8, on 32 threads; 2026-12-25. The
+  same self-review.)
+- [ ] **A72.** From the self-review of tools batch 14 (2026-12-25): `mutate.py --compare
+  OLD.jsonl NEW.jsonl` prints the counts of two verdict files and each entry that differs
+  (was a survivor one before?); a run says at its start when most mutants cannot be
+  compiled ahead because the tree was never built (190 of 256 in one run, seen only at its
+  end); `--append-to` takes the spec from a field of the proposed entry.
+- [ ] **A73.** `mutate.py` runs its oracles in parallel, each in a view of the tree and a
+  build directory of its own. They are nearly all of a run's time since A71 (7 min 21 s for
+  256 entries with every object cached). The verdict would then rest on the isolation:
+  compare the verdicts of whole specs, and only if mutation time still matters. (The same
+  self-review.)
+- [ ] **N79.** `gheap`'s mutation entry 157 survives, with the old `mutate.py` too:
+  without `all.abandoned.lock()` in `before_fork`, `gheap_system_test` passes. Its thread
+  with no heap calls `collect()`, which asks for the store's lock first and so waits
+  either way. The case needs a call that takes the lock of the list of heaps alone. (Tools
+  batch 14, 2026-12-25.)
 - [ ] **A43.** After a CMakeLists edit, `mutate.py --since main` puts nearly every entry in
   build scope (482 of hello-web's, 100 minutes to 8.8 hours): limit the scope to the CMake
   targets whose lines changed. (From the 12g dashboard self-review, 2026-12-24.)
@@ -631,6 +671,15 @@ Done:
 
 ## C. check.py gate and lint
 
+- [ ] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
+  recorded time: it said 34 s for a gate of 4 min 45 s. (From the self-review of tools
+  batch 14, 2026-12-25.)
+- [x] **C78.** `check.py gate NAME --only early` runs `precheck`'s checks and the
+  standalone step of the named components in one call, for each component's commit; the
+  standalone step is left out where a whole gate leaves it out, and a check that fails
+  does not hide what the standalone step says. Two of three faults that a batch's closing
+  gate found would have shown so. (From the 12m memory-and-the-core self-review,
+  2026-12-25.)
 - [ ] **C21.** `check.py gate` ends with one line per failed step naming its first
   failure, so the summary alone lists every failure: a worker read the last lines of a
   dhcp gate, missed a failed `dhcp_cost_runs`, and ran the gate three times. (12g udpsrc,
@@ -1224,9 +1273,10 @@ Done:
   `unshare -rn` and runs a command of Linux against it, `ping` for `ip_ping` and `curl` for
   `tcp_page`: that they answer Linux was tried by hand only. The program had 70 lines. (From
   the same self-review.)
-- [ ] **E69.** `usage.py sync` and `check` refuse a `guide:` marker without a fence below it:
-  the block is silently absent. The formatter makes such cases, by joining a marker with a
-  long comment after it. (From the driver guides' self-review, 2026-12-24.)
+- [x] **E69.** `usage.py sync` and `check` refuse a guide's marker without a fence right
+  below it, whose block was silently absent, and an example's `// guide:` line with more
+  than a name, which the formatter makes by joining it with the comment after it. (From
+  the driver guides' self-review, 2026-12-24.)
 - [ ] **E70.** `footprint.py diff` names alignment as such: a kernel image's `.text` moves in
   steps of 2,048 bytes, so 96 bytes of symbols read as 2,048. (From the same self-review.)
 - [ ] **E72.** `check.py gate` and `precheck` refuse a file that git ignores inside a
@@ -1236,8 +1286,8 @@ Done:
 - [ ] **E73.** `check.py gate` compiles each public header of a component alone, on both
   compilers: `own_certificate.hpp` did not, and only an example showed it. (From the security
   calls' self-review, 2026-12-24, as the next two.)
-- [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
-  others; for a target that has a test `NAME_runs`, the message says so.
+- [x] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for
+  the others; for a program that has a test `NAME_runs`, the message says so.
 - [ ] **E80.** `footprint.py diff` says that the base has no such target before it builds the
   base. (From the 12m machine self-review, 2026-12-25.)
 - [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
@@ -1255,7 +1305,8 @@ Done:
 Done:
 
 - [x] **E71.** `check.py precheck` takes the `compiler-contract:` label of a test that has to
-  fail to compile, as the outer tier's tidy does (`contract_sources` in `tools/gate.py`).
+  fail to compile, as the outer tier's tidy does (`contract_sources` in
+  `tools/gate_checks.py`).
   (The Windows PC's tools batch 12, 2026-12-25; from the theme library's report and the arena
   self-review, 2026-12-24.)
   - [ ] `theme`'s CMake file still has an object target that is never built, only to satisfy
@@ -1853,8 +1904,10 @@ Done:
   it names that line. The step failed for `random`, `random-linux` and `random-windows`
   with the right words in the wrong place. (From the 12l usage-formats self-review,
   2026-12-24.)
-- [ ] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped entries
-  that were still needed. (From the 12m time self-review, 2026-12-24.)
+- [x] **G74.** `source_lint.py --prune` refuses while sources are untracked: it dropped
+  entries that were still needed. So does `size_check.py --prune`, which had the same
+  fault; with `--paths`, for the sources there. (From the 12m time self-review,
+  2026-12-24.)
 - [ ] **G72.** `usage.py sync` names a sentence that says what a line it inserts says ("In
   your own program", "The list below") when one stands beside it already. It inserted a
   second one three times. (From the 12l usage-formats self-review, 2026-12-24.)
@@ -2032,10 +2085,9 @@ Done:
   through stood though `collect.py` takes no `--cpu`. Check each cited option of an
   in-tree tool against its `--help` or argparse table (a new `tools/check-deps/` check
   in deps). (From the PC tools lessons self-review, 2026-12-23.)
-- [ ] **G23.** `rewrap.py --check FILE` reports every overlong paragraph of a file, old
-  ones included, so a worker editing a shared file cannot tell its own lines from others':
-  a `--hunks` form reporting only paragraphs the working tree changed (`--changed` works
-  only with `--selftest-tree`). (From the second PC lessons self-review, 2026-12-24.)
+- [x] **G23.** `rewrap.py --check FILE` reports the paragraphs that the working tree
+  changed and counts the others, which `--whole` lists: a worker editing a shared file
+  tells its own lines from others'. (From the second PC lessons self-review, 2026-12-24.)
 - [ ] **G24.** `rewrap.py FILE LINE` refills a Python docstring to 100 columns, not to
   the 90 its paragraph already keeps (twice in the tiers batch), and broke an E28
   paragraph mid-sentence ("refuses\n an"): keep a paragraph's existing width, and refuse
@@ -2051,12 +2103,11 @@ Done:
 - [ ] **G27.** A prune for `tools/check-release/ratchet.json` that keeps the file's order,
   and `source_lint.py --prune` that does too: both were edited or reverted by hand. (12l
   usage6, 2026-12-25.)
-- [ ] **G28.** `commit_checks.py` skips check-spec (60 to 80 s) when no mutation spec and
-  no line a spec quotes changed. (12l usage6, 2026-12-25.)
-- [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
-  whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
-  `Untrusted input:` line. (12l usage6, 2026-12-25.) A second worker met it: 1,760 lines
-  of 12m's file, with others' items. Refuse `--fix` on a whole file under `plan/`, too.
+- [x] **G28.** `commit_checks.py` checks only the mutation specs that a change may have made
+  stale, in 0.3 s (N68); a change of documents alone checks none. (12l usage6, 2026-12-25.)
+- [x] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed, and
+  `--fix --whole` refuses a file under `plan/`: on a whole file it had rewrapped other
+  sessions' paragraphs, 1,760 lines of 12m's file among them. (12l usage6, 2026-12-25.)
 
 ## H. Perf, bench and the lock
 
@@ -2388,6 +2439,14 @@ Done:
   lines, each lane's bars per sub-row and its "+N", or the best frame, through
   `screen_text`; a flat trial retake was committed before anyone counted its bars. (12g
   display, 2026-12-24.)
+- [ ] **K15.** `screenshots.py` checks the GIF's size cap against the trial's bytes per
+  frame before the committed capture, or lengthens `--interval` to fit, instead of
+  refusing after it: a capture at 0.33 s was lost at 1,011,442 bytes. (alog4, 2026-12-25.)
+- [ ] **K16.** `screen_text.py --gif FILE --frames LIST` reads frames of a committed GIF,
+  and `--expect FILE --diff` compares a frame with expected text. (alog4, 2026-12-25.)
+- [ ] **K17.** `readme_image.py sources --write` rewrites the showcase's source blocks;
+  `measure` without `--build` read a stale build in the main tree at a merge and gave a
+  109 KB drift (see K61). (alog4, 2026-12-25.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
@@ -2565,9 +2624,9 @@ Done:
   `default_pool`'s), or lists those missing. (From the core/arena adversarial review's
   self-review, 2026-12-17.)
 - [ ] **N5.** `probe.py --sizes -p PRESET` (each function's size, to compare forms of one
-  change) and `--sizeof TYPE...` (`sizeof` of private nested types through a generated
-  probe; gdb has no type information for `vtr::net` in the image). (From tools batch 5,
-  2026-12-15.)
+  change), and private nested types for `--sizeof TYPE`, which gives the size of a type
+  that a program can name (N73); gdb has no type information for `vtr::net` in the image.
+  (From tools batch 5, 2026-12-15.)
 - [ ] **N6.** `probe.py --callgrind` (instructions per iteration of a marked loop) or
   `--insn FILTER`, building and counting in one step, with `tools/bench/include` on its
   include path. (From the exception-traces research self-review, 2026-12-14; also
@@ -2630,13 +2689,14 @@ Done:
 - [ ] **N12.** Research tools: tools/research/fetch.py (files at a pinned revision, with a
   manifest), tools/research/pdf_text.py (columns kept apart; `pdftotext` interleaved a
   paper's two columns into a wrong section number), tools/research/cite_check.py (each
-  `file:line` cited from another project checked against a checkout at its pinned
-  commit; two documents had citations written from notes, both wrong),
+  `file:line` cited from another project checked against a checkout at its pinned commit;
+  two documents had citations written from notes, both wrong),
   tools/research/repo_facts.py (one line per repository: canonical name, licence with the
   LICENSE file as fallback, last release, last commit, on GitHub, GitLab and Codeberg),
-  and tools/rfc.py RFC SECTION (one section quoted verbatim; a second fetch was needed
-  for RFC 9110 9.3.6). (From the three research self-reviews, 2026-12-13; also 12f
-  decision-0106, 2026-12-14; test-suites research, 2026-12-22.)
+  and tools/rfc.py RFC SECTION (one section quoted verbatim; a second fetch was needed for
+  RFC 9110 9.3.6; done with N76: `tools/compliance/rfc.py NUMBER --section N`). (From the
+  three research self-reviews, 2026-12-13; also 12f decision-0106, 2026-12-14; test-suites
+  research, 2026-12-22.)
 - [ ] **N13.** Trace and page probes: a tools/web/probe_page.py that serves a hosted
   binary, requests a failing route and prints its error page's trace (rebuilt by hand
   several times); `trace_names.py --dump`, a table decoded into its rows with each row's
@@ -2660,6 +2720,13 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
+  sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
+  an example links: both were found by hand, five rebuilds of one example. (12l usage7,
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+- [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
+  exhaustion check of a server example in three lines; and `usage.py status` shows the
+  `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
@@ -2669,44 +2736,88 @@ Done:
   grepped across the twins, `.py` tests, `tools/` drivers, QEMU scripts' anchored regexes
   (matched against the new line, since they hold no plain text), `.out` files and
   `USAGE.md` blocks. A changed host header broke the web app's UEFI images for hours, and
-  console changes broke script tests one at a time. (12g async log, 2026-12-24.) And
-  `--check -p PRESET`: a syntax-only compile of every source that reaches the header, one
-  line for each distinct error, within a time limit. A scratch script did so for headers
-  that most of the tree includes, 939 sources on linux-clang, and found the one caller
-  that broke. (12m a-program-is-its-tasks, 2026-12-25.)
-- [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
-  is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
-- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
-  runs `git diff --check` on what is staged, and `tools/boards.py check` (10 s) when a
+  console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
+  it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
+  the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N80.** `tools/known_skips.json` has a group for skips that a preset's emulator
+  causes on any machine (qemu's user mode: three entries stand under this PC's name).
+  (From the self-review of tools batch 14, 2026-12-25.)
+- [x] **N78.** Six tests failed on linux-aarch64 on an x86-64 machine, all through
+  qemu-user or the build for it and none by a fault of the library (the PC's lead,
+  2026-12-25; the same at 3f0e5a383 and f78de838e). `usage/run_example.py` drops the line
+  `qemu: uncaught target signal`, and only where qemu runs the program; `gheap_misuse.py`
+  does the same (`gheap_example_runs`, `gheap_misuse_runs`). One case of
+  `allocators_hosted_huge_test` and three of `gheap_linux_test` skip where
+  `/proc/self/smaps` does not show a mapping of the test's own as it is, which each finds
+  out by looking: qemu-user answers with a file of its own. And
+  `footprint.py --atomics-only-in` knows the calls that `-moutline-atomics` puts in place
+  of the instructions, in an object and in a linked program (`gheap_heap_footprint`,
+  `gheap_page_footprint` called themselves vacuous).
+- [x] **N77.** From the self-review of tools batch 13 (2026-12-25): `sweep.py --names`
+  prints every source or header with an error, not one and a count; it checks the header's
+  own component first and then one source of each other one, so that a run cut by its
+  limit says more; the `headers alone` step fails for a header that was not checked though
+  a preset of this machine builds its component. And `prechecks` and `windows_note` moved
+  out of `tools/gate.py` into `tools/gate_checks.py`.
+- [x] **N76.** From the self-review of the `.local` names (2026-12-25), where a MUST
+  without a row was missing from a question to the owner:
+  `tools/compliance/rfc.py NUMBER WORD` prints each sentence of an RFC that has the word
+  and a MUST, SHOULD or MAY, under its section, and `--section N` one section (which N12
+  asked for). For 6762 and `.local`, section 3's MUST comes first, and section 21's MUST
+  NOT on the search suffix is there. An RFC without capitals (1035) is searched for the
+  small letters, and that is said. `compliance.py uncited RFC` lists the sections with
+  such a sentence that no row of the matrix names: 10 of 6762's 52, 29 of 8446's 76, 34 of
+  1035's 47, and 3 of 9293's 35, whose rows cite the RFC's own numbers (MUST-60). It is a
+  list to ask for and no check, since many are appendices and introductions. A matrix that
+  names no section is left out, and that is said.
+- [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
+  is done: its `release` step did already, once a component has more than three files, and a
+  test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [x] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
+  reads the added lines (`git diff --check`) and runs `tools/boards.py check` when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
-  file's end came as far as the lead's merge. `mutate.py --since` selects no old entry
-  when a `CMakeLists.txt` only gains a target (it took all 283 of a component, 114 of them
-  as "build"). `check.py test` prints a skip known on this machine as `[SKIP]` with its
-  reason, not as `[FAIL]`. `sessions/stats.py --waits FILE`: each wait of over a minute, and
-  the command it was for. `check.py gate` says, on a machine with the windows-clang
-  toolchain, when a component that preset builds has not passed there at this code.
-- [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
-  (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
-  round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source
-  that includes a header, on each preset; `probe.py --same-code`, whether two versions of a
-  probe give the same machine code, and `probe.py --sizeof TYPE`; `indexes.py` counts
-  ranges of finding ids in backticks.
-- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
-  runs check-deps on the headers of a commit, and names a changed `.cpp` that no compile
-  command holds; `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
-  adds with both compilers at `-Os`, for decision records; `usage.py status` without a name
-  says that a name gives the reasons for a FAIL; `tools/README.md` shows
-  `check.py test --component-set A,B`, the changed components on a preset that has them.
-- [ ] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
-  49 s for 938 headers with ten jobs, less for the changed ones, so it fits a gate.
-  `consumer_every_library` includes them one after another, which hides what an earlier one
-  brings, and runs only when a change selects it: `devicetree/board.hpp` did not compile for
-  a program that included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an
-  include. (The Windows PC's lead, 2026-12-25.)
-- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
-  `decisions.py governs --write NNNN...` for the named records only (it rewrites 55 others
-  today); `probe.py --preset windows-clang` that also runs the program; and `merge.py tests`
-  finds the hello-web tests for a change to `platforms/web-host` alone, where it finds none.
+  file's end came as far as the lead's merge. `check.py test` prints a skip known on this
+  machine as `[SKIP]` with its reason, and ends with 4 where nothing failed.
+  `mutate.py --since` selects no old entry when a `CMakeLists.txt` only gains tests or
+  targets, the `if` and `foreach` around them included (it took all 283 of a component,
+  114 of them as "build"). `check.py gate` names, on a machine with the windows-clang
+  toolchain, the components with tests there that have not passed at this code, with the
+  command, and `gate --only tests` is remembered as the whole gate's tests are.
+  `sessions/stats.py --waits FILE` lists each wait of over a minute, and the command it
+  was for.
+- [x] **N73.** From the second self-reviews of 13d's audio effect and 12m's
+  a-program-is-its-tasks (2026-12-25): `check.py build -p A,B` builds on each preset (the
+  lead's round lost a step to it too); `indexes.py` counts ranges of finding ids in
+  backticks; `tools/sweep.py HEADER` checks the syntax of every source that includes a
+  header, on each preset, one line for each distinct error, within a time limit;
+  `probe.py --same-code OTHER` tells whether two versions of a probe give the same machine
+  code, function by function, and `probe.py --sizeof TYPE` a type's size and alignment,
+  both on any preset.
+- [x] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
+  runs check-deps for C++ and CMake files, and names a changed `.cpp` that nothing builds;
+  `usage.py status` without a name says that a name gives the reasons for a FAIL;
+  `tools/README.md` shows `check.py test --component-set A,B`, the changed components on a
+  preset that has them; `tools/footprint/call_cost.py FILE` prints the bytes that each
+  call of a list adds with both compilers at `-Os`, the first and each further one, for
+  decision records.
+- [x] **N75.** Every public header of `platforms/web-host` compiles as the first of a
+  source, and with them all 1,130 of the tree (`sweep.py --alone --all`): three includes
+  were missing, `ipv6_option.hpp` in the simulated host's `vtr/web/app.hpp`, the option's
+  own header in its `host_zoned_display.hpp` and `reports.hpp` in the UEFI host's
+  `uefi_services.hpp`. (Tools 13, 2026-12-25.)
+- [x] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
+  `tools/sweep.py --alone` with the headers, `--changed` or `--all` (1,109 headers in 69 s
+  with eight jobs), and `check.py gate` and `precheck` do it for the changed ones (0.3 s
+  for one). Those in a `detail/` directory are left out. The request: 49 s for 938 headers
+  with ten jobs, less for the changed ones, so it fits a gate. `consumer_every_library`
+  includes them one after another, which hides what an earlier one brings, and runs only
+  when a change selects it: `devicetree/board.hpp` did not compile for a program that
+  included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an include.
+  (The Windows PC's lead, 2026-12-25.)
+- [x] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
+  `decisions.py governs --write NNNN...` rewrites the named records only; `merge.py tests`
+  runs hello-web's tests for a change to `platforms/web-host` alone; and `probe.py -p
+  windows-clang` compiles as that preset does and runs the program on Windows.
 
 Done:
 

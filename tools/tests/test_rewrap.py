@@ -99,6 +99,42 @@ class Fixtures(unittest.TestCase):
         status, out = self.run_tool('--width', '60', str(path), '12', '17')
         self.assertEqual((status, path.read_text()), (1, before), out)
 
+    def test_only_what_the_working_tree_changed_unless_the_whole_file(self):
+        root = Path(self.dir.name)
+        path = root / 'plan/a.md'
+        path.parent.mkdir()
+
+        def git(*args):
+            subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *args], cwd=root,
+                           check=True)
+        long, mine, short = 'word ' * 20, 'mine ' * 20, 'word ' * 12
+        path.write_text('%s\n\nshort\n' % long.strip())
+        git('init', '-q')
+        self.assertEqual(self.run_tool('--check', str(path))[0], 1)  # untracked: all is new
+        git('add', '-A')
+        self.assertEqual(self.run_tool('--check', str(path))[0], 1)  # so is a file of no commit
+        git('commit', '-q', '-m', 'c')
+        note = '[note] %s: 1 paragraph(s) over 90 characters that did not change are left ' \
+               'alone (--whole)\n' % path
+        self.assertEqual(self.run_tool('--check', str(path)), (0, note))
+        path.write_text('%s\n\nshort\n\n%s\n%s\n' % (long.strip(), mine.strip(), 'end'))
+        git('add', '-A')  # staged counts as well
+        self.assertEqual(self.run_tool('--check', str(path)), (
+            1, note + '%s:5-6: a line over 90 characters\n' % path))
+        self.assertEqual(self.run_tool('--check', '--whole', str(path))[1].count('a line over'), 2)
+        self.assertEqual(self.run_tool('--fix', str(path))[0], 0)
+        text = path.read_text()
+        self.assertTrue(text.startswith(long.strip() + '\n\nshort\n\nmine'), text)
+        self.assertLessEqual(max(map(len, text.splitlines()[3:])), 90)
+        with contextlib.redirect_stderr(io.StringIO()) as err, self.assertRaises(SystemExit):
+            rewrap.main(['--fix', '--whole', str(path)], root=str(root))
+        self.assertIn("other sessions' items", err.getvalue())
+        self.assertEqual(path.read_text(), text)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(rewrap.main(['--fix', '--whole', str(path)], root=str(path)), 0)
+        self.assertTrue(path.read_text().startswith(short.strip()))
+        self.assertLessEqual(max(map(len, path.read_text().splitlines())), 90)
+
     def test_the_limit_is_the_linters(self):
         self.assertEqual(rewrap.limit_of('a.py'), 100)
         self.assertEqual(rewrap.limit_of('a.hpp'), 100)
@@ -164,6 +200,16 @@ class Markdown(unittest.TestCase):
     def test_an_indented_paragraph_is_prose_only_in_a_list(self):
         self.assertEqual(self.spans('- item\n\n  more of it\n'), [(0, 0), (2, 2)])
         self.assertEqual(self.spans('text\n\n    code\n'), [(0, 0)])
+
+    def test_the_lines_of_an_item_with_a_checkbox_hang_under_the_bullet_or_the_box(self):
+        for first, hang in (('- [ ] ', '  '), ('- [x] ', '      '), ('  * [ ] ', '    ')):
+            text = first + 'aaa bbb\n' + hang + 'ccc\n' + first + 'd\n'
+            self.assertEqual(self.spans(text), [(0, 1), (2, 2)], first)
+            new = rewrap.rewrap('a.md', text, [1], len(first) + 4)[0]
+            filled = 'bbb ccc\n' if len(hang) + 7 <= len(first) + 4 else 'bbb\n' + hang + 'ccc\n'
+            self.assertEqual(new, first + 'aaa\n' + hang + filled + first + 'd\n')
+        self.assertEqual(rewrap.rewrap('a.md', '- [ ] aaa bbb\n', [0], 9)[0],
+                         '- [ ] aaa\n  bbb\n')
 
     def test_a_list_item_ends_the_paragraph_before_it(self):
         self.assertEqual(self.spans('text\n- item\n'), [(0, 0), (1, 1)])
