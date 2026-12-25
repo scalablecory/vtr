@@ -5,7 +5,7 @@
 **Hardware: 13 tested, 1 emulated, 4 unstarted.** Libraries: 25 tested, 5 emulated, 1 modeled, 25 host-tested.
 [Run on the board itself](#runs-on-the-board): 7 of its 7 tests, last on 2026-12-23; 7 passed. 1 earlier run failed.
 
-The web applications (the M1 application and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below. Emulator: QEMU on KVM with its Hyper-V interface. It has no Hyper-V network adapter, disk controller or time service; the web images use virtio-net there.
+The web applications (web-app and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below. Emulator: QEMU on KVM with its Hyper-V interface. It has no Hyper-V network adapter, disk controller or time service; the web images use virtio-net there.
 
 See [the board's README](../../platforms/hyperv-x86_64/README.md), [its bring-up on hardware](../../plan/phase-13g-virtual-machines.md), [what the levels mean](README.md#the-levels).
 

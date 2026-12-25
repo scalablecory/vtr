@@ -2,13 +2,17 @@
 
 The project's website: static files for GitHub Pages, which nothing else depends on
 (decision 0258). The first page has hello-web's program beside the recorded screen of the
-machine that boots from it; `theme-studio/` is the [theme studio](../theme-studio/README.md),
-as its own build makes it.
+machine that boots from it; `libraries.html` and `boards.html` list what the project has;
+`theme-studio/` is the [theme studio](../theme-studio/README.md), as its own build makes
+it but for a link back.
 
 - A line of the program, when it is chosen, shows on the recorded screen what it did, in a
   sentence, and how much of the image its part is.
 - A slider gives the page another color. vtr's theme library, compiled to WebAssembly, works
   out the rest in the browser, and the studio opens with that color.
+- The libraries can be searched by the words of their names, sentences and first programs.
+  A guide's grade has other words there: "polished" is `shippable`, "rough edges" is
+  `informed demo`.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs
@@ -26,19 +30,22 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 877 KB as the files are, 815 of them the recording, which starts once it
-has come; until then its last frame stands there, and all else is 62 KB. The picture of an
-error page (57 KB) and the studio's module for the slider (508 KB, 104 when compressed)
-come when the page is scrolled to them.
+The first page is 797 KB as the files are, 731 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 66 KB. The picture of an
+error page (58 KB) and the studio's module for the slider (508 KB, 104 when compressed)
+come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
+compressed.
 
 ## What is read from the tree
 
 `make_site.py` fills `page/index.html` in: the program, the root README's license, the
 image's sizes, the recording's date and speeds. It reads the recording's last frame with
 `tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what
-it says. When something is not there or has changed its shape, it says what and makes
-nothing.
+it says. `lists.py` reads the libraries from `libraries/USAGE.md` and the guides, and the
+boards from `platforms/support/`. When something is not there or has changed its shape,
+the build says what and makes nothing.
 
+- **A new guide or board, or a changed one:** nothing to do.
 - **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
 - **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
   refused; take another expression, or say why it is not seen.
@@ -56,17 +63,23 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 
 ## Files
 
-- `page/index.html`, `page/site.css`, `page/site.js`: the first page, with `{{names}}` to
-  fill in.
+- `page/index.html`, `page/first.js`: the first page, with `{{names}}` to fill in;
+  `page/site.css` and `page/parts/` are for every page.
+- `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
+  libraries with their first programs, and the boards.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
-- `make_site.py`: makes the site.
+- `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
+  and `tree.py` is what both use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
 
 ## Tests
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
-  license and one disclaimer; each kind of thing that is missing is refused; the pictures'
-  format.
+  license and one disclaimer; the same way between all pages, and the studio's way back;
+  each kind of thing that is missing is refused; the pictures' format.
+- `website_lists_make_test`: every guide and every board of this tree is on its page, with
+  a link that is good; what each line says; an index or a page of another shape is
+  refused.
 - `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
 - `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
   chosen, the recording stopped and started, the contrast of every text in light, in dark
@@ -77,6 +90,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   fifth wider than Windows'.
 - `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
   is seen, and what the browser tells a screen reader.
+- `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
+  filter of the libraries, with a pointer and with keys; each board's squares and
+  functions as its line counts them; both pages' contrast, widths and links.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.

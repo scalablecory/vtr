@@ -1,6 +1,6 @@
 {
  "name": "Hyper-V virtual machine (x86-64)",
- "about": "The web applications (the M1 application and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below.",
+ "about": "The web applications (web-app and hello-web) in a Generation 2 virtual machine on Hyper-V. Here a real Hyper-V counts as the board. The recorded runs were on one Windows PC (build 26300), in one virtual machine with 512 MB of memory; no other host or version of Hyper-V has been tried. [The board's notes](../hyperv-x86_64/tests/README.md) tell of earlier runs whose logs were not kept, such as adapters and disks that come and go under load; those do not count below.",
  "directory": "platforms/hyperv-x86_64",
  "phase": "13g",
  "preset": "kvm-x86_64",

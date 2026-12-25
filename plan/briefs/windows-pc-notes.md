@@ -20,9 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
-- **The website** (phase 12q part 1, landed; not online, which is the owner's step):
-  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen and
-  the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
+- **The website** (phase 12q, landed; putting it online is the owner's step):
+  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen, the
+  README's size table, the usage guides and `platforms/support/`. A new guide or board needs
+  no edit there. `tools/browser/look.py` takes pictures of a page while you make it. `website_make_test` (linux-gcc) fails when a line of `app_main`
   has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
   no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
   **A question on `tools/ci/`:** may the PC make the outer tier run the site's page tests

@@ -11,7 +11,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?wide the page has the
     # wide letters of another system (tools/browser/page.js).
-    foreach(address page_test.html page_test.html?wide keys_test.html)
+    foreach(address page_test.html page_test.html?wide keys_test.html lists_test.html
+        lists_test.html?wide)
       string(REPLACE ".html" "" page ${address})
       string(REPLACE "?" "_" name ${page})
       string(REPLACE "?wide" "" page ${page})
@@ -30,7 +31,12 @@ endif()
 
 vtr_example(NAME website_colors SOURCES colors.cpp DEPS theme OUTPUT colors.css)
 if(VTR_BUILD_TESTS)
+  # Both read the tree as it is, so they fail when a guide, a board's page or the program changed
+  # in a way that the site does not follow.
   add_test(NAME website_make_test COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/make_site_test.py)
-  set_tests_properties(website_make_test PROPERTIES TIMEOUT 60 LABELS build-nothing)
+  add_test(NAME website_lists_make_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/lists_make_test.py)
+  set_tests_properties(website_make_test website_lists_make_test PROPERTIES TIMEOUT 60
+    LABELS build-nothing)
 endif()

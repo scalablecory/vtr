@@ -98,7 +98,13 @@ Components:
   a picture; exit status 77 without a browser. A page that imports `tree.js` reads the
   accessibility tree of its browser, what a screen reader gets of each control, and
   presses real keys. `vtr_browser_test` (`cmake/README.md`) registers a page as a test.
+  `--case TEXT` runs the parts of a page that have it in their name, and `--write-expected`
+  shows how the report differs from the `--expect` file and writes it there.
   Tests: `tools/tests/test_browser.py`; mutations: `tools/tests/browser_mutations.json`.
+  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark]
+  [at=SELECTOR] [click=SELECTOR]"...` takes pictures of a site's pages while they are made,
+  down to a telephone's width. Tests: `tools/tests/test_look.py`; mutations:
+  `tools/tests/look_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`

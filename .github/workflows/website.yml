@@ -27,11 +27,13 @@ jobs:
           ln -s "$(command -v google-chrome)" "$shell/chrome-headless-shell"
         id: ready
       # A test that fails hides no other's result: each of these runs once the runner is ready.
-      - run: tools/check.py test website_colors_runs,website_make_test -p linux-clang
+      - run: tools/check.py test website_colors_runs,website_make_test,website_lists_make_test -p linux-clang
       - run: tools/check.py build -p wasm website
         id: site
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
       - run: tools/check.py test website_page_test,website_page_test_wide,website_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - run: tools/check.py test website_lists_test,website_lists_test_wide -p wasm
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
       - run: tools/check.py test theme_studio_page_test,theme_studio_page_test_wide,theme_studio_keys_test -p wasm
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
@@ -50,6 +52,8 @@ jobs:
           picture first 1280x900 vtr/
           picture first-low 1366x650 vtr/
           picture first-whole 1280x6000 vtr/
+          picture libraries 1280x1600 vtr/libraries.html
+          picture boards 1280x1600 vtr/boards.html
           picture studio 1366x650 vtr/theme-studio/
           picture studio-whole 1366x1600 vtr/theme-studio/
           fc-match system-ui && fc-match sans-serif && fc-match monospace

@@ -1,6 +1,6 @@
 {
  "name": "x86-64 PC (UEFI)",
- "about": "The web applications (the M1 application and hello-web) as UEFI images for an x86-64 PC or virtual machine.",
+ "about": "The web applications (web-app and hello-web) as UEFI images for an x86-64 PC or virtual machine.",
  "directory": "platforms/x86_64-uefi",
  "phase": "15",
  "preset": "kvm-x86_64",

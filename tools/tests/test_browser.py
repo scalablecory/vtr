@@ -215,6 +215,14 @@ class JudgeTest(unittest.TestCase):
             self.assertIn('the page gives another text:', says)
         self.assertIn('-b\n+c', self.judge({'passed': True, 'text': 'a\nc\n'}, 'a\nb\n')[1])
 
+    def test_a_part_is_looked_for_in_whole_lines(self):
+        expected = 'one: 11\ntwo: 2\nthree: 3\n'
+        for text, status in (('two: 2\nthree: 3\n', 0), ('ne: 11\n', 1), ('one: 1\n', 1),
+                             ('one: 11\nthree: 3\n', 1), ('two: 2\n', 0)):
+            self.assertEqual(self.judge({'passed': True, 'text': text, 'part': True},
+                                        expected)[0], status, text)
+        self.assertEqual(self.judge({'passed': True, 'text': 'two: 2\n'}, expected)[0], 1)
+
 
 class BrowserTest(Tree):
     def stand_in(self, script):
@@ -238,6 +246,14 @@ class BrowserTest(Tree):
         for shot in (None, 'a.png'):
             words = browser.command('edge', 'C:\\t', 'http://x/', shot, (10, 20))
             self.assertEqual('--hide-scrollbars' in words, shot is not None)
+        words = browser.command('edge', 'C:\\t', 'http://x/', 'a.png', (10, 20), looks=['bars'])
+        self.assertNotIn('--hide-scrollbars', words)
+
+    def test_light_or_dark_is_what_a_person_asked_for(self):
+        for looks, scheme in (((), []), (['dark'], [0]), (['light', 'bars'], [1])):
+            words = browser.command('edge', 'C:\\t', 'http://x/', None, (10, 20), looks=looks)
+            self.assertEqual([w for w in words if 'Scheme' in w],
+                             ['--blink-settings=preferredColorScheme=%d' % n for n in scheme])
 
     def test_a_screen_is_the_color_profile_of_the_browser(self):
         for screen, profile in ((None, []), ('srgb', ['--force-color-profile=srgb']),
@@ -359,7 +375,7 @@ class MainTest(Tree):
         def visit(_browser, url, _seconds, _shot, _size, screen, tools):
             self.screen = screen
             self.tools = tools
-            get(url)
+            self.frame = get(url)[2]
             post(url.replace('frame', 'report'), report)
         out = io.StringIO()
         with mock.patch.object(browser, 'find', lambda: found), \
@@ -380,6 +396,26 @@ class MainTest(Tree):
         status, says = self.main('x', {**good, 'passed': False})
         self.assertEqual(status, 1)
         self.assertIn('a.html: FAILED', says)
+
+    def test_what_the_page_says_becomes_the_expected_text_when_asked(self):
+        expected, good = self.file('a.txt', 'old\n'), {'passed': True, 'text': 'é\n'}
+        write = ['--expect', expected, '--write-expected']
+        self.assertEqual(self.main('x', {**good, 'passed': False}, *write)[0], 1)
+        self.assertEqual(Path(expected).read_text(encoding='utf-8'), 'old\n')
+        status, says = self.main('x', good, *write)
+        self.assertEqual(status, 0)
+        self.assertIn('-old\n+é', says)
+        self.assertEqual(Path(expected).read_text(encoding='utf-8'), 'é\n')
+        self.assertIn('is the same', self.main('x', good, *write)[1])
+        for wrong in (['--write-expected'], [*write, '--case', 'a']):
+            with self.assertRaises(SystemExit), contextlib.redirect_stderr(io.StringIO()):
+                self.main('x', good, *wrong)
+
+    def test_a_case_goes_to_the_page_also_from_the_environment(self):
+        for options, env in ((['--case', 'a b&c'], {}), ([], {'VTR_PAGE_CASE': 'a b&c'})):
+            with mock.patch.dict(os.environ, env):
+                self.main('x', {'passed': True, 'text': '', 'part': True}, *options)
+            self.assertIn('src="/a.html?case=a%20b%26c"', self.frame)
 
     def test_the_browser_is_told_the_screen(self):
         self.main('x', {'passed': True, 'text': ''}, '--screen', 'p3')

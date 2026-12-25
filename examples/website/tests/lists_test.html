@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The pages of the libraries and the boards, as a person uses them</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<iframe id="page" src="/vtr/libraries.html"></iframe>
+<script type="module">
+// The lists come from the tree, so what is reported here holds for a longer list as well.
+import { letters, report, until } from "/_test/page.js";
+import { connect } from "/_test/tree.js";
+import { looks, ringed, texts } from "./contrast.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
+const frame = document.getElementById("page");
+const { tree, press, type } = await connect();
+let page, doc;
+const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const arrive = async (file) => {
+  await until(() => frame.contentDocument?.readyState === "complete" && frame.contentWindow.location.pathname === `/vtr/${file}`, file);
+  [page, doc] = [frame.contentWindow, frame.contentDocument];
+  await letters(page);
+};
+const looksAndWidths = async () => { // of the page that is there, with all of it open
+  for (const each of all("details")) each.open = true;
+  for (const [name, form] of Object.entries(await looks())) {
+    doc.documentElement.style.cssText = form;
+    const { count, faint } = texts(page);
+    say(`  text in ${name}`, `enough looked at: ${count > 150}, too faint: ${[...new Set(faint)]}`);
+  }
+  doc.documentElement.removeAttribute("style");
+  for (const wide of [1280, 700, 480, 390, 320]) {
+    frame.style.width = `${wide}px`;
+    await drawn();
+    const beyond = all("summary *, .levels *, li, h1, h2").filter((each) => each.checkVisibility() && each.getBoundingClientRect().right > wide);
+    const middles = all(".top nav a").map((each) => each.getBoundingClientRect()).map(({ top, bottom }) => (top + bottom) / 2).sort((a, b) => a - b);
+    // One, or on a telephone two; wide letters do not fit in two of the narrowest.
+    const most = wide > 1000 ? 1 : wide === 320 && location.search === "?wide" ? 4 : 2;
+    const rows = 1 + middles.filter((at, i) => i > 0 && at - middles[i - 1] > 8).length;
+    if (wide === 480) {
+      const [mark, tag, ...pages] = all(".top nav a").map((each) => each.getBoundingClientRect());
+      say("  on a telephone the pages are", `below the marker: ${pages.every(({ top }) => top >= tag.bottom && top >= mark.bottom)}`);
+    }
+    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.textContent.slice(0, 20)).join(" | ") || "none"}, the way to the pages in few lines: ${rows <= most}`);
+  }
+  frame.style.width = "1280px";
+  for (const each of all("details")) each.open = false;
+  await drawn();
+};
+const way = async () => {
+  const here = all("nav [aria-current]").map((each) => each.textContent);
+  const broken = [];
+  for (const each of all("a[href]").map(({ href }) => new URL(href)).filter(({ origin }) => origin === page.location.origin)) {
+    if (!(await fetch(each.pathname.replace(/\/$/, "/index.html"))).ok) broken.push(each.pathname);
+    else if (each.pathname === page.location.pathname && each.hash && !doc.getElementById(each.hash.slice(1))) broken.push(each.hash);
+  }
+  say("  the way to the others", `here is: ${here}, broken: ${broken.join(" ")}`);
+};
+
+// ---- the libraries
+await arrive("libraries.html");
+await until(() => !find("#search").hidden, "the search");
+const shown = () => all("details").filter((each) => each.checkVisibility()).map((each) => each.querySelector("b").textContent);
+const whole = all("details").length;
+const search = async (words) => {
+  find("#words").value = words;
+  find("#words").dispatchEvent(new page.Event("input"));
+  await drawn();
+  return shown();
+};
+lines.push("the libraries:");
+say("  at first", `all are shown: ${shown().length === whole}, more than 100: ${whole > 100}, says: "${find("#found").textContent}"`);
+const tcp = await search("tcp");
+say("  tcp", `finds the library: ${tcp.includes("tcp")}, fewer: ${tcp.length < whole}, says how many: ${find("#found").textContent === `${tcp.length} of ${whole}`}, an area without a hit is gone: ${all(".area").every((each) => each.checkVisibility() === Boolean(each.querySelector("details:not([hidden])")))}`);
+const net = all("#net details").filter((each) => each.checkVisibility()).map((each) => each.querySelector("b").textContent);
+say("  in its area", `first: ${net[0]}`);
+say("  two words", `both are asked: ${(await search("tcp http")).length < tcp.length}, in any order and case: ${String(await search("HTTP  Tcp")) === String(await search("tcp http"))}`);
+say("  inside of a word", `"cp" finds tcp: ${(await search("cp")).includes("tcp")}`);
+say("  signs", `"std::array<" finds: ${(await search("std::array<")).length > 0}, "(" is no error: ${(await search("(")).length > 0}`);
+say("  nothing", `shown: ${(await search("qwertzuiop")).length}, says: ${find("#found").textContent}`);
+await search("");
+say("  again without words", `all are shown: ${shown().length === whole}, in the first order: ${String(shown()) === String([...new DOMParser().parseFromString(await (await fetch("/vtr/libraries.html")).text(), "text/html").querySelectorAll("details b")].map((each) => each.textContent))}`);
+find("#ready").click();
+await drawn();
+const polished = all("details").filter((each) => each.checkVisibility());
+say("  only polished", `each is: ${polished.every((each) => each.querySelector("i").textContent === "polished")}, as many as it says: ${find("label:has(#ready)").textContent.includes(`(${polished.length})`)}`);
+find("#ready").click();
+const words = new Set(all(".area i").map((each) => each.textContent));
+say("  the words for them", `${[...words].sort().join(", ")}, both explained: ${[...words].every((each) => find("header p").textContent.includes(each))}, the project's own there: ${/shippable|informed demo/i.test(find("header").textContent + find("#search").textContent)}`);
+await way();
+await looksAndWidths();
+
+// With the keyboard alone: from the first stop to a library, and into it.
+page.scrollTo(0, 0);
+doc.activeElement.blur();
+frame.focus();
+const unseen = [];
+const next = async () => {
+  await press("Tab");
+  await drawn();
+  if (!ringed(doc.activeElement)) unseen.push(doc.activeElement.textContent.slice(0, 20) || doc.activeElement.id);
+  return doc.activeElement;
+};
+for (let i = 0; i < 20 && (await next()).id !== "words";);
+await type("arena");
+await drawn();
+for (let i = 0; i < 20 && (await next()).localName !== "summary";);
+const chosen = doc.activeElement;
+await press("Enter");
+say("  with keys", `found and opened: ${chosen.querySelector?.("b").textContent} ${chosen.parentElement.open}, its program: ${Boolean(chosen.parentElement.querySelector("pre")?.checkVisibility())}, without a ring that is seen: ${unseen}`);
+const nodes = await tree(page);
+say("  a screen reader gets", ["searchbox", "checkbox", "status"].map((role) => `${role} "${nodes.find((each) => each.role === role)?.name.replace(/\d+/g, "N")}"`).join(", "));
+
+// ---- the boards
+frame.src = "/vtr/boards.html";
+await arrive("boards.html");
+lines.push("the boards:");
+const boards = all(".board");
+const wrong = boards.filter((each) => {
+  const said = [...each.querySelector("summary").textContent.matchAll(/(\d+) (tested|emulated|modeled|host-tested|unfinished|unstarted)/g)];
+  return !said.length || !said.every(([, count, level]) => [".square", ".dot"].every((what) => each.querySelectorAll(`${what}.${level}`).length === Number(count)));
+});
+say("  at first", `some: ${boards.length > 5}, other squares or functions than it says: ${wrong.map((each) => each.querySelector("b").textContent)}`);
+const kinds = new Set(all(".board .square, .board .dot").map((each) => each.classList[1]));
+const explained = all(".levels .dot").map((each) => each.classList[1]);
+say("  the levels", `each that is used is explained: ${[...kinds].every((each) => explained.includes(each))}, and no other: ${explained.length === kinds.size}, all look different: ${new Set(all(".levels .dot").map((each) => `${page.getComputedStyle(each).backgroundColor} ${page.getComputedStyle(each).borderColor}`)).size === kinds.size}`);
+frame.style.width = "1280px";
+await drawn();
+const heights = new Set(boards.map((each) => each.querySelector("summary span span").getBoundingClientRect().height));
+say("  the squares of a board", `in one line, to be compared: ${heights.size === 1}`);
+await way();
+await looksAndWidths();
+
+report(true, lines.join("\n") + "\n");
+</script>

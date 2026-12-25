@@ -28,13 +28,20 @@ def png(width, height, color, rows, palette=None):
             chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
 
 
+def studio_in(folder, page='<header>\n  <h1>Theme studio</h1>\n'):
+    """A folder like the studio's, in FOLDER."""
+    studio = Path(folder) / 'studio'
+    studio.mkdir()
+    (studio / 'index.html').write_text(page)
+    (studio / 'studio.css').write_text('h1 { margin: 0 }\n')
+    return studio
+
+
 class FromTheTree(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.folder = tempfile.TemporaryDirectory()
-        studio = Path(cls.folder.name) / 'studio'
-        studio.mkdir()
-        (studio / 'index.html').write_text('the studio')
+        studio = studio_in(cls.folder.name)
         cls.out = Path(cls.folder.name) / 'vtr'
         make_site.make(cls.out, studio, 'https://example.org/vtr/')
         cls.page = (cls.out / 'index.html').read_text(encoding='utf-8')
@@ -58,7 +65,7 @@ class FromTheTree(unittest.TestCase):
         for said in ('No human has reviewed the code', "It isn't meant for professional projects"):
             self.assertEqual(text.count(said), 1)
         header = self.page[self.page.index('<header'):self.page.index('</header>')]
-        self.assertRegex(header, r'<a class="tag" href="#notice">.*AI-written experiment</a>')
+        self.assertRegex(header, r'<a class="tag" href="./#notice">.*AI-written experiment</a>')
         self.assertEqual(self.page.count('id="notice"'), 1)
 
     def test_the_license_is_the_readmes_words(self):
@@ -107,12 +114,42 @@ class FromTheTree(unittest.TestCase):
             if path.suffix in ('.html', '.css', '.js', '.svg'):
                 text = path.read_text(encoding='utf-8')
                 self.assertNotRegex(text, r'\{\{\w+\}\}')
-                self.assertNotRegex(text, r'/home/|/Users/|C:\\|[\w.]+@[\w-]+\.\w')
+                # The guides' programs have addresses at names that are kept for examples.
+                self.assertNotRegex(
+                    text, r'/home/|/Users/|C:\\|[\w.]+@(?!example\.|\w+\.example\b)[\w-]+\.\w')
+
+    def test_every_page_has_the_same_way_to_the_others_and_says_which_it_is(self):
+        ways, ends = set(), set()
+        for name, here in (('index', []), ('libraries', ['libraries']), ('boards', ['boards'])):
+            page = (self.out / (name + '.html')).read_text(encoding='utf-8')
+            way = page[page.index('<nav aria-label="Site">'):page.index('</nav>')]
+            self.assertEqual(re.findall(r'href="(\w+)\.html" aria-current="page"', page), here)
+            ways.add(way.replace(' aria-current="page"', ''))
+            ends.add(page[page.index('<footer>'):page.index('</footer>')])
+            self.assertIn("default-src 'none'", page)
+        self.assertEqual((len(ways), len(ends)), (1, 1))
+        self.assertIn('no rights are granted', ends.pop())
+
+    def test_the_studio_has_a_way_back_in_the_site_alone(self):
+        self.assertEqual((self.out / 'theme-studio/index.html').read_text(),
+                         '<header>\n  <h1><a href="../">vtr</a> Theme studio</h1>\n')
+        self.assertEqual((self.out / 'theme-studio/studio.css').read_text(),
+                         'h1 { margin: 0 }\nh1 a { color: inherit }\n')
+        source = Path(self.folder.name) / 'studio'
+        self.assertNotIn('<a', (source / 'index.html').read_text())
+        self.assertNotIn('h1 a', (source / 'studio.css').read_text())
+        # The real one has the title that is looked for.
+        real = make_site.read('examples/theme-studio/page/index.html')
+        self.assertEqual(real.count(make_site.STUDIO_TITLE), 1)
+
+    def test_a_studio_without_its_title(self):
+        with tempfile.TemporaryDirectory() as folder:
+            with self.assertRaisesRegex(Stale, "title in the studio's page"):
+                make_site.make(Path(folder) / 'vtr', studio_in(folder, '<h1>Studio</h1>'), '')
 
     def test_the_folder_is_emptied_first(self):
         with tempfile.TemporaryDirectory() as folder:
-            out, studio = Path(folder) / 'vtr', Path(folder) / 'studio'
-            studio.mkdir()
+            out, studio = Path(folder) / 'vtr', studio_in(folder)
             out.mkdir()
             (out / 'old.html').write_text('old')
             make_site.make(out, studio, '')

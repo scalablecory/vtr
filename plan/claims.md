@@ -223,9 +223,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
-  `.github/workflows/website.yml`. Part 1 has landed (decision 0258); part 2 is open. It
-  reads and never changes your guides, hello-web's source, its pictures and the README. The
-  next free decision number is 0259.
+  `.github/workflows/website.yml`. Both parts have landed (decision 0258); what stays is
+  the phase's open items and later corrections. It reads and never changes your guides,
+  hello-web's source, its pictures and the README. The next free decision number is 0259.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

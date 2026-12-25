@@ -5,7 +5,7 @@
 **Hardware: 13 emulated, 2 unfinished, 4 unstarted.** Libraries: 39 emulated, 1 modeled, 17 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
-The web applications (the M1 application and hello-web) as UEFI images for an AArch64 virtual machine or server. The real machines planned for it are Arm cloud instances. Emulator: QEMU's `virt` with AAVMF.
+The web applications (web-app and hello-web) as UEFI images for an AArch64 virtual machine or server. The real machines planned for it are Arm cloud instances. Emulator: QEMU's `virt` with AAVMF.
 
 See [the board's README](../../platforms/aarch64-uefi/README.md), [its bring-up on hardware](../../plan/phase-14-clouds.md), [what the levels mean](README.md#the-levels).
 

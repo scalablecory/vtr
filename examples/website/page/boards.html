@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>The boards of vtr</title>
+<meta name="description" content="How far each board has come, by what a test has shown.">
+<link rel="stylesheet" href="lists.css">
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>{{count}} boards, and what is shown on each</h1>
+  <p>{{hardware}} Each square is a function of a board, such as its clock or its network; open a
+    board to see which. Emulated and modeled say what kind of test a function has, not that it
+    passed today.</p>
+</header>
+
+<main id="main">
+<section class="boards">
+  <dl class="levels">
+{{levels}}
+  </dl>
+{{boards}}
+</section>
+</main>
+{{footer}}
+</body>
+</html>
