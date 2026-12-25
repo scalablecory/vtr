@@ -124,7 +124,7 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
 - `task_scope`: the first child exception is kept and the scope requests cancellation
   through its token; `join` waits until every child has ended (cancellation is not
   reclamation), then rethrows it. Later ones are counted in `failures_dropped()` and
-  released at once, so a scope holds at most one exception slot. The token stays
+  released at once, so a scope holds at most one exception. The token stays
   requested. Guarantee: basic (the scope is joined and reusable).
 - `when_any(src, tasks...)`: an entry that throws ends the race as a return would (it
   requests cancellation); once every entry has finished, the first exception is rethrown

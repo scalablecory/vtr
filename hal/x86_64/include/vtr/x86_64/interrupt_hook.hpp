@@ -17,8 +17,9 @@
 // bytes of stack) and runs it with the default MXCSR and x87 control word: the hook is
 // ordinary compiled code. AVX state is not saved; the images are built for the baseline
 // x86-64 instruction set, which has none. The hook is `noexcept`: an exception that
-// reaches it ends in std::terminate. A backtrace from it ends at the stub, which has no
-// unwind entry (tools/footprint/unwind_exempt.json).
+// reaches it ends in std::terminate. A backtrace from it goes on into the interrupted code
+// in an image that links `vtr_interrupted_frames` (src/interrupted_frames.cpp), as each
+// call of vtr::platform::print_trace does, and ends at the stub in any other.
 #pragma once
 
 #include <vtr/x86_64/vectors.hpp>

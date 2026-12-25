@@ -32,6 +32,10 @@ takes about 11 ms.
 - `src/smp.cpp`: `start_cores`, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `aarch64-uefi`): `memcpy` and the other C
   functions, coroutine frame pools, `vtr_panic_handler`, `std::terminate`.
+- `../uefi-common/src/trace.cpp` (shared with every no-OS platform): `print_trace()`, the
+  calls that lead to it, also through an interrupt; and on this one the crash's trace that
+  names the function that failed and its callers. `vtr_uefi_image` links it, unless the
+  image says `SHORT_CRASH_TRACE` (decision 0257 items 12 and 15).
 - `../uefi-common/src/display.cpp` (shared with `aarch64-uefi`): `display()`, the
   firmware's framebuffer (decision 0108 item 28), and `vtr_display_efi_main`, the entry
   that finds it before ExitBootServices and then runs `efi_main`. An image opts in by
@@ -59,7 +63,7 @@ takes about 11 ms.
   emulated drives (`guides_nvme_qemu`).
 - `demo/setup_demo.cpp`: the local APIC set up a second time, in the other mode
   (`setup_x2apic_qemu`) and refused (`setup_xapic_qemu`).
-- `demo/guides_panic_demo.cpp`: the panic that `unwind`'s usage guide shows, its trace
+- `demo/guides_panic_demo.cpp`: the program of `unwind`'s usage guide, a trace and a crash
   named by function (`guides_panic_qemu`).
 - `demo/hyperv_demo.cpp`, `demo/hyperv_smp_demo.cpp`: `hal/hyperv` in a guest under
   QEMU/KVM's `hv-*` properties; `hyperv.cmake` has their images and tests.

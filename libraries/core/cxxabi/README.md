@@ -5,13 +5,12 @@ Status: experimental (0.1.0). Decision 0096.
 Names: target `vtr::cxxabi`, include `<vtr/cxxabi/...>`, namespace `vtr::cxxabi` (and the
 ABI's `__cxxabiv1` and `std` names in the no-OS builds).
 
-The C++ language runtime the no-OS images throw and catch with (decision 0096 item 2):
-the personality routine compiled code names, the LSDA parser it reads a function's
-exception table with, the `__cxa_*` layer, and the per-core exception pool and caught
-stack. It sits on `unwind`: the Itanium level I unwinder on x86-64, AArch64 and RV32, the
-Arm EHABI's on Cortex-M. A hosted build keeps the toolchain's runtime (libsupc++), whose
-names these are: there the portable parts alone are built and tested.
-[USAGE.md](USAGE.md) shows it in use.
+The C++ language runtime the no-OS images throw and catch with (decision 0096 item 2): the
+personality routine compiled code names, the LSDA parser it reads a function's exception
+table with, the `__cxa_*` layer, and each core's exceptions. It sits on `unwind`: the
+Itanium level I unwinder on x86-64, AArch64 and RV32, the Arm EHABI's on Cortex-M. A
+hosted build keeps the toolchain's runtime (libsupc++), whose names these are: there the
+portable parts alone are built and tested. [USAGE.md](USAGE.md) shows it in use.
 
 - The LSDA: header, call-site table (any encoding), action chains, type table (absolute,
   pc-relative, indirect), exception specifications; bounded throughout.
@@ -24,21 +23,25 @@ names these are: there the portable parts alone are built and tested.
   `__cxa_rethrow`, `__cxa_current_exception_type`, `__cxa_call_terminate` and the rest.
 - `std::exception_ptr`, `std::current_exception`, `std::rethrow_exception` (dependent
   exceptions), `std::uncaught_exceptions`, the standard exception classes' members.
+- `<stdexcept>`: `std::logic_error`, `std::runtime_error` and their seven children, from a
+  `const char*`; a text that is not the image's own constant is copied into memory, which
+  the copies of an exception share.
 - `std::nested_exception` (decision 0107 item 8), so `std::throw_with_nested` and
-  `std::rethrow_if_nested` work: a nest holds one pool slot per level.
+  `std::rethrow_if_nested` work: a nest holds one exception per level.
 - RTTI: every type-info class of the ABI and the fundamental type-info objects, catch
   matching through unambiguous public bases (multiple, virtual, private and ambiguous
   bases handled) and by pointer with its conversions (derived to base, qualifiers,
   `void*`, `nullptr`, `noexcept`), `__dynamic_cast` (downcast and crosscast, the
   compiler's hint), `__cxa_bad_cast`, `__cxa_bad_typeid`.
-- A pool of `slots_per_core` exceptions and a caught stack of `caught_depth` per core;
-  no heap, no atomics, no thread-local storage.
+- As many exceptions, and as large, as the image has memory for: the first in a static
+  slot of its core, the others from the platform's page heap, and `slots_per_core` static
+  slots for when that has none left. No atomics, no thread-local storage.
 
 API: `vtr/cxxabi/lsda.hpp` (`parse_header`, `find_call_site`, `walk_actions`, `type_at`,
 `walk_spec`), `vtr/cxxabi/personality.hpp` (`decide`, `found`, `decision`,
-`ehabi_actions`),
-`vtr/cxxabi/runtime.hpp` (`core_state`, `exception_pool`, `caught_stack`, `record` and
-the operations), `vtr/cxxabi/abi.hpp` (the entry points, `this_core_state`,
+`ehabi_actions`), `vtr/cxxabi/runtime.hpp` (`core_state`, `exception_pool`, `caught_list`,
+`record`, the operations, and `vtr_exception_take` and `vtr_exception_give`, which a
+platform defines), `vtr/cxxabi/abi.hpp` (the entry points, `this_core_state`,
 `except_table`), `vtr/cxxabi/type_info.hpp` (the `__cxxabiv1` type-info classes,
 `__dynamic_cast`). Every image links it (`cmake/vtr-native.cmake`'s image helpers add it
 and `unwind`), and every file is compiled with exceptions and RTTI; nothing is called by
@@ -73,16 +76,14 @@ Footprint gate: `cxxabi_footprint`.
 ## Files
 - `include/vtr/cxxabi/lsda.hpp`: the bounded LSDA parser.
 - `include/vtr/cxxabi/personality.hpp`: the personality's decision for one frame.
-- `include/vtr/cxxabi/runtime.hpp`: the exception record, the per-core pool, caught stack
-  and state, and the operations the ABI layer runs on them.
-- `include/vtr/cxxabi/exception_slot.hpp`: optional diagnostic primary slot identity;
-  dependents name their primary's slot, with core locality checked before access.
-- `include/vtr/cxxabi/detail/runtime_impl.hpp`: shared capacity-typed operations;
-  the concrete default pool and release retain their original diagnostic sites.
-- `include/vtr/cxxabi/detail/active_state.hpp`: the runtime archive's static state
-  policy, selecting the concrete default owner or the typed five-slot test owner.
-- `src/exception_slot.cpp`: the separately linked slot accessor; no runtime hooks,
-  extra runtime fields or work in programs that do not select it.
+- `include/vtr/cxxabi/runtime.hpp`: the exception record, a core's slots, caught list and
+  state, the operations the ABI layer runs on them, and the two functions through which
+  records come from the platform's memory.
+- `include/vtr/cxxabi/exception_slot.hpp`: where a live exception lies (a dependent: where
+  its primary does), for throw-trace; its core is checked first.
+- `src/exception_slot.cpp`: that accessor, linked only where it is called.
+- `src/memory.cpp`: `vtr_exception_take` and `vtr_exception_give` where the platform
+  defines none: no memory in an image (the slots alone), `operator new` when hosted.
 - `include/vtr/cxxabi/abi.hpp`: the `__cxa_*` and personality declarations, the running
   core's state and the image's exception table (no-OS builds).
 - `include/vtr/cxxabi/type_info.hpp`: the `__cxxabiv1` type-info classes, the walk's
@@ -100,10 +101,13 @@ Footprint gate: `cxxabi_footprint`.
   and member pointer cases, the table, and the listed divergences from libsupc++.
 - `include/vtr/cxxabi/testing/rtti_expected.hpp`: the hosted ABI's answers (generated by
   `cxxabi_rtti_test`).
-- `src/runtime.cpp`: the pool, the caught stack and the operations (portable).
+- `freestanding/stdexcept`: `<stdexcept>` in an image, in front of libstdc++'s in every
+  no-OS build (`cmake/vtr.cmake`), whose own refuses to compile there.
+- `src/stdexcept.cpp`: its bodies, linked only where one of the classes is named.
+- `src/runtime.cpp`: the slots, the caught list and the operations (portable).
 - `src/abi.cpp`: the per-core states and the `__cxa_*` entry points.
 - `src/personality.cpp`: `__gxx_personality_v0`, for either ABI.
-- `src/end_cleanup.cpp`: `__cxa_end_cleanup` and the per-core stack of running cleanups
+- `src/end_cleanup.cpp`: `__cxa_end_cleanup` and the per-core list of running cleanups
   (no-OS Arm).
 - `src/except_table.cpp`: `.gcc_except_table` (on Arm `.ARM.extab`) through the linker
   script's symbols.
@@ -121,22 +125,31 @@ Footprint gate: `cxxabi_footprint`.
   archive member only a wrap or a cause's walk links).
 
 ## Ownership, cancellation, allocation
-An exception object and its record live in a slot of the throwing core's pool from
-`__cxa_allocate_exception` until its last reference ends: the throw's, each handler's,
-each `exception_ptr`'s. Nothing allocates from the heap. The per-core states are
+An exception object and its record live from `__cxa_allocate_exception` until its last
+reference ends: the throw's, each handler's, each `exception_ptr`'s. The first of a core
+lies in a static slot. One thrown while that is taken, or larger than `object_capacity`,
+lies in a piece of the platform's memory (`vtr_exception_take`: the vtr platforms take it
+from the page heap's `default_pool`, which every image with coroutines has already). When
+there is none, the core's other slots take it. The records of a rethrow
+(`std::rethrow_exception`) and of another runtime's exception while it is caught come the
+same way. The core that threw gives the memory back. A platform that defines no
+`vtr_exception_take` has the slots alone. The per-core states are
 `constinit` (no static initializer); the running core's is chosen by the platform's
 `vtr_cpu_index()` when the toolchain builds more than one core (`VTR_ALLOC_MAX_CPUS`),
 else it is the only one. The reference counts are plain integers: an exception and its
 `exception_ptr`s stay on the core that threw it, and a use from another core panics.
-Interrupt handlers must not throw (they are `noexcept`, decision 0096 item 6).
+Interrupt handlers must not throw (they are `noexcept`, decision 0096 item 6), so nothing
+takes memory for an exception inside one; a heap answers a refusal first and its caller
+throws, so nothing takes it inside the heap either.
 
 ### Errors
 The table parser and the decision return `std::expected<..., unwind::error>`
 (`truncated`, `malformed`, `unsupported`, `limit`, `memory`); the personality turns a
 failure into the ABI's `fatal_phase1_error` or `fatal_phase2_error`, which end in
-`std::terminate`. The runtime's own limits panic (`vtr::panic`): a thrown object over
-`object_capacity`, a full pool ("exception pool exhausted"), a caught stack past
-`caught_depth`, an exception or `exception_ptr` used on another core, type-info data
+`std::terminate`. What the runtime cannot go on from panics (`vtr::panic`): no memory and
+no free slot ("no memory for an exception, and every slot is taken"), no memory for an
+object over `object_capacity` ("no memory for an exception too large for a slot"), an
+exception or `exception_ptr` used on another core, type-info data
 the class-hierarchy walk refuses ("malformed type-info: ...": past a bound, a null base,
 an object with a null vtable), a `dynamic_cast` of an object whose class was compiled
 without RTTI. A failed `dynamic_cast` to a reference throws `std::bad_cast`, `typeid`
@@ -146,27 +159,21 @@ as never throwing (a `noexcept` function, a destructor run during unwinding) cal
 `std::terminate`, the platform's panic.
 
 ## Limits and frames
-Per core: `slots_per_core` exceptions in flight or held (dependent exceptions from
-`std::rethrow_exception` take a slot each), each object at most `object_capacity` bytes;
-`caught_depth` nested handlers. Per table: `max_actions` records in an action chain,
+With memory left there is no limit on the number of exceptions, their size or the depth of
+handlers. Without, a core has `slots_per_core` places for objects of at most
+`object_capacity` bytes, of which `slots_before_memory` may be taken already. A piece of
+memory is the record (112 bytes on x86-64) and the object; with throw-trace's capture also
+the trace. Per table: `max_actions` records in an action chain,
 `max_spec_types` types in a specification. Per class-hierarchy walk (a catch by base
 class, a `dynamic_cast`): `max_class_depth` levels of bases, `max_class_visits`
 subobjects counted per path, `max_direct_bases` bases of one class; the walk recurses
-once per level, on the caller's stack. A state is about 800 bytes per core on the
-64-bit targets. No coroutine frames.
-
-The lifetime stress test selects `vtr_cxxabi_stress`, with a distinct
-`basic_core_state<5>` owner and `configured_core_state<5>()` symbol. The image helper
-selects this archive explicitly instead of the ordinary runtime; a six-slot accessor
-cannot link against it. The internal `VTR_CXXABI_STRESS` definition selects this typed
-composition in runtime source files; it never changes a public capacity constant.
-Every ordinary image retains the concrete four-slot `core_state` and `exception_pool`.
-Their layout and out-of-line assertion sites stay unchanged. Nothing permits an
-exception_ptr to cross cores.
+once per level, on the caller's stack. A state is 768 bytes per core on the 64-bit
+targets, 624 on RV32 and 884 on Cortex-M. No coroutine frames.
 
 ## Known hazards
 - An image linked with another linker script must define `__gcc_except_table_start` and
-  `__gcc_except_table_end` around `.gcc_except_table`, or the runtime does not link.
+  `__gcc_except_table_end` around `.gcc_except_table`, or the runtime does not link; and
+  `__rodata_start` and `__rodata_end` around `.rodata`, for a program with `<stdexcept>`.
 - `std::type_info` comparison in a no-OS image compares the merged names' addresses
   (`__GXX_MERGED_TYPEINFO_NAMES`, set by `vtr_profile`): code compiled without that
   definition and linked into an image refers to `strcmp`, which no platform defines
@@ -180,24 +187,25 @@ exception_ptr to cross cores.
   not detected when it is only moved.
 - On Arm, a `noreturn` function an exception leaves through must not be `noexcept`, or GCC
   drops its callee-saved saves (`unwind`'s README, Known hazards; checked by
-  `noreturn-nothrow` and `cortex_m_propagating_saves`). Each core holds at most
-  `caught_depth` cleanups running at once; one more fails the install, and the unwind ends
-  in `std::terminate`.
+  `noreturn-nothrow` and `cortex_m_propagating_saves`).
+- A held `exception_ptr` keeps its exception's memory. A program that collects failures
+  without end runs out of memory by them, as with any other object.
 
 ## Not supported
 - A pointer to an incomplete class caught as a pointer to its base: the type-info of an
   incomplete class has no bases, so only the same type catches.
 - Replacing the terminate or unexpected handler:
   `std::terminate` is the platform's panic.
-- Throwing an object larger than `object_capacity`: it panics; there is no heap fallback.
-- `<stdexcept>` (`std::runtime_error` and the other classes with a text) in an image:
-  libstdc++'s header refuses to compile without a hosted library.
+- The constructors of `<stdexcept>`'s classes from a `std::string`, and
+  `std::system_error`: an image has no `std::string`.
 
 ## Verification
 Host tests over hand-written LSDAs check the parser, the personality's decision and the
 per-core state. `unwind_frames_qemu` throws and catches real C++ exceptions on kvm-x86_64,
 qemu-aarch64, qemu-aarch64-kernel, qemu-riscv32 and qemu-cortex-m, and compares 91 casts,
-`typeid`s and catches with libsupc++'s answers; eight more images end in their panics.
+`typeid`s and catches with libsupc++'s answers; ten more images end in their panics.
+`throw_lifetime_qemu` holds forty exceptions at once and throws with no memory left, and
+`std_errors_qemu` throws each class of `<stdexcept>`.
 `guides_qemu` boots the usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What
 each test covers is in `tests/README.md`, the mutations in `tests/mutations.json`.
 

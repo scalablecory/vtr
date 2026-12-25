@@ -162,6 +162,14 @@ const boot_info& info() noexcept;
 // Prints the boot-stage timeline in milliseconds.
 void print_boot_timing() noexcept;
 
+// --- where the program is --------------------------------------------------------------------
+// Prints the calls that lead here, the caller first, as a panic does:
+// tools/symbolize/symbolize.py names them from the image's ELF file. From an interrupt handler
+// it goes on into the code that was interrupted, marked "(interrupted)", and its callers. It
+// changes nothing and takes no memory. An image that never calls it does not have it
+// (platforms/uefi-common/src/trace.cpp).
+void print_trace() noexcept;
+
 // --- end of run ----------------------------------------------------------------------------
 // Signals the result to a QEMU test harness (isa-debug-exit on port 0xf4, a no-op elsewhere)
 // and powers off through UEFI runtime services.

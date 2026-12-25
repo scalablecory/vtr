@@ -19,8 +19,8 @@ namespace vtr::web::detail {
 namespace {
 
 constexpr std::string_view title = "500 Internal Server Error";
-// The causes the page names at most below its exception. An image's exception pool holds
-// a nest of at most three while the page walks it (vtr/throw_trace/causes.hpp).
+// The causes the page names at most below its exception. An image can hold a longer nest:
+// the memory of its exceptions grows (vtr/cxxabi/runtime.hpp).
 constexpr std::size_t max_causes = 3;
 // One line's longest text before escaping, and its longest escaped (6 bytes per '"').
 constexpr std::size_t line_room = 160;

@@ -1,4 +1,4 @@
-vector::_M_range_check: __n (which is 7) >= this->size() (which is 2)
-  price_of
-  add_up
-  main
+std::out_of_range: vector::_M_range_check: __n (which is 7) >= this->size() (which is 2)
+  price_of at interpose_example.cpp:10
+  add_up at interpose_example.cpp:14
+  main at interpose_example.cpp:19

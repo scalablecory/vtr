@@ -34,9 +34,13 @@ every architecture's restore switches the stack pointer last and then only jumps
   two-phase raise through compiler-emitted landing pads to a `catch (...)`, a forced
   unwind, an unhandled raise and a backtrace ending at a frame with no table, on real
   frames, through `cxxabi`'s personality routine.
-- `interrupt_hook_qemu` (`tests/freestanding/interrupt_hook.cpp`, all five) backtraces from
-  inside an interrupt handler: the walk ends at the entry on DWARF targets and crosses the
-  EXC_RETURN into the interrupted function on Cortex-M; `interrupt_hook_throw_qemu` throws
-  there into `std::terminate`.
-- `guides_panic_qemu` boots the usage guide's panic on kvm-x86_64 and checks that
-  `symbolize.py` names the functions on the way to it.
+- `interrupt_hook_qemu` (`tests/freestanding/interrupt_hook.cpp`, all five) backtraces
+  from inside an interrupt handler: the walk passes one frame marked as interrupted and
+  returns into `main`, and on all but Cortex-M it finds the interrupted code's stack
+  pointer, callee-saved registers and return register, which a spin in assembly sets. The
+  hook's `print_trace()` names the same functions through `symbolize.py`.
+  `interrupt_hook_throw_qemu` throws there into `std::terminate`, and
+  `interrupt_hook_unused_footprint` holds an image without a hook to none of this. The
+  mutations are in the four HALs' specs.
+- `guides_panic_qemu` boots the usage guide's program on kvm-x86_64 and checks that
+  `symbolize.py` names the functions of its trace and of its crash.

@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print_trace()`, and a crash's trace with the function that failed and its callers, as
+  on `aarch64-uefi` (decision 0257 items 12 to 15).
 - `bind_irq` also takes a source with a gate of the program's own over `rearm_irq`.
 - `kernel_guides_desk_qemu` boots `raspberry-pi`'s example: its card slot and USB port.
 - `kernel_guides_library_qemu` boots its example with the network: an address by DHCP and

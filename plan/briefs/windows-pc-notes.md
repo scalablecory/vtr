@@ -20,6 +20,18 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **What a program says when it fails** (decision 0257, landed but for item 9):
+  `vtr::throw_trace::print(e)` gives files, lines, causes and tasks on Linux, on Windows and
+  in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`
+  prints the callers on the five boards, through an interrupt too. An image has
+  `<stdexcept>`. Its exceptions have no limit in number or size any more but its memory;
+  three slots stay for when that is out. `hello_web.efi` is 2,560 bytes larger for it. For
+  you:
+  - the question on hello-web's crash report under our claim;
+  - `hello_web_footprint_event_log` (kvm-x86_64, qemu-aarch64) requires
+    `marked_log_sink::write`, which main's image has not had since before this merge;
+  - entry 5 of `hal/aarch64/tests/mutations.json` (the framebuffer's last partial page) is
+    expected to survive and is killed on this PC.
 - **The website** (phase 12q, landed; putting it online is the owner's step):
   `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen, the
   README's size table, the usage guides and `platforms/support/`. A new guide or board needs

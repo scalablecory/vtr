@@ -48,14 +48,7 @@ endfunction()
 # landing pads name the personality routine and `noexcept` frames its terminate path.
 function(_vtr_image_deps out)
   set(deps "")
-  set(runtime cxxabi)
-  if("cxxabi-stress" IN_LIST ARGN)
-    if("cxxabi" IN_LIST ARGN)
-      message(FATAL_ERROR "an image must select exactly one cxxabi runtime")
-    endif()
-    set(runtime cxxabi-stress)
-  endif()
-  foreach(d IN LISTS ARGN ITEMS unwind ${runtime})
+  foreach(d IN LISTS ARGN ITEMS unwind cxxabi)
     vtr_require(${d})
     vtr_target_name(${d} dt)
     if(NOT dt IN_LIST deps)
@@ -65,14 +58,22 @@ function(_vtr_image_deps out)
   set(${out} ${deps} PARENT_SCOPE)
 endfunction()
 
-# vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [NOT_BUILT])
+# A crash's trace goes on through the interrupt into the function that failed and its
+# callers (decision 0257 item 15): the option links platforms/uefi-common/src/trace.cpp and
+# the interrupt entry's unwind table. SHORT_CRASH_TRACE: an image without them, whose crash
+# prints the failing instruction's address and no callers.
+set(VTR_CRASH_CALLERS -Wl,-u,vtr_crash_callers CACHE INTERNAL "")
+
+# vtr_uefi_image(NAME n SOURCES ... DEPS ... [APP_SOURCES ...] [NOT_BUILT]
+#                [SHORT_CRASH_TRACE])
 # Produces <n>.elf, <n>.efi and <n>.img (FAT ESP with EFI/BOOT/BOOTX64.EFI, or
 # BOOTAA64.EFI on AArch64). NOT_BUILT: left out of the build (EXCLUDE_FROM_ALL) and of
 # the unwind check, for an image whose test is its link error. APP_SOURCES, the
 # application's own among the SOURCES: an image with a name table (decision 0107 item 10)
 # classes its functions by them, and its build fails when it cannot (trace_names.py).
 function(vtr_uefi_image)
-  cmake_parse_arguments(A "NOT_BUILT" "NAME" "SOURCES;DEPS;APP_SOURCES" ${ARGN})
+  cmake_parse_arguments(A "NOT_BUILT;SHORT_CRASH_TRACE" "NAME" "SOURCES;DEPS;APP_SOURCES"
+    ${ARGN})
   set(app_sources "")
   if(A_APP_SOURCES)
     set(app_sources --source-root ${VTR_ROOT} --app-sources)
@@ -95,14 +96,18 @@ function(vtr_uefi_image)
     # at 0 its range would cover the image's first functions (the text starts at 0x1000),
     # and a symbolizer would name them from the dropped function's file.
     "-Wl,-z,dead-reloc-in-nonalloc=.debug_*=0xffffffffffffffff")
+  if(NOT A_SHORT_CRASH_TRACE)
+    target_link_options(${A_NAME} PRIVATE ${VTR_CRASH_CALLERS})
+  endif()
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/elf2efi.py
             $<TARGET_FILE:${A_NAME}> $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi ${app_sources}
+            $<$<BOOL:$<TARGET_PROPERTY:${A_NAME},VTR_TRACE_LINES>>:--lines> # vtr_throw_trace's
     COMMAND ${VTR_ROOT}/tools/image-builder/mkesp.sh
             $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.efi $<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.img
             ${VTR_UEFI_ARCH}
-    VERBATIM)
+    VERBATIM COMMAND_EXPAND_LISTS)
   if(A_NOT_BUILT)
     set_target_properties(${A_NAME} PROPERTIES EXCLUDE_FROM_ALL TRUE)
   else()
@@ -141,7 +146,7 @@ function(vtr_kernel_image)
   target_link_options(${A_NAME} PRIVATE
     -Wl,-T,${VTR_KERNEL_LINKER_SCRIPT} -Wl,--no-dynamic-linker
     -Wl,-z,notext -Wl,--gc-sections -Wl,-Map,$<TARGET_FILE_DIR:${A_NAME}>/${A_NAME}.map
-    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1)
+    -Wl,--pack-dyn-relocs=none -Wl,--build-id=sha1 ${VTR_CRASH_CALLERS})
   target_compile_options(${A_NAME} PRIVATE -ffunction-sections -fdata-sections)
   add_custom_command(TARGET ${A_NAME} POST_BUILD
     COMMAND /usr/bin/llvm-objcopy-20 -O binary $<TARGET_FILE:${A_NAME}>

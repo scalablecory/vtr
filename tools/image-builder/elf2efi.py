@@ -7,9 +7,10 @@ R_AARCH64_RELATIVE relocations become IMAGE_REL_BASED_DIR64 base relocations; an
 dynamic relocation is an error. An image that refers to `__trace_names` gets its
 embedded name table (trace_names.py) as one more read-only section at `__image_end`,
 its functions classed by the application's sources when `--app-sources` names them
-(`--source-root`, the tree they lie in: trace_names.is_source).
+(`--source-root`, the tree they lie in: trace_names.is_source). With `--lines` the table of
+source lines follows it there (trace_names.lines).
 
-usage: elf2efi.py input.elf output.efi [--app-sources SOURCE...] [--source-root DIR]
+usage: elf2efi.py input.elf output.efi [--app-sources SOURCE...] [--source-root DIR] [--lines]
 """
 import argparse
 import importlib.util
@@ -38,8 +39,9 @@ def align(v, a):
     return (v + a - 1) & ~(a - 1)
 
 
-def main(src, dst, subsystem=10, app_sources=(), source_root=None):
-    elf = open(src, 'rb').read()
+def main(src, dst, subsystem=10, app_sources=(), source_root=None, lines=False):
+    with open(src, 'rb') as f:
+        elf = f.read()
     if elf[:4] != b'\x7fELF' or elf[4] != 2 or elf[5] != 1:
         sys.exit('elf2efi: not a little-endian ELF64 file')
     (e_type, e_machine, _, e_entry, e_phoff, e_shoff, _, _, e_phentsize, e_phnum,
@@ -108,10 +110,12 @@ def main(src, dst, subsystem=10, app_sources=(), source_root=None):
         sections.append((name, v, memsz, raw, ch))
     # The embedded name table (trace_names.py), for an image that refers to
     # __trace_names: a read-only section of its own at __image_end, past every segment.
-    _, _, _, names_rva = trace_names.symbols(elf)
+    _, _, image_start, names_rva = trace_names.symbols(elf)
     if names_rva is not None:
         try:
             names = trace_names.table(elf, src, app_sources, source_root)
+            if lines:
+                names = trace_names.followed(names, trace_names.lines(src, image_start))
         except trace_names.Unclassable as e:
             sys.exit('elf2efi: %s: the name table cannot class its functions: %s' % (src, e))
         if names_rva != image_end:
@@ -167,7 +171,8 @@ def main(src, dst, subsystem=10, app_sources=(), source_root=None):
     out[off:off + 240] = opt
     off += 240
     out[off:off + len(sec_headers)] = sec_headers
-    open(dst, 'wb').write(out)
+    with open(dst, 'wb') as f:
+        f.write(out)
 
 
 if __name__ == '__main__':
@@ -176,5 +181,7 @@ if __name__ == '__main__':
     parser.add_argument('output')
     parser.add_argument('--app-sources', nargs='+', default=[])
     parser.add_argument('--source-root')
+    parser.add_argument('--lines', action='store_true')
     args = parser.parse_args()
-    main(args.input, args.output, app_sources=args.app_sources, source_root=args.source_root)
+    main(args.input, args.output, app_sources=args.app_sources, source_root=args.source_root,
+         lines=args.lines)

@@ -217,9 +217,13 @@ Claude's reading, the protocol both leads follow:
   free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
-  `hal/`, `tools/symbolize/` and `trace_names.py`; decision 0257 first. It reaches your files where an image prints its traces: `escaped_detached`
-  in `coro`, and hello-web's error page only by calls that stay as they are. What needs
-  more than a forced addition there is asked here first.
+  `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
+  what stays is its open items and later corrections. Forced changes in your files: a
+  comment in `web`'s `error_page.cpp`, two sentences and the sizes in the showcase, a note
+  in phase 12g.
+  - **A question:** hello-web's image keeps the short crash report. May it name the
+    failed function's callers too? That is taking `SHORT_CRASH_TRACE` out of its call in
+    `cmake/vtr-app.cmake`: 208 bytes more on x86-64, 160 on AArch64.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and

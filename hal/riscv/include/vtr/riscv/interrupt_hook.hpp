@@ -20,8 +20,9 @@
 // a thread's stack, as an interrupt never interrupts a trap. A fault in the hook is taken
 // on the trap stack and reported as any other. The entry saves the caller-saved
 // registers; the image has no floating point. The hook is `noexcept`: an exception that
-// reaches it ends in std::terminate. A backtrace from it ends at the stack switch, which
-// has no unwind entry (tools/footprint/unwind_exempt.json).
+// reaches it ends in std::terminate. A backtrace from it goes on into the interrupted code
+// in an image that links `vtr_interrupted_frames` (src/interrupted_frames.cpp), as each
+// call of vtr::platform::print_trace does, and ends at the stack switch in any other.
 #pragma once
 
 #include <cstdint>

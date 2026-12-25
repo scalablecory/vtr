@@ -1,16 +1,10 @@
-// A coffee machine without an operating system: it throws a failure of its own from inside,
-// the valve closes on the way out, and the caller hears why. Nothing here names a library.
+// A coffee machine without an operating system: it throws a failure from inside, the valve
+// closes on the way out, and the caller hears why. Nothing here names a library.
 
 // guide: image
-#include <exception>
+#include <stdexcept>
 
 using say = void (&)(const char*);
-
-struct machine_failed : std::exception {};
-
-struct pump_stuck : machine_failed {
-  const char* what() const noexcept override { return "the pump does not turn"; }
-};
 
 struct open_valve {
   say print;
@@ -23,14 +17,14 @@ struct open_valve {
 void brew(int pump_turns, say print) {
   const open_valve valve(print);
   if (pump_turns == 0)
-    throw pump_stuck();
+    throw std::runtime_error("the pump does not turn");
   print("coffee");
 }
 
 void button_pressed(int pump_turns, say print) {
   try {
     brew(pump_turns, print);
-  } catch (const machine_failed& e) {
+  } catch (const std::exception& e) {
     print(e.what());
   }
 }

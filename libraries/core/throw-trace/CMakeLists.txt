@@ -12,12 +12,18 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 #
 # On Windows the C++ ABI is Microsoft's: causes are read from its layout, and the capture,
 # find() with it, is hal/windows/throw-trace-windows (decision 0230).
-set(throw_trace_abi src/capture.cpp src/causes.cpp)
+#
+# src/print.cpp prints a trace (decision 0257): the text is the same everywhere, and what
+# names an address and takes a line comes with the capture (vtr/throw_trace/printer.hpp).
+set(throw_trace_abi src/capture.cpp src/causes.cpp src/places.cpp)
 if(WIN32)
   set(throw_trace_abi src/causes_microsoft.cpp)
+elseif(VTR_FREESTANDING)
+  list(APPEND throw_trace_abi src/image.cpp)
 endif()
 vtr_library(NAME throw-trace KIND portable DEPS coro cxxabi
-  SOURCES src/names.cpp src/awaited.cpp ${throw_trace_abi})
+  SOURCES src/names.cpp src/lines.cpp src/print.cpp src/uncaught.cpp src/awaited.cpp
+    ${throw_trace_abi})
 if(WIN32)
   add_library(vtr_throw_trace_capture INTERFACE)
   add_library(vtr::throw-trace-capture ALIAS vtr_throw_trace_capture)
@@ -31,11 +37,24 @@ if(WIN32)
     DEPS throw-trace core)
   vtr_test(NAME throw_trace_causes_microsoft_test
     SOURCES tests/throw_trace_causes_microsoft_test.cpp DEPS throw-trace)
-  # The examples read their names from the program's file, which only the Linux build
-  # appends; throw-trace-windows has an example of its own.
+  vtr_test(NAME throw_trace_print_test SOURCES tests/throw_trace_print_test.cpp
+    DEPS throw-trace coro)
+  # throw_trace_uncaught is built and not run: the way Windows ends it can open a window
+  # (throw_trace_print_test does the same in processes that open none). throw-trace-windows has
+  # throw_trace_example's story.
+  vtr_example(NAME throw_trace_awaited SOURCES examples/throw_trace_awaited.cpp
+    DEPS throw-trace coro OUTPUT examples/throw_trace_awaited.windows.out
+    DRIVER examples/on_terminal.py)
+  vtr_example(NAME throw_trace_uncaught SOURCES examples/throw_trace_uncaught.cpp
+    DEPS throw-trace)
   foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test)
     if(TARGET ${t})
       target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
+    endif()
+  endforeach()
+  foreach(t throw_trace_print_test throw_trace_awaited throw_trace_uncaught)
+    if(TARGET ${t})
+      vtr_throw_trace(${t})
     endif()
   endforeach()
   return()
@@ -54,7 +73,8 @@ target_link_options(vtr_throw_trace_capture INTERFACE LINKER:--wrap=vtr_coro_kee
 if(VTR_FREESTANDING)
   target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace)
   target_link_options(vtr_throw_trace_capture INTERFACE
-    LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
+    LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception
+    LINKER:--wrap=vtr_exception_take LINKER:--wrap=vtr_exception_give)
 else()
   vtr_require(throw-trace-linux)
   target_link_libraries(vtr_throw_trace_capture INTERFACE vtr_throw_trace_linux_capture)
@@ -65,6 +85,8 @@ vtr_test(NAME throw_trace_awaited_test SOURCES tests/throw_trace_awaited_test.cp
   DEPS throw-trace coro executor)
 vtr_test(NAME throw_trace_causes_test SOURCES tests/throw_trace_causes_test.cpp
   DEPS throw-trace core)
+vtr_test(NAME throw_trace_print_test SOURCES tests/throw_trace_print_test.cpp
+  DEPS throw-trace coro)
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   add_library(vtr_throw_trace_image_test_capture OBJECT src/capture.cpp
     ../cxxabi/src/exception_slot.cpp)
@@ -80,43 +102,52 @@ endif()
 # The name table's reader on the table tools/image-builder/trace_names.py writes: no
 # capture (a program that names frames need not trace throws).
 vtr_test(NAME throw_trace_names_test SOURCES tests/throw_trace_names_test.cpp DEPS throw-trace)
+# The line table's, the same way.
+vtr_test(NAME throw_trace_lines_test SOURCES tests/throw_trace_lines_test.cpp DEPS throw-trace)
 if(TARGET throw_trace_names_test)
   set(names_fixture ${CMAKE_CURRENT_BINARY_DIR}/trace_names_fixture.bin)
-  add_custom_command(OUTPUT ${names_fixture}
+  set(lines_fixture ${CMAKE_CURRENT_BINARY_DIR}/trace_lines_fixture.bin)
+  add_custom_command(OUTPUT ${names_fixture} ${lines_fixture}
     COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/trace_names.py
             --fixture ${names_fixture}
+    COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/image-builder/trace_names.py
+            --fixture-lines ${lines_fixture}
     DEPENDS ${VTR_ROOT}/tools/image-builder/trace_names.py VERBATIM)
-  add_custom_target(throw_trace_names_fixture DEPENDS ${names_fixture})
+  add_custom_target(throw_trace_names_fixture DEPENDS ${names_fixture} ${lines_fixture})
   add_dependencies(throw_trace_names_test throw_trace_names_fixture)
+  add_dependencies(throw_trace_lines_test throw_trace_names_fixture)
   target_compile_definitions(throw_trace_names_test PRIVATE
     VTR_TRACE_NAMES_FIXTURE="${names_fixture}")
+  target_compile_definitions(throw_trace_lines_test PRIVATE
+    VTR_TRACE_LINES_FIXTURE="${lines_fixture}")
 endif()
 vtr_fuzz(NAME throw_trace_names_fuzz SOURCES fuzz/names_fuzz.cpp DEPS throw-trace
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_fuzz(NAME throw_trace_lines_fuzz SOURCES fuzz/lines_fuzz.cpp DEPS throw-trace
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/lines_corpus)
 vtr_benchmark(NAME throw_trace_bench SOURCES benchmarks/throw_trace_bench.cpp
   DEPS throw-trace core)
 # The examples name their own functions, from the table vtr_trace_names appends. That a
 # program without the capture links none of it is web's gate (web_footprint_unused) and
-# hello-web's.
-vtr_example(NAME throw_trace_example SOURCES examples/throw_trace_example.cpp
-  examples/print_trace.hpp DEPS throw-trace core
-  OUTPUT examples/throw_trace_example.out FOOTPRINT throw-trace)
+# hello-web's. The bakery's CMakeLists.txt is among the sources so that the guide's check
+# finds a test for it: that is consumer_traced (tests/consumer), which builds this source with
+# it. Nothing compiles it here.
+vtr_example(NAME throw_trace_example
+  SOURCES examples/throw_trace_example.cpp examples/bakery/CMakeLists.txt
+  DEPS throw-trace OUTPUT examples/throw_trace_example.out DRIVER examples/on_terminal.py
+  FOOTPRINT throw-trace)
 vtr_example(NAME throw_trace_awaited SOURCES examples/throw_trace_awaited.cpp
-  examples/print_trace.hpp DEPS throw-trace coro
-  OUTPUT examples/throw_trace_awaited.out)
+  DEPS throw-trace coro OUTPUT examples/throw_trace_awaited.out DRIVER examples/on_terminal.py)
 vtr_example(NAME throw_trace_uncaught SOURCES examples/throw_trace_uncaught.cpp
-  examples/print_trace.hpp DEPS throw-trace core
-  OUTPUT examples/throw_trace_uncaught.out DRIVER examples/throw_trace_uncaught.py)
-set(examples throw_trace_example throw_trace_awaited throw_trace_uncaught)
-foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench
-    ${examples})
+  DEPS throw-trace OUTPUT examples/throw_trace_uncaught.out DRIVER examples/on_terminal.py)
+foreach(t throw_trace_test throw_trace_awaited_test throw_trace_causes_test throw_trace_bench)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_capture)
   endif()
 endforeach()
-foreach(t IN LISTS examples)
+foreach(t throw_trace_print_test throw_trace_example throw_trace_awaited throw_trace_uncaught)
   if(TARGET ${t})
-    vtr_trace_names(TARGET ${t} APP_SOURCES examples/${t}.cpp)
+    vtr_throw_trace(${t})
   endif()
 endforeach()
 

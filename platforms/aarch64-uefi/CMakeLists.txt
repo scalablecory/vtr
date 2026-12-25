@@ -11,7 +11,8 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
   vtr_library(NAME aarch64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci machine devicetree aarch64 uefi
       arm regs unwind
-    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
+    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp
+            ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
   # The display's opt-in, as on x86_64-uefi: vtr_display_efi_main as the entry.
   add_library(vtr_platform_display INTERFACE)
@@ -88,9 +89,17 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "aarch64")
     list(GET fault 2 says)
     vtr_uefi_image(NAME a64_${name}_demo SOURCES demo/fault_demo.cpp DEPS aarch64-uefi)
     target_compile_definitions(a64_${name}_demo PRIVATE VTR_FAULT=${n})
+    # The trace goes through the fault into the function that failed; from a fault in a
+    # handler, whose stack is not kept, no further.
+    set(failed "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\) +[a-z(].*")
+    if(name STREQUAL "exec_data")
+      set(failed "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\)")
+    elseif(name STREQUAL "handler_stack")
+      list(APPEND failed "\\(in an interrupt handler: its callers are not known\\)")
+    endif()
     vtr_qemu_test(NAME a64_${name}_qemu IMAGE a64_${name}_demo TIMEOUT 60
       EXPECT "vtr: ${says}|vtr exception sync ${says}" "vtr panic: unhandled exception"
-      ARGS --expect-status 35)
+      ARGS --expect-status 35 SYMBOLIZED ${failed})
   endforeach()
   # The shared runtime's word loops, timed and checked at every size and alignment.
   vtr_uefi_image(NAME a64_runtime_bench SOURCES benchmarks/runtime_bench.cpp DEPS aarch64-uefi)

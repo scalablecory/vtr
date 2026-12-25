@@ -16,6 +16,8 @@ TIDY_CROSS = {'hal/aarch64/src/': 'qemu-aarch64', 'hal/cortex_m/src/': 'qemu-cor
               'libraries/core/unwind/src/abi.cpp': 'kvm-x86_64',
               'libraries/core/unwind/src/image_tables.cpp': 'kvm-x86_64',
               'libraries/core/cxxabi/src/end_cleanup.cpp': 'qemu-cortex-m',
+              # an image's part of a library with a hosted one
+              'libraries/core/throw-trace/src/image.cpp': 'kvm-x86_64',
               # the C++ runtime's ABI layer is built only without a hosted runtime
               'libraries/core/cxxabi/src/': 'kvm-x86_64'}
 # The same for a preset whose headers not every machine has (decision 0210): without them

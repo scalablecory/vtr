@@ -178,13 +178,11 @@ nothing walks it in a program without throw-trace's capture.
   passes an awaited call's task on to a coroutine that finishes it within the await may
   mark that parameter `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT` (`when_all`, `exec::when_all`,
   `exec::when_any`).
-- Exceptions: in a no-OS image each one lives in a slot of the core's pool (`cxxabi`'s
-  `slots_per_core`, four). One stored in a promise, a `when_all` or a `task_scope`, or
-  held in an `exception_ptr` across a suspension, keeps its slot; a rethrow through an
-  await takes a second one until the next frame's handler ends, however deep the chain.
-  So two exceptions held across suspensions while a third propagates fill the pool; one
-  more panics ("exception pool exhausted"). Hosted builds use the toolchain's runtime,
-  which allocates.
+- Exceptions: in a no-OS image each one lies in a static slot of its core or in memory
+  (`cxxabi`). One stored in a promise, a `when_all` or a `task_scope`, or held in an
+  `exception_ptr` across a suspension, keeps its place; a rethrow through an await takes a
+  second record until the next frame's handler ends, however deep the chain. Hosted builds
+  use the toolchain's runtime, which allocates.
 - Pay-for-use: headers, one out-of-line function and `callback`'s table, which is the only
   global state. There are no atomics; the default pool it takes frames from has per-CPU
   state (`allocators`). The async frame header costs no word in a task's promise (its two
@@ -228,9 +226,6 @@ nothing walks it in a program without throw-trace's capture.
 - **A `done` belongs to the thread that awaits.** Its number is one in that thread's
   table: called on another thread, or core, it is dropped or answers another wait. Hand
   the answer to the right thread first (`exec::interrupt_source` from an interrupt).
-- **Held exceptions fill a small pool.** On no-OS, a task that catches a failure and
-  keeps the `exception_ptr` across a suspension holds one of four slots for that long
-  (Limits and frames): record the code, not the exception.
 
 ## Not supported
 

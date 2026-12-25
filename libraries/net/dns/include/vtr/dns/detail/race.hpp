@@ -72,8 +72,8 @@ struct race_child {
     };
     final_awaiter final_suspend() noexcept { return {}; }
     void return_void() noexcept {}
-    // Keeps the first child's exception in the group (one exception slot at most, as
-    // when_all); a later one is released at the handler's end.
+    // Keeps the first child's exception in the group, as when_all does; a later one is
+    // released at the handler's end.
     void unhandled_exception() noexcept {
       race_group& g = group();
       if (!g.failure)

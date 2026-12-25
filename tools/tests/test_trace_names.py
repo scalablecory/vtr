@@ -58,6 +58,73 @@ def decode(table, application=None):
     return ([(s, z, name(n)) for s, z, n in funcs], [(a, name(n)) for a, n in types])
 
 
+def decode_lines(table):
+    """[(the offset a call returns to, then for it and each function it is inlined into (the
+    function inlined there or None for the outermost, file, line))] of a line table, read as
+    lines.hpp's reader does."""
+    magic, total, calls, inlined, *sizes = struct.unpack_from('<4s7I', table)
+    assert magic == b'VTL1' and total == len(table) == 32 + sum(sizes)
+    parts, at = [], 32
+    for size in sizes:
+        parts.append(table[at:at + size])
+        at += size
+
+    def rows(part, count, per_block, read):
+        out = []
+        for i in range(count):
+            if i % per_block == 0:
+                pos = [struct.unpack_from('<I', part, 4 * (i // per_block))[0]]
+
+            def number():
+                value = shift = 0
+                while True:
+                    byte = part[pos[0]]
+                    pos[0] += 1
+                    value |= (byte & 127) << shift
+                    shift += 7
+                    if byte < 128:
+                        return value
+
+            def difference():
+                value = number()
+                return value // 2 if value % 2 == 0 else -(value + 1) // 2
+
+            def text(size):
+                pos[0] += size
+                return part[pos[0] - size:pos[0]]
+            out.append(read(i % per_block == 0 or None, out, number, difference, text))
+        return out
+
+    def call(first, before, number, difference, _text):
+        if first:
+            return number(), number(), number(), number()
+        step, (at, inner, file, line) = number(), before[-1]
+        if step % 2:
+            inner, file = inner + difference(), number()
+        return at + step // 2, inner, file, line + difference()
+
+    def name(_first, before, number, _difference, text):
+        shared = number()
+        return (before[-1][:shared] if shared else b'') + text(number())
+
+    def names(part, highest):
+        return [n.decode() for n in rows(part, highest + 1, 16, name)]
+    found = rows(parts[0], calls, 32, call)
+    inner = rows(parts[1], inlined, 32, lambda _f, _b, number, _d, _t: tuple(
+        number() for _ in range(4)))
+    functions = names(parts[2], max([g for *_, g in inner], default=-1))
+    files = names(parts[3], max([f for _, _, f, _ in found] + [f for _, f, _, _ in inner]))
+    out = []
+    for at, into, file, line in found:
+        places = []
+        while into:
+            outer, outer_file, outer_line, function = inner[into - 1]
+            places.append((functions[function], files[file], line))
+            into, file, line = outer, outer_file, outer_line
+        out.append((at, *places, (None, files[file], line)))
+    return out
+
+
 class Offline(unittest.TestCase):
     def test_the_symbolizer_gets_no_debuginfod_server(self):
         seen = {}
@@ -634,6 +701,117 @@ class Appended(unittest.TestCase):
             trace_names.main(['trace_names.py', '--append', program, '--app-sources', self.app])
         self.assertTrue(self.read(program) == before)
         self.assertFalse(os.path.exists(program + '.names'))
+
+    def test_the_line_table_follows_the_names_within_the_footers_size(self):
+        with open(self.app, 'w') as f:
+            f.write('__attribute__((noinline)) int leaf(int x) { asm(""); return x; }\n'
+                    'inline __attribute__((always_inline)) int twice(int x) {\n'
+                    '  return leaf(x) + 1;\n'
+                    '}\n'
+                    'extern "C" int _start() {\n'
+                    '  int a = twice(1);\n'
+                    '  a += leaf(2);\n'
+                    '  asm("nop");\n'  # what follows the call is of another line
+                    '  return a;\n'
+                    '}\n')
+        for flags in (['-g', '-static', '-no-pie'], ['-g', '-fPIE', '-pie']):
+            program = self.link(flags)
+            before = self.read(program)
+            trace_names.main(['trace_names.py', '--append', program, '--lines'])
+            after = self.read(program)
+            size, _ = struct.unpack_from('<I4s', after, len(after) - 8)
+            both = after[len(before):-8]
+            self.assertEqual((len(both), both[7]), (size, 2))
+            names = struct.unpack_from('<I', both, 8)[0]
+            base = trace_names.load_base(before)
+            start = next(a for a, (_, m) in trace_names.symbols(before)[0].items()
+                         if m == '_start') - base
+            rows = decode_lines(both[names:])
+            self.assertEqual([r[1:] for r in rows if r[0] > start],
+                             [(('twice(...)', 'app.cpp', 3), (None, 'app.cpp', 6)),
+                              ((None, 'app.cpp', 7),)])
+            trace_names.main(['trace_names.py', '--append', program, '--lines'])
+            self.assertTrue(self.read(program) == after)
+
+    def test_lines_need_debug_information(self):
+        program = self.link(['-fPIE', '-pie'])
+        with self.assertRaisesRegex(SystemExit, 'no debug information'):
+            trace_names.main(['trace_names.py', '--append', program, '--lines'])
+
+
+class Lines(unittest.TestCase):
+    """The line table (lines.hpp's layout), read back here."""
+
+    def test_the_fixture_is_the_documented_one(self):
+        rows = decode_lines(trace_names.lines_fixture())
+        self.assertEqual(len(rows), 100)
+        self.assertEqual(rows[0], (0x10, (None, 'a.cpp', 100)))
+        self.assertEqual(rows[1], (0x20, ('ns::f02(...)', 'ab.hpp', 107), (None, 'b.cpp', 1002)))
+        five = rows[86]  # inlined call 5, which stands in call 4
+        self.assertEqual([p[0] for p in five[1:]], ['ns::f05(...)', 'ns::f04(...)', None])
+        with open(os.path.join(ROOT, 'libraries', 'core', 'throw-trace', 'fuzz', 'lines_corpus',
+                               'fixture'), 'rb') as f:
+            self.assertTrue(f.read() == trace_names.lines_fixture())
+
+    def test_numbers(self):
+        self.assertEqual([trace_names.number(n) for n in (0, 127, 128, 0xffffffff)],
+                         [b'\0', b'\x7f', b'\x80\x01', b'\xff\xff\xff\xff\x0f'])
+        self.assertEqual([trace_names.difference(n) for n in (0, -1, 1, -64, 64)],
+                         [b'\0', b'\1', b'\2', b'\x7f', b'\x80\x01'])
+
+    def test_a_call_in_another_file_than_the_one_before(self):
+        table = trace_names.encode_lines([(9, 0, 1, 7), (4, 0, 0, 8), (12, 0, 1, 7)], [], [],
+                                         [b'a.cpp', b'b.cpp'])
+        self.assertEqual(decode_lines(table), [
+            (4, (None, 'a.cpp', 8)), (9, (None, 'b.cpp', 7)), (12, (None, 'b.cpp', 7))])
+
+    def test_calls_of_both_architectures_are_found_by_their_name(self):
+        text = ('  401000: e8 0b 00 00 00               \tcallq\t0x401010 <f>\n'
+                '  401005: ff d0                        \tcall\t*%rax\n'
+                '  401007: e9 00 00 00 00               \tjmp\t0x40100c <callback>\n'
+                '  401010: 94000004     \tbl\t0x401020 <f>\n'
+                '  401014: d63f0100     \tblr\tx8\n'
+                '  401018: 54000040     \tb.eq\t0x401020 <blr>\n')
+        self.assertEqual([int(m.group(1), 16) for m in trace_names.CALL.finditer(text)],
+                         [0x401000, 0x401005, 0x401010, 0x401014])
+
+
+class Image(unittest.TestCase):
+    """elf2efi.py writes the tables of an image that refers to them into a section of its own."""
+
+    def test_lines_follow_the_names_only_when_asked(self):
+        path = os.path.join(ROOT, 'tools', 'image-builder', 'elf2efi.py')
+        spec = importlib.util.spec_from_file_location('elf2efi', path)
+        elf2efi = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(elf2efi)
+        with tempfile.TemporaryDirectory() as directory:
+            source, elf, efi = (os.path.join(directory, n) for n in ('a.cpp', 'a.elf', 'a.efi'))
+            with open(source, 'w') as f:
+                f.write('extern "C" const char __trace_names[];\n'
+                        '__attribute__((noinline)) int leaf(int x) { asm(""); return x; }\n'
+                        'extern "C" int efi_main() {\n'
+                        '  return leaf(1) + __trace_names[0];\n'
+                        '}\n')
+            # exceptions-off: a fixture image, never run.
+            subprocess.run([GXX, '-g', '-O1', '-fpic', '-shared', '-nostdlib', '-fno-exceptions',
+                            '-fvisibility=hidden', '-fno-asynchronous-unwind-tables', source,
+                            '-o', elf, '-Wl,-Bsymbolic,-z,separate-code,--build-id=none', '-Wl,-T',
+                            os.path.join(ROOT, 'tools', 'image-builder', 'uefi.ld'),
+                            '-Wl,-e,efi_main'], check=True)
+            found = {}
+            for lines in (False, True):
+                elf2efi.main(elf, efi, lines=lines)
+                with open(efi, 'rb') as f:
+                    data = f.read()
+                at = data.index(b'VTRN\x02\x00')
+                total = struct.unpack_from('<I', data, at + 8)[0]
+                found[lines] = data[at:at + total], data[at + 7], data[at + total:]
+        self.assertEqual((found[False][1], found[True][1]), (0, 2))
+        self.assertNotIn(b'VTL1', found[False][2])
+        table = found[True][2]
+        self.assertTrue(table.startswith(b'VTL1'))
+        rows = decode_lines(table[:struct.unpack_from('<I', table, 4)[0]])
+        self.assertEqual([r[1:] for r in rows], [((None, 'a.cpp', 4),)])
 
 
 if __name__ == '__main__':

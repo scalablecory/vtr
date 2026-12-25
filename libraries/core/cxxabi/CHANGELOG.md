@@ -5,14 +5,22 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## 0.1.0 (unreleased)
 
 - A usage guide (`USAGE.md`) with an example that an image boots (`cxxabi_image.cpp`,
-  `guides_qemu`). "Not supported" names `<stdexcept>`.
-- Own the capacity link-refusal compiler contract in cxxabi so CI fingerprints its
-  declared transitive headers without treating the repository root as a component.
-
-- Optional `slot_of_exception` identifies the primary slot (including a dependent's)
-  without changing runtime state or the default throw path. Typed pool/state storage
-  supports a separately linked five-slot lifetime stress image; default images retain
-  four slots and core-local exception references.
+  `guides_qemu`).
+- `<stdexcept>` in an image (decision 0257 items 16 and 17): `std::runtime_error`,
+  `std::logic_error` and their seven children, from a `const char*`. A literal's text
+  takes no memory. When a copied one finds none, the exception is thrown with a text that
+  says so. An image's linker script defines `__rodata_start` and `__rodata_end`.
+- **An exception that finds no slot, or is larger than one, comes from memory** (decision
+  0257 item 18). A core's first exception lies in a static slot; further ones, and those
+  over 64 bytes, in a piece of the platform's memory (`vtr_exception_take`,
+  `vtr_exception_give`); the other three slots are for a throw when that has none left.
+  The fifth held exception, a large one and the ninth handler inside another no longer
+  panic; only a throw with neither memory nor a slot does. `caught_stack` is
+  `caught_list`, linked through the records; `basic_core_state`, `basic_exception_pool`,
+  `configured_core_state` and the five-slot test runtime are gone. New hazard: a held
+  `exception_ptr` keeps its exception's memory.
+- Optional `slot_of_exception` says where a live exception lies (a dependent's: where its
+  primary does), without changing runtime state or the default throw path.
 
 - `std::nested_exception` (decision 0107 item 8): `std::throw_with_nested` and
   `std::rethrow_if_nested` work in images; no longer listed as not supported.

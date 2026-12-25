@@ -57,6 +57,8 @@ Footprint gate: `a64_footprint`.
   the generic timer, interrupt routing and PSCI power off and reset.
 - `src/vectors.cpp`: the exception vectors, with main-stack overflow diagnosed on the
   exception stack.
+- `src/interrupted_frames.cpp`: the entry's unwind table, through which a backtrace goes
+  on into the interrupted code; linked only by an image that asks (decision 0257 item 13).
 - `src/smp.cpp`: `start_cores`, by PSCI CPU_ON or a spin-table release, each core brought
   from EL2 to EL1.
 - `src/console.cpp`: the console, on a PL011 or a board's UART (`board_console`), over
@@ -162,8 +164,8 @@ the next wait on `source`, an `aarch64::interrupt_source`, unmasks it (decision 
 More than eight cores, a core stopping (PSCI CPU_OFF), running at EL2 (a core entered
 there drops to EL1), GICv3 and the ITS, ACPI on Arm, non-coherent DMA for virtio's rings
 (uncached memory), an IOMMU (SMMU), big-endian, a 16 or 64 KiB granule, power management
-beyond SYSTEM_OFF, naming the place of a fault (the report has its address, ELR, and the
-trace below it begins in the handler).
+beyond SYSTEM_OFF, naming the callers of a fault inside a handler (the trace names the
+function that failed and says that it ends there).
 
 ## Verification
 
@@ -180,9 +182,10 @@ trace below it begins in the handler).
 - Booted on `qemu-aarch64` (UEFI, TCG): boot, timer and lines, the fault images, several
   cores with core 1's guard page, and the M1 tests (`a64_*_qemu`, `m1_uefi*`,
   `interop_uefi`, `mq_echo_uefi`).
-- On both presets, the interrupt hook on the IRQ vector, a backtrace from it ending at
-  the vectors, and a throw from it into std::terminate: `interrupt_hook_qemu` and
-  `interrupt_hook_throw_qemu` (`tests/freestanding/interrupt_hook.cpp`).
+- On both presets, the interrupt hook on the IRQ vector, a backtrace from it into the
+  interrupted code and its registers, and a throw from it into std::terminate:
+  `interrupt_hook_qemu` and `interrupt_hook_throw_qemu`
+  (`tests/freestanding/interrupt_hook.cpp`).
 - Per-test evidence and the known TCG flakes are in `tests/README.md`; the mutation
   specs are in `tests/mutations.json`.
 

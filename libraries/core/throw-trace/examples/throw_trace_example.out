@@ -1,8 +1,8 @@
-600 cents
-stod
+6.00 euros
+std::invalid_argument: stod
+  #0 0x... (libstdc++.so.6+0x...)
 ...
-  cents(...)
-  add_up(...)
-  main
+  #... add_up(...) at throw_trace_example.cpp:10
+  #... main at throw_trace_example.cpp:17
 ...
-  _start
+  #... _start

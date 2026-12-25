@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `print_trace()`: the calls that lead to it, also from an interrupt handler (decision
+  0257 items 12 to 14). The platform depends on `unwind`.
 - `cm_gpsdo_second` with `cm_gpsdo_second_qemu`: the instructions and the stack of a second
   of `gpsdo`'s clocks. The test bounds the instructions, which QEMU counts.
 - `platform::interrupt_source`, `cortex_m`'s, whose `wait` opens its line (decision 0237);

@@ -1,7 +1,7 @@
-6.00 euros
-invalid stod argument
-...
-  price_of, throw_trace_windows_first.cpp:55
-  add_up, throw_trace_windows_first.cpp:60
-  main, throw_trace_windows_first.cpp:67
+std::invalid_argument: invalid stod argument
+  #0 std::_Xinvalid_argument at ...
+  #1 std::stod at string:...
+  #2 price_of at throw_trace_windows_first.cpp:10
+  #3 add_up at throw_trace_windows_first.cpp:15
+  #4 main at throw_trace_windows_first.cpp:22
 ...

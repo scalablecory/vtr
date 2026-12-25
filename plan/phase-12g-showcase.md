@@ -3109,7 +3109,8 @@ The dated session execution record is preserved there as non-normative history.
     Registration now belongs to cxxabi; the ABI-only source retains its freestanding
     fixture path so hosted tidy selection stays unchanged. Real `test_units` metadata
     collection passes on all five no-OS presets and fingerprints only cxxabi, core and
-    unwind. `test_capacity_contract.py` checks real CMake registration and tests-OFF
+    unwind. `test_capacity_contract.py` (gone since 2026-12-25 with the slot settings:
+    decision 0257 item 19) checked real CMake registration and tests-OFF
     exclusion on a fixture tree; `test_ci_tidy.py` covers the root-owner metadata crash,
     unknown owners, source/header/response invalidation and skipped/stale rejection.
     All five `throw_lifetime_capacity_refused` runs reject the six-slot accessor against

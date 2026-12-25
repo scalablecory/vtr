@@ -20,8 +20,9 @@
 // The context: the core that took the exception, interrupts masked, the exception stack
 // (SP_EL1, `exception_stack_bytes`). The vectors save every general and SIMD register and
 // reset FPCR, so the hook is ordinary compiled code. It is `noexcept`: an exception that
-// reaches it ends in std::terminate. A backtrace from it ends at the vectors' entry, which
-// has no unwind entry (tools/footprint/unwind_exempt.json).
+// reaches it ends in std::terminate. A backtrace from it goes on into the interrupted code
+// in an image that links `vtr_interrupted_frames` (src/interrupted_frames.cpp), as each
+// call of vtr::platform::print_trace does, and ends at the vectors' entry in any other.
 #pragma once
 
 #include <cstdint>

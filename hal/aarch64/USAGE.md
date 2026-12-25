@@ -111,17 +111,19 @@ second 2, timer interrupts: 2
 second 3, timer interrupts: 3
 vtr: null pointer dereference
 vtr panic: unhandled exception
+(interrupted) +watch(
 ```
 
 One interrupt a second since the start: in between, the processor slept. Then the bug, by
 its name. This runs it:
 `tools/check.py test --show "second|vtr" -p qemu-aarch64-kernel kernel_guides_virt_qemu`.
 
-**The report has the place, too,** as a number. In one run it said `at ELR 0x40085868`,
-and further down `image: build ... at 0x0000000040080000`. The difference, 0x5868, is the
-place in the program, and `llvm-addr2line-20 -Cfpie kernel_guides_demo.elf 0x5868` turned
-it into `watch` and the line with `sensor->celsius`. After a jump into data ELR is that
-data, and x30, among the registers below it, is where the jump came from.
+**The report has the place, too,** as numbers. Save it as `serial.log`, and
+`tools/symbolize/symbolize.py kernel_guides_demo.elf serial.log` names each: the last line
+above is one of them, the function `watch`, with its file and the line that has
+`sensor->celsius`. Its callers follow, below a note that they can be wrong on Arm
+([unwind](../../libraries/core/unwind/USAGE.md) says when). After a jump into data that
+line is the data, and x30, among the registers, is where the jump came from.
 
 ### A program of your own
 
@@ -130,7 +132,7 @@ data, and x30, among the registers below it, is where the jump came from.
 2. Beside `kernel_guides_demo` in that directory's `CMakeLists.txt`, add
    `vtr_kernel_image(NAME mine SOURCES demo/mine.cpp DEPS aarch64-kernel aarch64 executor)`.
 3. `tools/check.py build -p qemu-aarch64-kernel mine` makes `mine.img`, which a board
-   starts, and `mine.elf`, which `llvm-addr2line-20` reads. Both are in
+   starts, and `mine.elf`, which `symbolize.py` reads. Both are in
    `build/qemu-aarch64-kernel/vtr/aarch64-kernel`.
 4. `tools/test-runner/qemu_run.py --arch aarch64-kernel --machine virt --timeout 60
    --image build/qemu-aarch64-kernel/vtr/aarch64-kernel/mine.img` runs it.
@@ -176,9 +178,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const unsigned long long alarms = a64::interrupts_taken().timer - before;` breaks 1:
   `print` takes the types of C, and a 64-bit number has to be made one. Wanted: a `print`
   that knows its arguments.
-- "naming the place of a fault" breaks 2: the report has the address, and the reader does
-  the subtraction. Wanted: the function and the line in the report, or a tool that reads
-  it.
 - "GICv3 and the ITS" breaks 4: Arm servers in the cloud have that interrupt controller,
   and do not start here.
 - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
