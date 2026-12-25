@@ -91,6 +91,11 @@ Since a596484f9:
   the program after the year 3000. For `code.md`: no argument reads a state that another
   argument of the same call changes. For `protocols.md`: a matrix row comes before the code
   when a change decides what goes on the wire.
+- **Drivers, 12m batch 15** (decision 0246, steps 3 to 6): `nvme::drive`, `e1000::card`,
+  `xhci::controller`, `usb::keyboards`, `pci::host`, `exec::on_line`, `io::link_change`, and a
+  new component, `hal/raspberry-pi`. `hello_web` has the same sections. For you:
+  `tools/readme_image.py measure --build --check` reports drift in `showcases/hello-web.md`
+  that is on main without this batch.
 - **Audio, time and storage, 12m** (decisions 0247, 0249, 0245): `audio::player`, `loudness_of`
   and `contour::enhancer`; `gpsdo::ensemble_clock`, and `hatproto`'s fields of one standard
   deviation now end in `sigma`; `fat::drive` with `keep`, `load` and `append`, `fat::rename`,
