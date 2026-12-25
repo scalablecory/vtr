@@ -20,9 +20,20 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **An address, a name and a browser in one line each** on the native stack (decision 0248):
+  `net::any_address`, `net::machine_name` (with `find`) and `net::service_browser` in
+  `net-config`, and a whole simulated network for tests, `net-config-testing`. For you, when
+  you are there:
+  - `stack::set_ipv6_events` tells when an IPv6 address becomes usable or goes, so
+    `web_host`'s `native_ipv6` need not look once per `watch_period`. It costs `hello_web` 64
+    bytes on kvm-x86_64; the README's image size is yours to measure.
+  - IPv4 has no such event: a name looks at the machine's address each second.
+  - The native `receive_from` with an empty lease takes the datagram and says success.
+  - `web_host` has copies of its own of what `net-config` holds for link-local addresses.
 - **`vtr::kept`, one value that outlives a power cut** (decision 0245), on any block device
   or flash: `kept::value<settings>(disk, {.at = 2048, .name = "thermostat"})`, `load_or`,
-  `save`, `claim`. The CRC-32 is in `vtr/core/crc32.hpp` now, and `partition`'s header still
+  `save`, `claim`. Not for a real drive yet: the format on blocks is about to change (its
+  README, "Known hazards"). The CRC-32 is in `vtr/core/crc32.hpp` now, and `partition`'s header still
   gives the same names. An empty card slot answers `not_connected`, no longer `unsupported`.
 - **Examples with a script on emulated ARM**: a `DRIVER` gets the program as one word there
   too (`cmake/vtr.cmake`), so `sys.argv[1]` is always the program.

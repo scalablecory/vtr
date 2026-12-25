@@ -1,0 +1,8 @@
+a router and a DHCPv6 server
+  from 2001:db8::50 (a server's)
+  names from 2001:db8::53
+a router alone
+  from 2001:db8:0:1:5aa2:f4fd:28fd:e426 (our own)
+  names from 2001:db8:0:1::53
+no IPv6 around
+  no network: no router tells of an address

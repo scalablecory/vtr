@@ -134,7 +134,10 @@ struct address_change {
 // again. Without it nothing of that is compiled. Likewise an optional
 // `void probe_sent(unsigned round, unsigned rounds, const char* hostname) noexcept`: after
 // each probe of the hostname sent (round 1 to `rounds`, config::probes; a probe that could
-// not be sent is not one, and is sent again).
+// not be sent is not one, and is sent again). The same holds for `void
+// heard(std::span<const std::byte> message, endpoint from) noexcept`, by which a browse_table
+// (browse.hpp) shares the responder's socket: each query and each response from port 5353 that
+// another host sent to the group. The bytes are valid during the call.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -424,6 +427,16 @@ private:
     o.addresses_changed(c, static_cast<const char*>(nullptr));
   };
   void report_addresses(const address_set& old, const address_set& now) noexcept;
+  // An observer with `heard(message, from)` is given the messages of other hosts.
+  static constexpr bool observes_messages = requires(
+      Observer& o, std::span<const std::byte> message, endpoint from) { o.heard(message, from); };
+  // Whether a message is for one who only asks: it went to the group (or the backend does not
+  // say), and a response came from port 5353 (6).
+  static bool is_for_querier(std::span<const std::byte> message, const endpoint& from,
+                             const address_type& to) noexcept {
+    const bool response = message.size() > 2 && (message[2] & std::byte{0x80}) != std::byte{0};
+    return (to.is_any() || is_group(to)) && (!response || from.port() == port);
+  }
   // An observer with `probe_sent(round, rounds, hostname)` is told of each probe sent.
   static constexpr bool observes_probes =
       requires(Observer& o) { o.probe_sent(0u, 0u, static_cast<const char*>(nullptr)); };

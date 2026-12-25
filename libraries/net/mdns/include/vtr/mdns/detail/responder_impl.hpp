@@ -157,6 +157,9 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
     ++stats_.received;
     if (from_self(c.status->source))
       continue; // our own multicast looped back (a local querier uses another port)
+    if constexpr (observes_messages)
+      if (is_for_querier(rx.bytes(), c.status->source, c.status->destination))
+        observer_.heard(rx.bytes(), c.status->source);
     switch (co_await own_frame(
         handle(std::allocator_arg, frames, rx.bytes(), c.status->source, c.status->destination))) {
     case verdict::none:

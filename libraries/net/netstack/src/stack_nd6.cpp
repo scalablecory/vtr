@@ -299,6 +299,9 @@ void stack::on_ra(const ip::v6::header& h, std::span<const std::byte> msg) noexc
   s.ra_other = ra->other;
   if (flags_changed && s.flags_hook)
     s.flags_hook(s.flags_ctx);
+  if (ra->opts.dns_count != 0 && s.events != nullptr) // RFC 8106 5.1
+    s.events->name_servers(s.events_ctx, h.source, {ra->opts.dns, ra->opts.dns_count},
+                           ra->opts.dns_lifetime);
   if (ra->hop_limit != 0)
     s.hop_limit = ra->hop_limit;
   if (ra->reachable_time != 0 && ra->reachable_time != s.base_reachable_ms &&
