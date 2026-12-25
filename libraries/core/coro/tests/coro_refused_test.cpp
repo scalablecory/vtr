@@ -175,11 +175,20 @@ TEST_CASE("coro refused: a detached start refused its starter's frame says so an
   hook.on_done = [](vtr::detached_hook* self) noexcept {
     ++static_cast<counting_hook*>(self)->calls;
   };
+  // The starter's frame size is the compiler's, so there is a block of each size for the start
+  // that succeeds: the chunk, cut into large blocks by then, has no small one.
+  std::array<void*, 32> one_of_each;
+  for (std::size_t i = 0; i < one_of_each.size(); ++i) {
+    one_of_each[i] = default_pool::allocate(16 * (i + 1));
+    REQUIRE(one_of_each[i] != nullptr);
+  }
   {
     const emptied_pool empty;
     CHECK(!vtr::start_detached(count_run(std::allocator_arg, frames, ran), &hook));
     CHECK(!vtr::make_detached(count_run(std::allocator_arg, frames, ran), &hook));
   }
+  for (std::size_t i = 0; i < one_of_each.size(); ++i)
+    default_pool::deallocate(one_of_each[i], 16 * (i + 1));
   CHECK_EQ(frames.in_use, 0);
   CHECK_EQ(ran, 0);
   CHECK_EQ(hook.calls, 0);
