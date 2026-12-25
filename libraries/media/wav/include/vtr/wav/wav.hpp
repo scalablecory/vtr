@@ -26,6 +26,8 @@
 
 namespace vtr::wav {
 using audio_sample::format;
+// What the size of the file and of its data are as long as nobody knows them.
+inline constexpr std::uint32_t unknown_size = 0xffffffff;
 // A stream's sample format: encoding, channel count, frames per second and the
 // speaker mask (one bit per channel when given).
 struct description {
@@ -69,6 +71,11 @@ inline std::expected<void, error> validate(description d) noexcept {
 // the transport yourself; call `resume_after_data()`; feed the pad and trailing chunks
 // until `complete()`; `finish()` at end of input says whether the file ended where it
 // may. A failure is sticky: every later `feed` and `finish` returns it.
+//
+// Two kinds of file are not as they should be and are read all the same: one whose last pad
+// byte is missing, in the file or in the RIFF size, and one whose two sizes are both
+// `unknown_size`, as a program leaves them that writes to a pipe, or that stopped in the
+// middle of a recording (`open_ended`).
 class reader {
   // Where the scan is: the 12-byte RIFF header, a chunk header, the `fmt ` body,
   // skipping bytes, stopped at the data, past the last chunk, or failed.
@@ -82,6 +89,9 @@ class reader {
   std::uint64_t remaining_ = 0, skip_ = 0;
   // The size field of the chunk being read.
   std::uint32_t chunk_size_ = 0;
+  // Both sizes, of the file and of its data, are `unknown_size`. Until the data it is only
+  // the file's.
+  bool open_ = false;
   bool have_format_ = false;
   bool have_data_ = false;
   // The sticky failure (meaningful in phase failed).
@@ -162,10 +172,13 @@ public:
     if (!ready())
       return std::unexpected(error::malformed_data);
     remaining_ -= data_bytes_;
-    skip_ = data_bytes_ & 1u;
+    skip_ = std::min<std::uint64_t>(open_ ? 0 : data_bytes_ & 1u, remaining_);
     phase_ = phase::skip;
     return {};
   }
+  // The file does not say how long its sound is: `data_bytes()` is `unknown_size`, and the
+  // sound goes on to the end of the input. Meaningful only when ready or later.
+  bool open_ended() const noexcept { return open_; }
   description info() const noexcept { return format_; } // meaningful only when ready
   std::uint32_t data_bytes() const noexcept { return data_bytes_; }
   // Remaining pad/metadata: excludes payload at ready, then decreases as trailer
@@ -225,15 +238,21 @@ public:
           break;
         }
         remaining_ = total - 4;
+        open_ = total == unknown_size;
         chunk();
       } else if (phase_ == phase::chunk) {
         chunk_size_ = load_le32(buffer_.data() + 4);
         const auto padded = std::uint64_t{chunk_size_} + (chunk_size_ & 1u);
-        if (padded > remaining_) {
+        const bool data = id(buffer_.data(), "data");
+        if (data)
+          open_ = open_ && chunk_size_ == unknown_size;
+        if (data && open_)
+          remaining_ = chunk_size_;
+        else if (padded > remaining_ && !(data && chunk_size_ == remaining_)) {
           fail(error::chunk_bounds);
           break;
         }
-        if (id(buffer_.data(), "data")) {
+        if (data) {
           if (have_data_) {
             fail(error::malformed_data);
             break;
@@ -242,7 +261,7 @@ public:
             fail(error::missing_format);
             break;
           }
-          if (chunk_size_ % format_.frame_bytes()) {
+          if (!open_ && chunk_size_ % format_.frame_bytes()) {
             fail(error::malformed_data);
             break;
           }
@@ -289,6 +308,9 @@ public:
   std::expected<void, error> finish() noexcept {
     if (phase_ == phase::failed)
       return std::unexpected(fault_);
+    if (phase_ == phase::skip && have_data_ && remaining_ == 1 && skip_ == 1 &&
+        chunk_size_ % 2 == 1)
+      phase_ = phase::done; // only the last pad byte is missing
     if (!ready() && !complete()) {
       fail(error::truncated);
       return std::unexpected(fault_);

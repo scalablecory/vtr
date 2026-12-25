@@ -1,5 +1,5 @@
 // The twin's host for the GEM kernel image (kernel.cpp on xlnx-zcu102): the image's Cadence
-// GEM driver over the GEM's register model (hal/cadence/tests/sim_gem.hpp, with its
+// GEM driver over the GEM's register model (vtr/cadence/testing/sim_gem.hpp, with its
 // QEMU-like clause 22 PHY on the MDIO port), the PHY driver, and the image's link path
 // (gem_link.hpp: the PHY's bring-up, the PHY poll as a polled source, the gem and phy
 // counter groups), with the image's rings (256) and pools. What differs from the image:
@@ -10,9 +10,9 @@
 #pragma once
 
 #include "../gem_link.hpp"
-#include "sim_gem.hpp"
 
 #include <vtr/cadence/gem.hpp>
+#include <vtr/cadence/testing/sim_gem.hpp>
 #include <vtr/phy/phy.hpp>
 
 #include "env.hpp"

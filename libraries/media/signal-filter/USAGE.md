@@ -1,9 +1,11 @@
-# signal-filter: five numbers that take the hum out
+# signal-filter: take the hum out, a number at a time
 
 A sensor reads what you want and what you do not: mains hum, jitter, a slow drift. A
-filter takes the one from the other, and the usual small one is five numbers, from a
-tool, a data sheet or [`filter-design`](../filter-design/USAGE.md). This library runs
-them, a sample at a time, for anything that comes as a row of numbers.
+filter takes the one from the other. This library runs it, a sample at a time, for
+anything that comes as a row of numbers: a heartbeat, a scale, a motor's current. What the
+filter does is said by [`filter-design`](../filter-design/USAGE.md), or by five numbers
+from a tool or a data sheet. For sound, take [`audio`](../audio/USAGE.md), which has
+channels, blocks and more than filters.
 
 ![A heartbeat buried in mains hum, and the same heartbeat after one
 section](examples/filter_picture.svg)
@@ -19,9 +21,8 @@ That heartbeat, hum and all, through one filter.
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <vtr/signal_filter/section.hpp>
-
-using namespace vtr::signal_filter;
+#include <vtr/filter_design/named.hpp>
+#include <vtr/signal_filter/chain.hpp>
 
 // A heart at 75 beats a minute, in millivolts, as an electrode on the skin finds it.
 double heart(double t) {
@@ -33,19 +34,19 @@ double heart(double t) {
 }
 
 int main() {
-  // Takes out 50 Hz, at 500 samples a second: SciPy's iirnotch(50, 5, fs=500).
-  const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};
-  section_state state; // at rest
+  // Takes out 50 Hz, at 500 samples a second.
+  const auto notch = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
+  if (!notch)
+    return 1;
+  vtr::signal_filter::chain clean(*notch);
 
   double before = 0, after = 0; // how far the signal is from the heart, at worst
   for (int i = 0; i < 2000; ++i) {
     const double t = i / 500.0, hum = 0.5 * std::sin(2 * std::numbers::pi * 50 * t);
-    const auto clean = advance(notch, state, heart(t) + hum);
-    if (!clean)
-      return 1;
+    const double shown = clean(heart(t) + hum);
     if (t > 0.5) { // the filter has settled
       before = std::max(before, std::fabs(hum));
-      after = std::max(after, std::fabs(*clean - heart(t)));
+      after = std::max(after, std::fabs(shown - heart(t)));
     }
   }
   std::printf("off by up to %.2f mV before, %.2f mV after\n", before, after);
@@ -58,44 +59,41 @@ off by up to 0.48 mV before, 0.08 mV after
 ```
 
 The hum is gone. The 0.08 mV are the price: the filter bends the beat a little too, right
-after its tip. The five numbers are `b0`, `b1`, `b2`, `a1` and `a2` of a second-order
-section, or biquad. SciPy prints them in this order, with an `a0` of 1 in the middle that
-you leave out. They belong to one number of samples a second: for another, ask the tool
-again. `state` is what the filter remembers, so each signal has its own. `advance` returns
-a `std::expected`: the sample, or a `section_error`. Link `vtr::signal-filter`.
+after its tip. `clean` remembers a little of what went through it, so each signal has a
+chain of its own, and it belongs to one number of samples a second: 500, here. A call
+allocates nothing and throws nothing. Link `vtr::signal-filter`, and `vtr::filter-design`
+for the `notch`.
 
-(`examples/filter_picture.cpp` draws the picture, with the same five numbers.)
+(`examples/filter_picture.cpp` draws the picture.)
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Filter more steeply
+## Run a filter that a tool has designed
 
-One section takes away gently. For a steeper filter, a tool gives several sections, and a
-sample goes through them in turn. `filter` is short for `vtr::signal_filter`.
+One section takes away gently. For a steeper filter, a tool gives several, and a sample
+goes through them in turn. The five numbers of each are `b0`, `b1`, `b2`, `a1` and `a2`.
+SciPy prints them in this order, with an `a0` of 1 in the middle that you leave out.
+`filter` is short for `vtr::signal_filter`.
 
 <!-- example: examples/filter_steep.cpp#low_pass -->
 ```cpp
-// Keeps what is below 1 kHz, at 8000 samples a second.
-class low_pass {
-  // The rows of SciPy's butter(4, 1000, fs=8000, output='sos') without their fourth number,
-  // which is 1.
-  static constexpr std::array<filter::section_coefficients, 2> sections{{
-      {0.0102095, 0.0204190, 0.0102095, -0.855398, 0.209715},
-      {1, 2, 1, -1.113030, 0.574062},
-  }};
-  static_assert(filter::validate(sections[0]) && filter::validate(sections[1]));
-  std::array<filter::section_state, 2> states{};
+// Keeps what is below 1 kHz, at 8000 samples a second. The rows of SciPy's
+// butter(4, 1000, fs=8000, output='sos') without their fourth number, which is 1.
+constexpr std::array<filter::section_coefficients, 2> low_pass{{
+    {0.0102095, 0.0204190, 0.0102095, -0.855398, 0.209715},
+    {1, 2, 1, -1.113030, 0.574062},
+}};
+static_assert(filter::validate(low_pass[0]) && filter::validate(low_pass[1]));
+```
 
-public:
-  double operator()(double sample) {
-    for (int s = 0; s < 2; ++s) {
-      const auto result = evaluate(sections[s], states[s], sample);
-      states[s] = result.next;
-      sample = result.output;
-    }
-    return sample;
-  }
-};
+They are constants, so the compiler checks them. The chain takes them all:
+
+<!-- example: examples/filter_steep.cpp#run -->
+```cpp
+filter::chain<2> one_channel(low_pass);
+double power = 0;
+for (int i = 0; i < 8000; ++i) {
+  const double heard = one_channel(std::sin(2 * std::numbers::pi * hz * i / 8000));
 ```
 
 How much of a tone comes out, at six pitches:
@@ -110,39 +108,41 @@ How much of a tone comes out, at six pitches:
 3000 Hz    0 %
 ```
 
-`advance` checks the five numbers for each sample. Here they are constants, so the
-compiler checks them, and `evaluate` does the arithmetic alone. It hands back the output
-and the next state, and a sample that is infinite stays in that state for good: where one
-can come, ask `finite(result)` before you keep it.
-
-For many channels of sound, [`audio-process`](../audio-process/USAGE.md) has this loop
-ready.
-
 ## Change the filter while it runs
 
-Someone turns the tone knob, and the five numbers change in the middle of a sound. What
-the filter remembers belongs to the old ones, and is heard as a click. So keep the last
-two samples in and out as well:
+The device has gone on a journey, and the mains hum at 60 Hz now.
 
-<!-- example: examples/filter_switch.cpp#record -->
+<!-- example: examples/filter_heart.cpp#change -->
 ```cpp
-const double sample = std::sin(0.013 * i);
-const double output = advance(now, state, sample).value_or(0);
-record(history, sample, output);
+vtr::signal_filter::chain<1> clean{*europe};
+double worst = 0;
+for (int i = 0; i < 4000; ++i) {
+  const double t = i / rate, hum = i < 2000 ? 50 : 60;
+  if (i == 2000 && !clean.change({*america}))
+    return 1;
+  const double heart = std::exp(-200 * std::pow(std::fmod(t, 0.8) - 0.2, 2));
+  const double shown = clean(heart + 0.5 * std::sin(6.283185307179586 * hum * t));
+  if (i % 2000 > 500) // after the filter has settled
+    worst = std::max(worst, std::fabs(shown - heart));
+}
 ```
 
-(`history` is a `section_history`: `x1` and `x2` in, `y1` and `y2` out, 1 the newer.) At
-the change, let `project_state` work out what the new filter would remember, had it been
-given those samples:
-
-<!-- example: examples/filter_switch.cpp#project -->
-```cpp
-if (how == change::project)
-  state = project_state(now, history).value_or(filter::section_state{});
+<!-- output: examples/filter_heart.out -->
+```text
+off by 0.01 at most
 ```
 
-The largest step from one sample to the next, for a tone that rises by 0.013 a sample at
-its steepest, when a dark filter is changed for a bright one:
+`change` works out what the new filter would remember, had it been given the last samples,
+and goes on from there. Where the two do the same to a signal, as here for all but the
+hum, there is no step. What the new one takes away it has to learn first: for a moment the
+60 Hz come through, longer for a narrower notch. When the two are very different, as a
+dark sound and a bright one are, the change can be heard; `audio` fades from one to the
+other for that.
+
+If you keep the numbers and the state yourself, the parts are there as functions:
+`evaluate` for one sample, `advance` which checks all that it is given, and
+`project_state`, which `change` is made of. The largest step in a tone that rises by 0.013
+a sample, when a dark filter is changed for a bright one:
 
 <!-- output: examples/filter_switch.out -->
 ```text
@@ -151,19 +151,20 @@ a state of zero        0.897
 the state projected    0.061
 ```
 
-Much smaller, and still a bump: the two filters differ in how they pass this tone. When
-that is too much, fade from one to the other, as
-[`audio-transition`](../audio-transition/USAGE.md) does.
-
-The same call starts a filter that has already settled, without a swing at the beginning:
-for a sensor that stands at `level`, give a low-pass the history
+`project_state` also starts a filter that has already settled, without a swing at the
+beginning: for a sensor that stands at `level`, give a low-pass the history
 `{level, level, level, level}`, and a high-pass `{level, level, 0, 0}`.
 
 ## When it goes wrong
 
-`validate` looks at five numbers, and `advance` does so again for each sample. A sample
-that is refused leaves the state as it was: leave it out, and the next one goes through.
-`describe` has the reason in words:
+A sample that is infinite or no number is taken for silence, and `replaced()` counts it; the
+next one goes through as if nothing had been. So a loose wire does not stop the filter,
+and you can see that there is one.
+
+A filter that would grow louder without end is refused: the chain's constructor throws
+`vtr::invalid_argument`, and `change` returns the error and goes on with the old filter.
+`validate` asks beforehand, and `advance` returns the reason for each sample. `describe`
+has it in words:
 
 <!-- example: examples/filter_refused.cpp#refused -->
 ```cpp
@@ -192,25 +193,14 @@ compare a few outputs with the tool's.
 
 A filter is arithmetic: the same samples give the same output. Two tests find most
 mistakes: a constant 1, which a low-pass brings back to 1 and the notch above too, and a
-tone at the pitch you meant to take out. The functions are `constexpr`, so the first can
-be a `static_assert`.
+tone at the pitch you meant to take out.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The arithmetic is tested against an independent reference, and it asks nothing of the
-machine it runs on. It is a part for building filters more than a filter that you pick up
-and use.
+machine it runs on: a board without an operating system will do. Filters without feedback
+(FIR), which some designs want, are not in it.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};`
-  breaks 1: five magic numbers from another tool, wrong for each other sample rate.
-  Wanted: `notch(500, 50, 5)`, here or in `filter-design`, which has no notch either.
-- `states[s] = result.next;` breaks 1: carrying the state is the filter's work, and here
-  it is the program's. Wanted: `filter::chain<2> low_pass(sections);`, and
-  `low_pass(sample)`.
-- `record(history, sample, output);` breaks 1: four more numbers to keep for each sample,
-  for a change that may never come. Wanted: `low_pass.change(sections)`.
 - Held by the release check: `tests/section_test.cpp`.

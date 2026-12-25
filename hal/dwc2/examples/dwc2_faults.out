@@ -1,4 +1,4 @@
-it cannot reach the driver's memory
+the USB controller cannot reach the driver's memory
 started
 socket 2: timed out
 socket 3: I/O failure

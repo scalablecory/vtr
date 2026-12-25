@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A67.** `mutate.py --build-only N OUT` leaves the program built from entry N's mutant,
+  to look for an input that tells it from the original: done three times by hand. (From the
+  theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
   that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
   run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
@@ -637,6 +640,13 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
+  entries were called proven in a README before they had run. (From the 12m net-service
+  self-review, 2026-12-24, as I61 and N63.)
+- [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
+  not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
+  tests and said ok, since a test's command named its file inside one word
+  (`--mount /x.wasm=PATH`). (From the theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
   (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
   2026-12-24.)
@@ -1144,7 +1154,10 @@ Done:
   others. (From the F-outer self-review, 2026-12-23.)
 - [ ] **E27.** For the owner (the hooks are theirs): `tools/hooks/no_shell_edits.py`
   refused a shell write under `build/` (a local ledger, `build/ci-state/runs.json`),
-  which the working rules allow. (From the F-outer self-review, 2026-12-23.)
+  which the working rules allow. (From the F-outer self-review, 2026-12-23.) It misses `cp`
+  and `mv` onto a source file, by which a patch script's result got in, and refuses a
+  redirect to a scratch folder that starts with a shell variable. (From the blue-edge
+  self-review, 2026-12-24.)
 - [ ] **E64.** `check.py test NAME` does not build what the test's ctest fixtures run:
   with `wav_record` not built, `check.py test wav_meter_runs -p linux-clang` fails each
   time ("Unable to find build dependency", then "Failed test dependencies"), and the same
@@ -1186,6 +1199,14 @@ Done:
 - [ ] **E74.** `check.py test A,B` runs the names that it knows and fails at the end for the
   others; for a target that has a test `NAME_runs`, the message says so.
 - [ ] **E75.** `mutate.py --spec` runs the other entries when one does not build, and exits 1.
+- [ ] **E76.** `mutate.py --since REV --why` puts the reason before each entry (the entry,
+  its function, the file's scope, a build file) and `--reasons entry,function` chooses by
+  it: 196 entries were named after a batch, and 12 of them could have a new verdict. (From
+  the buses' self-review, 2026-12-24, as the next two.)
+- [ ] **E77.** `mutate.py --only new` that finds no uncommitted entry says that it ran
+  nothing, names `--only branch`, and does not end with 0.
+- [ ] **E78.** `tools/probe.py -p qemu-cortex-m` compiles a scratch file for a cross preset,
+  prints the sizes of named types, and runs it in QEMU with a given amount of memory.
 
 Done:
 
@@ -2074,6 +2095,7 @@ Done:
 
 - [ ] **I3.** A tools/fuzz/seed.py that writes binary seeds, since Write cannot. (From
   the F6 findings' self-review, 2026-12-13.)
+- [ ] **I61.** `campaign.py` prints how many corpus files its merge wrote, not their names.
 - [ ] **I60.** A command that replays a fuzz corpus against another commit's headers and
   lists the inputs whose result differs, to show a fault on old code in one step. (The Pi
   worker, 2026-12-23.)
@@ -2448,6 +2470,12 @@ Done:
   binary.)
 - [ ] **N60.** `frames.py list --nested --depth N`: "what is this frame made of" needs the
   first level only. (From the fat-defects self-review, 2026-12-24.)
+- [ ] **N64.** The text of a PDF, by page, for research from primary sources: nothing on the
+  PC reads one, and a worker wrote 120 lines to throw away. (From the blue-edge self-review,
+  2026-12-24.)
+- [ ] **N63.** Who switches over an enumeration: from a type to the files that name its
+  values, with those marked that `plan/claims.md` gives to somebody else. A new enumerator
+  held up a finished merge, since it forced a line in two claimed files.
 - [ ] **N62.** `probe.py` names the library that holds an undefined symbol, as `--link` wants
   it. (From the 12m setup-again self-review, 2026-12-24.)
 - [ ] **N61.** A check that no coroutine frame of the tree is 16 KB or larger with Clang.

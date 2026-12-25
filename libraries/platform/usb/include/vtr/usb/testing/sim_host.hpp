@@ -276,6 +276,8 @@ public:
     return {f_ != nullptr, enabled_, false, f_ ? f_->speed : usb::speed::full};
   }
   void set_port_reset(bool on);
+  // It never stops by itself, and takes transfers after a shutdown() too.
+  [[nodiscard]] static bool ready() noexcept { return true; }
 
   void submit(transfer& t) noexcept { q_.submit(t); }
   bool poll() noexcept;

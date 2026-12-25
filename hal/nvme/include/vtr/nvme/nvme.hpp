@@ -169,6 +169,18 @@ enum class namespace_error : std::uint8_t {
   bad_format, // the LBA format index is past the table, or its LBADS is not 9..16
   metadata,   // the format carries metadata (not supported)
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(namespace_error why) noexcept {
+  switch (why) {
+  case namespace_error::inactive:
+    return "there is no storage under this number";
+  case namespace_error::bad_format:
+    return "the drive says a block size that makes no sense";
+  case namespace_error::metadata:
+    return "the drive is formatted with extra bytes beside each block";
+  }
+  return "unknown error";
+}
 struct namespace_identity {     // Identify Namespace (NVM Command Set 4.1.5.1)
   std::uint64_t blocks = 0;     // NSZE
   std::uint32_t block_size = 0; // 2^LBADS of the format in use
@@ -209,6 +221,13 @@ struct config {
   std::uint32_t ready_polls = 4'000'000;
   std::uint32_t admin_polls = 4'000'000;
   std::uint32_t shutdown_polls = 1'000'000;
+
+  // Whether a drive could start with these: each wait looks at least once, and a transfer
+  // holds a block of the smallest size there is. (`init` answers a larger block than a
+  // transfer with transfer_too_small, since only the drive says its block size.)
+  [[nodiscard]] constexpr bool valid() const noexcept {
+    return max_transfer_bytes >= 512 && ready_polls != 0 && admin_polls != 0 && shutdown_polls != 0;
+  }
 };
 
 enum class init_error : std::uint8_t {
@@ -229,6 +248,44 @@ enum class init_error : std::uint8_t {
   doorbells_unmapped, // CAP.DSTRD puts the I/O queue's doorbells past the mapped registers
   transfer_too_small, // MDTS is smaller than one block of the namespace
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::absent:
+    return "no drive answers at its registers";
+  case init_error::no_nvm_command_set:
+    return "the drive does not store blocks: is it one of another kind?";
+  case init_error::no_4k_pages:
+    return "the drive cannot work with memory in pages of 4096 bytes";
+  case init_error::entry_size:
+    return "the drive takes commands of another size than the usual one";
+  case init_error::disable_timeout:
+    return "the drive does not stop, so that it can be started anew";
+  case init_error::ready_timeout:
+    return "the drive does not get ready in time: does it need longer after a power cut?";
+  case init_error::controller_fatal:
+    return "the drive reports a failure of its own";
+  case init_error::admin_timeout:
+    return "the drive got ready, and then did not answer a command in time";
+  case init_error::admin_failed:
+    return "the drive refused a command that it needs to start";
+  case init_error::no_namespace:
+    return "there is no storage on the drive, or not under this number";
+  case init_error::unsupported_format:
+    return "the drive is formatted with extra bytes beside each block";
+  case init_error::bad_format:
+    return "the drive says a block size that makes no sense";
+  case init_error::no_memory:
+    return "the memory is too small, not on a multiple of 4096, or out of the drive's reach";
+  case init_error::bad_capabilities:
+    return "the drive takes only one command at a time, which its standard does not allow";
+  case init_error::doorbells_unmapped:
+    return "too few of the drive's registers are mapped";
+  case init_error::transfer_too_small:
+    return "one transfer would be smaller than one block of the drive";
+  }
+  return "unknown error";
+}
 
 struct stats {
   std::uint64_t reads = 0, writes = 0, fua_writes = 0, flushes = 0, doorbells = 0,

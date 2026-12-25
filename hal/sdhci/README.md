@@ -46,17 +46,19 @@ Footprint gate: `sdhci_footprint`
 ## Files
 
 - `include/vtr/sdhci/sdhci.hpp`: register words and bits, `host`, `bcm2835_emmc`,
-  `sdio_slot`, `options`, `host_stats`, `init_error`.
+  `sdio_slot`, `options`, `host_stats`, `init_error` with its words (`describe`).
 - `include/vtr/sdhci/adma2.hpp`: ADMA2 as an option of `host`: the bus wrapper `adma2`,
   the descriptor table, the DMA mappings, `adma2_stats`.
 - `include/vtr/sdhci/detail/sdhci_impl.hpp`: the bodies of `host`'s operations (init,
   the clock and bus width, poll and its request steps, the line resets).
-- `tests/sim_sdhci.hpp`: the register model over `regs::sim_space` with an
-  `sd::testing::sim_card` or an `sdio::testing::sim_io_card` in its slot; it checks the
-  controller's rules (no command while inhibited, no data port access without buffer
-  ready, 32-bit accesses, resets) and walks an ADMA2 table.
-- `tests/bounce_dma.hpp`: the DMA domain it reaches memory through: a copy of each
-  mapping.
+- `include/vtr/sdhci/testing/sim_sdhci.hpp`, for this library's tests and a program's own
+  (bodies in `include/vtr/sdhci/testing/detail/sim_sdhci_impl.hpp`): the register model
+  over `regs::sim_space` with an `sd::testing::sim_card` or an
+  `sdio::testing::sim_io_card` in its slot; it checks the controller's rules (no command
+  while inhibited, no data port access without buffer ready, 32-bit accesses, resets) and
+  walks an ADMA2 table.
+- `include/vtr/sdhci/testing/bounce_dma.hpp`: the DMA domain it reaches memory through: a
+  copy of each mapping.
 - `tests/harness.hpp`: the card driver over the driver over the model, as a fixture.
 
 ## Ownership, cancellation, allocation

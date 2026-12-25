@@ -44,7 +44,14 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `tcp_connection_minimal_fuzz`, `_cubic_fuzz`, `_pacing_fuzz` | the same, in other builds (decision 0042) | `tcp` |
 | `virtio_used_ring_fuzz` | used-ring entries a hostile device writes (ids, lengths, index skew) | `virtio` |
 | `mdns_browse_fuzz` | messages and time steps into the table of a service browser | `mdns` |
+| `audio_chain_fuzz` | any form, settings and samples, in any pieces, through a chain of effects | `audio` |
+| `audio_player_fuzz` | sounds of any form and samples, and presses at any time, against a player that is asked in other pieces | `audio` |
+| `audio_meter_fuzz` | any form and samples through the loudness, the peak and the meter, in two ways of cutting | `audio-meter` |
+| `contour_enhancer_fuzz` | any rate, knobs, presses and samples through Contour and a held band | `contour` |
+| `wav_fuzz` | a WAV file, whole and in pieces, read, and written again | `wav` |
+| `audio_sample_fuzz` | bytes of any format in any pieces to samples and back | `audio-sample` |
 | `exfat_repair_fuzz`, `fat_repair_fuzz` | damage to a volume with known files, then a repair: files it did not touch survive | `exfat`, `fat` |
+| `studio_link_fuzz` | the part of an address that holds a theme: refused, or written and read back unchanged | `examples/theme-studio` |
 
 ## Results
 
@@ -99,8 +106,16 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `http3_server_fuzz` | 2026-12-23 | 120 | 7,506 | 2506 / 4863 | 232 | clean (new target; each input runs a whole handshake first, hence the few runs; the 6 hand-written seeds kept beside the merge) |
 | `quic_connection_fuzz` | 2026-12-23 | 120 | 4,708 | 1840 / 3438 | 177 | clean (new target, as above) |
 | `crypto_aead_fuzz` | 2026-12-24 | 60 | 217,294 | 284 / 649 | 109 | clean (Ryzen 9 5950X, 1 in parallel; `box` and `from_hex` added; hand-written seeds kept) |
+| `studio_link_fuzz` | 2026-12-24 | 120 | 3,852,358 | 350 / 765 | 149 | clean (new target; Ryzen 9 5950X, 1 in parallel; the 4 hand-written seeds kept) |
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
+| `wav_fuzz` | 2026-12-24 | 120 | 2,121,597 | 348 / 1171 | 235 | clean (same machine, 1 in parallel, as the next three; `from_bytes`, files without lengths and `to_bytes` added; hand-written seeds kept) |
+| `audio_sample_fuzz` | 2026-12-24 | 120 | 6,630,929 | 187 / 987 | 194 | clean (`decoder` and `dither` added; hand-written seeds kept) |
+| `audio_chain_fuzz` | 2026-12-24 | 120 | 118,673 | 697 / 2961 | - | FAILED (new target): a filter with a q of 1e-9 never settles, and its time came out as minus infinity; fixed, kept as the seed `widest_band_pass` |
+| `audio_chain_fuzz` | 2026-12-24 | 180 | 540,319 | 708 / 3518 | 691 | clean (after the fix; hand-written seeds kept) |
+| `audio_player_fuzz` | 2026-12-24 | 120 | 328,097 | 211 / 1147 | 292 | clean (new target, same machine, 1 in parallel, as the next two; hand-written seeds kept) |
+| `audio_meter_fuzz` | 2026-12-24 | 120 | 18,284 | 247 / 953 | 135 | clean (new target; few runs: rates above 48 kHz pass a low-pass of hundreds of samples; hand-written seeds kept) |
+| `contour_enhancer_fuzz` | 2026-12-24 | 120 | 130,785 | 565 / 2494 | 362 | clean (new target; hand-written seeds kept) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any

@@ -7,8 +7,8 @@ runs a QEMU test through `qemu-aarch64-kernel`).
 ## sdhci_test
 
 `tests/sdhci_test.cpp` (linux-gcc, linux-clang, linux-asan): every case runs over the
-register model (`tests/sim_sdhci.hpp`) and fails on any register access the core would
-refuse or any controller or card rule broken.
+register model (`vtr/sdhci/testing/sim_sdhci.hpp`) and fails on any register access the
+core would refuse or any controller or card rule broken.
 
 - Initialization and its failures; both clock dividers.
 - The time between two writes to Host Control or Clock Control: the model counts register
@@ -35,7 +35,7 @@ interrupt, and has the interrupt in 4-bit mode only with the clock on and no dat
 ## sdhci_adma2_test
 
 `tests/sdhci_adma2_test.cpp`: the driver with `adma2`, over the same model. Its controller
-sees only the copies that `tests/bounce_dma.hpp` makes when memory is mapped, so a buffer
+sees only the copies that `bounce_dma` makes when memory is mapped, so a buffer
 or a table that is written after its map, read before its unmap or used outside its
 mapping shows; it checks a store barrier before each command that starts DMA; and the
 fixture checks at its end that nothing is left mapped.

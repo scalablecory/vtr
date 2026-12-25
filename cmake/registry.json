@@ -36,7 +36,7 @@
                  "color", "theme", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
                  "partition", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "kept", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
-                 "signal-envelope", "gain-curve", "audio-dynamics",
+                 "signal-envelope", "gain-curve", "audio-dynamics", "audio",
                  "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "parse"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive"],
@@ -47,6 +47,7 @@
     "windows": ["allocators", "allocators-windows", "arena", "async-io", "buffer", "charconv", "color", "coro", "core", "crypto", "dhcp", "dns", "executor", "field-coding", "fmath", "http", "http2", "http3", "iocp", "ioring", "iphelper",
                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "theme", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide",
+                "audio", "audio-dynamics", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "wav",
                 "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto", "x509-windows"]
   },
   "windows_unported_tests": {

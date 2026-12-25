@@ -107,6 +107,28 @@ enum class blk_init_error : std::uint8_t {
   config_unstable, // the configuration generation kept changing while it was read
   bad_geometry     // a capacity of zero blocks, size_max below a block, or seg_max 0
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(blk_init_error why) noexcept {
+  switch (why) {
+  case blk_init_error::reset_timeout:
+    return "the disk does not answer";
+  case blk_init_error::no_version_1:
+    return "the disk is of a kind from before virtio 1.0";
+  case blk_init_error::features_rejected:
+    return "the disk refuses what it offered itself";
+  case blk_init_error::queue_unavailable:
+    return "the disk has no queue for requests";
+  case blk_init_error::no_memory:
+    return "there is too little memory for the rings, or none that the disk can reach";
+  case blk_init_error::vector_rejected:
+    return "the disk does not take the interrupt";
+  case blk_init_error::config_unstable:
+    return "the disk's description keeps changing while it is read";
+  case blk_init_error::bad_geometry:
+    return "the disk has no blocks, or does not take a whole one at a time";
+  }
+  return "unknown error";
+}
 
 inline constexpr unsigned blk_config_read_attempts = 100;
 

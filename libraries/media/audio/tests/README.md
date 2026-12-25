@@ -1,0 +1,68 @@
+# audio tests
+
+The evidence behind the Verification summary in `../README.md`.
+
+## audio_effects_test
+
+`tests/audio_effects_test.cpp`, 10 cases. Each filter on a sine, measured after it has
+settled, against `response_db`, which `filter-design` tests against the analog formulas.
+The compressor's curve on sines, with 0 dB for one that touches full scale; its times to
+63 % of the way; its gain, which stands still under a steady bass. The first refused and
+the last accepted value of each setting. The sentence of each refusal, whole.
+
+## audio_chain_test
+
+`tests/audio_chain_test.cpp`, 15 cases. One sound in blocks of 1, 8, 65 and 85, and 1000
+frames, compared bit for bit, with settings that change at the same frames. NaN,
+infinities and what grows beyond `float`, through 32 effects too. What the program's own
+effect is given, and what it returns. `operator new` is replaced and fails the test if the
+audio thread's calls reach it, the player's and the held band's too; each of them is
+`noexcept` by the compiler. A sound that dies away ends in exact zeros.
+
+## audio_change_test
+
+`tests/audio_change_test.cpp`, 12 cases. A filter that was changed against one that had
+been running all along, on 50 Hz, 30 Hz, 41 Hz and a constant offset, from four phases
+each: the difference is under a thousandth of the sound's peak (-60 dB), and the case
+fails if the worst is under -80 dB, so that the bound means something. The frame at which
+a new filter is first heard; the 10 s at most, also for a filter that never settles;
+wishes that wait or are taken back; the largest step between two samples during a change
+against the sound's own.
+
+## audio_chain_fuzz
+
+`fuzz/audio_chain_fuzz.cpp`: a form, settings and samples of any bits, in any pieces,
+against a second chain that gets the sound in one piece. Its first campaign found a filter
+with a q of 1e-9, whose time to settle came out as minus infinity: the change was heard at
+once. The input is the seed `widest_band_pass`.
+
+## audio_band_test
+
+`tests/audio_band_test.cpp`, 14 cases. A tone in the band goes down as the threshold, the
+ratio and the most say, worked out from the settings; the threshold is the compressor's. What
+is quiet passes bit for bit, and tones outside the band stay. A changed band against one that
+always ran so, and a slow one, which goes on from how far it is down. Sounds of 1e162, whose
+power no `double` can hold, and sounds that die away to exact zeros. A setting that cannot be
+is refused by name.
+
+## audio_player_test
+
+`tests/audio_player_test.cpp`, 15 cases. At every place of a fade the squares of both weights
+add up to one. A press at any place of a fade, with any sound, makes no larger step between
+two samples than the sounds do. Four sounds at once, and a fifth that waits. The seam of a
+loop, an empty sound, mono in stereo, and what does not fit.
+
+## audio_loudness_test
+
+`tests/audio_loudness_test.cpp`, 4 cases: a sound turned by the difference to -16 LUFS is
+measured at -16, each reason for having no loudness, named channels, and the highest peak.
+The meters themselves are held to the standard's numbers by `audio-meter`'s tests.
+
+## audio_player_fuzz
+
+`fuzz/audio_player_fuzz.cpp`: sounds of any bits and lengths and presses in any order,
+against a second player that fills other blocks.
+
+## Mutations
+
+`tests/mutations.json`, run with `tools/mutate.py --spec`.

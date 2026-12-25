@@ -1,0 +1,9 @@
+48000 samples a second:
+  clean.wav: 2.0 seconds
+11025 samples a second:
+  concert.wav: the high shelf at 8000 Hz needs more than 16000 samples a second, and this sound has 11025
+cut off:
+  clean.wav: 1.5 seconds
+  concert.wav ends too early: clean.wav has what was there
+no recording:
+  concert.wav: there is no such file

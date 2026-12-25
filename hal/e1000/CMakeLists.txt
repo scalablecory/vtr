@@ -20,8 +20,3 @@ vtr_example(NAME e1000_faults SOURCES examples/e1000_faults.cpp examples/card_be
 # Booted by guides_e1000_qemu (platforms/x86_64-uefi).
 vtr_example(NAME e1000_pc SOURCES examples/e1000_pc.cpp examples/socket_check.hpp
   DEPS e1000 executor ethernet pools pci x86_64 BOARD x86_64)
-foreach(t e1000_writeback_fuzz e1000_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()

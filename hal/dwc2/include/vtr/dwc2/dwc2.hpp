@@ -188,6 +188,22 @@ enum class init_error : std::uint8_t {
   mode_timeout,  // the core did not switch to host mode
   no_memory,     // the domain could not map the channel buffers
 };
+// `why` in words for the person who runs the program.
+[[nodiscard]] constexpr const char* describe(init_error why) noexcept {
+  switch (why) {
+  case init_error::no_device:
+    return "no USB controller of this kind is at this address, or it has no power";
+  case init_error::unsupported:
+    return "the USB controller cannot fetch data from memory by itself";
+  case init_error::reset_timeout:
+    return "the USB controller does not come out of its reset";
+  case init_error::mode_timeout:
+    return "the USB controller does not become the host: is it wired as a device?";
+  case init_error::no_memory:
+    return "the USB controller cannot reach the driver's memory";
+  }
+  return "unknown error";
+}
 
 struct host_stats {
   std::uint64_t transfers = 0, stages = 0;

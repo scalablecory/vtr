@@ -72,18 +72,26 @@ public:
     category_options options{};
     hex avoid[palette::most]{};
     std::size_t avoided = 0;
+    bool wide = false;
+    bool readable = true; // some lightness has the contrasts for every member
 
     [[nodiscard]] constexpr category_look view() const noexcept {
-      return {options, {avoid, avoided}};
+      return {options, {avoid, avoided}, wide};
     }
   };
-  static constexpr set_look look_of(const addition& set, const palette& theme) noexcept {
+  static constexpr set_look look_of(const addition& set, const palette& theme,
+                                    bool wide = false) noexcept {
     constexpr by_mode<double> usual_lightness{0.62, 0.74};
     constexpr double blue = 250; // for a brand without a hue
     const tone brand = tone_of(theme.value[0]);
     set_look out;
-    out.options =
-        set.how.options.settled(usual_lightness[theme.shown], brand[1] == 0 ? blue : brand[2]);
+    for (const role& each : set.how.avoid)
+      for (const hex one : theme.of(theme.meant(each, role::single, 0)))
+        if (out.avoided < palette::most)
+          out.avoid[out.avoided++] = one;
+    out.wide = wide;
+    out.options = set.how.options.settled(usual_lightness[theme.shown],
+                                          brand[1] == 0 ? blue : brand[2], wide);
     needed_contrasts needed;
     for (const need& each : set.how.needs)
       if (each.is_contrast())
@@ -91,10 +99,8 @@ public:
                    each.contrast_at(theme.wanted));
     if (!needed.empty())
       out.options = readable_on(out.options, needed);
-    for (const role& each : set.how.avoid)
-      for (const hex one : theme.of(theme.meant(each, role::single, 0)))
-        if (out.avoided < palette::most)
-          out.avoid[out.avoided++] = one;
+    int first = 0;
+    out.readable = !wide || needed.empty() || is_readable_on(out.options, needed, first);
     return out;
   }
   // The colors of a choice from it.
@@ -110,8 +116,17 @@ public:
   }
   static constexpr both_sets place_sets(const addition& set, const palette& light,
                                         const palette& dark) noexcept {
+    const set_look in_light = look_of(set, light), in_dark = look_of(set, dark);
+    if (spreads(set.how.options, in_light.avoided)) {
+      const set_look wide_light = look_of(set, light, true), wide_dark = look_of(set, dark, true);
+      const category_wheel wide =
+          category_wheel(set.who.count, wide_light.view()).with(wide_dark.view());
+      if (const category_choice best = wide.best_of_all();
+          best.good && wide_light.readable && wide_dark.readable)
+        return sets_of(set, wide, best);
+    }
     const category_wheel wheel =
-        category_wheel(set.who.count, look_of(set, light).view()).with(look_of(set, dark).view());
+        category_wheel(set.who.count, in_light.view()).with(in_dark.view());
     return sets_of(set, wheel, wheel.choose());
   }
   // Puts the colors of a set in the theme.

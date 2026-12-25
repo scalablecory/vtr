@@ -2,9 +2,8 @@
 // over the register model (whose own packet stepping is part of the time: this measures
 // the driver plus a model, a ceiling, not a board's number), and the stage programming
 // alone (a zero-length OUT, one packet).
-#include "sim_dwc2.hpp"
-
 #include <vtr/bench/bench.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 using namespace vtr;

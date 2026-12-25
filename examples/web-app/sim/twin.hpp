@@ -21,7 +21,7 @@
 //
 // The board is the build's (host.hpp): built with VTR_WEB_APP_SIM_E1000E or
 // VTR_WEB_APP_SIM_IGB (m1_sim_e1000e, m1_sim_igb), the twin runs the Intel driver of the
-// image of that name over its register model (hal/e1000/tests/sim_nic.hpp) in place of
+// image of that name over its register model (vtr/e1000/testing/sim_nic.hpp) in place of
 // virtio-net, without segmentation offload (the driver offers none) or checksum vouching;
 // with VTR_WEB_APP_SIM_GEM (m1_sim_gem) the zcu102 kernel image's GEM and PHY drivers and
 // link path; with VTR_WEB_APP_BOARD_RPI_3B or _ZERO_2W (m1_sim_rpi_3b, m1_sim_rpi_zero_2w)

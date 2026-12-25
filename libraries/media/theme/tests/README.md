@@ -55,9 +55,11 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
   contrasts, over brand colors, and a moved accent with at least 3 of contrast. The
   exception: sixty members, of which two are one color, against twenty-four, which fit.
   One color with no hue left ends on the color it was to keep clear of, with a remark.
-- Six lanes of a display beside three statuses, for four brands in both modes.
+- Six lanes of a display beside three statuses, for four brands in both modes. Two to six
+  chart colors beside four, for 54 brands at the standard level, and two to five at the
+  high one: no vision takes one for a status. A stagger that was asked for is kept.
 - `repair`: past a nearer shade that breaks another pair, and refused when every shade
-  does.
+  does. Of one remark or finding: a shade that brings no other, while others stay.
 
 ## theme_css_test
 

@@ -3,11 +3,10 @@
 // sent as one packet each), and the driver receives until they are used up. Whatever the
 // device sends, a delivered frame is 14 to 1514 bytes and fits its lease, and the run is
 // bounded (no spin on a hostile transfer).
-#include "sim_lan95xx.hpp"
-
 #include <cstdlib>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
+#include <vtr/lan95xx/testing/sim_lan95xx.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
 #include <vtr/usb/enumerate.hpp>

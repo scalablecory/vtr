@@ -2,11 +2,10 @@
 // ringing the doorbell, taking the completion by phase and resuming the caller, against
 // the simulated controller (whose copy to its RAM disk is included). A 4 KiB read, a
 // 4 KiB write, and a 16 KiB write from a misaligned start (a PRP list).
-#include "sim_controller.hpp"
-
 #include <vtr/bench/bench.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/nvme/nvme.hpp>
+#include <vtr/nvme/testing/sim_controller.hpp>
 
 using namespace vtr;
 using driver = nvme::device<nvme::testing::sim_controller, nvme::testing::host_dma>;

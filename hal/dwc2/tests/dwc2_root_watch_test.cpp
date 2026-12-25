@@ -1,12 +1,11 @@
 // usb::root_watcher over the DWC2 model, whose controller is itself its one root port: the
 // contract (vtr/usb/testing/root_watch.hpp) with one run() and with two.
-#include "sim_dwc2.hpp"
-
 #include <array>
 #include <memory>
 #include <string>
 #include <vtr/allocators/testing/refused_frames.hpp>
 #include <vtr/dwc2/dwc2.hpp>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>

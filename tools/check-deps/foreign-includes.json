@@ -7,20 +7,12 @@
   ],
   "allowed": [
     "examples/https/CMakeLists.txt -> libraries/security/tls/examples",
-    "examples/web-app/cmake/intel.cmake -> hal/e1000/tests",
-    "examples/web-app/cmake/kernel.cmake -> hal/cadence/tests",
-    "examples/web-app/cmake/kernel.cmake -> libraries/net/phy/tests",
-    "examples/web-app/cmake/twins.cmake -> hal/dwc2/tests",
-    "examples/web-app/cmake/twins.cmake -> hal/lan95xx/tests",
-    "examples/web-app/cmake/twins.cmake -> hal/sdhci/tests",
     "examples/web-app/cmake/twins.cmake -> hal/virtio/tests",
-    "hal/cadence/CMakeLists.txt -> libraries/net/phy/tests",
     "libraries/net/quic/CMakeLists.txt -> libraries/security/tls/examples",
     "libraries/net/quic/tests/tls_test.cpp -> libraries/security/tls/tests/harness.hpp",
     "libraries/security/tls-stream/CMakeLists.txt -> libraries/security/tls/examples",
     "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/examples",
     "libraries/security/x509-crypto/CMakeLists.txt -> libraries/security/x509/tests",
-    "platforms/aarch64-kernel/CMakeLists.txt -> libraries/platform/devicetree/tests",
-    "platforms/rpi-3b/CMakeLists.txt -> hal/sdhci/tests"
+    "platforms/aarch64-kernel/CMakeLists.txt -> libraries/platform/devicetree/tests"
   ]
 }

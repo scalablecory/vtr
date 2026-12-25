@@ -76,7 +76,7 @@ template <const category_wheel& Wheel>
 inline constexpr category_choice attempted<Wheel, 0> = Wheel.attempt(0);
 template <const category_wheel& Wheel, int Which = 0>
 consteval const category_choice& best_attempt() {
-  if constexpr (attempted<Wheel, Which>.good || Which + 1 == Wheel.attempts())
+  if constexpr (attempted<Wheel, Which>.ends || Which + 1 == Wheel.attempts())
     return attempted<Wheel, Which>;
   else
     return best_attempt<Wheel, Which + 1>();
@@ -93,13 +93,32 @@ consteval const category_choice& chosen() {
 }
 // The colors of a set, chosen once for both modes, given the themes before it: what
 // derivation::place_sets gives.
-template <const addition& Set, const palette& Light, const palette& Dark>
-struct placement {
-  static constexpr derivation::set_look in_light = derivation::look_of(Set, Light);
-  static constexpr derivation::set_look in_dark = derivation::look_of(Set, Dark);
+template <const addition& Set, const palette& Light, const palette& Dark, bool Wide>
+struct wheel_for {
+  static constexpr derivation::set_look in_light = derivation::look_of(Set, Light, Wide);
+  static constexpr derivation::set_look in_dark = derivation::look_of(Set, Dark, Wide);
   static constexpr category_wheel half{Set.who.count, in_light.view()};
   static constexpr category_wheel wheel = half.with(in_dark.view());
-  static constexpr both_sets both = derivation::sets_of(Set, wheel, chosen<wheel>());
+};
+template <const addition& Set, const palette& Light, const palette& Dark>
+struct placement {
+  using usual = wheel_for<Set, Light, Dark, false>;
+  using wide = wheel_for<Set, Light, Dark, true>;
+  static consteval bool is_wide() {
+    if constexpr (!spreads(Set.how.options, usual::in_light.avoided))
+      return false;
+    else if constexpr (!wide::in_light.readable || !wide::in_dark.readable)
+      return false;
+    else
+      return best_attempt<wide::wheel>().good;
+  }
+  static consteval both_sets place() {
+    if constexpr (is_wide())
+      return derivation::sets_of(Set, wide::wheel, best_attempt<wide::wheel>());
+    else
+      return derivation::sets_of(Set, usual::wheel, chosen<usual::wheel>());
+  }
+  static constexpr both_sets both = place();
 };
 
 template <const recipe& Recipe, const palette& Colors, int Part>

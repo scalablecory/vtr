@@ -432,31 +432,19 @@ the lamp is off
 
 ## When it goes wrong
 
-`init` returns what is wrong with the device. For a disk:
+`init` returns what is wrong with the device, and `describe` says it in words for the
+person who runs the program:
 
 <!-- example: examples/virtio_faults.cpp#why -->
 ```cpp
-const char* why(virtio::blk_init_error e) {
-  using enum virtio::blk_init_error;
-  switch (e) {
-  case reset_timeout:
-    return "the device does not answer";
-  case no_version_1:
-    return "a device from before virtio 1.0";
-  case bad_geometry:
-    return "a disk of no size, or one that takes no whole block at a time";
-  case no_memory:
-    return "too little memory for the rings, or none that the device can reach";
-  case vector_rejected:
-    return "the device does not take the interrupt";
-  default: // features_rejected, queue_unavailable, config_unstable
-    return "the device breaks the virtio rules";
-  }
+if (const auto started = disk.init(device, dma, rings, {}); !started) {
+  std::printf("no disk: %s\n", describe(started.error()));
+  return;
 }
 ```
 
-The card's `init` has the same kinds and a few of its own, in `virtio::init_error`; its
-`no_buffers` is a pool that gives nothing.
+It works in the same way for the card, whose `init` has errors of its own, in
+`virtio::init_error`.
 
 Later, a failed read, write or flush throws a `vtr::failure`. After a failed write or
 flush, write again what you wrote since the last flush that succeeded. Reading the block
@@ -516,7 +504,7 @@ another's:   somebody else's disk, left alone
 worn:        I/O failure, after 0 s
 read-only:   read-only, after 0 s
 silent:      closed, after 30 s
-dead:        no disk: the device does not answer
+dead:        no disk: the disk does not answer
 ```
 
 The read of the worn disk failed, and the disk serves the next request. The silent one is
@@ -602,8 +590,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   in the object.
 - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: each program lists
   the numbers of the devices that this library knows. Wanted: `virtio::is_disk(device)`.
-- `return "the device breaks the virtio rules";` breaks 2: the errors of `init` have names
-  and no text. Wanted: `describe(started.error())`.
 - `disk.shutdown();` breaks 4: a request has no time limit, and a disk that has given up
   tells nobody, so each program needs a guard like this one. Wanted:
   `{.vector = 0, .time_limit = seconds(30)}`, and an interrupt for the device's trouble.

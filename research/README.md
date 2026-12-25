@@ -7,6 +7,7 @@ kept where the code and plan can cite it. How a document here states its sources
 | Path | What it holds | How to query it |
 |---|---|---|
 | [`benchmarks/`](benchmarks/) | Published comparisons against tuned alternatives, with their machine, load and method (`m2.md`, decision 0030) | by file |
+| [`blue-edge-in-oklch.md`](blue-edge-in-oklch.md) | Why a picker that shows the strongest color at each Oklch hue has a hard edge at blue: the gamut's side runs along a line of one hue; the condition for any gamut, seven color spaces and observers' data compared, and the remedies | read it; `blue-edge-in-oklch/blue_edge.py` prints its numbers (15 s) and draws its figures |
 | [`build-and-test-time.md`](build-and-test-time.md) | Where build and test time goes (ccache misses, whole-tree builds, header costs, `-O0` tests, configure) and the proposed fixes, measured with their load | read the section; each number gives its command |
 | [`core-cache/`](core-cache/) | What a block costs that one thread takes and another frees: the removed library `core-cache`, vtr's default pool, malloc (decision 0040's second amendment) | `handover.cpp`'s first lines give its commands |
 | [`coverage.md`](coverage.md) | Code coverage of the M1-path libraries, and the reason for each uncovered error path | `tools/coverage/coverage.py` reproduces it |

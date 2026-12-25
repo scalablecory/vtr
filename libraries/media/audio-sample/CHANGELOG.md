@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- `decoder`, for bytes that are cut anywhere; `dither`, and `encode` with it, which refuses
+  no sample; `name(format)`; `sound`, `form`, `layout`, `mono` and `stereo`; the units
+  `hertz`, `decibels`, `lufs` and `duration` with their literals (decision 0247 items 3, 4
+  and 7). A new hazard: the noise of `dither` is no secret.
 - `describe(error)`: why a block was refused, for the person who runs the program.
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace the
   example that only called the API. The README has the common sections; its hazards are

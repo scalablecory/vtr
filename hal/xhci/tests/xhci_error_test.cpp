@@ -6,7 +6,14 @@
 // and shutdown with transfers in flight.
 #include "fixture.hpp"
 
+#include <vtr/testing/error_texts.hpp>
+
 using namespace xt;
+
+TEST_CASE("xhci: each error of init has words") {
+  using xhci::init_error;
+  CHECK_EQ(testing::error_text_fault(init_error::no_device, init_error::no_memory), "");
+}
 
 namespace {
 

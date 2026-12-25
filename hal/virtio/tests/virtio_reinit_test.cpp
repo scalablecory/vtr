@@ -1,5 +1,5 @@
 // virtio-net's init called again: on a driver that runs, with the next device, and after a
-// device of several pairs has failed.
+// device of several pairs has failed; and the words for what init answers.
 #include "net_fixture.hpp"
 #include "sim_device.hpp"
 
@@ -8,6 +8,7 @@
 #include <optional>
 #include <vtr/coro/task.hpp>
 #include <vtr/pools/buffer_pool.hpp>
+#include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/virtio/net.hpp>
 
@@ -16,6 +17,11 @@ using virtio::testing::host_dma;
 using virtio::testing::sim_net_device;
 using driver = virtio::testing::net_driver;
 using fixture = virtio::testing::net_fixture;
+
+TEST_CASE("virtio: each error of init has words") {
+  using virtio::init_error;
+  CHECK_EQ(vtr::testing::error_text_fault(init_error::no_version_1, init_error::bad_queue), "");
+}
 
 TEST_CASE("virtio: a device that left the bus gives its buffers back, and init refuses it") {
   for (const bool seen : {false, true}) { // by link_changed(), whose status says NEEDS_RESET

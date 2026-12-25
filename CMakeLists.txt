@@ -18,6 +18,7 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
     vtr_require(${c})
   endforeach()
   add_subdirectory(tests/wasm)
+  add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
   return()
 endif()
 
@@ -85,10 +86,11 @@ if(VTR_FREESTANDING)
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp
     tests/freestanding/bus_probe.cpp tests/freestanding/http3_probe.cpp
     tests/freestanding/storage_probe.cpp tests/freestanding/x509_probe.cpp
-    tests/freestanding/log_probe.cpp)
+    tests/freestanding/log_probe.cpp tests/freestanding/audio_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
-    vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_warnings vtr_profile)
+    vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_audio vtr_gain_curve vtr_signal_envelope vtr_wav
+    vtr_audio_transition vtr_contour vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform
   # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).
@@ -393,6 +395,7 @@ endif()
 # Cross-library tests (tests/README.md).
 if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
   add_subdirectory(examples/contour-wav "${CMAKE_BINARY_DIR}/vtr/contour-wav")
+  add_subdirectory(examples/theme-studio "${CMAKE_BINARY_DIR}/vtr/theme-studio")
 endif()
 if(NOT VTR_FREESTANDING)
   add_subdirectory(tests/consumer)

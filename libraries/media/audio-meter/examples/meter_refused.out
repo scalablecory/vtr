@@ -1,2 +1,6 @@
-frame 2 left out, channel 1: a sample is infinite, or not a number
-measured: 2 frames, peak 0.50
+a click: the sound is too quiet or too short to have a loudness
+silence: the sound is too quiet or too short to have a loudness
+a film: with more than two channels, it has to be said which loudspeaker each is for
+a toy: this meter does not measure sounds of this sample rate
+the film: -15.4 LUFS
+1 sample was no number, and is silence
