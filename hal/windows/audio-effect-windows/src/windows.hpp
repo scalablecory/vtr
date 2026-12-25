@@ -19,6 +19,7 @@
 #include <servprov.h>
 // Above, the order counts.
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <new>
 #include <utility>
@@ -69,6 +70,25 @@ public:
 
 private:
   Face* to_ = nullptr;
+};
+
+// How many objects of this DLL somebody may still hold, and locks of its class factory: while
+// there is one, the DLL stays (DllCanUnloadNow). An object counts from before anybody has it
+// until its memory is given back, so it does that in its `operator new` and `operator delete`.
+inline constinit std::atomic<long> alive{0};
+
+// The two for an object on the heap.
+struct counts_as_alive {
+  static void* operator new(std::size_t bytes, const std::nothrow_t&) noexcept {
+    void* const made = ::operator new(bytes, std::nothrow);
+    alive += made != nullptr;
+    return made;
+  }
+  static void operator delete(void* at) noexcept {
+    ::operator delete(at);
+    --alive;
+  }
+  static void operator delete(void* at, const std::nothrow_t&) noexcept { operator delete(at); }
 };
 
 // A lock without a constructor to run or memory to take: writers of the settings.

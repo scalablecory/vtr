@@ -243,8 +243,9 @@ the owner.
       `IAudioSystemEffects3` and `IAudioProcessingObjectNotifications`, with the class
       factory. What holds:
       - The real-time call takes no lock, allocates nothing, waits for nothing and touches
-        no pageable memory, code included. The chain's storage is taken when the format is
-        locked. `contour` allocates nothing already.
+        no pageable memory: the chain, the object and the DLL are locked while a format is,
+        and where Windows refuses that, the log says so. The chain's storage is taken when
+        the format is locked. `contour` allocates nothing already.
       - No exception leaves a COM method: a failure is an `HRESULT`, and an audio thread
         that cannot go on passes the sound through unchanged. Windows turns effects off for
         an output after ten failures, so a refusal is told apart from a fault.
@@ -258,6 +259,10 @@ the owner.
             reference is not known.
       - [ ] An effect that began with a setting that it cannot have stays off until the
             output starts anew, also when the knob is turned back.
+      - [x] The review of 2026-12-25 (`plan/reviews/2026-12-25-audio-effect-windows.md`):
+            AEW-01 to AEW-11 and AEW-13 to AEW-15 fixed, each with a test. AEW-12 (`Reset`
+            keeps the tail) stays, as a hazard in the README with its reason. Of AEW-16, off
+            needs no memory for a chain any more; the rest are hazards in the README.
 - [ ] The knobs: bass, treble and `hold` in decibels, kept in the CAPX property store, so
       that they last over a restart, and turned while music plays without a click, by the
       chain's own ramps. On and off through `IAudioSystemEffects3`, by which Windows can
@@ -266,9 +271,14 @@ the owner.
       a command-line program that sets them comes first.
       - [x] The knobs, the strength, on and off, from the store's interface to the audio
             thread, and `settings<Effect>` for a program, against a store of the test's.
-      - [ ] `default_output()`, which gives a program the store of a real output, and
-            whether a program without administrator rights may write there.
-      - [ ] The command-line program.
+      - [x] `default_output()`, `outputs()` and `installed()`: the outputs of a computer,
+            read only, for `settings`.
+      - [ ] The store of a real output has not been opened: it needs the installed effect.
+            With it, whether a program without administrator rights may write there.
+      - [x] The command-line program, `contour.exe`: `status`, the knobs, strength, on and
+            off, for an output by its name. It installs nothing.
+      - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), after
+            the experiment on the virtual machine.
       - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
 - [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
@@ -282,7 +292,8 @@ the owner.
       the output as it was. The removal is written and tested before the installation.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
       - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
-      - [ ] The listener's, with the program that installs.
+      - [x] The listener's as a draft, in the README of `examples/contour-windows`.
+      - [ ] The listener's, true: with the program that installs, and tried in Windows.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights, and is only for after the virtual machine); Microsoft's signature,

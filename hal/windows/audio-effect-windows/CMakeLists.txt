@@ -15,6 +15,11 @@ if(VTR_BUILD_EXAMPLES OR VTR_BUILD_TESTS)
   # Beside the programs that load it.
   vtr_audio_effect(NAME night SOURCES examples/night.cpp VERSION 1.0)
 endif()
+if(VTR_BUILD_TESTS)
+  # The same with what must not be in it, which the test's engine refuses.
+  vtr_audio_effect(NAME night_with_manifest SOURCES examples/night.cpp VERSION 1.0)
+  target_link_libraries(night_with_manifest PRIVATE -Wl,/MANIFEST:EMBED)
+endif()
 vtr_test(NAME audio_effect_settings_test SOURCES tests/audio_effect_windows_settings_test.cpp
   DEPS audio-effect-windows)
 vtr_test(NAME audio_effect_output_test SOURCES tests/audio_effect_windows_output_test.cpp
@@ -31,8 +36,13 @@ foreach(user IN ITEMS audio_effect_settings_test audio_effect_night_try
     add_dependencies(${user} night)
   endif()
 endforeach()
+if(TARGET audio_effect_settings_test)
+  add_dependencies(audio_effect_settings_test night_with_manifest)
+endif()
 vtr_benchmark(NAME audio_effect_windows_bench SOURCES benchmarks/audio_effect_windows_bench.cpp
   DEPS audio-effect-windows)
-# It must end with the watch's status, and its words.
+# Both must end with the watch's status, and its words.
+vtr_example(NAME audio_effect_rude_log SOURCES tests/audio_effect_windows_rude_log.cpp
+  DEPS audio-effect-windows OUTPUT tests/audio_effect_windows_rude_log.out STATUS 3)
 vtr_example(NAME audio_effect_rude SOURCES tests/audio_effect_windows_rude.cpp
   DEPS audio-effect-windows OUTPUT tests/audio_effect_windows_rude.out STATUS 3)

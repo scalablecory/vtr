@@ -2577,8 +2577,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
         the virtual machine.
       - "Installing: no INF files, no signature, no program that does it" breaks 4: wanted
         `install.hpp`, after that run.
-      - `audio_effect::settings<night> settings(engine.store());` breaks 3: wanted the
-        store of a real output, by `default_output()`.
+      - "It throws until the effect is installed" breaks 3: `default_output()` exists, and
+        wanted is a run with the store of a real output, without administrator rights.
       - Holds 1: a struct, two lines and a line of CMake are the whole DLL.
       - Holds 2: what goes wrong is an exception with a sentence, or a line in the log.
       - Holds 5: no example reaches inside the library or works around a defect.
