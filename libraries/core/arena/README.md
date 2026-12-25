@@ -46,11 +46,12 @@ API: `vtr/arena/arena.hpp` (`arena`, `arena_array`, `page_supply`, `arena_stats`
 (`testing::room_for`). `arena_memory` is an older name of `page_supply`.
 
 Examples: `examples/arena_example.cpp` (a server's notes, in its packets' pool),
-`examples/arena_large.cpp` (a piece larger than a buffer), `examples/arena_guests.cpp` (a
-list of unknown length over `gheap`, and a broken line taken back),
-`examples/arena_room.cpp` (a room on the stack first), `examples/arena_order.cpp` (limits
-on what strangers take), `examples/arena_late.cpp` (text kept too long) and
-`examples/arena_guests_test.cpp` (a test that refuses each allocation).
+`examples/arena_large.cpp` (a piece larger than a buffer), `examples/arena_pieces.cpp` (a
+struct, its text and its list), `examples/arena_guests.cpp` (a list of unknown length over
+`gheap`, and a broken line taken back), `examples/arena_room.cpp` (a room on the stack
+first), `examples/arena_order.cpp` (limits on what strangers take),
+`examples/arena_late.cpp` (text kept too long) and `examples/arena_guests_test.cpp` (a
+test that refuses each allocation).
 
 Untrusted input: none.
 Footprint gate: `arena_footprint`.

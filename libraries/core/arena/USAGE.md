@@ -205,6 +205,32 @@ An arena cannot be copied or moved, so pass it by reference.
 | `allocate(bytes)` | a `void*` to raw bytes, right for any ordinary type | `if (!it)` |
 | `arena_vector<T>`: `push_back`, `append`, `reserve` | a list that grows | `if (!list.push_back(x))`, and the list is as it was |
 
+The first three together, for a cinema:
+
+<!-- example: examples/arena_pieces.cpp#booking -->
+```cpp
+struct booking {
+  std::string_view film;
+  std::span<int> seats;
+};
+
+// Null: there is no memory. What was taken by then goes back with the rest.
+booking* book(alloc::arena& notes, std::string_view film, int first_seat, std::size_t people) {
+  const auto title = notes.copy(film); // the caller's text may change now
+  const auto seats = notes.make_array<int>(people);
+  if (!title || !seats)
+    return nullptr;
+  for (int& seat : seats)
+    seat = first_seat++;
+  return notes.make<booking>(*title, seats);
+}
+```
+
+<!-- output: examples/arena_pieces.out -->
+```text
+Metropolis: 41 42 43
+```
+
 For text that you want to change, take a `make_array<char>`, or an `arena_vector<char>`,
 whose `append` takes text: a literal, a `std::string`, a `string_view`. A `char` array that
 you fill yourself does not compile there, because nobody knows how much of it is text; pass

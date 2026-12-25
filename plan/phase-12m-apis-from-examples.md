@@ -436,7 +436,13 @@ Each batch of 12l appends its components' items under its own heading below.
         `only`, with no default.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
       call, the pool says how many are out, and old bytes do not look new. Decision 0251.
-      The target example is the guide's first, `pools_example.cpp`.
+      Target example: examples/pools_example.cpp, the guide's first.
+      - "An object pool is slow in random order." breaks 4: wanted one that is never
+        slower than the general heap.
+      - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
+      - Holds 2: an empty lease or handle is the one answer for "none left".
+      - Holds 3: `buffer_pool&` takes a pool that grows and one that does not.
+      - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `letter.append(text)`, for text and bytes (`vtr::lease`).
   - [x] `envelopes.in_use()`, as an object pool has `live()`.
   - [x] A Debug build overwrites what comes back.

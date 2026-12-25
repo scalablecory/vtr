@@ -17,7 +17,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   taken and given back 483 to 4643, an 8 KiB run 463 to 8706, and a rewind of 16 pieces 178
   to 215. Other builds have no code for it.
 - `rewind` to a mark of another arena, empty or not, panics where the header says so.
-- A usage guide (`USAGE.md`) and seven examples whose output is tested. The per-test list
+- A usage guide (`USAGE.md`) and eight examples whose output is tested. The per-test list
   moved from the README to `tests/README.md`.
 - Known hazards, now in the README:
   "What the arena handed out dangles silently after a release."

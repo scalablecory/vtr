@@ -8,8 +8,9 @@ vtr_test(NAME arena_from_test SOURCES tests/arena_from_test.cpp DEPS arena)
 vtr_test(NAME arena_vector_test SOURCES tests/arena_vector_test.cpp DEPS arena)
 vtr_test(NAME arena_late_test SOURCES tests/arena_late_test.cpp DEPS arena)
 # make<T>, make_array<T> and arena_vector<T> of a type with a destructor must not compile,
-# failing with their own diagnostic (tests/arena_make_refused.cpp; case 0, a trivially destructible type, must
-# compile). The include directories and definitions are the test's, in a response file.
+# failing with their own diagnostic (tests/arena_make_refused.cpp; case 0, a trivially
+# destructible type, must compile). The include directories and definitions are the test's,
+# in a response file.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING AND TARGET arena_test)
   set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/arena_make_refused_flags.rsp)
   set(refused_includes "$<TARGET_PROPERTY:arena_test,INCLUDE_DIRECTORIES>")
@@ -38,6 +39,8 @@ vtr_example(NAME arena_large SOURCES examples/arena_large.cpp DEPS arena
 # The guide's example of a heap is the one that a reader on Linux would take.
 vtr_example(NAME arena_guests SOURCES examples/arena_guests.cpp examples/guest_list.hpp
   DEPS arena gheap-linux OUTPUT examples/arena_guests.out)
+vtr_example(NAME arena_pieces SOURCES examples/arena_pieces.cpp DEPS arena
+  OUTPUT examples/arena_pieces.out)
 vtr_example(NAME arena_room SOURCES examples/arena_room.cpp DEPS arena
   OUTPUT examples/arena_room.out FOOTPRINT arena)
 vtr_example(NAME arena_order SOURCES examples/arena_order.cpp DEPS arena
