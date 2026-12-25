@@ -33,7 +33,8 @@ vtr_fuzz(NAME studio_link_fuzz SOURCES fuzz/link_fuzz.cpp ${studio_sources}
 if(VTR_BUILD_TESTS)
   set(snippets ${CMAKE_CURRENT_SOURCE_DIR}/tests/snippets.txt)
   set(shard ${CMAKE_CURRENT_SOURCE_DIR}/tests/snippet_shard.py)
-  target_compile_definitions(studio_snippet_test PRIVATE STUDIO_SNIPPETS="${snippets}")
+  target_compile_definitions(studio_snippet_test PRIVATE STUDIO_SNIPPETS="${snippets}"
+    STUDIO_SNIPPETS_NOW="${CMAKE_CURRENT_BINARY_DIR}/snippets_now.txt")
   foreach(n RANGE 1 6)
     set(written ${CMAKE_CURRENT_BINARY_DIR}/compiled_snippets_${n}.cpp)
     add_custom_command(OUTPUT ${written} DEPENDS ${shard} ${snippets} VERBATIM

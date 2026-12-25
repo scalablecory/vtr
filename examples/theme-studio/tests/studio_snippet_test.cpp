@@ -68,11 +68,11 @@ TEST_CASE("the snippets are those of snippets.txt, which compilers and the page 
   CHECK(same);
   if (same)
     return;
-  std::FILE* const out = std::fopen("snippets.txt", "wb");
+  std::FILE* const out = std::fopen(STUDIO_SNIPPETS_NOW, "wb");
   REQUIRE(out != nullptr);
   std::fwrite(now.data(), 1, now.size(), out);
   std::fclose(out);
-  std::puts("wrote what they are now to snippets.txt in the working directory");
+  std::puts("wrote what they are now to " STUDIO_SNIPPETS_NOW);
 }
 
 TEST_CASE("the snippets that are compiled have every kind of line, and some have faults") {

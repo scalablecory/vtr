@@ -490,6 +490,14 @@ TEST_CASE("a stagger that was asked for is kept beside several colors") {
   CHECK(lightest_from_darkest(theme::distinct()) > 0.2);
   CHECK(lightest_from_darkest(theme::distinct({.stagger = 0.05})) < 0.11);
   CHECK(lightest_from_darkest(theme::categories()) < 0.01);
+  // The colors, too, are those of a set that is not tried any wider.
+  const theme::role_set four{"four", 4};
+  const auto kept = theme::distinct({.stagger = 0.05}).clear_of({success, warning, danger, info});
+  const auto colors = theme::derive(plain.add(four, kept), light);
+  int others = 0, i = 0;
+  for (const unsigned code : {0x8976cdu, 0xab9520u, 0x00ae8du, 0xaf537fu})
+    others += colors.all(four)[i++].code != code;
+  CHECK_EQ(others, 0);
 }
 
 TEST_CASE("info is checked against the other status colors") {
