@@ -1929,6 +1929,11 @@ line), each part's absence still proven by a footprint gate.
       - [ ] mdns's `probe_sent` is not tested for a probe whose send fails (the
             responder's `--step_` branch): no case of `mdns6_test` makes a probe's send
             fail, so a mutant telling the observer there survives.
+      - [ ] In the twin, 10 concurrent plain requests did not all complete within 120 s
+            (the async log's worker, 2026-12-24; not investigated). A showcase of
+            concurrency needs many requests at once to finish: find whether the twin's
+            fixture, the server's connection limit or a stall is the cause, and add a
+            twin case that runs N concurrent requests to completion with a bound.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
