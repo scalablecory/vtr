@@ -78,16 +78,20 @@ Three things make this more than a second set of numbers:
   in any space and pixel format, 10 bits or floats, for a program that draws by itself.
 
 ### The sheet
-- **11. Two formats**: `format::hex`, the default, whose sheets for today's themes are the
-  same byte for byte, and `format::oklch`. Numbers go through `vtr::charconv`.
-- **12. `format::oklch` for an sRGB theme** prints what each role was before its rounding.
+- **11. Two formats**: a sheet has the colors of the theme that it is given.
+  `css_sheet<colors>` of a `checked` theme is in hex, as before to the byte;
+  `css_sheet<exact>` of a `theme::unrounded<look>` is in `oklch()`, and `derive_unrounded`
+  gives `write_css` the same at run time. The alternative, a format among the options of a
+  sheet, would give the writer a theme that it has to derive again. Numbers go through
+  `vtr::charconv`, as whole steps of the last digit.
+- **12. An sRGB theme in `oklch()`** has what each role was before its rounding.
   It falls back to the decimals of its hex when it does not round to that hex, or when a
   rule fails with it; where those miss a contrast by the last digit, the lightness goes
   one such digit on. A given color always has the decimals of its hex: `#6d28d9` is
   `oklch(0.49067 0.24123 292.581)`, and a browser makes `#6d28d9` of it.
 - **13. The unrounded values cost only who asks**: they belong to an engine type of their
-  own (a hex and its tone), which a sheet in `oklch()` instantiates. A framebuffer or a
-  terminal has the engine of today.
+  own (a hex and its tone), which `unrounded` instantiates, in a header of its own. A
+  framebuffer, a terminal or a sheet in hex has the engine of today.
 - **14. Wide themes are written in `oklch()` in both formats**, behind `color-gamut`, and
   in the hex format behind `@supports(color:oklch(0 0 0))` too. Not in `color(rec2020 …)`:
   that name has two transfer functions, the older one of a camera in the browsers of today
@@ -241,4 +245,12 @@ inline constexpr theme::checked<look> colors;
   a busy machine: Clang 20 takes 3.0 s for sRGB, 6.3 s with P3 and 9.0 s with Rec. 2020;
   GCC 14 takes 1.5, 2.9 and 4.4 s. Of a theme that asks much, with P3: 12.4 s for 6.1 s,
   and 5.9 s for 3.0 s. Items 6, 7 and 12 are not in these.
-- Not measured: the footprint, the compile time of `format::oklch`, and light above white.
+- **The same as built** (items 11 to 13): 20,000 random seeds, both modes. At most four
+  rounds, 38 texts moved by a last digit, and no contrast missed. All 16,777,216 hex
+  colors come back from their decimals. A plain theme compiles as before (Clang 3.7 s, GCC
+  2.0 s with its sheet) and with `unrounded` in 7.7 and 3.4 s; Clang's limit is no nearer.
+- **A browser's rounding** (Edge 159, headless): of 120,000 channels of random `oklch()`
+  colors 1,423 were painted one step of 255 beside the exact rounding, on a canvas and as
+  a background alike, and of 109,644 hex colors in their decimals 217, all with a red of 1
+  to 13. So item 12's last sentence holds for nearly every color, and for `#6d28d9`.
+- Not measured: the footprint of a wide theme, and light above white.

@@ -1,7 +1,10 @@
 // Programs that must not compile, each for the reason that its test expects to read in the
-// compiler's message (CMakeLists.txt). Cases 0 and 12 compile.
+// compiler's message (CMakeLists.txt). Cases 0, 12 and 14 compile.
 #include <vtr/theme/checked.hpp>
 #include <vtr/theme/css.hpp>
+#if VTR_CASE >= 14
+#include <vtr/theme/unrounded.hpp>
+#endif
 
 namespace theme = vtr::theme;
 using namespace theme::roles;
@@ -26,7 +29,7 @@ constexpr auto changed = theme::from(0x6d28d9)
 // Remarks are refused where there are any: this theme has one, in the dark.
 constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
 [[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;
-#elif VTR_CASE == 12 // compiles
+#elif VTR_CASE == 12 || VTR_CASE == 14 // compiles, and so does its style sheet in oklch()
 // Much for one constant expression: at this contrast most colors move, with a green brand
 // `info` too, and eight colors to keep clear of leave a set few hues.
 constexpr theme::role_set eight{"eight", 8};
@@ -38,7 +41,7 @@ constexpr auto look =
                        .clear_of({danger, success, warning, info, accent, second, brand, partner})
                        .readable_on({surface, raised, ground, track}))
         .add(eight, theme::distinct().clear_of(danger).readable_on({surface, track}));
-#elif VTR_CASE == 1  // an override that is hard to read
+#elif VTR_CASE == 1 || VTR_CASE == 15  // an override that is hard to read
 constexpr auto look = theme::from(0x6d28d9).with(text_soft, 0x9a9a9a);
 #elif VTR_CASE == 2  // a member of a set of the program's own, against the promise of its rule
 constexpr auto look = theme::from(0x6d28d9)
@@ -65,7 +68,9 @@ constexpr theme::hex unread = theme::checked<look, theme::dark>::colors.value[0]
 constexpr auto look = theme::from(0x6d28d9).add(lane, theme::categories());
 #endif
 
-#if VTR_CASE != 9
+#if VTR_CASE >= 14
+constexpr theme::unrounded<look> colors;
+#elif VTR_CASE != 9
 constexpr theme::checked<look> colors;
 #endif
 
@@ -78,4 +83,6 @@ constexpr theme::hex missing = colors[track][theme::light];
 constexpr theme::hex fifth = colors[lane[4]][theme::light];
 #elif VTR_CASE == 8 // a style sheet of a role that the theme does not have
 constexpr auto sheet = theme::css_sheet<colors, accent, nowhere>;
+#elif VTR_CASE == 14
+inline constexpr auto sheet = theme::css_sheet<colors>;
 #endif

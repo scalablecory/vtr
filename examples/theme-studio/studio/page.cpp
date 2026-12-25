@@ -10,6 +10,7 @@
 #include <vtr/color/hex.hpp>
 #include <vtr/theme/css.hpp>
 #include <vtr/theme/derive.hpp>
+#include <vtr/theme/unrounded.hpp>
 #include <vtr/wasm/module.hpp>
 
 #include "design.hpp"
@@ -86,6 +87,7 @@ VTR_WASM_EXPORT(set_chart) void set_chart(int members) {
     studio::chart(now, members);
 }
 VTR_WASM_EXPORT(set_pinned) void set_pinned(int pinned) { now.pinned = pinned != 0; }
+VTR_WASM_EXPORT(set_unrounded) void set_unrounded(int unrounded) { now.unrounded = unrounded != 0; }
 // Gives the role that the text names a color, in form 0 or 1, or in both, 2.
 VTR_WASM_EXPORT(give) int give(unsigned length, int form, unsigned code) {
   const studio::named_role* const who = studio::find_role(shared.received(length));
@@ -108,9 +110,11 @@ VTR_WASM_EXPORT(read_link) int read_link(unsigned length) {
   const auto sent = studio::read_link(shared.received(length));
   return sent ? use(*sent) : 0;
 }
-// The same for a snippet. After 0, the line where it stops being one, and the reason.
+// The same for a snippet, which says nothing of the style sheet: that stays as it was. After 0,
+// the line where it stops being one, and the reason.
 VTR_WASM_EXPORT(read_snippet) int read_snippet(unsigned length) {
   last_paste = studio::read_snippet(shared.received(length));
+  last_paste.read.what.unrounded = now.unrounded;
   return last_paste.why.length == 0 ? use(last_paste.read) : 0;
 }
 VTR_WASM_EXPORT(paste_line) int paste_line() { return last_paste.line; }
@@ -164,11 +168,19 @@ VTR_WASM_EXPORT(harmony) int harmony() {
 VTR_WASM_EXPORT(high_contrast) int high_contrast() { return now.look.wanted == theme::level::high; }
 VTR_WASM_EXPORT(charted) int charted() { return now.charted; }
 VTR_WASM_EXPORT(pinned) int pinned() { return now.pinned; }
+VTR_WASM_EXPORT(unrounded) int unrounded() { return now.unrounded; }
 
 VTR_WASM_EXPORT(snippet) unsigned snippet(unsigned, int parts) {
   return answer(studio::write_snippet(now, now.pinned ? fingerprint() : 0, parts != 0));
 }
-VTR_WASM_EXPORT(sheet) unsigned sheet(unsigned) {
+// The style sheet with 24-bit colors, and with the same before their rounding: the lines of both
+// are in one order.
+VTR_WASM_EXPORT(sheet) unsigned sheet(unsigned, int in_oklch) {
+  if (in_oklch != 0) {
+    const auto exact = theme::derive_unrounded(whole);
+    return static_cast<unsigned>(
+        theme::write_css({shared.data(), shared.size()}, exact.in_light, exact.in_dark));
+  }
   const theme::by_mode<theme::palette> own = theme::derive(whole);
   return static_cast<unsigned>(
       theme::write_css({shared.data(), shared.size()}, own.in_light, own.in_dark));

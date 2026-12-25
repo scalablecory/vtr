@@ -1,5 +1,6 @@
 // What a person has decided in the studio, and the changes that they can make to it. Every part
-// of a design can be written in a snippet (snippet.hpp) and in a link (link.hpp).
+// of a design can be written in a link (link.hpp), and all but how the style sheet is written in
+// a snippet (snippet.hpp).
 #pragma once
 
 #include <string_view>
@@ -25,6 +26,7 @@ struct design {
   theme::recipe look = theme::from(first_seed); // never with additions: `built` makes the one
   int charted = 0;                              // members of `series`; 0 for no such set
   bool pinned = false;                          // the snippet has the fingerprint of the seeds
+  bool unrounded = false;                       // the style sheet has the colors in oklch()
 
   static constexpr std::uint32_t first_seed = 0x6d5dfc; // the library has no remark on it
 
