@@ -49,9 +49,10 @@ hello-web changes.
 
 ## Publish it
 
-`.github/workflows/website.yml` builds the site on GitHub, tests it there and publishes it. A
-person starts it: Actions, website, Run workflow, on `main`. It needs one setting, once:
-Settings, Pages, Source: "GitHub Actions".
+`.github/workflows/website.yml` builds the site on GitHub, tests it there and publishes
+it. A person starts it: Actions, website, Run workflow, on `main`. It needs one setting,
+once: Settings, Pages, Source: "GitHub Actions". When a run fails, `logs-and-pictures` at
+the foot of its page has the tests' logs and how the pages look there, for five days.
 
 ## Files
 
@@ -72,8 +73,10 @@ Settings, Pages, Source: "GitHub Actions".
   and over the hues, the way into the studio, a snippet copied and pasted there, that a
   chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
   pixels wide, what is asked for from where, the links.
+- `website_page_test_wide`: the same with the widest letters that a system comes with, a
+  fifth wider than Windows'.
 - `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
   is seen, and what the browser tells a screen reader.
 
-Not tested: another browser than Chromium's, a real screen reader, and the fonts of other
-systems, with which lines break elsewhere. Mutations are in `tests/mutations.json`.
+Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
+`tests/mutations.json`.

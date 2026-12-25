@@ -28,6 +28,8 @@ MODE_LIST = ('{C18E2F7E-933D-4965-B7D1-1EEF228D2AF3}', '{98951333-B9CD-48B1-A0A3
              '{FC1CFC9B-B9D6-4CFA-B5E0-4BB2166878B2}')
 TEXT, LIST, NUMBER, PATH = '0', '0x00010000', '0x00010001', '0x00020000'
 LIST_APPEND = '0x00010008'
+KEY_ONLY = '0x00000010'
+STORES = ('Default', 'User', 'Volatile')
 FORMS = ('pack-efx', 'pack-mfx', 'card')
 
 
@@ -152,6 +154,11 @@ def extension(effect, card=None):
                   # Appended, so that the effects of others stay in the list.
                   _add('FX\\0', f'{FX},15', LIST_APPEND, effect.id),
                   _add('FX\\0', f'{MODES},7', LIST_APPEND, *MODE_LIST)]
+        # Where the effect's settings are kept. Without these keys Windows opens no store for
+        # them (0x80070490, "element not found"), neither to a program nor to the effect.
+        context = f'FX\\0\\{effect.id}'
+        lines += [_add(context, f'{FX},0', TEXT, ANY_OUTPUT)]
+        lines += [f'HKR,"{context}\\{name}",,{KEY_ONLY}' for name in STORES]
     return '\n'.join(lines + _tail(effect))
 
 

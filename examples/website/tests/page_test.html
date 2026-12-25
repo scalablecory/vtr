@@ -5,18 +5,20 @@
 <iframe id="page" src="/vtr/"></iframe>
 <iframe id="studio"></iframe>
 <script type="module">
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "the first page");
 const page = frame.contentWindow, doc = page.document;
+await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
 const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
 
+say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // ---- the program and its screen
 const options = all("button.option");
 const option = (starts) => options.find((each) => each.textContent.startsWith(starts));
