@@ -42,6 +42,11 @@ constexpr rule status(double hue, by_mode<double> lightness, by_mode<double> chr
       .seen_on(surfaces);
 }
 
+// A little of a fill on `surface`. Text is readable on it, though no page needs that: on one
+// of a middling color, where only white is readable or only black, it keeps `text_of` possible.
+constexpr rule tint_of(role fill, by_mode<double> part) noexcept {
+  return mix(roles::surface, fill, part).carries(roles::text);
+}
 // A fill's hue as text, readable on the surfaces and on its own tint.
 constexpr rule text_of(role fill, role tint) noexcept {
   return like(fill).readable_on({roles::ground, roles::surface, roles::raised, tint});
@@ -58,11 +63,16 @@ inline constexpr double invisible = 0.03;
 } // namespace detail
 
 // The library's rules. The recipe gives `brand` and `partner`, which come first.
+//
+// Of the three surfaces, first in the table, those that a recipe does not override follow the
+// one it does (detail/surfaces.hpp); the numbers here are for a recipe that overrides none.
 inline constexpr detail::core_rule core_rules[] = {
     {roles::ground, detail::neutral({0.972, 0.165}, {0.006, 0.014})},
     {roles::surface, detail::neutral({0.988, 0.205}, {0.003, 0.016})},
     {roles::raised, detail::neutral({1.0, 0.25}, {0.0, 0.018})},
-    {roles::text, detail::neutral({0.21, 0.955}, {0.025, 0.006})},
+    // The contrast is there already, but on a page of a color that somebody gave.
+    {roles::text,
+     detail::neutral({0.21, 0.955}, {0.025, 0.006}).readable_on(detail::surfaces, for_text)},
     {roles::text_soft,
      mix(roles::surface, roles::text, {0.74, 0.78}).readable_on(detail::surfaces, for_text)},
     // WCAG's ratio flatters light text on black, so the dark theme's goes beyond it.
@@ -77,45 +87,51 @@ inline constexpr detail::core_rule core_rules[] = {
     {roles::on_accent, ink_on(roles::accent)},
     {roles::accent_hover, step(roles::accent, roles::on_accent, detail::hover)},
     {roles::accent_active, step(roles::accent, roles::on_accent, detail::active)},
-    {roles::accent_tint, mix(roles::surface, roles::accent, detail::tint)},
+    {roles::accent_tint, detail::tint_of(roles::accent, detail::tint)},
     {roles::accent_text, detail::text_of(roles::accent, roles::accent_tint)},
     {roles::second, like(roles::partner).seen_on(detail::surfaces)},
     {roles::on_second, ink_on(roles::second)},
     {roles::second_hover, step(roles::second, roles::on_second, detail::hover)},
     {roles::second_active, step(roles::second, roles::on_second, detail::active)},
-    {roles::second_tint, mix(roles::surface, roles::second, detail::tint)},
+    {roles::second_tint, detail::tint_of(roles::second, detail::tint)},
     {roles::second_text, detail::text_of(roles::second, roles::second_tint)},
     {roles::focus, like(roles::accent).readable_on(detail::surfaces, for_marks)},
 
-    {roles::success, detail::status(150, {0.55, 0.69}, {0.14, 0.16})},
+    // Each status is apart from those before it, and from a later one when the recipe gives it:
+    // whichever of the four somebody chooses, the others make room.
+    {roles::success,
+     detail::status(150, {0.55, 0.69}, {0.14, 0.16})
+         .apart_from({roles::warning, roles::danger, roles::info}, detail::told_apart_with_room)},
     {roles::on_success, ink_on(roles::success)},
-    {roles::success_tint, mix(roles::surface, roles::success, detail::tint)},
+    {roles::success_tint, detail::tint_of(roles::success, detail::tint)},
     {roles::success_text, detail::text_of(roles::success, roles::success_tint)},
-    {roles::warning, detail::status(78, {0.80, 0.83}, {0.16, 0.155})},
+    {roles::warning,
+     detail::status(78, {0.80, 0.83}, {0.16, 0.155})
+         .apart_from({roles::success, roles::danger, roles::info}, detail::told_apart_with_room)},
     {roles::on_warning, ink_on(roles::warning)},
-    {roles::warning_tint, mix(roles::surface, roles::warning, 0.16)},
+    {roles::warning_tint, detail::tint_of(roles::warning, 0.16)},
     {roles::warning_text, detail::text_of(roles::warning, roles::warning_tint)},
     {roles::danger,
      detail::status(detail::danger_hue, {0.475, 0.57}, {0.19, 0.21})
          .turned_from({roles::brand, roles::warning})
-         .apart_from({roles::success, roles::warning}, detail::told_apart_with_room)},
+         .apart_from({roles::success, roles::warning, roles::info}, detail::told_apart_with_room)},
     {roles::on_danger, ink_on(roles::danger)},
     {roles::danger_hover, step(roles::danger, roles::on_danger, detail::hover)},
     {roles::danger_active, step(roles::danger, roles::on_danger, detail::active)},
-    {roles::danger_tint, mix(roles::surface, roles::danger, detail::tint)},
+    {roles::danger_tint, detail::tint_of(roles::danger, detail::tint)},
     {roles::danger_text, detail::text_of(roles::danger, roles::danger_tint)},
     // Darker or lighter than `success` by what it takes to be apart from it.
     {roles::info, detail::status(245, {0.488, 0.728}, 0.13)
                       .apart_from({roles::success, roles::warning, roles::danger},
                                   detail::told_apart_with_room)},
     {roles::on_info, ink_on(roles::info)},
-    {roles::info_tint, mix(roles::surface, roles::info, detail::tint)},
+    {roles::info_tint, detail::tint_of(roles::info, detail::tint)},
     {roles::info_text, detail::text_of(roles::info, roles::info_tint)},
 };
 
-// What every theme must satisfy, beside the recipe's own requirements.
+// What every theme must satisfy, beside the recipe's own requirements. One more is not in the
+// table: of two surfaces that the recipe gives, the one in front is not the darker one.
 inline constexpr requirement core_requirements[] = {
-    in_order(detail::surfaces),
     contrast(roles::text, detail::surfaces),
     contrast(roles::text_soft, detail::surfaces),
     contrast(roles::text_faint, detail::surfaces),

@@ -1,9 +1,20 @@
-ground       #0e0d14 -> #000000
-surface      #17161e
-accent       #6d28d9
-second       #c79200 -> #ffb300
-on-second    #1e1403 -> #1f1403
-danger       #d7272c -> #b00020
-danger-hover #c5041b -> #c2222f
-danger-text  #f84b48 -> #ed5153
-success      #3fb663
+light
+  ground       #f6f5fa -> #ffffff
+  surface      #fbfbfd -> #ffffff
+  border       #dcdce0 -> #e0dfe1
+  accent       #6d28d9
+  second       #c79200 -> #ffb300
+  danger       #ae0718 -> #b00020
+  danger-hover #990012 -> #9a001b
+  danger-text  #ae0718 -> #b00020
+  success      #1c8742
+dark
+  ground       #0e0d14 -> #000000
+  surface      #17161e
+  border       #2e2d35
+  accent       #6d28d9
+  second       #c79200 -> #ffb300
+  danger       #d7272c -> #b00020
+  danger-hover #c5041b -> #c2222f
+  danger-text  #f84b48 -> #ed5153
+  success      #3fb663

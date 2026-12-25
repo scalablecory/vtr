@@ -15,7 +15,10 @@
 //
 // Overrides (`with`):
 // - an overridden role has the color given, always; a rule that reads the role follows it;
-// - what is derived earlier, or from something else, stays as it is;
+// - of `ground`, `surface` and `raised`, those not given take their place around the given one:
+//   on a white page the cards and menus are white, on a dark one they are each a little lighter;
+// - `success`, `warning`, `danger` and `info` make room for the one that is given;
+// - what else is derived earlier, or from something else, stays as it is;
 // - the color is checked like any other and never adjusted.
 #pragma once
 

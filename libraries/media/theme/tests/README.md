@@ -20,7 +20,9 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 - The seeds unchanged; where each harmony puts the partner; a grey brand; the accent's
   three reasons to move; hover and active in both modes; the red of danger beside a red
   brand.
-- Overrides: what follows and what stays, one mode over both, any order.
+- Hover and pressed go the same way from a yellow, a pale pink, a green, white and black.
+- Overrides: what follows and what stays, one mode over both, any order; where two of the
+  surfaces go when the third is given, or the third when two are.
 - Additions: each rule builder, what several calls ask together, sets of sets, categories
   on a ground.
 - The hue of each member of a set in light and dark, over 150 brand colors, sizes 2 to 8
@@ -34,6 +36,9 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 
 - Each kind of finding from a recipe that breaks one thing, and its line of text;
   exemptions by role, set and member; what a rule promised, checked of an override.
+- Eighteen page colors (editors', style sheets', black, white, middling ones) for each of
+  the three surfaces in both modes, over six brands, without a finding; the status colors
+  of two well-known palettes; that a finding names what the program gave.
 - Each remark, and when it is left out.
 - `carries`: the text checked on a color of the program's own, with an override of either;
   the remark for a color that says nothing of what it is for, and none after `carries`,

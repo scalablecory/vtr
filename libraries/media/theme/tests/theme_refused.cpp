@@ -16,7 +16,12 @@ constexpr auto look = theme::from(0x6d28d9)
                           .add(lane, theme::categories().readable_on(track, theme::for_marks))
                           .expect(0x7d9e8796);
 // The fingerprint is that of the seeds, also where an override changes what follows from them.
-constexpr auto changed = theme::from(0x6d28d9).with(danger, 0x7a0019).expect(0x7d9e8796);
+// A page and a danger of one's own are ordinary things to ask.
+constexpr auto changed = theme::from(0x6d28d9)
+                             .with(theme::light, ground, 0xffffff)
+                             .with(theme::dark, ground, 0x282a36)
+                             .with(danger, 0xff5555)
+                             .expect(0x7d9e8796);
 [[maybe_unused]] constexpr theme::checked<changed> changed_colors;
 // Remarks are refused where there are any: this theme has one, in the dark.
 constexpr auto quiet = theme::from(0x6d28d9).no_remarks();

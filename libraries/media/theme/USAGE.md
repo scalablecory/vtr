@@ -54,7 +54,9 @@ The names in `roles` say what a color is for. The ones you need first:
 
 - `ground`, `surface`, `raised`: the page, a card on it, and a menu above that;
 - `text`, `text_soft`, `text_faint`: three strengths, all readable; `disabled` is not;
-- `accent`, `on_accent`, `accent_hover`, `accent_active`: the main button and its label;
+- `accent`, `on_accent`, `accent_hover`, `accent_active`: the main button and its label. It
+  has your color, or a shade of it where yours would be lost on the page, as a dark brown
+  is in the dark theme; `brand` is always yours exactly;
 - `second` and its like: another button, in the partner of your color;
 - `success`, `warning`, `danger`, `info`: each with `on_`, `_tint` and `_text`, as in
   `danger_text`, which is for `ground`, `surface`, `raised` and `danger_tint`;
@@ -94,38 +96,55 @@ remarks as a list, call `theme::remarks`, as in
 
 ## Put your own colors where they matter
 
-A logo has two colors, warning labels have a red that legal chose, and the dark mode is
-for an OLED screen. Give those three, and the rest makes room for them.
+A logo has two colors, warning labels have a red that legal chose, the page is white, and
+black at night for an OLED screen. Give those, and the rest makes room for them.
 
 <!-- example: examples/theme_brand.cpp#look -->
 ```cpp
 constexpr auto look = theme::from(0x6d28d9)
                           .partner(0xffb300)                    // the second color of the logo
                           .with(danger, 0xb00020)               // the red of our warning labels
+                          .with(theme::light, ground, 0xffffff) // a white page
                           .with(theme::dark, ground, 0x000000); // black, for an OLED screen
-constexpr theme::checked<look, theme::dark> night;
+constexpr theme::checked<look> colors;
 ```
 
-The dark theme before and after:
+Before and after:
 
 <!-- output: examples/theme_brand.out -->
 ```text
-ground       #0e0d14 -> #000000
-surface      #17161e
-accent       #6d28d9
-second       #c79200 -> #ffb300
-on-second    #1e1403 -> #1f1403
-danger       #d7272c -> #b00020
-danger-hover #c5041b -> #c2222f
-danger-text  #f84b48 -> #ed5153
-success      #3fb663
+light
+  ground       #f6f5fa -> #ffffff
+  surface      #fbfbfd -> #ffffff
+  border       #dcdce0 -> #e0dfe1
+  accent       #6d28d9
+  second       #c79200 -> #ffb300
+  danger       #ae0718 -> #b00020
+  danger-hover #990012 -> #9a001b
+  danger-text  #ae0718 -> #b00020
+  success      #1c8742
+dark
+  ground       #0e0d14 -> #000000
+  surface      #17161e
+  border       #2e2d35
+  accent       #6d28d9
+  second       #c79200 -> #ffb300
+  danger       #d7272c -> #b00020
+  danger-hover #c5041b -> #c2222f
+  danger-text  #f84b48 -> #ed5153
+  success      #3fb663
 ```
 
 A color given with `with` is used exactly. The brand and the partner are kept as `brand`
 and `partner`; `accent` and `second` are those colors unless they would not stand out or
-could carry no text. What comes from a color follows: the red's hover is now a lighter
-version of your red. What does not come from it stays, as `surface` did when `ground` went
-black.
+could carry no text. What comes from a color follows: at night the red's hover is now a
+lighter version of your red.
+
+A page of your own is one line. The card and the menu follow it, whichever of `ground`,
+`surface` and `raised` you give: on a white page they are white too, and `border` tells
+them apart; on the grey of an editor, such as `0x282a36`, each is a little lighter, in the
+same hue. The black page left them as they were, since they were lighter already. In the
+same way `success`, `warning`, `danger` and `info` make room for the one that you give.
 
 "Readable" here means that it meets WCAG's 4.5. On a dark ground that ratio is generous,
 so the library's quiet text goes beyond it; your own color on black may pass and still be
@@ -337,14 +356,17 @@ recipe, GCC says
 `static assertion failed: light theme: text-soft #9a9a9a on ground #f6f5fa: contrast 2.59,
 needs 4.5; #707070 has it`
 
-The offered shade settles that pair, and is for the first role named; if you changed the
-second, change that back. Or say that you mean it: `.exempt(text_soft, ground)` leaves out
-that one pair.
+The offered shade settles that pair, and is for the color that you gave; where that is the
+second of the two, the error names it again. Or say that you mean it:
+`.exempt(text_soft, ground)` leaves out that one pair.
 
 A role that the theme does not have, or a color with seven digits, stops the compiler too,
 with `the_theme_has_no_such_role_add_it_to_the_recipe` or `a_color_has_six_digits` in the
 error. A color with three digits does not: C++ cannot see how many there were, so `0xfff`
 is the blue `#000fff`. Write all six.
+
+A theme is in sRGB. A color from outside it, such as the strongest red of a Display P3
+picker, is refused too, and the error has the nearest one that sRGB has.
 
 At run time nothing fails or throws: `check` returns the findings, and an editor can offer
 the way out:

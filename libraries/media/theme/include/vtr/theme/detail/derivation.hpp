@@ -7,6 +7,7 @@
 #include <vtr/theme/categories.hpp>
 #include <vtr/theme/core_rules.hpp>
 #include <vtr/theme/detail/demands.hpp>
+#include <vtr/theme/detail/surfaces.hpp>
 #include <vtr/theme/harmony.hpp>
 #include <vtr/theme/palette.hpp>
 #include <vtr/theme/recipe.hpp>
@@ -60,6 +61,10 @@ public:
     constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
     for (int i = rules * part / core_parts; i < rules * (part + 1) / core_parts; ++i)
       put(core_rules[i].who, color(core_rules[i].how, role::single));
+    if (part == 0) {
+      static_assert(rules / core_parts >= surface_count, "the surfaces are derived in part 0");
+      follow_surfaces();
+    }
   }
 
   // What the rule of a set asks in one theme, given that theme as it is before the set.
@@ -116,6 +121,22 @@ public:
   }
 
 private:
+  // The surfaces that the program did not give go where those it gave put them.
+  constexpr void follow_surfaces() noexcept {
+    surface_colors all;
+    double lightness[surface_count]{};
+    for (int i = 0; i < surface_count; ++i) {
+      all.value[i] = out_.value[out_.index(surface_roles[i])];
+      all.given[i] = recipe_.replacement_of(surface_roles[i], out_.shown) != nullptr;
+      lightness[i] = core_rules[i].how.value[out_.shown][0];
+    }
+    if (all.count_given() == 0)
+      return;
+    all = placed(all, lightness, out_.shown, out_.wanted);
+    for (int i = 0; i < surface_count; ++i)
+      out_.value[out_.index(surface_roles[i])] = all.value[i];
+  }
+
   constexpr void add(const addition& each) noexcept {
     size_ = each.set ? each.who.count : 0;
     if (!each.set)
@@ -214,20 +235,29 @@ private:
 
   // Darker in a light theme and lighter in a dark one, or the other way when the text on the
   // fill would lose its contrast. Below `black` a screen shows no difference, so a step goes
-  // no lower, and one up starts there.
+  // no lower, and one up starts there; above `pale` a color is gone, and little shows either.
+  //
+  // The way is one that has room for a whole step, that of a pressed button, where there is
+  // one: under the pointer and pressed, a button goes the same way.
   constexpr hex stepped(hex fill, hex on, double amount) const noexcept {
-    constexpr double black = 0.13;
+    constexpr double black = 0.13, pale = 0.93;
+    const double whole = active[out_.shown];
     const tone from = tone_of(fill);
-    const double first = out_.shown == mode::light ? -amount : amount;
     const double needed = for_text.at(out_.wanted);
-    for (const double way : {first, -first}) {
+    const auto moved = [&](double way) {
+      return fitted(shaded(from, (way > 0 && from[0] < black ? black : from[0]) + way));
+    };
+    const auto fits = [&](double way, double most) {
       const double lightness = (way > 0 && from[0] < black ? black : from[0]) + way;
-      if (lightness < black || lightness > 1)
-        continue;
-      const hex moved = fitted(shaded(from, lightness));
-      if (contrast(moved, on) >= needed)
-        return moved;
-    }
+      return lightness >= black && lightness <= most && contrast(moved(way), on) >= needed;
+    };
+    const double up = out_.shown == mode::light ? -1 : 1;
+    for (const double way : {up, -up})
+      if (fits(way * (amount > whole ? amount : whole), pale) && fits(way * amount, pale))
+        return moved(way * amount);
+    for (const double way : {up, -up})
+      if (fits(way * amount, 1))
+        return moved(way * amount);
     return fill;
   }
 
@@ -263,15 +293,50 @@ private:
     return hue_distance(up, opposite) <= hue_distance(down, opposite) ? up : down;
   }
 
-  // The color moved to where it has all that its rule asks.
+  // The color moved to where it has all that its rule asks. When no shade has, a contrast that
+  // was asked last gives way, then the one before it: a color given for a tint may cost the
+  // text its contrast there, but not on the page as well.
   constexpr hex grounded(const rule& how, hex start, int member) const noexcept {
-    if (how.needs.count == 0)
+    if (has_contrasts(how, start, member))
       return start;
-    demands asked(start, out_.wanted, out_.shown);
+    hex nearest = start;
+    for (int kept = how.needs.count; kept > 0; --kept) {
+      demands asked(start, out_.wanted, out_.shown);
+      for (int i = 0; i < kept; ++i) {
+        const need& each = how.needs.items[i];
+        if (const auto named = named_by(each.other, member); !named.empty())
+          asked.add(each, named); // a name that no color has is the check's to report
+      }
+      const hex found = asked.met();
+      if (asked.holds(found))
+        return found;
+      if (kept == how.needs.count)
+        nearest = found;
+      if (!how.needs.items[kept - 1].is_contrast())
+        break;
+    }
+    return nearest;
+  }
+  // Whether contrasts are all that a rule asks, if anything, and a color has them: of most
+  // colors they are, and laying out the search is then the greater part of the work.
+  constexpr bool has_contrasts(const rule& how, hex start, int member) const noexcept {
     for (const need& each : how.needs)
-      if (const auto named = out_.of(out_.meant(each.other, member, size_)); !named.empty())
-        asked.add(each, named); // a name that no color has is the check's to report
-    return asked.met();
+      if (!each.is_contrast())
+        return false;
+    const double light = luminance(start);
+    for (const need& each : how.needs)
+      for (const hex other : named_by(each.other, member))
+        if (color::contrast_of_luminance(light, luminance(other)) < each.contrast_at(out_.wanted))
+          return false;
+    return true;
+  }
+  // The colors that a need names. A role that is derived later has one already when the program
+  // gave it.
+  constexpr std::span<const hex> named_by(const role& name, int member) const noexcept {
+    if (const auto known = out_.of(out_.meant(name, member, size_)); !known.empty())
+      return known;
+    const replacement* const later = recipe_.replacement_of(name, out_.shown);
+    return later != nullptr ? std::span<const hex>(&later->color.value, 1) : std::span<const hex>();
   }
 
   const recipe& recipe_;
