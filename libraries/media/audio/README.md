@@ -198,5 +198,13 @@ The mutation spec is `tests/mutations.json`; `tests/README.md` has the evidence 
 ## Benchmarks
 
 `benchmarks/audio_bench.cpp` (`audio_bench`): a voice's chain and a change of filter, on
-music, silence, a tail that dies away and samples that are no numbers. No numbers recorded
-yet: the first baseline needs a quiet machine.
+music, silence, a tail that dies away and samples that are no numbers; a limiter; a player. No
+times recorded yet: the first baseline needs a quiet machine. Instructions for 10 ms of stereo
+at 48,000 (`tools/perf/insn.py`, linux-clang, x86-64, 2026-12-24):
+
+| | instructions |
+|---|---|
+| a high-pass, a peak, a compressor and a gain | 115,816 |
+| a gain and a limiter that has work | 756,909 |
+| a player, one sound of its own rate | 73,173 |
+| a player, one sound at 44,100 | 1,129,325 |

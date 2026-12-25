@@ -98,4 +98,12 @@ from 250 to 192,000:
 ## Benchmarks
 
 `signal_resample_bench` has blocks of 10 ms for four pairs of rates. Its times wait for a
-quiet machine.
+quiet machine. Instructions for a block (`tools/perf/insn.py`, linux-clang, x86-64,
+2026-12-24):
+
+| 10 ms | instructions |
+|---|---|
+| 44,100 to 48,000, stereo | 1,023,565 |
+| 48,000 to 44,100, stereo | 1,298,501 |
+| 192,000 to 48,000, stereo | 5,037,269 |
+| 48,000 to 16,000, one channel | 887,614 |
