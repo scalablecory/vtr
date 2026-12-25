@@ -1634,7 +1634,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         test is the caller's own.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
-- [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
+- [x] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
       Example: `libraries/time/gpsdo/examples/gpsdo_three.cpp`, the ensemble's time, the
       steered quartz's and the raw receiver's, each with how good it is.
