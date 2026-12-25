@@ -1954,6 +1954,27 @@ line), each part's absence still proven by a footprint gate.
               at 1 s). The case warms the cache first; the native stack's neighbour queue
               and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
               netstack's to revisit.
+    - [ ] (j7) The GIF from a live network (the owner, 2026-12-25): "i'd like the animated
+          gif re-taken without a test network -- i want it on a live network, to resolve
+          pool.ntp.org to real IPs, to resolve the time from my local `time.home.arpa` as
+          well, without simulated latencies." Claude's reading: the guest itself resolves
+          both names through the network's real DNS and queries their real servers, with
+          no lab DNS or NTP, no relay and no netem delay; hello.cpp's local NTP name
+          becomes `time.home.arpa` (RFC 8375's name for a home network, a unicast DNS
+          name, where `time.local` was a multicast one resolved by unicast). This host is
+          on Wi-Fi only, which cannot bridge a guest's MAC, so the capture uses QEMU's
+          user-mode network (NAT through the host's own connection, no root, no host
+          change): DHCP and the DNS forwarder are QEMU's, every lookup and query goes out
+          to the real network. What that mode does not carry (mDNS on the LAN, the LAN's
+          IPv6) is said in the captions; `--lan-tap` stays for a wired bridge.
+      - [ ] `screenshots.py --live-net`: the user-mode network with host forwards for the
+            driven HTTP/1.1, HTTP/2 and HTTP/3 traffic; no lab, relay or netem; one boot;
+            the NTP request bound of the ordinary poll schedule; refuses when either name
+            does not resolve on the host first.
+      - [ ] hello.cpp, the lab fixtures and the tests name `time.home.arpa`.
+      - [ ] The GIF, event-log.png and the dashboard retaken with it in a quiet window;
+            captions in the README, the showcase and SHOTS say it is a live network,
+            with real pool addresses and the local server, and no added delay.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
