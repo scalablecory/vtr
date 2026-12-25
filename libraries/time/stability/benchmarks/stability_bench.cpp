@@ -6,7 +6,9 @@
 
 #include <vtr/bench/bench.hpp>
 #include <vtr/stability/holdover.hpp>
+#include <vtr/stability/left_alone.hpp>
 #include <vtr/stability/mtie.hpp>
+#include <vtr/stability/steadiness.hpp>
 #include <vtr/stability/streaming.hpp>
 #include <vtr/stability/theo.hpp>
 #include <vtr/stability/total.hpp>
@@ -81,6 +83,21 @@ BENCHMARK("stability: push + order-2 holdover at 8 horizons, per sample", n) {
     o.update(h);
   }
   vtr::bench::do_not_optimize(o);
+}
+
+BENCHMARK("stability: steadiness<10'000> add", n) {
+  static steadiness<10'000> table({.sample_every = vtr::timebase::s(1)});
+  for (std::uint64_t i = 0; i < n; ++i)
+    table.add(vtr::timebase::ahead(vtr::timebase::ps(static_cast<double>(sample(i)))));
+  vtr::bench::do_not_optimize(table);
+}
+
+BENCHMARK("stability: left_alone<3600, 600> with 3 times, add", n) {
+  using vtr::timebase::s;
+  static left_alone<3600, 600> table({.sample_every = s(1), .after = {s(60), s(600), s(3600)}});
+  for (std::uint64_t i = 0; i < n; ++i)
+    table.add(vtr::timebase::ahead(vtr::timebase::ps(static_cast<double>(sample(i)))));
+  vtr::bench::do_not_optimize(table);
 }
 
 // The batch estimators are O(N m): small records keep the smoke run (1000 iterations)
