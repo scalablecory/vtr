@@ -5,6 +5,7 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/theme/check.hpp>
 #include <vtr/theme/derive.hpp>
+#include <vtr/theme/unrounded.hpp>
 
 namespace theme = vtr::theme;
 using namespace theme::roles;
@@ -21,6 +22,15 @@ BENCHMARK("theme: derive, one mode", n) {
   std::uint32_t code = 0x6d28d9;
   for (std::uint64_t i = 0; i < n; ++i) {
     const auto colors = theme::derive(theme::from(theme::hex(code)), theme::dark);
+    vtr::bench::do_not_optimize(colors);
+    code = next(code);
+  }
+}
+
+BENCHMARK("theme: derive_unrounded, both modes", n) {
+  std::uint32_t code = 0x6d28d9;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    const auto colors = theme::derive_unrounded(theme::from(theme::hex(code)));
     vtr::bench::do_not_optimize(colors);
     code = next(code);
   }

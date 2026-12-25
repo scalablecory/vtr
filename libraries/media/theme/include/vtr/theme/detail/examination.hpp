@@ -37,7 +37,10 @@ constexpr int avoided_by(const rule& how, const basic_palette<Color>& colors) no
 // Checks one theme, a part at a time as derivation does: the recipe and the library's
 // requirements, then what the rule of each addition promises, then the recipe's own
 // requirements. The recipe and the palette must outlive the object.
-template <class Color>
+//
+// With `EveryPair` it is for the library to read (unrounded.hpp) and not for a person: no
+// finding is left out for being the effect of another, and none has a suggestion.
+template <class Color, bool EveryPair = false>
 class examination {
 public:
   using palette = basic_palette<Color>;
@@ -70,7 +73,7 @@ public:
     constexpr int all = static_cast<int>(sizeof core_requirements / sizeof core_requirements[0]);
     for (int i = all * part / core_parts; i < all * (part + 1) / core_parts; ++i)
       examine(core_requirements[i]);
-    if (part + 1 == core_parts && recipe_.replacements.count > 0)
+    if (!EveryPair && part + 1 == core_parts && recipe_.replacements.count > 0)
       keep_causes();
     return out_;
   }
@@ -386,12 +389,14 @@ private:
                   .second_color = second,
                   .got = got,
                   .needed = needed};
-    // For the color that the program gave: the other would follow it.
-    found.for_second = given(b) && !given(a);
-    const Color changed = found.for_second ? second : first;
-    const Color kept = found.for_second ? first : second;
-    found.suggestion = readable_shade(changed, std::span<const Color>(&kept, 1), needed);
-    found.has_suggestion = contrast(found.suggestion, kept) >= needed;
+    if constexpr (!EveryPair) {
+      // For the color that the program gave: the other would follow it.
+      found.for_second = given(b) && !given(a);
+      const Color changed = found.for_second ? second : first;
+      const Color kept = found.for_second ? first : second;
+      found.suggestion = readable_shade(changed, std::span<const Color>(&kept, 1), needed);
+      found.has_suggestion = contrast(found.suggestion, kept) >= needed;
+    }
     out_.add(found);
   }
 

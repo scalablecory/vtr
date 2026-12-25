@@ -30,8 +30,8 @@ endforeach()
 # route_nic.hpp stand in place of the host's own.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
 set(hello ${VTR_ROOT}/examples/hello-web)
-vtr_app_uefi(NAME hello_web_hyperv SOURCES ${hello}/hello.cpp
-  DEPS hyperv log sync linklocal text-grid tls tls-stream crypto x509 telemetry http2 http3 mdns
+vtr_app_uefi(NAME hello_web_hyperv SOURCES ${hello}/hello.cpp ${hello}/colors.cpp
+  DEPS hyperv log sync linklocal text-grid canvas theme tls tls-stream crypto x509 telemetry http2 http3 mdns
     dhcp6 web-json stability)
 target_sources(hello_web_hyperv PRIVATE ${host}/hyperv/found/src/found.cpp)
 target_include_directories(hello_web_hyperv BEFORE PRIVATE ${host}/hyperv/found/include

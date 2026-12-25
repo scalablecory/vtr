@@ -149,7 +149,30 @@ say("high", await has(".contrast(theme::level::high)"));
 await choose("#tab-css");
 const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
+say("its switch", `there: ${!find("#oklch-row").hidden}, the other gone: ${find("#pin-row").hidden}`);
+await choose("#oklch");
+const exact = await snippet();
+const names = (text) => text.match(/--[a-z0-9-]+/g).join();
+say("before rounding", `${exact.match(/--accent: .*;/)[0]} no hex: ${!exact.includes("#")}, the same roles: ${names(exact) === names(sheet)}, in the address: ${page.location.hash.includes("&css=oklch")}`);
+// The browser's own reading of each, on 8 bits a channel. It computes in less than double, so a
+// color that lies between two steps can come out as the other one.
+const pixel = page.document.createElement("canvas").getContext("2d", { willReadFrequently: true });
+const shown = (text) => text.match(/: (#|oklch)[^;]*/g).map((each) => {
+  pixel.fillStyle = each.slice(2);
+  pixel.fillRect(0, 0, 1, 1);
+  return pixel.getImageData(0, 0, 1, 1).data.join();
+});
+const [plainly, exactly] = [shown(sheet), shown(exact)];
+const apart = (one, other) => Math.max(...one.split(",").map((each, i) => Math.abs(each - other.split(",")[i])));
+const off = plainly.filter((each, i) => each !== exactly[i]).length;
+say("on a screen of 24 bits", `as many: ${plainly.length === exactly.length}, the brand: ${plainly[0] === exactly[0]}, nearly all the same: ${off * 20 < plainly.length}, and none more than a step off: ${plainly.every((each, i) => apart(each, exactly[i]) <= 1)}`);
+const patches = [...page.document.querySelectorAll("#output i")].map((each) => page.getComputedStyle(each).backgroundColor);
+say("each has its patch", patches.length === plainly.length && patches.every((each, i) => each === `rgb(${plainly[i].split(",").slice(0, 3).join(", ")})`));
+await choose("#undo");
+say("undone", (await snippet()) === sheet);
+await choose("#redo");
 await choose("#tab-cpp");
+say("the C++ says nothing of it", !(await has("oklch")));
 
 // The page as a green-blind person sees it: by the switch, and while a note is open that is
 // about one. The theme stays what it is, and so does all that is said of it.
@@ -249,7 +272,7 @@ const paste = async (text) => {
 const refusal = () => `${find("#paste-why").textContent} Marked: ${find("#pasted").value.slice(find("#pasted").selectionStart, find("#pasted").selectionEnd)}`;
 await go("#seed=6d28d9&dark.accent=8044f2");
 const wrote = await snippet();
-await go("#seed=0f766e");
+await go("#seed=0f766e&css=oklch");
 const other = await snippet();
 await paste(wrote.replace("0x8044f2", "<img src=x onerror=alert(1)>"));
 say("pasted, no snippet", `${refusal()}, the theme stays: ${other === await snippet()}, no element of it: ${find("#paste-box img") === null}`);
@@ -262,7 +285,7 @@ await drawn();
 find("#use-paste").click();
 await drawn();
 say("told", find("#told").textContent);
-say("a snippet back", `${wrote === await snippet()}, in the address: ${page.location.hash.includes("dark.accent=8044f2")}, closed: ${!find("#paste-box").matches(":popover-open")}`);
+say("a snippet back", `${wrote === await snippet()}, in the address: ${page.location.hash.includes("dark.accent=8044f2")}, the sheet as before: ${page.location.hash.includes("&css=oklch")}, closed: ${!find("#paste-box").matches(":popover-open")}`);
 press("z", { ctrlKey: true });
 await drawn();
 say("undone", other === await snippet());

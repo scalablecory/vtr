@@ -1,0 +1,2 @@
+:root{color-scheme:light dark;--ground:oklch(0.972 0.006 292.581);--surface:oklch(0.988 0.003 292.581);--text:oklch(0.21 0.025 292.581);--accent:oklch(0.49067 0.24123 292.581);--on-accent:oklch(1 0 0);}
+@media(prefers-color-scheme:dark){:root{--ground:oklch(0.165 0.014 292.581);--surface:oklch(0.205 0.016 292.581);--text:oklch(0.955 0.006 292.581);--accent:oklch(0.49067 0.24123 292.581);--on-accent:oklch(1 0 0);}}

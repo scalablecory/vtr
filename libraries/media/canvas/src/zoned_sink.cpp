@@ -1,0 +1,285 @@
+// The zoned display's model (zoned_sink.hpp): records into lines and bars, the drop
+// warning, and the counts. Drawing is in zoned_draw.cpp.
+#include <algorithm>
+#include <cstring>
+#include <vtr/canvas/zoned_sink.hpp>
+#include <vtr/log/text.hpp>
+
+namespace vtr::canvas {
+
+namespace {
+constexpr std::string_view ellipsis = "\xe2\x80\xa6"; // U+2026 in UTF-8
+
+// Copies `text` into `out`; the bytes used. A text longer than `out` keeps what fits before
+// an ellipsis, cut where no UTF-8 continuation byte follows, then the ellipsis.
+template <std::size_t N>
+std::uint8_t keep(char (&out)[N], std::string_view text) noexcept {
+  static_assert(N > ellipsis.size() && N <= 255);
+  if (text.size() <= N) {
+    std::memcpy(out, text.data(), text.size());
+    return static_cast<std::uint8_t>(text.size());
+  }
+  std::size_t n = N - ellipsis.size();
+  while (n > 0 && (static_cast<unsigned char>(text[n]) & 0xc0u) == 0x80u)
+    --n;
+  std::memcpy(out, text.data(), n);
+  std::memcpy(out + n, ellipsis.data(), ellipsis.size());
+  return static_cast<std::uint8_t>(n + ellipsis.size());
+}
+// The longest message a line formats before keep cuts it: a label's and a state's together.
+constexpr std::size_t message_bytes = label_bytes + state_bytes;
+// `rec`'s message with its fields, into `out` (keep: cut with an ellipsis); the bytes used.
+template <std::size_t N>
+std::uint8_t message_into(char (&out)[N], const log::record& rec) noexcept {
+  char whole[message_bytes];
+  return keep(out, log::format_message(rec, whole));
+}
+// `rec`'s message as `entry`'s state: what it adds to the label when it starts with the
+// whole label (an end that repeats its request line shows its status; a label keep cut,
+// less its ellipsis), else all of it.
+template <class Line>
+void state_into(Line& entry, const log::record& rec) noexcept {
+  char whole[message_bytes];
+  std::string_view text = log::format_message(rec, whole);
+  std::string_view label{entry.label, entry.label_used};
+  if (label.ends_with(ellipsis))
+    label.remove_suffix(ellipsis.size());
+  if (!label.empty() && text.size() > label.size() && text.starts_with(label)) {
+    text.remove_prefix(label.size());
+    while (!text.empty() && text.front() == ' ')
+      text.remove_prefix(1);
+  }
+  entry.text_used = keep(entry.text, text);
+}
+} // namespace
+
+bool zoned_config::valid() const noexcept {
+  if (lanes.empty() || lanes.size() > max_lanes || zones.empty() || zones.size() > max_zones ||
+      window.ns <= 0)
+    return false;
+  for (const lane_spec& lane : lanes)
+    if (lane.zone >= zones.size())
+      return false;
+  for (const zone_spec& zone : zones)
+    if (zone.weight == 0)
+      return false;
+  return true;
+}
+
+zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,
+                       const zoned_config& config) noexcept
+    : canvas_(canvas), screen_(screen), config_(config) {
+  drawable_ = config_.valid() && canvas_.width() >= min_width && canvas_.height() >= min_height;
+  if (drawable_)
+    lay_out();
+}
+
+int zoned_sink::lane_of(std::uint16_t category) const noexcept {
+  for (std::size_t i = 0; i < config_.lanes.size(); ++i)
+    if (config_.lanes[i].category == category)
+      return static_cast<int>(i);
+  return -1;
+}
+
+zoned_sink::line* zoned_sink::find(std::uint32_t id) noexcept {
+  if (id == 0)
+    return nullptr;
+  for (std::size_t z = 0; z < config_.zones.size(); ++z)
+    for (line& entry : zones_[z].lines)
+      if (entry.order != 0 && entry.id == id && entry.state != line_state::event)
+        return &entry;
+  return nullptr;
+}
+
+zoned_sink::bar* zoned_sink::find_bar(std::size_t lane, std::uint32_t id) noexcept {
+  if (id == 0)
+    return nullptr;
+  for (bar& b : bars_[lane])
+    if (b.id == id)
+      return &b;
+  return nullptr;
+}
+
+std::uint8_t zoned_sink::free_sub_row(std::size_t lane, time::instant at,
+                                      const bar& self) const noexcept {
+  // A finished bar keeps its sub-row while a bar starting now would still touch it: until
+  // its end, and at least the time its least width (and a pixel each side) spans.
+  const rect& tracks = layout_.tracks;
+  const std::int64_t clear_ns =
+      tracks.width > 0 ? config_.window.ns / tracks.width * (bar_min_width + 2) * layout_.scale
+                       : 0; // divided first, so a window of years still does not overflow
+  std::array<bool, lane_slots> taken{};
+  for (const bar& other : bars_[lane]) {
+    if (&other == &self || other.id == 0 || other.sub_row >= lane_slots)
+      continue;
+    const time::instant clear = std::max(other.ended, other.started + time::nanoseconds(clear_ns));
+    if (other.state == line_state::live || at < clear)
+      taken[other.sub_row] = true;
+  }
+  for (std::uint8_t row = 0; row < lane_slots; ++row)
+    if (!taken[row])
+      return row;
+  return lane_slots;
+}
+
+zoned_sink::line* zoned_sink::take(std::size_t zone) noexcept {
+  // A free slot, else the line ended longest ago (the oldest made that is not live).
+  line* oldest = nullptr;
+  for (line& entry : zones_[zone].lines) {
+    if (entry.order == 0)
+      return &entry;
+    if (entry.state != line_state::live && (oldest == nullptr || entry.order < oldest->order))
+      oldest = &entry;
+  }
+  return oldest;
+}
+
+void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state state) noexcept {
+  const bool live = state == line_state::live;
+  const std::uint32_t id = live ? rec.op_id() : 0;
+  // Its bar: the lane's next slot, whatever it held (the oldest in the lane).
+  bar& b = bars_[lane][next_bar_[lane]];
+  next_bar_[lane] = static_cast<std::uint8_t>((next_bar_[lane] + 1) % lane_bars);
+  b = bar{.id = id == 0 ? 0xffffffffu : id, .started = rec.at, .ended = rec.at, .state = state};
+  b.sub_row = free_sub_row(lane, rec.at, b);
+  changed_ = true;
+  line* entry = take(config_.lanes[lane].zone);
+  if (entry == nullptr) { // every line of the zone is live: counted, not shown
+    ++stats_.untracked;
+    if (live)
+      ++untracked_live_;
+    return;
+  }
+  *entry = line{};
+  entry->id = id;
+  entry->order = ++lines_made_;
+  entry->started = rec.at;
+  entry->ended = rec.at;
+  entry->state = state;
+  entry->lane = static_cast<std::uint8_t>(lane);
+  entry->label_used = message_into(entry->label, rec);
+  log::buffer_out at(std::span<char>(entry->start, sizeof entry->start));
+  clock_.write(at, rec.at, config_.uptime_origin);
+  entry->start_used = static_cast<std::uint8_t>(at.text().size());
+  if (live)
+    ++live_;
+}
+
+void zoned_sink::end(const log::record& rec, line_state state) noexcept {
+  const int lane = lane_of(rec.cat().id);
+  if (lane < 0)
+    return;
+  changed_ = true;
+  if (bar* b = find_bar(static_cast<std::size_t>(lane), rec.op_id())) {
+    b->state = state;
+    b->ended = rec.at;
+  }
+  const bool served =
+      state == line_state::done && config_.lanes[static_cast<std::size_t>(lane)].served;
+  line* entry = find(rec.op_id());
+  if (entry == nullptr) {
+    if (untracked_live_ != 0) {
+      --untracked_live_;
+      served_ += served ? 1 : 0;
+    } else {
+      ++stats_.orphans;
+    }
+    return;
+  }
+  if (entry->state == line_state::live)
+    --live_;
+  else if (entry->state != line_state::unknown)
+    return; // ended already: a second end changes nothing
+  entry->state = state;
+  entry->ended = rec.at;
+  state_into(*entry, rec);
+  served_ += served ? 1 : 0;
+}
+
+void zoned_sink::lose_open(time::instant at) noexcept {
+  for (std::size_t z = 0; z < config_.zones.size(); ++z)
+    for (line& entry : zones_[z].lines)
+      if (entry.order != 0 && entry.state == line_state::live) {
+        entry.state = line_state::unknown;
+        entry.ended = at;
+        entry.text_used = keep(entry.text, "unknown: records were lost");
+      }
+  for (std::size_t lane = 0; lane < config_.lanes.size(); ++lane)
+    for (bar& b : bars_[lane])
+      if (b.id != 0 && b.state == line_state::live) {
+        b.state = line_state::unknown;
+        b.ended = at;
+      }
+  live_ = 0;
+  untracked_live_ = 0;
+  changed_ = true;
+}
+
+void zoned_sink::write(const log::record& rec) noexcept {
+  if (!drawable_)
+    return;
+  const log::kind what = rec.kind();
+  if (what == log::kind::drops) {
+    lose_open(rec.at);
+  } else if (what == log::kind::event || what == log::kind::start) {
+    const int lane = lane_of(rec.cat().id);
+    if (lane < 0)
+      return;
+    begin(rec, static_cast<std::size_t>(lane),
+          what == log::kind::start ? line_state::live : line_state::event);
+  } else if (what == log::kind::progress) {
+    line* entry = find(rec.op_id());
+    if (entry == nullptr ||
+        (entry->state != line_state::live && entry->state != line_state::unknown)) {
+      ++stats_.orphans;
+      return;
+    }
+    state_into(*entry, rec);
+    changed_ = true;
+  } else {
+    end(rec, what == log::kind::done     ? line_state::done
+             : what == log::kind::failed ? line_state::failed
+                                         : line_state::cancelled);
+  }
+  wake();
+}
+
+void zoned_sink::status(std::string_view text) noexcept {
+  status_used_ = keep(status_, text);
+  changed_ = true;
+  wake();
+}
+
+void zoned_sink::timed(time::duration took) noexcept {
+  const std::uint64_t ns = took.ns > 0 ? static_cast<std::uint64_t>(took.ns) : 0;
+  stats_.frame_ns_last = ns;
+  stats_.frame_ns_max = std::max(stats_.frame_ns_max, ns);
+  stats_.frame_ns_total += ns;
+}
+
+void zoned_sink::wake() noexcept {
+  if (waker_ != nullptr)
+    waker_->request_cancel();
+}
+
+std::uint32_t zoned_sink::zone_rows(std::size_t zone) const noexcept {
+  return zone < config_.zones.size() && drawable_ ? zones_[zone].rows : 0;
+}
+
+zoned_sink::row_view zoned_sink::shown(std::size_t zone, std::size_t row) const noexcept {
+  if (zone >= config_.zones.size() || row >= zones_[zone].rows)
+    return {};
+  const zone_rows_t& z = zones_[zone];
+  if (z.slot[row] < 0)
+    return {};
+  const line& entry = z.lines[static_cast<std::size_t>(z.slot[row])];
+  return {.id = entry.id,
+          .state = entry.state,
+          .pinned = z.pinned[row],
+          .start = {entry.start, entry.start_used},
+          .category = config_.lanes[entry.lane].name,
+          .label = {entry.label, entry.label_used},
+          .text = {entry.text, entry.text_used}};
+}
+
+} // namespace vtr::canvas
