@@ -156,6 +156,21 @@ frame.style.width = "1280px";
 await drawn();
 say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
 
+// ---- the sizes: every bar begins and ends where the others do, so that they can be compared
+const groups = all(".sizes details");
+for (const each of groups) each.open = true;
+for (const wide of [1280, 700, 390, 320]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  const bars = all(".sizes svg").map((each) => each.getBoundingClientRect());
+  const uneven = Math.max(...bars.map(({ left }) => left - bars[0].left), ...bars.map(({ width }) => Math.abs(width - bars[0].width)));
+  const cut = all(".sizes i, .sizes b, .sizes th").filter((each) => each.scrollWidth > each.clientWidth + 1 && each.clientWidth || each.getBoundingClientRect().right > wide);
+  say(`the sizes ${wide} wide`, `bars: ${bars.length > 20}, long enough: ${bars[0].width > 100}, uneven: ${uneven > 1}, cut: ${cut.map((each) => each.textContent).join(" ")}`);
+}
+for (const each of groups) each.open = false;
+frame.style.width = "1280px";
+await drawn();
+
 // ---- windows of every width, low ones too: who chooses a line sees it, its words and the screen
 if (find("#answer").textContent) doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
 page.scrollBy = ({ top }) => page.scrollTo({ top: page.scrollY + top, behavior: "instant" }); // no wait for a glide

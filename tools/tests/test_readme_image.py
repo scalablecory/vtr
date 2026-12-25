@@ -41,14 +41,18 @@ def readme(excerpt=EXCERPT, block=LINE):
             + '\nAfter the line.\n```cpp\nnot checked\n```\n')
 
 
-PARTS = [
-    {'part': 'TCP/IP', 'libraries': 'the stack', 'match': '^vtr::tcp\\b'},
-    {'part': 'Web', 'libraries': 'the framework', 'match': '^vtr::web\\b'},
-    {'part': 'Other', 'libraries': 'the rest', 'match': ''},
+KINDS = ('other', 'rodata', 'data', 'unwind', 'names', 'relocations', 'headers')
+GROUPS = [
+    {'group': 'Network', 'parts': [
+        {'part': 'TCP/IP', 'contents': 'the stack', 'match': '^vtr::tcp\\b'},
+        {'part': 'Web', 'contents': 'the framework', 'rest': '^vtr::web\\b'}]},
+    {'group': 'The file', 'parts': [
+        {'part': 'Its ' + kind, 'contents': 'the kind', 'bytes': kind} for kind in KINDS]},
 ]
+PARTS = GROUPS[0]['parts']
 
 # Code in two parts, a template (its return type and arguments are stripped), a local
-# function and an anonymous namespace's function (both Other), and 300,000 bytes of .bss.
+# function and an anonymous namespace's function (both in no part), and 300,000 bytes of .bss.
 OBJECT = r'''
 namespace vtr::tcp { int send(int x) { return x * 3 + 1; } }
 namespace vtr::web {
@@ -218,6 +222,10 @@ class Names(unittest.TestCase):
                          'vtr::tcp::f')
         self.assertEqual(ri.qualified('vtr::web::g()::{lambda(int)#1}::operator()(int)'),
                          'vtr::web::g')
+        self.assertEqual(ri.qualified('vtr::web::p<int>::operator delete(void*)'),
+                         'vtr::web::p::operator delete')
+        self.assertEqual(ri.qualified('void* vtr::web::operator new(long)'),
+                         'vtr::web::operator new')
 
     def test_qualified_keeps_an_anonymous_namespace(self):
         self.assertEqual(ri.qualified('(anonymous namespace)::walk(int)'), '{anonymous}::walk')
@@ -229,21 +237,59 @@ class Names(unittest.TestCase):
         self.assertEqual(ri.from_mangling('_Z4mainv'), 'main')
         self.assertEqual(ri.from_mangling('memcpy'), '')
 
-    def test_the_first_matching_part_wins_and_an_empty_regex_takes_the_rest(self):
-        parts = [{'part': 'A', 'match': '^vtr::a'}, {'part': 'B', 'match': '^vtr::'},
-                 {'part': 'Other', 'match': ''}]
-        self.assertEqual(ri.part_of('vtr::ab::f', parts), 'A')
-        self.assertEqual(ri.part_of('vtr::b::f', parts), 'B')
-        self.assertEqual(ri.part_of('memcpy', parts), 'Other')
-        self.assertIsNone(ri.part_of('memcpy', parts[:2]))
+    def test_the_first_match_wins_and_a_rest_waits_for_every_match(self):
+        parts = [{'part': 'Rest', 'rest': '^vtr::'}, {'part': 'A', 'match': '^vtr::a'},
+                 {'part': 'B', 'match': '^vtr::ab'}, {'part': 'Rest 2', 'rest': '^vtr::'},
+                 {'part': 'Data', 'bytes': 'data'}]
+        self.assertEqual(ri.part_of(['vtr::ab::f'], parts), 'A')
+        self.assertEqual(ri.part_of(['vtr::c::f'], parts), 'Rest')
+        self.assertIsNone(ri.part_of(['memcpy'], parts))
+        # A second name counts only when no part takes the first.
+        self.assertEqual(ri.part_of(['memcpy', 'vtr::a'], parts), 'A')
+        self.assertEqual(ri.part_of(['vtr::c', 'vtr::a'], parts), 'Rest')
 
     @unittest.skipUnless(shutil.which(ri.CXXFILT), 'needs ' + ri.CXXFILT)
     def test_a_name_the_demangler_cannot_read_is_placed_by_its_mangling(self):
         rows = [('_ZN3vtr3tcpXX!!', 10), ('_ZN3vtr3web5serveEi', 20), ('memcpy', 40)]
-        self.assertEqual(ri.part_sizes(rows, PARTS), {'TCP/IP': 10, 'Web': 20, 'Other': 40})
+        self.assertEqual(ri.part_sizes(rows, PARTS), {'TCP/IP': 10, 'Web': 20})
 
-    def test_a_map_without_other_still_counts_the_rest(self):
-        self.assertEqual(ri.part_sizes([], PARTS[:1]), {'TCP/IP': 0, 'Other': 0})
+    @unittest.skipUnless(shutil.which(ri.CXXFILT), 'needs ' + ri.CXXFILT)
+    def test_a_standard_function_belongs_to_the_first_vtr_type_it_is_for(self):
+        rows = [('_ZSt4sortIPN3vtr3web4pageEEvT_S4_', 8, 1),   # std::sort<vtr::web::page*>
+                ('_ZSt4sortIPN3vtr3tcp3seqEPN3vtr3web4pageEEvT_T0_', 16, 1),
+                ('_ZSt4sortIPiEvT_S1_', 32, 1),
+                ('_Z4mineRN3vtr3web4pageE', 64, 1),            # the application's own function
+                ('_ZSt4sortIPN3vtr3web4pageEEvT_S4_', 128, 2)]
+        self.assertEqual(ri.demangle([rows[0][0], rows[3][0]]),
+                         ['void std::sort<vtr::web::page*>(vtr::web::page*, vtr::web::page*)',
+                          'mine(vtr::web::page&)'])
+        objects = {1: 'app.o', 2: 'b/libvtr_tcp.a(t.o)'}  # a library's object comes first
+        self.assertEqual(ri.part_sizes(rows, PARTS, objects), {'TCP/IP': 144, 'Web': 8})
+
+    def test_only_the_parts_that_are_code_have_code(self):
+        self.assertEqual(ri.part_sizes([], ri.all_parts(GROUPS)), {'TCP/IP': 0, 'Web': 0})
+
+    def test_the_real_groups_place_what_the_layers_own(self):
+        parts = ri.all_parts(ri.load_parts())
+        for name, part in (('vtr::net::stack::on_tcp6', 'TCP'), ('vtr::tcp::x', 'TCP'),
+                           ('vtr::net::tcp_stream::close', 'TCP'),
+                           ('vtr::net::stack::alloc_conn', 'TCP'),
+                           ('vtr::net::stack::set_timer', 'TCP'),
+                           ('vtr::net::stack::on_ipv4', 'Ethernet and IP'),
+                           ('vtr::net::stack::udp_connect', 'Ethernet and IP'),
+                           ('vtr::net::stack::set_timers', 'Ethernet and IP'),
+                           ('vtr::quic::connection::run', 'QUIC'),
+                           ('vtr::http::connection::run', 'HTTP/1.1'),
+                           ('vtr::http::response_more::add', 'Shared by all three'),
+                           ('vtr::http2::connection', 'HTTP/2'), ('vtr::qpack::f', 'HTTP/3'),
+                           ('vtr::web::json_detail::f', 'JSON'), ('vtr::web::f', 'Web framework'),
+                           ('vtr::canvas::zoned_sink', 'Screen'), ('vtr::log::f', 'Event log')):
+            self.assertEqual(ri.part_of([name], parts), part, name)
+        kinds = [p['bytes'] for p in parts if 'bytes' in p]
+        self.assertEqual(sorted(kinds), sorted(KINDS))
+        self.assertEqual(len({p['part'] for p in parts}), len(parts))
+        for p in parts:
+            self.assertEqual(sum(k in p for k in ('match', 'rest', 'bytes')), 1, p)
 
     def test_the_compiler_comes_from_the_cmake_record(self):
         root = tempfile.mkdtemp()
@@ -296,10 +342,9 @@ class LinkMap(unittest.TestCase):
         objects = {1: 'b/libvtr_web.a(w.o)', 2: 'b/libvtr_web.a(w.o)',
                    3: 'b/libvtr_web.a(w.o)', 4: 'app.o', 5: 'b/libvtr_nolib.a(m.o)'}
         # By name first (send is TCP/IP whatever its object); the rest by library; an
-        # object of no part's library, or the application's, falls to the empty regex.
-        self.assertEqual(ri.part_sizes(rows, PARTS, objects),
-                         {'TCP/IP': 16, 'Web': 12, 'Other': 96})
-        self.assertEqual(ri.part_sizes(rows, PARTS), {'TCP/IP': 16, 'Web': 0, 'Other': 108})
+        # object of no part's library, or the application's, is in no part.
+        self.assertEqual(ri.part_sizes(rows, PARTS, objects), {'TCP/IP': 16, 'Web': 12})
+        self.assertEqual(ri.part_sizes(rows, PARTS), {'TCP/IP': 16, 'Web': 0})
 
 
 class FileLayout(unittest.TestCase):
@@ -330,23 +375,29 @@ class FileLayout(unittest.TestCase):
     def test_a_section_table_past_the_read_is_refused(self):
         self.assertIsNone(self.pe(pe_image([('.text', 1)] * 100, 8000)))
 
-    def test_the_rows_add_up_to_the_file(self):
-        sections = {'.text': 1000, '.rodata': 200, '.data': 30, '.bss': 5, '.rela.dyn': 40,
-                    '.eh_frame_hdr': 4, '.eh_frame': 60, '.gcc_except_table': 6}
-        m = {'file': 4000, 'sections': sections, 'parts': {'A': 900, 'Other': 70},
-             'pe': {'.text': 1000, '.vtrn': 700, '.reloc': 8}}
-        rows = ri.file_rows(m)
-        self.assertEqual([(r[0], r[2]) for r in rows],
-                         [('Code outside the symbols', 30), ('Read-only data', 200),
-                          ('Unwind tables', 70), ('Data', 30),
-                          ('Function names (stack traces)', 700), ('Relocations', 48),
-                          ('Headers and alignment', 4000 - 970 - 1078)])
-        self.assertEqual(sum(m['parts'].values()) + sum(r[2] for r in rows), m['file'])
+    SECTIONS = {'.text': 1000, '.rodata': 200, '.data': 30, '.bss': 5, '.rela.dyn': 40,
+                '.eh_frame_hdr': 4, '.eh_frame': 60, '.gcc_except_table': 6}
+    MEASURED = {'file': 4000, 'sections': SECTIONS, 'parts': {'TCP/IP': 900, 'Web': 70},
+                'pe': {'.text': 1000, '.vtrn': 700, '.reloc': 8}}
+
+    def test_the_groups_have_every_row_and_add_up_to_the_file(self):
+        groups = ri.table(self.MEASURED, GROUPS)
+        self.assertEqual(groups, [
+            ('Network', 970, [('TCP/IP', 'the stack', 900), ('Web', 'the framework', 70)]),
+            ('The file', 3030, [('Its ' + kind, 'the kind', size) for kind, size in zip(
+                KINDS, (30, 200, 30, 70, 700, 48, 4000 - 970 - 1078))])])
+        self.assertEqual(sum(total for _, total, _ in groups), 4000)
+
+    def test_a_kind_left_out_or_named_twice_is_refused(self):
+        first, last = GROUPS[1]['parts'][0], GROUPS[1]['parts'][:-1]
+        for parts in (last, [first, *GROUPS[1]['parts']]):
+            with self.assertRaisesRegex(ValueError, 'each once; they are data, '):
+                ri.table(self.MEASURED, [GROUPS[0], {'group': 'x', 'parts': parts}])
 
     def test_an_image_without_names_or_relocations_shows_zero(self):
         sections = dict.fromkeys(ri.SECTIONS, 0)
         m = {'file': 10, 'sections': sections, 'parts': {}, 'pe': {}}
-        self.assertEqual([r[2] for r in ri.file_rows(m)], [0, 0, 0, 0, 0, 0, 10])
+        self.assertEqual(ri.file_bytes(m), dict.fromkeys(KINDS, 0) | {'headers': 10})
 
 
 class Layout(unittest.TestCase):
@@ -444,7 +495,7 @@ class Measure(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         write(self.root, SHOWCASE, showcase())
         write(self.root, 'README.md', readme())
-        write(self.root, 'parts.json', json.dumps(PARTS))
+        write(self.root, 'parts.json', json.dumps(GROUPS))
         self.efi = os.path.join(self.root, 'image.efi')
         Path(self.efi).write_bytes(pe_image(IMAGE, 1234567))
         self.minimal = os.path.join(self.root, 'minimal.efi')
@@ -457,8 +508,8 @@ class Measure(unittest.TestCase):
         self.addCleanup(bound.stop)
 
     def last_row(self):
-        numbers = ri.measure(self.obj, self.efi, PARTS, self.minimal)
-        return ri.file_rows(numbers)[-1][2]
+        numbers = ri.measure(self.obj, self.efi, GROUPS, self.minimal)
+        return ri.file_bytes(numbers)['headers']
 
     def texts(self):
         return Path(self.root, SHOWCASE).read_text(), Path(self.root, 'README.md').read_text()
@@ -531,11 +582,11 @@ class Measure(unittest.TestCase):
         self.assertGreater(other, 0)
         self.assertIn('\n| TCP/IP | the stack | %s |\n' % ri.kb(tcp), block)
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(web), block)
-        self.assertIn('\n| Other | the rest | %s |\n' % ri.kb(other), block)
-        self.assertIn('\n| Function names (stack traces) | the name table elf2efi.py appends '
-                      '(`.vtrn`) | 48.8 KB |\n', block)
-        self.assertIn('\n| Relocations | the ELF\'s and the PE\'s (`.rela.dyn`, `.reloc`) | '
-                      '1.6 KB |\n', block)
+        self.assertIn('\n| **Network** | | **%s** |\n| TCP/IP |' % ri.kb(tcp + web), block)
+        self.assertIn('\n| **The file** | | **%s** |\n| Its other | the kind | %s |\n'
+                      % (ri.kb(1234567 - tcp - web), ri.kb(other)), block)
+        self.assertIn('\n| Its names | the kind | 48.8 KB |\n', block)
+        self.assertIn('\n| Its relocations | the kind | 1.6 KB |\n', block)
         self.assertIn('\n| **Total** | | **1,234.6 KB** |\n', block)
         self.assertIn('measured on 2030-01-02 by `tools/readme_image.py`', block)
         self.assertIn('(Clang 20)', block)
@@ -652,9 +703,9 @@ class Measure(unittest.TestCase):
             return self.block()
         block = table()  # image.map beside the ELF
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(web), block)
-        self.assertIn('\n| Other | the rest | %s |\n' % ri.kb(syms['_Z5otheri']), block)
+        self.assertIn('\n| Its other | the kind | %s |\n' % ri.kb(syms['_Z5otheri']), block)
         os.rename(os.path.join(d, 'image.map'), os.path.join(d, 'other.map'))
-        block = table()  # no map: the catch-all takes them
+        block = table()  # no map: they are in no part
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(0), block)
         block = table('--map', os.path.join(d, 'other.map'))
         self.assertIn('\n| Web | the framework | %s |\n' % ri.kb(web), block)

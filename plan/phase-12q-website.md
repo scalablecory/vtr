@@ -71,6 +71,14 @@ Claude's reading:
     longer the README's, on a quiet tint.
   - [x] The owner on the comparison with HSL (2026-12-25): "the HSL comparison gradient
     should be with the text, not next to the controls."
+  - [x] The owner on the sizes (2026-12-25): "for sizes on the website, see how they are
+    grouped and decide if there's something more clear. it's odd to have HTTP/3 and QUIC
+    grouped together, but HTTP/2 and TCP aren't. then HTTP/1 and URI are grouped. it just
+    feels inconsistent." The lead's decision: a row is one thing with a name, the rows
+    stand in groups by layer in the wire's order, each group with its sum, and what
+    several rows share has a row that says so. The page and the table of
+    `showcases/hello-web.md` have the same seven groups
+    (`tools/readme_image_parts.json`); on the page a group opens to its rows.
   - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of
