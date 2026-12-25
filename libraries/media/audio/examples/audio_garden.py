@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Runs audio_fade (the command given) in a directory with the two recordings that it wants,
-and in one whose rain has another sample rate, and shows what it says."""
+and in one whose rain has too many channels, and shows what it says."""
 import math
 import pathlib
 import random
@@ -22,7 +22,7 @@ def recording(rate, seconds, channels, value):
 
 
 def rain(_):
-    return drops.uniform(-0.5, 0.5)
+    return drops.uniform(-0.25, 0.25)
 
 
 def birds(t):
@@ -30,11 +30,12 @@ def birds(t):
 
 
 command = [str(pathlib.Path(sys.argv[1]).resolve()), *sys.argv[2:]]
-for name, rate in (('both at 48000 samples a second', 48000), ('rain at 44100', 44100)):
+for name, channels in (('rain at 44100 samples a second, birds at 48000', 1),
+                       ('rain for six loudspeakers', 6)):
     drops = random.Random(1)
     with tempfile.TemporaryDirectory() as directory:
         folder = pathlib.Path(directory)
-        (folder / 'rain.wav').write_bytes(recording(rate, 1.5, 1, rain))
+        (folder / 'rain.wav').write_bytes(recording(44100, 1.5, channels, rain))
         (folder / 'birds.wav').write_bytes(recording(48000, 12, 2, birds))
         p = subprocess.run(command, cwd=folder, capture_output=True, text=True, timeout=30,
                            check=False)

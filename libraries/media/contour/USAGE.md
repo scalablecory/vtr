@@ -81,7 +81,7 @@ the picture.)
 This writes `contour.wav`: a drum, a bass, a chord and a cymbal, four seconds as they are,
 and then with three settings, each changed while the band plays. Listen over headphones.
 
-<!-- example: examples/contour_listen.cpp#change -->
+<!-- example: examples/contour_listen.cpp#settings -->
 ```cpp
 const struct {
   const char* name;
@@ -91,6 +91,10 @@ const struct {
           {"a little", 1, {.bass_db = 3, .treble_db = 2}},
           {"a lot", 1, {.bass_db = 5.5, .treble_db = 6}},
           {"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};
+```
+
+<!-- example: examples/contour_listen.cpp#change -->
+```cpp
 vtr::audio::chain contour{vtr::audio::mono(rate), enhancer{}};
 for (int n = 0; const auto& [name, strength, setting] : parts) {
   contour.set_strength(strength);
@@ -105,17 +109,34 @@ for (int n = 0; const auto& [name, strength, setting] : parts) {
 
 <!-- output: examples/contour_listen.out -->
 ```text
- 0 s: as it is         the highest peak is 0.50
- 4 s: a little         the highest peak is 0.66
- 8 s: a lot            the highest peak is 0.71
-12 s: a lot, and held  the highest peak is 0.66
+contour_listen:
+   0 s: as it is         the highest peak is 0.50
+   4 s: a little         the highest peak is 0.66
+   8 s: a lot            the highest peak is 0.71
+  12 s: a lot, and held  the highest peak is 0.66
+  contour.wav has 3072058 bytes
+contour_listen song.wav 4:
+   0.0 s: as it is           -9.7 LUFS, turned by -2.4 dB
+  10.5 s: a little           -9.7 LUFS, turned by -4.7 dB
+  21.0 s: a lot              -9.7 LUFS, turned by -6.8 dB
+  31.5 s: a lot, and held    -9.7 LUFS, turned by -2.1 dB
+  contour.wav has 14817658 bytes
+contour_listen song.wav 60:
+  song.wav: the sound is too quiet or too short to have a loudness
+contour_listen none.wav:
+  none.wav: there is no such file
 ```
+
+Better still, hear it with a song that you know. `contour_listen song.wav 60` takes ten
+seconds of your file from 1:00 on, and makes the four versions equally loud before you
+compare them. Otherwise the louder one seems the better one. In
+[`audio`](../audio/USAGE.md), `loudness_of` measures that and `gain` corrects it.
 
 `set` turns the knobs without a click, and `set_strength` goes from the plain sound to all
 of the effect, evenly from 0 to 1. Both may be called where the sound card calls: they
-allocate nothing and do not wait. Turning a knob costs more than playing does, since four
-filters are designed: about a tenth of a millisecond on a desktop computer. So turn once for
-each block at most, not for each sample.
+allocate nothing and do not wait. A turn costs about a hundredth of a millisecond on a
+desktop computer, as much as playing five to ten milliseconds of sound. So turn once for
+each block, however short it is, and not for each sample.
 
 ## Draw the two knobs
 

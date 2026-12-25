@@ -63,6 +63,10 @@ inline constexpr auto peak_filter = [] {
   }
   return made;
 }();
+// Of the eight places, how many to the next one that a sound of this rate needs.
+constexpr std::size_t peak_stride(double rate) noexcept {
+  return rate <= 48000 ? 1 : rate <= 96000 ? 2 : 4;
+}
 } // namespace detail
 
 // The highest place of each channel so far.
@@ -81,7 +85,7 @@ public:
       raise<invalid_argument>(error::invalid_channels);
     if (like.channels > Room)
       raise<invalid_argument>(error::too_many_channels);
-    stride_ = like.rate <= 48000 ? 1 : like.rate <= 96000 ? 2 : 4;
+    stride_ = detail::peak_stride(like.rate);
   }
 
   // Hears a block and returns how many of its samples were no numbers, and silence here.

@@ -2086,18 +2086,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
-      plays or a whole recording (0247 items 1, 12, 13 and 16 to 19). Target example:
-      `examples/audio_fade.cpp`: a garden that fades from rain to birds.
+- [x] `audio` ([guide](../libraries/media/audio/USAGE.md)): graded shippable (2026-12-24):
+      effects by name, for a sound that plays or a whole recording (0247 items 1, 12, 13, 16
+      to 19, 23 to 25 and 27; the target program is `examples/audio_fade.cpp`, a garden that
+      fades from rain at one sample rate to birds at another).
       - [x] `loudness_of`, `true_peak_of`, `player` and `hold_back`.
-      - "A limiter that turns down only the peaks" breaks 4: wanted
-        `limiter{.ceiling = -1_dB}`. It is in no record yet.
-      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
-        `resampler`.
-      - Holds 1: an effect is a line, and nothing is bound or prepared.
-      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
-      - Holds 3: another effect is another argument, and one of the program's own a function.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - [x] `limiter{.ceiling = -1_dB}`, which turns down only the peaks.
+      - [x] `to_rate(48_kHz)`, and a `player` that takes sounds of any rate.
+      - [ ] Echo and reverb want memory of the caller's in a chain (0247, "Not now").
+      - [ ] Its times in the README, from a quiet machine (`audio_bench`).
+      - Held by the release check: `tests/audio_chain_test.cpp`.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
@@ -2120,10 +2118,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
             keeps its default of 0: `contour_wav` relies on it.
-      - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
-        settings that are named for what they catch.
-      - `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,`
-        breaks 1: wanted `duck`, an effect in a chain that is given the voice.
+      - [x] `config::bass_notes(73)` and `config::hiss()`, the same as `audio`'s
+            `holding::bass_notes()` and `holding::hiss()`, whose `.notice` says how soon a
+            note counts. The numbers are proposals, for ears to judge.
+      - [x] `duck` in a chain of `audio`: `music.process(block, voice)`.
       - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
         refused and the next one welcome.
       - Holds 2: a chain's band has a pitch, a level and a time with units, and the fields
@@ -2136,6 +2134,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       items 14 and 15; the target program is `examples/meter_match.cpp`).
       - [x] `loudness` by BS.1770-6, `true_peak`, and `meter<N>` with `rms_db()` and
             `peak_db()`.
+      - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
+            finds up to 1.3 dB more in noise up to half of the rate.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2144,8 +2144,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `switcher`, whose wish waits, and `shape::equal_power` (0247 item 18).
       - "A failed `process` is sticky until `reset`" breaks 5: wanted the sample silenced
         and counted, as in `audio`.
-      - `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});`
-        breaks 3: wanted a warmup that comes from the filter.
+      - [x] The switcher works out from the filter how long it runs unheard, by
+            `signal-filter`'s `time_constant`, as `audio`'s chain does.
       - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
       - Holds 2: a strength, a gain, a fade and a shape are named fields.
       - Holds 4: a wish at any time, several filters, any effect of the program's own by way
@@ -2162,7 +2162,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
       10; the target program is `examples/envelope_needle.cpp`).
       - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
+      - [x] `ahead`, the gain of a limiter as a part of its own (0247 item 26).
       - Held by the release check: `tests/test.cpp`.
+- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and graded
+      shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
+      and 22; the target program is `examples/resample_card.cpp`).
+      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
+      - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
+      - [ ] A processor without a floating-point unit wants a shorter filter.
+      - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
       (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
       `examples/filter_heart.cpp`).

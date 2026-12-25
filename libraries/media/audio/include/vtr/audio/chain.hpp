@@ -60,9 +60,12 @@ concept whole_sound =
 //   std::expected<void, error> change(const T& how)
 //       from the next frame, without a click; on an error the old one goes on
 //   void process(std::span<double> frames)
-//       1 to 64 whole frames, finite, changed in place to finite ones
+//       1 to 64 whole frames, finite, changed in place to finite ones; or `process(frames,
+//       std::span<const double> beside)`, with the loudest sample of another sound in each
 //   void settle()
 //       after every 64th frame of the sound: what is nearly nothing becomes 0
+//   static constexpr std::size_t most_delay; std::size_t delay()
+//       only if what comes out is later than what went in: by how many frames
 template <class T>
 concept described = requires(const T& how) {
   typename T::template running<1>;
@@ -137,6 +140,10 @@ struct running_of<Effect, Room> {
 };
 template <class Effect, unsigned Room>
 using running = typename running_of<Effect, Room>::type;
+// What runs and is given another sound too.
+template <class Running>
+concept listening = requires(Running& runs, std::span<double> frames,
+                             std::span<const double> beside) { runs.process(frames, beside); };
 
 // The program's own effect moves into what runs; of a description nothing is needed yet.
 template <class Effect, unsigned Room>
@@ -147,7 +154,43 @@ running<Effect, Room> made(Effect& effect) {
     return running<Effect, Room>(std::move(effect));
 }
 struct unstarted {}; // a chain that `chain_for` has yet to start
+
+template <class Running>
+inline constexpr std::size_t most_delay = 0; // frames
+template <class Running>
+  requires requires { Running::most_delay; }
+inline constexpr std::size_t most_delay<Running> = Running::most_delay;
+
+// The last samples that came, for a mixture with what comes out later.
+template <std::size_t Samples>
+class dry_sound {
+public:
+  // Takes a sample and returns the one that came `late` before; `late` is always the same.
+  float swap(float sample, std::size_t late) noexcept {
+    const float before = std::exchange(samples_[at_], sample);
+    at_ = at_ + 1 == late ? 0 : at_ + 1;
+    return before;
+  }
+
+private:
+  std::array<float, Samples> samples_{};
+  std::size_t at_ = 0; // the oldest
+};
+template <>
+class dry_sound<0> {};
+
+template <class Effect, class... Effects>
+consteval std::size_t place_of() {
+  std::size_t place = 0, at = 0;
+  ((std::same_as<Effect, Effects> ? place = at++ : at++), ...);
+  return place;
+}
 } // namespace detail
+
+// What `apply` did.
+struct applied {
+  std::uint64_t replaced; // samples that were no numbers, or beyond `float`
+};
 
 // The effects that a sound goes through, one after the other, with room for `Room` channels.
 // Everything they need is inside the object.
@@ -157,6 +200,9 @@ class chain {
   static_assert(sizeof...(Effects) <= detail::most_effects, "at most 32 effects in one chain");
   template <class Effect>
   static constexpr std::size_t times = (std::size_t{std::same_as<Effect, Effects>} + ... + 0);
+  static constexpr bool listens = (detail::listening<detail::running<Effects, Room>> || ...);
+  static constexpr std::size_t most_delay =
+      (detail::most_delay<detail::running<Effects, Room>> + ... + 0);
 
 public:
   // A chain for a form that the program wrote: `mono(48000)`, `stereo(48000)` or a
@@ -175,20 +221,17 @@ public:
   // `float`. `block` is whole frames, the channels side by side: anything else is a mistake
   // of the program, and panics. An empty one does nothing.
   std::size_t process(std::span<float> block) noexcept {
-    VTR_ASSERT(block.size() % channels_ == 0);
-    std::size_t replaced = 0;
-    while (!block.empty()) {
-      const std::size_t room = (detail::piece_frames - settled_) * channels_;
-      const auto piece = block.first(std::min(room, block.size()));
-      block = block.subspan(piece.size());
-      replaced += process_piece(piece);
-      settled_ += static_cast<unsigned>(piece.size() / channels_);
-      if (settled_ == detail::piece_frames) {
-        settled_ = 0;
-        std::apply([](auto&... each) { (each.settle(), ...); }, running_);
-      }
-    }
-    return replaced;
+    static_assert(!listens, "an effect of this chain listens to another sound: give it that "
+                            "sound too, as process(block, voice)");
+    return process_all(block, {});
+  }
+  // The same for a chain with an effect that listens to another sound, as `duck` does.
+  // `beside` is that sound for the same frames, mono or with as many channels as the chain has,
+  // and stays as it is. Its samples that are no numbers are silence, and count too.
+  std::size_t process(std::span<float> block, std::span<const float> beside) noexcept {
+    static_assert(listens, "no effect of this chain listens to another sound");
+    VTR_ASSERT(beside.size() == block.size() || beside.size() == block.size() / channels_);
+    return process_all(block, beside);
   }
 
   // Changes a setting while the sound goes on, without a click: `set(high_pass(100_Hz))`
@@ -212,7 +255,7 @@ public:
   template <described Effect>
     requires(times<Effect> == 1) // with two of a type, name the place: set<1>(...)
   [[nodiscard]] std::expected<void, error> set(const Effect& how) noexcept {
-    return set<place_of<Effect>()>(how);
+    return set<detail::place_of<Effect, Effects...>()>(how);
   }
 
   // How much of the effects is heard: 0 is the sound as it came, 1 as it goes out of the
@@ -224,18 +267,44 @@ public:
   }
 
   [[nodiscard]] audio::form form() const noexcept { return {rate_, channels_}; }
+  // How many frames later the sound comes out than it goes in: 0 but for a chain with a
+  // `limiter`, which has to hear what comes.
+  [[nodiscard]] std::size_t delay() const noexcept {
+    if constexpr (most_delay == 0)
+      return 0;
+    else
+      return delay_;
+  }
+
+  // For `apply` only: a whole sound, from which the delay is taken out again.
+  template <class Sound>
+  std::expected<applied, refusal> whole(Sound& sound) {
+    std::span<float> samples(sound.samples);
+    if constexpr (most_delay == 0) {
+      return applied{.replaced = process(samples)};
+    } else {
+      std::array<float, detail::piece_frames * Room> piece;
+      const std::size_t late = delay_ * channels_, whole = samples.size() + late;
+      std::size_t replaced = 0;
+      for (std::size_t at = 0; at < whole; at += detail::piece_frames * channels_) {
+        const auto part =
+            std::span(piece).first(std::min(detail::piece_frames * channels_, whole - at));
+        for (std::size_t i = 0; i < part.size(); ++i)
+          part[i] = at + i < samples.size() ? samples[at + i] : 0;
+        replaced += process(part);
+        for (std::size_t i = at < late ? std::min(late - at, part.size()) : 0; i < part.size(); ++i)
+          samples[at + i - late] = part[i];
+      }
+      return applied{.replaced = replaced};
+    }
+  }
 
 private:
   template <has_form Source, class... Each>
     requires((!has_form<Each>) && ...)
   friend std::expected<chain<8, Each...>, refusal> chain_for(const Source&, Each...);
-
-  template <class Effect>
-  static consteval std::size_t place_of() {
-    std::size_t place = 0, at = 0;
-    ((std::same_as<Effect, Effects> ? place = at++ : at++), ...);
-    return place;
-  }
+  template <unsigned, class...>
+  friend class chain; // one with a change of the rate has two others inside
 
   // Makes ready what runs, or says what cannot.
   std::optional<refusal> start(audio::form like, const Effects&... effects) noexcept {
@@ -255,6 +324,8 @@ private:
       } else {
         runs.start(rate_, channels_);
       }
+      if constexpr (detail::most_delay<std::remove_cvref_t<decltype(runs)>> > 0)
+        delay_ += runs.delay();
       ++place;
       return !no;
     };
@@ -262,15 +333,49 @@ private:
     return no;
   }
 
-  // At most 64 frames.
-  std::size_t process_piece(std::span<float> piece) noexcept {
+  // `beside` is empty where no effect listens to it.
+  std::size_t process_all(std::span<float> block, std::span<const float> beside) noexcept {
+    VTR_ASSERT(block.size() % channels_ == 0);
+    const std::size_t others = beside.size() == block.size() ? channels_ : 1;
+    std::size_t replaced = 0;
+    while (!block.empty()) {
+      const std::size_t room = (detail::piece_frames - settled_) * channels_;
+      const auto piece = block.first(std::min(room, block.size()));
+      block = block.subspan(piece.size());
+      const std::size_t frames = piece.size() / channels_;
+      if constexpr (listens) {
+        replaced += process_piece(piece, beside.first(frames * others), others);
+        beside = beside.subspan(frames * others);
+      } else {
+        replaced += process_piece(piece, {}, 0);
+      }
+      settled_ += static_cast<unsigned>(frames);
+      if (settled_ == detail::piece_frames) {
+        settled_ = 0;
+        std::apply([](auto&... each) { (each.settle(), ...); }, running_);
+      }
+    }
+    return replaced;
+  }
+
+  // At most 64 frames, and the sound beside them with `others` channels.
+  std::size_t process_piece(std::span<float> piece, std::span<const float> beside,
+                            std::size_t others) noexcept {
     std::array<double, detail::piece_frames * Room> memory; // NOLINT: written before it is read
     const auto frames = std::span(memory).first(piece.size());
     std::size_t replaced = 0, again = 0;
     for (std::size_t i = 0; i < piece.size(); ++i)
       frames[i] = detail::finite(static_cast<double>(piece[i]), replaced);
+    std::array<double, listens ? detail::piece_frames : 0> loudest{}; // of each frame beside
+    if constexpr (listens)
+      for (std::size_t i = 0; i < beside.size(); ++i) {
+        const double sample = detail::finite(static_cast<double>(beside[i]), replaced);
+        loudest[i / others] = std::max(loudest[i / others], fmath::fabs(sample));
+      }
     const auto one = [&](auto& runs) {
-      if constexpr (std::is_void_v<decltype(runs.process(frames))>)
+      if constexpr (detail::listening<std::remove_cvref_t<decltype(runs)>>)
+        runs.process(frames, std::span<const double>(loudest).first(piece.size() / channels_));
+      else if constexpr (std::is_void_v<decltype(runs.process(frames))>)
         runs.process(frames);
       else
         replaced += runs.process(frames);
@@ -280,6 +385,8 @@ private:
     double part = 1;
     for (std::size_t i = 0; i < piece.size(); ++i) {
       double sample = frames[i];
+      if constexpr (most_delay > 0)
+        piece[i] = dry_.swap(piece[i], delay_ * channels_);
       if (!whole) {
         if (i % channels_ == 0)
           part = strength_.next();
@@ -297,6 +404,9 @@ private:
   std::uint32_t glide_ = 1; // frames from one strength to the next
   unsigned channels_ = 1;
   unsigned settled_ = 0; // frames since the last 64th
+  struct none {};
+  [[no_unique_address]] std::conditional_t<most_delay == 0, none, std::size_t> delay_{}; // frames
+  [[no_unique_address]] detail::dry_sound<most_delay * Room> dry_;
 };
 template <unsigned Room, class... Effects>
 chain(layout<Room>, Effects...) -> chain<Room, Effects...>;
@@ -314,22 +424,19 @@ template <has_form Source, class... Effects>
   return made;
 }
 
-// What `apply` did.
-struct applied {
-  std::uint64_t replaced; // samples that were no numbers, or beyond `float`
-};
-// Runs the effects over a whole sound in memory (an `audio_sample::sound`) and changes it.
-// On a refusal the sound is as it was. Not for the audio thread: it takes as long as the
-// sound needs. Throws only what copying the program's own effects throws.
+// Runs the effects over a whole sound in memory (an `audio_sample::sound`) and changes it. On a
+// refusal the sound is as it was. The delay of an effect is taken out again. Only a `to_rate`
+// (rate.hpp) allocates, for the new samples: `memory` where there is none. Not for the audio
+// thread: it takes as long as the sound needs. Throws only what copying the program's own effects
+// throws.
 template <has_form Sound, class... Effects>
   requires requires(Sound& sound) { std::span<float>(sound.samples); }
 [[nodiscard]] std::expected<applied, refusal> apply(Sound& sound, Effects... effects) {
   auto made = chain_for(std::as_const(sound), std::move(effects)...);
   if (!made)
     return std::unexpected(made.error());
-  const std::span<float> samples(sound.samples);
-  if (samples.size() % sound.channels != 0)
+  if (std::span<float>(sound.samples).size() % sound.channels != 0)
     return std::unexpected(detail::refuse(error::partial_frame, sound.form(), 8));
-  return applied{.replaced = made->process(samples)};
+  return made->whole(sound);
 }
 } // namespace vtr::audio

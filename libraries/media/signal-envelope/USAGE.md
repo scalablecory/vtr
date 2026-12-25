@@ -83,9 +83,9 @@ needle -33.7 dB
 8 beats in 4 seconds
 ```
 
-`level_db()` is 0 for full scale and less for everything below. Silence has no decibels, so
-it says -120, or the floor that you give it. With `.hold_seconds = 1` a needle stays at a
-peak for a second before it falls, as on a mixing desk.
+`level_db()` is 0 for full scale and less for everything below. Silence has no decibels,
+so it says -120, or the floor that you give it. With `.hold_seconds = 1` a needle stays at
+a peak for a second before it falls, as on a mixing desk.
 
 ## Find the beats, and the tempo
 
@@ -150,17 +150,52 @@ glide comes ever closer and does not quite arrive; to end in silence, set a volu
 0.0001 to 0. Brightness, a motor's speed or a position on a screen glide the same way,
 with the calls a second in place of the samples.
 
+## Be quiet before it gets loud
+
+A drum that goes over full scale crackles, and a needle hears it when it is too late.
+`ahead`, in `<vtr/signal_envelope/ahead.hpp>`, is told for each sample the most gain that
+it may have. What it returns is for the sample `frames()` before, so the sound waits that
+long, 1.5 ms here:
+
+<!-- example: examples/envelope_ahead.cpp#ahead -->
+```cpp
+envelope::ahead<> gain(48000, {.ahead_seconds = 0.0015, .release_seconds = 0.02});
+const int late = int(gain.frames()); // the sound waits, until its gain is there
+for (int i = 0; i < std::ssize(sound) + late; ++i) {
+  const double size = i < std::ssize(sound) ? std::fabs(sound[i]) : 0;
+  const double now = gain.follow(size > 1 ? 1 / size : 1); // no more than full scale
+  if (i >= late)
+    out[i - late] = float((gains[i - late] = now) * sound[i - late]);
+}
+```
+
+<!-- output: examples/envelope_ahead.out -->
+```text
+loudest 2.58, and now 1.00
+40 ms: gain 1.00
+49 ms: gain 0.79
+50 ms: gain 0.39
+60 ms: gain 0.39
+70 ms: gain 0.53
+99 ms: gain 0.89
+```
+
+The gain goes down in a straight line and is there when the drum arrives. It stays for ten
+milliseconds more, and comes back slowly. Where nothing is too loud it is exactly 1. For
+music, [`audio`](../audio/USAGE.md#make-it-as-loud-as-the-others) has a `limiter` made of
+this, which hears the peaks between the samples too.
+
 ## When it goes wrong
 
 A `follower` takes a sample that is infinite or no number for silence, and `replaced()`
 counts it. Its constructor throws `vtr::invalid_argument` for a rate that is not above 0,
 or a time that is negative or endless. A block that ends inside a frame panics.
 
-`prepare` and `smooth`, the calls below it, return a `std::expected`: `prepare` refuses the
-same settings (`invalid_parameter`, or `unrepresentable` for a time so long that a sample
-would move nothing), and `smooth` a number that is none (`invalid_input`). They leave the
-old number in your hands, so a bad one costs one step. `describe(error)` says in words
-what was wrong.
+`prepare` and `smooth`, the calls below it, return a `std::expected`: `prepare` refuses
+the same settings (`invalid_parameter`, or `unrepresentable` for a time so long that a
+sample would move nothing), and `smooth` a number that is none (`invalid_input`). They
+leave the old number in your hands, so a bad one costs one step. `describe(error)` says in
+words what was wrong.
 
 What you will meet is a needle that is too quick: with a time shorter than a wave of the
 deepest note, it follows the wave and not its loudness, and trembles.

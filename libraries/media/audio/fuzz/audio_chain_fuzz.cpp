@@ -75,6 +75,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     return 0;
   }
   auto one = *made, two = *made;
+  // The same for a chain that listens to another sound: here to the one it was given itself,
+  // from its other end, in one channel or in all.
+  auto beside = audio::chain_for(like, audio::duck{});
+  if (!beside)
+    __builtin_trap();
+  auto third_one = *beside, fourth_one = *beside;
   while (!in.left.empty()) {
     switch (in.byte() % 8) {
     case 0: {
@@ -93,6 +99,12 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       const auto how = in.compressor();
       (void)one.set(how);
       (void)two.set(how);
+      const audio::duck less{.by = how.makeup,
+                             .threshold = how.threshold,
+                             .attack = how.attack,
+                             .release = how.release};
+      if (third_one.set(less).has_value() != fourth_one.set(less).has_value())
+        __builtin_trap();
       break;
     }
     case 3: {
@@ -121,6 +133,23 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       for (std::size_t i = 0; i < a.size(); ++i)
         a[i] = bits[i % bits.size()];
       auto b = a;
+      auto whole = a, pieces = a;
+      std::vector<float> voice(a.rbegin(), a.rend());
+      const std::size_t others = piece % 2 ? like.at.channels : 1;
+      voice.resize(frames * others);
+      std::size_t missing = third_one.process(whole, voice);
+      for (std::size_t at = 0; at < frames; at += piece) {
+        const std::size_t count = std::min(piece, frames - at);
+        missing -= fourth_one.process(
+            std::span(pieces).subspan(at * like.at.channels, count * like.at.channels),
+            std::span(voice).subspan(at * others, count * others));
+      }
+      if (missing != 0 ||
+          (!a.empty() && std::memcmp(whole.data(), pieces.data(), a.size() * sizeof(float)) != 0))
+        __builtin_trap();
+      for (const float sample : whole)
+        if (!vtr::fmath::isfinite(static_cast<double>(sample)))
+          __builtin_trap();
       const auto replaced = one.process(a);
       std::size_t again = 0;
       for (std::span<float> left(b); !left.empty();) {

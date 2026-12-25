@@ -98,8 +98,9 @@ The order is the close-out's ("Limitations and recommended order of further work
 - [ ] The generic streaming contract and bounded serial runner (decision 0082,
       `design/streaming-filters.md`). The 1:1 processors and homogeneous serial stages
       are shipped and tested. The general graph runner and count-changing runner are
-      not. Add them through a reviewed caller (a resampler is the next one), not as
-      speculative machinery. Tests: storage, partial progress, backpressure, EOF and
+      not. Add them through a reviewed caller, not as speculative machinery. The resampler
+      (decision 0247 item 21) needed none: its `process` takes and gives as much as fits in
+      two blocks, and `end` gives the tail. Tests: storage, partial progress, backpressure, EOF and
       tail, count-changing and nonconforming stages.
 - [ ] Prove the revised SF-01 to SF-04 contracts against the code. Put the review's
       counterexamples in the shared conformance suite.
