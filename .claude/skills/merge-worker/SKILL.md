@@ -44,9 +44,11 @@ instead of only at reviews.
 
 ## 1. The brief
 
-Two leads (Linux and the Windows PC) merge into main. Before a brief, claim its paths and
-items in `plan/claims.md` and push the claim (its protocol); remove the claim in the merge
-commit. Start each worker with the `vtr-worker` agent and worktree isolation; one
+Two leads (Linux and the Windows PC) merge into main. Before a brief, fetch and read
+origin's `plan/claims.md` for the brief's items and paths (a claim the other lead pushed
+wins), then claim them and push the claim (its protocol); remove the claim in the merge
+commit. A worker reserves a decision number with `tools/decisions.py reserve` and checks
+origin for it again before its report. Start each worker with the `vtr-worker` agent and worktree isolation; one
 build-heavy worker at a time (documents-only workers don't count). A brief gives its base
 as a commit id. The prompt is the task and what the repository does not hold. A brief is a
 batch (`plan/rules.md`, "Batch the work"): several related items in one area or feature
