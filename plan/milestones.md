@@ -51,7 +51,8 @@ says where they are now. Where the two differ:
   in "What hello-web needs from other phases"; the stability statistics the dashboard
   shows have landed, so M5 takes no open item of phase 13.
 - M5b is phase 12i, added 2026-12-23.
-- M5c is phases 12l, 12m and 12n, added 2026-12-23, and 12o, added 2026-12-24.
+- M5c is phases 12l, 12m and 12n, added 2026-12-23, 12o, added 2026-12-24, and
+  12q, added 2026-12-25.
 - M6 is phase 12h, which holds the cost, pool and benchmark items named below, the
   showcase's numbers, and the security-related diagnostics moved by the owner on
   2026-12-19 for another agent, including the current HTTPS investigation; and phase 12j,
@@ -97,8 +98,9 @@ says where they are now. Where the two differ:
   supported 'board' like a pi3b it should list all the components it uses in a table,
   along with a simple indication of support level"; placed here by the lead), and 12o
   (the theme studio, the owner's: "a theming website ... running the actual vtr color
-  code client-side"; placed here by the lead, 2026-12-24). Reached when the four phases'
-  "Reached when" holds. Claude's reading: placed by the lead after M5b
+  code client-side"; placed here by the lead, 2026-12-24), and 12q (the website, the
+  owner's: "a Github Pages website. it is a showcase of vtr"; placed here by the lead,
+  2026-12-25). Reached when the five phases' "Reached when" holds. Claude's reading: placed by the lead after M5b
   and before M6, so M6 measures the reshaped APIs; the alternatives were M18 or beside M6.
 - **M6: hello-web performance and security diagnostics.** hello-web and every library
   on its path made as fast and as small as the design allows, measured: 12g's open
