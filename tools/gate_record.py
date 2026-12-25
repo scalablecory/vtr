@@ -162,7 +162,8 @@ def machine():
     programs = [shutil.which(p) or p for p in PROGRAMS]
     programs += sorted(glob.glob(os.path.join(prefix, 'bin', 'qemu-system-*')))
     return [platform.release(), sys.version, [stat(p) for p in [*programs, PACKAGES]],
-            sorted((k, v) for k, v in os.environ.items() if proven.ENVIRONMENT.match(k))]
+            sorted((k, v) for k, v in os.environ.items()
+                   if proven.ENVIRONMENT.match(k) and k != 'CMAKE_BUILD_PARALLEL_LEVEL')]
 
 
 def options(root, step):

@@ -140,6 +140,12 @@ class Digest(Repository):
             with self.subTest(path):
                 self.assertFalse(self.changes(lambda p=path: self.write(p, 'changed\n')))
 
+    def test_the_environment_changes_it_but_not_the_number_of_jobs(self):
+        now = gate_record.machine()
+        for name, same in (('CMAKE_BUILD_PARALLEL_LEVEL', True), ('CTEST_X', False)):
+            with patch.dict(os.environ, {name: '4'}):
+                self.assertEqual(gate_record.machine() == now, same, name)
+
     def test_the_machine_changes_it(self):
         before = self.tree().digest(self.DIRS)
         with patch.object(gate_record, 'machine', return_value=['another']):
