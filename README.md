@@ -16,7 +16,8 @@ directly on a virtual machine, with no operating system underneath it.
 
 *The image's screen under QEMU, three clients at once, the lab's link adding about 150 ms
 to each round trip, as for a client a wide-area hop away, so handshakes and lookups are
-seen in flight; a request is handled in microseconds once its head has arrived.*
+seen in flight; a request is handled in microseconds once its head has arrived, while
+its connection stays live in the Network zone.*
 
 hello-web is one C++ file that a virtual machine boots directly: there is no operating
 system under it. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP,

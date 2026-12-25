@@ -2115,20 +2115,20 @@ line), each part's absence still proven by a footprint gate.
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
-              "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside a
-              Web zone saying idle were ended bars, drawn at the alpha a live one nearly
+              "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside
+              a Web zone saying idle were ended bars, drawn at the alpha a live one nearly
               had: an ended bar is now fainter and a live one has a bright head at its
               growing end, so the lane and the zone agree (canvas_zoned_test's "a live bar
               has a bright head ..."). A trial retake then showed a live NET bar hidden in
-              "+2" behind two ended ones (the waterfall busy, each lane one sub-row): a live
-              bar past the drawn sub-rows now takes an ended bar's row, never a live one's
-              ("a live bar past a lane's drawn sub-rows takes the row of an ended one",
-              "... takes no row a live bar holds").
+              "+2" behind two ended ones (the waterfall busy, each lane one sub-row): a
+              live bar past the drawn sub-rows now takes an ended bar's row, never a live
+              one's ("a live bar past a lane's drawn sub-rows takes the row of an ended
+              one", "... takes no row a live bar holds").
         - [x] Part 2's leftovers: the UEFI host's zoned sink is built in pages of its own
               when the display opens (`zoned_screen`, placement new; given back with the
               back buffer at its end), not in a `std::optional` in .bss; `srgb_of` is 1 KB
-              (a linear value's top 10 bits) and `srgb_code` refines it to the nearest code
-              by at most `srgb_steps_up` comparisons (4); the waterfall's and zones'
+              (a linear value's top 10 bits) and `srgb_code` refines it to the nearest
+              code by at most `srgb_steps_up` comparisons (4); the waterfall's and zones'
               distances are `canvas/zoned_layout.hpp`, which zoned_draw.cpp draws by and
               screen_text.py reads (`load_layout`). hello_web on kvm-x86_64 against the
               merge base, with items 1 and 2: .bss -36,864, .rodata -3,008 (srgb_of
@@ -2145,11 +2145,19 @@ line), each part's absence still proven by a footprint gate.
             something is live, about 0.4% of a core per live line.
         - [x] The text grid's log stays shown and tested on a display: hello_web_events
               selects `DISPLAY` without web::zoned_display, so its display is
-              text_grid::log_sink's grid, and hello_web_events_qemu (`--display`, q35's VGA
-              at 1280x800, AArch64's ramfb) checks its screendump against the console's
-              lines pixel for pixel (hello_qemu_test's check_screen_shows), its status line
-              a host's with no NTP and a row a fetch's 200. hello_web (and the Hyper-V
-              image) keep the zoned display.
+              text_grid::log_sink's grid, and hello_web_events_qemu (`--display`, q35's
+              VGA at 1280x800, AArch64's ramfb) checks its screendump against the
+              console's lines pixel for pixel (hello_qemu_test's check_screen_shows), its
+              status line a host's with no NTP and a row a fetch's 200. hello_web (and the
+              Hyper-V image) keep the zoned display.
+        - [x] The README's GIF and screenshots retaken (2026-12-25, at 56e537e0, 0.33 s a
+              frame): event-log.gif 968,367 bytes, 68 frames, under MAX_GIF_BYTES. Read
+              with screen_text before the commit: near the end the Network zone holds four
+              live connections (the HTTP/1.1 client's at "5 requests", the HTTP/2 one at
+              "10 requests", the two `/log` streams'), the Web zone two held `/log`
+              streams, the status bar "6 in flight", and the Time zone ten whole NTP lines
+              (no "dela…"). The README's, the showcase's and docs/README.md's captions say
+              so.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.

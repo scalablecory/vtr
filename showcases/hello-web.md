@@ -22,8 +22,10 @@ connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON po
 read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
 ms to each round trip, as for a client a wide-area hop away, so the TLS handshakes and the
 DNS and NTP lookups are seen in flight; a request is handled in microseconds once its head
-has arrived, so its line ends at once, and only the held `/log` streams stay live. Each
-frame is a QMP
+has arrived, so its line ends at once, and only the held `/log` streams stay live in the
+Web zone. The Network zone keeps a live line for each open connection, its protocol and
+the requests it has carried so far (four at once near the end), and the Time zone shows
+ten whole lines of NTP's queries, their offsets and the clock's moves. Each frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
