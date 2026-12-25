@@ -224,14 +224,14 @@ the owner.
         each driver and not globally. Equalizer APO works on other vendors' outputs (from
         general knowledge, not looked up); how, and what breaks on Windows 11, is to be
         read up. `PKEY_CompositeFX_EndpointEffectClsid` holds several EFX on one output
-        (since Windows 10 1803), so the vendor's own effect need not be replaced.
+        (since Windows 10 1803); a pack of ours may still take the place of the vendor's.
       - What the audio engine's process accepts: which signature a DLL needs, and what
         stops working (protected content) without one.
       - What passes an EFX by. It is applied to raw streams too; exclusive mode and
         hardware offload are not in the pages that were read.
       - Which headers and import libraries the `windows-clang` toolchain has. The
         interfaces are implemented here, not taken from Microsoft's sample base class.
-      - [ ] Written as a proposal: decision 0254. The lead's answer on it is open.
+      - [x] Written as a proposal: decision 0254, with the lead's changes of 2026-12-25.
       - [ ] What reading could not settle, and the virtual machine must: whether Windows
             takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
             and which signature the engine asks for. The record has the experiment as a
@@ -268,8 +268,10 @@ the owner.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
-administrator rights, and is only for after the virtual machine); a certificate or
-Microsoft's signing if others are to install it; and how it sounds.
+administrator rights, and is only for after the virtual machine); Microsoft's signature,
+without which it may run on nobody's normal Windows, theirs included, or for their own PC
+one of the two ways around it with what each costs (decision 0254, risk 1); and how it
+sounds.
 
 ## The owner's part (from phase 15)
 

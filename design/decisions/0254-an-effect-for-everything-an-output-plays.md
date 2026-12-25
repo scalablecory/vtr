@@ -25,6 +25,7 @@ endpoint effect (EFX) gets the finished mix of one output. CAPX is what Windows 
 | a listener | Contour on all that one output plays; knobs that turn while music plays; off; gone without a trace | a program `contour` with `install`, `bass 5`, `off`, `remove` |
 | a programmer | the same for an effect of their own, in a page | a struct, one line, and one CMake call (item 14) |
 | the owner, earlier (2026-12-10) | "it should not perform any of its allocation"; "work for audio samples that are float32"; separate shippable parts | the audio thread allocates nothing; float32 only; the adapter knows no Contour |
+| the owner (2026-12-10) | "rather than use 32 levels, i want a floating point 0.0 to 1.0 on the strength. i also want it to be parametric with any number of knobs rather than having just a bass and trebble knob." | every effect has a strength from 0.0 to 1.0 that is stored and turns while it plays (item 13), and as many knobs as its struct names (item 14) |
 
 "No source" below means that it was looked for on 2026-12-25 and not found. "General
 knowledge" means that nobody looked it up. The prototype's numbers are under Evidence.
@@ -41,10 +42,18 @@ takes to get that signature.
 | if it turns out that | what settles it | then |
 |---|---|---|
 | an effect with a certificate of our own loads on a normal Windows | steps 5 and 6 of the experiment | anybody can install it who trusts that certificate. The best case, and the least likely |
-| it loads only in test mode | the same steps | we can build and test. The owner's PC and others wait for a signature |
+| it loads only in test mode | the same steps | we can build and test. It then does not run on anybody's normal Windows, the owner's included, without Microsoft's signature. For their own PC there are two other ways, below |
 | Microsoft signs it by attestation, without its lab tests. One page lists the needed kind (PETrust) as possible so [11], and says that attestation is "for testing purposes only" | one submission, which needs a company's certificate (EV) and an account in the hardware program. No experiment of ours can show it | the owner decides on the cost; then the installer can be handed out |
 | Microsoft signs it only after its lab tests. Another page says that these signatures "will only be applied if your Hardware Certification Kit package contains the proper Features and passing Tests" [12] | the same submission | much more work: a test setup with Windows' lab kit, for each release |
 | none of these is worth it | the owner | the second way, below |
+
+**The owner's own PC without Microsoft's signature.** It is their machine and their
+choice. Neither way has been tried.
+
+| way | what it costs the PC | our advice |
+|---|---|---|
+| Test mode (`bcdedit /set testsigning on`) | Secure Boot has to be off. Windows shows "Test Mode" on the desktop, and loads kernel drivers signed with any certificate, so one line of defence against malware is gone. A certificate of ours is trusted by the whole machine. Programs that check for test mode, such as the cheat protection of some games, may refuse to start, and BitLocker may ask for its recovery key when Secure Boot changes (both general knowledge) | not on a PC in daily use |
+| The switch `DisableProtectedAudioDG` | Windows' audio engine runs without its protection, for every program and not only for Contour; protected films and music may then not play. Reports disagree whether today's Windows still obeys it | not either, but it is the smaller of the two if it works; step 10 of the experiment shows that |
 
 **Risk 2: the effect pack.** It is Windows 11's own form of an effect that belongs to no
 sound card, so it is the only way found that works with any output, touches no vendor's
@@ -79,19 +88,37 @@ A plan only: nothing of it has run, and Hyper-V is not needed.
 | | step | needs |
 |---|---|---|
 | 1 | A virtual machine in QEMU, with a sound card whose output goes into a WAV file on this machine. Nothing sounds on the PC, and the file is what we measure | nothing new: the installed QEMU has `intel-hda`, `hda-output` and the `wav` driver, and `/dev/kvm` is there. Hyper-V has no sound card of its own; its sound goes through remote desktop to the PC's own output |
-| 2 | Windows 11 Enterprise, 26H2, the evaluation of 90 days | **the owner:** Microsoft's page asks for a registration before the download, and a Microsoft account at setup. About 64 GB of disk (general knowledge); 740 GB are free |
-| 3 | Setup without a TPM | either `swtpm`, **an installation on this machine**, or the setup's check switched off inside the virtual machine (general knowledge) |
+| 2 | Windows 11 Enterprise, 26H2, the evaluation of 90 days. Its licence allows a test, and no use beyond that | **the owner:** Microsoft's page says to register before the download, and that a Microsoft account is required. An 8.2 GB download; about 64 GB of disk (general knowledge), and 740 GB are free. Below: what else there is |
+| 3 | Setup without a TPM | the setup's check switched off inside the virtual machine (`BypassTPMCheck` in the registry's `LabConfig`). It is widely known, and Microsoft does not document it. The clean way is `swtpm`, **an installation on this machine** |
 | 4 | A snapshot. Then a tone at 0 dB recorded without any effect, and a list of the audio keys and the driver store: the state that a removal must come back to | the card working with Windows' own driver, to be seen at once |
 | 5 | An effect that only turns the sound down by 6 dB, so that a recording shows it, signed with a certificate made for this. On Windows as it is: no test mode, and Secure Boot on if QEMU's firmware can have Microsoft's keys (not checked) | a script that signs, with `signtool` and `makecat` of the SDK. The certificate stays in the virtual machine |
 | 6 | If it is refused: Secure Boot off, `bcdedit /set testsigning on`, restart, and again | Windows' "Test Mode", in the virtual machine only |
-| 7 | Steps 5 and 6 with the pack and an EFX; then the pack and an MFX; then an extension INF for this card | three INF files. The removal of each is written before its installation |
-| 8 | For the one that works: a knob from a program without administrator rights; 5.1; spatial sound, if the card offers it; a 0 dB bass with +5 dB, to see what Windows' limiter does with it (item 10) | the settings of item 11, in a first form |
+| 7 | Steps 5 and 6 with the pack and an EFX; then the pack and an MFX; then an extension INF for this card. For each: does a vendor's effect that was on the output before still work beside ours, or does ours take its place? | three INF files, and a second effect of ours in the vendor's part. The removal of each is written before its installation |
+| 8 | For the one that works: a knob from a program without administrator rights; 5.1; spatial sound, if the card offers it; a 0 dB bass with +5 dB, to see what Windows' limiter does with it (item 10). The last one at full volume **and at a lowered one**: where the sound card does its own volume, Windows' limiter comes before it and may work at any setting (general knowledge) | the settings of item 11, in a first form |
 | 9 | Removal, a restart, and the comparison with step 4 | |
 | 10 | `DisableProtectedAudioDG` on the unsigned DLL, to know which report is right | the virtual machine only; not a way for the product |
 
+**A way to Windows that spares the owner the registration** was looked for on 2026-12-25,
+and none was found that is clean:
+
+- The evaluation's page has a direct link to the file, without a form. The same page says
+  "Register, then download", and names a Microsoft account as a requirement [14]. Taking
+  the file without registering would pass by what Microsoft asks for.
+- Its general licence allows evaluating and testing, but not "in a live operating
+  environment", nor after the 90 days [14].
+- The ordinary Windows 11 image is a free download [15]. Its licence covers one instance,
+  real or virtual, so a virtual machine needs a licence of its own.
+- A local account in place of a Microsoft account can be made by an answer file for the
+  setup (`LocalAccounts`, `HideOnlineAccountScreens`: both documented, though not for the
+  evaluation in particular) [16]. So the account may be needed for the registration only.
+- Without a TPM: Microsoft's requirements name TPM 2.0 [17], also for a virtual machine,
+  and the licence forbids to "work around any technical restrictions". Whether switching
+  the check off is that, we do not judge; with `swtpm` the question does not arise.
+
 **The one question for the owner:** may we make a Windows 11 virtual machine on this PC
 for it, in test mode inside if need be, with the evaluation that they register for and
-download? It changes no sound setting of the PC, and is deleted afterwards.
+download, and with `swtpm` installed in the Linux part of this PC? It changes no sound
+setting of the PC, and is deleted afterwards.
 
 ### How an effect gets onto an output with another vendor's driver
 
@@ -103,8 +130,12 @@ download? It changes no sound setting of the PC, and is deleted afterwards.
 | **A virtual sound card** in front of the real one | a kernel driver, and the default output | works, but it is another device, with its own delay, and a kernel driver's signature | the driver's |
 
 The third way is what a removal without a trace argues against: what it has to restore
-was changed by others meanwhile. The vendor's own effects need not be lost in any of
-them: `PKEY_CompositeFX_EndpointEffectClsid` holds a list since Windows 10 1803 [5].
+was changed by others meanwhile.
+
+**The vendor's own effects** may be switched off by choosing ours. A driver's key can hold
+a list of effects since Windows 10 1803 (`PKEY_CompositeFX_EndpointEffectClsid` [5]), so
+the second and third way can keep them. For a pack it is general knowledge that it takes
+their place (item 17). Step 7 of the experiment shows it.
 
 ### What the audio engine's process accepts
 
@@ -179,16 +210,22 @@ says which it is.
 
 ### The parts
 
-- **1. `audio-effect-windows`** in hal/windows/, namespace `vtr::audio_effect`, is a
-  library that makes an APO of any chain of `audio`. It has four headers, and none
-  includes one of Windows':
+- **1. Two libraries** with the namespace `vtr::audio_effect`, as `x509` and
+  `x509-windows` are. Together they make an APO of any chain of `audio`, and no header of
+  theirs includes one of Windows'.
+  - `audio-effect` in libraries/media/ is portable: what an effect is, what runs, and the
+    readers of what comes from outside. There the fuzzer and ThreadSanitizer run, which
+    `windows-clang` does not have, and the second way above needs just this part.
+  - `audio-effect-windows` in hal/windows/ is the COM object, the settings and the test
+    host.
 
-  | header | for | needs |
+  | header | of | for |
   |---|---|---|
-  | `effect.hpp` | the DLL: `about`, `knob`, `VTR_AUDIO_EFFECT(type)` | `audio` |
-  | `settings.hpp` | a program that turns the knobs of one output | mmdevapi, propsys |
-  | `install.hpp` | a program that installs and removes | newdev, setupapi |
-  | `testing/engine.hpp` | tests: calls a DLL as the engine does (item 15) | ole32 |
+  | `effect.hpp` | `audio-effect` | the page of an effect: `about`, `knobs`, `VTR_AUDIO_EFFECT(type)` |
+  | `running.hpp` | `audio-effect` | an effect that runs, turned by another thread |
+  | `settings.hpp` | `audio-effect-windows` | a program that turns the knobs of one output |
+  | `testing/engine.hpp` | `audio-effect-windows` | tests: calls a DLL as the engine does (item 15) |
+  | `install.hpp`, after the experiment | `audio-effect-windows` | a program that installs and removes |
 
 - **2. `contour-windows`** in examples/ is the product: contour_effect.dll, its two INF
   files, and `contour.exe`. An example, since `hal/` holds nothing that names Contour. A
@@ -222,7 +259,8 @@ says which it is.
     off the vendor's effects as well (Alternatives). What the plan wants to prevent is
     that nobody is told.
   - Input and output must have the same rate and channels. All channels get the same
-    treatment, the bass channel of 5.1 included, as Contour does in a file.
+    treatment, the bass channel of 5.1 included, so that the balance between it and the
+    others stays as it was mixed.
 - **8. The audio call.** It reads the flags, copies only if the engine gave two buffers
   (we allow it to give one), takes a new setting if there is one, runs the chain, and
   sets the frames and the flags of the output. It never writes to the input buffer. A time
@@ -252,10 +290,16 @@ says which it is.
 
 - **11. Where they are.** In the store that Windows 11 keeps for each effect on each
   output, in its "User" part, which survives a restart and an update of Windows. The key
-  is the effect's own UUID with a number: 2 is on or off (`VT_BOOL`), 3 and up are the
-  knobs in the order of the struct (`VT_R8`, `VT_BOOL` for a switch). So **knobs are only
-  added at the end**, which the header says. What is missing, of another type or not a
-  number is the struct's default; what is beyond a stop is put at the stop.
+  is the effect's own UUID with a number. What is missing, of another type or not a number
+  is the default; what is beyond a stop is put at the stop.
+
+  | number | what | type | default |
+  |---|---|---|---|
+  | 2 | on or off | `VT_BOOL` | on |
+  | 3 | strength, 0.0 to 1.0 | `VT_R8` | 1.0 |
+  | 4 and up | the knobs, in the order of the struct | `VT_R8`, and `VT_BOOL` for a switch | the struct's |
+
+  - So **knobs are only added at the end**, which the header says.
   - The defaults are in the struct alone, not also in the INF.
   - **Who may write.** Microsoft's guide says services, store programs, "non-admin desktop
     applications, and APOs" [2]. The same page and the interface's reference want the
@@ -271,9 +315,14 @@ says which it is.
   The chain then glides (20 ms), or settles a filter first (decision 0247 item 13).
   Turning both knobs costs the audio thread 7.6 µs (`contour`'s README), once a block at
   most.
-- **13. On and off** is `set_strength`, so it glides too, and 0 is the sound as it came,
-  bit for bit. Windows' own switch (`SetAudioSystemEffectState`) and the program both end
-  in the store, so there is one truth.
+- **13. Strength, and on and off,** are two settings that every effect has beside its
+  knobs. Strength goes evenly from 0.0, the sound as it came, bit for bit, to 1.0, all of
+  the effect. Off sounds like 0.0 and does not change the strength that is stored: on
+  again, the effect is as strong as it was. Both glide (`set_strength` of the chain).
+  - A program sets it with `settings.set_strength(0.5)`, a listener with
+    `contour strength 0.5`.
+  - Windows' own switch (`SetAudioSystemEffectState`) and the program both end in the
+    store, so there is one truth.
 
 ### What a programmer writes
 
@@ -309,8 +358,9 @@ says which it is.
   vtr_audio_effect(NAME night SOURCES night.cpp VERSION 1.0.0)
   ```
 
-  This makes night.dll and its INF files. The struct in a header of its own is also what a
-  program needs to turn the knobs, with their names and types:
+  This makes night.dll, and its INF files once the experiment has shown their form. The
+  struct in a header of its own is also what a program needs to turn the knobs, with their
+  names and types:
 
   ```cpp
   auto output = audio_effect::default_output();
@@ -318,6 +368,7 @@ says which it is.
   night now = settings.load();
   now.hold = 18;
   settings.save(now);
+  settings.set_strength(0.5);
   settings.turn_off();
   ```
 
@@ -359,6 +410,11 @@ says which it is.
   settings stay as they are. Writing to the vendor's `FxProperties` is ruled out.
 
 ### The methods
+
+**The log** is Windows' own for APOs, new in Windows 11: the object asks the service
+provider that `Initialize` gives it for `IAudioProcessingObjectLoggingService`. Windows
+writes the lines to the trace "Microsoft.Windows.Audio.ApoTrace". It is not for the audio
+thread. Where there is none, nothing is logged.
 
 "Any" is a thread of the engine that is not the audio thread. "Fixed" means: answers may
 not change while the format is locked. Every method that takes a pointer answers
@@ -407,36 +463,59 @@ not change while the format is locked. Every method that takes a pointer answers
 
 ### What the owner should hear
 
-Decided here without them, each with what it means for them:
+**What works.** Contour runs as a Windows sound effect inside a test program of ours,
+which calls it as Windows would. **Windows itself has never loaded it**, and nobody has
+heard it on an output.
 
-- **There may be no product for others without Microsoft's signature**, which costs a
-  company's certificate and an account, and perhaps their lab tests. Only they can decide
-  that, and only after the experiment.
-- The question of the experiment: a Windows virtual machine on this PC, with an evaluation
-  that they register for.
-- **EFX stays**, as they asked. On headphones whose Bluetooth also carries a microphone it
-  reportedly does nothing on Windows 11. An MFX would.
-- If Windows takes a pack with an MFX only, or none, the product changes: another place in
-  the audio path, one sound card only, or a program instead of an effect. They are asked
-  before that is built.
-- A format that Contour does not take (more than 8 channels, over 192 kHz) plays
-  unchanged, and `contour status` says so.
-- No limiter of ours at first, so loud bass at full volume is left to Windows' limiter,
-  which nobody has listened to yet.
-- Contour is heard on every program, calls included. Programs that take the sound card for
-  themselves (exclusive mode, ASIO) pass it by.
+**What we need from you:** a yes to a Windows 11 in a virtual machine on this PC, to find
+out whether Windows takes it. For that:
+
+- you register at Microsoft for the free 90-day test version of Windows 11 Enterprise,
+  with a Microsoft account, and download it (8.2 GB);
+- about 64 GB of disk, until the test is over;
+- one small program, `swtpm`, installed in the Linux part of this PC. It stands in for the
+  security chip that Windows 11 asks for.
+
+No sound setting of your PC changes, and nothing plays aloud.
+
+**What that test may tell us:**
+
+- **It may not run on your own normal Windows without Microsoft's signature**, and not on
+  anybody else's either. The signature costs a company's certificate and an account at
+  Microsoft, and perhaps their lab tests. You decide on that, after the test.
+- For your own PC there are two ways without the signature. We advise against both on a PC
+  in daily use, and it is your machine:
+  - Windows' test mode. Secure Boot has to be off, "Test Mode" stands on the desktop, and
+    Windows then loads drivers that nobody checked. Some games may refuse to start.
+  - A switch that takes the protection off Windows' audio. Protected films and music may
+    then not play, and it may no longer work at all.
+- A certificate of our own, which test mode needs, is trusted by the whole computer and
+  not only for Contour.
+- Windows may take the effect only at another place in its audio path than you asked for,
+  or only for one model of sound card. Then we ask you before we build that.
+
+**What it will be like, if it works:**
+
+- After installing, you still choose Contour for your output in Windows' sound settings.
+- Choosing it may switch off the effects that came with your sound card.
+- It is heard on everything, calls included. Programs that take the sound card for
+  themselves (some music players and studio programs) pass it by.
+- On Bluetooth headphones with a microphone it reportedly does nothing on Windows 11.
+- With more than 8 channels, or over 192 kHz, the sound plays unchanged, and
+  `contour status` says so.
+- Loud bass at full volume is left to Windows' own protection against overload, which
+  nobody has listened to yet.
 - The first version has a command line and no window.
 
 ### The cut
 
-- First the experiment above. It answers items 10, 11, 16, 17 and 19, and comes before
-  `install.hpp` gets its form.
-- Beside it the object and the test host (items 1 to 10, 15), which do not depend on it.
-- Then settings (11 to 13), the program (17, 18), and the guides.
-
-The COM half is of use only if Windows takes it; the second way needs the chain and the
-knobs alone. So if the owner's answer on the virtual
-machine takes long, the settings and the chain's side come before more work on COM.
+- First the object and the test host (items 1 to 10 and 15), however long the wait for the
+  virtual machine is. With them come strength and the knobs, the settings against a store
+  of the test host's own (11 to 13), the DLL (14), and Contour's.
+- The experiment above, once the owner has answered. It answers items 10, 11, 16, 17 and
+  19.
+- Then `install.hpp`, the INF files that the CMake call makes, and the program (17, 18):
+  their form is what the experiment finds.
 
 ## Consequences
 
@@ -526,6 +605,12 @@ of a GPL program was left out.
     and [attestation signing](https://learn.microsoft.com/en-us/windows-hardware/drivers/dashboard/code-signing-attestation)
 12. [INF `SignatureAttributes` section](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/inf-signatureattributes-section)
 13. [Loopback recording](https://learn.microsoft.com/en-us/windows/win32/coreaudio/loopback-recording)
+14. [The evaluation's download page](https://www.microsoft.com/en-us/evalcenter/download-windows-11-enterprise),
+    and the general licence for evaluations (`license.rtf`, 14.d)
+15. [Download Windows 11](https://www.microsoft.com/en-us/software-download/windows11), and
+    its licence terms
+16. Microsoft's reference of answer files for Windows' setup
+17. [Windows 11 requirements](https://learn.microsoft.com/en-us/windows/whats-new/windows-11-requirements)
 
 The experiment's facts: [test-signed code](https://learn.microsoft.com/en-us/windows-hardware/drivers/install/the-testsigning-boot-configuration-option),
 [Windows 11 Enterprise evaluation](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise),
