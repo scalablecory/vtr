@@ -1,0 +1,9 @@
+response 1: 115 octets of headers in 21, and 19 on the encoder stream
+response 2: 115 octets of headers in 21, and 0 on the encoder stream
+response 3: 115 octets of headers in 21, and 0 on the encoder stream
+  :status: 200
+  content-type: text/html; charset=utf-8
+  cache-control: max-age=600
+  server: vtr
+  x-request-id: 04be
+the browser's table: 2 entries, 97 of 4096 octets

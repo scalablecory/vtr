@@ -88,7 +88,9 @@ Components:
   serves files on localhost, opens the page in a headless browser with an empty profile (Edge
   under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it reports through
   `page.js`; `--screen` is what the browser takes its screen for (`color-gamut`); exit status
-  77 without a browser. `vtr_browser_test` (`cmake/README.md`) registers it.
+  77 without a browser. A page that imports `tree.js` reads the accessibility tree of its
+  browser, what a screen reader gets of each control, and presses real keys.
+  `vtr_browser_test` (`cmake/README.md`) registers a page as a test.
   Tests: `tools/tests/test_browser.py`; mutations: `tools/tests/browser_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of

@@ -1,54 +1,46 @@
-// A small parser: the text of a mail, as SMTP sends it after DATA (RFC 5321 4.1.1.4, 4.5.2).
-// Each line ends with CR LF. A line with nothing but a dot ends the mail, so the sender puts
-// a second dot before each line that begins with one.
+// The text of a mail as SMTP carries it (RFC 5321 4.1.1.4 and 4.5.2): lines that end with CR
+// LF, then a line of one dot. A dot that begins any other line is sent twice. The parser
+// hands out the text without the doubled dots, a '\n' for each line end.
 #pragma once
 
-#include <span>
+#include <cstddef>
 #include <string_view>
-#include <vtr/parse/kernel.hpp>
+#include <vtr/parse/step.hpp>
 
-// guide: kernel
-struct line_end { // where text ends
-  static constexpr bool vector = false;
-  static constexpr bool test(unsigned char byte) { return byte == '\r' || byte == '\n'; }
-};
+// guide: parser
+using vtr::parse::any_of;
+using vtr::parse::decision;
 
 class mail_text {
 public:
-  template <class It, class End, class Sink>
-  vtr::parse::status run(It& pos, End end, Sink& sink) {
-    using namespace vtr::parse;
-    while (!yield_now(pos)) {
-      if (at_line_start_) {
-        if (pos == end)
-          return status::need_more;
-        if (*pos == '.') {
-          if (!available(pos, end, 3)) // the end of the mail, or only of a dot?
-            return status::need_more;
-          const bool last = peek(pos, 1) == '\r' && peek(pos, 2) == '\n';
-          ++pos; // this dot is not part of the text
-          if (last) {
-            ++pos, ++pos;
-            return status::done;
-          }
-        }
-        at_line_start_ = false;
-        continue;
-      }
-      const It text = pos;
-      pos = find<line_end>(pos, end);
-      if (distance(text, pos) != 0)
-        sink(span_of(text, pos));
-      if (!available(pos, end, 2))
-        return status::need_more;
-      if (peek(pos, 0) != '\r' || peek(pos, 1) != '\n')
-        return status::failed; // a CR or an LF alone
-      ++pos, ++pos;
-      sink(std::string_view("\n"));
-      at_line_start_ = true;
+  static constexpr std::size_t lookahead = 3; // the most bytes that one decision looks at
+
+  decision step(vtr::parse::cursor& text, auto& print) {
+    if (at_line_start_ && text[0] == '.') {
+      if (!text.has(3)) // the end of the mail, or only of a dot?
+        return decision::need_more;
+      const bool last = text[1] == '\r' && text[2] == '\n';
+      text.skip(last ? 3 : 1);
+      at_line_start_ = last;
+      return last ? decision::done : decision::next;
     }
-    return status::yielded;
+    at_line_start_ = false;
+    if (const auto words = text.until(any_of<'\r', '\n'>); !words.empty()) {
+      print(words);
+      return decision::next;
+    }
+    if (!text.has(2))
+      return decision::need_more;
+    if (text[0] != '\r' || text[1] != '\n')
+      return decision::failed; // a CR or an LF alone
+    text.skip(2);
+    print(std::string_view("\n"));
+    at_line_start_ = true;
+    return decision::next;
   }
+
+  // The input ended here, inside a mail. May it?
+  bool finish(auto&) { return false; } // no: only the dot ends a mail
 
 private:
   bool at_line_start_ = true;

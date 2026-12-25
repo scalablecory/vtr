@@ -1,5 +1,3 @@
-20 ms: no price now (connection refused), but 4 in stock
-show_page: over
+20 ms: nothing to show now: connection refused
 a page failed: connection refused
-careless_page: over
-forgotten_page: still waiting, given up
+the question is taken back

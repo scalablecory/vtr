@@ -13,11 +13,11 @@ struct hand_clock {
 
 int main() {
   hand_clock clock;
-  const egg_timer egg(time::clock_ref(clock), time::seconds(4 * 60));
+  const egg_timer egg(time::clock_ref(clock), 4_min);
 
-  clock.at += time::seconds(4 * 60) - time::nanoseconds(1);
+  clock.at += 4_min - 1_ns;
   const bool too_early = egg.ready();
-  clock.at += time::nanoseconds(1);
+  clock.at += 1_ns;
   std::printf("a moment before: %s, at four minutes: %s\n", too_early ? "ready" : "not ready",
               egg.ready() ? "ready" : "not ready");
 }

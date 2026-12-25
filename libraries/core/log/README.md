@@ -27,7 +27,8 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
   time (a request, a lookup, a handshake); its `progress`, `done`, `failed` and
   `cancelled` records carry its id, its parent's and its start's instant, so a sink draws
   a line that evolves, with its elapsed time and the operations under it. A token nothing
-  ended writes `cancelled` when it goes. Ids are per core, never 0.
+  ended writes `cancelled` when it goes. Ids are per core, never 0. Its `status` is a
+  progress record stating its state now (decision 0244 A2), which the console leaves out.
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it); an
   operation whose start is compiled out is an empty token that writes nothing.

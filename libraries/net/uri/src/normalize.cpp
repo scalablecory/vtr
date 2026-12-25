@@ -119,19 +119,9 @@ std::size_t remove_dot_segments(std::string_view path, std::span<char> out) noex
   return written;
 }
 
-std::expected<std::string_view, outcome> resolve(std::string_view base, std::string_view ref,
-                                                 alloc::arena& arena) noexcept {
-  const auto base_parts = parse(base);
-  const auto ref_parts = parse(ref);
-  if (!base_parts || !ref_parts || !base_parts->has_scheme)
-    return std::unexpected(outcome::malformed);
-  const reference& base_uri = *base_parts;
-  const reference& rel = *ref_parts;
-  // Every byte comes from `base` or `ref` but the merge's '/' and finish_path's "/.".
-  const std::size_t room = base.size() + ref.size() + 3;
-  auto* out = static_cast<char*>(arena.allocate(room, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
+namespace {
+// `rel` resolved against `base_uri`, written at `out`; its length.
+std::size_t write_resolved(const reference& base_uri, const reference& rel, char* out) noexcept {
   writer target{out};
   // 5.2.2, strict: T's scheme, then its authority, from the reference when it has them.
   const reference& scheme_from = rel.has_scheme ? rel : base_uri;
@@ -164,20 +154,11 @@ std::expected<std::string_view, outcome> resolve(std::string_view base, std::str
     target.put('#');
     target.put(rel.fragment);
   }
-  return std::string_view(out, target.size);
+  return target.size;
 }
 
-std::expected<std::string_view, outcome> normalize(std::string_view text,
-                                                   alloc::arena& arena) noexcept {
-  const auto parts = parse(text);
-  if (!parts)
-    return std::unexpected(outcome::malformed);
-  const reference& ref = *parts;
-  // Normalizing never lengthens a component; an http path may gain "/", and finish_path
-  // "/." (never both: the first is under an authority, the second without one).
-  auto* out = static_cast<char*>(arena.allocate(text.size() + 3, 1));
-  if (out == nullptr)
-    return std::unexpected(outcome::no_room);
+// `ref` in normal form, written at `out`; its length.
+std::size_t write_normalized(const reference& ref, char* out) noexcept {
   writer result{out};
   const unsigned default_port_number = ref.has_scheme ? default_port(ref.scheme) : 0;
   if (ref.has_scheme) {
@@ -214,7 +195,50 @@ std::expected<std::string_view, outcome> normalize(std::string_view text,
     result.put('#');
     put_normalized(result, ref.fragment, false);
   }
-  return std::string_view(out, result.size);
+  return result.size;
+}
+} // namespace
+
+std::expected<std::string_view, outcome> resolve(std::string_view base, std::string_view ref,
+                                                 alloc::arena& arena) noexcept {
+  const auto base_parts = parse(base);
+  const auto ref_parts = parse(ref);
+  if (!base_parts || !ref_parts || !base_parts->has_scheme)
+    return std::unexpected(outcome::malformed);
+  // Every byte comes from `base` or `ref` but the merge's '/' and finish_path's "/.".
+  auto* out = static_cast<char*>(arena.allocate(base.size() + ref.size() + 3, 1));
+  if (out == nullptr)
+    return std::unexpected(outcome::no_room);
+  return std::string_view(out, write_resolved(*base_parts, *ref_parts, out));
+}
+
+std::optional<std::size_t> resolve_into(std::string_view base, std::string_view ref,
+                                        std::span<char> out) noexcept {
+  const auto base_parts = parse(base);
+  const auto ref_parts = parse(ref);
+  if (!base_parts || !ref_parts || !base_parts->has_scheme)
+    return std::nullopt;
+  return write_resolved(*base_parts, *ref_parts, out.data());
+}
+
+std::expected<std::string_view, outcome> normalize(std::string_view text,
+                                                   alloc::arena& arena) noexcept {
+  const auto parts = parse(text);
+  if (!parts)
+    return std::unexpected(outcome::malformed);
+  // Normalizing never lengthens a component; an http path may gain "/", and finish_path
+  // "/." (never both: the first is under an authority, the second without one).
+  auto* out = static_cast<char*>(arena.allocate(text.size() + 3, 1));
+  if (out == nullptr)
+    return std::unexpected(outcome::no_room);
+  return std::string_view(out, write_normalized(*parts, out));
+}
+
+std::optional<std::size_t> normalize_into(std::string_view text, std::span<char> out) noexcept {
+  const auto parts = parse(text);
+  if (!parts)
+    return std::nullopt;
+  return write_normalized(*parts, out.data());
 }
 
 } // namespace vtr::uri

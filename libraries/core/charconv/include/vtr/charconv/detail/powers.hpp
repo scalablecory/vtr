@@ -71,6 +71,7 @@ struct binary_format {
   int infinity_exponent; // the stored exponent of the infinities
 };
 inline constexpr binary_format binary64{52, -1022, 2047};
+inline constexpr binary_format binary32{23, -126, 255};
 
 // The bits of digits * 10^exponent rounded to the nearest number of `format`, ties to
 // even, without a sign. A magnitude past the largest finite one gives an infinity's bits.

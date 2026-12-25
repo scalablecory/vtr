@@ -39,6 +39,7 @@
 #include <vtr/telemetry/counters.hpp>
 #include <vtr/web_host/alt_svc.hpp>
 #include <vtr/web_host/crypto_features.hpp>
+#include <vtr/web_host/h3_handshakes.hpp>
 #include <vtr/web_host/https.hpp>
 #include <vtr/web_host/options.hpp>
 
@@ -146,11 +147,13 @@ public:
   // once without one); of `http` (the TCP server's, which must outlive the call) the
   // server field on every response, the request bodies' limit (limits.max_body: 413
   // past it) and how long a pulled body's read waits (body_timeout: 408). Gives the block
-  // back.
-  template <class Handler>
+  // back. With `reports` an event log's (reports_anything), each connection's handshake is
+  // an operation there (h3_handshakes.hpp); without, nothing of that is built.
+  template <class Handler, class Reports = no_reports>
   vtr::task<void> serve(Socket& socket, Timers& timers, buffer_pool& datagrams,
                         buffer_pool& responses, Handler& handler, alloc::arena_memory& memory,
-                        const http::server_config& http, io::cancel_token stop) {
+                        const http::server_config& http, io::cancel_token stop,
+                        const Reports& reports = {}) {
     if (slots_ == nullptr)
       co_return;
     const std::size_t bytes = slots_bytes();
@@ -173,7 +176,13 @@ public:
       http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
                                                     memory, cfg, stats_, driver_stats_);
       endpoint_ = &ep;
-      co_await server.serve(ep, stop);
+      if constexpr (reports_events<Reports>) {
+        h3_handshakes watch(*reports.events, ep.slots(), memory);
+        co_await server.serve(ep, stop, watch);
+      } else {
+        (void)reports;
+        co_await server.serve(ep, stop);
+      }
       endpoint_stats_ = ep.statistics();
       endpoint_ = nullptr;
     }
@@ -277,9 +286,10 @@ struct h3_side {
     announced_handler<Handler> on_plain(handler, served ? alt.plain() : nothing);
     h3_announced_handler<Handler> on_tls(handler, served ? alt.tls() : nothing,
                                          served ? alt.h3_value() : std::string_view{});
-    co_await when_all(tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop,
-                                frames, memory),
-                      service.serve(*socket, timers, datagrams, rp, handler, memory, cfg, stop));
+    co_await when_all(
+        tcp.serve(plain, secure, timers, sp, cp, rp, on_plain, on_tls, cfg, st, stop, frames,
+                  memory),
+        service.serve(*socket, timers, datagrams, rp, handler, memory, cfg, stop, tcp.reports()));
   }
 
   alt_svc alt;

@@ -17,6 +17,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `level_of` reads. With the default (0) nothing changes: no table, no check.
 - Known hazards: "A token must not outlive its logger."
 - Usage guide updated: operations and run-time levels.
+- `operation::status` (decision 0244 amendment A2): a progress record stating the
+  operation's state now, its site marked `site::quiet`; the console sink leaves it out.
+  `site_of` takes the mark as a fifth parameter (default false).
+- Usage guide updated: the watering example's valve states "flowing" with `status`.
 
 - A call with an integer of more than 64 bits does not compile. With the compiler's
   extensions on (`-std=gnu++23`, CMake's default) `__int128` was taken as an integer and

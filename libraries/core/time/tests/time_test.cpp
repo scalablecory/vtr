@@ -36,6 +36,22 @@ TEST_CASE("time: unit constructors and counts") {
   CHECK_EQ(nanoseconds(-1999).count_us(), -1);
   CHECK(duration::zero() == nanoseconds(0));
   CHECK(duration{} == duration::zero());
+  CHECK_EQ(minutes(3).ns, 180'000'000'000);
+  CHECK_EQ(hours(2).ns, 7'200'000'000'000);
+  CHECK(minutes(200'000'000'000) == duration::max());
+  CHECK(hours(-200'000'000'000) == duration::min());
+}
+
+TEST_CASE("time: a literal is a whole number of its unit") {
+  using namespace vtr::literals;
+  CHECK_EQ((7_ns).ns, 7);
+  CHECK_EQ((7_us).ns, 7'000);
+  CHECK_EQ((7_ms).ns, 7'000'000);
+  CHECK_EQ((7_s).ns, 7'000'000'000);
+  CHECK_EQ((7_min).ns, 420'000'000'000);
+  CHECK_EQ((7_h).ns, 25'200'000'000'000);
+  CHECK(0_s == duration::zero());
+  CHECK(9'223'372'036'854'775'807_ns == duration::max());
 }
 
 namespace {
@@ -48,6 +64,10 @@ concept counts_milliseconds = requires(V v) { milliseconds(v); };
 template <class V>
 concept counts_seconds = requires(V v) { seconds(v); };
 template <class V>
+concept counts_minutes = requires(V v) { minutes(v); };
+template <class V>
+concept counts_hours = requires(V v) { hours(v); };
+template <class V>
 concept multiplies = requires(duration d, V v) { d * v; };
 template <class V>
 concept divides = requires(duration d, V v) { d / v; };
@@ -59,6 +79,8 @@ void refuses_a_fraction() {
   CHECK(!counts_microseconds<V>);
   CHECK(!counts_milliseconds<V>);
   CHECK(!counts_seconds<V>);
+  CHECK(!counts_minutes<V>);
+  CHECK(!counts_hours<V>);
   CHECK(!multiplies<V>);
   CHECK(!divides<V>);
 }
@@ -68,6 +90,8 @@ void takes_whole_numbers() {
   CHECK(counts_microseconds<V>);
   CHECK(counts_milliseconds<V>);
   CHECK(counts_seconds<V>);
+  CHECK(counts_minutes<V>);
+  CHECK(counts_hours<V>);
   CHECK(multiplies<V>);
   CHECK(divides<V>);
 }

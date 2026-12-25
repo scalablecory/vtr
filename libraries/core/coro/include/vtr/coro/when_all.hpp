@@ -1,140 +1,59 @@
-// Runs child tasks concurrently and resumes the parent when all have finished. Needs no
-// scheduler: children run inline until they suspend, and whoever resumes the last child
-// to finish resumes the parent. Results are discarded; children report through their own
-// outputs. Separate header so code that does not use it carries none of it.
+// Runs several tasks at once and gives what they returned, in their order:
 //
-// A child that throws (decision 0096 item 16): when_all keeps the first exception, still
-// waits for every child to finish, then rethrows it from the await; later exceptions are
+//   const auto [cents, stock] = co_await vtr::when_all(price(shop), in_stock(shop));
+//
+// The result is a std::tuple, with vtr::nothing for a task that returns nothing, so that
+// names and tasks stay in step. When none of them returns anything, the await gives nothing
+// either.
+//
+// It needs no scheduler: the tasks run inline until they suspend, and whoever resumes the
+// last one to finish resumes the parent. Separate header so code that does not use it
+// carries none of it.
+//
+// A task that throws (decision 0096 item 16): when_all keeps the first exception, still
+// waits for every task to finish, then rethrows it from the await; later exceptions are
 // released unseen, so it holds at most one of the core's exception slots. It owns no
-// cancellation source, so the other children run on: give them a token from a source
-// the caller cancels, or use exec::task_scope, which cancels them.
+// cancellation source, so the other tasks run on. exec::when_all (vtr/exec/when_all.hpp)
+// hands them a token and stops them.
+//
+// Allocates one frame for each task, beside the task's own: from the default pool, or, with
+// `when_all(std::allocator_arg, frames, ...)`, from `frames`. The tasks' own frames Clang
+// puts into the awaiting one, when the first form is awaited with calls in it.
 #pragma once
 
-#include <array>
 #include <coroutine>
 #include <cstddef>
-#include <exception>
+#include <optional>
+#include <tuple>
+#include <type_traits>
 #include <utility>
+#include <vtr/coro/join.hpp>
 #include <vtr/coro/task.hpp>
 
 namespace vtr {
 
 namespace detail {
-// Shared by a when_all awaiter and its children: the join's front (the children left and
-// the parent), which a walk reaches through a child's link (async_frame.hpp), then the
-// first child's exception, rethrown by the awaiter.
-struct when_all_state : async_join {
-  std::exception_ptr failure{};
-};
-
-// The coroutine that runs one child task. Its promise has no async frame header: in the
-// header's continuation place it holds the link to the state (the state's address plus
-// async_join_tag), so a walk from inside the task goes on through the state to the
-// parent, and a program without throw-trace's capture pays nothing for the chain here
-// (decision 0107 item 1). The task's failure moves to the state without a rethrow, so the
-// body cannot throw and no handler stores an exception.
-// A when_all_child owns its frame, and the task in it, until the task ends: then the frame
-// frees itself, and first takes itself out of the awaiter, whose children lie right behind
-// the state (when_all_awaiter). So the awaiter always holds the children that have not
-// ended, and destroying it, in the unwinding after a refused frame or with the coroutine
-// that awaits it, destroys those and no others.
-struct when_all_child {
-  struct promise_type : frame_allocation {
-    // The state's address plus async_join_tag; set by the awaiter before the child starts.
-    // Made from the awaiter's own address, so that it reaches the children too.
-    unsigned char* join = nullptr;
-    when_all_state& state() const noexcept {
-      return *reinterpret_cast<when_all_state*>(join - async_join_tag);
-    }
-    when_all_child get_return_object() noexcept {
-      return when_all_child(std::coroutine_handle<promise_type>::from_promise(*this));
-    }
-    std::suspend_always initial_suspend() noexcept { return {}; }
-    struct final_awaiter {
-      bool await_ready() noexcept { return false; }
-      std::coroutine_handle<> await_suspend(std::coroutine_handle<promise_type> self) noexcept {
-        when_all_state& s = self.promise().state();
-        auto* mine = reinterpret_cast<when_all_child*>(self.promise().join - async_join_tag +
-                                                       sizeof(when_all_state));
-        while (mine->h != self)
-          ++mine;
-        mine->h = nullptr;
-        self.destroy();
-        if (--s.remaining == 0)
-          return s.parent;
-        return std::noop_coroutine();
-      }
-      void await_resume() noexcept {}
-    };
-    final_awaiter final_suspend() noexcept { return {}; }
-    void return_void() noexcept {}
-    // The body awaits through child_awaiter, which cannot throw.
-    [[noreturn]] void unhandled_exception() noexcept {
-      vtr::panic("exception escaped a when_all child");
-    }
-  };
-  explicit when_all_child(std::coroutine_handle<promise_type> frame) noexcept : h(frame) {}
-  when_all_child(when_all_child&& other) noexcept : h(std::exchange(other.h, {})) {}
-  when_all_child& operator=(when_all_child&&) = delete;
-  ~when_all_child() {
-    if (h)
-      h.destroy();
-  }
-  // Runs the child to its first suspension or its end.
-  void start() noexcept { h.resume(); }
-
-  std::coroutine_handle<promise_type> h; // the frame; null once the child has ended
-};
-// The link is where the walk reads a header's continuation (async_frame.hpp).
-static_assert(offsetof(when_all_child::promise_type, join) == offsetof(async_frame, continuation));
-static_assert(sizeof(unsigned char*) == sizeof(std::coroutine_handle<>));
-static_assert(alignof(when_all_child::promise_type) <= 2 * sizeof(void*));
-static_assert(alignof(when_all_state) > async_join_tag);
-
-// Awaits a child's task like task::awaiter, but moves what its body let escape into the
-// state when the state holds none yet (a later one stays in the task's frame and is
-// released with it, when the child ends), instead of rethrowing it: the first child's
-// exception keeps the record it was given where it was thrown.
 template <class T>
-struct child_awaiter {
-  std::coroutine_handle<task_promise<T>> task_frame; // owned by the child's task parameter
-  bool await_ready() noexcept { return false; }
-  std::coroutine_handle<>
-  await_suspend(std::coroutine_handle<when_all_child::promise_type> child) noexcept {
-    task_frame.promise().continuation = child;
-    return task_frame;
-  }
-  // The child is the task's continuation, so the awaiter holds only the task's frame.
-  void await_resume() noexcept {
-    std::exception_ptr& failure = task_frame.promise().failure;
-    if (failure) [[unlikely]] {
-      when_all_state& s = std::coroutine_handle<when_all_child::promise_type>::from_address(
-                              task_frame.promise().continuation.address())
-                              .promise()
-                              .state();
-      if (!s.failure)
-        swap(s.failure, failure); // the library's own, by argument-dependent lookup
-    }
-  }
-};
-
+void keep_failure(join_state& state, task<T>& ended) noexcept {
+  state.keep(ended.handle().promise().failure);
+}
+// The frame around a task that returns nothing.
 template <class T>
-when_all_child when_all_run(task<T> t) {
+joined_task when_all_run(task<T> t) {
   VTR_ASSERT(t.valid() && !t.done());
-  co_await child_awaiter<T>{t.handle()};
+  keep_failure(co_await joined_awaiter<T>{t.handle()}, t);
+}
+template <class Frames, class T>
+joined_task when_all_run(std::allocator_arg_t, Frames& /*frames*/, task<T> t) {
+  VTR_ASSERT(t.valid() && !t.done());
+  keep_failure(co_await joined_awaiter<T>{t.handle()}, t);
 }
 
 template <std::size_t N>
 struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
-  // One extra count is held while starting children, so a child that finishes during
-  // start-up can never resume the parent while this loop still touches the awaiter.
-  when_all_state state{{N + 1, {}}};
-  // The children that have not ended. Right behind the state, where one that ends finds
-  // itself, and destroyed before it, since a child that ends meanwhile still counts down.
-  // Such a one never resumes the parent: the child being destroyed is never counted.
-  std::array<when_all_child, N> children;
+  join_row<N> row;
 
-  when_all_awaiter(std::array<when_all_child, N> c) noexcept : children(std::move(c)) {}
+  when_all_awaiter(std::array<joined_task, N> tasks) noexcept : row(std::move(tasks)) {}
   when_all_awaiter(const when_all_awaiter&) = delete;
   when_all_awaiter& operator=(const when_all_awaiter&) = delete;
   bool await_ready() noexcept { return N == 0; }
@@ -145,39 +64,89 @@ struct VTR_CORO_AWAIT_ELIDABLE when_all_awaiter {
     static_assert(is_async_frame_promise<P>,
                   "vtr::when_all is awaited from a coroutine whose promise derives first "
                   "from vtr::async_frame (vtr/coro/async_frame.hpp)");
-    return await_suspend(std::coroutine_handle<>{parent});
+    return row.start(parent);
   }
   // From an awaiter that wraps this one and passes the parent on type-erased: not
   // checked, as task's awaiter.
-  bool await_suspend(std::coroutine_handle<> parent) noexcept {
-    static_assert(N == 0 || sizeof(when_all_awaiter) ==
-                                sizeof(when_all_state) + N * sizeof(when_all_child),
-                  "nothing lies between the state and the children, or behind them");
-    state.parent = parent;
-    for (auto& c : children)
-      c.h.promise().join = reinterpret_cast<unsigned char*>(this) + async_join_tag;
-    for (auto& c : children)
-      c.start();
-    // All finished synchronously: continue without suspending. Otherwise the last child
-    // to finish resumes the parent.
-    return --state.remaining != 0;
+  bool await_suspend(std::coroutine_handle<> parent) noexcept { return row.start(parent); }
+  void await_resume() { row.rethrow_failure(); }
+};
+
+// Puts what a task returned in its place, or keeps its failure.
+template <class T>
+struct result_sink {
+  std::optional<value_or_nothing<T>>* place;
+  void operator()(join_state& all, task_promise<T>& left) const noexcept {
+    if (left.failure) [[unlikely]] {
+      all.keep(left.failure);
+    } else if constexpr (std::is_void_v<T>) {
+      place->emplace();
+    } else {
+      place->emplace(left.take());
+    }
   }
-  void await_resume() {
-    if (state.failure) [[unlikely]]
-      rethrow_kept(state.failure);
+};
+
+template <class... T>
+struct VTR_CORO_AWAIT_ELIDABLE when_all_results {
+  std::tuple<std::optional<value_or_nothing<T>>...> results;
+  join_row<sizeof...(T)> row; // last: its tasks write into the results
+
+  // `front` is std::allocator_arg and the memory, or nothing.
+  template <std::size_t... I, class... Front>
+  when_all_results(std::index_sequence<I...>, std::tuple<Front&...> front, task<T>&... tasks)
+      : row(std::apply(
+            [&](Front&... f) {
+              return std::array<joined_task, sizeof...(T)>{
+                  join_one(f..., std::move(tasks), result_sink<T>{&std::get<I>(results)})...};
+            },
+            front)) {}
+  when_all_results(const when_all_results&) = delete;
+  when_all_results& operator=(const when_all_results&) = delete;
+  bool await_ready() noexcept { return false; }
+  template <class P>
+  [[gnu::always_inline]] bool await_suspend(std::coroutine_handle<P> parent) noexcept {
+    static_assert(is_async_frame_promise<P>,
+                  "vtr::when_all is awaited from a coroutine whose promise derives first "
+                  "from vtr::async_frame (vtr/coro/async_frame.hpp)");
+    return row.start(parent);
+  }
+  std::tuple<value_or_nothing<T>...> await_resume() {
+    row.rethrow_failure();
+    return std::apply(
+        [](auto&... r) { return std::tuple<value_or_nothing<T>...>(std::move(*r)...); }, results);
   }
 };
 } // namespace detail
 
-// An awaitable that runs every task and resumes the awaiter when all have finished; await
-// it at once (`co_await when_all(f(), g())`). Destroying the coroutine that awaits it
+// Await it at once (`co_await when_all(f(), g())`). Destroying the coroutine that awaits it
 // destroys the tasks that have not ended, the last one first, as destroying a coroutine
 // that awaits one task does; none of them may do it, since it would destroy itself while
 // it runs. Never awaited, it frees the tasks unstarted.
-// Throws: the first exception a child let escape, once all have finished.
+// Throws: the first exception a task let escape, once all have finished; out_of_space when a
+// frame around a task is refused, and then no task has run.
 template <class... T>
+  requires(std::is_void_v<T> && ...)
 detail::when_all_awaiter<sizeof...(T)> when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks) {
   return {{detail::when_all_run(std::move(tasks))...}};
+}
+template <class... T>
+  requires(!(std::is_void_v<T> && ...))
+detail::when_all_results<T...> when_all(VTR_CORO_AWAIT_ELIDABLE_ARGUMENT task<T>... tasks) {
+  return {std::index_sequence_for<T...>{}, std::tuple<>{}, tasks...};
+}
+// The same, with the frames around the tasks from `frames`, as a coroutine's (frame.hpp).
+template <class Frames, class... T>
+  requires(std::is_void_v<T> && ...)
+detail::when_all_awaiter<sizeof...(T)> when_all(std::allocator_arg_t, Frames& frames,
+                                                task<T>... tasks) {
+  return {{detail::when_all_run(std::allocator_arg, frames, std::move(tasks))...}};
+}
+template <class Frames, class... T>
+  requires(!(std::is_void_v<T> && ...))
+detail::when_all_results<T...> when_all(std::allocator_arg_t, Frames& frames, task<T>... tasks) {
+  return {std::index_sequence_for<T...>{},
+          std::tuple<const std::allocator_arg_t&, Frames&>{std::allocator_arg, frames}, tasks...};
 }
 
 } // namespace vtr

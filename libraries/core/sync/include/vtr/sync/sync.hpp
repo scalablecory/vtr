@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <new>
 #include <optional>
+#include <type_traits>
 #include <utility>
 #include <vtr/core/intrusive.hpp>
 #include <vtr/exec/executor.hpp>
@@ -128,6 +129,10 @@ private:
   intrusive_list<waiter, waiter_hook> granted_;
 };
 
+// dropped_result: an answer that must not be dropped lies in its awaiter, and the await gives
+// a reference to it. GCC 14 warns about `co_await x;` only then, not when the await gives a
+// value, whether [[nodiscard]] or not. A result kept with `auto&&` dangles.
+
 // Base for awaiters that queue a waiter.
 struct wait_awaiter_base {
   waiter w;
@@ -207,9 +212,61 @@ public:
         return std::unexpected(io::error::canceled);
       return {};
     }
+    // After the await: whether a unit is held of a semaphore that is still there. A granted
+    // waiter stays linked until its awaiter ends, unless the semaphore goes first.
+    [[nodiscard]] bool holds_unit() const noexcept {
+      return !w.canceled && (!w.granted || w.queued());
+    }
   };
-  // Result: success (one unit acquired) or error::canceled (nothing acquired).
+  // Result: success (one unit acquired) or error::canceled (nothing acquired). take() below
+  // gives the unit back by itself.
   awaiter acquire(io::cancel_token t = {}) noexcept { return {this, t}; }
+
+  // One unit, which goes back when the turn ends. The semaphore outlives it.
+  class [[nodiscard]] turn {
+  public:
+    turn() noexcept = default;
+    explicit turn(semaphore* of) noexcept : of_(of) {} // for a unit that is held already
+    turn(turn&& other) noexcept : of_(std::exchange(other.of_, nullptr)) {}
+    turn& operator=(turn&& other) noexcept {
+      if (this != &other) {
+        end();
+        of_ = std::exchange(other.of_, nullptr);
+      }
+      return *this;
+    }
+    ~turn() { end(); }
+    void end() noexcept {
+      if (of_)
+        std::exchange(of_, nullptr)->release();
+    }
+    // Whether it holds a unit; by the second name io::within and exec::first_answer ask.
+    explicit operator bool() const noexcept { return of_ != nullptr; }
+    [[nodiscard]] bool has_value() const noexcept { return of_ != nullptr; }
+
+  private:
+    semaphore* of_ = nullptr;
+  };
+
+  // What `take` returns.
+  struct take_awaiter {
+    awaiter inner;
+    turn mine; // here, so that the await gives a reference (dropped_result)
+    bool await_ready() noexcept { return inner.await_ready(); }
+    bool await_suspend(std::coroutine_handle<> waiting) noexcept {
+      return inner.await_suspend(waiting);
+    }
+    [[gnu::warn_unused_result]] turn&& await_resume() noexcept {
+      if (inner.holds_unit())
+        mine = turn(inner.s);
+      return std::move(mine);
+    }
+  };
+  // `const auto turn = co_await site.take(stop);`: waits for a unit and holds it until `turn`
+  // ends. False if `stop` came first, and if the semaphore was destroyed between the grant
+  // and this task's turn to run. Give it a name, and not `auto&&`: a turn without one ends
+  // in the same statement, about which GCC and Clang warn.
+  take_awaiter take(io::cancel_token stop = {}) noexcept { return {acquire(stop), turn()}; }
 
 private:
   friend class mutex; // asks whether a unit is being handed on
@@ -229,8 +286,7 @@ public:
       vtr::panic("a sync::mutex was destroyed while it was locked");
   }
 
-  // Holds the mutex until it is unlocked or destroyed. `co_await m.lock();` without a name
-  // unlocks in the same statement.
+  // Holds the mutex until it is unlocked or destroyed.
   class [[nodiscard]] guard {
   public:
     guard() noexcept = default;
@@ -249,6 +305,8 @@ public:
         std::exchange(m_, nullptr)->sem_.release();
     }
     [[nodiscard]] bool owns_lock() const noexcept { return m_ != nullptr; }
+    explicit operator bool() const noexcept { return m_ != nullptr; }
+    [[nodiscard]] bool has_value() const noexcept { return m_ != nullptr; } // for io::within
 
   private:
     mutex* m_ = nullptr;
@@ -257,16 +315,21 @@ public:
   struct awaiter {
     semaphore::awaiter inner;
     mutex* m;
+    guard mine; // here, so that the await gives a reference (dropped_result)
     bool await_ready() noexcept { return inner.await_ready(); }
     bool await_suspend(std::coroutine_handle<> h) noexcept { return inner.await_suspend(h); }
-    guard await_resume() noexcept {
-      const bool gone = inner.w.granted && !inner.w.queued();
-      return guard(gone ? nullptr : m);
+    [[gnu::warn_unused_result]] guard&& await_resume() noexcept {
+      if (inner.holds_unit())
+        mine = guard(m);
+      return std::move(mine);
     }
   };
-  // A guard that holds the mutex; an empty one if the mutex was destroyed after it was
-  // handed to this task and before the task ran.
-  awaiter lock() noexcept { return {sem_.acquire(), this}; }
+  // `const auto mine = co_await m.lock(stop);`: waits for the mutex and holds it until `mine`
+  // ends. An empty guard, which is false, if `stop` came first, and if the mutex was
+  // destroyed after it was handed to this task and before the task ran. Give it a name, and
+  // not `auto&&`: a guard without one unlocks in the same statement, about which GCC and
+  // Clang warn.
+  awaiter lock(io::cancel_token stop = {}) noexcept { return {sem_.acquire(stop), this, guard()}; }
   [[nodiscard]] bool locked() const noexcept { return sem_.available() == 0; }
 
 private:
@@ -274,6 +337,13 @@ private:
 };
 
 // ---------------------------------------------------------------------------------------
+// What channel::try_send did with the value.
+enum class send_outcome : std::uint8_t {
+  sent,   // it is in the channel, or with a receiver that waited
+  full,   // no room now; the value is still the caller's
+  closed, // never again; the value is still the caller's
+};
+
 // Bounded FIFO channel. send() waits while full; receive() waits while empty and returns
 // nullopt once the channel is closed and drained.
 //
@@ -285,6 +355,9 @@ private:
 template <class T, std::size_t N>
 class channel {
   static_assert(N > 0);
+  static_assert(!std::is_const_v<T>);
+  static_assert(std::is_nothrow_move_constructible_v<T>,
+                "a channel moves its values between tasks, so their move must be noexcept");
   struct send_waiter : waiter {
     T* value = nullptr;
     bool sent = false;
@@ -313,13 +386,17 @@ public:
     receivers_.wake_all();
   }
 
-  // False if closed or full (`v` is then dropped).
-  bool try_send(T v) noexcept {
-    if (closed_ || count_ == N)
-      return false;
-    deliver(std::move(v));
-    return true;
+  // Moves from `value` only when it says `sent`: after `full` the same one may be tried
+  // again, and `closed` will not change.
+  [[nodiscard]] send_outcome try_send(T& value) noexcept {
+    if (closed_)
+      return send_outcome::closed;
+    if (count_ == N)
+      return send_outcome::full;
+    deliver(std::move(value));
+    return send_outcome::sent;
   }
+  [[nodiscard]] send_outcome try_send(T&& value) noexcept { return try_send(value); }
   std::optional<T> try_receive() noexcept {
     if (count_ == 0)
       return std::nullopt;
@@ -339,6 +416,7 @@ public:
     channel* c;
     T value;
     io::cancel_token t;
+    io::result<void> result; // here, so that the await gives a reference (dropped_result)
     send_awaiter(channel* ch, T v, io::cancel_token tok) noexcept
         : c(ch), value(std::move(v)), t(tok) {}
     send_awaiter(const send_awaiter&) = delete;
@@ -357,12 +435,14 @@ public:
       w.value = &value;
       return c->senders_.enqueue(w, h, t);
     }
-    io::result<void> await_resume() noexcept {
-      if (w.sent)
-        return {};
-      return std::unexpected(w.canceled ? io::error::canceled : io::error::closed);
+    [[gnu::warn_unused_result]] io::result<void>&& await_resume() noexcept {
+      if (!w.sent)
+        result = std::unexpected(w.canceled ? io::error::canceled : io::error::closed);
+      return std::move(result);
     }
   };
+  // GCC and Clang warn when the answer is not looked at. Where it does not matter, write
+  // `std::ignore = co_await c.send(v);`: a cast to void does not silence GCC.
   send_awaiter send(T v, io::cancel_token t = {}) noexcept { return {this, std::move(v), t}; }
 
   struct receive_awaiter {

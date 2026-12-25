@@ -354,6 +354,12 @@ of the stream; with no response buffer free, or an answer that forwards a body
 (`response::forward`), the bare 500 stands. A failure after the head keeps the second row.
 A handler without one pays nothing (`http_failure_test`).
 
+A handler with a `void response_written() noexcept` member is told after each request's
+response (its own, or the server's refusal) is written whole, before the connection reads
+the next request (a
+host's event log ends the request when its transport has sent those bytes, decision
+0244); a handler without one pays nothing.
+
 The request's arena goes back after the catch has ended (item 21): `on_failure` may read
 what the request allocated, and an exception pointing into it is destroyed first. An
 arena a handler took into one of its locals is not covered: it goes back while the

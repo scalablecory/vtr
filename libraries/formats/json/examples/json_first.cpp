@@ -1,33 +1,26 @@
 // Reads a server's settings, and says what is wrong with those that it cannot use.
 #include <cstdint>
-#include <cstdio>
-#include <optional>
+#include <print>
+#include <string>
 #include <string_view>
-#include <vtr/arena/arena_from.hpp>
-#include <vtr/json/bind.hpp>
+#include <vtr/json/json.hpp>
 
 namespace json = vtr::json;
 
 struct settings {
-  std::string_view host;
+  std::string host;
   std::uint16_t port = 0;
-  std::optional<int> workers;
+  int workers = 4;
 
-  static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,
-                                            "workers", &settings::workers, json::refuse_unknown);
+  static constexpr auto json =
+      json::members(json::or_default(&settings::workers), json::refuse_unknown);
 };
 
 void start(std::string_view text) {
-  auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);
-  const auto wanted = json::read<settings>(text, notes);
-  if (!wanted) {
-    const std::string_view where = wanted.error().pointer;
-    std::printf("settings%.*s: %s\n", static_cast<int>(where.size()), where.data(),
-                json::describe(wanted.error().code));
-    return;
-  }
-  std::printf("%.*s, port %d, %d workers\n", static_cast<int>(wanted->host.size()),
-              wanted->host.data(), wanted->port, wanted->workers.value_or(4));
+  if (const auto wanted = json::read<settings>(text))
+    std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
+  else
+    std::println("settings:{}", json::explain(text, wanted.error()));
 }
 
 int main() {
@@ -37,5 +30,4 @@ int main() {
   start(R"({"host": "example.org", "port": "8080"})");
   start(R"({"host": "example.org", "prot": 8080})");
   start(R"({"host": "example.org"})");
-  start(R"({"host": "example.org", port: 8080})");
 }

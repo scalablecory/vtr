@@ -33,6 +33,12 @@ the lead's messages are lost with it. This file stays.
   gate each group as it is finished with `--only lint,tests,release`, and in the closing
   call whatever changed since. A component in which only `testing/` changed:
   `--only lint,release`, and its tests on one compiler.
+- **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
+  `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
+  its own; then the mutations; the gate last. Each job reports on its own: a chain hides a
+  fault until its end. A fuzz target whose program is built may run beside the mutations.
+- **Keep the documents for the waits:** the plan's lines, the CHANGELOG and the report are
+  written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
 - **A finished item is committed** before the next one begins, its tests green, also when
@@ -119,7 +125,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   When the floor is over the budget, the scope is wrong; no tuning closes it: build the
   cut that fits in the same report, with its alternatives named, rather than a plan for
   the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
-  a developer uses is never changed to fit a tier.
+  a developer uses is never changed to fit a tier. When a promise fails in a few cases,
+  mend those by a second look before making the search dearer for all.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.
@@ -153,8 +160,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
   goes stale), before the first gate and again after each merge of main. After each merge
-  of main, run `check.py gate NAME --only release,lint` (seconds) before any long gate:
-  main brings new guide and page rules. A retake of screenshots or a GIF that you will
+  of main, run `check.py gate A,B,C --only release,lint` once, every component in one call
+  (its tidy takes about 4 minutes, and a loop of calls repeats it), before any long gate:
+  main brings new guide and page rules. After each commit that changes a library, run
+  `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
+  build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
+  Gate netstack alone: its three presets take about 9 minutes, so with other components
+  the gate passes the 20-minute tier. A retake of screenshots or a GIF that you will
   commit comes after trial frames read with `screen_text` show what the item claims. After
   changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
   blocks from it; the `usage-guide` skill is the procedure.
@@ -339,7 +351,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   benchmark binary builds, record the numbers as an unticked sub-item, send the lead
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
-  finish, reply `paused` and end your turn; start nothing until `RESUME`.
+  finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
+  harness then wants a report, `paused` and what is left in two lines is one.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is
@@ -504,8 +517,9 @@ gains checks and conventions while you work), then:
 
 ## Your report
 
-The lead reads only your final message: make it complete and checkable. Copy every number
-from the file that records it, with that file's labels, not from memory.
+The lead reads only your final message: make it complete and checkable. Copy every number,
+here and in a README, a record, a comment or a changelog, from the file that records it,
+with that file's labels, never from memory; one whose run has not ended is not written.
 
 - what landed for each item: ticked, or the unticked sub-items naming each gap;
 - the tests added, and the QEMU runs with their timings;

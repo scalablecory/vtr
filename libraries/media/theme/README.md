@@ -221,9 +221,12 @@ color, and are reported as outside sRGB.
   theme holds every contrast for its decimals, and for the 24 bits that sRGB has of them.
   Rounded to 8 bits in P3 instead, 4,514 of 6,000 palettes had a text short by up to 1 %:
   4.46 for 4.5. The same happens to any color of an sRGB page on such a screen.
-- **Two wide colors can be a little too near where they are cut to sRGB.** In 120 of 6,000
-  P3 palettes a pair that has to be 0.050 apart was 0.048 apart after that. Screens that
-  say they have sRGB get the sRGB theme, which is checked on its 24 bits.
+- **A wide color that you give can be too near another where a screen cuts it.** The
+  status colors that the library chooses are 0.05 apart for every vision, on their own
+  kind of screen and where one with fewer colors cuts them (none of 12,000 palettes was
+  short). A color that a program gives stays as given, and `check` compares it, and a role
+  of the program's own that is `clear_of` others, on their own kind of screen only.
+  Screens that say they have sRGB get the sRGB theme, which is checked on its 24 bits.
 
 ## Not supported
 Colors that not even Rec. 2020 has (refused, with the nearest); stronger categories on
@@ -245,13 +248,14 @@ cases) checks that run time gives the colors of compile time, for a usual theme 
 one with a crowded set. `theme_css_test` (6 cases) checks the style sheet, short buffers
 included. `theme_unrounded_test` (12 cases) checks the theme before its rounding: that
 each color rounds to the plain one, and that every contrast holds for the decimals in the
-sheet. `theme_wide_test` (27 cases) checks themes beyond sRGB: that the theme for sRGB is
+sheet. `theme_wide_test` (29 cases) checks themes beyond sRGB: that the theme for sRGB is
 the one of the nearest color, that a fill keeps its color, that every contrast holds cut
-to each narrower gamut and in the bytes of sRGB, and `repair` on every kind of screen.
+to each narrower gamut and in the bytes of sRGB, that the status colors stay apart there,
+and `repair` on every kind of screen.
 `theme_wide_css_test` (10 cases) checks their sheet: what each screen gets, both options,
 and the calls for a page with a switch of its own. `theme_wide_refused_0` to
-`theme_wide_refused_9` are three themes that compile, one of them the hardest for Rec.
-2020 that was found, and seven that do not, each with its message. `theme_refused_0` to
+`theme_wide_refused_10` are four themes that compile, two of them the hardest for Rec.
+2020 that were found, and seven that do not, each with its message. `theme_refused_0` to
 `theme_refused_15` compile `tests/theme_refused.cpp` and check that each bad theme is
 refused with its message, and that a demanding one stays a tenth below clang's limit on
 one constant expression. `theme_only_constants_footprint` checks that a program keeps the
@@ -261,21 +265,20 @@ are of lines that no test can miss, each with its reason.
 
 ## Benchmarks
 `benchmarks/theme_bench.cpp` (`theme_bench`). 2026-12-25, AMD Ryzen 9 5950X (32 threads),
-Clang 20 -O2 (linux-clang), median of 5 per run, fastest of 3 runs, not pinned, with the
-machine lock, at a load average of 1.0 to 1.6:
+Clang 20 -O2 (linux-clang), 5 runs, not pinned, with the machine lock, at a load average
+of about 1:
 
 | Operation | us |
 |---|---|
-| derive, one mode | 114.1 |
-| derive_wide for P3, both modes | 433.2 |
-| derive_wide for Rec. 2020, both modes | 588.1 |
-| check, one mode | 47.4 |
-| derive with a role and 8 categories, both modes | 369.1 |
-| derive_unrounded, both modes | 640.1 |
+| derive, one mode | 114.9 |
+| derive_wide for P3, both modes | 520.9 |
+| derive_wide for Rec. 2020, both modes | 759.3 |
+| check, one mode | 46.6 |
+| derive with a role and 8 categories, both modes | 367.8 |
+| derive_unrounded, both modes | 643.1 |
 
-The two of `derive_wide` were taken before it held each contrast in the bytes of sRGB. At
-a load average of 7, where the other cases read 5 to 8 percent more than here, they read
-519 and 735 us: about a tenth and a sixth slower than the table says.
+`derive_wide` also holds the distances where a screen cuts a color. Without that it took
+482.6 and 683.2.
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC
@@ -286,8 +289,8 @@ s (without the wider spread it was 1.9 and 3.8 s; the faster of two, at a load a
 the first of these themes takes 2.0 s (GCC) and 3.7 s (Clang), and with the sheet of
 `unrounded` instead 3.4 and 7.7 s (fastest of 3, load 9); a program that does not include
 `unrounded.hpp` pays nothing for it. A theme from one color alone, on 2026-12-25 at a load
-average of 4, fastest of 3: from an sRGB color 1.5 s (GCC) and 2.9 s (Clang), from one of
-P3 2.8 and 5.1 s, from one of Rec. 2020 4.1 and 7.5 s; the hardest that was found, for
-Rec. 2020 with sets at the high level, 12 and 22 s. What the headers have for the wider
-ones costs a theme of sRGB colors 0.2 and 0.1 s of that. At a load of 25 and more the same
-compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.
+average of 5, the faster of two: from an sRGB color 1.6 s (GCC) and 2.9 s (Clang), from
+one of P3 3.6 and 5.8 s, from one of Rec. 2020 5.6 and 8.8 s; the hardest that was found,
+for Rec. 2020 with sets at the high level, 11 and 18 s. What the headers have for the
+wider ones costs a theme of sRGB colors 0.2 and 0.1 s of that. At a load of 25 and more
+the same compile took up to twice that. The object holds 80 bytes, 40 bytes for each mode.

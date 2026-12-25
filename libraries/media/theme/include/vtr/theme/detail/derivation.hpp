@@ -23,6 +23,14 @@ constexpr basic_palette<Color> nothing_yet(const recipe& from, mode which) noexc
   return out;
 }
 
+// Whether a rule keeps its color apart from others for every vision.
+constexpr bool is_kept_apart(const rule& how) noexcept {
+  for (int i = 0; i < how.needs.count; ++i)
+    if (how.needs.items[i].what == need::kind::apart)
+      return true;
+  return false;
+}
+
 // Derives one theme into a palette, a part at a time: a compiler counts the steps of each
 // constant expression, and checked.hpp gives every part an expression of its own. The recipe
 // and the palette must outlive the object.
@@ -30,13 +38,22 @@ template <class Color>
 class derivation {
 public:
   using palette = basic_palette<Color>;
-  static constexpr int core_parts = 12;
   // A theme for more than sRGB starts from the narrower one, and differs from it where a person
   // sees it: a color that comes out as good as the same is that one, when it has all that is asked
   // of it here too. But a role with the color of another has it exactly. A set of categories has
   // its colors from there always: chosen again, a lane that is blue on one screen would be green on
   // another.
   static constexpr bool is_wide = is_wide_color<Color>;
+  static constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
+  static constexpr int core_parts = [] {
+    if constexpr (!is_wide)
+      return 12;
+    // The surfaces, then each rule alone, and a second look at each that is kept apart.
+    int out = 1 + rules - surface_count;
+    for (int i = surface_count; i < rules; ++i)
+      out += is_kept_apart(core_rules[i].how) ? 1 : 0;
+    return out;
+  }();
 
   static constexpr int parts(const recipe& from) noexcept {
     return core_parts + from.additions.count;
@@ -68,13 +85,14 @@ public:
       put(roles::partner,
           recipe_.has_second ? taken(recipe_.second_seed, roles::partner) : partner());
     }
-    constexpr int rules = static_cast<int>(sizeof core_rules / sizeof core_rules[0]);
-    for (int i = rules * part / core_parts; i < rules * (part + 1) / core_parts; ++i)
+    const int first = first_rule(part), end = first_rule(part + 1);
+    for (int i = first; i < end; ++i)
       put_by(core_rules[i].how, core_rules[i].who, role::single);
-    if (part == 0) {
-      static_assert(rules / core_parts >= surface_count, "the surfaces are derived in part 0");
+    if (part == 0)
       follow_surfaces();
-    }
+    if constexpr (is_wide)
+      if (first == end)
+        tell_apart_everywhere(core_rules[first - 1]);
   }
 
   // Puts the colors of a set in the theme.
@@ -86,6 +104,39 @@ public:
   }
 
 private:
+  // The rule that a part begins with. A part without a rule is the second look at the last one.
+  static constexpr int first_rule(int part) noexcept {
+    static_assert(is_wide || rules / core_parts >= surface_count, "part 0 has the surfaces");
+    if (!is_wide || part == 0)
+      return rules * part / core_parts;
+    int out = surface_count;
+    for (int at = 1; at < part; ++out)
+      at += is_kept_apart(core_rules[out].how) ? 2 : 1;
+    return out;
+  }
+
+  // Moves a color of the library's own that a screen with less than its gamut would show too
+  // near to one that its rule keeps it apart from, when a shade is apart on both kinds. The cut
+  // to sRGB stands for the one to P3: no seed was found whose colors only that one brings near.
+  constexpr void tell_apart_everywhere(const core_rule& each) noexcept
+    requires is_wide
+  {
+    if (recipe_.replacement_of(each.who, out_.shown) != nullptr)
+      return;
+    Color& now = out_.value[out_.index(each.who)];
+    Color later[decltype(rule::needs)::most]{};
+    demands<Color, 2> asked(now, out_.wanted, out_.shown);
+    ask(asked, each.how, each.how.needs.count, role::single, later);
+    // Less than the rule aims at is enough here, and leaves room for the rounding to bytes.
+    constexpr double enough = 0.052;
+    asked.allow(told_apart_with_room - enough);
+    if (asked.holds(now))
+      return;
+    asked.allow(enough - told_apart_with_room);
+    if (const Color found = asked.moved_apart(); asked.holds(found))
+      now = found;
+  }
+
   // The color that was given for a role: that of the narrower theme, when that one has it.
   constexpr Color taken(const given_color& given, const role& who) const noexcept {
     if constexpr (is_wide)
@@ -339,7 +390,8 @@ private:
   }
   // The first `kept` needs of a rule, with the colors they name. `later` has room for each, and
   // must outlive `asked`.
-  constexpr void ask(demands<Color>& asked, const rule& how, int kept, int member,
+  template <int Screens>
+  constexpr void ask(demands<Color, Screens>& asked, const rule& how, int kept, int member,
                      Color* later) const noexcept {
     for (int i = 0; i < kept; ++i) {
       const need& each = how.needs.items[i];

@@ -7,6 +7,12 @@ vtr_test(NAME executor_test SOURCES tests/executor_test.cpp DEPS executor simula
 vtr_test(NAME executor_exception_test SOURCES tests/executor_exception_test.cpp
   DEPS executor simulation)
 vtr_test(NAME executor_run_test SOURCES tests/executor_run_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_launch_test SOURCES tests/executor_launch_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_race_test SOURCES tests/executor_race_test.cpp DEPS executor simulation)
+vtr_test(NAME executor_callback_test SOURCES tests/executor_callback_test.cpp
+  DEPS executor simulation)
+vtr_test(NAME executor_with_scope_test SOURCES tests/executor_with_scope_test.cpp
+  DEPS executor simulation)
 if(TARGET executor_test)
   find_package(Threads REQUIRED)
   target_link_libraries(executor_test PRIVATE Threads::Threads)
@@ -30,13 +36,23 @@ endif()
 vtr_test(NAME executor_refused_test SOURCES tests/executor_refused_test.cpp
   DEPS executor simulation allocators REFUSES_NTH)
 vtr_benchmark(NAME executor_bench SOURCES benchmarks/executor_bench.cpp DEPS executor simulation)
-vtr_example(NAME executor_launch SOURCES examples/executor_launch.cpp examples/this_machine.hpp
+vtr_example(NAME executor_launch SOURCES examples/executor_launch.cpp
   DEPS executor OUTPUT examples/executor_launch.out FOOTPRINT executor)
-vtr_example(NAME executor_stall SOURCES examples/executor_stall.cpp examples/this_machine.hpp
+vtr_example(NAME executor_stall SOURCES examples/executor_stall.cpp
   DEPS executor OUTPUT examples/executor_stall.out)
+# Real sockets: the executor knows neither the ring nor the port, this program picks one.
+if(WIN32)
+  set(executor_net iocp)
+else()
+  set(executor_net uring)
+endif()
+vtr_example(NAME executor_shop SOURCES examples/executor_shop.cpp
+  DEPS executor pools ${executor_net} OUTPUT examples/executor_shop.out)
 # These run on the simulator's clock, so that their times are the same in each run.
 vtr_example(NAME executor_limit SOURCES examples/executor_limit.cpp examples/valve.hpp
   DEPS executor simulation OUTPUT examples/executor_limit.out)
+vtr_example(NAME executor_gauge SOURCES examples/executor_gauge.cpp DEPS executor simulation
+  OUTPUT examples/executor_gauge.out)
 vtr_example(NAME executor_valve_test SOURCES examples/executor_valve_test.cpp examples/valve.hpp
   DEPS executor simulation OUTPUT examples/executor_valve_test.out)
 vtr_example(NAME executor_beacon SOURCES examples/executor_beacon.cpp DEPS executor simulation

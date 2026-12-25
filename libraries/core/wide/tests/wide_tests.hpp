@@ -3,6 +3,9 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
+#include <string>
+#include <string_view>
 #include <type_traits>
 #include <vtr/testing/testing.hpp>
 #include <vtr/wide/wide.hpp>
@@ -251,12 +254,28 @@ TEST_CASE(WIDE_SUITE ": the compiler's 128-bit integers convert whole") {
   const i128 least = static_cast<i128>(u128{1} << 127);
   CHECK(Int<128>(least) == Int<128>::min());
   CHECK(Int<256>(least) == -Int<256>(u128{1} << 127));
-  // As the built-in types: implicit, and a signed one is no UInt.
+  // As the built-in types: implicit. A signed one is no UInt, unless it is a constant
+  // (wide_refused has those that do not compile).
   CHECK((std::is_convertible_v<i128, Int<128>>));
   CHECK((std::is_convertible_v<u128, UInt<128>>));
-  CHECK((!std::is_constructible_v<UInt<128>, i128>));
-  CHECK((!std::is_constructible_v<UInt<128>, int>));
   CHECK((!std::is_constructible_v<Int<128>, double>));
+  CHECK((!std::is_constructible_v<UInt<128>, double>));
+}
+
+TEST_CASE(WIDE_SUITE ": a constant needs no u next to an unsigned number") {
+  UInt<256> x = 7;
+  x *= 10;
+  CHECK(x == 70);
+  CHECK(x + 1 == UInt<256>(71u));
+  CHECK(100 - x == UInt<256>(30u));
+  CHECK(x / 9 == 7);
+  CHECK(x % 9 == 7);
+  CHECK(x > 69);
+  CHECK((x & 6) == 6);
+  CHECK(UInt<128>(0x7fff'ffff'ffff'ffff) == UInt<128>(0x7fff'ffff'ffff'ffffu));
+  UInt<256> product;
+  CHECK(!mul_overflow(x, 2, product));
+  CHECK(product == 140);
 }
 
 TEST_CASE(WIDE_SUITE ": limb size is what was asked for") {
@@ -424,7 +443,94 @@ TEST_CASE(WIDE_SUITE ": decimal round trip and signed construction") {
   CHECK(Int<128>::min().magnitude() == UInt<128>(1u) << 127);
 }
 
+TEST_CASE(WIDE_SUITE ": to_chars writes the zeros inside a number, at every length") {
+  std::string digits = "1";
+  UInt<256> power(1u);
+  for (int zeros = 0; zeros <= 77; ++zeros, digits += '0', power *= UInt<256>(10u)) {
+    char out[78];
+    CHECK(to_chars(out, out + digits.size(), power) == out + digits.size());
+    CHECK(std::string_view(out, digits.size()) == digits);
+    CHECK(to_chars(out, out + digits.size() - 1, power) == nullptr);
+  }
+  char zero = 0;
+  CHECK(to_chars(&zero, &zero + 1, UInt<128>()) == &zero + 1);
+  CHECK_EQ(zero, '0');
+}
+
+namespace {
+// Whether to<T> gives back `value` when a T holds it, and nothing otherwise: checked against
+// the compiler's own conversion of a 128-bit number.
+template <class T>
+bool converts_as_the_compiler(i128 value) {
+  const auto number = to<T>(Int<192>(value));
+  const auto converted = static_cast<T>(value);
+  const bool fits = static_cast<i128>(converted) == value;
+  if (number.has_value() != fits || (fits && *number != converted))
+    return false;
+  if (value < 0)
+    return true;
+  const auto from_unsigned = to<T>(UInt<128>(static_cast<u128>(value)));
+  return from_unsigned == number;
+}
+} // namespace
+
+TEST_CASE(WIDE_SUITE ": to gives a built-in integer when the number fits, and nothing else") {
+  rng r{11};
+  for (int i = 0; i < 20000; ++i) {
+    i128 value = static_cast<i128>((static_cast<u128>(r.edgy()) << 64) | r.edgy());
+    value >>= r.next() % 128;
+    CHECK(converts_as_the_compiler<std::int8_t>(value));
+    CHECK(converts_as_the_compiler<std::uint8_t>(value));
+    CHECK(converts_as_the_compiler<std::int16_t>(value));
+    CHECK(converts_as_the_compiler<std::uint16_t>(value));
+    CHECK(converts_as_the_compiler<std::int32_t>(value));
+    CHECK(converts_as_the_compiler<std::uint32_t>(value));
+    CHECK(converts_as_the_compiler<std::int64_t>(value));
+    CHECK(converts_as_the_compiler<std::uint64_t>(value));
+    CHECK(converts_as_the_compiler<i128>(value));
+  }
+  // The last value that fits and the first that does not, at each end.
+  CHECK(to<std::int64_t>(Int<128>(1) << 63) == std::nullopt);
+  CHECK(to<std::int64_t>((Int<128>(1) << 63) - Int<128>(1)) == INT64_MAX);
+  CHECK(to<std::int64_t>(-(Int<128>(1) << 63)) == INT64_MIN);
+  CHECK(to<std::int64_t>(-(Int<128>(1) << 63) - Int<128>(1)) == std::nullopt);
+  CHECK(to<std::uint64_t>(UInt<128>(1u) << 64) == std::nullopt);
+  CHECK(to<std::uint64_t>((UInt<128>(1u) << 64) - UInt<128>(1u)) == UINT64_MAX);
+  CHECK(to<std::uint64_t>(Int<64>(-1)) == std::nullopt);
+  // From fewer bits than the result has.
+  CHECK(to<i128>(Int<64>(-5)) == static_cast<i128>(-5));
+  CHECK(to<i128>(UInt<64>::max()) == static_cast<i128>(UINT64_MAX));
+  CHECK(to<u128>(UInt<256>::max() >> 128) == ~static_cast<u128>(0));
+  CHECK(to<u128>(UInt<256>::max() >> 127) == std::nullopt);
+}
+
+TEST_CASE(WIDE_SUITE ": to gives a wide number of another width and sign when it fits") {
+  CHECK(to<UInt<128>>(UInt<256>(UInt<128>::max())) == UInt<128>::max());
+  CHECK(to<UInt<128>>(UInt<256>(1u) << 128) == std::nullopt);
+  CHECK(to<Int<128>>(Int<256>(Int<128>::min())) == Int<128>::min());
+  CHECK(to<Int<128>>(Int<256>(Int<128>::min()) - Int<256>(1)) == std::nullopt);
+  CHECK(to<Int<128>>(UInt<128>::max() >> 1) == Int<128>::max());
+  CHECK(to<Int<128>>(UInt<128>(1u) << 127) == std::nullopt);
+  CHECK(to<UInt<128>>(Int<128>::max()) == UInt<128>::max() >> 1);
+  CHECK(to<UInt<128>>(Int<128>(-1)) == std::nullopt);
+  CHECK(to<Int<256>>(Int<64>(-5)) == Int<256>(-5));
+  CHECK(to<Int<256>>(UInt<64>::max()) == (Int<256>(1) << 64) - Int<256>(1));
+}
+
+namespace {
+template <class T>
+concept to_takes = requires(UInt<128> value) { to<T>(value); };
+} // namespace
+
+TEST_CASE(WIDE_SUITE ": to makes integers only") {
+  CHECK(to_takes<int>);
+  CHECK(!to_takes<bool>);
+  CHECK(!to_takes<double>);
+}
+
 TEST_CASE(WIDE_SUITE ": everything is usable in constant expressions") {
+  constexpr auto small = to<int>(Int<128>(-7));
+  CHECK(small == -7);
   constexpr auto big = UInt<256>(1u) << 200;
   constexpr auto q = big / UInt<256>(3u);
   static_assert(q * UInt<256>(3u) + big % UInt<256>(3u) == big);

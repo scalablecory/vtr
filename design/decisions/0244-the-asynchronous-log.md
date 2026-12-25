@@ -5,8 +5,9 @@
 - Phase: 12g (item (j), parts j1 and j2)
 - Governs: `libraries/core/log/`, `libraries/media/text-grid/`, `libraries/media/canvas/`,
   `libraries/net/dhcp/`, `libraries/net/mdns/`, `libraries/net/ntp/`,
-  `libraries/net/web/`, `platforms/web-host/`, `examples/hello-web/`,
-  `showcases/hello-web.md`, `tools/test-runner/`,
+  `libraries/net/web/`, `libraries/net/netstack/`, `libraries/net/tcp/`,
+  `libraries/net/http/`, `libraries/net/http3/`, `platforms/web-host/`,
+  `examples/hello-web/`, `showcases/hello-web.md`, `tools/test-runner/`,
   `tests/freestanding/log_probe.cpp`
 
 ## Context
@@ -168,6 +169,120 @@ operations anywhere but in the operation's own frame.
 - Revisit if renderers need an operation's label at its end without its start (a record
   could carry it, at the end's cost), or if 32-bit ids wrap within an operation's life on
   a real load.
+
+## Amendment A1: a request ends when its response is on the wire; connections (2026-12-24)
+
+Proposed. The owner (2026-12-24): "on native stack, that'll be weird for the request times
+to include the ACK. i think it's useful info but the higher-value option is actually going
+to be (for HTTP at least) the moment the bytes are queued up to be put on wire." Claude's
+reading, the mechanism below, decided under the delegation with the lead's direction (12g
+(j3)).
+- **The end.** A server request answered over a transport that tells when its bytes are
+  handed to the device (the native stack's TCP) ends when its response's last byte is:
+  TCP's highest sequence sent (SND.MAX) reaches the end of what was written for it. The
+  end keeps the text it had, and its elapsed time is the request's to that instant. A
+  response that waits to be sent (the send or congestion window full, the device's queue
+  full) adds a `progress` record, "sending" and the status, so a large page shows a step
+  while it goes out; a small answer, sent with its write, ends as it did before.
+- **Linux sockets** end the request when the answer is written, as before: the kernel
+  holds its queue.
+- **How it is told, with no poll.** A stream's sent mark (SND.MAX) moves only as the
+  stack hands a segment to its transmit function. netstack's `tcp_stream::send_marks`
+  reads the marks (written, sent, acknowledged), and `stack::swap_transmitter` puts a
+  function in front of the device's and gives back the one it replaced. Which bytes are
+  the response's: `http::connection` calls a handler's `response_written()`, when it has
+  one, after each response is written whole (a defaulted hook in decision 0108 item 24's
+  shape: a handler without it compiles nothing), and the end's target is the written mark
+  then. The host (`platforms/web-host/.../delivery.hpp`) ends it at once when the sent
+  mark is there already; otherwise it puts its tap in front of the stack's transmit
+  function, and each frame passed on reads the waiting connections' marks again, so the
+  end comes with the frame that carries the target's byte. With no end waiting the tap
+  is taken out, so an idle server runs nothing. Held ends are records from an
+  `object_pool` over pages; a pool that refuses one ends the request at once, as does a
+  closing connection. HTTP/2 has no such hook yet: its requests end when the answer is
+  queued.
+- **Cost where no one watches**: none. The marks, `owner()` and `swap_transmitter` are
+  inline or unreferenced; hello_minimal and web_app_uefi measure +0 symbol bytes on
+  kvm-x86_64 and qemu-aarch64. A program with the event log pays a frame's extra call
+  and a read of each waiting connection's marks while an end waits.
+- **The acknowledgment** is not shown: the owner calls it useful, but the end is already
+  out when it comes, and a console line cannot change once written. The marks report it
+  (`acknowledged`); a later record or a sink could show it (12g (j3) keeps it open).
+- **Connections.** A server connection is an operation in category `net` from its accept
+  to its close ("HTTP client {peer}", "closed after {n} requests"), the parent of
+  its TLS handshake and its requests. It is `net`'s, not `http`'s, so a display that
+  counts `http`'s done ends as served does not count it. HTTP/3's QUIC connections have no
+  operation yet.
+- **Alternatives.** The end at the acknowledgment (built first, the lead's direction
+  before the owner's: request times then read a round trip longer than the server's
+  work); a 4 ms poll of the marks while an end is held (recurring work and a timer, and an
+  end late by up to the period); taking the response's bytes from the transport alone
+  (the first write after the answer, or until no write is pending: a head written before
+  its body ends the request at the head); a `write_option` that completes a write when it
+  is sent (every caller's write path changes for one observer); a callback field in each
+  connection slot (a pointer per connection where one per stack does); a list of watches
+  the stack calls after each connection change (built, then replaced: +102 bytes on
+  kvm-x86_64 in every program with netstack's TCP, against the owner's pay-for-use rule).
+
+## Amendment A2: a status states a line's current state (2026-12-25)
+
+A live connection's line showed only that it was open. The lead's direction: give it a
+status updated at each request's end, one record per request on the connection's line,
+and no new console line ("HTTP/1.1 · 3 requests").
+
+- **`operation::status<"...">(args)`** writes a progress record whose site is marked
+  `quiet` (`log::site::quiet`). A sink that draws a line per operation (canvas's zoned
+  display) treats it as any progress: the line's state. A sink that prints a line per
+  record (the console, text_grid's log sinks, and the /log stream, whose lines are the
+  console's) leaves it out, so the console shows a connection's start and end alone. It
+  is a progress record, not a new `kind`, so no switch over the kinds changes. The
+  browser's waterfall (12g (j4)) would take it from a stream of records, not of lines.
+- **The host's use:** after each request's end on a server connection (at once, or when a
+  held end's response is sent), the connection's status: "{version} · {n} requests".
+  The connection's label is shortened to "{port} client {peer}" so a half-width zone
+  shows it whole.
+- **Half-width zones.** hello-web's display puts Time beside Network (`zone_spec::beside`;
+  stacked on a screen under 1200 pixels wide), so the host's texts in those zones fit a
+  24-glyph state: a lookup's end repeats its start ("A pool.ntp.org → 10.0.0.10", "A
+  pool.ntp.org: no records of the type"), which the display strips to what it adds (the
+  colon too); an NTP query's end gives the offset alone (the elapsed time is its round
+  trip, /ntp its filtered delay); the ensemble's line says "{n} sources, offset {offset},
+  {f} ppb". The owner (2026-12-24): "i think NTP needs to be able to show more lines.
+  perhaps we split horizontally too." Alternatives: a smaller font for those zones (the
+  lead's brief: the host's text, not the font); a wider state column (the labels would cut
+  instead); a display-only text per record (two texts for one record, and every sink would
+  choose).
+- **Cost:** a program that never calls `status` has no quiet site; the console's and
+  text_grid's `write` read the site's flag (a load and a branch per record). The flag
+  sits in the site's padding, so no site grows.
+- **Alternatives.** A flag on `progress` (`progress<"...", log::quiet>`): it reads as a
+  step marked silent rather than a state; a new `kind::status` (every switch over the
+  kinds, the /log stream's names and the screen reader would change for one sink's
+  choice); a per-sink filter by category (the console would lose the connection's start
+  and end with it); a console line per request on the connection (the console's request
+  lines would double).
+
+## Amendment A3: an HTTP/3 handshake is an operation (2026-12-25)
+
+A QUIC connection's handshake showed nowhere: only its requests were logged. The lead's
+brief: an operation from the first Initial to the handshake's confirmation, as a host
+callback in TLS's shape, with quic and http3 kept free of the log.
+
+- **The seam:** `http3::server::serve(ep, stop, watch)` calls `watch.turned(conn)` after
+  each turn of a connection; the plain `serve(ep, stop)` is unchanged, so a host without
+  the event log builds none of it. The host's watch (`web_host::h3_handshakes`, built by
+  `h3_service::serve` when the HTTPS server's reports are an event log's) keeps a record
+  per endpoint slot and reads the connection's state: a new original DCID in the
+  handshaking state starts "QUIC handshake from {peer}"; confirmation ends it with
+  `handshake` ("handshake, ALPN h3"); a close before it ends it with `handshake_failed`,
+  the alert taken from a CRYPTO_ERROR's code (RFC 9001 4.8), the client's when the peer
+  closed. Its start is the server's first turn of the connection, just after the endpoint
+  took the Initial.
+- **Alternatives.** A hook in quic's endpoint or driver at the Initial's receipt (quic
+  would carry a host seam for one consumer, and its start would differ by the turn's
+  microseconds); an observer type parameter on `http3::server` (every user names it, and
+  the class's type changes); events from the http3 session (it exists only after the
+  handshake completes, so a failed handshake has none).
 
 ## Evidence
 

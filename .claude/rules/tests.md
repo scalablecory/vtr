@@ -51,8 +51,10 @@ to 4). This file is how tests are written here.
   something does not happen has a twin in the same fixture in which it does.
 - A call with modes has a table of modes against faults before its cases. A state that
   recovers by itself is checked at every step, not only at the end.
-- A test of a sum gives each term a value that changes the answer.
-- A deadline is tested by asking for it, not only by what wakes up.
+- A test of a sum gives each term a value that changes the answer. A bit-for-bit test of an
+  audio chain uses a sound that keeps every limiter and compressor at rest, or says why not.
+- A deadline is tested by asking for it, not only by what wakes up. A test that something
+  ends early compares its end with the time at which anything else could have ended it.
 - A test that uses today's clock names the date on which it stops being valid. Windows'
   `gmtime_s` ends the program after the year 3000.
 - What shows that start-up code ran is `volatile` (the compiler may run a constructor
@@ -64,7 +66,18 @@ to 4). This file is how tests are written here.
 - For checks that guard an interface, write the table of entry points against checks
   before the mutants: an empty cell is a missing check or a stated reason. A compound
   effect (several words cleared) gets a mutant per part, not one for the whole call.
-- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void.
+- A rule with "no", "every" or "all" gets the list of its things before its tests, and a
+  case for each: mutants change what is there and do not find what is missing. For counted
+  objects that leave a component, each is tested as the last one held.
+- A stand-in for a system refuses what that system is documented to refuse. A rule about a
+  finished file is tested on the file, not on the options that made it.
+- A review's repro becomes a case that is seen to fail on the old code before the fix.
+- A template that keeps a caller's T is tested with one whose constructor and move throw.
+- A mutation verdict whose oracle was ended by hand (SIGTERM, SIGKILL) is void. An entry
+  whose oracle is a limit on cost (steps, bytes, frames) is run again when that cost
+  changes, though its own lines did not.
+- A mutant that survives may mean that the code is not needed: look for an input that needs
+  it before writing a test for it.
 - A shared model that needs an OS API lives in `tools/testing`.
 - In a fixture on virtual time every wait has a bound, so that adding a periodic timer
   cannot turn a failure into a hang.
@@ -134,6 +147,10 @@ to 4). This file is how tests are written here.
 - A test that asserts an arena peak or a pool's allocation count first lists every
   allocation on the path (a decoded value, a coroutine frame, the block itself), so the
   check fails when the one it is about moves.
+- A test that counts the bytes of `operator new` checks its counter first, in a case of its
+  own, and runs on windows-clang: Microsoft's allocator adds 39 bytes to a piece of 4096 or
+  more, and its `monotonic_buffer_resource` takes its blocks from there
+  (`json_memory_test.cpp`).
 - An adapter between two concepts is tested over a scripted implementation of its source
   concept (`vtr/io/testing/scripted_stream.hpp`) before a contract suite runs
   through it: a real implementation hides the forms it does not use.
@@ -338,7 +355,8 @@ Every parser of network, device or file input has `fuzz/<x>_fuzz.cpp` (see
 run it as `<x>_fuzz_replay`; `tools/ci.sh fuzz` runs it for real. A fuzz target's
 checking logic (an oracle beyond "does not crash") lives in a `fuzz/` header that a test
 of the same component includes and unit-tests (`json_fuzz_check_test`); other components
-never include it.
+never include it. A check of an answer gives it room for the longest input, or names the
+answer given when it does not fit.
 
 A buffer sized from the input or the state under test is allocated on the heap at
 exactly that size, never as a fixed array sized for the largest case: ASan sees only

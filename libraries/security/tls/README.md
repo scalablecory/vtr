@@ -2,6 +2,8 @@
 
 Status: experimental (0.1.0). Not reviewed for production use. Decisions 0045, 0047.
 
+Names: target `vtr::tls`, include `<vtr/tls/...>`, namespace `vtr::tls`.
+
 TLS 1.3 (RFC 8446) client and server, sans-I/O and transport-agnostic: the caller moves
 bytes, the library frames, protects, parses and answers them. Everything is chosen at
 compile time by a static provider (decision 0045): its cipher suites, key-exchange groups
@@ -10,8 +12,7 @@ server-only build links no client code and the reverse. Portable, freestanding, 
 allocation, no exceptions: every refusal is a `std::expected` carrying the alert to send.
 Secrets and randoms come from the provider's generator (crypto's HMAC-DRBG by default),
 which the caller seeds from the platform entropy source; nothing has a default seed.
-
-## API
+[USAGE.md](USAGE.md) shows it in use.
 
 Each header opens with its contract; `## Files` says which holds what. The entry points:
 
@@ -53,10 +54,11 @@ handler; on a QUIC connection `receive` fails and `write`, `update_key` and `clo
 (internal_error), on a stream connection `provide` refuses, and a `set_quic()` after a
 record arrived is ignored. A client does not take it.
 
-Examples: `examples/handshake.cpp` (a client and server in memory: handshake, a ticket,
-data both ways, close_notify both ways), `examples/server_only.cpp` and
-`examples/client_only.cpp` (one side each; the footprint gates check what they link),
-`examples/records.cpp` (the record layer alone).
+Examples, the guide's: `examples/handshake.cpp` (a client and server in memory:
+handshake, a ticket, data both ways, close_notify both ways), `examples/client_only.cpp`
+(a client refused by a server's alert), `examples/records.cpp` (the record layer alone);
+and `examples/server_only.cpp` (the server's side alone). The footprint gates check what
+the one-sided ones link.
 
 Transport: the state machines are sans-I/O; a caller loops on `receive` over the bytes
 its stream delivered and sends what each step wrote. The tests drive them over memory,

@@ -5,6 +5,7 @@
 #pragma once
 
 #include <cstdint>
+#include <stdfloat>
 #include <vtr/json/bind.hpp>
 #include <vtr/json/writer.hpp>
 #include <vtr/testing/testing.hpp>
@@ -31,6 +32,7 @@ TEST_CASE(JSON_SUITE ": an integer that would be rounded or cut is neither a val
   CHECK(writable<bool>);
   CHECK(writable<float>);
   CHECK(writable<double>);
+  CHECK(writable<long double>); // rounded to a double
   CHECK(writable<number_like>);
   CHECK(writable<small>); // a double holds each of its values
   CHECK(!writable<large>);
@@ -47,6 +49,13 @@ TEST_CASE(JSON_SUITE ": an integer that would be rounded or cut is neither a val
   CHECK(!writable<u128>);
   CHECK(!member<i128>);
   CHECK(!member<u128>);
+#endif
+#if defined(__SIZEOF_FLOAT128__)
+  __extension__ using f128 = __float128;
+  CHECK(!writable<f128>);
+#endif
+#if defined(__STDCPP_FLOAT128_T__)
+  CHECK(!writable<std::float128_t>);
 #endif
 #if defined(__clang__)
   __extension__ using wide_bits = _BitInt(100);

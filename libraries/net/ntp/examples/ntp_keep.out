@@ -1,0 +1,12 @@
+stepped by +2.500 s
+after 10 minutes: +0.000033 s from the true time
+after 20 minutes: +0.000183 s from the true time
+after 30 minutes: +0.000134 s from the true time
+after 40 minutes: +0.000054 s from the true time
+after 50 minutes: +0.000056 s from the true time
+after 60 minutes: -0.000003 s from the true time
+the rate is corrected by -30.2 ppm
+10.0.0.2 is selected
+10.0.0.3 is combined
+10.0.0.4 is combined
+10.0.0.5 is falseticker

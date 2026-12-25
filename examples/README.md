@@ -5,6 +5,8 @@ that library's own `examples/` directory.
 
 - [`contour-wav`](contour-wav/README.md): bounded WAV-to-WAV processing,
   continuous bass/treble/strength and extra peaking bands via a text configuration.
+- [`contour-windows`](contour-windows/README.md): Contour as a DLL for Windows' audio engine,
+  which has not loaded it yet; built and tested by the `windows-clang` preset alone.
 
 - [`web-app`](web-app/README.md): the M1 application. It configures itself with DHCPv4,
   answers mDNS for its name, and serves an HTTP response (and, in its TLS builds, HTTPS)

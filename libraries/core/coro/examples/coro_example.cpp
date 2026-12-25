@@ -1,9 +1,10 @@
-// A shop's product page. It needs the price and the stock, which are asked for at the same
-// time, and then the delivery time, which depends on the stock.
+// A shop's product page. It asks for the price and the stock at the same time, and then for
+// the delivery time, which depends on the stock.
 #include <cstdio>
 #include <functional>
 #include <map>
-#include <vtr/coro/detached.hpp>
+#include <vtr/coro/callback.hpp>
+#include <vtr/coro/start.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
 
@@ -24,32 +25,24 @@ struct event_loop {
   }
 };
 
-// A question to a service, made to work with co_await. The service calls back after some
-// milliseconds, and the callback is the waiting coroutine itself.
-struct question {
-  event_loop& loop;
-  int milliseconds, answer;
-
-  bool await_ready() { return false; } // the answer is not there yet, so wait
-  void await_suspend(std::coroutine_handle<> waiting) { loop.call_after(milliseconds, waiting); }
-  int await_resume() { return answer; } // what co_await gives
-};
-
-vtr::task<void> ask(question service, int& answer) { answer = co_await service; }
+// A question to a service, which calls back with the answer.
+vtr::task<int> ask(event_loop& loop, int milliseconds, int answer) {
+  co_return co_await vtr::callback<int>(
+      [&](auto done) { loop.call_after(milliseconds, [done, answer] { done(answer); }); });
+}
 
 vtr::task<void> show_page(event_loop& loop) {
-  int cents = 0, stock = 0;
-  co_await vtr::when_all(ask({loop, 30, 1299}, cents), ask({loop, 20, 4}, stock));
-  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, stock);
+  const auto [cents, pieces] = co_await vtr::when_all(ask(loop, 30, 1299), ask(loop, 20, 4));
+  std::printf("%d ms: %d.%02d euros, %d in stock\n", loop.now, cents / 100, cents % 100, pieces);
 
-  const int days = co_await question{loop, 15, stock > 0 ? 2 : 14};
+  const int days = co_await ask(loop, 15, pieces > 0 ? 2 : 14);
   std::printf("%d ms: with you in %d days\n", loop.now, days);
 }
 
 int main() {
   event_loop loop;
-  if (!vtr::start_detached(show_page(loop))) // runs until the page first has to wait
-    return 1;
+  vtr::start(show_page(loop), // runs until the page first has to wait
+             [](const std::exception& e) { std::printf("no page: %s\n", e.what()); });
   std::printf("%d ms: the page waits, the program goes on\n", loop.now);
   loop.run();
 }

@@ -7,7 +7,8 @@
 //   outside `T` is `out_of_range`, and any other text `invalid` (which wins when both
 //   hold: "99999999999999999999x" is `invalid`).
 // - `format_integer`: decimal, `-` first when negative, zero-padded to a minimum number
-//   of digits on request (fixed-width fields: "07" for an hour).
+//   of digits on request (fixed-width fields: "07" for an hour), into a buffer.
+// - `digits`: the same as an object that holds its characters (text.hpp).
 #pragma once
 
 #include <concepts>
@@ -19,6 +20,8 @@
 #include <string_view>
 #include <type_traits>
 #include <vtr/charconv/error.hpp>
+#include <vtr/charconv/text.hpp>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::charconv {
 
@@ -123,10 +126,11 @@ namespace detail {
 
 // Writes `value` in decimal to the start of `out`, `-` first when negative, with at least
 // `min_digits` digits (zeros in front; the sign not counted): -7 with 3 is "-007".
-// Returns the length; 0, writing nothing, when `out` is too small.
+// Returns the length; 0, writing nothing, when `out` is too small: look at it, or use
+// `digits`.
 template <integer T>
-constexpr std::size_t format_integer(T value, std::span<char> out,
-                                     std::size_t min_digits = 1) noexcept {
+[[nodiscard]] constexpr std::size_t format_integer(T value, std::span<char> out,
+                                                   std::size_t min_digits = 1) noexcept {
   bool negative = false;
   std::uint64_t magnitude = 0;
   if constexpr (std::is_signed_v<T>) {
@@ -138,6 +142,21 @@ constexpr std::size_t format_integer(T value, std::span<char> out,
     magnitude = value;
   }
   return detail::format_decimal(negative, magnitude, out, min_digits);
+}
+
+// The most digits that `digits` can be asked for: the largest 64-bit value has as many.
+inline constexpr int max_digits = 20;
+
+// `value` in decimal, `-` first when negative, with at least `count` digits (zeros in
+// front; the sign not counted): `digits(7, 2)` is "07". The text has room for every value
+// and count. Precondition: 1 <= count <= max_digits (panics otherwise).
+template <integer T>
+[[nodiscard]] constexpr auto digits(T value, int count = 1) noexcept {
+  if (count < 1 || count > max_digits)
+    vtr::panic("charconv::digits: the count of digits must be 1 to 20");
+  return text<max_digits + (std::is_signed_v<T> ? 1 : 0)>([&](std::span<char> out) {
+    return format_integer(value, out, static_cast<std::size_t>(count));
+  });
 }
 
 } // namespace vtr::charconv

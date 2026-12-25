@@ -30,14 +30,20 @@ The evidence behind the Verification summary in `../README.md`.
   check's and the cross's colours in the framebuffer, and the framebuffer equal to the
   back buffer; a still screen painting nothing, a live line repainting its row alone, the
   waterfall's last frame once its bars leave the window; a label past its bytes ending in
-  an ellipsis before a character it would split, and its end still showing what it adds;
-  a bar of no duration at the least width, and one ending at the window's right edge
-  moved left to show whole; three operations of a lane in flight together in three
-  sub-rows, a bar each, other lanes untouched; a finished bar's sub-row taken by a bar
-  starting within its least width and free again later; a lane past its sub-rows with a
-  "+N" badge, and none within them; the status bar's text and counts;
-  the paint task drawing a frame each interval while a line is live and sleeping until the
-  status when nothing moves.
+  an ellipsis before a character it would split, and its end still showing what it adds; a
+  bar of no duration at the least width, and one ending at the window's right edge moved
+  left to show whole; three operations of a lane in flight together in three sub-rows, a
+  bar each, other lanes untouched; a finished bar's sub-row taken by a bar starting within
+  its least width and free again later; a lane past its sub-rows with a "+N" badge, and
+  none within them; a lane's track 14, 23 and 34 pixels high with 1, 2 and 3 or more bars
+  (10 rows of ink each), idle lanes 8 and the lanes inside their usual height, every lane
+  busy at its usual height with a badge each, a lane's height stepping 3 pixels a frame up
+  and back, the lanes within the waterfall's height while a tall lane shrinks as every
+  lane grows, an event's tick across the track taking no sub-row; zones side by side
+  sharing their row at 1280 by 800 and stacked in it at 1024 by 768, and a first zone
+  `beside` refused; an end repeating its start and a colon showing what follows; a status
+  as a line's state; the status bar's text and counts; the paint task drawing a frame each
+  interval while a line is live and sleeping until the status when nothing moves.
 - `canvas_zoned_fuzz`: any sequence of starts, progress, ends, events, drop warnings and
   paints with texts cut from the input, on a 640 by 400 screen whose framebuffer has a
   spare pixel per line and a guard line: they stay untouched; then text at any place,

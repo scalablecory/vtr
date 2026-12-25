@@ -262,11 +262,15 @@ struct nnls_result {
   // x is the best answer, to rounding. False when the iterations ran out: x is then the
   // best one so far. False too when `finite` is.
   bool converged = false;
+  // The columns of A do not depend on each other (lstsq's rule), so x is the only best answer.
+  // When false there may be others that fit as well. x is the best one found either way.
+  bool full_rank = false;
   bool finite = true; // as lstsq_result's
 };
 
 // The search ends when no column at zero has a gradient above the rounding error that the
-// gradient itself can have, so data that fit exactly end it too.
+// gradient itself can have, so data that fit exactly end it too. Where a product of a column
+// and b is below 1e-308, as with two values below 1e-154, it counts as 0: x stays 0 there.
 template <std::size_t M, std::size_t N>
 constexpr nnls_result<M, N> nnls(const matrix<M, N>& a, const vector<M>& b) noexcept;
 

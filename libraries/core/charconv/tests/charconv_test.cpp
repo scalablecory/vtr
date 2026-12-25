@@ -136,6 +136,10 @@ TEST_CASE("doubles at the boundaries read correctly rounded") {
   CHECK(same_bits(read("9007199254740993"), 9007199254740992.0)); // a tie goes to even
   CHECK(same_bits(read("9007199254740995"), 9007199254740996.0));
   CHECK(same_bits(read("9007199254740993.0000000000000000000000000000001"), 9007199254740994.0));
+  // Ties that need all of their digits: 1 + 2^-53, to the even one below, and 1 + 3 * 2^-53.
+  CHECK(same_bits(read("1.00000000000000011102230246251565404236316680908203125"), 1.0));
+  CHECK(same_bits(read("1.00000000000000033306690738754696212708950042724609375"),
+                  1.0 + 2 * std::numeric_limits<double>::epsilon()));
   // A tie decided by a digit past the 800 the decimal keeps.
   std::string tie = "9007199254740993.";
   tie.append(900, '0');
@@ -443,9 +447,7 @@ TEST_CASE("texts a hair over a tie at every binary exponent read correctly round
 }
 #endif
 
-// Long texts at the bottom of the range: the significand scales to under 1 (a decimal
-// with leading zeros past its point) with digits dropped, the first attempt's case that
-// looks at the digit after the point.
+// Long texts at the bottom of the range, where the significand is under 1 or has few bits.
 TEST_CASE("long texts around the least subnormal read correctly rounded") {
   std::string digits;
   for (int i = 0; i < 70; ++i)

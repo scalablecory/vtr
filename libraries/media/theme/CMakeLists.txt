@@ -79,8 +79,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "give the whole theme to write_wide_css, or say srgb_alone"
     "write them with write_wide_css_properties, and these with srgb_alone"
     "rec2020_on_hdr is for a theme with colors beyond P3, and this one has none"
-    "wide_pixel is for a theme with colors beyond sRGB, and this one has none")
-  # Never built: it tells clang-tidy how the files are compiled.
+    "wide_pixel is for a theme with colors beyond sRGB, and this one has none"
+    "compiles")
+  # Never built, and not to be removed: it puts the two files in the compile database, where
+  # clang-tidy reads their flags, and a gate refuses a changed source that is not in it.
   add_library(theme_refused_flags OBJECT EXCLUDE_FROM_ALL tests/theme_refused.cpp
     tests/theme_wide_refused.cpp)
   target_link_libraries(theme_refused_flags PRIVATE vtr::theme)

@@ -126,8 +126,12 @@ returns `std::optional`; one that acts on its target throws `state_conflict`
 produces output (one `try` at the entry turns the failure into the step; the driver
 sends the output, then raises the same failure), a cross-core completion, a fuzz entry
 (it catches exactly the kinds its entry documents), the HTTP server's handler boundary
-(item 19), a detached task's top (which panics), and tests. Each is named in its README.
+(item 19), a detached task's top (which panics), an answer given to a waiting task (its
+await throws the failure: `coro/callback.hpp`), and tests. Each is named in its README.
 A handler in library code does no I/O and calls nothing that throws.
+
+What takes a waiter off a list does nothing after it that can throw, or makes the failure
+that waiter's outcome: a waiter that is on no list waits for ever.
 
 ## The exception pool
 

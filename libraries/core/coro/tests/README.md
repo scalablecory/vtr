@@ -18,6 +18,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   passed by type through nested calls and a single-instance pool serving ten calls with
   one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
+- `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
+  that can only be moved, ended in each of the six orders; tasks that do not wait; two
+  failures beside a result, of which the first is thrown and the result destroyed; the
+  parent destroyed with every set of the three ended before; each of the seven frames
+  refused in turn, and then no task has run; and the frames from the allocator that the
+  call names, with results and without.
 - `coro_exception_test.cpp`: a throw crossing eight awaits to the caller's catch (every
   frame unwound, the exception released), a destroyed task releasing its stored exception,
   `when_all` waiting for every child and rethrowing the first, one destroyed while it
@@ -26,15 +32,26 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   throwing `out_of_space` before the body runs (through `testing/counting_frames.hpp`'s
   refusals).
 - `coro_refused_test.cpp`: with a page source of its own that gives one chunk, the default
-  pool emptied but for one block: a `when_all` of three tasks whose second wrapper frame is
-  refused throws, runs no child and frees the first wrapper and all three tasks (each block
-  size in turn, as a wrapper's size is the compiler's); and a detached start whose starter's
-  frame is refused says so, frees the task and calls no hook.
+  pool emptied but for one block: a `when_all` of three tasks whose second wrapper frame
+  is refused throws, runs no child and frees the first wrapper and all three tasks (each
+  block size in turn, as a wrapper's size is the compiler's); a `callback` whose table is
+  full and cannot grow throws and asks nobody, and works again with memory; and a detached
+  start whose starter's frame is refused says so, frees the task and calls no hook.
+- `coro_callback_test.cpp` (12 cases): an answer within `begin` and after it, without a
+  value, one that can only be moved, and one whose constructor throws; a failure, with its
+  kind; a second call; the undo when the coroutine is destroyed, none after an answer, and
+  one whose move would throw; a late call after the place was given to another wait, which
+  it does not reach; a `begin` that throws; 200 waits at once; no allocation; and what is
+  no `begin`.
+- `coro_start_test.cpp` (7 cases): a task started and gone; the handler as a call that
+  takes the exception and one that takes the pointer; the panics without one; the frame
+  around the task refused; `fixed_frames` at its limits of number, size and alignment,
+  with every frame of a program in it, and gone too early.
 - `coro_refuse_nth_test.cpp`: `vtr/allocators/testing/refuse_nth.hpp`, which the pool asks
   in a test built with `REFUSES_NTH`: a task's own frame (its call throws), the detached
   starter's (the spawn says no) and each child's (the hook is told) refused in turn; a
-  request by a run-time size, by a compile-time one and for a large block counted alike; one
-  refusal, or every later one; and none after the object ended.
+  request by a run-time size, by a compile-time one and for a large block counted alike;
+  one refusal, or every later one; and none after the object ended.
 - `coro_frames_refused.cpp` (`coro_frames_refused_0` to `_11`, compile only): a type that
   lacks `deallocate`, as an arena does, after `std::allocator_arg` in a free and in a
   member coroutine and from `coroutine_frame_allocator()`; an `allocate` without the
@@ -55,10 +72,10 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   links throw-trace's capture, and the chain case prints its exception's awaited frames
   (decision 0107 item 3), checked in the image and named offline from the ELF.
 - `coro_frames` and `coro_inline_awaits` (linux-gcc and linux-clang): what a program
-  without throw-trace's capture pays for the async frame header: `coro_example`'s detached
-  starter's and `when_all` child's frames no larger than with no header (`frames.json`),
-  and no checking `await_suspend<P>` of `task` or `when_all` out of line in
-  `coro_exception_test`.
+  without throw-trace's capture pays for the async frame header: in `coro_elide_test` the
+  frames of the detached starter and of `when_all`'s children, with and without a result,
+  no larger than with no header (`frames.json`), and no checking `await_suspend<P>` of
+  `task` or `when_all` out of line in `coro_exception_test`.
 
 ## Measurements
 

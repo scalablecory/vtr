@@ -71,7 +71,9 @@ Every header is in `include/vtr/io/`; the library is header-only.
   `byte_stream_as_stream` and `stream_as_byte_stream`, each concept over the other.
 - `timer.hpp`: the timer service protocol clients need, and `pause_until`.
 - `within.hpp`: `within`, a limit for any call that takes a token, whose `canceled` at the
-  limit is `timed_out`; `outcome_of`, where a result keeps its code (decision 0243).
+  limit is `timed_out` (decision 0243).
+- `no.hpp`: which results are a "no" (`is_answer`, `can_say_no`), for a limit and a race;
+  `outcome_of`, where a result keeps its code (decision 0252).
 - `link_change.hpp`: `link_change`, which waits until a network card's cable is plugged in
   or pulled out, for any `link_device` (decision 0246).
 - `testing/report.hpp`: result reporting for the contract suites and
@@ -313,11 +315,12 @@ the table records is what the loop does next.
   with none open pausing for the back-off; a stop during a wait. The mutation specs, each
   killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
   `pause_until` one with `executor_test`).
-- `tests/async_io_within_test.cpp` (15 cases, in `async_io_test`): `within` in time, at the
+- `tests/async_io_within_test.cpp` (17 cases, in `async_io_test`): `within` in time, at the
   limit and in spite of it; the program's token before, after and without the limit; a
-  code in an `expected`, in its error, in a completion and beside a type; a task, its
-  exception, a move-only result, `within` inside `within`, and a waiting task destroyed.
-  `async_io_within_refused_0` to `_3`: a result without an error, or an error without
+  code in an `expected`, in its error, in a completion and beside a type; a `bool`, an
+  optional and nothing; a task, its exception, a move-only result, `within` inside
+  `within`, and a waiting task destroyed; and `no.hpp`'s rule for each kind of result.
+  `async_io_within_refused_0` to `_3`: a result that cannot say no, or an error without
   `timed_out`, does not compile and says why.
 - `tests/async_io_link_change_test.cpp` (3 cases, in `async_io_test`): `link_change` tells
   the next change, ends at its token, and throws for a card that is gone.

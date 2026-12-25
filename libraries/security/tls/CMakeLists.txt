@@ -65,10 +65,14 @@ vtr_fuzz(NAME tls_record_fuzz SOURCES fuzz/record_fuzz.cpp DEPS tls CORPUS ${CMA
 vtr_fuzz(NAME tls_handshake_fuzz SOURCES fuzz/handshake_fuzz.cpp DEPS tls CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/handshake_corpus)
 vtr_fuzz(NAME tls_connection_fuzz SOURCES fuzz/connection_fuzz.cpp DEPS tls random CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/connection_corpus)
 vtr_benchmark(NAME tls_bench SOURCES benchmarks/tls_bench.cpp DEPS tls random)
-vtr_example(NAME tls_example SOURCES examples/records.cpp DEPS tls RUN FOOTPRINT tls)
-vtr_example(NAME tls_handshake_example SOURCES examples/handshake.cpp DEPS tls random RUN)
-vtr_example(NAME tls_server_only_example SOURCES examples/server_only.cpp DEPS tls random RUN)
-vtr_example(NAME tls_client_only_example SOURCES examples/client_only.cpp DEPS tls random RUN)
+vtr_example(NAME tls_example SOURCES examples/records.cpp DEPS tls
+  OUTPUT examples/records.out FOOTPRINT tls)
+vtr_example(NAME tls_handshake_example SOURCES examples/handshake.cpp examples/credentials.hpp
+  DEPS tls random OUTPUT examples/handshake.out)
+vtr_example(NAME tls_server_only_example SOURCES examples/server_only.cpp DEPS tls random
+  OUTPUT examples/server_only.out)
+vtr_example(NAME tls_client_only_example SOURCES examples/client_only.cpp DEPS tls random
+  OUTPUT examples/client_only.out)
 
 # Pay-for-use (decision 0045): a composition links only the side and the algorithms it
 # names. The symbols are the state machines' (templates, so a side not named has none),

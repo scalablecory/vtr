@@ -105,13 +105,19 @@
    "why": "a test runs with the screen of the machine, not the one it names",
    "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
   {"file": "tools/browser/run_page.py",
-   "from": "(width, height), args.screen))",
-   "to": "(width, height), None))",
+   "from": "(width, height), args.screen, tools))",
+   "to": "(width, height), None, tools))",
    "why": "the option --screen is dropped",
    "cmd": "python3 -m unittest -q tools.tests.test_browser.MainTest"},
   {"file": "tools/browser/browser.py",
    "from": "    return shells[-1] if shells else None",
    "to": "    return shells[0] if shells else None",
    "why": "the oldest shell is taken",
-   "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"}
+   "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/browser.py", "from": "'--remote-allow-origins=' + site, url]", "to": "'--remote-allow-origins=*', url]", "why": "any page may use the debugging port", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/browser.py", "from": "(spent > self.patience and not self.reached())", "to": "spent > self.patience", "why": "a page that takes longer than the patience for an absent server is cut short", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/browser.py", "from": "(spent > self.patience and not self.reached())", "to": "False", "why": "a browser that found nobody is waited for to the end", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"},
+ {"file": "tools/browser/run_page.py", "from": "        if source and TREE.encode() in Path(source).read_bytes():", "to": "        if source:", "why": "the debugging port is open for a page that does not ask for it", "cmd": "python3 -m unittest -q tools.tests.test_browser.ServerTest"},
+ {"file": "tools/browser/run_page.py", "from": "(width, height), args.screen, tools))", "to": "(width, height), args.screen, None))", "why": "the browser is not given the tools of the page", "cmd": "python3 -m unittest -q tools.tests.test_browser.MainTest"},
+ {"file": "tools/browser/browser.py", "from": "run.poll() is None and not self.done():", "to": "run.poll() is None:", "why": "a browser with an open port runs on after the page is done", "cmd": "python3 -m unittest -q tools.tests.test_browser.BrowserTest"}
 ]

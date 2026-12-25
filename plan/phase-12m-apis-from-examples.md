@@ -108,27 +108,38 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
-- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
-      together, a callback awaited in one line, and frames in memory the program names.
-      Target example: examples/coro_target.cpp (new): the product page with
-      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
-      through `vtr::callback`, and every frame, the start's too, in a
-      `vtr::fixed_frames` the program declares.
-      - `int cents = 0, stock = 0;` breaks 1: wanted
-        `const auto [cents, stock] = co_await vtr::when_all(price(loop), stock(loop));`.
-      - `bool await_ready() { return false; }` breaks 1: wanted
-        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
-      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
-        breaks 2: wanted one way in which a start says that it found no memory.
-      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
-        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`, and the
-        same for `when_all`.
-      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
+      give up, and the memory of the frames named once. Target example:
+      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
+      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
+        breaks 1: wanted a start that returns an owner,
+        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
+        goes.
+      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
+        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
+        takes its frame before `start` is called.)
+      - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
+        task throws goes to the one handler.
+      - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
+      - Holds 4: a callback takes no allocation, and all frames may lie in memory of the
+        program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
-      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
-        wanted
-        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+  - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
+        back, takes a failure through `done.fail`, and drops a late or second call
+        (decision 0252 item 14).
+    - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
+          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          (Clang, optimized).
+  - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
+        around it from memory that the program names, and one way to hear of a refusal
+        (decision 0252 item 13).
+  - [x] `vtr::fixed_frames<3, 512>`: frames in memory of a fixed size (decision 0252 item
+        15).
+  - [x] `const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));`: the
+        results of the tasks, and `when_all(std::allocator_arg, frames, ...)` for memory of
+        the program's own (decision 0252 items 5 and 7).
   - [x] `running.destroy()` works in a `when_all` as well: the children that have not ended
         are destroyed with it (decision 0252 item 23).
   - [x] `vtr::coro` alone is enough to link: the page source comes with `vtr::allocators`
@@ -258,15 +269,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `atomic_count` gives a reference up with one `acq_rel` operation, where it had a
         fence that TSan does not model. x86-64 has the same instructions; AArch64 has
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
-- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
-      itself, and a task can await what another thread sends. Target example:
-      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
-      the sound thread's levels awaited by a task.
-      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
-      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
-        when the answer is not used (`[[nodiscard]]` on the awaited result).
-      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
-        `co_await line.lock(hung_up)`, for a mutex.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
+      thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
+      awaited by a task.
+      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
+        the value back that was not sent, as `try_send` leaves it.
       - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
@@ -281,13 +288,18 @@ Each batch of 12l appends its components' items under its own heading below.
         `channel::lost()` counts a value that could not go back into a full channel. The
         alternative for the last, a place kept free for each value handed over, would
         make senders wait for a receiver that has yet to run.
-  - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
-        print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
-        so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
-        not an awaiter of a droppable value.
-  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
-        value either way, so a loop that tries until it is `true` never ends on a closed
-        channel. Wanted: an answer with three values, and the value left with the caller.
+  - [ ] `sync::mailbox<T, N>`: a task awaits what another thread sends, and
+        `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
+        proposed, and a prototype ran there. Also to settle: an executor over `uring` or
+        `iocp`, whose doorbells have to be joined to it, and more than one sender.
+  - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
+        `mutex::lock(stop)` can be called off; a time limit goes around either (decision
+        0252 item 16).
+  - [x] `co_await m.lock();` without a name, which unlocks in the same statement, is a
+        warning with GCC as with Clang, and so is a dropped `take` or `send` (item 19 of
+        the decision; `sync_dropped_1` to `_3`).
+  - [x] `channel::try_send` answers `sent`, `full` or `closed`, and leaves the value with
+        the caller unless it was sent (item 20 of the decision).
 - [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
       the end, a value read by its name and type. Target example: examples/log_target.cpp
       (new): the greenhouse with a logger that writes its last lines itself, and a
@@ -377,20 +389,21 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
-      printed, a list that knows what it holds, and the system's clock ready made. Target
-      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
-      `time::timer_heap<pot>`, and no `.ns`.
-      - `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: wanted
-        `noon + 12_min`.
-      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
-        `time::text(took)`, which says `2.500 ms`.
-      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
-        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
-      - `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4:
-        wanted `time::system_clock`.
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+      calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
+      `.ns`.
+      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
+        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
+      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
+        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
+        (against it: it hides that the clock has to live longer).
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
+      - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `minutes()`, `hours()` and the literals `12_min`, `250_ms`, and
+        `time::system_clock` (decision 0252 item 18).
+  - [x] `time::text(took)` says `2.500 ms`, and `time::timer_queue<pot>` gives a `pot`, with
+        `first()` and `move` (decision 0252 item 18).
   - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
         armed one copied its links, found with this guide, 2026-12-24).
   - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
@@ -504,29 +517,45 @@ Each batch of 12l appends its components' items under its own heading below.
 ### Batch 2, I/O and the runtime's corners
 - [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
       starting, ending and limiting them takes a line each. Target example:
-      examples/executor_target.cpp (new): the valve and the beacon with `exec::run(task)`,
-      `exec::within` and no machine of their own.
-      - `struct this_machine {` breaks 1: wanted `exec::run(launch);`, on Linux, on Windows
-        and on a board.
-      - `exec::executor ex{time::clock_ref(machine)};` breaks 1: wanted
-        `exec::executor ex(machine);`.
-      - `const vtr::exec::executor::deadline limit(ex, give_up.source(),` breaks 1: wanted
-        `co_await exec::within(ex, seconds(5), [&](auto stop) { ... })`.
-      - `co_await exec::when_any(over, listen(ex, ground_after, go, over.token()),` breaks
-        2, since a task that was only stopped wins, too: wanted `when_any` over tasks with results, which gives the winner's.
-      - `task<void> keep(task<bool> work, bool& result) { result = co_await std::move(work); }`
-        breaks 1: wanted a `run` that returns what the task returns.
-      - `exec::drain(ex, world);                   // returns when the beacon is off, too`
-        breaks 2: wanted an executor that names the tasks still running when it is
-        destroyed, in place of an assertion about `timers_`.
-      - `} catch (...) { // no memory for one more` breaks 5: wanted a
-        `task_scope` that stops its tasks and waits for them, however it is left.
+      examples/executor_shop.cpp. That of decision 0252 became the guide's own programs:
+      `executor_launch.cpp`, `executor_limit.cpp`, `executor_beacon.cpp`,
+      `executor_engines.cpp` and this one, over real sockets.
+      - `if (!m.init()) {` breaks 1: wanted a ring that throws when the kernel gives none,
+        so that `exec::run(m, town);` is all. `hal/linux/uring` is the Linux lead's.
+      - `if (!sent.status)` breaks 2: each step on a socket is followed by a question
+        whether it was stopped. Wanted a way to say once that a stopped step ends the whole
+        question.
+      - `static paged_buffer_pool<> buffers(256);` breaks 1: wanted
+        `co_await stream->write("a lamp?", stop);`, with no pool and no copy of the
+        program's own.
+      - `const auto [counted, percent] = co_await when_all(count_down(ex), fill_tank(ex));`
+        breaks 2: a task that returns nothing has a place in the results, and needs a name.
+        Wanted the results of those that have one (against it: the place of a result would
+        no longer be that of its task).
+      - "Waiting for a signal, such as Ctrl-C" breaks 4: wanted
+        `co_await exec::interrupted(ex)`, beside the service in a `when_any` (found by the
+        second reader, 2026-12-25).
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation
         after a task's start, and no lock.
+      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
       - Held by the release check: `tests/timer_owner_test.cpp`.
+  - [x] `exec::run(launch)` on Linux and Windows, `exec::run(machine, launch)` on a ring, a
+        port, a board's machine and the simulator: no machine of the program's own, no
+        executor to make, the result returned, and all that was left waited for, in place
+        of `drain` and an assertion about `timers_` (decision 0252 item 12).
+    - [ ] No image boots with `exec::run(machine, launch)`: `vtr_freestanding_probe` links
+          it on the no-OS presets, and the demos under `platforms/` still use the old `run`.
+    - [ ] The panic of a program that threw while spawned tasks run gives their number, not
+          their names (see the item on `stalled` below).
+  - [x] A limit around a task in one call: `io::within` takes a call that returns a `bool`,
+        an optional or nothing (decision 0252 items 4 and 10).
+  - [x] `exec::when_any(calls)` and `exec::first_answer(calls)` give the winner's result, and
+        a task that was only stopped wins no `first_answer`; `exec::when_all(calls)` gives
+        all results.
+  - [x] `exec::with_scope` stops its tasks and waits for them, however it is left.
   - [x] `exec::run` over `sim::world` spun for ever when every task waited for something
         that cannot happen. The loop now asks its blocking source (`stalled`), and the
         world panics with the seed, the time, what waits for which device since when, and
@@ -551,6 +580,15 @@ Each batch of 12l appends its components' items under its own heading below.
     - [ ] With 64 and more such tasks the 1 ms sleep is as late as before (639 ms at 64,
           5.3 s at 1,000), since each ready task has its turn first. Letting a woken timer
           go before the queue would change the order every test's trace depends on.
+  - [ ] The end of the old forms (decision 0252): one call for one thing. Each old form is
+        converted and retired, or narrowed to a use that the new one has not, one by one:
+        `exec::task_scope` (to `with_scope`, or kept for a scope that is a member),
+        `vtr::start_detached` with a hook (to `vtr::start`), `exec::when_all` and
+        `exec::when_any` with a source (to the calls), `semaphore::acquire` with `release`
+        (to `take`). Who converts: the Linux lead the network libraries, the hosts, the
+        platforms' demos and the applications; this lead `coro`, `executor`, `sync`,
+        `storage`, `platform` and the drivers under `hal/`. `git grep` for the name lists
+        the callers.
 - [ ] `simulation` ([guide](../libraries/io/simulation/USAGE.md)): a test names what must be
       true and gets the seed that breaks it, with its story. Target example:
       examples/simulation_target.cpp (new): the pizza shop with `sim::test_bench` and
@@ -656,19 +694,25 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 1: it is the language; nothing of vtr's is in the example.
       - Holds 2: a limit that is passed ends the program with its name.
       - Holds 5: the example includes only `<exception>`.
-- [ ] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
-      call. Target example: examples/charconv_target.cpp (new): the form's sum and the
-      clock with no array, length or cast.
-      - `char text[cc::max_fixed_chars(2)];` breaks 1: wanted
-        `std::puts(cc::fixed(sum, 2).c_str());`, an object that holds its characters.
-      - `cc::format_integer(seconds % 60, out.subspan(6, 2), 2);` breaks 2: wanted a result
-        that the compiler does not let you drop.
-      - "a `float` converts through `double`" breaks 4: wanted `cc::format_float(0.1f, text)`.
-      - "a hundred times slower than the usual ones" breaks 4: wanted a time that hardly
-        depends on the number, as Ryu's and Eisel and Lemire's. Those need tables: weigh
-        them against an image's size.
-      - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
-        around.
+- [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
+      call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
+      charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line
+      of a server's log with no array, length or cast.
+      - Holds 1: a text, `cc::fixed(sum, 2)`, is an object that holds its characters.
+      - Holds 2: a text has room for every value, and the length that `format_integer`,
+        `format_fixed`, `format_double` or `format_float` returns cannot be dropped
+        without a warning.
+      - Holds 3: the integer half links none of the other.
+      - Holds 4: a `float` has conversions of its own, and the time hardly depends on the
+        number.
+      - Holds 5: nothing is worked around.
+  - [ ] `std::format("{}", cc::fixed(x, 2))` needs `.view()`: a formatter in a header of its
+        own, for hosted programs, where decisions 0005 and 0038 allow `<format>`.
+  - [ ] GCC 14 says nothing of a pointer kept from a text that is gone
+        (`const char* s = cc::fixed(x, 2).c_str();`); Clang does. GCC has no attribute for
+        it: look again with the next one.
+  - [ ] `theme`'s `finding.hpp` and theme-studio's `link.cpp` and `paste.cpp` may take
+        `digits`, `hex` and `fixed` in place of an array and a length; none has to.
   - [ ] The Linux lead's callers may take the one-number texts (decision 0253 item 3) in
         place of an array, a length and a `string_view`; none has to: `log`
         (`log/text.hpp`, `detail/text_impl.hpp`), `json` (`detail/writer_impl.hpp`),
@@ -677,59 +721,75 @@ Each batch of 12l appends its components' items under its own heading below.
         `mdns` (`detail/responder_impl.hpp`, twice) and `web` (`fetch.hpp`,
         `src/time_page.cpp`). Compare the image's size with each: a text object has a
         length and a zero that a bare array has not.
-- [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
-      bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
-      a `run` that decides one thing and returns. `http`'s request head is its only user in
-      the tree and pays for each instruction: measure there first.
-      - `while (!yield_now(pos)) {` breaks 1: wanted a `run` that returns after each
-        decision, which `run_segments` calls again.
-      - `using namespace vtr::parse;` breaks 2: wanted `pos.available(2)`, or an error that
-        says what is missing.
-      - "a span across a seam is broken, and panics" breaks 2: wanted rules that the
-        compiler or the library keeps, so that only a wrong grammar is a wrong parser.
-      - `vtr::parse::feeder<mail_text, 3> feeder_; // 3: the most that mail_text asks for`
-        breaks 2: wanted the kernel to say it, or the library to find it.
-      - Holds 3: one `run` serves a whole text, pieces and a stream.
-      - Holds 4: a list of buffers, a buffer that is used again, and a test of every cut.
+- [x] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser with none of the
+      library's bookkeeping in it (decision 0253 items 9 to 13). Target example:
+      examples/parse_first.cpp, with mail_text.hpp and parse_stream.cpp: the mail read by a
+      `step` that decides one thing and returns.
+      - Holds 1: a `step` looks, takes and returns, and the library calls it again.
+      - Holds 2: a broken rule is a panic with its name, a parser says itself how far it
+        looks, and one that does not say whether its text may end does not compile.
+      - Holds 3: one `step` serves a whole text, pieces and a stream.
+      - Holds 4: a list of buffers, a buffer that is used again, the end of the input, and a
+        test of every cut.
       - Holds 5: nothing is worked around.
-- [ ] `wide` ([guide](../libraries/core/wide/USAGE.md)): numbers in and out as with the
-      built-in types. Target example: examples/wide_target.cpp (new): the factorial
-      printed with `std::format`, and a number of 60 digits read from the command line.
-      - `const char* end = to_chars(digits, digits + sizeof digits, value);` breaks 1:
-        wanted `std::format("{}", value)`, or a call that returns the text.
-      - "skips non-digit characters" breaks 2: wanted `from_text<uint256>(text)`, which
-        refuses as `charconv`'s `to_integer` does.
-      - `return (uint128(ticks) * 1'000'000'000u / ticks_per_second).low64();` breaks 2:
-        wanted `to<std::uint64_t>(value)`, which gives nothing when it does not fit.
-      - Holds 3: any width, on any processor and in constants.
+  - [ ] A `step` that hands something out and then returns `need_more` does so twice, and
+        only `check_parser` finds it: the library could compare what the sink got only by
+        standing between the two.
+  - [ ] A program that never calls `finish()` on its feeder is told nothing. A destructor
+        that ends the program would punish the one whose connection was closed by an error.
+  - [ ] The first parser of a program costs 2,246 bytes with Clang and 2,570 with GCC, not
+        the 1,120 to 1,500 that the record wanted; each further one 1,119 and 470.
+- [x] `wide` ([guide](../libraries/core/wide/USAGE.md)) and `wide-text`
+      ([guide](../libraries/core/wide-text/USAGE.md)): numbers in and out as with the
+      built-in types (decision 0253 items 14 to 17). Target examples:
+      examples/wide_limit.cpp, the factorial printed, and wide-text's
+      examples/wide_typed.cpp, an account's number read from the command line. A second
+      reader first called `wide` an informed demo, for the `u` that each constant needed;
+      `x * 10` compiles now.
+      - Holds 1: `wide::text(orders)` is an object that holds its characters.
+      - Holds 2: `from_text` reads all of a text or refuses it, `to` has a value only when
+        the number fits, and a signed variable next to a `UInt` does not compile.
+      - Holds 3: any width, on processors of 32 and 64 bits and in constants.
       - Holds 4: the arithmetic is complete, with roots and checks for what does not fit.
       - Holds 5: nothing is worked around.
-- [ ] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
-      from the statistics, and `float`. Target example: examples/fmath_target.cpp (new):
-      the die and the poll, each in one call.
-      - `return vtr::fmath::chi2_sf(unevenness, 5); // one less than there are numbers`
-        breaks 2: wanted `chi2_test(came_up)`.
-      - `const double half = z * vtr::fmath::sqrt((seen * (1 - seen) + more / 4) / asked);`
-        breaks 1: wanted `share_interval(52, 100)`.
-      - "Compile code that includes `fmath` with" breaks 2: wanted `vtr::fmath` to bring
-        the option along, as an interface option of its target.
-      - "Single precision, `tan`, `asin`, `acos`, the gamma function of negative" breaks 4:
-        wanted the same functions for `float`.
-      - Holds 3: the same functions work in constants, hosted and in an image. Holds 5:
-        nothing is worked around.
-- [ ] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
-      that say when they are none. Target example: examples/linalg_target.cpp (new): the
-      scale with `fit_line`, an optional and a limit in grams.
-      - `measured(i, 1) = 1;` breaks 1: wanted `fit_line(readings, grams)` and
-        `fit_polynomial<2>`.
-      - `if (!fit.full_rank || fit.residual_norm2 > 5 * (2 * 2))` breaks 2: wanted a
-        `std::optional`, and a `typical_miss()` in the unit of the measurements.
-      - "`converged` does not mean that there is one answer." breaks 2: wanted a
-        `full_rank` in the result of `nnls`, too.
-      - Holds 3: any small shape, constants included.
+  - [ ] `std::format("{}", wide::text(x))` needs `.view()`, as `charconv`'s texts do.
+- [x] `fmath` ([guide](../libraries/core/fmath/USAGE.md)): the answers that people want
+      from the statistics, and `float` (decision 0253 items 18 to 21). Target example:
+      examples/fmath_dice.cpp, the die in one call; fmath_poll.cpp is the poll, and
+      fmath_tilt.cpp for a chip without `double`.
+      - Holds 1: one call each, `chi2_test(red)` and `share_interval(52, 100)`.
+      - Holds 2: a question without an answer gives an empty optional, and no compiler
+        option is asked for: the bounds hold without it, and are tested so.
+      - Holds 3: the same functions work in constants, hosted and in an image, for lists of
+        any type of number.
+      - Holds 4: C's functions for `double` and for `float`, and three answers that the
+        standard library does not have. The third, `compare_shares`, was "Not now" in the
+        record until the guide's second reader called the guide unfinished without it.
+      - Holds 5: nothing is worked around.
+  - [ ] Student's t distribution, for the average of a few measurements and for the range
+        of a fit's answer.
+  - [ ] `fmath.hpp` split by topic, before anything else is added to it.
+  - [ ] Nobody has timed the functions for `float` on a chip without `double`; phase 15's
+        boards can.
+- [x] `linalg` ([guide](../libraries/core/linalg/USAGE.md)): a fit in one call, and answers
+      that say when they are none (decision 0253 items 22 to 25). Target example:
+      examples/linalg_first.cpp, the scale with `fit_line`, an optional and a limit in
+      grams; with linalg_disk.cpp, points that come one at a time, and linalg_wire.cpp, in
+      which `parse`, `charconv` and `linalg` work together. A second reader first called
+      it an informed demo: the guide did not say that the scale of the weights matters,
+      nor where `lstsq`'s answer is.
+      - Holds 1: `fit_line(readings, grams)` is called like a function.
+      - Holds 2: a fit is an optional, `typical_miss()` is in the unit of the
+        measurements, and `nnls` says with `full_rank` whether its answer is the only one.
+      - Holds 3: any small shape, points in a list of any length or one at a time,
+        constants included.
       - Holds 4: amounts that cannot be negative, solvers and a Kalman filter's update are
         more than a reader expects of one header.
       - Holds 5: nothing is worked around.
+  - [ ] How wrong one new answer of a fit can be (`typical_miss()` does not say it): it
+        needs Student's t distribution, which `fmath` does not have.
+  - [ ] A line's fit is 1,802 bytes of code with Clang and 2,023 with GCC (x86-64, `-Os`),
+        where decision 0253 hoped for about 900.
   - [x] `nnls` ends where the data fit, and `lstsq`'s rank test ignores the columns' units
         and order. Of 199,998 exact problems 20,279 were reported as not converged and 12
         were wrong (branch `math-defects`, 2026-12-24; `linalg_test`).
@@ -738,102 +798,119 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 3, the web stack
 
-- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): a struct from a text in one
-      line, with `std::string` and `std::vector` in it where there is a heap, and a mistake
-      that knows its line. Target example: examples/json_target.cpp (new): today's
-      `json_where.cpp` in half the lines, its settings in standard containers with their
-      defaults beside them.
-      - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
-        members, where there is a heap. First, because it decided the sceptical reader
-        against the library for a tool's settings and for a service, and glaze has it.
-      - `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: wanted
-        `json::read<settings>(text)`, which keeps what it needs beside the struct.
-      - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
-        `json::place_of(text, wanted.error())`.
-      - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
-        `json::fields` that lets it be absent. Today a default inside a `std::optional` is
-        lost without a word.
-      - `static constexpr auto json = json::fields("host", &settings::host, "port", &settings::port,`
-        breaks 1: wanted `json::fields<settings>()`.
-      - `struct string_sink {` breaks 1: wanted `json::to_text(r)`.
-      - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
-        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`). A reader
-        of the guide found it.
+- [ ] `json` ([guide](../libraries/formats/json/USAGE.md)): enumerations by their names,
+      and memory of the right size declared from the struct. Target example:
+      examples/json_board.cpp without its `1700`. The earlier target is `json_first.cpp`
+      now (decision 0255).
+      - "Among them are enumerations" breaks 4: wanted
+        `json::names("debug", level::debug, "error", level::error)` beside the type.
+        First: every reader of settings meets it, and glaze has it.
+      - `std::byte room[1700];` breaks 1: wanted `json::room<plan, 512> memory;`.
+      - Holds 2: a mistake is one call from its line, its place and a text, and a type
+        that cannot be read is named when it is compiled.
+      - Holds 3: the member's type chooses the heap (`std::string`, `std::vector`) or the
+        caller's memory (`std::string_view`, `std::span`).
       - Holds 5: no example reaches inside the library or works around a defect.
-      - `bool find(json::reader& in, std::string_view name) {` breaks 4: wanted
-        `in.find("now")`.
-      - `const std::string_view element = text.substr(start, in.offset() + in.text().size() - start);`
-        breaks 3: wanted `json::read_next<hour>(in, notes)`.
-      - `json::describe(wanted.error().code)` breaks 2: wanted a text that tells a full
-        `room` from a `write` that gave `false`.
-      - "Pretty-printing, a document tree" breaks 4: wanted an indentation in
-        `json::writer_options`.
-  - One answer for each number type, whatever the compiler's options:
-  - [ ] `basic_writer::value` of a `__float128` rounds it to a `double` with
-        `-std=gnu++23` and does not compile with `-std=c++23` (found with the `__int128`
-        fix, 2026-12-24). `!std::floating_point<T> &&` in `misleads_double` lets it
-        through: 9007199254740993 is written as 9007199254740992, with g++-14 and
-        clang++-20. `log` has the same (Batch 1).
-- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): it puts an address together as well
-      as it takes one apart, and says what is wrong with a refused one. Target example:
-      examples/uri_target.cpp (new): the way to the login page and back, `next` written
-      with `encode`, read with `text` and compared with `same_origin`, in thirty lines.
-      - "Encoding (the reverse of decoding)" breaks 4: wanted `uri::encode(words, arena)`,
-        and a way to set the parameters of a query. First, because half of every program
-        with links is writing them, and a page that is to come back through `next` has to
-        escape it twice by hand today.
-      - `const auto server = uri::parse_authority(parts->authority);` breaks 1: wanted
-        `parts->host()`; `parse` has looked at the host already.
-      - `std::println(" not an address");` breaks 2: wanted `std::expected` with the place
-        and a text, "a space at 22". Weigh it against the size of a server's image.
-      - `std::byte room[8192];` breaks 1: wanted `uri::normalize(link)`, a `std::string`,
-        where there is a heap.
-      - `inline bool same_site(std::string_view page, std::string_view home) {` breaks 4:
-        wanted `uri::same_origin(a, b)`. Two readers each found something that the example
-        had forgotten: a name and password before the host, and an address of no site.
-      - `const auto user = uri::decode(name->value, arena, uri::plus::space);` breaks 1:
-        wanted `form.text("user", arena)`, which cannot forget `plus::space`.
+  - [x] `json::read<settings>(text)` fills `std::string`, `std::vector` and `std::map`;
+        `json::members()` takes the names from the struct, and `or_default` lets a member
+        with its default be absent (decision 0255 items 1 to 5).
+  - [x] `place_of` and `explain` give the line and show it; `to_text` and `string_sink`
+        write to a `std::string`, and `writer_options::indent` indents (decision 0255).
+  - [x] `find`, `more`, `read_next`, `read_at` and `each` take parts of a text.
+  - [x] `json::most_memory<T>(bytes)` bounds what a stranger's text can fill, held by
+        `json_memory_test` to every byte asked of `operator new`.
+  - [x] The reader hands a number out only when what ends it is there; `-3` of a cut-off
+        `-3.5` was one (branch `usage-formats`, 2026-12-24; `json_reader_test`).
+  - [x] `basic_writer::value` of a `__float128` does not compile, whatever the compiler's
+        options (`json_gnu_test`; `log`'s is open in Batch 1).
+- [ ] `uri` ([guide](../libraries/net/uri/USAGE.md)): a site checked once at the start,
+      and one part of an address exchanged or left out in one call. Target example:
+      examples/uri_links.cpp without its `find('#')`. The earlier target is
+      `uri_login.cpp` now (decision 0255).
+      - `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
+        breaks 2: wanted `const uri::site home("https://shop.example/");`, which throws at
+        the start. First: a misspelled `home` refuses every link and says nothing.
+      - "An address built from a `reference`" breaks 4: wanted
+        `uri::with_host(link, "cdn.example")`.
+      - `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
+        breaks 5: wanted `uri::without_fragment(link)`.
+      - Holds 1: the first program is one call for each question, with no memory to size.
       - Holds 3: the same calls serve a server, a crawler and a board; only the memory for
         the results is the program's choice.
-      - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): writing that
-      cannot leave the buffer, as reading cannot today. Target example:
-      examples/field_coding_target.cpp (new): `write_named` for HTTP/2 and for HTTP/3 with
-      one writer and no pointer. Its users are `hpack` and `qpack`, so `insn.py` and
-      `footprint.py diff` of an image that links them come first; `qpack` is another
-      worker's while phase 11b is open.
-      - `n += fc::encode_string(out.data() + n, value);` breaks 1: wanted a writer over a
-        `std::span`, `w.integer(name, 4, 0x10); w.string(value);`, which refuses what does
-        not fit. First: a forgotten size check writes past the end.
-      - `n += fc::encode_string(out.data() + n, name, true); // true: in small letters`
-        breaks 2: wanted `fc::lowercase`.
-      - `out[0] |= secret ? std::byte{0x30} : std::byte{0x20}; // 001shxxx` breaks 3:
-        wanted the bits before a text as an argument, as for a number.
-      - `if (!size || *size > sizeof text)` breaks 2: wanted a function that gives the
-        `std::string_view`, or an error.
-      - Holds 4: the three pieces that both RFCs share are here, in both directions.
-      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `with_query`, `with_path`, `encode` and `normalize` put an address together, also
+        from a span of parameters, into a `std::string` or an arena (decision 0255 items
+        12 and 13).
+  - [x] `same_origin` and `resolve_same_origin` say whether a link stays on the site, held
+        to a real browser's answers by `uri_browser_test` (items 15 and 16).
+  - [x] `explain` shows the place and the reason of a refusal, never a password (item 17).
+  - [x] `text`, `host()` and `userinfo()` replace the steps through `decode` and
+        `parse_authority` (item 18).
+- [x] `field-coding` ([guide](../libraries/net/field-coding/USAGE.md)): `writer` cannot
+      leave the buffer, and `read_integer` and `read_text` read one after another
+      (decision 0255 items 19 to 22). Shippable, as a fresh reader graded it;
+      `field_coding_write.cpp` is the target example. `hpack`, `qpack` and the calls that
+      they use are not edited.
+- [ ] `hpack` and `qpack` on `field-coding`'s `writer`, or numbers that say not to:
+      `insn.py` and `footprint.py diff` of `hello_web` before and after. They still check
+      sizes by hand and write through pointers. The Linux lead decides (decision 0255).
 - [ ] `web-json` ([guide](../libraries/net/web-json/USAGE.md)): the API and one line that
-      serves it, an error of your own as readable as the library's, and a test in one line
-      per request. Target example: examples/web_json_target.cpp (new): today's
-      `house.hpp`, a `main` of three lines, and "between 5 and 30" in the answer to 95
-      degrees. Most of it is `web`'s and `platforms/web-host`'s, so it waits for phase 12g
-      or is agreed with the Linux lead.
+      serves it, and an error from inside a function as readable as the library's. Target
+      example: examples/web_json_target.cpp (new): today's `house.hpp` and a `main` of
+      three lines. Most of what is left is `web`'s and `platforms/web-host`'s, so it waits
+      for phase 12g or is agreed with the Linux lead (the questions of decision 0255).
       - `static vtr::fixed_buffer_pool<16384, 64> requests;` breaks 1: wanted `web::run`
         as a library that a program outside this repository can link, and which listens to
         this machine only unless told otherwise. First, because half of the first program
         is this.
-      - `return web::unprocessable();` breaks 2: wanted
-        `web::problem(422, "between 5 and 30", "/wanted")`.
-      - `reply ask(App& app, std::string_view method, std::string_view target, std::string_view json) {`
-        breaks 1: wanted `web::testing::ask(app, "GET", "/rooms")`.
-      - `json::bounded<room, 8> rooms;` breaks 4: wanted `std::vector` and `std::string`,
-        with `json`'s item above.
-      - `inline std::span<const room> all_rooms(const house& h) { return h.rooms.span(); }`
-        breaks 5: wanted a `json::bounded<room, 8>` as a result, as a span of a local one
-        compiles and dangles. One more `body_writer`, and web-json's alone.
-      - `json::bounded<char, 20> name;` breaks 3: wanted that a kept `std::string_view`
-        is noticed, or a `std::string`.
+      - `return web::insufficient_storage();` breaks 2: wanted
+        `return web::problem{"no room for a ninth", ""};` with a status.
+      - "Only the body's own `check()` is asked" breaks 4: wanted that each member's is,
+        with its pointer, `/wishes/3/wanted`.
+      - Holds 3: a list's type, its bound and a route's limit are each one word in the
+        struct or the route.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] A body's `check()` is asked before the function, and what it finds is a 422 with
+        its text and pointer; a public `check()` of another form does not compile
+        (decision 0255 item 24).
+  - [x] `std::string`, `std::vector`, `std::map` and `std::span` in a body, a full heap a
+        503, and `std::vector`, `json::bounded` and `std::array` as results (items 23,
+        25).
+  - [x] `web::testing::ask(app, "GET", "/rooms")` tests a table without a server (item
+        26).
+  - [ ] A list as the whole body, `[...]`, is refused when it is compiled.
+  - [ ] With g++-14 and `-fsanitize=undefined`, a table with a `{...}` path does not
+        compile: "non-constant condition for static assertion", from
+        `libraries/net/web/include/vtr/web/detail/table.hpp` (found 2026-12-25; Clang is
+        fine). It is `web`'s, the Linux lead's.
+- [ ] `qpack` ([guide](../libraries/net/qpack/USAGE.md)): a table from one object, buffers
+      with lengths, a section written whole, streams whose cut instructions and owed
+      acknowledgments the library keeps, and the blocked-stream limit counted. Target
+      example: examples/qpack_target.cpp (new): today's three responses in thirty lines,
+      with a section that arrives early, and no check a copied program can leave out.
+      - `qpack::dynamic_table::slot slots[table_bytes / 32];` breaks 1: wanted
+        `qpack::table_storage<4096> storage;`, not copyable.
+      - `const std::size_t most = qpack::encoder::max_line_size(name, value);` breaks 5:
+        `encode` writes through pointers without lengths. Wanted: spans, and a refusal.
+      - `std::byte* const start = lines - prefix_used;` breaks 1: the prefix comes last and
+        goes first. Wanted: a section writer that returns the whole section.
+      - `const auto rest = in.subspan(*applied); // a cut instruction` breaks 1: both
+        streams leave a cut instruction to the caller. Wanted: the library keeps it, within
+        `max_partial` and `max_instruction_size`.
+      - `if (++held > offered_blocked) {` breaks 5: the decoder does not count blocked
+        sections (RFC 9204 2.2.1). Wanted: it counts and refuses the one past the limit.
+      - `back += browser.decoder.insert_count_increment(to_server + back);` breaks 2:
+        wanted one call that writes all the decoder owes.
+      - "A decoded field may point into the table" breaks 5: wanted fields copied when
+        asked, or a generation a debug build checks.
+      - `const char* in_words(qpack::error why) {` breaks 2: wanted `qpack::describe`, as
+        the first shared item has it.
+      - "The encoder inserts with static name references or literal names only" breaks 4:
+        ls-qpack's sections were about half the size from the second response on (11
+        octets to 21, on the guide's responses with pylsqpack 1.1.3, part of it the
+        guide's choice to keep the request id out). Wanted: inserts with a dynamic name
+        reference, and Duplicate.
+      - Holds 3: the table's size, the blocked streams and the list size are the program's,
+        each a value; no OS, no allocation.
 
 ### Batch 4, the network stack, lower layers
 
@@ -1090,6 +1167,40 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: the host, clock, secret and waiting times are the program's to choose.
       - Holds 4: the agent claims, defends and replaces; beside a server, `net::any_address`.
       - Holds 5: no example reaches inside the library or works around a defect of it.
+- [ ] `ntp` ([guide](../libraries/net/ntp/USAGE.md)): a client that asks `pool.ntp.org` and
+      reads the system clock without a line of the program's, and objects that copy what
+      they are given. Target example: examples/ntp_target.cpp (new): today's first program
+      by name, in twenty lines, and a program whose clock the full client steers without a
+      callback written.
+      - `const vtr::ntp::server_config config{.seed = vtr::random::key{host, 7}};` breaks
+        5: `client` and `server` keep a pointer to their config, so `{.seed = key}` in the
+        call compiles and the server then drops every request (found writing the guide;
+        README hazard "A config passed as a temporary is dropped"). Wanted: the config
+        taken by value, as `full_client` and `pool` take theirs, or the rvalue overload
+        deleted. First, because it is a silent failure.
+      - `struct system_clock {` breaks 1: wanted `vtr::ntp::system_clock`, the system's
+        UTC through the leap table, for Linux and Windows.
+      - `const char* in_words(ntp::query_error why) {` breaks 2: wanted
+        `ntp::describe(found.error())`, as the first shared item has it.
+      - `std::puts("usage: ntp_first ADDRESS");` breaks 3: a name takes a `dns::resolver`, a
+        `dns::named_endpoint` and `run_named`. Wanted: a client given a resolver once, and
+        `client.query("pool.ntp.org")`.
+      - `auto socket = vtr::uring::legacy::bind(ring, {io::ipv4_address::any(), 0});` breaks
+        1: wanted the socket without `legacy`, with the conversion to decision 0096 (phase
+        13j, E9).
+      - `vtr::exec::run(loop, ask(ring, loop, {*address, ntp::port}, secret, status), ring);`
+        breaks 1: wanted `exec::run` that returns a `task<int>`'s value (the executor's).
+      - `clock.steer.apply(change, clock.raw.tai_now());` breaks 1: wanted a
+        `ntp::disciplined_clock<Raw>` that `full_client` steers itself.
+      - `ntp::duration::ratio(-5, 2)` breaks 2: wanted `ntp::duration::seconds(2.5)`;
+        `from_seconds` is in `filter.hpp`.
+      - `const ntp::query_error ended = co_await client.run({addr(2), ntp::port}, &heard, &log, stop);`
+        breaks 2: `run` says nothing of a poll without a sample. Wanted: a callback with
+        its `query_error`.
+      - "A full client whose clock is before 1972 sends nothing" breaks 2: wanted a count
+        and an event.
+      - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
+        default that recovers within the hour.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket
@@ -1120,7 +1231,6 @@ and is not changed, so nothing that is new here is used by an image yet.
         each a line, and what such a test cannot tell is in the guide.
       - Holds 5: no example reaches around a defect, and a test ends in one line.
 
-### Batch 6, security
 
 - [ ] `crypto` ([guide](../libraries/security/crypto/USAGE.md)): a file locked and a
       message checked in one line each, in which the nonce, the comparison and the source
@@ -1205,6 +1315,57 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: a program links only the algorithms that it names.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
+- [ ] `tls` ([guide](../libraries/security/tls/USAGE.md)): the loop around `receive` as one
+      call, the room a step needs as a type, and alerts with sentences. Target example:
+      examples/tls_target.cpp (new): the first program's two sides in memory, in half
+      its lines.
+      - `bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {` breaks
+        1: wanted `tls::pump(connection, in, out, on_event)`.
+      - `bytes out(2 * tls::max_record + 4096);` breaks 1: wanted `tls::step_room<P>`.
+      - `std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),` breaks 2:
+        wanted `tls::describe(alert, from_peer)`.
+      - `std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},`
+        breaks 1: wanted `tls::testing::alert_record`.
+      - "TLS 1.2 and earlier" breaks 4: wanted client certificates; TLS 1.2 only where a
+        decision record says so.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: the provider names every algorithm linked; no step allocates or waits.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+      - Held by the release check: `vtr/tls/client.hpp client_config`,
+        `vtr/tls/server.hpp server_config`.
+      - Held by the release check: the names of `tests/connection_test.cpp`,
+        `tests/fuzz_seed_test.cpp`, `tests/handshake_test.cpp`, `tests/interop_peer.cpp`,
+        `tests/key_schedule_test.cpp`, `tests/peer_test.cpp`, `tests/quic_test.cpp`,
+        `tests/record_test.cpp`, `tests/ticket_test.cpp`, `tests/trace_test.cpp`.
+- [ ] `tls-stream` ([guide](../libraries/security/tls-stream/USAGE.md)): a client from a
+      name and the system's authorities in three lines, one object whose end is one await,
+      and strings written as strings. Target example: examples/tls_target.cpp (new): the
+      first program's line and answer, with the platform's generator, clock and
+      authorities, and its buffers from one type.
+      - `struct wall_clock {` breaks 1: wanted `tls::system_clock`.
+      - `auto random = vtr::crypto::hmac_drbg::instantiate({.entropy = vtr::random::entropy_ref(entropy)});`
+        breaks 1: wanted `tls::client_config::from_system(trust, name)`.
+      - `std::ifstream file(argv[4]);` breaks 1: wanted `x509::read_pem_file(path)`
+        (`x509::system_anchors()` exists for the system's list).
+      - `struct connection_buffers {` breaks 1: wanted `tls::stream_buffers::storage<>`.
+      - `auto stream = tls_stream.handle();` breaks 1: a dropped handle closes, and the end
+        is three steps. Wanted: one object, whose graceful end is one `co_await`.
+      - `vtr::exec::executor::deadline limit(loop, give_up, loop.now() + time_limit);`
+        breaks 2: no wait has a limit unless given a token. Wanted: a time limit in the
+        stream's configuration.
+      - `std::printf("connected: TLS 1.3, cipher suite 0x%04x\n", client.cipher_suite());`
+        breaks 2: wanted `tls::suite_name`.
+      - `out.set_region(0, sizeof line - 1);` breaks 1: wanted
+        `io::write_all(stream, "hello from vtr\n")` (async-io's).
+      - "TLS 1.2 and earlier, and client certificates" breaks 4: wanted client
+        certificates; TLS 1.2 only where a decision record says so.
+      - `auto key = signer::from_private(example::leaf_key()); // the P-256 key's 32 bytes`
+        breaks 1: wanted a PEM key reader.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: every buffer is the caller's, sized before the first connection.
+      - Holds 5: no example reaches inside the library or works around a defect of it;
+        `tls_first` runs against OpenSSL servers with credentials made for each run.
+      - Held by the release check: `tests/stream_test.cpp`.
 
 ### Batch 7, storage
 
@@ -2531,6 +2692,32 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `audio-effect` ([guide](../libraries/media/audio-effect/USAGE.md)): a knob that
+      chooses among names. New with phase 13d section 6 (decision 0254). Target example:
+      examples/audio_effect_first.cpp with `enum class voice { film, music }` as a third
+      field, and its names where the stops of a number are.
+      - "Knobs that are neither a number nor a switch, such as a choice among names"
+        breaks 4: wanted a knob over an `enum`, stored as its place in the list.
+      - `audio_effect::knobs(&warm::bass, "bass", 0, 12, &warm::gentle, "gentle");` breaks
+        1: wanted the field's own name, with C++26's reflection; the compilers here have
+        none.
+      - Holds 2: a mistake in the struct is a sentence of the compiler, each with a test.
+      - Holds 3: the same struct plays in a program and, on Windows, as a DLL.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `audio-effect-windows` ([guide](../hal/windows/audio-effect-windows/USAGE.md)): a
+      DLL that Windows loads, installed by one command. New with phase 13d section 6,
+      whose items are the work; decision 0254 has the order. Target example:
+      examples/night_knobs.cpp with `audio_effect::default_output()` for the engine's store.
+      - "Windows has not loaded an effect of this library yet" breaks 4: wanted the run on
+        the virtual machine.
+      - "Installing: no INF files, no signature, no program that does it" breaks 4: wanted
+        `install.hpp`, after that run.
+      - "**Not tested:** no memory at all (`E_OUTOFMEMORY`), the store of a real output"
+        breaks 3: `default_output()` exists, and wanted is a run with the store of a real
+        output, without administrator rights.
+      - Holds 1: a struct, two lines and a line of CMake are the whole DLL.
+      - Holds 2: what goes wrong is an exception with a sentence, or a line in the log.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
       the authority that is missing. New with batch 6 (0242 item 15).

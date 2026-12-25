@@ -1,6 +1,9 @@
 // Starting a task with no awaiting parent. The starter frame owns the task and destroys
 // itself when the task completes, then calls an optional completion hook. Used by
-// executors and by tests that drive tasks without an executor.
+// executors and by tests that drive tasks without an executor. A program uses vtr::start
+// (vtr/coro/start.hpp), which takes a call for what the task throws; with an executor,
+// exec::run (vtr/exec/launch.hpp) starts the first task and exec::with_scope the others:
+// both hand on what a task throws.
 //
 // A detached task has no awaiter to rethrow to (decision 0096 item 6): an exception that
 // leaves it goes to the hook's `on_failure` when it has one (a task_scope keeps the first

@@ -70,9 +70,12 @@ private:
 // The writer's compile-time options.
 struct writer_options {
   std::size_t max_depth = 64; // the most arrays and objects open at once
-  // Refuses a depth of 0 and one over 65,536.
+  // Spaces for each open level, with every element and member on a line of its own: the
+  // layout of JavaScript's `JSON.stringify(value, null, indent)`. 0: no space at all.
+  std::size_t indent = 0;
+  // Refuses a depth of 0 and one over 65,536, and an indent over 10 (as JSON.stringify's).
   [[nodiscard]] constexpr bool valid() const noexcept {
-    return max_depth >= 1 && max_depth <= 65536;
+    return max_depth >= 1 && max_depth <= 65536 && indent <= 10;
   }
 };
 
@@ -85,14 +88,21 @@ concept character = std::same_as<T, char> || std::same_as<T, wchar_t> || std::sa
 template <class T>
 concept number = std::integral<T> && !std::same_as<T, bool> && !character<T> && sizeof(T) <= 8;
 
-// What converts to `double` in silence but is not the number meant: a character's code, and
-// an integer or enumeration of more than 32 bits, which a double may round. It asks for no
-// integer type by name: whether `std::integral` holds for `__int128` depends on the
-// compiler's options and on the standard library.
+template <class T>
+concept standard_floating =
+    std::same_as<T, float> || std::same_as<T, double> || std::same_as<T, long double>;
+
+// What converts to `double` in silence but is not the number meant: a character's code, an
+// integer or enumeration of more than 32 bits, which a double may round, and a floating type
+// of more than 64 bits but `long double` (`__float128`, `std::float128_t`). It asks for no
+// 128-bit type by name: whether `std::integral` holds for `__int128`, or
+// `std::floating_point` for `__float128`, depends on the compiler's options and on the
+// standard library.
 template <class T>
 concept misleads_double =
     !number<T> && !std::same_as<T, bool> && !std::is_class_v<T> && !std::is_union_v<T> &&
-    !std::floating_point<T> && std::convertible_to<T, double> && (character<T> || sizeof(T) > 4);
+    !standard_floating<T> && std::convertible_to<T, double> &&
+    (character<T> || sizeof(T) > 8 || (sizeof(T) > 4 && !std::floating_point<T>));
 } // namespace detail
 
 template <sink Sink = buffer_sink, writer_options Options = writer_options{}>
@@ -125,13 +135,17 @@ public:
   // caller otherwise turns on the size of the sink's write.
   template <detail::number T>
   [[gnu::noinline]] void value(T n) noexcept;
-  // A character is not a value, nor is a compiler's 128-bit integer or an enumeration of 64
-  // bits: without this, each would reach `value(double)`, `value('a')` as the character's
-  // code. Write a character as a string (`value(std::string_view(&c, 1))`), an enumeration
-  // as its number (`std::to_underlying`).
+  // A character is not a value, nor is a compiler's 128-bit integer or floating type, or an
+  // enumeration of 64 bits: without this, each would reach `value(double)`, `value('a')` as
+  // the character's code. Write a character as a string (`value(std::string_view(&c, 1))`),
+  // an enumeration as its number (`std::to_underlying`), a longer number as the `double`
+  // that it is cast to.
   template <detail::misleads_double T>
   void value(T) = delete;
   void value(double d) noexcept;
+  // A float in the digits that read back as it: 0.1f is 0.1, where `value(0.1f)` writes the
+  // double that it is, 0.10000000149011612. For a described type's float members too.
+  void single(float f) noexcept;
   void null() noexcept { write_scalar("null"); }
   void value(std::nullptr_t) noexcept { null(); }
 
@@ -155,6 +169,9 @@ private:
   void fail(error e) noexcept;
   void before_value() noexcept;
   void after_value() noexcept;
+  // Begins a line for what comes next, at the depth that is open (`indent` alone).
+  void new_line() noexcept
+    requires(Options.indent > 0);
   void write_scalar(std::string_view text) noexcept;
   void write_string(std::string_view text) noexcept;
   void open(bool object, char bracket) noexcept;

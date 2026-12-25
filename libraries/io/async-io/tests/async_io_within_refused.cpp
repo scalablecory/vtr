@@ -19,7 +19,7 @@ struct answer {
 #if VTR_CASE == 2
 using result = answer;
 #elif VTR_CASE == 3
-using result = void;
+using result = int;
 #else
 using result = std::expected<int, failure>;
 #endif

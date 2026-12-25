@@ -17,37 +17,28 @@ An egg timer, with the clock of the system:
 // Waits for a very small egg, with the clock of the system.
 #include "egg_timer.hpp"
 
-#include <chrono>
 #include <cstdio>
-#include <thread>
+#include <vtr/time/system_clock.hpp>
+#include <vtr/time/text.hpp>
 
 using namespace vtr;
 
-// The standard library's clock, as a clock for vtr.
-struct system_clock {
-  time::instant now() noexcept {
-    const auto since = std::chrono::steady_clock::now().time_since_epoch();
-    return {std::chrono::duration_cast<std::chrono::nanoseconds>(since).count()};
-  }
-};
-
 int main() {
-  system_clock clock;
+  time::system_clock clock;
   const time::instant start = clock.now();
-  const egg_timer egg(time::clock_ref(clock), time::milliseconds(30));
+  const egg_timer egg(time::clock_ref(clock), 30_ms);
 
   while (!egg.ready())
-    std::this_thread::sleep_for(std::chrono::nanoseconds(egg.left().ns));
+    clock.sleep_until(clock.now() + egg.left());
 
   const time::duration took = clock.now() - start;
-  std::printf("the egg is ready, and not too early: %s\n",
-              took >= time::milliseconds(30) ? "yes" : "no");
+  std::printf("the egg is ready after %s\n", time::text(took).c_str());
 }
 ```
 
 <!-- output: examples/time_example.out -->
 ```text
-the egg is ready, and not too early: yes
+the egg is ready after ...s
 ```
 
 The timer itself takes any clock, so a test can bring its own:
@@ -68,29 +59,37 @@ private:
 };
 ```
 
-There are two types, and mixing them up does not compile. A `duration` is a length, made
-with `seconds`, `milliseconds`, `microseconds` or `nanoseconds`. An `instant` is a moment
-on one clock. An instant plus a duration is an instant, and the difference of two instants
+There are two types, and mixing them up does not compile. A `duration` is a length. Write
+one as you say it, `30_ms`, `4_min`, with `_ns`, `_us`, `_ms`, `_s`, `_min` or `_h`, after
+`using namespace vtr` or `using namespace vtr::literals`. A number that is in a variable
+goes through a function, from `nanoseconds(n)` to `hours(n)`. An `instant` is a moment on
+one clock. An instant plus a duration is an instant, and the difference of two instants
 is a duration. Both are a whole number of nanoseconds, which you find in `.ns`; a duration
-also has `count_ms()` and `count_us()`. To print seconds with their milliseconds, print
-`count_ms() / 1000` and `count_ms() % 1000`.
+also has `count_ms()` and `count_us()`.
 
-All of them take whole numbers. `seconds(0.5)` and `seconds(1) * 0.5` do not compile:
-write `milliseconds(500)`, or `seconds(1) / 2`.
+To print one, make a `text` of it, as here: `2.500 ms`, `30.071 ms`, and from a minute on
+`26 min 30 s`. It allocates nothing, and lives as long as the statement it is made in, so
+give it a name to keep it. `c_str()` is for `printf`, `view()` a `std::string_view`. What
+does not fit is cut, never rounded up.
+
+All of them take whole numbers. `0.5_s`, `seconds(0.5)` and `1_s * 0.5` do not compile:
+write `500_ms`, or `1_s / 2`. The number comes second: `1_s * 3`, not `3 * 1_s`.
 
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
-them all. If your code uses vtr's Linux I/O, there is one ready, `uring::monotonic_clock`,
-and an executor has its own `now()`. In a program that has nothing else from vtr,
-`std::chrono` does the same.
+them all. `system_clock`, for Linux and Windows, is in `<vtr/time/system_clock.hpp>`. It
+is what the standard library calls its `steady_clock`, not its `system_clock`. Its
+`sleep_until` stops the whole thread. If you wait for more than one thing at a time, let
+[`vtr::executor`](../../io/executor/USAGE.md) do it.
 
-All of this is in `<vtr/time/time.hpp>`. Link `vtr::time`.
+`text` is in `<vtr/time/text.hpp>`, and the rest in `<vtr/time/time.hpp>`. Link
+`vtr::time`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Keep many timers in one list
 
 A stove full of pots, and you want to know when the next is done. The list is in
-`<vtr/time/timer_heap.hpp>`:
+`<vtr/time/timer_queue.hpp>`:
 
 <!-- example: examples/time_kitchen.cpp#pots -->
 ```cpp
@@ -101,42 +100,39 @@ struct pot : time::timer_node { // the place in the list is part of the pot
 
 int main() {
   const time::instant noon{};
-  pot rice("rice", noon + time::seconds(12 * 60));
-  pot eggs("eggs", noon + time::seconds(4 * 60));
-  pot soup("soup", noon + time::seconds(25 * 60));
+  pot rice("rice", noon + 12_min);
+  pot eggs("eggs", noon + 4_min);
+  pot soup("soup", noon + 25_min);
 
-  time::timer_heap stove;
+  time::timer_queue<pot> stove;
   stove.insert(rice);
   stove.insert(eggs);
   stove.insert(soup);
 
-  stove.erase(rice); // somebody took it off early
+  stove.erase(rice);                  // somebody took it off early
+  stove.move(soup, soup.when + 90_s); // the soup needs longer
 
-  stove.erase(soup); // the soup needs longer: out, change it, and in again
-  soup.when += time::seconds(5 * 60);
-  stove.insert(soup);
-
-  while (!stove.empty()) {
-    const time::instant now = stove.next(); // here a real kitchen sleeps until then
-    while (time::timer_node* done = stove.pop_expired(now))
-      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / 60'000'000'000),
-                  static_cast<pot*>(done)->what);
+  while (const pot* next = stove.first()) {
+    const time::instant now = next->when; // here a real kitchen sleeps until then
+    while (const pot* done = stove.pop_expired(now))
+      std::printf("after %s: %s\n", time::text(now - noon).c_str(), done->what);
   }
 }
 ```
 
 <!-- output: examples/time_kitchen.out -->
 ```text
- 4 min: eggs
-30 min: soup
+after 4 min: eggs
+after 26 min 30 s: soup
 ```
 
-`next()` says until when you can sleep; for an empty list it says `instant::max()`, never.
-So do not put a pot in that is never done: the list then looks empty to whoever sleeps,
-and this loop takes the pot out at once. `pop_expired(now)` takes out one pot whose time
-is `now` or earlier, or gives `nullptr`. A pot knows whether it is in the list,
-`soup.armed()`, and one that is out can go in again. Which pot is next, the list does not
-tell without taking it out.
+A `timer_node` brings one member, `when`, the moment it is due.
+
+`first()` shows the pot that is done first and leaves it in, and is `nullptr` when the
+stove is empty. `pop_expired(now)` takes out one pot whose time is `now` or earlier, or
+gives `nullptr`. If you only want to know until when you can sleep, ask `next()`, which
+for an empty list says `instant::max()`, never. A pot knows whether it is in the list,
+`soup.armed()`, and one that is out can go in again.
 
 The list takes no memory, since the links lie in the pots. So adding one cannot fail, and
 there may be any number. It also means that a pot must stay where it is, so it can be
@@ -158,37 +154,37 @@ this on the [README's](README.md#benchmarks) old laptop:
 
 ### Do something again and again
 
-A timer that repeats goes back into the list with a new time. Which one, matters when the
+A timer that repeats is moved to a new time when it is due. Which one, matters when the
 program was held up meanwhile:
 
 <!-- example: examples/time_blink.cpp#turn -->
 ```cpp
 struct lamp : time::timer_node {
-  time::duration every = time::seconds(1); // more than zero
+  time::duration every = 1_s; // more than zero
 };
 
 // Sets the lamp to its first turn after `now`, and leaves out those that are over.
-void next_turn(lamp& light, time::instant now) {
+void next_turn(time::timer_queue<lamp>& due, lamp& light, time::instant now) {
   const std::int64_t over = (now - light.when).ns / light.every.ns;
-  light.when += light.every * (over + 1);
+  due.move(light, light.when + light.every * (over + 1));
 }
 ```
 
 <!-- example: examples/time_blink.cpp#use -->
 ```cpp
-time::timer_heap due;
+const time::instant start{};
+time::timer_queue<lamp> due;
 lamp porch;
-porch.when = time::instant{} + time::seconds(1);
+porch.when = start + 1_s;
 due.insert(porch);
 
-for (const int at : {1000, 2000, 7300, 8000}) { // when the program looks, in ms
-  const time::instant now = time::instant{} + time::milliseconds(at);
-  while (time::timer_node* node = due.pop_expired(now)) {
-    auto& light = static_cast<lamp&>(*node);
-    next_turn(light, now);
-    due.insert(light);
-    std::printf("%d ms: blink, and again at %d ms\n", at,
-                static_cast<int>(light.when.since_epoch().count_ms()));
+for (const time::duration at : {1000_ms, 2000_ms, 7300_ms, 8000_ms}) { // when it looks
+  const time::instant now = start + at;
+  while (due.next() <= now) {
+    lamp& light = *due.first();
+    next_turn(due, light, now);
+    std::printf("%s: blink, and again at %s\n", time::text(at).c_str(),
+                time::text(light.when - start).c_str());
   }
 }
 due.erase(porch);
@@ -196,16 +192,16 @@ due.erase(porch);
 
 <!-- output: examples/time_blink.out -->
 ```text
-1000 ms: blink, and again at 2000 ms
-2000 ms: blink, and again at 3000 ms
-7300 ms: blink, and again at 8000 ms
-8000 ms: blink, and again at 9000 ms
+1.000 s: blink, and again at 2.000 s
+2.000 s: blink, and again at 3.000 s
+7.300 s: blink, and again at 8.000 s
+8.000 s: blink, and again at 9.000 s
 ```
 
-The turns that were missed are left out, and the lamp stays in step. With `when += every`
+The turns that were missed are left out, and the lamp stays in step. Moved by `every`
 alone it would make up for each of them: one that blinks every 10 ms, held up for an hour,
-would blink 360,001 times at once. And the new time must be later than `now`: with
-`when = now`, `pop_expired(now)` gives you the same timer again, and the loop never ends.
+would blink 360,001 times at once. And the new time must be later than `now`: moved to
+`now` itself, the lamp is due again, and the loop never ends.
 
 If you write tasks, you do not need this list: `co_await ex.sleep_for(...)` of
 [`vtr::executor`](../../io/executor/README.md) uses it for you.
@@ -228,7 +224,7 @@ int main() {
   board_clock clock;
   const time::instant start = clock.now();
   counter += 135'000;
-  std::printf("%lld us\n", static_cast<long long>((clock.now() - start).count_us()));
+  std::printf("%s\n", time::text(clock.now() - start).c_str());
 
   // The other way: at which count has a millisecond, 1,000,000 ns, certainly passed?
   std::printf("after %llu counts\n",
@@ -238,15 +234,15 @@ int main() {
 
 <!-- output: examples/time_board.out -->
 ```text
-2499 us
+2.499 ms
 after 54001 counts
 ```
 
-The scale is a little too small and never too large, so exactly 2.5 ms read as 2,499,999
-ns, and `count_us()` cuts that to 2499. At 54 MHz the clock loses less than half a
+The scale is exact or a little too small, never too large, so 2.5 ms read as 2,499,999
+ns, and the text cuts that to 2.499. At 54 MHz the clock loses less than half a
 millisecond in a year by it. `deadline_tick`, which takes nanoseconds, allows for this: an
-alarm set to its count does not ring before the clock says that the time has come (tried
-at random times in the first ten years of running, from 1 Hz to 5 GHz). It may be one
+alarm set to its count does not ring before the clock says that the time has come (a test
+tries it from 24 MHz to 5.2 GHz, for more than a year of running). It may be one
 count later than it had to be, and a few on a fast counter: three at 2.8 GHz.
 
 ## When it goes wrong
@@ -260,11 +256,9 @@ overflow: they stop at the ends of time. That gives you a useful word, never:
 const time::instant now{5'000'000'000};
 const time::instant never = now + time::duration::max();
 std::printf("never is the last instant: %s\n", never == time::instant::max() ? "yes" : "no");
-std::printf("an hour later it still is: %s\n",
-            never + time::seconds(3600) == never ? "yes" : "no");
+std::printf("an hour later it still is: %s\n", never + 1_h == never ? "yes" : "no");
 
-std::printf("1.9 ms in whole ms: %lld\n",
-            static_cast<long long>(time::microseconds(1900).count_ms()));
+std::printf("1.9 ms in whole ms: %lld\n", static_cast<long long>((1900_us).count_ms()));
 ```
 
 <!-- output: examples/time_never.out -->
@@ -290,7 +284,7 @@ does overflow.
 - **Two threads use one list.** Nothing in it is locked. The same goes for an interrupt
   handler.
 - **`when` is changed while the pot is in the list.** The order is then wrong, and nothing
-  reports it. Take it out, change it, and put it back.
+  reports it. Use `move`.
 - **Whole milliseconds are cut, not rounded.** `count_ms()` of 1.9 ms is 1.
 - **Two instants from different clocks** can be subtracted, and the answer means nothing.
 - **The clock is gone.** A `clock_ref` only points to it, so the clock must live longer.
@@ -312,11 +306,11 @@ struct hand_clock {
 
 int main() {
   hand_clock clock;
-  const egg_timer egg(time::clock_ref(clock), time::seconds(4 * 60));
+  const egg_timer egg(time::clock_ref(clock), 4_min);
 
-  clock.at += time::seconds(4 * 60) - time::nanoseconds(1);
+  clock.at += 4_min - 1_ns;
   const bool too_early = egg.ready();
-  clock.at += time::nanoseconds(1);
+  clock.at += 1_ns;
   std::printf("a moment before: %s, at four minutes: %s\n", too_early ? "ready" : "not ready",
               egg.ready() ? "ready" : "not ready");
 }
@@ -334,15 +328,12 @@ Test the moment before too, as here: a timer that is always ready passes the oth
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Every timeout in vtr is one of these durations, and every sleeping task lies in one of
-these lists. What is missing are the comforts that `std::chrono` has.
+these lists. Lengths read as they are said, and print the same way.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `pot rice("rice", noon + time::seconds(12 * 60));` breaks 1: there is nothing longer
-  than a second. Wanted: `noon + 12_min`.
-- `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: a duration cannot
-  be printed. Wanted: `time::text(took)`, which says `2.500 ms`, as `vtr::log` does.
-- `static_cast<pot*>(done)->what);` breaks 3: the list forgets what it holds, and a wrong
-  cast is not noticed. Wanted: `time::timer_heap<pot>`, which also shows its first pot.
-- `const auto since = std::chrono::steady_clock::now().time_since_epoch();` breaks 4: each
-  program on a system writes this clock itself. Wanted: `time::system_clock`.
+- `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: a timer
+  that repeats needs a calculation, and the obvious one makes up for every missed turn.
+  Wanted: `due.repeat(light, light.every, now)`, which leaves them out.
+- `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: the clock is wrapped by
+  hand. Wanted: `const egg_timer egg(clock, 30_ms);`.

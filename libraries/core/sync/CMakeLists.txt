@@ -4,6 +4,33 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME sync KIND portable HEADER_ONLY DEPS executor)
 vtr_test(NAME sync_test SOURCES tests/sync_test.cpp DEPS sync simulation)
+vtr_test(NAME sync_take_test SOURCES tests/sync_take_test.cpp DEPS sync simulation)
+# A dropped lock, turn or answer of a send is a warning (tests/sync_dropped.cpp; case 0, which
+# uses each, compiles). It takes a real compilation: GCC warns after the syntax check. The
+# include directories and definitions are sync_take_test's, in a response file. Not for
+# Windows, where the same Clang would need the target's other flags too.
+if(TARGET sync_take_test AND NOT WIN32)
+  set(sync_dropped_flags ${CMAKE_CURRENT_BINARY_DIR}/sync_dropped_flags.rsp)
+  set(sync_dropped_includes "$<TARGET_PROPERTY:sync_take_test,INCLUDE_DIRECTORIES>")
+  set(sync_dropped_definitions "$<TARGET_PROPERTY:sync_take_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${sync_dropped_flags} CONTENT
+    "-I$<JOIN:${sync_dropped_includes},\n-I>\n$<$<BOOL:${sync_dropped_definitions}>:-D$<JOIN:${sync_dropped_definitions},\n-D>>\n")
+  foreach(n RANGE 0 4) # 4: a channel of values whose move may throw, which is an error
+    add_test(NAME sync_dropped_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -Wall -Werror
+      -c -o ${CMAKE_CURRENT_BINARY_DIR}/sync_dropped_${n}.o -DVTR_CASE=${n}
+      @${sync_dropped_flags} ${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_dropped.cpp)
+    set_property(TEST sync_dropped_${n} APPEND PROPERTY LABELS
+      "compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/sync_dropped.cpp" build-nothing)
+    set_tests_properties(sync_dropped_${n} PROPERTIES TIMEOUT 60)
+    if(n EQUAL 4)
+      set_tests_properties(sync_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "their move must be noexcept")
+    elseif(NOT n EQUAL 0)
+      set_tests_properties(sync_dropped_${n} PROPERTIES PASS_REGULAR_EXPRESSION
+        "Werror[=,]-?W?unused-result")
+    endif()
+  endforeach()
+endif()
 # Three shards (sync_rings_test_1 to _3), so that the model's two largest searches (mpsc
 # and the wake flag) run in different tests: under TSan the whole binary took over a
 # minute at load 16 (2026-12-13).

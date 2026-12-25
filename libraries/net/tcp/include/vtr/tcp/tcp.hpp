@@ -770,6 +770,12 @@ public:
     return state_ == state::closed || state_ == state::time_wait;
   }
   [[nodiscard]] std::size_t unsent_or_unacked() const noexcept { return tx_.size(); }
+  // SND.UNA, the highest sequence number sent, and the one past every byte written: the
+  // bytes written so far are sent once the second reaches what the third was, and
+  // acknowledged once the first does (netstack's send_marks).
+  [[nodiscard]] std::uint32_t acknowledged_mark() const noexcept { return snd_una_.v; }
+  [[nodiscard]] std::uint32_t sent_mark() const noexcept { return snd_max_.v; }
+  [[nodiscard]] std::uint32_t written_mark() const noexcept { return data_end().v; }
   [[nodiscard]] const connection_stats& stats() const noexcept { return stats_; }
   [[nodiscard]] std::uint32_t send_window() const noexcept { return snd_wnd_; }
   [[nodiscard]] std::uint8_t send_shift() const noexcept { return snd_shift_; }

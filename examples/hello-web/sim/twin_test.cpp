@@ -868,9 +868,9 @@ TEST_CASE("hello-web twin: the NTP pool's lookup is logged with the address it f
   // Each lookup an operation: its start, then its answer as its end (with its time).
   CHECK(!t.logged_line("I dns > AAAA pool.ntp.org").empty());
   CHECK(!t.logged_line("I dns > A pool.ntp.org").empty());
-  CHECK(t.logged_line("I dns pool.ntp.org: ")
-            .starts_with("I dns pool.ntp.org: no records of the type "));
-  CHECK(t.logged_line("I dns pool.ntp.org → ").starts_with("I dns pool.ntp.org → 10.0.0.10 "));
+  CHECK(t.logged_line("I dns AAAA pool.ntp.org: ")
+            .starts_with("I dns AAAA pool.ntp.org: no records of the type "));
+  CHECK(t.logged_line("I dns A pool.ntp.org → ").starts_with("I dns A pool.ntp.org → 10.0.0.10 "));
   CHECK_EQ(t.request("/now").code, 200);
   CHECK(!t.logged_line("I http 10.0.0.4 GET /now HTTP/1.1 200 ").empty());
   CHECK(t.logged_line("E http ").empty());
@@ -880,8 +880,8 @@ TEST_CASE("hello-web twin: a failed lookup is logged as a warning with its answe
   twin t; // no NTP servers: "pool.ntp.org" is NXDOMAIN
   CHECK_EQ(t.request("/now").code, 503);
   REQUIRE(t.sim.run_until([&] { return t.status().pool.lookup_failures >= 1; }, seconds(60)));
-  CHECK(t.logged_line("W dns pool.ntp.org:").starts_with("W dns pool.ntp.org: no such name "));
-  CHECK(t.logged_line("W dns time.local:").starts_with("W dns time.local: no such name "));
+  CHECK(t.logged_line("W dns A pool.ntp.org:").starts_with("W dns A pool.ntp.org: no such name "));
+  CHECK(t.logged_line("W dns A time.local:").starts_with("W dns A time.local: no such name "));
   CHECK(!t.logged_line("W http 10.0.0.4 GET /now HTTP/1.1 503 ").empty());
 }
 
@@ -1004,7 +1004,9 @@ TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refine
                           seconds(120)));
   for (int i = 10; i <= 13; ++i) {
     const std::string address = "10.0.0." + std::to_string(i);
-    CHECK(!t.logged_line("I dns pool.ntp.org → " + address).empty());
+    // The first address the lookup's end ("A pool.ntp.org → ..."), the others lines of their own.
+    CHECK((!t.logged_line("I dns A pool.ntp.org → " + address).empty() ||
+           !t.logged_line("I dns pool.ntp.org → " + address).empty()));
     CHECK(!t.logged_line("I ntp > query " + address).empty());
   }
   const auto acquired_at = t.sim.ex.now();
@@ -1014,7 +1016,7 @@ TEST_CASE("hello-web twin: DNS answers, actual queries and later ensemble refine
   CHECK(t.sim.ex.now() - acquired_at >= seconds(64) - milliseconds(10)); // log drain's delay
   CHECK(t.status().system.updates > updates);
   CHECK(has(t.logged_line("I ntp ensemble refined:"),
-            R"(ensemble refined: [2-4] contributors, offset .+, frequency correction -?\d+ ppb)"));
+            R"(ensemble refined: [2-4] sources, offset .+, -?\d+ ppb)"));
   std::size_t acquired = 0, refined = 0;
   for (const auto& line : t.logged()) {
     acquired += line.starts_with("I ntp ensemble acquired:") ? 1 : 0;

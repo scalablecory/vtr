@@ -20,6 +20,56 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **JSON, web addresses and header bytes** (decision 0255, landed): `json::read<T>(text)`
+  fills texts, lists and maps of the standard library; `uri::resolve_same_origin` puts a
+  stranger's link together and refuses one that leaves the site; `field-coding` has a
+  writer; a body's `check()` in `web-json` answers 422, and `web::testing::ask` tests a table
+  without a server. No call that you use changed. `hello_web`: 48 bytes of code less on
+  x86-64, 16 of constants more. For you:
+  - g++-14 with `-fsanitize=undefined` does not compile a `web` table with a `{...}` path
+    ("non-constant condition for static assertion", `web/detail/table.hpp`); Clang does.
+  - `web-json` changed after its run on Hyper-V, so its row in
+    `platforms/support/hyperv-x86_64.md` says so.
+- **Four questions on `web`, from the same batch** (nothing waits for them):
+  1. May `web::run` become a library that a program outside this repository can link, and
+     listen to this machine only, unless told otherwise? The first program of `web-json` is
+     half pools and set-up today.
+  2. May `web::result` take an outcome that an adapter writes, as `body_writer` is for
+     values? Then a handler can `return web::problem{"the room is locked", "/name"}` with
+     409, declared like `not_found_t`. `web-json` has the writer.
+  3. `web::testing::ask(app, "PUT", "/rooms/0", json)` comes in `web-json`. Do you want it
+     in `web`, with a form that awaits a coroutine table?
+  4. `body_parameter::read` would answer 503 for a `std::bad_alloc`, and the router counts
+     it under `refused`. Is that the right count?
+
+  Also yours to decide: `hpack` and `qpack` on `field-coding`'s new writer, which cannot
+  leave its span, or numbers that say not to.
+- **Numbers and text in one call each** (decision 0253): `charconv` gives a text that is a
+  value, `parse` has a second way to write a parser (`step`), `wide-text` is a new library,
+  `linalg` and `fmath` answer whole questions, and `fmath/single.hpp` has C's functions for
+  `float`. No existing call changed, so your callers can stay as they are. `hello_web` grows
+  by 32 bytes of code and 32 of constants on x86-64: the body of `format_double` moved.
+- **The second half of decision 0252:** `vtr::callback` (await something that calls back),
+  `vtr::start`, `vtr::fixed_frames`; `semaphore::take(stop)` and `mutex::lock(stop)`, both
+  usable with `io::within`; `time::text` and `time::timer_queue<T>`. Two breaks in `sync`,
+  without a caller outside it: `channel::try_send` answers `sent`, `full` or `closed` in place
+  of a `bool`, and a dropped `co_await channel.send(v)` or `co_await m.lock()` is a warning.
+  `time` depends on `charconv` now, for a new header only.
+- **An effect in Windows' audio path** (decision 0254, asked for by the owner on
+  2026-12-25; phase 13d, section 6): the new libraries `audio-effect` and
+  `audio-effect-windows`, and Contour as a DLL in `examples/contour-windows`. Windows itself
+  has never loaded it. `cmake/registry.json` and the root `CMakeLists.txt` have new rows, so
+  your next outer run tests every component once.
+- **Wide themes (P3, Rec. 2020) keep their status colors apart after a cut to sRGB:** in some
+  of them `danger` or `info` is another shade than before. sRGB themes are as they were.
+- **`check.py test` runs several tests at a time** (`-j`, 8 by default), those with a lock or
+  a fixture alone at the end, and `merge.py tests` tests an application on linux-asan only.
+- **A program is its tasks** (decision 0252, its first half): `exec::run(launch)` with the
+  machine's ring or port, `with_scope`, `when_any(calls)`, `first_answer`, `when_all` with
+  results, `io::within` for calls that give a bool, an optional or nothing, and `12_min`,
+  `minutes()`, `system_clock` in `time`. The older forms stay. `hello_web`: +0 bytes. Changed
+  in a file of the web app: `sim/host.hpp`'s own `minutes()` and `hours()` are gone, since
+  they were ambiguous with `time`'s, which mean the same; `m1_sim` passes.
 - **`tools/merge.py` merges a worker's branch in four steps:** `start BRANCH` (regenerates
   the generated files, settles a ratchet that both sides shortened), `check` (35 s),
   `tests --run` (the changed components on their presets, side by side, without the tests

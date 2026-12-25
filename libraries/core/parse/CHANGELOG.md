@@ -4,6 +4,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A parser may have a `step` that decides one thing and returns (`step.hpp`, decision
+  0253): the library does the bookkeeping, joins the bytes of a decision that a cut goes
+  through, and panics with the name of a rule that the parser breaks. It hears the end of
+  the input: `run` over a whole text and `feeder::finish` ask its `finish`, without which
+  it does not compile. Kernels are as they were, and `feeder<kernel, 3>` too. Known
+  hazard: a `feeder` that is never told of the end.
+- `any_of` and `not_digit` (`kinds.hpp`), `word` (`word.hpp`), `testing::check_parser`.
+  `position` moved to `position.hpp`, which `seam.hpp` includes.
+- The guide and its examples are written with `step`.
 - A usage guide (`USAGE.md`), and a kernel of its own with three programs in place of
   `lines.cpp`.
 - `feeder` (`feeder.hpp`): a kernel fed one read after another from a buffer that is used

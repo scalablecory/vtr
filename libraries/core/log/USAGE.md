@@ -224,6 +224,8 @@ int main() {
       if (bed == 2) // the gardener wants to see the flow too
         (void)night.set_level(valves, log::level::debug);
       auto valve = night.start<valves, "bed {bed} open">(round.id(), bed);
+      // Its state now, for a screen that draws a line per operation; the console skips it.
+      valve.status<"flowing">();
       clock.at += time::seconds(40);
       night.debug<valves, "bed {bed}: {litres} l so far">(bed, 2.5);
       clock.at += time::seconds(50);
@@ -261,6 +263,10 @@ not; the time in brackets is how long since the start. A start given another's n
 (`round.id()`) says `(in #1)`. A token that goes without an end logs `cancelled`, so an
 exception or a task stopped halfway still closes its line. When its level is left out of
 the program, a token is empty and costs nothing, like any other line.
+
+`status` says what an operation is in now ("flowing"), not a step worth a line: the console
+leaves it out, as the output shows, and a display that draws one line per operation
+(canvas's zoned display) shows it as that line's state, as it does a `progress`.
 
 `set_level` works only for the categories whose number is below `level_slots`, and only
 above `min_level`: what the settings leave out is still not in the program. A line that

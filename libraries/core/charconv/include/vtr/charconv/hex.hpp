@@ -5,7 +5,9 @@
 // - `hex_to_integer<T>`: a whole text of hexadecimal digits in either case; leading zeros
 //   allowed, no "0x", no sign, no spaces. Exact; a value outside `T` is `out_of_range`, and
 //   any other text `invalid` (which wins when both hold).
-// - `format_hex`: lower case, zero-padded to a minimum number of digits on request.
+// - `format_hex`: lower case, zero-padded to a minimum number of digits on request, into a
+//   buffer.
+// - `hex`: the same as an object that holds its characters (text.hpp).
 #pragma once
 
 #include <concepts>
@@ -17,6 +19,8 @@
 #include <string_view>
 #include <vtr/charconv/error.hpp>
 #include <vtr/charconv/integer.hpp>
+#include <vtr/charconv/text.hpp>
+#include <vtr/core/panic.hpp>
 
 namespace vtr::charconv {
 
@@ -77,6 +81,22 @@ constexpr std::size_t format_hex(T value, std::span<char> out,
   for (std::size_t at = length; at != 0; rest >>= 4)
     out[--at] = "0123456789abcdef"[rest & 0xf];
   return length;
+}
+
+// The most digits that `hex` can be asked for: the largest 64-bit value has as many.
+inline constexpr int max_hex_digits = 16;
+
+// `value` in lower-case hexadecimal, with at least `count` digits (zeros in front):
+// `hex(10u, 2)` is "0a". The text has room for every value and count. Precondition:
+// 1 <= count <= max_hex_digits (panics otherwise).
+template <integer T>
+  requires std::unsigned_integral<T>
+[[nodiscard]] constexpr text<max_hex_digits> hex(T value, int count = 1) noexcept {
+  if (count < 1 || count > max_hex_digits)
+    vtr::panic("charconv::hex: the count of digits must be 1 to 16");
+  return text<max_hex_digits>([&](std::span<char> out) {
+    return format_hex(std::uint64_t{value}, out, static_cast<std::size_t>(count));
+  });
 }
 
 } // namespace vtr::charconv

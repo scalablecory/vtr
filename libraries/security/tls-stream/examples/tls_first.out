@@ -1,0 +1,19 @@
+$ tls_first 127.0.0.1 4433 shop.test authority.pem
+connected: TLS 1.3, cipher suite 0x1302
+the server says: hello, vtr
+the server closed the connection with close_notify, and so did we
+$ tls_first 127.0.0.2 4433 www.shop.test authority.pem
+refused: bad_certificate, by us
+$ tls_first 127.0.0.3 4433 shop.test authority.pem
+refused: unknown_ca, by us
+$ tls_first 127.0.0.4 4433 shop.test authority.pem
+refused: unexpected_message, by us
+$ tls_first 127.0.0.5 4433 shop.test authority.pem
+connected: TLS 1.3, cipher suite 0x1302
+cut off: the connection ended without close_notify, the answer may be short
+$ tls_first 127.0.0.6 4433 shop.test authority.pem
+no connection: connection refused
+$ tls_first 127.0.0.7 4433 shop.test authority.pem
+no answer: the handshake took longer than 5 s
+$ tls_first
+usage: tls_first ADDRESS PORT NAME AUTHORITIES.pem

@@ -111,7 +111,8 @@ Claude's reading, the protocol both leads follow:
     `hello_web_qemu_dns6_late` fails now and then (1 of 6 here) though the image is right:
     when the address comes while an earlier claim is open, the log has `mdns < #3 (2.7 s)
     cancelled` between the address set and `mdns > #8 claim vtr.local`, and the pattern in
-    `check_announced_late` allows only `advertises` lines there. In `showcases/hello-web.md`
+    `check_announced_late` allows only `advertises` lines there
+    (`hello_web_hyperv_on_kvm_dns6_late_qemu` too, 2026-12-25). In `showcases/hello-web.md`
     the measured image sizes are written again, as our merges made the code 48 bytes less.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
@@ -191,16 +192,25 @@ Claude's reading, the protocol both leads follow:
     colors in both modes. Coming soon: two members of a set that are one color become an
     error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
-- **PC lead, 12m: how a program starts, waits and stops** (2026-12-25):
-  `libraries/core/coro`, `sync` and `time`, and `libraries/io/executor`: the calls that
-  their guides ask for, decision 0252 first. Additions beside what is there: no call that
-  your files use changes or goes without a question here, and `hello_web`'s size is
-  measured. Not `log`.
-- **PC lead, 12m: numbers and text** (2026-12-25): `libraries/core/charconv`, `parse`,
-  `wide`, `fmath` and `linalg`: the calls that their guides ask for, decision 0253 first.
+- **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
+  `libraries/net/uri`, `field-coding` and `web-json`: decision 0255 has landed; what stays
+  is later corrections and what your answers on `web` allow (the notes to you). In
+  `libraries/net/web` one comment changed (`bind.hpp`: when `read` is `noexcept`).
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. The rest of 13d stays
-  free. The next free decision number is 0255.
+  free. The next free decision number is 0257.
+- **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
+  `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
+  `allocators-hosted`, `hal/windows/allocators-windows`, and new, a ready heap for Windows
+  (a component `gheap-windows` in `hal/windows/`): the calls that their guides ask for,
+  decision 0256 first. Additions beside what is there; where a call must change (a
+  generator that is not copied in silence), its uses in your components are changed as
+  forced additions and told here. Not `log`, yours.
+- **PC lead, tools from the last self-reviews** (2026-12-25): `plan/tools.md` G28, G29 and
+  N69 to N74: `tools/commit_checks.py`, `check.py`, `mutate.py` and `mutate/`, `probe.py`,
+  `decisions.py`, `indexes.py`, `merge.py`, `merge_tests.py`, `lint/rewrap.py`,
+  `sessions/stats.py`, `usage/usage.py`, and new `sweep.py` and
+  `footprint/call_cost.py`. Not `tools/ci/` or `tools/hooks/`.

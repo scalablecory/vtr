@@ -2045,6 +2045,18 @@ Done:
 - [ ] **G25.** `compliance.py summary --surveys [--rows WORD]` counts each status per
   survey and lists the row numbers; `compliance.py check` covers the surveys too (status
   words, cited names). (11 protocol surveys, 2026-12-24.)
+- [ ] **G26.** `usage.py status NAME --draft` lists every template failure of a guide at
+  once, not the first: five kinds cost five write-sync-rerun cycles. (12l usage6,
+  2026-12-25.)
+- [ ] **G27.** A prune for `tools/check-release/ratchet.json` that keeps the file's order,
+  and `source_lint.py --prune` that does too: both were edited or reverted by hand. (12l
+  usage6, 2026-12-25.)
+- [ ] **G28.** `commit_checks.py` skips check-spec (60 to 80 s) when no mutation spec and
+  no line a spec quotes changed. (12l usage6, 2026-12-25.)
+- [ ] **G29.** `rewrap.py --fix` touches only paragraphs the working tree changed: on a
+  whole file it rewrapped other sessions' paragraphs, CHANGELOG headers and a one-line
+  `Untrusted input:` line. (12l usage6, 2026-12-25.) A second worker met it: 1,760 lines
+  of 12m's file, with others' items. Refuse `--fix` on a whole file under `plan/`, too.
 
 ## H. Perf, bench and the lock
 
@@ -2648,11 +2660,53 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
+  changed, and `commit_checks.py` notes a changed library with no precheck passed since;
+  `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
+  web-app build, a 32-bit build and eight repeated 4-minute tidies, 2026-12-25.)
 - [ ] **N21.** `tools/consumers.py HEADER`: the targets that include a header, per preset,
   so a host-header change builds them all; and `--output PATTERN`, an old output line
-  grepped across the twins, `.py` tests, `tools/` drivers, `.out` files and `USAGE.md`
-  blocks. A changed host header broke the web app's UEFI images for hours, and console
-  changes broke script tests one at a time. (12g async log, 2026-12-24.)
+  grepped across the twins, `.py` tests, `tools/` drivers, QEMU scripts' anchored regexes
+  (matched against the new line, since they hold no plain text), `.out` files and
+  `USAGE.md` blocks. A changed host header broke the web app's UEFI images for hours, and
+  console changes broke script tests one at a time. (12g async log, 2026-12-24.) And
+  `--check -p PRESET`: a syntax-only compile of every source that reaches the header, one
+  line for each distinct error, within a time limit. A scratch script did so for headers
+  that most of the tree includes, 939 sources on linux-clang, and found the one caller
+  that broke. (12m a-program-is-its-tasks, 2026-12-25.)
+- [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
+  is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25): `commit_checks.py`
+  runs `git diff --check` on what is staged, and `tools/boards.py check` (10 s) when a
+  component changed: a stale board page stopped a gate after 93 s, and a blank line at a
+  file's end came as far as the lead's merge. `mutate.py --since` selects no old entry
+  when a `CMakeLists.txt` only gains a target (it took all 283 of a component, 114 of them
+  as "build"). `check.py test` prints a skip known on this machine as `[SKIP]` with its
+  reason, not as `[FAIL]`. `sessions/stats.py --waits FILE`: each wait of over a minute, and
+  the command it was for. `check.py gate` says, on a machine with the windows-clang
+  toolchain, when a component that preset builds has not passed there at this code.
+- [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
+  (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
+  round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source
+  that includes a header, on each preset; `probe.py --same-code`, whether two versions of a
+  probe give the same machine code, and `probe.py --sizeof TYPE`; `indexes.py` counts
+  ranges of finding ids in backticks.
+- [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25): `commit_checks.py`
+  runs check-deps on the headers of a commit, and names a changed `.cpp` that no compile
+  command holds; `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
+  adds with both compilers at `-Os`, for decision records; `usage.py status` without a name
+  says that a name gives the reasons for a FAIL; `tools/README.md` shows
+  `check.py test --component-set A,B`, the changed components on a preset that has them.
+- [ ] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
+  49 s for 938 headers with ten jobs, less for the changed ones, so it fits a gate.
+  `consumer_every_library` includes them one after another, which hides what an earlier one
+  brings, and runs only when a change selects it: `devicetree/board.hpp` did not compile for
+  a program that included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an
+  include. (The Windows PC's lead, 2026-12-25.)
+- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
+  `decisions.py governs --write NNNN...` for the named records only (it rewrites 55 others
+  today); `probe.py --preset windows-clang` that also runs the program; and `merge.py tests`
+  finds the hello-web tests for a change to `platforms/web-host` alone, where it finds none.
 
 Done:
 

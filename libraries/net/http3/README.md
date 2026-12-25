@@ -58,7 +58,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9114.md`, `rfc9204.m
   `settings`, `apply_setting`, the frame writers, `frame_piece` and `frame_reader`.
 - `include/vtr/http3/connection.hpp`: `config`, `event`, `stats`, `server_connection`.
 - `include/vtr/http3/server.hpp`: `server_config`, `server_stats`, `server` (the handler
-  kinds over `quic::driver`).
+  kinds over `quic::driver`; `serve` with a watch called after each connection's turn).
 - `include/vtr/http3/detail/server_impl.hpp`: the server's sessions, request runs, the
   awaited and pulling kinds, and the response head.
 - `include/vtr/http3/detail/server_stream.hpp`: the pulled kinds' body reader and the
@@ -171,16 +171,16 @@ memory.
   body read in pieces with credit following the reads, a read past frame octets, the
   framing the head says, trailers (blocked on the encoder stream, past the limit), a
   Content-Length broken, the rest refused after an early answer, a reset, `gather`.
-- `http3_server_test` (28 cases, over the simulator's datagrams with QUIC's test
-  handshake): each handler kind, fields, request trailers to a buffered and a streaming
-  handler, a streaming response's trailers (past the inline ones; dropped without
-  content), a streaming handler given the QUIC connection's peer
-  (`http::peer_streaming_handler`), a throw before and after the head, 503 on no response
-  buffer (buffered and awaited) and on a refused task frame, a 431 counted in
-  `protocol_answers`, a pulled body past the stream's credit, a stalled reader holding the
-  client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a mixed
-  handler's gathered and pulled bodies and a gathered 413, back-pressure and its timeout,
-  a peer's reset, stop, a lossy link at three seeds.
+- `http3_server_test` (29 cases, over the simulator's datagrams with QUIC's test
+  handshake): each handler kind, fields, a serve's watch called after each turn, request
+  trailers to a buffered and a streaming handler, a streaming response's trailers (past
+  the inline ones; dropped without content), a streaming handler given the QUIC
+  connection's peer (`http::peer_streaming_handler`), a throw before and after the head,
+  503 on no response buffer (buffered and awaited) and on a refused task frame, a 431
+  counted in `protocol_answers`, a pulled body past the stream's credit, a stalled reader
+  holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
+  mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
+  timeout, a peer's reset, stop, a lossy link at three seeds.
 - `http3_frame_fuzz`: the frame reader, chunked reading equal to whole reading.
 - `http3_server_fuzz`, 6 seeds: a client's streams into the server connection over
   quic's harness, answered whole, in steps with trailers, reset or held.

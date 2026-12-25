@@ -2,7 +2,7 @@
 
 # Arm MPS2+ AN505 (Cortex-M33): support
 
-**Hardware: 5 emulated, 1 unstarted, 2 not needed.** Libraries: 5 emulated, 6 host-tested.
+**Hardware: 5 emulated, 1 unstarted, 2 not needed.** Libraries: 5 emulated, 7 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The constrained profile on a Cortex-M33 with no firmware, no MMU and no network. It stands for that kind of microcontroller, and no phase plans a run on the FPGA board itself. Emulator: QEMU's `mps2-an505`.
@@ -31,4 +31,4 @@ What `cm_constrained_demo` links, by the build files.
 | **emulated** | [`allocators`](../../libraries/core/allocators/README.md) | `cm_constrained_qemu`, `cm_frames_qemu` |
 | **emulated** | [`coro`](../../libraries/core/coro/README.md), [`executor`](../../libraries/io/executor/README.md) | `cm_constrained_qemu`, `coro_exceptions_qemu` |
 | **emulated** | [`cxxabi`](../../libraries/core/cxxabi/README.md), [`unwind`](../../libraries/core/unwind/README.md) | `unwind_frames_qemu` |
-| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`machine`](../../libraries/platform/machine/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md) | its own tests |
+| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`machine`](../../libraries/platform/machine/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md) | its own tests |

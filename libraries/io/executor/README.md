@@ -18,7 +18,11 @@ atomics or locks, except the interrupt handoff.
   with sleeps and deadlines; arming a timer cannot fail, so a sleep always waits and a
   deadline always bounds what it guards;
 - the run loop with bounded budgets and race-free idle;
-- structured concurrency: task scopes and races;
+- a whole program in one call, `exec::run(launch)`, on Linux, Windows, a board or the
+  simulator (decision 0252);
+- structured concurrency: scopes, joins and races of tasks that return results, each with
+  the token that stops them;
+- a wait for whatever calls back, which a token stops too;
 - the interrupt-safe completion handoff from handlers to tasks.
 
 Header-only and portable: hosted, freestanding (compiled in the native probe) and
@@ -35,10 +39,22 @@ Footprint gate: `executor_footprint`
   concept `simulated_source`.
 - `include/vtr/exec/run.hpp`: `run` for a task with a result, for sources that cannot
   sleep, for simulated ones, and without an executor (decision 0243).
-- `include/vtr/exec/scope.hpp`: `task_scope`.
-- `include/vtr/exec/when_all.hpp`: `when_all` over a cancel source, a join that cancels
-  the others on the first throw.
-- `include/vtr/exec/when_any.hpp`: `when_any`, a race over a cancel source.
+- `include/vtr/exec/launch.hpp`: `run(machine, launch)`, a program on a machine that has a
+  clock: it makes the executor and drives it until all has ended.
+- `include/vtr/exec/this_machine.hpp`: `run(launch)` for Linux and Windows, and
+  `run(machine, launch)` for a machine with no clock, as a ring and a port are.
+- `include/vtr/exec/with_scope.hpp`: `with_scope` and `open_scope`, as many tasks as one
+  likes, which have ended when the await goes on.
+- `include/vtr/exec/when_all.hpp`: `when_all` of calls that take a token, with their
+  results, a join that stops the others on the first throw; and the older form over a
+  cancel source.
+- `include/vtr/exec/when_any.hpp`: the races `when_any` and `first_answer`, with the
+  winner's result; and the older `when_any` over a cancel source.
+- `include/vtr/exec/callback.hpp`: `callback`, a wait for something that calls back, which
+  a token stops.
+- `include/vtr/exec/scope.hpp`: `task_scope`, the older scope, for one that is a member.
+- `include/vtr/exec/detail/calls.hpp`: what the joins and races ask of a call, and how
+  they start several.
 - `include/vtr/exec/interrupt.hpp`: `interrupt_source`, the one place the single-core
   profile uses atomics; `basic_interrupt_source`, whose `wait` opens the line on a machine
   that shuts lines (decision 0237); `interrupt_sink`, the part of both that a handler
@@ -53,7 +69,12 @@ Footprint gate: `executor_footprint`
   heap's root. Destroying a sleeping task disarms its timer. Destroying a task that was
   woken but has not yet run takes its node back out of the ready queue
   (`executor::unpost`). A schedule node destroyed while queued, or posted twice, panics.
-- **Spawned tasks own themselves;** scopes must be joined before they are destroyed.
+- **A scope, a join and a race own their tasks.** `with_scope`, `exec::when_all(calls)`,
+  `when_any(calls)` and `first_answer` go on when each of their tasks has ended, whatever
+  ended them. A coroutine that is destroyed while it waits in one destroys the tasks that
+  still run, as long as none is in the middle of a stream's operation, which is a usage
+  error as ever.
+- **Spawned tasks own themselves;** a `task_scope` must be joined before it is destroyed.
   `drain` counts only `executor::spawn`'s tasks: a `task_scope`'s children end through a
   spawned owner that joins them.
 - **Cancellation:** sleeps, interrupt waits and scope members take `io::cancel_token`s
@@ -74,20 +95,28 @@ Footprint gate: `executor_footprint`
   when it is off. `when_any`, `when_all`, scopes and interrupts are separate headers.
 
 ### Errors
-Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); those of
-`run.hpp` are `noexcept`:
+What a task throws goes to whoever awaits it (decision 0096 items 6 and 16). In
+`when_any`, `exec::when_all` and `with_scope` the first failure asks the other tasks to
+stop, and is thrown from the await when all have ended; later ones are released unseen. In
+`first_answer` a failure ends only its own task, and the first one is thrown when nobody
+has an answer. A frame that is refused is such a failure: `out_of_space`. Beside that:
 
-- `run` throws `out_of_space` (`no_space`) when its starter's frame is refused. The task
-  is then destroyed unstarted, no source was polled, and the executor is as it was: call
-  `run` again when there is memory.
+- `run(launch)` and `run(machine, launch)` throw what `launch` or its task throws, when
+  nothing else runs any more. When a spawned task still runs then, the program ends with a
+  panic that has the exception's text and the number of tasks left, since nobody can stop
+  them.
+- `event_loop.hpp`'s `run(ex, task, machine)` throws `out_of_space` (`no_space`) when its
+  starter's frame is refused. The task is then destroyed unstarted, no source was polled,
+  and the executor is as it was: call `run` again when there is memory.
 - `event_loop`, `drain`, `spawn`, the timer callbacks and the cancellation callbacks are
   `noexcept`, and `run`'s loop is one: a source's `poll` or `wait` that throws ends in
   `std::terminate`, the platform's panic.
-- An exception that leaves a task given to `spawn` or `run` panics: "exception escaped
-  the detached task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A
-  service loop catches its failures itself, counts them and suspends before retrying.
-  That includes `out_of_space` from a call that makes a task, a `when_all` or a
-  `when_any` in the main task.
+- An exception that leaves a task given to `spawn`, or to a `run` that takes an executor
+  and a task (that of `run.hpp` is `noexcept`), panics: "exception escaped the detached
+  task NAME (TYPE)", NAME being `spawn`'s optional name or `exec::run`. A service loop
+  catches its failures itself, counts them and suspends before retrying. That includes
+  `out_of_space` from a call that makes a task, a `when_all` or a `when_any` in the main
+  task.
 - `spawn` and `task_scope::spawn` start the task now, to its first suspension, and
   return `bool`: false when the starter's frame was refused (out of memory, decision
   0124; the task destroyed unstarted, uncounted). The task's own frame was made by the
@@ -97,14 +126,17 @@ Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); 
   reclamation), then rethrows it. Later ones are counted in `failures_dropped()` and
   released at once, so a scope holds at most one exception slot. The token stays
   requested. Guarantee: basic (the scope is joined and reusable).
-- `when_any`: an entry that throws ends the race as a return would (it requests
-  cancellation); once every entry has finished, the first exception is rethrown and no
-  index is returned.
+- `when_any(src, tasks...)`: an entry that throws ends the race as a return would (it
+  requests cancellation); once every entry has finished, the first exception is rethrown
+  and no index is returned.
 - `exec::when_all(src, tasks...)`: the first task to throw requests cancellation on
   `src`, as `task_scope` does through its token; the join waits for every task, then
   rethrows that exception (later ones are released unseen, `vtr::when_all`'s rule). A
   task that returns requests nothing. `vtr::when_all`, which sees no source, lets the
   others run on.
+- `co_await exec::callback(...)` throws what `done.fail` was given, what making the answer
+  threw, what `begin` throws, and `out_of_space` when `coro`'s table of callbacks cannot
+  grow. A stop is the value `canceled`.
 - Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
   cores: an executor resumes its tasks only on its own core.
 
@@ -114,12 +146,19 @@ Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); 
   the awaiting frames), so neither has a capacity; `interrupt_source::max_lines`
   interrupt lines, one per bit of the widest always-lock-free word (64 on 64-bit targets,
   32 on Cortex-M; decision 0038).
-- Frames: `spawn` takes over the task's frame (freed when it ends) and adds a starter's.
-  `when_any` and `exec::when_all` take one frame of their own plus two per entry (the
-  entry's wrapper and `vtr::when_all`'s), besides the entries' own frames. Awaited at
-  once under an optimizing Clang, the entry's wrapper and the entry's own frame are
-  elided, and so is `exec::when_all`'s frame: one per entry remains (`coro`'s README,
-  "Limits and frames"). Sleeping, yielding and deadlines take none.
+- Frames of `with_scope`, `exec::when_all(calls)`, `when_any(calls)` and `first_answer`:
+  one around each task beside the task's own (`executor_cost` counts them): 80, 80 and 72
+  bytes with GCC, 64, 64 and 56 with Clang, the last for both races. They come from the
+  default pool or, with `std::allocator_arg` and an allocator in front, from there. They
+  have none of their own: what they keep lies in the awaiting coroutine. A scope takes the
+  one around the task that its call returned, too.
+- Frames of the older forms: `spawn` takes over the task's frame (freed when it ends) and
+  adds a starter's. `when_any` and `exec::when_all` over a source take one frame of their
+  own plus two per entry (the entry's wrapper and `vtr::when_all`'s), besides the entries'
+  own frames. Awaited at once under an optimizing Clang, the entry's wrapper and the
+  entry's own frame are elided, and so is `exec::when_all`'s frame: one per entry remains
+  (`coro`'s README, "Limits and frames"). Sleeping, yielding, deadlines and callbacks take
+  none.
 
 ## Known hazards
 
@@ -127,15 +166,24 @@ Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); 
   `pop_expired` and `erase` restructure the children of the removed node; one of them
   can take time linear in the live timers after many inserts with no removal (amortized
   over those inserts). The numbers are in the `time` README.
-- **`run` returns when its task does, not when every task has ended.** Spawned tasks may
-  still be suspended on I/O or timers. Request the stop they observe, then
-  `exec::drain(ex, sources...)` before destroying the executor or an I/O backend (whose
-  destructor resumes canceled operations). Destroying an executor with a timer still
-  armed is an assertion: that timer's task would disarm into freed memory.
+- **A `run` that takes an executor and a task returns when the task does, not when every
+  task has ended.** (`run(launch)` waits for all.) Spawned tasks may still be suspended on
+  I/O or timers. Request the stop they observe, then `exec::drain(ex, sources...)` before
+  destroying the executor or an I/O backend (whose destructor resumes canceled
+  operations). Destroying an executor with a timer still armed is an assertion: that
+  timer's task would disarm into freed memory.
 - **A throw between a `task_scope`'s first spawn and its join panics.** The scope is
   destroyed with children live, which it asserts. The call that makes a second child is
   enough: `scope.spawn(g())` throws `out_of_space` when `g`'s frame is refused. Make the
-  tasks before the first spawn, or catch, cancel and join.
+  tasks before the first spawn, or catch, cancel and join. `with_scope` has no such
+  hazard.
+- **A limit, a race and a scope wait for a task that ignores its token.** Stopping is a
+  request: `io::within`, `when_any`, `first_answer`, `exec::when_all` and `with_scope` go
+  on only when their tasks have ended, so one that does not listen holds them for as long
+  as it runs.
+- **`run(launch)` does not return while a spawned service runs.** It waits for all that
+  `ex.spawn` started, and asks nobody to stop. Start a service in `with_scope` or beside
+  the work in `when_any`.
 - **Many ready tasks hold up timers and I/O.** Each task that was ready before a yield
   has its turn before the loop looks at the clock and the sources, up to
   `loop_config::ready_budget` tasks (64) a pass, and a woken task goes behind those that
@@ -147,8 +195,8 @@ Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); 
   waits (`stalled`, in `event_loop.hpp`). `run.hpp`'s `run` panics too when every source
   is simulated, none has anything due and no timer is armed.
 - **A driver that waits for its line without serving the device never lets the core
-  sleep.** The wait opens the line and the device interrupts at once. The other tasks still
-  run. With `VTR_DEBUG_CHECKS` a source with a gate panics after 100,000 such waits.
+  sleep.** The wait opens the line and the device interrupts at once. The other tasks
+  still run. With `VTR_DEBUG_CHECKS` a source with a gate panics after 100,000 such waits.
 - **An interrupt may come with nothing to serve.** Drivers ask the device, and never count
   interrupts as events.
 - **Stall detection does not see a task's first step:** `run` and `spawn` start a task
@@ -159,6 +207,8 @@ Only `event_loop.hpp`'s `run` throws of its own (decision 0096 items 6 and 16); 
 - More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
 - Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
 - Preemption: a task runs until it awaits.
+- Waiting for a signal, such as Ctrl-C: it has to come through the machine, and no machine
+  of vtr brings it yet.
 
 ## Verification
 
@@ -205,3 +255,21 @@ About 27 of a pass's instructions under Clang are the clock's reading through
 had no timer armed, so it would add to nearly every pass. Timing a task's first step for
 stall detection would add 17 instructions to each spawn under Clang and 15 under GCC, in
 programs without a threshold too, so it is not done either.
+
+The calls that hand out a token beside the older forms, with tasks that end at once
+(instructions, the same tool, 2026-12-25). Only the calls give the tasks' results:
+
+| Benchmark | linux-clang | linux-gcc |
+|---|---|---|
+| `when_all` of two: over a source, of calls | 520.7, 629.7 | 3036.1, 1966.9 |
+| `when_any` of two: over a source, of calls | 578.7, 496.7 | 2888.1, 2099.0 |
+| three tasks: `task_scope`, `with_scope` | 874.7, 877.7 | 2424.8, 2253.9 |
+| one task: alone, `within` a limit | 50.6, 212.7 | 440.7, 720.8 |
+
+Where the difference goes with Clang (`insn.py --by-function`): a task that a call makes
+has a frame of its own, which Clang puts into the caller when the task is awaited where it
+is made. That is some 55 instructions a task, allocation included, and all of the 109 that
+`when_all` of calls costs more. Its places for results cost nothing where no task returns
+anything: there are none. Of the 162 for a limit, 57 are that frame, 18 read the clock and
+24 take the timer out again; the other 63 put it in, link the token and hand the result
+on.
