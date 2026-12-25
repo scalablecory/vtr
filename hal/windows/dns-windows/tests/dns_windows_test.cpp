@@ -6,6 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
+#include <new>
 #include <optional>
 #include <span>
 #include <string>
@@ -33,7 +35,23 @@ using reply = server_script::reply;
 
 namespace {
 
-static_assert(sizeof(dns::system_resolver) <= 5384); // the README names the size
+static_assert(sizeof(dns::system_resolver) <= 5280); // the README names the size
+
+// The smallest operator new of this program that there is no memory for (0: none).
+std::size_t refused_from = 0;
+
+} // namespace
+
+void* operator new(std::size_t size) {
+  if (refused_from == 0 || size < refused_from)
+    if (void* const made = std::malloc(size))
+      return made;
+  throw std::bad_alloc();
+}
+void operator delete(void* at) noexcept { std::free(at); }
+void operator delete(void* at, std::size_t) noexcept { std::free(at); }
+
+namespace {
 
 // Two addresses of the loopback network that are this process's alone, where port 53 is free
 // also when another program has it at 127.0.0.1.
@@ -300,6 +318,46 @@ TEST_CASE("dns windows: a long hosts file is gone through in steps with other wo
   t.clock.by = seconds(4);
   CHECK_EQ(t.say(asked, "printer"), "printer: 192.0.2.78");
   CHECK_EQ(asked.files_stats().failed, 1u);
+}
+
+TEST_CASE("dns windows: a long hosts file without memory for its table is searched whole, and one "
+          "without memory for its text leaves the old answers, and is counted") {
+  std::string text;
+  for (int i = 0; i < 20'000; ++i)
+    text += "0.0.0.0 tracker" + std::to_string(i) + ".example\r\n";
+  lab t({}, text + "192.0.2.77 printer\r\n");
+  dns::system_resolver asked(t.port, t.loop, t.chance, t.files());
+  // The last number of the address that is found while no memory of `from` bytes is there.
+  const auto found_without = [&](std::size_t from) {
+    refused_from = from;
+    const dns::system_result found = t.resolve(asked, "printer");
+    refused_from = 0;
+    return found.code == status::ok ? found.v4(0).value & 0xff : 0;
+  };
+  const std::size_t piece = 4096; // of the table
+  CHECK_EQ(found_without(piece), 77u);
+  CHECK_EQ(found_without(piece), 77u);
+  CHECK_EQ(asked.files_stats().failed, 0u);
+
+  // A newer file is seen also while the table waits for memory.
+  t.file.write(text + "192.0.2.78 printer\r\n");
+  t.clock.by = seconds(2);
+  CHECK_EQ(found_without(piece), 77u);
+  CHECK_EQ(asked.files_stats().failed, 1u);
+  t.clock.by = seconds(4);
+  CHECK_EQ(found_without(0), 78u);
+
+  t.file.write("192.0.2.79 printer\r\n");
+  t.clock.by = seconds(6);
+  CHECK_EQ(found_without(1), 78u); // not even for a short text
+  CHECK_EQ(asked.files_stats().failed, 2u);
+  t.clock.by = seconds(8);
+  CHECK_EQ(found_without(0), 79u);
+  // Now that a short file is in use, there is none for what a file is read with.
+  t.file.write("192.0.2.80 printer\r\n");
+  t.clock.by = seconds(9);
+  CHECK_EQ(found_without(1), 79u);
+  CHECK_EQ(asked.files_stats().failed, 3u);
 }
 
 TEST_CASE(

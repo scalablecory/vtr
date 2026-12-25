@@ -44,7 +44,11 @@
   "filter": "a long hosts file is gone through in steps",
   "why": "a long file that is new is read"},
  {"file": "hal/windows/dns-windows/src/system_resolver.cpp", "preset": "windows-clang", "test": "dns_windows_test",
-  "from": "  const iphelper::name_settings names = names_();\n  this->hosts_.take(", "to": "  const iphelper::name_settings names = names_();\n  take(names);\n  this->hosts_.take(",
+  "from": "  const iphelper::name_settings names = names_();\n  this->take_hosts(", "to": "  const iphelper::name_settings names = names_();\n  take(names);\n  this->take_hosts(",
   "filter": "reload takes everything anew",
-  "why": "a reload that throws changes nothing"}
+  "why": "a reload that throws changes nothing"},
+ {"file": "hal/windows/dns-windows/src/system_resolver.cpp", "preset": "windows-clang", "test": "dns_windows_test",
+  "from": "  if (!this->hosts_.has_newer() &&", "to": "  if (!this->hosts_.loading() &&",
+  "filter": "without memory for its table",
+  "why": "a newer file is seen while the table of the old one waits for memory"}
 ]

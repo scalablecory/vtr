@@ -83,7 +83,7 @@ system_resolver::servers_text system_resolver::read_servers() const {
 
 void system_resolver::reload() {
   servers_text servers = read_servers();
-  hosts_.take(system_file(hosts_path_, files_error::hosts_unreadable));
+  take_hosts(system_file(hosts_path_, files_error::hosts_unreadable));
   files_stats_.read += 2;
   servers_ = std::move(servers);
   looked_ = now();
@@ -96,7 +96,7 @@ void system_resolver::look_again() {
   looked_ = now();
   if (system_file::look_at(servers_path_) != servers_.was)
     read_servers_again();
-  if (!hosts_.loading() && system_file::look_at(hosts_path_) != hosts_.was())
+  if (!hosts_.has_newer() && system_file::look_at(hosts_path_) != hosts_.was())
     open_hosts_again();
 }
 
@@ -121,7 +121,7 @@ void system_resolver::open_hosts_again() {
   try {
     system_file from(hosts_path_, files_error::hosts_unreadable);
     if (from.was != system_file::identity{}) {
-      hosts_.begin(std::move(from));
+      begin_hosts(std::move(from));
       return;
     }
   } catch (const failure&) {

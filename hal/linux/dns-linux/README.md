@@ -53,11 +53,13 @@ wait until it is read and its table made: 20 ms for 100,000 lines, in some thous
 of a few ten microseconds with the loop's other work between them. One of the waiting
 lookups does the steps; when it is canceled, another goes on, or the next. Old and new
 table are in memory together for that time. A shorter file is searched from its start and
-has no table.
+has no table, and the object holds one pointer for what it does without.
 
 A file that is gone or cannot be read at such a look leaves the old answers, counted in
-`files_stats().failed`: an editor may be about to put it back. `reload` takes a file that
-is gone for an empty one.
+`files_stats().failed`: an editor may be about to put it back. So does a hosts file whose
+text there is no memory for. When there is none for the table alone, each lookup searches
+the text whole, 2.65 ms for 100,000 lines, after it has tried again to go on with the
+table. `reload` takes a file that is gone for an empty one.
 
 ### Errors
 
@@ -69,8 +71,8 @@ How a lookup ended is a value, `result::code`. What is thrown:
   throws `io_failure` (`no_chance`) for a source of chance that gives nothing, and what
   `uring` throws when neither an IPv6 nor an IPv4 socket can be opened. Where the machine
   is only short of descriptors or memory, that is not taken for a lack of IPv6.
-- `resolve`: `out_of_space` for a coroutine frame, and `std::bad_alloc` while there is a
-  new hosts file and no memory for it. The next lookup tries again where that one ended.
+- `resolve`: `out_of_space` for a coroutine frame, and `std::bad_alloc` when the servers'
+  file is new and there is no memory for its text.
 
 ## Limits and frames
 
@@ -84,7 +86,7 @@ How a lookup ended is a value, `result::code`. What is thrown:
   does a name without an address of the kind asked for, so that the two addresses of
   `printer` are of one machine.
 - Each file up to `system_resolver::max_file`, 8 MiB.
-- The object is 5408 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
+- The object is 5304 bytes on x86-64 (`dns_linux_test` holds it), and has buffers of 4096
   bytes, one for each lookup that waits for a server. An answer over TCP has to fit into
   one.
 - Frames of a lookup that waits for a server, x86-64, by `tools/frames/frames.py`: 5,016
@@ -117,10 +119,11 @@ How a lookup ended is a value, `result::code`. What is thrown:
 
 ## Verification
 
-- `dns_linux_test` (20 cases), in a network namespace of its own with two scripted servers
+- `dns_linux_test` (21 cases), in a network namespace of its own with two scripted servers
   on kernel sockets: which source answers which name; files that change, vanish, cannot be
-  read or are too long; a long hosts file taken in steps; a dead first server; the limit
-  and the token; TCP; `dns::connector`; an object that goes before its lookup.
+  read or are too long; a long hosts file taken in steps, and without memory; a dead first
+  server; the limit and the token; TCP; `dns::connector`; an object that goes before its
+  lookup.
 - `dns_linux_search_test` (12 cases), in the same network: which names the servers are
   asked for, in which order, and what ends the search.
 - `dns_linux_family_test` (7 cases): a process whose kernel refuses IPv6 sockets (a

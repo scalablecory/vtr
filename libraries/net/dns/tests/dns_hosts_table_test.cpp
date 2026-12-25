@@ -98,6 +98,10 @@ text_file file_of(int number, std::string text) {
 }
 
 using followed = dns::followed_hosts<text_file>;
+using dns::hosts_step;
+// A program with a short file has its text, which file it is, and one pointer.
+static_assert(sizeof(followed) <=
+              sizeof(std::string) + sizeof(text_file::identity) + sizeof(void*));
 
 void load(followed& hosts) {
   while (hosts.loading())
@@ -113,7 +117,7 @@ bool throws(const auto& call, dns::files_error code) {
   return false;
 }
 bool has(const followed& hosts, std::string_view name) {
-  return hosts.names().find(name, family::ipv4).code == status::ok;
+  return hosts.find(name, family::ipv4).code == status::ok;
 }
 
 } // namespace
@@ -257,30 +261,117 @@ TEST_CASE("dns hosts table: a step without memory may be tried again") {
 }
 
 TEST_CASE("dns followed hosts: the old names hold until the new file is read and gone through") {
-  followed hosts(secret);
+  followed hosts;
   CHECK(!hosts.loading());
-  hosts.take(file_of(1, "192.0.2.1 old\n"));
+  CHECK(!has(hosts, "old"));
+  hosts.take(file_of(1, "192.0.2.1 old\n"), secret);
   CHECK(!hosts.loading());
   CHECK(has(hosts, "old"));
-  hosts.begin(file_of(2, blocking_list(3000)));
+  hosts.begin(file_of(2, blocking_list(3000)), secret);
   std::size_t ends = 0, steps = 0;
   for (; hosts.loading(); ++steps) {
+    CHECK(hosts.has_newer());
     CHECK(has(hosts, "old"));
     CHECK(hosts.was().number == 1);
-    ends += hosts.step() ? 1 : 0;
+    ends += hosts.step() == hosts_step::read ? 1 : 0;
   }
   CHECK_EQ(ends, 1u);
   CHECK(steps > 10);
+  CHECK(!hosts.has_newer());
   CHECK(hosts.was().number == 2);
+  CHECK(has(hosts, "printer"));
+  CHECK(!has(hosts, "old"));
+
+  // From a long one to a short one, and back.
+  hosts.begin(file_of(3, "192.0.2.1 old\n"), secret);
+  CHECK(has(hosts, "printer"));
+  CHECK(hosts.step() == hosts_step::read);
+  CHECK(!hosts.loading());
+  CHECK(hosts.was().number == 3);
+  CHECK(has(hosts, "old"));
+  CHECK(!has(hosts, "printer"));
+  hosts.take(file_of(4, blocking_list(3000)), secret);
+  load(hosts);
   CHECK(has(hosts, "printer"));
   CHECK(!has(hosts, "old"));
 }
 
+TEST_CASE("dns followed hosts: a long file without memory for its table is searched whole, and "
+          "has its table once there is memory") {
+  const std::string text = blocking_list(3000);
+  std::size_t refused = 0;
+  for (std::size_t nth = 1; nth < 40; ++nth) {
+    followed hosts;
+    hosts.take(file_of(1, "192.0.2.1 old\n"), secret);
+    hosts.take(file_of(2, text), secret); // read, with its table still to be made
+    fails_at = allocations + nth;
+    hosts_step how = hosts_step::done;
+    while (hosts.loading() && how == hosts_step::done)
+      how = hosts.step();
+    fails_at = 0;
+    CHECK(has(hosts, "printer"));
+    CHECK(!has(hosts, "old"));
+    CHECK(hosts.was().number == 2);
+    CHECK(!hosts.has_newer()); // so that a file newer than this one is looked for
+    if (how == hosts_step::no_memory) {
+      ++refused;
+      CHECK(hosts.loading());
+      if (nth % 2 == 0) { // a newer one, that cannot be read, leaves it as it is
+        text_file bad = file_of(3, text);
+        bad.fails_after = 0;
+        hosts.begin(bad, secret);
+        CHECK(throws<io_failure>([&] { hosts.step(); }, dns::files_error::hosts_unreadable));
+        hosts.give_up();
+        CHECK(has(hosts, "printer"));
+      }
+      load(hosts);
+      CHECK(has(hosts, "printer"));
+      CHECK(has(hosts, "tracker2999.example"));
+      CHECK(!has(hosts, "tracker3000.example"));
+    }
+  }
+  CHECK(refused > 10);
+}
+
+TEST_CASE("dns followed hosts: without memory to read a file the old names stay") {
+  std::size_t refused = 0;
+  for (const bool old_is_long : {false, true})
+    for (const bool now : {false, true})
+      for (std::size_t nth = 1; nth < 4; ++nth) {
+        followed hosts;
+        hosts.take(file_of(1, old_is_long ? blocking_list(3000) : "192.0.2.1 printer\n"), secret);
+        load(hosts);
+        text_file from = file_of(2, "192.0.2.1 new\n#" + std::string(20'000, '#'));
+        bool failed = false;
+        fails_at = allocations + nth;
+        try {
+          if (now)
+            hosts.take(std::move(from), secret);
+          else
+            hosts.begin(std::move(from), secret);
+          while (hosts.has_newer() && hosts.step() == hosts_step::done) {
+          }
+        } catch (const std::bad_alloc&) {
+          failed = true;
+          hosts.give_up();
+        }
+        fails_at = 0;
+        refused += failed ? 1 : 0;
+        if (!failed)
+          continue;
+        CHECK(!hosts.loading());
+        CHECK(hosts.was().number == 1);
+        CHECK(has(hosts, "printer"));
+        CHECK(!has(hosts, "new"));
+      }
+  CHECK(refused >= 6);
+}
+
 TEST_CASE("dns followed hosts: a short file is there after one step, and keeps no more memory "
           "than its text") {
-  followed hosts(secret);
-  hosts.begin(file_of(1, "192.0.2.1 new\n"));
-  CHECK(hosts.step());
+  followed hosts;
+  hosts.begin(file_of(1, "192.0.2.1 new\n"), secret);
+  CHECK(hosts.step() == hosts_step::read);
   CHECK(!hosts.loading());
   CHECK(has(hosts, "new"));
   text_file from = file_of(2, std::string(100, '#'));
@@ -291,17 +382,17 @@ TEST_CASE("dns followed hosts: a short file is there after one step, and keeps n
 }
 
 TEST_CASE("dns followed hosts: a file that fails, or is too long, leaves the old names") {
-  followed hosts(secret);
-  hosts.take(file_of(1, "192.0.2.1 old\n"));
+  followed hosts;
+  hosts.take(file_of(1, "192.0.2.1 old\n"), secret);
   text_file bad = file_of(2, blocking_list(3000));
   bad.fails_after = 20'000;
-  hosts.begin(bad);
-  CHECK(!hosts.step());
+  hosts.begin(bad, secret);
+  CHECK(hosts.step() == hosts_step::done);
   CHECK(throws<io_failure>([&] { hosts.step(); }, dns::files_error::hosts_unreadable));
   hosts.give_up();
   CHECK(!hosts.loading());
   CHECK(has(hosts, "old"));
-  CHECK(throws<io_failure>([&] { hosts.take(bad); }, dns::files_error::hosts_unreadable));
+  CHECK(throws<io_failure>([&] { hosts.take(bad, secret); }, dns::files_error::hosts_unreadable));
   CHECK(has(hosts, "old"));
   CHECK(!hosts.loading());
 
@@ -310,24 +401,24 @@ TEST_CASE("dns followed hosts: a file that fails, or is too long, leaves the old
   full.part = 1 << 20;
   text_file over = file_of(4, full.text + '#');
   over.part = 1 << 20;
-  CHECK(throws<out_of_space>([&] { hosts.take(over); }, dns::files_error::too_large));
+  CHECK(throws<out_of_space>([&] { hosts.take(over, secret); }, dns::files_error::too_large));
   CHECK(hosts.was().number == 1);
-  hosts.take(full);
+  hosts.take(full, secret);
   load(hosts);
   CHECK(hosts.was().number == 3);
 }
 
 TEST_CASE("dns followed hosts: a file taken now is in place of one that was loading") {
-  followed hosts(secret);
-  hosts.begin(file_of(1, blocking_list(3000)));
+  followed hosts;
+  hosts.begin(file_of(1, blocking_list(3000)), secret);
   hosts.step();
-  hosts.take(file_of(2, "192.0.2.1 now\n"));
+  hosts.take(file_of(2, "192.0.2.1 now\n"), secret);
   CHECK(!hosts.loading());
   CHECK(has(hosts, "now"));
-  hosts.take(file_of(3, blocking_list(3000))); // read, with its table still to be made
+  hosts.take(file_of(3, blocking_list(3000)), secret); // read, with its table still to be made
   CHECK(hosts.loading());
   CHECK(has(hosts, "now"));
-  CHECK(!hosts.step());
+  CHECK(hosts.step() == hosts_step::done);
   load(hosts);
   CHECK(has(hosts, "printer"));
 }

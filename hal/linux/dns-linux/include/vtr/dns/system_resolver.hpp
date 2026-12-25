@@ -97,7 +97,9 @@ using system_resolver_base =
 
 // The resolver, with its sockets, its buffers and the two files' text. Its calls are those of
 // machine_resolver.hpp: `resolve`, which gives a system_result, `flush`, `servers` and `stats`.
-// `resolve` throws std::bad_alloc too, when there is a new hosts file and no memory for it.
+// `resolve` throws std::bad_alloc too, when the servers' file is new and there is no memory for
+// it. Without memory for a new hosts file the old names stay, and it is counted as one that
+// cannot be read; without memory for the table alone a lookup searches the text whole.
 // Without any `nameserver` line the server is this machine, 127.0.0.1 (resolv.conf(5)).
 class system_resolver : public system_resolver_base {
 public:

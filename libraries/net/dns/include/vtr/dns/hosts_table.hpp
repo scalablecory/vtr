@@ -22,7 +22,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -125,8 +124,9 @@ public:
     VTR_ASSERT(text_.size() < std::size_t{1} << 31);
   }
 
-  // Whether `find` may be asked.
+  // Whether `find` may be asked. The text may be searched before (find_in_hosts).
   [[nodiscard]] bool ready() const noexcept { return doing_ == stage::ready; }
+  [[nodiscard]] std::string_view text() const noexcept { return text_; }
 
   // A part of the work until it is ready. Throws: std::bad_alloc, after which the same step may
   // be tried again.
@@ -241,11 +241,5 @@ private:
   detail::hosts_scan scan_;               // how far this pass is
   stage doing_ = stage::ready;
 };
-
-// known_here (hosts.hpp) with a table in place of the text.
-inline std::optional<result> known_here(std::string_view name, family kind,
-                                        const hosts_table& hosts, time::instant now) noexcept {
-  return detail::known_with(name, kind, now, [&] { return hosts.find(name, kind); });
-}
 
 } // namespace vtr::dns

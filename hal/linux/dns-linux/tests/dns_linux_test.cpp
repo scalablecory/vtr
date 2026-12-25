@@ -3,6 +3,7 @@
 #include "lab.hpp"
 
 #include <fcntl.h>
+#include <new>
 #include <sys/stat.h>
 #include <vtr/testing/panics.hpp>
 
@@ -14,8 +15,24 @@ namespace {
 
 // The README names the size; an arm64 Linux may have another.
 #if defined(__x86_64__)
-static_assert(sizeof(dns::system_resolver) <= 5408);
+static_assert(sizeof(dns::system_resolver) <= 5304);
 #endif
+
+// The smallest operator new of this program that there is no memory for (0: none).
+std::size_t refused_from = 0;
+
+} // namespace
+
+void* operator new(std::size_t size) {
+  if (refused_from == 0 || size < refused_from)
+    if (void* const made = std::malloc(size))
+      return made;
+  throw std::bad_alloc();
+}
+void operator delete(void* at) noexcept { std::free(at); }
+void operator delete(void* at, std::size_t) noexcept { std::free(at); }
+
+namespace {
 
 // A blocking list, whose table takes many steps.
 std::string blocking_list(std::string_view last) {
@@ -161,6 +178,44 @@ TEST_CASE("dns linux: a long hosts file that is there from the start, or reloade
   asked.reload();
   CHECK_EQ(t.say(asked, "printer"), "192.0.2.8");
   CHECK_EQ(asked.files_stats().read, 4u);
+}
+
+TEST_CASE("dns linux: a long hosts file without memory for its table is searched whole, and one "
+          "without memory for its text leaves the old answers, and is counted") {
+  lab t(blocking_list("192.0.2.7 printer\n"));
+  dns::system_resolver asked(t.ring, t.loop, t.chance, t.paths());
+  const auto said_without = [&](std::size_t from, std::string_view name) {
+    refused_from = from;
+    const std::string said = t.say(asked, name);
+    refused_from = 0;
+    return said;
+  };
+  const std::size_t piece = 4096; // of the table
+  CHECK_EQ(said_without(piece, "printer"), "192.0.2.7");
+  CHECK_EQ(said_without(piece, "tracker19999.example"), "0.0.0.0");
+  CHECK_EQ(asked.files_stats().failed, 0u);
+
+  // A newer file is seen also while the table waits for memory.
+  write(t.files.hosts(), blocking_list("192.0.2.8 printer\n"));
+  t.clock.by = seconds(2);
+  CHECK_EQ(said_without(piece, "printer"), "192.0.2.7");
+  CHECK_EQ(asked.files_stats().failed, 1u);
+  CHECK_EQ(asked.files_stats().read, 2u);
+  t.clock.by = seconds(4);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.8");
+  CHECK_EQ(asked.files_stats().read, 3u);
+
+  write(t.files.hosts(), "192.0.2.9 printer\n");
+  t.clock.by = seconds(6);
+  CHECK_EQ(said_without(1, "printer"), "192.0.2.8"); // not even for a short text
+  CHECK_EQ(asked.files_stats().failed, 2u);
+  t.clock.by = seconds(8);
+  CHECK_EQ(t.say(asked, "printer"), "192.0.2.9");
+  // Now that a short file is in use, there is none for what a file is read with.
+  write(t.files.hosts(), "192.0.2.10 printer\n");
+  t.clock.by = seconds(10);
+  CHECK_EQ(said_without(1, "printer"), "192.0.2.9");
+  CHECK_EQ(asked.files_stats().failed, 3u);
 }
 
 TEST_CASE("dns linux: a hosts file of the same size and time is seen to be another") {
