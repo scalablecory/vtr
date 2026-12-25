@@ -185,23 +185,61 @@ they are, and grows by nothing but the hook of its stack ("One addition to `nets
     step further: a name with N dots or more, which was not found as it is, goes through
     the list too. That is left out, since it sends whole names, every mistyped one among
     them, to other servers, and nobody wrote that down.
-  - **A suffix under `.local` finds only what the hosts file has: waits for the owner.**
+  - **Names under a listed suffix that ends in `.local` are asked of the servers, and of
+    them alone: a deviation from RFC 6762 3 (MUST) and 22.1 (SHOULD NOT) that the owner
+    accepted on 2026-12-25,** for names under a domain of the machine's own list only.
     Many companies have `corp.local`, and a Kubernetes cluster's domain is `cluster.local`
-    unless somebody changed it. So `db.shop` is found in a cluster with another domain,
-    and in most of them neither it nor `db.shop.svc.cluster.local` is: `system_resolver`
-    is of no use there. The question is whether names under a suffix of the machine's own
-    list, and only those, are asked of its servers.
-    - For it: RFC 6762 22.1 says SHOULD NOT, and why: servers have no useful answers to
-      give about `.local`. For a domain that the administrator put into the list they
-      have. A SHOULD NOT can be left for a weighed reason (RFC 2119), and systemd-resolved
-      does so.
-    - Against it: the RFC names no such exception, its appendix G advises against private
-      domains under `.local`, and the owner's rule is that what we send deviates from no
-      RFC.
-
-    Until then nothing is sent, and whoever needs such a network takes `dns::resolver`,
-    whose caller decides about `.local`. `grinder.local`, under no suffix, goes to no
-    server either way.
+    unless somebody changed it. Without this `system_resolver` finds neither `db.shop` nor
+    `db.shop.svc.cluster.local` there.
+    - **RFC 6762 3:** "Any DNS query for a name ending with ".local." MUST be sent to the
+      mDNS IPv4 link-local multicast address 224.0.0.251 (or its IPv6 equivalent
+      FF02::FB). [...] Implementers MAY choose to look up such names concurrently via
+      other mechanisms (e.g., Unicast DNS) and coalesce the results in some fashion." It
+      adds that a suffix of a search list, typed in or from DHCP, is no exception.
+    - **Why it is left here:** multicast would announce each such name to the local
+      network, and let every computer there answer for a cluster's services.
+    - **How the owner decided** (2026-12-25), in two questions of the PC lead. The first:
+      "may our DNS lookup send `.local` names to the machine's name servers when they fall
+      under a domain in the machine's own search settings, such as `cluster.local`? The
+      mDNS standard advises against it in general. I'd allow it for those listed domains
+      only." The answer: "yes you may send .local names". That question did not name the
+      MUST. The second said that RFC 6762 wants every such lookup sent by multicast, with
+      a name server allowed only as an extra, gave the choices below with their drawbacks,
+      and ended: "May our DNS lookup send `.local` names under the machine's listed search
+      domains to its name servers only, as a deliberate exception to that rule of RFC
+      6762?" The answer: "go with your recommendation", which was this one.
+    - Section 22.1 says SHOULD NOT, and why: servers have no useful answers to give about
+      `.local`. For a domain that somebody put into the machine's list they have.
+    - **The other choices.** Asking the servers and by multicast at once keeps to the
+      RFC's words, needs `mdns` in both resolvers, and has the two drawbacks named above.
+      Or nothing is sent, and whoever needs such a network takes `dns::resolver`, whose
+      caller decides about `.local`.
+    - **What counts as under a suffix:** whole labels, in any capitals, with or without a
+      dot at the end, by the list as it is at that moment. The name may be written whole
+      or completed. The hosts file comes first, and "no such name" is an answer, as for
+      every other name.
+    - **The suffix itself does not count** (Claude's reading). `cluster.local` has the
+      form of a computer's mDNS name, one label before `.local`. So a company's
+      `corp.local` that has an address of its own is not found, and `dns::resolver` is the
+      way out.
+    - **A suffix `local` opens nothing** (Claude's reading). Every computer's mDNS name is
+      under it, so it would send them all out, which is what 22.1 is about.
+    - **`grinder.local`, under no suffix, goes to no server.** It is refused at once under
+      `ndots:5` too, and `grinder.local.cluster.local` is asked of nobody (Claude's
+      reading).
+    - **Who can give a suffix.** On Windows the network can, by DHCP, and on Linux where a
+      DHCP client writes the file. A stranger's network that gives `corp.local` then hears
+      of the names under `corp.local` that the program asks for, and can answer them. It
+      hears of all names outside `.local` anyway, and can give `corp.example` to the same
+      end, so this adds little. It cannot get the names of the local network's computers,
+      because they are no names under a suffix that counts. That is acceptable: TLS tells
+      who is there.
+    - **What does not change.** `dns::known_here` refuses `.local` as before.
+      `net::resolver` has no list, and refuses it too. `dns::resolver` asks what its
+      caller says. `dns::connector` does as its resolver. `mdns` and `machine_name::find`
+      ask by multicast for one label under `.local`, and never for these names. A CNAME is
+      followed within the server's own answer, so a target under `.local` leads to no new
+      question. Reverse zones are never asked, as only addresses are looked up.
   - **Without IPv6** the sockets are IPv4 ones, and IPv6 servers are left out. The object
     finds that out once, when it is made: only "this kind of address does not exist here"
     counts, and too few descriptors do not.
@@ -394,7 +432,6 @@ Nothing here needs these. Each is better with them.
 | services over IPv6 alone | the table has room for one IPv4 address. A dual-stack one when `machine_name` gets the IPv6 socket |
 | stored leases for `dhcp6` | a feature of the client, not of this shape |
 | one question for equal lookups at the same time | a security item of phase 11d |
-| the servers' answers about a machine's own domain under `.local` | waits for the owner (item 10) |
 | Windows' rules for single domains (the policy table) | when somebody's VPN needs them: they are in the registry, or `DnsQueryEx` follows them |
 
 ### Order

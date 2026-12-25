@@ -17,5 +17,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   short steps while the lookups that need it wait.
 - Moved to `dns`, under the same names: `files_error.hpp` and `system_files_stats`, which
   `dns-windows` has too.
+- A name under a search domain that ends in `.local` is asked of the servers, so that the
+  services of a Kubernetes cluster are found. It was refused with `local_name`.
 - Known hazards (README): Whether there is IPv6 is found out once; A slow `/etc` stops the
-  loop; An answer is not proof; A file that is written in place can be read half.
+  loop; An answer is not proof; A file that is written in place can be read half; A search
+  domain that ends in `.local` is asked for, but not by its own name; Who writes the
+  search domains hears of the names under them.
