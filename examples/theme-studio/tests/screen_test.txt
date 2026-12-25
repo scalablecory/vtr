@@ -1,6 +1,8 @@
 the page asked for: p3, rec2020
 blue from the address: #0000ff, rgb(0, 0, 255)
-at first: display-p3, colors up to P3, a line and beyond sRGB, no line and no word, marks: false false
+the field's first pictures: 50, 300
+with the first: display-p3, colors up to P3, no line and no word, no line and no word, marks: false false
+with the second: display-p3, colors up to P3, a line and beyond sRGB, no line and no word, marks: false false
 typed: #16a34a, rgb(22, 163, 74), said: nothing
 beyond: display-p3, held as picked: true, said: Beyond sRGB. Screens with sRGB get HEX
 in the address: true

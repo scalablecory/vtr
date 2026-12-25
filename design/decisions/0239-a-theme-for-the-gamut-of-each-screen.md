@@ -68,18 +68,24 @@ Three things make this more than a second set of numbers:
   brings says so: "contrast 4.30 on a screen with fewer colors, needs 4.5". It must hold
   for the bytes too that sRGB has of the color, cut and then rounded to 24 bits. Not for
   the bytes of P3 itself: the alternative moved three times as many colors and by more
-  (below), for a rounding that an sRGB page meets on that screen as well.
+  (below), for a rounding that an sRGB page meets on that screen as well. The status
+  colors that the library chooses are 0.050 apart after each cut too: one that is not is
+  moved, after its rule, to the nearest shade that is. That is not a finding, and a color
+  that a program gives is not compared after a cut. The alternative, the check on every
+  kind of screen, refuses a program for two colors 0.03 apart on a screen that claims too
+  much.
 - **7. Close colors stay**: a role that comes out within 0.02 (Oklab, what an eye can just
   tell) of its color in the next narrower theme keeps that one, when it still meets all
   that it must. The themes differ where a person sees it, and not by a trace in each grey.
   A role that takes the color of another as it is (`like`) keeps it to the digit, so a
-  given color stays the one that was given. Between the roles of the library, two colors
-  that must be 0.050 apart may be 0.045 apart in a wider theme: the alternative moved a
-  given fill for a difference that nobody sees. A partner that the theme finds is as light
-  as in the narrower theme. Sought anew it was darker or lighter by more than 0.02 in 303
-  of 3,000 P3 themes, by up to 0.129 (0.034 for the seed that showed it): the nearest that
-  sRGB has to a seed has a slightly other hue, and the lightness at which the partner's
-  hue is strongest is sought in steps of 0.05, so a little hue could turn a whole step.
+  given color stays the one that was given. The library's rules aim at 0.055 between two
+  colors that must be 0.050 apart; a color of the narrower theme stays at 0.050: the
+  alternative moved a given fill for a difference that nobody sees. A partner that the
+  theme finds is as light as in the narrower theme. Sought anew it was darker or lighter
+  by more than 0.02 in 303 of 3,000 P3 themes, by up to 0.129 (0.034 for the seed that
+  showed it): the nearest that sRGB has to a seed has a slightly other hue, and the
+  lightness at which the partner's hue is strongest is sought in steps of 0.05, so a
+  little hue could turn a whole step.
 - **8. Sets keep their sRGB colors** in every theme: derived again, a lane that was blue
   on one screen was green on another. If they do not pass beside a wide color, the check
   says so.
@@ -303,13 +309,20 @@ inline constexpr theme::checked<look> colors;
   color and on its bytes. With the bytes of P3 asked for as well, 4.5 % of the P3 colors
   moved, 3,882 of them by 0.005 or more; without, 4,514 of the 6,000 palettes are short
   there, by up to 0.07 of 7.
-- **The distances after the cut**: 120 of 6,000 P3 palettes had a pair 0.048 apart for
-  0.050. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing
-  that one cut straight to sRGB kept (3,000 themes).
-- **Clang's step limit**: the hardest recipe found for Rec. 2020 compiles with 950,000
-  steps, below the default of 1,048,576; its checked theme takes 22 s of Clang and 12 s of
-  GCC. A plain one takes 2.9, 5.1 and 7.5 s of Clang for sRGB, P3 and Rec. 2020, and 1.5,
-  2.8 and 4.1 s of GCC (least of 3, load 4, without a sheet).
+- **The distances after the cut**: without item 6's last step, 346 of 6,000 P3 palettes
+  had a pair of status colors nearer than 0.050 after a cut to sRGB (6 %, the nearest
+  0.022), and of 6,000 for Rec. 2020 1,059 after one to sRGB (18 %, 0.023) and 714 after
+  one to P3 (12 %, 0.034). With it none has, although the colors are compared as sRGB cuts
+  them alone: of the wide ones among 80,000 random codes of Rec. 2020, each a seed at both
+  levels, none had a pair that only the cut to P3 brings too near. `danger` moved in 3 and
+  8 % of the palettes for P3 and Rec. 2020, `info` in 3 and 14 %, and nothing else but the
+  shades of the two. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing that one
+  cut straight to sRGB kept (3,000 themes).
+- **Clang's step limit**: of 8,000 recipes for Rec. 2020, the 32 whose longest parts take
+  the most time compile with 850,000 steps, and the hardest with sets with 950,000, below
+  the default of 1,048,576. That one's checked theme takes 18 s of Clang and 11 s of GCC.
+  A plain one takes 2.9, 5.8 and 8.8 s of Clang for sRGB, P3 and Rec. 2020, and 1.6, 3.6
+  and 5.6 s of GCC (least of 2, load 5, without a sheet).
 - **Footprint**: a program that reads one color of a P3 theme has that number and nothing
   of the library. A whole sheet is 1,753 bytes for sRGB, 2,957 with P3 and 3,969 with Rec.
   2020; the pixel adds 288.

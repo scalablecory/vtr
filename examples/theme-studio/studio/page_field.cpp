@@ -52,6 +52,33 @@ VTR_WASM_EXPORT(draw_field_wide) const float* draw_field_wide(double strength, i
   return wide_pixels;
 }
 
+// The rows that are not worked out yet, for the field, its lines and its words: with none
+// missing each of them is quick. Until then the page draws the field at a step, and none of the
+// others.
+VTR_WASM_EXPORT(field_missing) int field_missing() {
+  int out = 0;
+  for (int which = 0; gamut_of(which) < range; ++which)
+    out += field.missing(gamut_of(which));
+  return out + field.missing(range);
+}
+// Works out one row, first of what is missing now, then of what another range will need, and gives
+// how many are missing in all.
+VTR_WASM_EXPORT(field_ahead) int field_ahead() {
+  constexpr screen every[] = {screen::srgb, screen::p3, screen::rec2020};
+  int out = 0;
+  bool worked = false;
+  const auto look = [&](screen on) {
+    const int left = field.missing(on);
+    out += left != 0 && !worked ? field.work_ahead(on) : left;
+    worked = worked || left != 0;
+  };
+  look(range);
+  for (const screen each : every)
+    if (each != range)
+      look(each);
+  return out;
+}
+
 // Between a place of the field, in parts of its width and height, and a hue and a lightness.
 VTR_WASM_EXPORT(hue_at) double hue_at(double x) { return color_field::hue_at(x); }
 VTR_WASM_EXPORT(place_of) double place_of(double hue) { return color_field::place_of(hue); }

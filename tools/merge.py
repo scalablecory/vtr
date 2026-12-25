@@ -31,16 +31,21 @@ line.
 the tests of its users that carry its name run too, and prints the commands, a line for each
 word on each preset that has such a test. A component whose own tests do not all hold its name,
 or whose name is in more than MANY tests of others, is given by --component-set. `--words A,B`
-takes these in place of the components. Tests that a gate passed on these files, in any worktree of
-this repository, are left out ([gated]): tools/gate_record.py compares the content of all that
-they were built from, tools/ and every CMake file included, the build options and the machine. So
-it finds them mostly for a branch merged onto the very main that its worker had merged. --again
-leaves nothing out, nor does a run of a word that failed on this code before.
+takes these in place of the components. An application (examples/, platforms/) is tested on one
+preset, linux-asan, without its long tests: `ci.sh outer` has it on linux-gcc, and a note gives the
+commands of the rest; `-p` runs all of its tests on the presets named. Tests that a gate passed on
+these files, in any worktree of this repository, are left out ([gated]): tools/gate_record.py
+compares the content of all that they were built from, tools/ and every CMake file included, the
+build options and the machine. So it finds them mostly for a branch merged onto the very main that
+its worker had merged. --again leaves nothing out, nor does a run of a word that failed on this
+code before.
 
-With --run it runs them: one after another on a preset, the presets side by side, all under
-`nice`. A line for each preset and word as it ends, with every failure in full below it; at the
-end the skips that tools/known_skips.json knows here, which are no failures. A preset that
-another `tests --run` in this checkout is building refuses.
+With --run it runs them: word after word on a preset, each with -j tests at a time, the presets
+side by side, all under `nice`. It first says how long each preset will take, by the times that its
+build tree recorded, and which run is over 5 minutes (tools/merge_cost.py). A line for each preset
+and word as it ends, with every failure in full below it; at the end the skips that
+tools/known_skips.json knows here, which are no failures. A preset that another `tests --run` in
+this checkout is building refuses.
 
 `push` sends HEAD, or COMMIT, an ancestor of it: what was checked goes while newer merges stand
 on top of it, committed or not. It refuses when origin/main (fetched first) is no ancestor, a
@@ -416,12 +421,14 @@ def main(argv=None, root=ROOT):
     p.add_argument('message')
     p.add_argument('--trailer', metavar='LINE', help='default: $' + TRAILER)
     p = sub.add_parser('tests')
-    p.add_argument('-p', '--preset', default=merge_tests.PRESETS)
+    p.add_argument('-p', '--preset', metavar='PRESET[,PRESET]',
+                   help='default: %s, an application on %s alone' % (
+                       merge_tests.PRESETS, merge_tests.merge_cost.HOME))
     p.add_argument('--words')
     p.add_argument('--run', action='store_true')
     p.add_argument('--again', action='store_true', help='also what a gate passed on these files')
     p.add_argument('-j', '--jobs', type=check.positive, default=4,
-                   help='compilers at a time, for each preset')
+                   help='compilers, then tests, at a time, for each preset')
     p = sub.add_parser('push')
     p.add_argument('commit', nargs='?')
     p.add_argument('--dry-run', action='store_true')

@@ -24,7 +24,8 @@ when the page says so.
   A snippet can be pasted back, spaced and commented as it now stands in somebody's code;
   what is no snippet of the studio is refused with its line and the reason.
 - The address holds the whole design, so a link is a theme. Undo and redo.
-- Everything can be done with the keyboard.
+- Everything can be done with the keyboard, and a screen reader gets the name and the
+  state of every control. A short guide opens from "How this works".
 
 ## Build and open it
 
@@ -35,7 +36,8 @@ python3 -m http.server --directory build/wasm/vtr/theme-studio/site
 
 The folder `site` is the whole page (580 KB, 120 when a server compresses it). A browser
 does not load a module from `file:`, so it needs a server, and any server of plain files
-will do.
+will do. After every change, build `theme_studio_site` again: the target `theme_studio` is
+the module alone, and leaves the page in `site` as it was.
 
 ## How it is made
 
@@ -102,25 +104,33 @@ sees it has P3.
 - The strength slider has the field up to nine tenths, and in the rest goes on to the most
   that the chosen colors have. Only near pure blue is that much more; elsewhere the last
   tenth does little or nothing.
-- Not there yet (`plan/phase-12o-theme-studio.md`): light above white, hello-web's
-  display, a guide on the page, and a check with a screen reader.
-- The first field over a gamut takes 170 to 190 ms to work out, and a line needs that of
-  its own gamut too; after that a field takes 10 ms, or 24 ms where it goes beyond P3, a
-  change of the theme 1 to 4 ms and its sheet up to 2.4 ms. While the field is dragged or
-  the strength slid, a frame's script took 7.4 ms or less (the median of each of twelve
-  runs of 220 frames), 15.6 ms at most, and no frame came late (Edge, headless, AMD Ryzen
-  9 5950X, 2026-12-25, load average 0.5 to 1.0).
+- What a screen reader gets of the page is tested, in one browser. How a certain one reads
+  it aloud is not: nobody has used the page with one yet.
+- Not there yet (`plan/phase-12o-theme-studio.md`): light above white, and hello-web's
+  display.
+- The first picture of the field is a coarse one, without its lines, and the fine one
+  follows. The module works a field out in rows, each when it is needed, and the page has
+  it do the rest between its frames, 10 ms at a time, or 4 while a slider moves. A load
+  holds the page for 24 ms with a color of sRGB, 38 ms with one of P3 and 50 ms with one
+  of Rec. 2020, the first picture included, and has the fine one 0.2 to 0.3 s after its
+  beginning. Another range holds it for 16 ms at most. Medians of five on a P3 screen
+  (Edge, headless, the machine below, 2026-12-25, at a load average of 10).
+- After that a field takes 10 ms, or 24 ms where it goes beyond P3, a change of the theme
+  1 to 4 ms and its sheet up to 2.4 ms. While the field is dragged or the strength slid, a
+  frame's script took 7.4 ms or less (the median of each of twelve runs of 220 frames),
+  15.6 ms at most, and no frame came late (Edge, headless, AMD Ryzen 9 5950X, 2026-12-25,
+  load average 0.5 to 1.0).
 
 ## Tests
 
 - `studio_core_test` (21 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures; the same of wide colors, and what each kind of
   screen shows of them.
-- `studio_field_test` (17 cases): over each gamut, a bound on the difference of
+- `studio_field_test` (20 cases): over each gamut, a bound on the difference of
   neighboring columns in every row, through the eyes of the color blind too; how strong
   the field is at each hue; that a color comes back from the knob to the bit, that the
   sliders reach pure blue, and that no picked color is beyond the gamut; the outlines; a
-  field on a screen with less.
+  field on a screen with less; that a row is worked out when it is needed, and not before.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.
@@ -138,9 +148,13 @@ sees it has P3.
   P3): the field, the lines and the sentence there, the previews as on another screen, the
   sheet and its switches, and a window that moves to a screen without P3, to one with
   Rec. 2020, and back.
-- Both have `tests/sliders.js`: each slider alone from end to end, and that the knob goes
-  along the field as the hue's handle goes along its slider, and otherwise stays, and so
-  does the strength's handle.
+- `theme_studio_keys_test` (the same way): the page with real keys alone, and what the
+  browser tells a screen reader (its accessibility tree) of every control in nine states
+  of the page: that none is missing, or without a name or a state. That each stop of the
+  Tab key is seen, and where the focus goes after each step.
+- The first two have `tests/sliders.js`: each slider alone from end to end, and that the
+  knob goes along the field as the hue's handle goes along its slider, and otherwise
+  stays, and so does the strength's handle.
 - `studio_link_fuzz`: what `read_link` and `read_color` take, they write and read back
   unchanged.
 - `studio_paste_fuzz`: the same for `read_snippet`, and every refusal has a line of the

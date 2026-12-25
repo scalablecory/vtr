@@ -185,27 +185,40 @@ template <class Color>
 constexpr color::color<color::oklab, double> sight_of(const Color& value, vision who) noexcept {
   return sight<typename screens_of<Color>::linear>(value.template as<color::srgb_linear>(), who);
 }
+// The same on screen 0, which has the colors of the type, or on 1, which cuts them to sRGB.
+template <class Color>
+constexpr color::color<color::oklab, double>
+sight_on(int screen, const color::color<color::srgb_linear, double>& light, vision who) noexcept {
+  if (screen == 1)
+    return sight(color::clip(light), who);
+  return sight<typename screens_of<Color>::linear>(light, who);
+}
 
-// The same for every vision, worked out once for a color compared with many.
-struct sights {
-  static constexpr int kinds = 4;
+// The same for every vision, worked out once for a color compared with many: on screen 0 of
+// sight_on, or with two `Screens` on both, one after the other.
+template <int Screens>
+struct sights_on {
+  static constexpr int kinds = 4, count = kinds * Screens;
   static constexpr vision each[kinds] = {vision::normal, vision::protan, vision::deutan,
                                          vision::tritan};
 
-  color::color<color::oklab, double> by[kinds]{};
+  color::color<color::oklab, double> by[count]{};
 
-  constexpr sights() = default;
-  constexpr explicit sights(const color::color<color::srgb_linear, double>& light) noexcept {
+  constexpr sights_on() = default;
+  constexpr explicit sights_on(const color::color<color::srgb_linear, double>& light) noexcept
+    requires(Screens == 1)
+  {
     for (int i = 0; i < kinds; ++i)
       by[i] = sight(light, each[i]);
   }
   template <shown_color Color>
-  constexpr explicit sights(const Color& value) noexcept {
+  constexpr explicit sights_on(const Color& value) noexcept {
     const auto light = value.template as<color::srgb_linear>();
-    for (int i = 0; i < kinds; ++i)
-      by[i] = sight<typename screens_of<Color>::linear>(light, each[i]);
+    for (int i = 0; i < count; ++i)
+      by[i] = sight_on<Color>(i / kinds, light, each[i % kinds]);
   }
 };
+using sights = sights_on<1>;
 
 // The distance to the vision that tells the two apart worst.
 constexpr double least_distance(const sights& a, const sights& b) noexcept {

@@ -65,9 +65,15 @@ Claude's reading:
         from their colors measured, and the hardest theme within Clang's step limit;
         - [x] each contrast holds in the 24 bits that sRGB has of a wide color
           (`theme_wide_test`);
-        - [ ] a contrast can end 1 % short where a screen of 8 bits rounds a color in P3,
-          and a pair can be 0.048 apart for 0.050 after a cut to sRGB (the README's Known
-          hazards);
+        - [x] the library's status colors stay 0.050 apart for every vision where a screen
+          cuts them (`theme_wide_test`; before, 6 to 18 % of the palettes had a pair nearer
+          than that, down to 0.022);
+          - [ ] a color that a program gives, and a role of its own that is `clear_of`
+            others, are compared on their own kind of screen only (a Known hazard);
+        - [ ] a contrast can end 1 % short where a screen of 8 bits rounds a color in P3
+          (a Known hazard);
+        - [x] the object target in `theme`'s CMake that is never built stays: a gate refuses
+          a changed source without a compile command, and its two files must not compile;
       - [x] the sheet of an sRGB theme in `oklch()`, as it was before it was rounded to 24
         bits (items 11 to 13), with its switch on the page (part of item 25);
       - [x] the sheet with wide colors, and the options `rec2020_on_hdr` and `wide_pixel`
@@ -91,10 +97,15 @@ Claude's reading:
       and no frame came late;
       - [ ] style, layout and paint each on its own: the time between frames holds them,
         and a graphics card's work on a visible window is in none of it;
-      - [ ] the first field over a gamut takes 170 to 190 ms, one late moment at the start
-        and at each change of the range: first in line, since the range is dragged;
-      - [ ] `derive_wide` measured again in a quiet window, now that it holds each contrast
-        in the bytes of sRGB: about a tenth (P3) and a sixth (Rec. 2020) slower at a load.
+      - [x] the first field comes in two pictures, a coarse one and the fine one, worked out
+        between the frames: a load holds the page for 24 to 50 ms, a change of the range for
+        16 at most (2026-12-25, load 10). Before, it was 335 to 490 and 167: the 170 to 190
+        that stood here was one field alone, and a load worked out two or three. A strength
+        slid from the first moment on misses one frame while the rest is worked out;
+      - [ ] `derive_wide` measured again in a quiet window, now that it keeps the status
+        colors apart after a cut: before that it took 482.6 us for P3 and 683.2 for Rec.
+        2020 (2026-12-25, linux-clang, load about 1), and holding each contrast in the
+        bytes of sRGB had made it 11 and 16 % slower.
 
   What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;
@@ -159,8 +170,14 @@ Claude's reading:
 - [ ] Usable by people:
   - [x] the keyboard; the page wears the theme of the seeds, which the library's own
     checks hold to its contrasts;
-  - [ ] a check with a screen reader;
-  - [ ] a short guide on the page.
+  - [x] every control has a name and a state that a screen reader gets, read from the
+    browser's own accessibility tree, and the whole page used with real keys
+    (`theme_studio_keys_test`, `tools/browser/tree.js`);
+    - [ ] a person with a screen reader has not used it: how one reads it aloud, and whether
+      the order makes sense to who only hears it, no test here can say;
+  - [x] a short guide on the page ("How this works").
+  - [ ] the target `theme_studio` builds the whole page, not the module alone: the obvious
+    command left an old page in `site/`, and it was served (2026-12-25).
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when

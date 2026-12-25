@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The studio without a pointer and without sight</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1366px; height: 650px }</style>
+<iframe id="page" src="/index.html#seed=6d28d9&amp;harmony=triad"></iframe>
+<script type="module">
+// Real keys, and what the browser tells a screen reader of the page (/_test/tree.js). How a certain
+// screen reader says it is not tested.
+import { report, until } from "/_test/page.js";
+import { connect } from "/_test/tree.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`);
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
+const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+const { tree, press, type } = await connect();
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+
+// What can be used, each in a line: its role, name and value, and the states that it has.
+const useful = new Set(["button", "checkbox", "combobox", "radio", "slider", "tab", "textbox"]);
+const shownStates = ["checked", "pressed", "selected", "disabled", "expanded", "hasPopup", "invalid"];
+const lineOf = ({ role, name, value, states }) => {
+  const said = shownStates.filter((each) => each in states && states[each] !== "false" && states[each] !== false || each === "expanded" && each in states)
+    .map((each) => (states[each] === true || states[each] === "true" ? each : `${each} ${states[each]}`));
+  return `  ${role} "${name}"${value === undefined || value === "" ? "" : ` = ${value}`}${said.length ? ` (${said.join(", ")})` : ""}`;
+};
+const mustSay = { checkbox: "checked", radio: "checked", tab: "selected", combobox: "expanded" };
+let known = new Set();
+// Lists what is not as it was in the last list, and what a control lacks.
+async function look(where) {
+  await drawn();
+  const nodes = (await tree(page)).filter(({ role }) => useful.has(role));
+  const there = [...page.document.querySelectorAll("button, input, select, textarea, [role=button], [role=slider]")]
+    .filter((each) => each.checkVisibility({ visibilityProperty: true }) && !each.closest("[aria-hidden=true]"));
+  const mute = nodes.filter(({ role, name, value, states }) => name.trim() === "" || (mustSay[role] && !(mustSay[role] in states)) ||
+    (role === "slider" && !/[a-z]/i.test(String(value))));
+  const now = nodes.map(lineOf);
+  say(where, `every control is there: ${nodes.length === there.length}, without a name or a state: ${mute.length}`);
+  lines.push(...now.filter((each) => !known.has(each)));
+  known = new Set(now);
+}
+const at = () => {
+  const on = page.document.activeElement;
+  return on.getAttribute("aria-label") ?? (on.id || on.textContent.trim());
+};
+const key = async (name, times = 1, more) => {
+  for (let i = 0; i < times; ++i) await press(name, more);
+  await drawn();
+};
+// Goes on with the Tab key until `what` has the focus.
+const tabTo = async (what, more) => {
+  for (let i = 0; i < 60; ++i) {
+    await key("Tab", 1, more);
+    if (page.document.activeElement.matches(what)) return;
+  }
+  throw new Error(`the Tab key does not come to ${what}`);
+};
+const snippet = () => find("#output").textContent;
+
+await look("at first");
+
+// Every stop of the Tab key, and that each is seen.
+frame.focus();
+const stops = [];
+let unseen = 0;
+for (;;) {
+  await key("Tab");
+  const on = page.document.activeElement;
+  if (stops.length > 60 || !document.hasFocus() || document.activeElement !== frame || on === page.document.body) break;
+  stops.push(at());
+  const ring = page.getComputedStyle(on), around = on.closest("label");
+  if (ring.outlineStyle === "none" && (!around || page.getComputedStyle(around).outlineStyle === "none")) unseen += 1;
+}
+say("the Tab key stops at", stops.join(" | "));
+say("without a ring", unseen);
+
+// The guide.
+page.document.body.tabIndex = -1;
+page.document.body.focus();
+await tabTo("#how");
+await key("Enter");
+const guide = () => find("#guide").matches(":popover-open");
+say("the guide", `open: ${guide()}, at: ${at()}`);
+await look("with the guide");
+await key("Escape");
+say("Escape", `open: ${guide()}, at: ${at()}`);
+await key("Space");
+await key("Tab");
+say("Tab from the guide", at());
+await key("Tab", 1, { shift: true });
+await key("Escape");
+if (guide()) throw new Error("the guide stays open");
+
+// A color, typed and moved.
+await tabTo("#hex");
+await key("End");
+await key("ArrowLeft", 7, { shift: true });
+await type("#0f766e");
+await key("Enter");
+say("typed", snippet().match(/from\(0x[0-9a-f]{6}/)[0]);
+await key("Tab", 1, { shift: true });
+await key("ArrowRight", 3);
+await key("ArrowUp");
+say("the field, moved", find("#knob").getAttribute("aria-valuetext"));
+await tabTo("#strength");
+const strength = () => find("#strength").getAttribute("aria-valuetext"), before = strength();
+await key("ArrowLeft", 5);
+say("the strength, moved", `from ${before} to ${strength()}`);
+await look("the strength has the keyboard");
+await tabTo("#harmony input");
+await key("ArrowRight");
+say("the second color", find("#harmony :checked + i + span").textContent);
+
+// Undo as far as it goes, and all the way back.
+await tabTo("#undo", { shift: true });
+for (let i = 0; i < 30 && !find("#undo").disabled; ++i) await key("Enter");
+say("all undone", `${page.location.hash.slice(0, 13)}, at: ${at()}`);
+for (let i = 0; i < 30 && !find("#redo").disabled; ++i) await key("Enter");
+say("all done again", `at: ${at()}`);
+
+// A part gets a color of its own, and gives it back.
+await tabTo('[data-form="0"] .view:not([hidden]) .part');
+await key("ArrowDown", 5);
+await key("Enter");
+say("a part", `${at()}. ${find("#told").textContent}`);
+await look("a part is chosen");
+await tabTo("#lightness", { shift: true });
+await key("ArrowLeft", 3);
+say("changed", snippet().includes(".with(theme::light, accent, "));
+await tabTo("#take-back");
+await key("Enter");
+say("taken back", `${!snippet().includes(".with(theme::light")}, at: ${at()}`);
+await tabTo("#lightness", { shift: true });
+await key("ArrowLeft", 3);
+await tabTo("#output button");
+await key("Tab", 1);
+const last = [...page.document.querySelectorAll("#output button")].at(-1);
+last.focus();
+await key("Enter");
+say("taken back at its line", `${!snippet().includes(".with(theme::light")}, at: ${at()}`);
+
+// A note, from its mark and from the list.
+page.location.hash = "#seed=6d28d9&harmony=triad";
+await until(() => find('[data-form="1"] .mark'), "a mark");
+page.document.body.focus();
+await tabTo(".mark");
+const from = at(), open = () => find("#say").matches(":popover-open");
+await key("Enter");
+say("a mark", `${from} Open: ${open()}, at: ${at()}`);
+await look("a note is open");
+await key("Tab", 2);
+say("Tab from the note", at());
+await key("Tab", 1, { shift: true });
+await key("Escape");
+say("Escape", `open: ${open()}, at the mark: ${at() === from}`);
+await tabTo("#notes button");
+await key("Enter");
+await key("Enter");
+say("mended", `${find("#told").textContent} At: ${at()}`);
+
+// The rest of the page.
+await tabTo("#paste", { shift: true });
+await key("Enter");
+await look("to paste");
+await type("no snippet");
+await key("Tab");
+await key("Enter");
+say("refused", `${find("#paste-why").textContent} At: ${at()}`);
+await look("refused");
+await key("Escape");
+say("Escape", `at: ${at()}`);
+await tabTo("#tab-cpp", { shift: true });
+await key("ArrowRight");
+await look("the sheet");
+await tabTo("#eyes", { shift: true });
+await tabTo("#tab-form", { shift: true });
+await key("ArrowLeft");
+await look("the chart");
+await tabTo(".plot");
+await key("ArrowLeft");
+say("a month back", find(".plot").getAttribute("aria-valuetext"));
+await report(true, lines.join("\n") + "\n");
+</script>

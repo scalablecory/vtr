@@ -15,6 +15,7 @@ import cmake_tests  # a preset's tests, without a configure
 import gate  # the component of a file
 import gate_record  # what a gate passed
 import known_skips
+import merge_cost
 from merge_state import (GOOD, MAIN, REFUSED, base_of, changed, code_of, content, load, out, save,
                          say, state_path)
 from mutate import proven
@@ -27,30 +28,47 @@ PRESETS = 'windows-clang,linux-clang,linux-asan,linux-aarch64'
 MANY = 40
 
 
-def plan_tests(root, components, words, presets):
+def tests_of(preset, dirs, name, directory, notes):
+    """(the options of `check.py test`, the tests) of a component; `dirs`: cmake_tests.test_dirs
+    of the preset."""
+    word = name.replace('-', '_')
+    own = {t for t, d in dirs.items() if (d + '/').startswith(directory + '/')}
+    hits = {t for t in dirs if word.lower() in t.lower()}
+    options = ['--like', word] if hits else []
+    if len(hits - own) > MANY:
+        notes.append('[note] %s: "%s" is in %d tests of others, too many to mean it: '
+                     'only its own %d run' % (preset, word, len(hits - own), len(own)))
+        options, hits = [], set()
+    if own - hits:
+        options += ['--component-set', name]
+    return options, own | hits
+
+
+def plan_tests(root, components, words, presets, every=False):
     """([(preset, word, the options of `check.py test`, its tests)], lines to say).
-    `components`: {name: directory}."""
+    `components`: {name: directory}. `every`: an application too on each of the presets, with
+    all its tests."""
     commands, notes = [], []
-    met = set()
+    dirs = {p: cmake_tests.test_dirs(p, root) for p in presets}
+    left_out = merge_cost.labelled(root)
+    met, runs = set(), {}  # {(preset, component): (options, tests)}
+    for name, directory in components.items():
+        found = {p: tests_of(p, dirs[p], name, directory, notes) for p in presets}
+        found = {p: r for p, r in found.items() if r[1]}
+        met.update([name] if found else [])
+        if found and not every and directory.startswith(merge_cost.APPLICATIONS):
+            one, lines = merge_cost.application(name, found, left_out)
+            found = {one[0]: one[1:]} if one else {}
+            notes += lines
+        runs.update({(p, name): r for p, r in found.items()})
     for preset in presets:
-        dirs = cmake_tests.test_dirs(preset, root)
         here = []  # [(word, options, its tests)]
         for word in words:
-            here.append((word, ['--like', word], {t for t in dirs if word.lower() in t.lower()}))
+            here.append((word, ['--like', word],
+                         {t for t in dirs[preset] if word.lower() in t.lower()}))
             met.update([word] if here[-1][2] else [])
-        for name, directory in components.items():
-            word = name.replace('-', '_')
-            own = {t for t, d in dirs.items() if (d + '/').startswith(directory + '/')}
-            hits = {t for t in dirs if word.lower() in t.lower()}
-            met.update([name] if own | hits else [])
-            options = ['--like', word] if hits else []
-            if len(hits - own) > MANY:
-                notes.append('[note] %s: "%s" is in %d tests of others, too many to mean it: '
-                             'only its own %d run' % (preset, word, len(hits - own), len(own)))
-                options, hits = [], set()
-            if own - hits:
-                options += ['--component-set', name]
-            here.append((word, options, own | hits))
+        here += [(name.replace('-', '_'), *runs.get((preset, name), ([], set())))
+                 for name in components]
         # `json` runs what `web_json` would: the smallest go first.
         for one in sorted(here, key=lambda c: len(c[2])):
             if one[2] <= set().union(*(c[2] for c in here if c is not one)):
@@ -157,7 +175,8 @@ class Runner:
 
     def one(self, preset, word, options, chosen):
         log = os.path.join(os.path.dirname(state_path(self.root)), '%s-%s.log' % (preset, word))
-        env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=str(self.jobs))
+        env = dict(os.environ, CMAKE_BUILD_PARALLEL_LEVEL=str(self.jobs),
+                   CTEST_PARALLEL_LEVEL=str(self.jobs))
         begun = time.monotonic()
         with open(log, 'w', encoding='utf-8') as f:
             with self.lock:
@@ -215,7 +234,7 @@ def hold(root, presets):
 
 
 def tests(root, args):
-    presets = list(dict.fromkeys(p for p in args.preset.split(',') if p))
+    presets = list(dict.fromkeys(p for p in (args.preset or PRESETS).split(',') if p))
     for p in filter(absent_here, presets):
         print('[note] %s: its headers are not on this machine, so it is left out' % p)
     presets = [p for p in presets if not absent_here(p)]
@@ -230,7 +249,7 @@ def tests(root, args):
             return 0
         print('%d components differ from %s: %s' % (len(components), MAIN,
                                                     ', '.join(components)))
-    commands, notes = plan_tests(root, components, words, presets)
+    commands, notes = plan_tests(root, components, words, presets, every=bool(args.preset))
     for line in notes:
         print(line)
     code = content(root, code=True)
@@ -252,6 +271,8 @@ def tests(root, args):
         print('[REFUSED] another tests --run in this checkout builds %s' % ', '.join(taken))
         return REFUSED
     try:
+        for line in merge_cost.estimate(root, commands, args.jobs):
+            print(line, flush=True)
         return run_tests(root, code, commands, gated, presets, args.jobs)
     finally:
         for f in locks:
