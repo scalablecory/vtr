@@ -29,8 +29,9 @@ const harmonyWords = [
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
 ];
-// While the strength moves, the field is drawn at a part of its size: a pixel for so many.
-const coarse = 3;
+// While the strength moves, the field is drawn at a part of its size, a pixel for so many; and
+// at a smaller one until the module has worked out all of it.
+const coarse = 3, coarsest = 6;
 
 let module, words, briefs, forms;
 // What a person moves: the seed, the second color, or a role in form 0, 1 or 2 (both).
@@ -237,9 +238,11 @@ function placeKnob() {
   $("strength").setAttribute("aria-valuetext", `${Math.round(values[2])} percent${ends}`);
 }
 
-// The field depends on the strength, the range, the screen and the eyes alone.
+// The field depends on the strength, the range, the screen and the eyes alone. Until the module
+// has worked all of it out, it has few pixels and no lines.
 function drawField() {
-  const strength = Math.min(1, spot.strength), step = moving ? coarse : 1;
+  const whole = module.call("field_missing") === 0;
+  const strength = Math.min(1, spot.strength), step = !whole ? coarsest : moving ? coarse : 1;
   const key = `${screen} ${range} ${strength} ${step} ${lentEyes || eyes}`;
   if (fieldDrawn === key) return;
   fieldDrawn = key;
@@ -260,10 +263,19 @@ function drawField() {
   $("canvas").getContext("2d", { colorSpace, colorType: screen === 2 ? "float16" : "unorm8" }).putImageData(image, 0, 0);
 
   for (const gamut of [0, 1]) {
-    const line = module.ask("gamut_line", "", gamut, strength);
+    const line = whole ? module.ask("gamut_line", "", gamut, strength) : "";
     $(`line-${gamut}`).setAttribute("viewBox", `0 0 ${wide} ${high}`);
     for (const path of $(`line-${gamut}`).children) path.setAttribute("d", line);
   }
+}
+// Works out the rest of the field between the frames, a few milliseconds at a time, and then the
+// fields of the other ranges, so that the page waits for none of them.
+function workAhead() {
+  const waited = module.call("field_missing") !== 0, until = performance.now() + (moving ? 4 : 10);
+  let left = 0;
+  do left = module.call("field_ahead"); while (left !== 0 && performance.now() < until);
+  if (waited && module.call("field_missing") === 0) later();
+  if (left !== 0) setTimeout(workAhead);
 }
 
 // The person chose how far the colors go. One that goes farther comes with them.
@@ -281,10 +293,11 @@ function chooseRange(wanted) {
 
 // The words for what is beyond those lines, away from the knob; not when a sentence says it.
 function placeWords(said) {
+  said ||= module.call("field_missing") !== 0;
   for (const gamut of [0, 1]) {
     const at = (axis) => module.call("beyond_at", gamut, axis, spot.strength, spot.hue, spot.lightness);
-    const word = $(`word-${gamut}`), x = at(0);
-    word.hidden = said || x < 0;
+    const word = $(`word-${gamut}`), x = said ? -1 : at(0);
+    word.hidden = x < 0;
     if (word.hidden) continue;
     word.textContent = gamut === screen ? "beyond this screen" : `beyond ${gamutNames[gamut]}`;
     word.style.left = `${x * 100}%`;
@@ -966,3 +979,4 @@ draw();
 done.push(module.ask("link"));
 if (linked) history.replaceState(null, "", "#" + done[0]);
 drawUndo();
+setTimeout(workAhead);

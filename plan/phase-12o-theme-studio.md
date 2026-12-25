@@ -91,8 +91,9 @@ Claude's reading:
       and no frame came late;
       - [ ] style, layout and paint each on its own: the time between frames holds them,
         and a graphics card's work on a visible window is in none of it;
-      - [ ] the first field over a gamut takes 170 to 190 ms, one late moment at the start
-        and at each change of the range: first in line, since the range is dragged;
+      - [x] the first field comes in two pictures, a coarse one and the fine one, worked out
+        between the frames: a load holds the page for 24 to 50 ms (335 to 490 before), a
+        change of the range for 16 at most (167 before; 2026-12-25, load 10);
       - [ ] `derive_wide` measured again in a quiet window, now that it holds each contrast
         in the bytes of sRGB: about a tenth (P3) and a sixth (Rec. 2020) slower at a load.
 

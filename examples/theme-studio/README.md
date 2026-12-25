@@ -104,23 +104,29 @@ sees it has P3.
   tenth does little or nothing.
 - Not there yet (`plan/phase-12o-theme-studio.md`): light above white, hello-web's
   display, a guide on the page, and a check with a screen reader.
-- The first field over a gamut takes 170 to 190 ms to work out, and a line needs that of
-  its own gamut too; after that a field takes 10 ms, or 24 ms where it goes beyond P3, a
-  change of the theme 1 to 4 ms and its sheet up to 2.4 ms. While the field is dragged or
-  the strength slid, a frame's script took 7.4 ms or less (the median of each of twelve
-  runs of 220 frames), 15.6 ms at most, and no frame came late (Edge, headless, AMD Ryzen
-  9 5950X, 2026-12-25, load average 0.5 to 1.0).
+- The first picture of the field is a coarse one, without its lines, and the fine one
+  follows. The module works a field out in rows, each when it is needed, and the page has it
+  do the rest between its frames, 10 ms at a time, or 4 while a slider moves. A load holds
+  the page for 24 ms with a color of sRGB, 38 ms with one of P3 and 50 ms with one of Rec.
+  2020, the first picture included, and has the fine one 0.2 to 0.3 s after its beginning.
+  Another range holds it for 16 ms at most. Medians of five on a P3 screen (Edge, headless,
+  the machine below, 2026-12-25, at a load average of 10).
+- After that a field takes 10 ms, or 24 ms where it goes beyond P3, a change of the theme
+  1 to 4 ms and its sheet up to 2.4 ms. While the field is dragged or the strength slid, a
+  frame's script took 7.4 ms or less (the median of each of twelve runs of 220 frames),
+  15.6 ms at most, and no frame came late (Edge, headless, AMD Ryzen 9 5950X, 2026-12-25,
+  load average 0.5 to 1.0).
 
 ## Tests
 
 - `studio_core_test` (21 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures; the same of wide colors, and what each kind of
   screen shows of them.
-- `studio_field_test` (17 cases): over each gamut, a bound on the difference of
+- `studio_field_test` (20 cases): over each gamut, a bound on the difference of
   neighboring columns in every row, through the eyes of the color blind too; how strong
   the field is at each hue; that a color comes back from the knob to the bit, that the
   sliders reach pure blue, and that no picked color is beyond the gamut; the outlines; a
-  field on a screen with less.
+  field on a screen with less; that a row is worked out when it is needed, and not before.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.
