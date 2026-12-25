@@ -273,9 +273,9 @@ machine lock, at a load average of 1.0 to 1.6:
 | derive with a role and 8 categories, both modes | 369.1 |
 | derive_unrounded, both modes | 640.1 |
 
-The two of `derive_wide` were taken before it held each contrast in the bytes of sRGB. At a
-load average of 7, where the other cases read 5 to 8 percent more than here, they read 519
-and 735 us: about a tenth and a sixth slower than the table says.
+The two of `derive_wide` were taken before it held each contrast in the bytes of sRGB. At
+a load average of 7, where the other cases read 5 to 8 percent more than here, they read
+519 and 735 us: about a tenth and a sixth slower than the table says.
 
 Compiling `examples/app_colors.cpp`, a theme in both modes with four categories, at -O2 on
 the same machine at a load average of 12, fastest of 3: 1.8 s of processor time with GCC
