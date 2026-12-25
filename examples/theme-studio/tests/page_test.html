@@ -1,10 +1,10 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>The studio, as a person uses it</title>
-<style>iframe { border: 0; width: 1366px; height: 650px }</style>
+<style>iframe { border: 0; width: 1366px; height: 620px }</style>
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { sliders } from "/sliders.js";
 
 const lines = [];
@@ -12,6 +12,7 @@ const say = (name, value) => lines.push(`${name}: ${value}`);
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
 const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+await letters(page);
 const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 
 let copied = "";
@@ -45,6 +46,13 @@ const lightButton = '[data-form="0"] .view:not([hidden]) .btn.accent';
 const darkButton = '[data-form="1"] .view:not([hidden]) .btn.accent';
 const inSight = (what) => { const box = find(what).getBoundingClientRect(); return box.top >= 0 && box.bottom <= page.innerHeight; };
 
+say("the letters are those of the address", page.getComputedStyle(page.document.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
+// As it was loaded, in a window so low that the field gives up some of its height.
+const fieldHigh = () => find("#canvas").offsetHeight;
+say("in a lower window", `the field and the snippet in sight: ${["#field", "#output"].every(inSight)}, the field lower: ${fieldHigh() < 126 && fieldHigh() > 72}`);
+frame.style.height = "650px";
+await drawn();
+say("the field has its height again", fieldHigh() > 120);
 // The first view, on a low screen.
 say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
 say("in sight together", ["#field", "#strength", lightButton, darkButton, "#output .line:nth-child(5)"].every(inSight));
@@ -266,6 +274,20 @@ const whenCopy = corners();
 await snippet();
 await until(() => find("#copy").textContent === "Copied", "the button's answer");
 say("copied, nothing moves", whenCopy === corners());
+const clipboard = page.navigator.clipboard.writeText;
+page.navigator.clipboard.writeText = async () => { throw new Error("refused"); };
+page.document.execCommand = () => false;
+await until(() => find("#copy").textContent === "Copy", "the button's own word");
+find("#copy").click();
+await until(() => find("#told").textContent.startsWith("Not copied"), "the button's other answer");
+say("a browser that does not copy", `${find("#copy").textContent}, ${find("#told").textContent} Nothing moves: ${whenCopy === corners()}`);
+page.navigator.clipboard.writeText = clipboard;
+const harmonies = new Set();
+for (let which = 0; which < 5; ++which) {
+  await choose(`#harmony [value="${which}"]`);
+  harmonies.add(corners());
+}
+say("each second color, nothing moves", harmonies.size === 1);
 await go("#seed=6d5dfc&both.on-accent=ffb0b0&light.accent=4d2ece&dark.accent-hover=4d2ece");
 const filler = page.document.createElement("div");
 filler.style.height = "400px";
@@ -281,6 +303,12 @@ const pasteWith = placeOf("#paste");
 find("#not-yet").hidden = true;
 say("on a telephone", `the buttons stay: ${pasteWith.left === placeOf("#paste").left && pasteWith.top === placeOf("#paste").top}`);
 find("#not-yet").hidden = false;
+const pastes = new Set();
+for (let which = 0; which < 4; ++which) {
+  await choose(`#harmony [value="${which}"]`);
+  pastes.add(placeOf("#paste").top + page.scrollY);
+}
+say("each second color there", `the buttons stay: ${pastes.size === 1}`);
 frame.style.width = "1366px";
 frame.style.height = "650px";
 await drawn();

@@ -4,6 +4,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: the usage guide (USAGE.md) and its examples: a weather station served over HTTP/3
+  on io_uring with TLS 1.3, its certificate and key from files, asked by curl over HTTP/3
+  (`examples/http3_first.cpp`, with `http2`'s guide's handler in `examples/station.hpp`),
+  the same handler tested over simulated datagrams (`examples/http3_test.cpp`), and
+  `server_connection` driven from a loop of one's own, a response in steps
+  (`examples/http3_connection.cpp`, which replaces examples/hello.cpp as the footprint
+  gate's program). The per-test evidence moved from the README's Verification to
+  `tests/README.md`.
+- Known hazard named: a refused 503 that cannot be sent holds its request (its record and
+  arena until the connection ends), found by the guide's reader; open in phase 11.
+- Known hazard named: a streaming handler's invalid status goes out as set (no 500, not
+  counted in `invalid_status`), found by the guide's second reader; open in phase 11.
+
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's
   `h3_handshakes`) with no hook in quic; `serve(ep, stop)` is unchanged.

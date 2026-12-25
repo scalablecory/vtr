@@ -401,12 +401,12 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
   - [x] A Debug build overwrites what goes back.
   - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
-        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
-        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
-        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
-        `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
-        Linux lead's files.
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`,
+        `https`, `reverse-proxy`, `multicore-http`, `hosted-http-client`),
+        `tests/freestanding/` and `hal/bcm2835`'s test, then delete the alias from
+        `arena.hpp`. First `libraries/net/http/tests/http_pipeline_client.cpp`, which
+        people read (http3's examples, which people read too, name `page_supply`). It is
+        the Linux lead's file.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
@@ -905,6 +905,37 @@ Each batch of 12l appends its components' items under its own heading below.
         the stream reset, or answered 503 before its head, at once and counted.
       - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
         a field away, and the handler is `http`'s.
+- [ ] `http3` ([guide](../libraries/net/http3/USAGE.md)): an HTTP/3 server that is a call
+      and a certificate, its QUIC endpoint (slots, TLS factory, ALPN, stream counts) made
+      by the library for HTTP/3.
+      Target example: examples/http3_target.cpp (new): the station served over HTTP/3 from
+      a PEM certificate and key, in about fifteen lines, with no QUIC storage, slot,
+      factory or stream count written by hand, its handler's row writes gathered into
+      DATA frames, and tested by one call on simulated datagrams.
+      - `vtr::http3::server<udp_socket, vtr::exec::executor, station> server(` breaks 1:
+        wanted `http3::serve(socket, endpoint, handler)`, the rest defaulted.
+      - `struct slots {` breaks 1: wanted `quic::server_endpoint<4> endpoint(credentials,
+        entropy)`.
+      - `quic_config.max_streams_uni = 4; // the client's control and QPACK streams, one spare`
+        breaks 5: wanted the endpoint configured for HTTP/3 by the library.
+      - `constexpr std::string_view alpn[] = {"h3"}; // what a client asks for to speak HTTP/3`
+        breaks 2: wanted the HTTP/3 endpoint offering "h3" itself.
+      - `std::optional<signer> read_key(const char* path) {` breaks 4: wanted
+        `tls::read_key_pem(text)` beside `x509::read_pem`.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4: wanted writes gathered into DATA frames, as `http2`'s response buffer
+        gathers them.
+      - `struct bench {` breaks 1: wanted `http3::testing::ask(handler, requests)`.
+      - "It is not a client and does not push" breaks 4: wanted `http3::client`, its
+        bodies read in pieces.
+      - `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4:
+        wanted `serve`'s stop to send GOAWAY, drain the requests begun within a bound and
+        close each connection.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4 a second time: wanted a bound on a response's whole time and a limit of
+        connections per address in `server_config`.
+      - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
+        loop of one's own are a type or a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.
