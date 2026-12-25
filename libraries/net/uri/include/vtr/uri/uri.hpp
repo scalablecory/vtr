@@ -44,6 +44,14 @@ struct reference {
   [[nodiscard]] constexpr bool is_uri() const noexcept { return has_scheme; }
   // An absolute-URI: a scheme and no fragment (4.3).
   [[nodiscard]] constexpr bool is_absolute() const noexcept { return has_scheme && !has_fragment; }
+  // The parts of the authority, for one that parse() returned: the host as it is written,
+  // "" without an authority; what stands before an '@', a name and perhaps a password, "" when
+  // nothing does; and the port that is written, else the scheme's usual one (origin.hpp's
+  // usual_port), std::nullopt when there is neither or it is over 65535. Each call takes the
+  // authority apart again: parse_authority gives all of it at once.
+  [[nodiscard]] std::string_view host() const noexcept;
+  [[nodiscard]] std::string_view userinfo() const noexcept;
+  [[nodiscard]] std::optional<std::uint16_t> port() const noexcept;
   // The length of the recomposed reference (5.3).
   [[nodiscard]] std::size_t size() const noexcept;
   // Writes the recomposed reference (5.3) to the front of `out`, which holds at least

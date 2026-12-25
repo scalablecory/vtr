@@ -1,0 +1,1 @@
+{"parts":[{"name":"a\nb","counts":[1,2,3],"ratio":0.5},{"name":"","ratio":null}],"note":"x","weights":{"b":0.1,"a":2},"flags":[true,false]}

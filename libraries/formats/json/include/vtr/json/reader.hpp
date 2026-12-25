@@ -98,6 +98,29 @@ public:
   // reads nothing and returns `current()`.
   token skip() noexcept;
 
+  // Reads the object that comes next up to its member `name` (as decoded), skipping the
+  // others: true with `current()` that member's `token::key`, so that `next()`, `skip()`,
+  // `read_next` (bind.hpp) or another `find` takes its value. False when the object has no
+  // such member and is read whole, when what comes next is no object and only its first token
+  // is read, and after an error, which `failure()` tells apart. Of a name that is there twice
+  // the first is taken.
+  [[nodiscard]] bool find(std::string_view name) noexcept;
+
+  // Whether the array or object that is open goes on, for a loop over its elements; nothing
+  // is read. False when its close comes next, and after `token::end` or an error. A text that
+  // breaks here goes on: the next read says what is wrong with it. So a loop that reads in
+  // each round ends.
+  [[nodiscard]] bool more() const noexcept;
+
+  // Ends the reading for a reason of the caller's: `current()` is `token::error` and
+  // `failure()` is `why`, at the current token. Nothing after an error.
+  void refuse(error why) noexcept;
+
+  // The text behind the current token, not yet checked.
+  [[nodiscard]] constexpr std::string_view rest() const noexcept {
+    return {pos_, static_cast<std::size_t>(end_ - pos_)};
+  }
+
   // The current key, string or number token's text (raw: see the header comment); the
   // literal's or bracket's own bytes for the others; empty after `end` and `error`.
   [[nodiscard]] constexpr std::string_view text() const noexcept { return text_; }

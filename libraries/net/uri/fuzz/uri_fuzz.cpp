@@ -18,8 +18,16 @@
 //   - resolve(): against a fixed base, and against the input's first half as the base, the
 //     result parses as a URI;
 //   - remove_dot_segments(): an absolute path comes out absolute, with no "." or ".."
-//     segment left.
-// Nothing here throws: every outcome of the library is a value.
+//     segment left;
+//   - encode(): decodes to the input, whole in both readings of '+', and agrees with the
+//     arena's form;
+//   - find_mistake(): finds one exactly where parse() refuses, behind bytes that are fine, and
+//     explain() has no byte but printable ASCII and nothing that stands before an '@';
+//   - resolve_same_origin(): what it keeps is absolute, on the site, has no name, and holds no
+//     byte that a browser reads otherwise; the arena's form agrees;
+//   - with_query() and form: what is set is what is read back, and the rest stays;
+//     with_path(): the last segment decodes to the name.
+// The calls checked throw for none of these inputs: every outcome of the library is a value.
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -28,9 +36,7 @@
 #include <vector>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/memory.hpp>
-#include <vtr/uri/normalize.hpp>
-#include <vtr/uri/percent.hpp>
-#include <vtr/uri/uri.hpp>
+#include <vtr/uri/text.hpp>
 
 using namespace vtr;
 
@@ -262,6 +268,69 @@ void fuzz_dots(std::string_view s) {
   for (const std::string_view seg : uri::path_segments(out))
     check(seg != "." && seg != "..");
 }
+
+void fuzz_encode(std::string_view s) {
+  alloc::testing::test_memory memory; // every allocation a heap run of its exact size
+  alloc::arena arena(memory);
+  for (const uri::plus p : {uri::plus::literal, uri::plus::space}) {
+    const std::string out = uri::encode(s, p);
+    check(out.size() == uri::encoded_size(s, p));
+    check(uri::decode(out, p) == s);
+    arena.reset();
+    const auto in_arena = uri::encode(s, arena, p);
+    check(in_arena && *in_arena == out);
+  }
+  check(uri::decode(uri::encode(s), uri::plus::space) == s);
+}
+
+void fuzz_mistake(std::string_view s) {
+  const auto wrong = uri::find_mistake(s);
+  check(wrong.has_value() == !uri::parse(s));
+  const std::string text = uri::explain(s);
+  for (const char c : text)
+    check(c >= ' ' && c <= '~');
+  if (!wrong)
+    return;
+  check(wrong->offset < s.size() && *uri::describe(wrong->what) != '\0');
+  // A name in front of any address, whatever is wrong with it: the text has nothing of it.
+  const std::string secret = "https://Q:Q" + std::string(s) + "Q@x/ ";
+  check(uri::explain(secret).find("Q") == std::string::npos);
+}
+
+void fuzz_same_origin(std::string_view s) {
+  constexpr std::string_view home = "https://shop.example/a/b?c";
+  const auto kept = uri::resolve_same_origin(home, s);
+  alloc::testing::test_memory memory;
+  alloc::arena arena(memory);
+  const auto in_arena = uri::resolve_same_origin(home, s, arena);
+  check(in_arena.has_value() == kept.has_value());
+  if (!kept)
+    return;
+  check(*in_arena == *kept && arena.used() <= 2 * (home.size() + s.size()) + 9);
+  check(kept->starts_with("https://shop.example/"));
+  check(kept->find_first_of("\\\t\r\n ") == std::string::npos);
+  check(uri::same_origin(home, *kept) && uri::parse(*kept)->userinfo().empty());
+}
+
+void fuzz_put_together(std::string_view s) {
+  const std::string_view name = s.substr(0, s.size() / 2), value = s.substr(s.size() / 2);
+  const std::string link = uri::with_query("/a?x%2f=1&y", {{name, value}});
+  const auto parts = uri::parse(link);
+  check(parts && uri::form(parts->query).text(name) == value);
+  if (name != "x/")
+    check(parts->query.starts_with("x%2f=1"));
+  if (uri::parse(s)) { // any address: the parameter is set once, and the rest is an address
+    const std::string set = uri::with_query(s, {{"q", value}});
+    const auto again = uri::parse(set);
+    check(again && uri::form(again->query).text("q") == value);
+    check(uri::with_query(set, {{"q", value}}) == set);
+  }
+  if (s.empty() || s == "." || s == "..")
+    return;
+  const std::string deeper = uri::with_path("https://a/b/", {s});
+  check(uri::decode(std::string_view(deeper).substr(deeper.rfind('/') + 1)) == s);
+  check(uri::normalize(deeper)->starts_with("https://a/b/"));
+}
 } // namespace
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -276,5 +345,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   fuzz_normalize(s);
   fuzz_resolve(s);
   fuzz_dots(s);
+  fuzz_encode(s);
+  fuzz_mistake(s);
+  fuzz_same_origin(s);
+  fuzz_put_together(s);
   return 0;
 }

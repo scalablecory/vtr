@@ -193,9 +193,9 @@ Claude's reading, the protocol both leads follow:
     error. The calls stay as they are.
 - **PC lead, phase 12n** (2026-12-23): its open items; `platforms/support/`.
 - **PC lead, 12m: data in and out** (2026-12-25): `libraries/formats/json`,
-  `libraries/net/uri`, `field-coding` and `web-json`: the calls that their guides ask for,
-  decision 0255 first. Additions beside what is there: no call that `http`, `web` or
-  hello-web uses changes or goes without a question here.
+  `libraries/net/uri`, `field-coding` and `web-json`: decision 0255 has landed; what stays
+  is later corrections and what your answers on `web` allow (the notes to you). In
+  `libraries/net/web` one comment changed (`bind.hpp`: when `read` is `noexcept`).
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in

@@ -80,6 +80,18 @@ void basic_writer<Sink, Options>::before_value() noexcept {
   }
   if (need_comma_)
     put(",");
+  if constexpr (Options.indent > 0)
+    new_line();
+}
+
+template <sink Sink, writer_options Options>
+  requires(Options.valid())
+void basic_writer<Sink, Options>::new_line() noexcept
+  requires(Options.indent > 0)
+{
+  put("\n");
+  for (std::size_t i = 0; i < depth_; ++i)
+    put(std::string_view("          ", Options.indent));
 }
 
 template <sink Sink, writer_options Options>
@@ -119,8 +131,15 @@ template <sink Sink, writer_options Options>
 void basic_writer<Sink, Options>::close(bool object, char bracket) noexcept {
   VTR_ASSERT(depth_ > 0 && top_is_object() == object); // closes what is open
   VTR_ASSERT(!after_key_);                             // no member name without its value
-  put(std::string_view(&bracket, 1));
-  --depth_;
+  if constexpr (Options.indent > 0) {
+    --depth_;
+    if (need_comma_) // an empty one stays on its line: [] and {}
+      new_line();
+    put(std::string_view(&bracket, 1));
+  } else {
+    put(std::string_view(&bracket, 1));
+    --depth_;
+  }
   after_value();
 }
 
@@ -155,8 +174,10 @@ void basic_writer<Sink, Options>::key(std::string_view name) noexcept {
   VTR_ASSERT(!after_key_);                   // the previous member has its value
   if (need_comma_)
     put(",");
+  if constexpr (Options.indent > 0)
+    new_line();
   write_string(name);
-  put(":");
+  put(Options.indent > 0 ? std::string_view(": ") : std::string_view(":"));
   after_key_ = true; // need_comma_ stays: the value's after_value() (or close()) sets it
 }
 
@@ -242,6 +263,21 @@ void basic_writer<Sink, Options>::value(double d) noexcept {
   }
   char text[charconv::max_double_chars];
   const std::size_t length = charconv::format_double(d, text);
+  write_scalar(std::string_view(text, length));
+}
+
+template <sink Sink, writer_options Options>
+  requires(Options.valid())
+void basic_writer<Sink, Options>::single(float f) noexcept {
+  constexpr std::uint32_t exponent_mask = 0x7f800000u;
+  if ((std::bit_cast<std::uint32_t>(f) & exponent_mask) == exponent_mask) {
+    before_value();
+    fail(error::not_finite);
+    after_value();
+    return;
+  }
+  char text[charconv::max_float_chars];
+  const std::size_t length = charconv::format_float(f, text);
   write_scalar(std::string_view(text, length));
 }
 

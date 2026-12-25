@@ -1,15 +1,20 @@
-// Reads what a login form sent, and sends the user on, but never to another site.
-#include "site.hpp"
-#include <cstddef>
+// The way to the login page and back: whoever has no login is sent there with the page that
+// they wanted in the link, and afterwards back to it, but never to another site.
 #include <optional>
 #include <print>
 #include <string>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
-#include <vtr/uri/percent.hpp>
-#include <vtr/uri/uri.hpp>
+#include <vtr/uri/text.hpp>
 
 namespace uri = vtr::uri;
+
+// guide: build
+constexpr std::string_view home = "https://shop.example/";
+
+std::string link_to_login(std::string_view page) {
+  return uri::with_query("https://shop.example/login", {{"next", page}});
+}
+// guide: end
 
 // guide: login
 struct login {
@@ -17,49 +22,36 @@ struct login {
   std::string next; // where to go afterwards, a whole address
 };
 
-// The login in a request for "/login?user=...&next=...". `home` is the address of your site,
-// as page_of gives it. Empty: answer 400.
-std::optional<login> read_login(std::string_view target, const std::string& home) {
-  constexpr std::size_t longest = 2000;
-  if (target.size() > longest)
-    return std::nullopt;
+// The login in a request for "/login?user=...&next=...". Empty: answer 400.
+std::optional<login> read_login(std::string_view target) {
   const auto parts = uri::parse_target(target, "GET");
   if (!parts)
     return std::nullopt;
-  std::byte room[longest + 100];
-  vtr::alloc::arena arena(room);
-  const uri::query_params form(parts->ref.query);
-
-  const auto name = form.find("user");
-  if (!name)
-    return std::nullopt;
-  const auto user = uri::decode(name->value, arena, uri::plus::space);
+  const uri::form sent(parts->ref.query);
+  const auto user = sent.text("user");
   if (!user || user->empty())
     return std::nullopt;
-
-  login wanted{std::string(*user), home};
-  if (const auto next = form.find("next")) {
-    const auto link = uri::decode(next->value, arena, uri::plus::space);
-    const auto page = link ? page_of(home, *link) : std::nullopt;
-    if (page && same_site(*page, home))
-      wanted.next = *page;
-  }
-  return wanted;
+  const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));
+  return login{*user, next.value_or(std::string(home))};
 }
 // guide: end
 
 int main() {
-  const auto home = page_of("https://shop.example/", "");
-  if (!home)
-    return 1;
+  // guide: links
+  std::println("{}", uri::with_query("/find", {{"q", "fish & chips"}, {"page", "2"}}));
+  std::println("{}", uri::with_path("https://shop.example/files", {"J\u00fcrgen", "50% off.pdf"}));
+  std::println("{}", link_to_login(uri::with_query("/find", {{"q", "fish & chips"}})));
+  // guide: end
+
   for (const std::string_view target :
-       {"/login?user=J%C3%BCrgen+M&next=%2Fcart%3Fpay%3Dnow", "/login?user=ann",
+       {"/login?user=J%C3%BCrgen+M&next=%2Ffind%3Fq%3Dfish%2520%2526%2520chips", "/login?user=ann",
         "/login?user=ann&next=https%3A%2F%2Fevil.example%2F", "/login?user=ann&next=//evil.example",
-        "/login?user=ann&next=%2F%5Cevil.example", "/login?user=ann&next=%2F.%2F%2Fevil.example",
+        "/login?user=ann&next=%2F%5Cevil.example", "/login?user=ann&next=https%3Aevil.example",
+        "/login?user=ann&next=%2F.%2F%2Fevil.example",
         "/login?user=ann&next=//ann:pw@shop.example/cart", "/login?next=%2Fcart",
         "/login?user=100%"}) {
     std::println("{}", target);
-    if (const auto wanted = read_login(target, *home))
+    if (const auto wanted = read_login(target))
       std::println("  {} goes to {}", wanted->user, wanted->next);
     else
       std::println("  400");
