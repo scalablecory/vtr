@@ -475,6 +475,12 @@ task<void> place<Medium>::save(std::span<const std::byte> value, std::uint32_t v
     area = co_await area_beside(static_cast<unsigned>(now), sound, seen, memory);
     rank = copy.rank + saved_above;
   }
+  if constexpr (!Medium::is_flash) {
+    // A place that begins 4096 bytes beside this one has its copies where the marks are here.
+    const bool readable = co_await can_read(area, medium_.copy_bytes(), unit(), memory);
+    if (readable && parse_head(memory.bytes(), name_).whose != owner::stranger)
+      vtr::raise<vtr::state_conflict>(error::foreign);
+  }
   co_await write(area, value, version, rank, memory);
 }
 
@@ -494,9 +500,11 @@ task<void> place<Medium>::claim(std::uint32_t version) {
     area = co_await area_beside(static_cast<unsigned>(now), sound, seen, memory);
     rank = seen.area[static_cast<unsigned>(now)].rank + saved_above;
   }
-  // A copy in another format would go on refusing this program; and with nothing in force the
-  // other area may have a copy that does not show at this start.
-  const unsigned copies = now < 0 || seen.any(owner::other_format) ? 2 : 1;
+  // A copy in another format would go on refusing this program, and so would a neighbour's
+  // where a mark is on blocks. With nothing in force the other area may have a copy that does
+  // not show at this start. In flash each one is an erase, so it is done when it has to be.
+  const bool both = !Medium::is_flash || now < 0 || seen.any(owner::other_format);
+  const unsigned copies = both ? 2 : 1;
   for (unsigned i = 0; i < copies; ++i)
     co_await write(area ^ i, {}, version, rank + i * saved_above, memory);
 }

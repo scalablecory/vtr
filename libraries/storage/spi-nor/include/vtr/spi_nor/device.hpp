@@ -32,6 +32,7 @@
 // The bodies are in detail/device_impl.hpp.
 #pragma once
 
+#include <algorithm>
 #include <bit>
 #include <cstddef>
 #include <cstdint>
