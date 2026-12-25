@@ -37,6 +37,8 @@
 
 namespace vtr::web_host {
 
+class connection_watch; // <vtr/web_host/delivery.hpp>
+
 // What a request report is given; every member is called on the server's core.
 template <class E>
 concept request_events =
@@ -55,11 +57,30 @@ using request_op_t = decltype(std::declval<E&>().request_started(
 
 namespace detail {
 
-// What a report names besides the outcome: the request's head and its peer.
+// What a report names besides the outcome: the request's head, its peer, and the connection
+// the events follow it on (null: none, or events that follow no connection).
 struct request_seen {
   const http::request_head* head;
   io::ipv6_address peer;
+  connection_watch* conn = nullptr;
 };
+
+// `events.request_started` for `seen`: with its connection when the events take one.
+template <class Events>
+[[nodiscard]] auto started(Events& events, const request_seen& seen) noexcept {
+  if constexpr (requires { events.request_started(*seen.head, seen.peer, seen.conn); })
+    return events.request_started(*seen.head, seen.peer, seen.conn);
+  else
+    return events.request_started(*seen.head, seen.peer);
+}
+// `events.request` for `seen`'s answer of `status`, likewise.
+template <class Events, class Op>
+void answered(Events& events, Op& op, const request_seen& seen, std::uint16_t status) noexcept {
+  if constexpr (requires { events.request(op, *seen.head, seen.peer, status, seen.conn); })
+    events.request(op, *seen.head, seen.peer, status, seen.conn);
+  else
+    events.request(op, *seen.head, seen.peer, status);
+}
 
 // Reports one request when it is destroyed: the response's status when finish() was
 // called, a failure otherwise (the handler's call or await ended by a throw). `Response`
@@ -79,7 +100,7 @@ public:
     if (handed_off_)
       return;
     if (finished_)
-      events_->request(op_, *seen_->head, seen_->peer, rs_->status);
+      answered(*events_, op_, *seen_, rs_->status);
     else
       events_->request_failed(op_, *seen_->head, seen_->peer);
   }
@@ -178,11 +199,10 @@ public:
   // Throws: what the handler throws (reported as a failure first).
   decltype(auto) operator()(const http::request& rq, http::response& rs,
                             const io::ipv6_address& peer) {
-    const detail::request_seen seen{&rq.head, peer};
+    const detail::request_seen seen{&rq.head, peer, conn_};
     using answer = decltype((*handler_)(rq, rs));
     // A plain route's throw comes from the call, a coroutine route's from the await.
-    detail::request_report<Events> report(*events_, seen, rs,
-                                          events_->request_started(rq.head, peer));
+    detail::request_report<Events> report(*events_, seen, rs, detail::started(*events_, seen));
     // The cause for this call alone (a handler's parameter copies it), reset after it,
     // a throw included.
     const detail::caused_call call(causes_, report.cause());
@@ -219,9 +239,9 @@ public:
                          io::ipv6_address peer)
     requires(http::mixed_handler<Handler>)
   {
-    const detail::request_seen seen{&head, peer};
+    const detail::request_seen seen{&head, peer, conn_};
     detail::request_report<Events, Out> report(*events_, seen, out,
-                                               events_->request_started(head, peer));
+                                               detail::started(*events_, seen));
     co_await handler_->stream(head, body, out);
     report.finish();
   }
@@ -254,10 +274,26 @@ public:
 
   [[nodiscard]] Handler& inner() noexcept { return *handler_; }
 
+  // A copy for one connection the events follow (delivery.hpp: its requests are its
+  // children, their ends held for delivery), which must outlive the copy.
+  [[nodiscard]] logged_handler with_connection(connection_watch& conn) const noexcept {
+    logged_handler copy = *this;
+    copy.conn_ = &conn;
+    return copy;
+  }
+  // The HTTP/1.1 server wrote a response whole (http::connection's hook): on a followed
+  // connection, the held end waits for those bytes to be sent (delivery.hpp).
+  void response_written() noexcept {
+    if constexpr (requires(Events& e, connection_watch& c) { e.response_written(c); })
+      if (conn_ != nullptr)
+        events_->response_written(*conn_);
+  }
+
 private:
   Handler* handler_;
   Events* events_;
-  web::cause_source* causes_; // set for each call when given; null: no route takes a cause
+  web::cause_source* causes_;        // set for each call when given; null: no route takes a cause
+  connection_watch* conn_ = nullptr; // set in a with_connection copy; null: none
 };
 
 // The handler a host serves: `Handler` wrapped in a logged_handler over `Events`, or, when

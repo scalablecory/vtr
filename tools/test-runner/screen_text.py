@@ -340,36 +340,66 @@ def check(serial, ppm, font=None, out=print, console=False, status=None):
 # geometry at scale 1, multiplied by the scale; mirrored there: change both.
 ZONED_SCALE_W, ZONED_SCALE_H = 1280, 720
 ZONE_LINES = 32  # canvas::zone_lines
-ZONED_LINE = re.compile(r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:]+)',
-                        re.MULTILINE)
+ZONED_LINE = re.compile(
+    r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:|]+)', re.MULTILINE)
+# A zone's row narrower than this (scale 1) has no start time and the narrow state column
+# (zoned_draw.cpp's narrow_row_width, and draw_row's state columns: change both).
+NARROW_ROW_WIDTH, WIDE_STATE, NARROW_STATE = 900, 28, 24
+# A screen narrower than this (scale 1) stacks the zones beside one another, each at the full
+# width (zoned_draw.cpp's beside_min_width: change both).
+BESIDE_MIN_WIDTH = 1200
+
+
+def parse_weights(text):
+    """The zones' weights from `W1:W2|W3`: a zone after "|" sits beside the one before it
+    (zone_spec::beside), its weight given as 0 (a real weight is never 0)."""
+    return [0 if i and sep == '|' else int(w)
+            for i, (sep, w) in enumerate(re.findall(r'(^|[:|])(\d+)', text))]
 
 
 def zoned_shape(serial):
     """(width, height, scale, lanes, [weights]) from the host's `display:` line of a zoned
-    display, or None."""
+    display (parse_weights' list), or None."""
     m = ZONED_LINE.search(serial)
     if not m:
         return None
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)),
-            [int(w) for w in m.group(5).split(':')])
+            parse_weights(m.group(5)))
 
 
 def zoned_layout(width, height, lanes, weights):
     """[(left, top, width, rows)] of each zone's body (its rows' column: row r's top is
-    top + r * row height), the scale and the row height, as lay_out computes them."""
+    top + r * row height), the scale and the row height, as lay_out computes them. A weight
+    of 0 is a zone beside the one before it (parse_weights), stacked under it on a screen
+    narrower than BESIDE_MIN_WIDTH."""
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     lane_top = 40 * s + 14 * s + 16 * s + 8 * s
     waterfall_end = lane_top + lanes * 24 * s - 4 * s + 10 * s + s
     top, bottom, gap = waterfall_end + 12 * s, height - 14 * s, 10 * s
-    space = max(0, bottom - top - (len(weights) - 1) * gap)
+    starts = [i for i, weight in enumerate(weights) if weight]
+    space = max(0, bottom - top - (len(starts) - 1) * gap)
+    total = sum(weights)
     row_h, y, zones = 21 * s, top, []
-    for i, weight in enumerate(weights):
-        h = bottom - y if i + 1 == len(weights) else space * weight // sum(weights)
-        header_bottom = y + 8 * s + 22 * s
-        body_h = max(0, y + h - 8 * s - header_bottom)
-        rows = min(ZONE_LINES, body_h // row_h)
-        zones.append((20 * s + 8 * s, header_bottom + body_h - rows * row_h,
-                      width - 40 * s - 16 * s, rows))
+    for n, first in enumerate(starts):
+        last = starts[n + 1] if n + 1 < len(starts) else len(weights)
+        h = bottom - y if n + 1 == len(starts) else space * weights[first] // total
+        across, row_width = last - first, width - 40 * s
+        for i in range(first, last):
+            if width < BESIDE_MIN_WIDTH * s:  # stacked: the row's height split, full width
+                each = (h - (across - 1) * gap) // across
+                left, zone_w = 20 * s, row_width
+                zone_top = y + (i - first) * (each + gap)
+                zone_h = y + h - zone_top if i + 1 == last else each
+            else:
+                each = (row_width - (across - 1) * gap) // across
+                left = 20 * s + (i - first) * (each + gap)
+                zone_w = 20 * s + row_width - left if i + 1 == last else each
+                zone_top, zone_h = y, h
+            header_bottom = zone_top + 8 * s + 22 * s
+            body_h = max(0, zone_top + zone_h - 8 * s - header_bottom)
+            rows = min(ZONE_LINES, body_h // row_h)
+            zones.append((left + 8 * s, header_bottom + body_h - rows * row_h, zone_w - 16 * s,
+                          rows))
         y += h + gap
     return zones, s, row_h
 
@@ -436,15 +466,19 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
             mark_left, mark_top = left + 4 * s, y0 + (row_h - box) // 2
             paper = _pixel(rgb, width, mark_left + box + 3 * s, y0 + 1)
             ty = y0 + (row_h - GLYPH_H * s) // 2
-            x = mark_left + box + 10 * s
-            start = read_text(rgb, width, x, ty, 12, s, shapes, paper)
-            x += 12 * GLYPH_W * s + 10 * s
+            # A narrow row (zones side by side) has no start time and a narrower state.
+            narrow = w < NARROW_ROW_WIDTH * s
+            x, start = mark_left + box + 10 * s, ''
+            if not narrow:
+                start = read_text(rgb, width, x, ty, 12, s, shapes, paper)
+                x += 12 * GLYPH_W * s + 10 * s
             category = read_text(rgb, width, x, ty, 5, s, shapes, paper)
             x += 5 * GLYPH_W * s + 10 * s
-            state_left = left + w - 4 * s - 8 * GLYPH_W * s - 10 * s - 28 * GLYPH_W * s
+            state_cells = NARROW_STATE if narrow else WIDE_STATE
+            state_left = left + w - 4 * s - 8 * GLYPH_W * s - 10 * s - state_cells * GLYPH_W * s
             label = read_text(rgb, width, x, ty, (state_left - 10 * s - x) // (GLYPH_W * s), s,
                               shapes, paper)
-            words = read_text(rgb, width, state_left, ty, 28, s, shapes, paper)
+            words = read_text(rgb, width, state_left, ty, state_cells, s, shapes, paper)
             if not (start or category or label or words):
                 shown.append(None)
                 continue
@@ -461,6 +495,10 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
                 state = 'live'
             else:
                 state = read_mark(rgb, width, mark_left, mark_top, box, paper)
+            if state == 'event':  # no state: the label runs on to the duration's column
+                label = read_text(rgb, width, x, ty, (took_left - 10 * s - x) // (GLYPH_W * s),
+                                  s, shapes, paper)
+                words = ''
             shown.append({'state': state, 'start': start, 'category': category,
                           'label': label, 'words': words, 'took': took})
         out.append(shown)
@@ -469,9 +507,11 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
 
 def read_waterfall(rgb, width, height, lanes, font=None):
     """What each lane of a zoned display's waterfall shows, as zoned_draw.cpp's
-    draw_waterfall draws it: per lane a dict, `bars` the bars of each sub-row in use top to
-    bottom (a sub-row is a band of the track's rows with ink, a bar a run of ink across it)
-    and `more` the "+N" badge's count (0 without one)."""
+    draw_lane draws it: per lane a dict, `bars` the bars of each sub-row in use top to
+    bottom (a sub-row is a band of the track's rows with ink, a bar a run of ink across it),
+    `more` the "+N" badge's count (0 without one) and `height` its track's height in pixels
+    (a lane's height follows its sub-rows, so the tracks are found from the pixels: each is
+    a run of rows at the tracks' left end that are not the ground)."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
@@ -480,25 +520,36 @@ def read_waterfall(rgb, width, height, lanes, font=None):
     out = []
     if right <= track_left:
         return out
+    # The tracks: past their rounded corners, the now mark at their right end is always
+    # drawn, so a run of rows where it differs from the ground is a track.
+    ground = _pixel(rgb, width, track_left - 4 * s, lane_top - 2 * s)
+    mark_x, area_end = right - s, lane_top + lanes * 24 * s
+    tracks, start = [], None
+    for y in range(lane_top, area_end + 1):
+        inside = y < area_end and _differs(_pixel(rgb, width, mark_x, y), ground, 48)
+        if inside and start is None:
+            start = y
+        elif not inside and start is not None:
+            tracks.append((start, y - start))
+            start = None
     # The tracks' colour, one for every lane: the commonest along all their middle rows (a
     # lane a long bar fills is outvoted by the others).
     track = collections.Counter(
-        bytes(_pixel(rgb, width, x, lane_top + lane * 24 * s + 10 * s))
-        for lane in range(lanes) for x in range(track_left, right)).most_common(1)[0][0]
-    for lane in range(lanes):
-        top = lane_top + lane * 24 * s
-        track_top = top + 3 * s
+        bytes(_pixel(rgb, width, x, top + h // 2))
+        for top, h in tracks for x in range(track_left, right)).most_common(1)[0][0]
+    for track_top, track_h in tracks[:lanes]:
+        top, row_h = track_top - 3 * s, track_h + 6 * s
         # The badge: its text ends a glyph before the track's end; one to three digits.
         more, scan_end = 0, right - 2 * s  # the now mark's 2 pixels are not a bar's
         for cells in range(2, 5):
             x0 = right - GLYPH_W * s - cells * GLYPH_W * s
-            text = read_text(rgb, width, x0, top + (20 * s - GLYPH_H * s) // 2, cells, s,
+            text = read_text(rgb, width, x0, top + (row_h - GLYPH_H * s) // 2, cells, s,
                              shapes, _pixel(rgb, width, x0 - s, top + s))
             if re.fullmatch(r'\+\d+', text):
                 more, scan_end = int(text[1:]), x0 - 2 * s
                 break
         bands, runs_in_band = [], 0
-        for y in range(track_top + s, track_top + 13 * s):
+        for y in range(track_top + s, track_top + track_h - s):
             runs, inked = 0, False
             for x in range(track_left + 4 * s, scan_end):
                 ink = _differs(_pixel(rgb, width, x, y), track, 48)
@@ -511,7 +562,7 @@ def read_waterfall(rgb, width, height, lanes, font=None):
                 runs_in_band = 0
         if runs_in_band:
             bands.append(runs_in_band)
-        out.append({'bars': bands, 'more': more})
+        out.append({'bars': bands, 'more': more, 'height': track_h})
     return out
 
 
@@ -566,7 +617,8 @@ def main(argv=None):
                     help='the status line, read from the screendump, must match REGEX')
     args = ap.parse_args(argv)
     if args.zones:
-        lanes, *weights = (int(v) for v in args.zones.split(':'))
+        lanes_text, _, weights_text = args.zones.partition(':')
+        lanes, weights = int(lanes_text), parse_weights(weights_text)
         w, h, rgb = read_ppm(args.ppm)
         parts = ['status: %s' % read_status(rgb, w, h),
                  waterfall_text(read_waterfall(rgb, w, h, lanes)),

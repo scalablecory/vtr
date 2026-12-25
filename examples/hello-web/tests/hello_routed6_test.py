@@ -40,7 +40,7 @@ PORT = 8080
 # The event log's lines (log's console format, plain on a pipe, undecorated: log_lines.py)
 # that show NTP over IPv6: the AAAA lookup's end, the source, and the clock set from it.
 LOG_LINES = [
-    r' I dns  pool\.ntp\.org → ' + re.escape(NTP_ADDR) + ' ' + log_lines.ELAPSED + '$',
+    r' I dns  AAAA pool\.ntp\.org → ' + re.escape(NTP_ADDR) + ' ' + log_lines.ELAPSED + '$',
     r' I ntp  ' + re.escape(NTP_ADDR) + r' added from the pool$',
     r' I ntp  clock stepped by ',
 ]

@@ -99,9 +99,11 @@ carrier, at info and above (NTP's from debug). On Linux they go to stderr, colou
 terminal and plain otherwise (or with `NO_COLOR`); on the image to the serial console in
 colour, and when the firmware has a display, to the screen too, as zones
 (`web::zoned_display`, canvas's zoned sink): a waterfall of the last four seconds with a
-lane per category, and the zones Web, Network and Time, where each operation is a line
-with an activity ring while it runs and a check or a cross when it ends, its start time,
-label, state and ticking duration, a live line pinned at its zone's foot until it ends; in
+lane per category that grows while its operations overlap, and the zones Web, then Network
+and Time side by side, where each operation is a line with an activity ring while it runs
+and a check or a cross when it ends, its start time (in Web), label, state and ticking
+duration, a live line pinned at its zone's foot until it ends, a connection's state its
+version and requests so far; in
 the colours of one theme (`colors.cpp`, checked when it compiles for contrast and colour
 blindness), whose style sheet the dashboard takes from `/theme.css`, so the screen and the
 browser match. Above them a status bar (the address, the time, requests served, and "ntp
@@ -292,24 +294,26 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 12 cases): hello.cpp over HTTP/3 on the
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 15 cases): hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
-  octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3`
-  row (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on
-  port 80 (every TLS alternative) and on TCP 443 (h3 alone); a `/log` stream over HTTP/2
-  on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443 read frame
-  by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for its first
-  request's origin before the response's HEADERS; with a router's advertisement, HTTP/3 at
-  the SLAAC address and then at the IPv4 one on the same dual-stack socket, and Alt-Svc on
-  IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC stream's
-  window pulled as it arrives (201), one past `max_body` 413; a POST answered 201 and read
-  back, `/fail` a 500 counted as a handler failure, `/log` streaming until the client goes
-  silently, then ended by the server's idle timeout and logged from the client's address;
-  three seeds of link loss, jitter and duplication; a connection whose state the heap
-  refuses closed at once (`refused_connections`), the next one served; HTTP/3's slots
-  refused at start, so neither TCP port announces it, HTTP/2 sends no ALTSVC frame, and no
-  QUIC connection is served. Mutations in `tests/mutations.json`.
+  octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3` row
+  (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
+  80 (every TLS alternative) and on TCP 443 (h3 alone); two pipelined requests on port 80
+  counted on their connection, the first ended when sent; a QUIC handshake logged as an
+  operation to its confirmation, and one the client refuses to its alert; a `/log` stream
+  over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
+  read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
+  its first request's origin before the response's HEADERS; with a router's advertisement,
+  HTTP/3 at the SLAAC address and then at the IPv4 one on the same dual-stack socket, and
+  Alt-Svc on IPv6 TCP connections to both ports, then HTTP/3 there; a POST past the QUIC
+  stream's window pulled as it arrives (201), one past `max_body` 413; a POST answered 201
+  and read back, `/fail` a 500 counted as a handler failure, `/log` streaming until the
+  client goes silently, then ended by the server's idle timeout and logged from the
+  client's address; three seeds of link loss, jitter and duplication; a connection whose
+  state the heap refuses closed at once (`refused_connections`), the next one served;
+  HTTP/3's slots refused at start, so neither TCP port announces it, HTTP/2 sends no
+  ALTSVC frame, and no QUIC connection is served. Mutations in `tests/mutations.json`.
 - `hello_web_twin` (`sim/twin_ntp4.cpp`, 1 case): an IPv4-only NTP composition waits
   for its lease without polling, synchronizes through its DNS server, and follows
   lease loss and a replacement DNS server. The mutation spec is
@@ -417,8 +421,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 28 cases include the
-  mDNS address lines (every address advertised named after a gain, a loss and a mixed
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 33 cases include a
+  request's end when its response's last byte is sent (at once for the greeting, after
+  round trips with a "sending" step for `/big`, twice on one host), its parent connection,
+  the mDNS address lines (every address advertised named after a gain, a loss and a mixed
   change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
   63-byte hostname; no address left), the application's fetcher type selected only when a
   route binds it; an awaited answer and an awaited throw each logged once, an events route

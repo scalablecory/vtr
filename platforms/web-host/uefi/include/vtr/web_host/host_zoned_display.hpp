@@ -63,12 +63,13 @@ public:
     const std::span<canvas::color> back(reinterpret_cast<canvas::color*>(memory->data()), pixels);
     sink_.emplace(canvas::surface(back, view->width, view->height, view->width), *view, config);
     // The layout's inputs, which tools/test-runner/screen_text.py's zoned_shape reads: the
-    // lanes' count and the zones' weights.
+    // lanes' count and the zones' weights, a zone beside the one before it after "|"
+    // instead of ":".
     char weights[canvas::max_zones * 4 + 1] = {}; // "255:" each, and the end
     log::buffer_out text(std::span(weights, sizeof weights - 1));
     for (const canvas::zone_spec& zone : config.zones) {
       if (&zone != &config.zones.front())
-        text.write(":");
+        text.write(zone.beside ? "|" : ":");
       log::write_unsigned(text, zone.weight);
     }
     platform::print("display: %ux%u, zoned, scale %d, %u lanes, zones %s\n", view->width,

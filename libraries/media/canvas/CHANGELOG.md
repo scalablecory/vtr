@@ -21,9 +21,23 @@ unlicensed (decision 0001).
   at the window's right edge to show whole; overlapping bars of a lane stack in up to
   `lane_slots` sub-rows, the rest counted in a "+N" badge.
 - `USAGE.md`, the usage guide, with its tested example `zoned_display`.
+- A lane's height follows its overlapping bars (decision 0244, 12g (j3)): a busy lane grows
+  up to `lane_slots` sub-rows of 10-pixel bars, idle lanes shrink to their names' rows
+  inside the waterfall's fixed height, the busiest giving up sub-rows first when every
+  lane is busy; heights move a few pixels a frame. A one-shot event is a tick across its
+  lane's track and takes no sub-row.
+- `zone_spec::beside`: a zone beside the one before it, the row's width split between
+  them (`valid()` refuses it on the first zone), stacked in the row instead on a screen
+  under 1200 pixels wide at scale 1. A row narrower than 900 pixels has no start-time
+  column and a 24-glyph state; an event's label runs on into the state's column. An end
+  that repeats its start's text and a colon shows what follows the colon. A status record
+  (`log::site::quiet`) is a line's state as a progress is.
 - Known hazards: a zone with every slot live counts later operations without a line; an
   end whose start the sink never saw changes no line; a lane past its sub-rows shows the
   extra operations only as a count.
 
 Usage guide unchanged: the sub-rows, the badge and the cuts change no call or output it
 shows.
+- Usage guide updated: its example draws on 1280 by 800 with Time beside Network, as
+  hello-web's display does, and paints ten frames so the lanes' heights settle before its
+  screen is read back; its NTP end gives the offset alone, as the web host's does.

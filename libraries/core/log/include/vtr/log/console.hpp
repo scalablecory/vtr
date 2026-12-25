@@ -341,6 +341,8 @@ void console_sink<Out, Marks>::sgr(line& ln, unsigned code) const noexcept {
 
 template <text_out Out, bool Marks>
 void console_sink<Out, Marks>::write(const record& rec) noexcept {
+  if (rec.where->quiet) // a status states a line's state: no line of its own (site::quiet)
+    return;
   line ln(out_);
   clock_.write(ln, rec.at, opts_.uptime_origin);
   ln.write(" ");

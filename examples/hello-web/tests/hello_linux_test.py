@@ -378,7 +378,7 @@ PLAIN_LINES = [
     r'^' + WHEN + r' I http 127\.0\.0\.1 GET /items/1 HTTP/1\.1 200 ',
     r'^' + WHEN + r' N http 127\.0\.0\.1 GET /items/9 HTTP/1\.1 404 ',
     r'^' + WHEN + r' E http 127\.0\.0\.1 GET /fail HTTP/1\.1 threw: 500 ',
-    r'^' + WHEN + r' I dns  pool\.ntp\.org → 127\.0\.0\.1 ' + log_lines.ELAPSED + '$',
+    r'^' + WHEN + r' I dns  A pool\.ntp\.org → 127\.0\.0\.1 ' + log_lines.ELAPSED + '$',
     r'^' + WHEN + r' I ntp  127\.0\.0\.1 added from the pool$',
     r'^' + WHEN + r' I ntp  clock stepped by -?\d+\.\d{3} (?:us|ms|s)$',
     # hello.cpp passes web::mdns; the namespace has no default route, so the name waits for
@@ -450,11 +450,12 @@ def stop_problem(proc):
     return None if code == 0 else 'exit status %d after SIGTERM, wanted 0' % code
 
 
-# Requests made while nobody reads stderr: each logs two lines (its start and its end, an
-# operation: decision 0244) of 40 to 60 bytes, so far more than the one page the pipe is
-# cut to holds.
+# Requests made while nobody reads stderr, each on a connection of its own: each logs four
+# lines (its start and its end, an operation, and its connection's, decision 0244 and its
+# amendment A1; the connection's status prints none) of 40 to 60 bytes, so far more than
+# the one page the pipe is cut to holds.
 STALLED_REQUESTS = 300
-STALLED_LINES = 2 * STALLED_REQUESTS
+STALLED_LINES = 4 * STALLED_REQUESTS
 
 
 def check_stalled_stderr(args):
@@ -474,10 +475,15 @@ def check_stalled_stderr(args):
             if status != 200:
                 return 'GET / %d with stderr unread: %r, wanted 200' % (i + 1, status)
         os.set_blocking(reader, False)
-        while True:  # the page the pipe held
+        # The page the pipe held, kept: the last connection's close comes after its request's
+        # end, so the drain may write the notice with it while the page is being read.
+        page = b''
+        while True:
             try:
-                if not os.read(reader, 65536):
+                chunk = os.read(reader, 65536)
+                if not chunk:
                     break
+                page += chunk
             except BlockingIOError:
                 break
         if get(8080, '/items/1')[0] != 200:
@@ -492,7 +498,7 @@ def check_stalled_stderr(args):
                 after += chunk
         except BlockingIOError:
             pass
-        text = after.decode('utf-8', 'replace')
+        text = (page + after).decode('utf-8', 'replace')
         notice = re.search(r'^log: (\d+) lines dropped: the output was not ready$', text, re.M)
         if (not notice or
                 not re.search(r'^\S+ I http < #\d+ \([^)]*\) 127\.0\.0\.1 GET /items/1 '

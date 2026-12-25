@@ -51,7 +51,9 @@
 // resolver that reports; the UEFI host's lease_resolver reports itself.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 
@@ -249,6 +251,25 @@ struct events_reports {
   }
 };
 
+// A web::fetch_status as a failed fetch's end names it, by its value: the order of
+// libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
+template <class Status>
+[[nodiscard]] constexpr std::string_view describe_fetch(Status status) noexcept {
+  constexpr std::string_view names[] = {"ok",
+                                        "name not found",
+                                        "resolver timed out",
+                                        "resolver failed",
+                                        "connect failed",
+                                        "bad response",
+                                        "too large",
+                                        "timed out",
+                                        "no resources",
+                                        "canceled",
+                                        "invalid request"};
+  const auto at = static_cast<std::size_t>(status);
+  return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
+}
+
 // The fetcher's report to `events` (a host_events, which must outlive every get): `Hook` is
 // web::fetch_hook (<vtr/web/fetch.hpp>, which the hosts that fetch include), a template
 // argument so this header does not include it. Each get is an operation under its cause
@@ -279,6 +300,11 @@ using reports_for = std::conditional_t<std::is_void_v<Events>, no_reports, event
 // Whether `Reports` reports anything (a host with the event log).
 template <class Reports>
 inline constexpr bool reports_anything = !std::is_same_v<Reports, no_reports>;
+// Whether `Reports` reaches an event log's events (events_reports): what follows a
+// connection (delivery.hpp) or an HTTP/3 handshake needs, which a Reports of handshake
+// hooks alone (a host's diagnostics) does not give.
+template <class Reports>
+inline constexpr bool reports_events = requires(const Reports& reports) { reports.events; };
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
 // A lookup's operation crosses it as the token's parts (operation_parts), which the lookup

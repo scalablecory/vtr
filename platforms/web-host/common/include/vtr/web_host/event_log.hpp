@@ -24,7 +24,8 @@
 //   tls   handshake_started(peer),               each HTTPS handshake, from https_server
 //         handshake(op, name, alpn),
 //         handshake_failed(op, has_alert, alert, from_peer)
-//   ntp   ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
+//         quic_handshake_started(peer)           each HTTP/3 one, its end the same (h3_handshakes)
+//   ntp  ntp_adjusted(adjustment, offset, stratum)   the NTP service's (web::ntp) clock
 //         ntp_query_started(server),             each query, from its send to its reply,
 //         ntp_replied(op, event),                kiss or none (the service holds one per
 //         ntp_unanswered(op), ntp_kissed(...)    association)
@@ -91,6 +92,9 @@
 #include <vtr/ntp/snapshot.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/timebase/instant.hpp>
+#include <vtr/web_host/delivery.hpp>
+#include <vtr/web_host/event_log_option.hpp> // IWYU pragma: export
+#include <vtr/web_host/event_text.hpp>
 #include <vtr/web_host/link_local_option.hpp>
 #include <vtr/web_host/options.hpp>
 #include <vtr/web_host/reports.hpp>
@@ -98,68 +102,10 @@
 #include <vtr/web_host/rtc_seed.hpp>
 #include <vtr/web_host/status_line.hpp>
 
-namespace vtr::web {
-
-namespace detail {
-// The categories' starting run-time levels of an event log with `Slots` of them, by id
-// (0xff: not set, so the category starts at info, or at the compile-time minimum when that is
-// higher); none without.
-template <std::size_t Slots>
-struct start_levels {
-  std::array<std::uint8_t, Slots> at = [] {
-    std::array<std::uint8_t, Slots> unset{};
-    unset.fill(0xff);
-    return unset;
-  }();
-};
-template <>
-struct start_levels<0> {};
-} // namespace detail
-
-// The option (a host_option, decision 0104): the host logs its events at `Min` and above.
-// With `Slots` above 0 (event_log_levels), each category's threshold is also a run-time
-// level (decision 0244 item 6): it starts where with() set it, else at info (`Min` when that
-// is higher), so `Min` below info compiles in lines a run may turn on; and the host's
-// logger changes it while it runs (host_events::logger().set_level). Categories with an id
-// of `Slots` or more cannot be logged then (a compile error).
-template <log::level Min, std::size_t Slots = 0>
-struct event_log_at {
-  static constexpr web_host::option_needs needs{};
-  static constexpr bool logs_events = true; // how a host finds it among the options
-  static constexpr log::level min_level = Min;
-  static constexpr std::size_t level_slots = Slots;
-  [[no_unique_address]] detail::start_levels<Slots> start{}; // set by with()
-
-  // This option with category `which` starting at `at` (below Min: Min, which the
-  // compile-time filter keeps).
-  [[nodiscard]] constexpr event_log_at with(const log::category& which,
-                                            log::level at) const noexcept
-    requires(Slots > 0)
-  {
-    event_log_at copy = *this;
-    if (which.id < Slots)
-      copy.start.at[which.id] = static_cast<std::uint8_t>(at < Min ? Min : at);
-    return copy;
-  }
-};
-// The event log at info and above: `web::run<Api>(state, web::event_log{})`.
-using event_log = event_log_at<log::level::info>;
-// The event log with run-time levels for the host's categories (log::cat's, ids below 16),
-// down to debug: `web::event_log_levels{}.with(log::cat::ntp, log::level::warning)`; the
-// others start at info.
-using event_log_levels = event_log_at<log::level::debug, 16>;
-
-} // namespace vtr::web
-
 namespace vtr::web_host {
 
-// The logger's configuration for an event_log_at<Min, Slots>: log's defaults with its level
-// and its run-time level slots.
-template <log::level Min, std::size_t Slots = 0>
-struct event_config : log::config {
-  static constexpr log::level min_level = Min;
-  static constexpr std::size_t level_slots = Slots;
-};
+static_assert(held_request::text_capacity == log::text_capacity,
+              "delivery.hpp's held text holds a record's");
 
 // The logger of `Option` (an event_log_at) over `Sinks` (a log::sinks<...>) and the host's
 // events (the header comment). With `Rtc`, the host's clock may give a real-time clock's
@@ -349,10 +295,10 @@ public:
       lg_.template warning<log::cat::net, "link down">();
   }
 
-  // A lookup is an operation (decision 0244): its start names the type and the name, its
-  // end the first address found ("{name} → {addr}"; each further one is a line of its own
-  // after it), or why there is none: done for no data (an IPv6-only name's A, an IPv4-only
-  // name's AAAA: no fault), failed for anything else.
+  // A lookup is an operation (decision 0244): "{type} {name}", ended by the first address
+  // ("{type} {name} → {addr}", each further one a line "{name} → {addr}"), or why there is
+  // none: done for no data (an IPv6-only name's A, an IPv4-only name's AAAA), failed for
+  // anything else. The end repeats the start: the zoned display shows what it adds.
   using lookup_op = log::operation<logger_type, log::level::info, log::cat::dns>;
   [[nodiscard]] lookup_op lookup_started(const char* name, std::uint16_t type) noexcept {
     return lg_.template start<log::cat::dns, "{type} {name}">(type_text(type), name);
@@ -360,18 +306,19 @@ public:
   void answered(lookup_op& op, const char* name, std::uint16_t type,
                 const dns::result& answer) noexcept {
     const std::string_view asked = name != nullptr ? std::string_view(name) : std::string_view();
+    const std::string_view kind = type_text(type);
     if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_a) {
-      op.template done<"{name} → {addr}">(asked, answer.v4(0));
+      op.template done<"{type} {name} → {addr}">(kind, asked, answer.v4(0));
       for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v4(i));
     } else if (answer.code == dns::status::ok && answer.count > 0 && type == dns::type_aaaa) {
-      op.template done<"{name} → {addr}">(asked, answer.v6(0));
+      op.template done<"{type} {name} → {addr}">(kind, asked, answer.v6(0));
       for (std::size_t i = 1; i < answer.count; ++i)
         lg_.template info<log::cat::dns, "{name} → {addr}">(asked, answer.v6(i));
     } else if (answer.code == dns::status::no_data) {
-      op.template done<"{name}: {answer}">(asked, describe(answer.code));
+      op.template done<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     } else {
-      op.template failed<"{name}: {answer}">(asked, describe(answer.code));
+      op.template failed<"{type} {name}: {answer}">(kind, asked, lookup_text(answer.code));
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp).
@@ -443,24 +390,6 @@ public:
     return lg_.template resume<log::level::info, log::cat::http>(log::op_parts{
         .id = trace.id, .parent = trace.parent, .started = time::instant{trace.started_ns}});
   }
-  // A web::fetch_status as a failed fetch's end names it, by its value: the order of
-  // libraries/net/web/include/vtr/web/fetch.hpp's fetch_status (change both).
-  template <class Status>
-  [[nodiscard]] static constexpr std::string_view describe_fetch(Status status) noexcept {
-    constexpr std::string_view names[] = {"ok",
-                                          "name not found",
-                                          "resolver timed out",
-                                          "resolver failed",
-                                          "connect failed",
-                                          "bad response",
-                                          "too large",
-                                          "timed out",
-                                          "no resources",
-                                          "canceled",
-                                          "invalid request"};
-    const auto at = static_cast<std::size_t>(status);
-    return at < sizeof names / sizeof names[0] ? names[at] : std::string_view("unknown");
-  }
 
   // A query type as a lookup's start names it.
   [[nodiscard]] static constexpr std::string_view type_text(std::uint16_t type) noexcept {
@@ -472,39 +401,78 @@ public:
   // with the status, so the end alone is the whole request line; both fitted to the console
   // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
   // 5xx (warning) and for a throw (error, "threw: 500"). The console adds the elapsed time.
+  // On a connection the events follow (`conn`, delivery.hpp), a request is its child, and its
+  // end waits until its response's last byte is sent when the transport tells it, the same
+  // end as above (request_delivered), its elapsed time the sent response's; a response that
+  // waits to be sent adds a progress record, "sending" and the status (request_sending).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
-                                           const io::ipv6_address& peer) noexcept {
+                                           const io::ipv6_address& peer,
+                                           connection_watch* conn = nullptr) noexcept {
     request_op op;
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
+    if (conn != nullptr)
+      ++conn->requests;
     fitted_request(head, peer, 0,
                    [&](const auto& who, std::string_view method, std::string_view target,
                        std::string_view version) {
                      op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
-                         who, method, target, version);
+                         parent, who, method, target, version);
                    });
     return op;
   }
   void request(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
-               std::uint16_t status) noexcept {
-    ++requests_;
-    fitted_request(head, peer, status_columns,
-                   [&](const auto& who, std::string_view method, std::string_view target,
-                       std::string_view version) {
-                     if (status >= 500)
-                       op.template failed<log::level::warning, request_text>(who, method, target,
-                                                                             version, status);
-                     else if (status >= 400)
-                       op.template done<log::level::notice, request_text>(who, method, target,
-                                                                          version, status);
-                     else
-                       op.template done<request_text>(who, method, target, version, status);
-                   });
-  }
-  void request_failed(request_op& op, const http::request_head& head,
-                      const io::ipv6_address& peer) noexcept {
+               std::uint16_t status, connection_watch* conn = nullptr) noexcept {
+    if (conn != nullptr && conn->holds() && op.open()) {
+      if (held_request* held = deliveries_.hold(*conn)) {
+        fitted_request(head, peer, request_status_columns,
+                       [&](const auto&, std::string_view method, std::string_view target,
+                           std::string_view version) { held->keep(method, target, version); });
+        held->peer = peer;
+        held->status = status;
+        held->op = parts_of(std::move(op));
+        return;
+      }
+    }
     ++requests_;
     fitted_request(
-        head, peer, threw_columns,
+        head, peer, request_status_columns,
+        [&](const auto& who, std::string_view method, std::string_view target,
+            std::string_view version) { request_end(op, who, method, target, version, status); });
+    connection_status(conn, head.version_text());
+  }
+  // A connection's line after each of its requests ends: its version and requests so far, a
+  // status (decision 0244 amendment A2: shown on the display, not the console or /log).
+  void connection_status(connection_watch* conn, std::string_view version) noexcept {
+    if (conn == nullptr || conn->op.id == 0)
+      return;
+    auto op = resumed<log::cat::net>(conn->op);
+    op.template status<"{version} · {n} requests">(version, conn->requests);
+    conn->op = parts_of(std::move(op));
+  }
+  // `conn`'s HTTP/1.1 response written whole; then a held one written, not all sent (deliveries).
+  void response_written(connection_watch& conn) noexcept { deliveries_.written(conn); }
+  void request_sending(held_request& held) noexcept {
+    request_op op = resumed<log::cat::http>(held.op);
+    op.template progress<"sending {status}">(held.status);
+    held.op = parts_of(std::move(op));
+  }
+  // A held request's end (deliveries, once its response is sent or its connection closed).
+  void request_delivered(const held_request& held, connection_watch& conn) noexcept {
+    ++requests_;
+    request_op op = resumed<log::cat::http>(held.op);
+    if (held.peer.is_v4_mapped())
+      request_end(op, held.peer.v4(), held.method(), held.target_text(), held.version(),
+                  held.status);
+    else
+      request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
+    connection_status(&conn, held.version());
+  }
+  void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
+                      const connection_watch* /*conn*/ = nullptr) noexcept {
+    ++requests_;
+    fitted_request(
+        head, peer, request_threw_columns,
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) {
           op.template failed<log::level::error, "{peer} {method} {target} {version} threw: 500">(
@@ -518,11 +486,42 @@ public:
   // on the hosts, whose servers configure none (they serve any name), so it is not shown;
   // the name the client sent is not kept past its ClientHello.
   using handshake_op = log::operation<logger_type, log::level::info, log::cat::tls>;
-  [[nodiscard]] handshake_op handshake_started(const io::ipv6_address& peer) noexcept {
+  [[nodiscard]] handshake_op handshake_started(const io::ipv6_address& peer,
+                                               const connection_watch* conn = nullptr) noexcept {
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
     if (peer.is_v4_mapped())
-      return lg_.template start<log::cat::tls, "handshake from {peer}">(peer.v4());
-    return lg_.template start<log::cat::tls, "handshake from {peer}">(peer);
+      return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer.v4());
+    return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer);
   }
+  // An HTTP/3 connection's handshake (h3_handshakes.hpp), ended as a TLS one is.
+  [[nodiscard]] handshake_op quic_handshake_started(const io::ipv6_address& peer) noexcept {
+    if (peer.is_v4_mapped())
+      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer.v4());
+    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer);
+  }
+
+  // A server connection is an operation in category net (delivery.hpp; its requests, its
+  // children, are http's, which counts them as served), from its accept (`secure`: on the
+  // HTTPS port) to its close, whose end counts its requests; held request ends end with it.
+  // Its label is short ("HTTP client 10.0.0.4") so a half-width zone shows it whole.
+  void connection_started(connection_watch& conn, const io::ipv6_address& peer,
+                          bool secure) noexcept {
+    log::operation<logger_type, log::level::info, log::cat::net> op;
+    const std::string_view port = secure ? std::string_view("HTTPS") : std::string_view("HTTP");
+    if (peer.is_v4_mapped())
+      op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer.v4());
+    else
+      op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer);
+    conn.op = parts_of(std::move(op));
+  }
+  void connection_ended(connection_watch& conn) noexcept {
+    deliveries_.closed(conn);
+    auto op = resumed<log::cat::net>(conn.op);
+    conn.op = {};
+    op.template done<"closed after {n} requests">(conn.requests);
+  }
+  // The ends held until their responses are sent (delivery.hpp).
+  [[nodiscard]] web_host::deliveries<host_events>& deliveries() noexcept { return deliveries_; }
   void handshake(handshake_op& op, std::string_view /*server_name*/,
                  std::string_view alpn) noexcept {
     op.template done<"handshake, ALPN {alpn}">(alpn.empty() ? std::string_view("(none)") : alpn);
@@ -577,16 +576,17 @@ public:
     }
   }
   void ntp_ensemble(bool refined, std::size_t sources, double offset_s, double frequency) noexcept {
-    lg_.template info<log::cat::ntp, "ensemble {phase}: {sources} contributors, offset {offset}, "
-                                     "frequency correction {frequency} ppb">(
+    lg_.template info<log::cat::ntp, // a half-width zone's line; ppb: the frequency's unit
+                      "ensemble {phase}: {sources} sources, offset {offset}, {frequency} ppb">(
         refined ? std::string_view("refined") : std::string_view("acquired"), sources,
         time::duration{static_cast<std::int64_t>(offset_s * 1e9)},
         static_cast<std::int64_t>(frequency * 1e9));
   }
   // A query is an operation (decision 0244), from its send ("query {server}") to the reply
-  // (done with the server's filtered offset and delay), a kiss (failed with its code), or
-  // the association's next query with none between (failed: no reply). The NTP service
-  // holds each association's open query (ntp_service.hpp).
+  // (done with the server's filtered offset), a kiss (failed with its code), or the
+  // association's next query with none between (failed: no reply). The NTP service holds
+  // each association's open query (ntp_service.hpp). No delay, so a half-width zone's state
+  // holds it: the elapsed time is the round trip, and /ntp has the filtered delay.
   using query_op = log::operation<logger_type, log::level::info, log::cat::ntp>;
   [[nodiscard]] query_op ntp_query_started(const io::ipv6_endpoint& server) noexcept {
     if (server.is_v4())
@@ -595,9 +595,8 @@ public:
   }
   void ntp_replied(query_op& op, const ntp::association_event& event) noexcept {
     if (event.has_sample)
-      op.template done<"offset {offset}, delay {delay}">(
-          time::duration{static_cast<std::int64_t>(event.offset * 1e9)},
-          time::duration{static_cast<std::int64_t>(event.delay * 1e9)});
+      op.template done<"offset {offset}">(
+          time::duration{static_cast<std::int64_t>(event.offset * 1e9)});
     else
       op.template done<"replied">();
   }
@@ -768,61 +767,7 @@ public:
       address_lines<log::level::warning>(change, hostname);
   }
 
-  // A lookup's status as the log shows it.
-  [[nodiscard]] static constexpr std::string_view describe(dns::status code) noexcept {
-    switch (code) {
-    case dns::status::ok:
-      return "no address";
-    case dns::status::no_such_name:
-      return "no such name";
-    case dns::status::no_data:
-      return "no records of the type";
-    case dns::status::server_failure:
-      return "server failure";
-    case dns::status::timed_out:
-      return "timed out";
-    case dns::status::no_servers:
-      return "no server";
-    case dns::status::bad_name:
-    case dns::status::local_name: // no resolver here says it
-      return "not a host name";
-    case dns::status::no_resources:
-      return "no resources";
-    case dns::status::canceled:
-      return "canceled";
-    }
-    return "unknown";
-  }
-
 private:
-  // `unix_s` as "2026-12-15T10:20:30Z" in `out` (years 0 to 9999; others as "?").
-  static std::string_view utc_text(std::int64_t unix_s, std::span<char, 24> out) noexcept {
-    const std::int64_t days = unix_s >= 0 ? unix_s / 86400 : -((-unix_s + 86399) / 86400);
-    const std::int64_t secs = unix_s - days * 86400;
-    const timebase::civil_date d = timebase::civil_from_days(days);
-    if (d.year < 0 || d.year > 9999)
-      return "?";
-    // Every part is a fixed two-digit field (RFC 3339 5.6), written in place.
-    const auto two = [](char* at, std::int64_t v) {
-      at[0] = static_cast<char>('0' + v / 10);
-      at[1] = static_cast<char>('0' + v % 10);
-    };
-    two(out.data(), d.year / 100);
-    two(out.data() + 2, d.year % 100);
-    out[4] = '-';
-    two(out.data() + 5, d.month);
-    out[7] = '-';
-    two(out.data() + 8, d.day);
-    out[10] = 'T';
-    two(out.data() + 11, secs / 3600);
-    out[13] = ':';
-    two(out.data() + 14, secs / 60 % 60);
-    out[16] = ':';
-    two(out.data() + 17, secs % 60);
-    out[19] = 'Z';
-    return {out.data(), 20};
-  }
-
   // Each sink that can show UTC (has set_utc_offset) does for the lines logged from `since`.
   template <std::size_t... I>
   void set_utc_offsets(time::duration utc, time::instant since,
@@ -859,7 +804,6 @@ private:
           "offset holds from (log::line_clock)");
   }
 
-  static constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
   // The mDNS address lines (mdns_addresses) at L: the set's, then the lost addresses'.
   template <log::level L, class Change>
   void address_lines(const Change& change, std::string_view hostname) noexcept {
@@ -903,33 +847,12 @@ private:
   static constexpr log::message_text lost_text{"{name}.local no longer advertises {addr}"};
   // The link-local line (link_local): the address and what happened to it (describe).
   static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
-  static constexpr std::size_t status_columns = 3; // "200"
-  static constexpr std::size_t threw_columns = 10; // "threw: 500"
-  // An operation line's mark, id and an end's elapsed time: "< #12345 (999 ms) ".
-  static constexpr std::size_t operation_columns = 18;
-
-  // A request's fields fitted to the console, given to `emit(peer, method, target, version)`
-  // (the peer an io::ipv4_address when mapped, else the io::ipv6_address): what follows
-  // the version is `outcome_columns` wide (the status, "threw: 500", or nothing), and the
-  // operation's mark, id and elapsed time take operation_columns; the method and then the
-  // target are shortened when the line would not fit message_columns. A start fits as its
-  // done end would (status_columns), so both show the same target.
+  // A request's fields fitted to the console (request_line.hpp's fitted_request).
   template <class Emit>
   static void fitted_request(const http::request_head& head, const io::ipv6_address& peer,
                              std::size_t outcome_columns, const Emit& emit) noexcept {
-    const std::string_view version = head.version_text();
-    if (outcome_columns == 0)
-      outcome_columns = status_columns;
-    const std::size_t fixed = peer_columns(peer) + version.size() + outcome_columns +
-                              operation_columns + 4; // four spaces between five fields
-    const fitted_text method(head.method, method_columns, log::text_capacity - version.size());
-    const std::size_t used = fixed + method.columns();
-    const fitted_text target(head.target, used < message_columns ? message_columns - used : 0,
-                             log::text_capacity - version.size() - method.view().size());
-    if (peer.is_v4_mapped())
-      emit(peer.v4(), method.view(), target.view(), version);
-    else
-      emit(peer, method.view(), target.view(), version);
+    web_host::fitted_request(head.method, head.target, head.version_text(), peer, outcome_columns,
+                             emit);
   }
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when
@@ -969,6 +892,7 @@ private:
   ntp_sync sync_{};                   // the last adjustment (`ago` unused); set by ntp_adjusted
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
+  web_host::deliveries<host_events> deliveries_{*this}; // request ends held for delivery
 };
 
 } // namespace vtr::web_host

@@ -56,7 +56,7 @@ LOG_LINES = [
     r'^\+\d+\.\d{3} I http > #\d+ GET upstream\.test/ \(in #\d+\)$',
 ]
 # The fetch's lookup: the A record's address, or with --ipv6 the AAAA record's.
-LOOKUP_LINE = r'^\+\d+\.\d{3} I dns  upstream\.test → %s ' + log_lines.ELAPSED + '$'
+LOOKUP_LINE = r'^\+\d+\.\d{3} I dns  (?:AAAA|A) upstream\.test → %s ' + log_lines.ELAPSED + '$'
 
 
 class Upstream:

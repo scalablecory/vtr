@@ -284,6 +284,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   trim.
 - `include/vtr/net/detail/stack_internal.hpp`: constants shared by the stack's source
   files.
+- `include/vtr/net/detail/stack_waits.hpp`: `wait_node` (a suspended socket operation),
+  the slots' `handle_id` and the stack's fixed delays and queue sizes.
 - `include/vtr/net/detail/stack_awaiters.hpp`: the awaiters of `tcp_connect`,
   `tcp6_connect` and `ping`, declared in `stack` and defined there.
 - `src/stack_tables.cpp`: the limits checked against the protocols, the tables' run laid
@@ -635,18 +637,21 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 - `netstack_orphan_test` (`tests/netstack_orphan_test.cpp`, 2 cases): actual native
   application close reports late-data loss to its peer; shutdown_write retains reads.
   Existing ipv4_test.hpp provides accept/connect over the simulated Ethernet network.
-- `netstack_test` (68 cases): two or three simulated hosts on a shared segment
+- `netstack_test` (70 cases): two or three simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) pass the stream and datagram contract
   suites, also over loss, duplication, jitter and corruption (the abort cases on a clean
   link only: a lost RST is not sent again); ARP, ICMP, hostile frames, slot recycling.
   Owned writes (`tests/netstack_owned_test.cpp`): a stalled reader holds one unsent lease
   beside what its window took, small writes none, a peer that stops acknowledging its
-  window's worth until retransmission gives up, and a download keeps its rate. Local
-  close/abort end pending empty reads and blocked writes while the peer stays open; queued
-  direct-read delivery survives cancellation and local detach. A read woken by direct
-  delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
-  only in TCP reads and writes; UDP and other shared waiters retain their original
-  initialization.
+  window's worth until retransmission gives up, and a download keeps its rate. Send marks
+  (`tests/netstack_watch_test.cpp`) show a write sent with it, its acknowledgment a round
+  trip later, the sent mark behind the written one past the window, and none once closed;
+  a function put in front by `swap_transmitter` sees each frame after its segment moved
+  the sent mark, and is given back when taken out. Local close/abort end pending empty
+  reads and blocked writes while the peer stays open; queued direct-read delivery survives
+  cancellation and local detach. A read woken by direct delivery also takes the ring's
+  bytes, up to its lease's room. Close markers are stored only in TCP reads and writes;
+  UDP and other shared waiters retain their original initialization.
 - `netstack_ipv4_test`: one host driven from a raw peer: UDP from a given source
   (`send_from`: 0.0.0.0 to the limited broadcast, the interface's own, others refused),
   reassembly, ICMP, path MTU discovery through a simulated router, IGMPv3 and its

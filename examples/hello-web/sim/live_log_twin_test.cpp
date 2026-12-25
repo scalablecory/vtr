@@ -1,5 +1,5 @@
 // hello_web_events (tests/events_app.cpp) on the simulated web host, its live log
-// (web::live_log at /log, a ring of 8 lines): records streamed in order as the console
+// (web::live_log at /log, a ring of 16 lines): records streamed in order as the console
 // colours them, ids and Last-Event-ID's resumption, a stalled reader's dropped lines, a
 // client that goes, and readers stalled at the TCP level (over HTTP and HTTPS, and one that
 // stops acknowledging) while other connections are served. The site is events_twin.hpp's;
@@ -93,6 +93,10 @@ TEST_CASE("hello-web events twin: the live log streams each record in order, as 
   CHECK_EQ(text.find("event:error"), std::string::npos);
   CHECK_EQ(site.env.live_log->streams(), 1u);
   CHECK_EQ(site.env.live_log->dropped(), 0u);
+  // A connection's status after each request (decision 0244 A2) has no console line, so
+  // the stream has no entry for it: no empty line, and no status text.
+  CHECK_EQ(text.find("data:\n"), std::string::npos);
+  CHECK_EQ(text.find("HTTP/1.1 · "), std::string::npos);
 }
 
 namespace {

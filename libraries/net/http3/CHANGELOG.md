@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
+  `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's
+  `h3_handshakes`) with no hook in quic; `serve(ep, stop)` is unchanged.
+  Usage guide unchanged: a host's seam, which an application does not call.
 - Trailers both ways (RFC 9114 4.1): a request's trailer section is checked as a head's
   fields (a pseudo-header field in it is H3_MESSAGE_ERROR, 4.3; past the section limit
   431; memory refused 503) and kept as the head's `trailers()`, which a pulled body's

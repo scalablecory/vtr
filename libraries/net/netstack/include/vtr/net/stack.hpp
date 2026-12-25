@@ -44,6 +44,7 @@
 #include <vtr/net/detail/port_index.hpp>
 #include <vtr/net/detail/slot_chunks.hpp>
 #include <vtr/net/detail/slot_list.hpp>
+#include <vtr/net/detail/stack_waits.hpp>
 #include <vtr/net/stack_config.hpp>
 #include <vtr/net/stack_reports.hpp> // IWYU pragma: export
 #include <vtr/net/stack_stats.hpp>
@@ -58,49 +59,6 @@ class stack;
 namespace testing {
 struct stack_access; // the netstack tests' view of a stack's slots and handles
 } // namespace testing
-
-struct wake_hook : list_hook {};
-
-// A suspended socket operation.
-struct wait_node : wake_hook, io::cancel_registration {
-  [[nodiscard]] bool in_wake_list() const noexcept {
-    return static_cast<const wake_hook&>(*this).linked();
-  }
-  std::coroutine_handle<> handle{};
-  wait_node** registered = nullptr; // the slot field pointing at this node
-  stack* owner = nullptr;
-  bool canceled = false;
-};
-
-namespace detail {
-// A TCP read's direct-delivery completion survives release of its protocol slot.
-struct read_wait_node : wait_node {
-  bool closed = false;      // local detach ended this still-pending TCP read
-  std::size_t received = 0; // captured when native input queues the reader's wake
-};
-inline constexpr std::size_t udp_queue = 8;
-inline constexpr std::size_t accept_backlog = 8;
-// How long a path MTU estimate lasts before the interface MTU is tried again (RFC 1191
-// 6.3: about 10 minutes).
-inline constexpr time::duration path_mtu_age = time::seconds(600);
-// How soon blocked TCP output (no frame, device queue full) is tried again: after 1 ms,
-// then twice as long after each retry that is blocked again, up to 64 ms, so a shortage
-// that lasts costs about 16 scans a second rather than 1,000. Output that flows resets it.
-inline constexpr time::duration tx_retry_delay = time::milliseconds(1);
-inline constexpr time::duration tx_retry_max_delay = time::milliseconds(64);
-// A failing device's receive is retried after 1 ms, doubling to 1 s (device_backoff()).
-inline constexpr time::duration rx_retry_delay = time::milliseconds(1);
-inline constexpr time::duration rx_retry_max_delay = time::seconds(1);
-// An empty receive pool is retried after 1 ms, doubling to 64 ms (receive_loop).
-inline constexpr time::duration rx_pool_max_delay = time::milliseconds(64);
-
-// A socket's slot: its 32-bit number and the generation it was taken in.
-struct handle_id {
-  std::uint32_t index = 0xffffffff;
-  std::uint16_t generation = 0;
-  [[nodiscard]] bool valid() const noexcept { return index != 0xffffffff; }
-};
-} // namespace detail
 
 class tcp_stream;
 class tcp_listener;
@@ -157,6 +115,19 @@ public:
   void mark_urgent() noexcept;
   // Readable bytes before the peer's urgent mark, if urgent data is pending.
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept;
+  // Sequence marks (modulo 2^32) of the bytes written, sent and acknowledged: those written so
+  // far are handed to the device once `sent` reaches this `written`, and acknowledged once
+  // `acknowledged` does, by serial comparison (an event log's request ends when its response
+  // is on its way). `sent` moves only as the stack hands a segment to its transmit function
+  // (stack::swap_transmitter observes it). Empty on a closed stream.
+  struct marks {
+    std::uint32_t written = 0;
+    std::uint32_t sent = 0;
+    std::uint32_t acknowledged = 0;
+  };
+  [[nodiscard]] std::optional<marks> send_marks() const noexcept;
+  // The stack this stream's connection is on (null for a default-constructed stream).
+  [[nodiscard]] stack* owner() const noexcept { return s_; }
 
 private:
   friend class stack;
@@ -445,6 +416,10 @@ public:
   [[nodiscard]] std::optional<std::size_t> urgent_offset() const noexcept {
     return s_.urgent_offset();
   }
+  [[nodiscard]] std::optional<tcp_stream::marks> send_marks() const noexcept {
+    return s_.send_marks();
+  }
+  [[nodiscard]] stack* owner() const noexcept { return s_.owner(); }
   // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).
   [[nodiscard]] const tcp_stream& v4() const noexcept { return s_; }
 
@@ -525,6 +500,21 @@ public:
   static constexpr std::size_t table_align = 64;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
+  // The transmit function and its context, as attach() set them.
+  struct transmitter {
+    transmit_fn fn = nullptr;
+    void* ctx = nullptr;
+  };
+  // Puts `next` where attach() put the device's function, keeping the capabilities, and
+  // returns the one it replaces: a wrapper that observes each frame the stack sends (a TCP
+  // stream's sent mark has moved when it is called) and passes it on to that one. Call on the
+  // stack's core, after attach().
+  transmitter swap_transmitter(transmitter next) noexcept {
+    const transmitter was{transmit_, transmit_ctx_};
+    transmit_ = next.fn;
+    transmit_ctx_ = next.ctx;
+    return was;
+  }
   // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
   // checksum offload, which it needs), TCP data goes in frames from `large` (each at least
   // a full frame; up to tso_max_frame bytes of it used) holding several segments' worth,

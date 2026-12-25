@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `tcp_stream::send_marks` (the bytes written, sent and acknowledged, as sequence
+  marks) and `owner()` (and `tcp6_stream`'s), and `stack::swap_transmitter`, which puts
+  a function in front of the device's transmit function and gives back the one it
+  replaced (decision 0244 A1: an event log's request ends when the frame carrying its
+  response's last byte is sent). All inline or unreferenced: a program that calls none
+  links nothing of them. `wait_node`,
+  `handle_id` and the stack's delays moved to `detail/stack_waits.hpp`, which `stack.hpp`
+  includes.
+  Usage guide unchanged: an event log's need, not a task the guide shows.
+
 - Added: `stack::set_ipv6_events` (decision 0248), which tells one taker when an IPv6
   address becomes usable, proves to be another host's, or goes, and which name servers a
   router advertises and for how long (RFC 8106 5.1). A stack with IPv6 has two pointers

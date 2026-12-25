@@ -38,7 +38,7 @@
 namespace vtr::web {
 
 // How a get ended. The host's event log names them by value, in this order
-// (platforms/web-host/common/include/vtr/web_host/event_log.hpp's describe_fetch): change
+// (platforms/web-host/common/include/vtr/web_host/reports.hpp's describe_fetch): change
 // both.
 enum class fetch_status : std::uint8_t {
   ok,               // a response, whatever its status (`fetched::code`), its body whole

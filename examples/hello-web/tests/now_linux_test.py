@@ -97,9 +97,9 @@ RUNS = [
 ]
 RCODES = {'nxdomain': 3, 'servfail': 2, 'refused': 5}
 # An event log dns lookup's end, undecorated (log_lines.py): the uptime (+S.mmm; the clock
-# is never set here), the level, "NAME: TEXT" or "NAME → ADDRESS", and the lookup's time.
-# A lookup's start (`>`) is not one.
-LOGGED = re.compile(r'^\+\d+\.\d{3} ([A-Z]) dns  (?![>~] )([^\s:]+):? (.*) ' +
+# is never set here), the level, "TYPE NAME: TEXT" or "TYPE NAME → ADDRESS" (the type, A or
+# AAAA, left out of the match), and the lookup's time. A lookup's start (`>`) is not one.
+LOGGED = re.compile(r'^\+\d+\.\d{3} ([A-Z]) dns  (?![>~] )(?:AAAA|A) ([^\s:]+):? (.*) ' +
                     log_lines.ELAPSED + '$', re.M)
 
 

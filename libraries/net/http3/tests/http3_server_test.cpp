@@ -96,6 +96,23 @@ task<void> serve(Server& s, quic::endpoint& ep, io::cancel_token stop, bool& end
   ended = true;
 }
 
+// What a serve's watch saw: its calls, and the states of the connection they read.
+struct turn_log {
+  std::size_t turns = 0, handshaking = 0, confirmed = 0;
+  void turned(const quic::connection& c) noexcept {
+    ++turns;
+    handshaking += c.state() == quic::conn_state::handshaking ? 1 : 0;
+    confirmed += c.handshake_confirmed() ? 1 : 0;
+  }
+};
+
+template <class Server>
+task<void> serve_watched(Server& s, quic::endpoint& ep, io::cancel_token stop, bool& ended,
+                         turn_log& watch) {
+  co_await s.serve(ep, stop, watch);
+  ended = true;
+}
+
 task<void> fetch(fixture& f, socket_t& sock, quic::connection& c, quic::testing::fake_tls& tls,
                  h3::testing::client& app, bool& done) {
   quic::driver_stats st;
@@ -110,7 +127,7 @@ task<void> fetch(fixture& f, socket_t& sock, quic::connection& c, quic::testing:
 template <class Handler, class Frames = alloc::default_pool>
 struct scenario {
   explicit scenario(Handler& handler, sim::datagram_config dc = {.latency = time::milliseconds(5)},
-                    std::uint64_t seed = 1, h3::server_config cfg = {})
+                    std::uint64_t seed = 1, h3::server_config cfg = {}, turn_log* watch = nullptr)
       : fx(dc, seed), config(cfg), srv(std::make_unique<server_side>()),
         ep(quic::endpoint_config{.connection = fx.qcfg(), .tls = {srv.get(), &server_side::make}},
            srv->slots),
@@ -118,7 +135,10 @@ struct scenario {
         server(ss, fx.ex, fx.datagrams, fx.responses, handler, fx.memory, config, stats, dstats,
                frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
-    fx.ex.spawn(serve(server, ep, fx.stop.token(), served));
+    if (watch != nullptr)
+      fx.ex.spawn(serve_watched(server, ep, fx.stop.token(), served, *watch));
+    else
+      fx.ex.spawn(serve(server, ep, fx.stop.token(), served));
   }
   ~scenario() { (void)fx.shutdown(); }
   bool run() {
@@ -190,6 +210,21 @@ TEST_CASE("http3 server: a buffered handler's answer, its fields lowercased, ove
   CHECK_EQ(x.field("server"), std::string("vtr"));
   CHECK_EQ(sc.stats.requests, 1u);
   CHECK_EQ(sc.stats.responses, 1u);
+  CHECK_EQ(sc.stats.connections, 1u);
+}
+
+TEST_CASE("http3 server: a serve's watch reads each connection after its turn, from its "
+          "handshake to its confirmation") {
+  buffered_handler h;
+  turn_log watch;
+  scenario<buffered_handler> sc(h, {.latency = time::milliseconds(5)}, 1, {}, &watch);
+  sc.app.requests.push_back(get("/a"));
+  REQUIRE(sc.run());
+  CHECK_EQ(sc.app.requests[0].status, 200u);
+  CHECK(watch.turns >= 3);
+  CHECK(watch.handshaking >= 1); // the turn after the client's first Initial
+  CHECK(watch.confirmed >= 1);
+  CHECK(watch.handshaking + watch.confirmed <= watch.turns);
   CHECK_EQ(sc.stats.connections, 1u);
 }
 

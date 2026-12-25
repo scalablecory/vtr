@@ -69,18 +69,43 @@ struct screen {
 
 std::string text(std::string_view v) { return std::string(v); }
 
-// Lane `lane`'s track at scale 1 on the 1024 by 768 screen, as tools/test-runner/
-// screen_text.py's read_waterfall reads it: per sub-row in use (a band of the track's inner
-// rows with pixels not of the track's colour), its bars (runs of such pixels), the now mark
-// and anything from `stop` on left out.
-std::vector<int> bands(const screen& s, std::size_t lane, std::int32_t stop = 1024 - 84 - 2) {
-  const std::int32_t top = 78 + 24 * static_cast<std::int32_t>(lane) + 3;
+// The waterfall at scale 1 on the 1024 by 768 screen: the lanes from y 78, the tracks from x
+// 74 to 940, the now mark in their last 2 columns.
+constexpr std::int32_t lanes_top = 78, track_left = 74, track_right = 940;
+
+// A track: its top and height.
+struct track_rows {
+  std::int32_t top = 0, height = 0;
+};
+// Lane `lane`'s track, found as tools/test-runner/screen_text.py's read_waterfall finds it:
+// the runs of rows where the now mark's column is not the ground.
+track_rows track_of(const screen& s, std::size_t lane) {
+  std::vector<track_rows> found;
+  std::int32_t start = -1;
+  for (std::int32_t y = lanes_top; y <= lanes_top + 24 * 6; ++y) {
+    const bool inside =
+        y < lanes_top + 24 * 6 && s.pixel(track_right - 1, y) != config.palette.ground;
+    if (inside && start < 0) {
+      start = y;
+    } else if (!inside && start >= 0) {
+      found.push_back({start, y - start});
+      start = -1;
+    }
+  }
+  return lane < found.size() ? found[lane] : track_rows{};
+}
+
+// Lane `lane`'s track as read_waterfall reads it: per sub-row in use (a band of the track's
+// inner rows with pixels not of the track's colour), its bars (runs of such pixels), the now
+// mark and anything from `stop` on left out.
+std::vector<int> bands(const screen& s, std::size_t lane, std::int32_t stop = track_right - 2) {
+  const track_rows track = track_of(s, lane);
   std::vector<int> out;
   int band = 0;
-  for (std::int32_t y = top + 1; y < top + 13; ++y) {
+  for (std::int32_t y = track.top + 1; y < track.top + track.height - 1; ++y) {
     int runs = 0;
     bool inked = false;
-    for (std::int32_t x = 74 + 4; x < stop; ++x) {
+    for (std::int32_t x = track_left + 4; x < stop; ++x) {
       const bool ink = s.pixel(x, y) != config.palette.track;
       runs += ink && !inked ? 1 : 0;
       inked = ink;
@@ -95,6 +120,33 @@ std::vector<int> bands(const screen& s, std::size_t lane, std::int32_t stop = 10
   if (band != 0)
     out.push_back(band);
   return out;
+}
+
+// The rows of lane `lane`'s track at column `x` not of the track's colour: a bar's thickness
+// there, or the sum of its sub-rows' bars.
+int inked_rows(const screen& s, std::size_t lane, std::int32_t x) {
+  const track_rows track = track_of(s, lane);
+  int rows = 0;
+  for (std::int32_t y = track.top; y < track.top + track.height; ++y)
+    rows += s.pixel(x, y) != config.palette.track ? 1 : 0;
+  return rows;
+}
+
+// The pixels of the text colour in the "+N" badge's place on lane `lane`'s row.
+std::size_t badge_ink(const screen& s, std::size_t lane) {
+  const track_rows track = track_of(s, lane);
+  std::size_t ink = 0;
+  for (std::int32_t y = track.top - 3; y < track.top + track.height + 3; ++y)
+    for (std::int32_t x = track_right - 8 - 3 * 8; x < track_right - 8; ++x)
+      ink += s.pixel(x, y) == config.palette.text ? 1 : 0;
+  return ink;
+}
+
+// Paints at the clock's instant until the lanes' heights stop moving (each paint moves them
+// a step), at most `frames` times.
+void settle(screen& s, int frames = 12) {
+  for (int i = 0; i < frames; ++i)
+    s.paint();
 }
 
 } // namespace
@@ -178,6 +230,16 @@ TEST_CASE("zoned: an operation's line goes live at its zone's foot, takes its pr
   lookup.done<"1 answer">();
 }
 
+TEST_CASE("zoned: an operation's status is its line's state, as a progress is") {
+  screen s;
+  auto connection = s.lg.start<log::cat::dns, "HTTP client {peer}">(std::string_view("10.0.0.4"));
+  connection.status<"{version} · {n} requests">(std::string_view("HTTP/1.1"), 3u);
+  s.paint();
+  CHECK(s.foot(1).state == line_state::live);
+  CHECK_EQ(text(s.foot(1).text), "HTTP/1.1 · 3 requests");
+  connection.done<"closed">();
+}
+
 TEST_CASE("zoned: an end that repeats its start's text shows only what it adds; one that "
           "starts otherwise shows whole") {
   screen s;
@@ -199,6 +261,18 @@ TEST_CASE("zoned: an end that repeats its start's text shows only what it adds; 
   const std::string whole = std::string(peer) + " PUT /y HTTP/1.1 404";
   REQUIRE(whole.size() > state_bytes);
   CHECK_EQ(text(second.text), whole.substr(0, state_bytes - 3) + "\xe2\x80\xa6");
+}
+
+TEST_CASE("zoned: an end that repeats its start's text and a colon shows what follows it") {
+  screen s;
+  auto lookup = s.lg.start<log::cat::http, "A {name}">(std::string_view("pool.ntp.org"));
+  s.paint();
+  lookup.done<"A {name}: {answer}">(std::string_view("pool.ntp.org"),
+                                    std::string_view("no records of the type"));
+  s.paint();
+  const zoned_sink::row_view shown = s.foot(0);
+  REQUIRE(shown.id == lookup.id().value);
+  CHECK_EQ(text(shown.text), "no records of the type");
 }
 
 TEST_CASE("zoned: a label past its bytes ends in an ellipsis, cut before a character it "
@@ -318,28 +392,181 @@ TEST_CASE("zoned: a lane past its sub-rows counts the bars with no sub-row in a 
   for (int i = 0; i < lane_slots + 2; ++i)
     open.push_back(s.lg.start<log::cat::http, "GET /many">());
   s.at(500);
-  s.paint();
+  settle(s);
   // The badge's text ends a glyph before the track's end: up to three glyphs before it.
-  const std::int32_t badge = 74 + 866 - 8 - 3 * 8;
+  const std::int32_t badge = track_right - 8 - 3 * 8;
   CHECK_EQ(bands(s, 0, badge - 2), (std::vector<int>{1, 1, 1}));
-  std::size_t ink = 0;
-  for (std::int32_t y = 78; y < 78 + 20; ++y)
-    for (std::int32_t x = badge; x < 74 + 866 - 8; ++x)
-      ink += s.pixel(x, y) == config.palette.text ? 1 : 0;
-  CHECK(ink >= 10);
+  CHECK(badge_ink(s, 0) >= 10);
   for (auto& op : open)
     op.done<"200">();
   // A lane within its sub-rows has no badge there.
   screen within;
   auto one = within.lg.start<log::cat::http, "GET /one">();
   within.at(500);
-  within.paint();
-  std::size_t none = 0;
-  for (std::int32_t y = 78; y < 78 + 20; ++y)
-    for (std::int32_t x = badge; x < 74 + 866 - 8; ++x)
-      none += within.pixel(x, y) == config.palette.text ? 1 : 0;
-  CHECK_EQ(none, 0u);
+  settle(within);
+  CHECK_EQ(badge_ink(within, 0), 0u);
   one.done<"200">();
+}
+
+// The tracks' heights as the lanes' pitches give them (zoned_draw.cpp's lane_pitch_for, less
+// the track's 10 pixels of margin): idle, one sub-row, two, three.
+constexpr std::int32_t idle_track = 8, one_track = 14, two_track = 23, three_track = 34;
+
+TEST_CASE("zoned: a lane grows with its overlapping bars, each 10 pixels thick, while idle "
+          "lanes shrink to their names' rows within the waterfall's height") {
+  for (const int count : {1, 2, 3, 8}) {
+    screen s;
+    std::vector<decltype(s.lg.start<log::cat::http, "GET /a">())> open;
+    for (int i = 0; i < count; ++i)
+      open.push_back(s.lg.start<log::cat::http, "GET /a">());
+    s.at(500);
+    settle(s);
+    const int rows = count < lane_slots ? count : lane_slots;
+    const std::int32_t heights[] = {one_track, two_track, three_track};
+    CHECK_EQ(track_of(s, 0).height, heights[rows - 1]);
+    CHECK_EQ(bands(s, 0, track_right - 8 - 3 * 8 - 2), std::vector<int>(std::size_t(rows), 1));
+    // Through the bars (they start at 0, seven eighths into the window): 10 rows of ink each,
+    // a lone live bar's glow over the whole track.
+    CHECK_EQ(inked_rows(s, 0, 860), rows == 1 ? one_track : 10 * rows);
+    CHECK_EQ(badge_ink(s, 0) != 0, count > lane_slots);
+    // The idle lanes: a thin track each, every lane's track and its 10 pixels of margin
+    // inside the height the lanes had before.
+    std::int32_t pitches = 0;
+    for (std::size_t lane = 0; lane < std::size(lanes); ++lane) {
+      if (lane != 0)
+        CHECK_EQ(track_of(s, lane).height, idle_track);
+      pitches += track_of(s, lane).height + 10;
+    }
+    CHECK(pitches <= 24 * static_cast<std::int32_t>(std::size(lanes)));
+    for (auto& op : open)
+      op.done<"200">();
+  }
+}
+
+TEST_CASE("zoned: with every lane busy the lanes keep their usual height, a sub-row each, and "
+          "count the rest in their badges") {
+  screen s;
+  std::vector<log::op_parts> open;
+  for (int i = 0; i < lane_slots; ++i) {
+    open.push_back(s.lg.start<log::cat::http, "a">().release());
+    open.push_back(s.lg.start<log::cat::tls, "a">().release());
+    open.push_back(s.lg.start<log::cat::dns, "a">().release());
+    open.push_back(s.lg.start<log::cat::ntp, "a">().release());
+    open.push_back(s.lg.start<log::cat::dhcp, "a">().release());
+    open.push_back(s.lg.start<log::cat::mdns, "a">().release());
+  }
+  s.at(500);
+  settle(s);
+  for (std::size_t lane = 0; lane < std::size(lanes); ++lane) {
+    CHECK_EQ(track_of(s, lane).height, one_track);
+    CHECK_EQ(track_of(s, lane).top, lanes_top + 3 + 24 * static_cast<std::int32_t>(lane));
+    CHECK(badge_ink(s, lane) >= 10);
+  }
+}
+
+TEST_CASE("zoned: a lane's height moves toward its target a step each frame") {
+  screen s;
+  std::vector<decltype(s.lg.start<log::cat::http, "GET /a">())> open;
+  for (int i = 0; i < lane_slots; ++i)
+    open.push_back(s.lg.start<log::cat::http, "GET /a">());
+  s.at(500);
+  s.paint();
+  // From idle, where every lane starts.
+  CHECK_EQ(track_of(s, 0).height, idle_track + 3);
+  CHECK(s.sink.moving());
+  s.paint();
+  CHECK_EQ(track_of(s, 0).height, idle_track + 6);
+  settle(s);
+  CHECK_EQ(track_of(s, 0).height, three_track);
+  for (auto& op : open)
+    op.done<"200">();
+  // Once the bars leave the window the lane goes back down, and the screen goes still.
+  s.at(500 + 4100);
+  settle(s, 20);
+  CHECK_EQ(track_of(s, 0).height, idle_track);
+  CHECK(!s.sink.moving());
+}
+
+TEST_CASE("zoned: while lanes move they stay within the waterfall's height") {
+  screen s;
+  std::vector<decltype(s.lg.start<log::cat::http, "GET /a">())> open;
+  for (int i = 0; i < lane_slots; ++i)
+    open.push_back(s.lg.start<log::cat::http, "GET /a">());
+  s.at(500);
+  settle(s);
+  REQUIRE(track_of(s, 0).height == three_track);
+  for (auto& op : open)
+    op.done<"200">();
+  // The tall lane's bars leave the window as every lane gets one: the targets fill the
+  // height exactly, so the five growing lanes may take only what the shrinking one gave.
+  s.at(500 + 4100);
+  std::vector<log::op_parts> busy;
+  busy.push_back(s.lg.start<log::cat::http, "a">().release());
+  busy.push_back(s.lg.start<log::cat::tls, "a">().release());
+  busy.push_back(s.lg.start<log::cat::dns, "a">().release());
+  busy.push_back(s.lg.start<log::cat::ntp, "a">().release());
+  busy.push_back(s.lg.start<log::cat::dhcp, "a">().release());
+  busy.push_back(s.lg.start<log::cat::mdns, "a">().release());
+  for (int frame = 0; frame < 8; ++frame) {
+    s.paint();
+    std::int32_t pitches = 0;
+    for (std::size_t lane = 0; lane < std::size(lanes); ++lane)
+      pitches += track_of(s, lane).height + 10;
+    CHECK(pitches <= 24 * static_cast<std::int32_t>(std::size(lanes)));
+  }
+  CHECK_EQ(track_of(s, 0).height, one_track);
+}
+
+TEST_CASE("zoned: a one-shot event is a tick across its lane's track and takes no sub-row") {
+  screen s;
+  s.lg.info<log::cat::http, "event">();
+  s.at(1000);
+  auto op = s.lg.start<log::cat::http, "GET /a">();
+  s.lg.info<log::cat::dns, "event">();
+  s.at(2000);
+  settle(s);
+  // The operation took the first sub-row: the lane did not grow for the event.
+  CHECK_EQ(track_of(s, 0).height, one_track);
+  CHECK_EQ(bands(s, 0), std::vector<int>{2});
+  // The tick, a quarter of the window before the bar: the track's whole height inked at the
+  // event's time, the window's middle.
+  const auto tick_at = [&](std::size_t lane, std::int32_t x) {
+    int most = 0;
+    for (std::int32_t at = x - 4; at <= x + 4; ++at)
+      most = std::max(most, inked_rows(s, lane, at));
+    return most;
+  };
+  const std::int32_t span = track_right - track_left;
+  CHECK_EQ(tick_at(0, track_left + span / 2), one_track);
+  // An event alone leaves its lane idle, its tick still drawn.
+  CHECK_EQ(track_of(s, 2).height, idle_track);
+  CHECK_EQ(tick_at(2, track_left + span * 3 / 4), idle_track);
+  op.done<"200">();
+}
+
+TEST_CASE("zoned: zones beside one another split their row's width and share its height") {
+  constexpr zone_spec side[] = {{"Web", 9}, {"Network", 9}, {.name = "Time", .beside = true}};
+  std::vector<std::uint32_t> back(1280 * 800);
+  zoned_sink split(surface(back, 1280, 800, 1280), {}, zoned_config{.lanes = lanes, .zones = side});
+  REQUIRE(split.drawing());
+  // Two rows of zones, not three: the zones beside each other have the second row's height
+  // each, as many rows as the Web zone of the same weight.
+  CHECK_EQ(split.zone_rows(0), 10u);
+  CHECK_EQ(split.zone_rows(1), 10u);
+  CHECK_EQ(split.zone_rows(2), 10u);
+  // Narrower than beside_min_width, half a row would leave a label a few glyphs: the second
+  // row's zones split its height instead, each at the full width.
+  zoned_sink stacked(surface(back, 1024, 768, 1024), {},
+                     zoned_config{.lanes = lanes, .zones = side});
+  REQUIRE(stacked.drawing());
+  CHECK_EQ(stacked.zone_rows(0), 10u);
+  CHECK_EQ(stacked.zone_rows(1), 3u);
+  CHECK_EQ(stacked.zone_rows(2), 3u);
+  // The same three zones but the first beside none: refused (the lanes' zones all exist).
+  constexpr zone_spec first_beside[] = {
+      {.name = "Web", .weight = 9, .beside = true}, {"Network", 9}, {"Time", 3}};
+  CHECK((zoned_config{.lanes = lanes, .zones = side}.valid()));
+  CHECK(!(zoned_config{.lanes = lanes, .zones = first_beside}.valid()));
 }
 
 TEST_CASE("zoned: a failed operation is a cross, a cancelled one a dash, and only a done "
@@ -506,7 +733,9 @@ TEST_CASE("zoned: a still screen paints nothing, a live line repaints its row, a
   s.paint();
   CHECK(s.sink.dirty()); // its bar is in the window
   s.at(4100);
-  CHECK(s.paint()); // the bar leaves: one more frame
+  CHECK(s.paint()); // the bar leaves: its lane shrinks back to idle in two frames
+  CHECK(s.sink.dirty());
+  CHECK(s.paint());
   CHECK(!s.sink.dirty());
   const std::uint64_t still = s.sink.stats().still;
   CHECK(!s.paint());

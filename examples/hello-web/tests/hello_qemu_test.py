@@ -232,7 +232,7 @@ LOG_LINES = [
     r' I http ' + PEER + r' GET / HTTP/1\.1 200 ',
     r' N http ' + PEER + r' GET /items/9 HTTP/1\.1 404 ',
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
-    r' I dns  pool\.ntp\.org → %(source)s' + TOOK,
+    r' I dns  (?:AAAA|A) pool\.ntp\.org → %(source)s' + TOOK,
     r' I ntp  %(source)s added from the pool$',
     RTC_LINE,
     NOW_503_LINE,

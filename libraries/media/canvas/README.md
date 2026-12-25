@@ -23,8 +23,9 @@ general vector renderer (no paths, curves beyond circles, gradients or images).
   ellipsis; what the font lacks draws as U+FFFD.
 - Presenting a rectangle to any GOP pixel format (a line copy for QEMU's BGR 8:8:8:8),
   writing the framebuffer once and never reading it.
-- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category,
-  and zones of evolving lines (an activity ring, then a check or a cross); a live line
+- `zoned_sink`: a status bar, a waterfall of the last seconds with a lane per category
+  that grows with its overlapping operations, and zones (full width or side by side) of
+  evolving lines (an activity ring, then a check or a cross); a live line
   pinned at its zone's foot until it ends; open lines marked unknown after a ring's drops;
   only what changed repainted, nothing for a still screen.
 
@@ -38,8 +39,9 @@ API: `vtr/canvas/surface.hpp` (`surface`, `rect`, `color`, `fill`, `blend`, `cov
 `frame_interval`, `zoned_status_period`). The drawing needs `core`, `fmath` and
 text-grid's font; the zoned sink also uses `log` and its timers.
 
-Example: `examples/zoned_display.cpp` (a web server's operations on a 1024 by 768 screen
-in memory, what each zone shows, and the screen saved as an image).
+Example: `examples/zoned_display.cpp` (a web server's operations on a 1280 by 800 screen
+in memory, two of its zones side by side, what each zone shows, and the screen saved as an
+image).
 
 Standards: IEC 61966-2-1 (the sRGB transfer function); UEFI 2.10 12.9 (GOP's pixel
 formats, through text-grid's `pixel_format`).
@@ -95,9 +97,15 @@ least `min_width` by `min_height` (640 by 400), holds at most `max_lanes` (8) la
 lane, and keeps `label_bytes` (64) of a label and `state_bytes` (48) of a state, a longer
 text cut at a character's boundary to end in an ellipsis. A bar is at least
 `bar_min_width` (8) pixels wide at scale 1, so an operation of microseconds is a mark.
-Overlapping bars of a lane stack in at most `lane_slots` (3) sub-rows, thinner the more a
-lane uses (10, 5, then 3 pixels at scale 1); a bar that finds every sub-row taken is
-counted in the lane's "+N" badge instead of drawn. A zone shows at most `zone_lines` rows.
+Overlapping bars of a lane stack in at most `lane_slots` (3) sub-rows of 10-pixel bars at
+scale 1: the lane grows from 24 pixels to 33 and 44 while idle lanes shrink to 18 (their
+names' rows), all inside the waterfall's height of 24 pixels a lane; when the busy lanes
+want more than that holds, the busiest gives up sub-rows first. A lane's height moves 3
+pixels a frame. A bar with no sub-row drawn is counted in the lane's "+N" badge, and a
+one-shot event is a tick that takes none. Zones side by side (`zone_spec::beside`) split
+their row's width, or its height on a screen under 1200 pixels wide at scale 1; a row
+under 900 pixels has no start-time column and a state of 24 glyphs instead of 28. A zone
+shows at most `zone_lines` rows.
 The sink's object holds all of it (about 29 KiB on 64-bit); the back buffer is the
 caller's (3 MiB at 1024 by 768). The paint task draws a frame at most every
 `frame_interval` (50 ms) while something moves and asks for the status every
@@ -109,9 +117,9 @@ caller's (3 MiB at 1024 by 768). The paint task draws a frame at most every
   line (`untracked`); they are not drawn until slots free.
 - Ending an operation whose start the sink never saw changes no line; after a drop warning
   the lines it left open show "unknown" until their end arrives, if it does.
-- A lane with more than `lane_slots` operations overlapping draws the extra ones only as
-  a count ("+N"), and a bar keeps the sub-row it started in, so a lane's sub-rows grow
-  thinner while any of its bars in the window uses the last.
+- A lane with more than `lane_slots` operations overlapping, or with every lane busy at
+  once, draws the extra ones only as a count ("+N"), and a bar keeps the sub-row it
+  started in, so a lane stays tall while any of its bars in the window uses the last.
 
 ## Not supported
 
@@ -126,10 +134,12 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   clipped at every edge and at the integer limits, the clip, text pixels per font bit and
   scale, U+FFFD, the ellipsis, and presenting in three pixel formats with the stride
   untouched.
-- `canvas_zoned_test` (20 cases): records into lines (start, progress, done, failed,
-  cancelled, event, drops), operations live at once among events counted in flight, an
-  end's text without its start's repeated, long labels cut with an ellipsis, a bar's least
-  width and its place at the window's edge, a lane's sub-rows and its "+N" badge, pinning,
+- `canvas_zoned_test` (28 cases): records into lines (start, progress, status, done,
+  failed, cancelled, event, drops), operations live at once among events counted in
+  flight, an end's text without its start's repeated (and a colon after it), long labels
+  cut with an ellipsis, a bar's least width and its place at the window's edge, a lane's
+  sub-rows and its "+N" badge, a lane's height with 1, 2, 3 and 8 bars and with every lane
+  busy, its step a frame within the height, an event's tick, zones side by side, pinning,
   slots run out, counts, the marks' pixels, repaint only of what changed, and the paint
   task's timing.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by

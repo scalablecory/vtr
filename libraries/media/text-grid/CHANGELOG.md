@@ -10,6 +10,9 @@ unlicensed (decision 0001).
   0244): the mark (`>`, `~`, `<`, `x`) in its kind's colour, `#` and the operation's
   number, an end's elapsed time, a start's parent as `(in #N)`.
 - Usage guide unchanged: its log example logs events only, which draw as before.
+- `log_sink` and `marked_log_sink` draw no row for an operation's status (decision 0244
+  amendment A2: `log::site::quiet`), as the console prints no line for it.
+- Usage guide unchanged: its examples log no status.
 
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace
   `text_grid_example`.

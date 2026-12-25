@@ -11,7 +11,7 @@ that never answers. Without web::ipv6 the fetch asks A alone.
 3. the server saw upstream.test's A question twice, the second a round's wait after the
    first (within ROUND_SLACK_S of TIMEOUT_MS);
 4. SIGTERM: the process exits 0, its event log holding the lookup's end, "W dns  x #N
-   (300 ms) upstream.test: timed out".
+   (300 ms) A upstream.test: timed out".
 
 usage: fetch_timeout_linux_test.py BINARY
 """
@@ -43,7 +43,7 @@ ANSWERED_WITHIN_S = 2.0
 ROUND_SLACK_S = 0.25
 # event_log.hpp's describe of dns::status::timed_out (change both): the lookup's end,
 # undecorated (log_lines.py), with its time.
-LOGGED = re.compile(r'^(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3}) W dns  upstream\.test: '
+LOGGED = re.compile(r'^(?:\+\d+\.\d{3}|\d{2}:\d{2}:\d{2}\.\d{3}) W dns  A upstream\.test: '
                     r'timed out ' + log_lines.ELAPSED + '$', re.M)
 
 

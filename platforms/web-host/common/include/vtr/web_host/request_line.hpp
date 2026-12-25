@@ -8,12 +8,15 @@
 // that fits followed by "...". A width is the escaped text's (vtr/log/text.hpp: a byte the
 // log escapes takes four columns, a UTF-8 character one), and a shortened text also fits
 // the record's text area (log::text_capacity, shared by the line's text fields), so the
-// record never cuts it again. event_log.hpp's host_events writes the line.
+// record never cuts it again. event_log.hpp's host_events writes the line, its end through
+// request_end.
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string_view>
 #include <vtr/io/address.hpp>
+#include <vtr/log/message.hpp>
 #include <vtr/log/record.hpp>
 #include <vtr/log/text.hpp>
 #include <vtr/time/time.hpp>
@@ -88,5 +91,49 @@ private:
   char buf_[log::text_capacity];
   std::string_view view_;
 };
+
+inline constexpr std::size_t request_status_columns = 3; // "200"
+inline constexpr std::size_t request_threw_columns = 10; // "threw: 500"
+// An operation line's mark, id and an end's elapsed time: "< #12345 (999 ms) ".
+inline constexpr std::size_t operation_columns = 18;
+
+// A request's fields fitted to the console, given to `emit(peer, method, target, version)`
+// (the peer an io::ipv4_address when mapped, else the io::ipv6_address): what follows the
+// version is `outcome_columns` wide (the status, "threw: 500", or nothing), and the
+// operation's mark, id and elapsed time take operation_columns; the method and then the
+// target are shortened when the line would not fit message_columns. A start fits as its done
+// end would (request_status_columns), so both show the same target. The three texts emitted
+// fit log::text_capacity together.
+template <class Emit>
+void fitted_request(std::string_view method_text, std::string_view target_text,
+                    std::string_view version, const io::ipv6_address& peer,
+                    std::size_t outcome_columns, const Emit& emit) noexcept {
+  if (outcome_columns == 0)
+    outcome_columns = request_status_columns;
+  const std::size_t fixed = peer_columns(peer) + version.size() + outcome_columns +
+                            operation_columns + 4; // four spaces between five fields
+  const fitted_text method(method_text, method_columns, log::text_capacity - version.size());
+  const std::size_t used = fixed + method.columns();
+  const fitted_text target(target_text, used < message_columns ? message_columns - used : 0,
+                           log::text_capacity - version.size() - method.view().size());
+  if (peer.is_v4_mapped())
+    emit(peer.v4(), method.view(), target.view(), version);
+  else
+    emit(peer, method.view(), target.view(), version);
+}
+
+inline constexpr log::message_text request_text{"{peer} {method} {target} {version} {status}"};
+// A request's end (event_log.hpp's comment above host_events::request_started), `op` its
+// operation: `who` the peer as the line shows it.
+template <class Op, class Who>
+void request_end(Op& op, const Who& who, std::string_view method, std::string_view target,
+                 std::string_view version, std::uint16_t status) noexcept {
+  if (status >= 500)
+    op.template failed<log::level::warning, request_text>(who, method, target, version, status);
+  else if (status >= 400)
+    op.template done<log::level::notice, request_text>(who, method, target, version, status);
+  else
+    op.template done<request_text>(who, method, target, version, status);
+}
 
 } // namespace vtr::web_host
