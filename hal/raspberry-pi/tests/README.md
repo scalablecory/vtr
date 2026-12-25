@@ -25,6 +25,8 @@ block that is not there, and that no memory is still mapped for the USB controll
 - The deadlines: none with nothing to do, each millisecond while the controller is busy.
 - No card; one pulled out while a request runs; a start against each thing that fails in
   it, and the next one; another board, on which nothing is touched; a shutdown.
+- No case has another device on the line: the chip gives this controller an interrupt
+  number of its own (`pi::card_interrupt`), so nothing else can raise it.
 
 ## raspberry_pi_usb_port_test
 
