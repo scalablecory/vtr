@@ -2,6 +2,7 @@
 // on a PC with a BIOS, by a search.
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <vtr/acpi/acpi.hpp>
 
 // guide: image
@@ -15,12 +16,11 @@ const std::byte* mapped(std::uint64_t address, std::size_t size) noexcept {
 
 // `rsdp` is the pointer from UEFI's configuration table, or 0 on a machine without UEFI.
 bool find_tables(acpi::tables& pc, std::uint64_t rsdp) {
-  if (rsdp != 0)
-    return pc.init(rsdp, mapped).has_value(); // `describe(error)` says what is wrong
-  for (std::uint64_t at = 0xe'0000; at < 0x10'0000; at += 16) // where a BIOS leaves it
-    if (pc.init(at, mapped))
-      return true;
-  return false;
+  if (rsdp == 0) { // look where a BIOS leaves it
+    const std::span bios(mapped(0xe'0000, 0x2'0000), 0x2'0000);
+    rsdp = acpi::search(bios, 0xe'0000).value_or(0);
+  }
+  return pc.init(rsdp, mapped).has_value(); // `describe(error)` says what is wrong
 }
 // guide: end
 
