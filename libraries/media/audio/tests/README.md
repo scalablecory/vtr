@@ -38,12 +38,21 @@ once. The input is the seed `widest_band_pass`.
 
 ## audio_band_test
 
-`tests/audio_band_test.cpp`, 14 cases. A tone in the band goes down as the threshold, the
-ratio and the most say, worked out from the settings; the threshold is the compressor's. What
-is quiet passes bit for bit, and tones outside the band stay. A changed band against one that
-always ran so, and a slow one, which goes on from how far it is down. Sounds of 1e162, whose
-power no `double` can hold, and sounds that die away to exact zeros. A setting that cannot be
-is refused by name.
+`tests/audio_band_test.cpp`, 16 cases. The named settings give what those of
+`audio-dynamics` give, and a short notice catches what a long one lets pass. A tone in the
+band goes down as the threshold, the ratio and the most say, worked out from the settings;
+the threshold is the compressor's. What is quiet passes bit for bit, and tones outside the
+band stay. A changed band against one that always ran so, and a slow one, which goes on
+from how far it is down. Sounds of 1e162, whose power no `double` can hold, and sounds
+that die away to exact zeros. A setting that cannot be is refused by name.
+
+## audio_duck_test
+
+`tests/audio_duck_test.cpp`, 9 cases, most on a sound of ones, so that what comes out is the
+gain. A loud voice turns it down by what was asked for to 1e-4 dB, one under the threshold
+not at all, bit for bit. 63 % of the way in the attack, and up again in the release. A voice
+in one channel, in all of them or upside down; one of NaN or without end; pieces of any size;
+a changed setting without a step; and a voice of another length, which panics.
 
 ## audio_player_test
 

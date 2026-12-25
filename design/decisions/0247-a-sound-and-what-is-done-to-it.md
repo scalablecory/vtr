@@ -296,6 +296,11 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   most that it turns down. `workspace<channels>` there, and `workspace<sections, channels>`
   in `audio-process`, replace the arrays for programs that stay below. A temporary one does
   not bind.
+  - `holding::bass_notes()` and `holding::hiss()` are settings to begin with, and `config`
+    there has the same two. Their numbers are proposals, for ears to judge.
+  - `duck{.by = 12_dB}` turns the sound down while another one is heard: `process(block,
+    voice)` gives the chain both, and `process(block)` does not compile there. It is a
+    compressor that listens elsewhere, so it shares its code and its scale.
 - **20. `contour::enhancer`** is the same four filters as `prepare`. Only the scale of the
   knobs and the level change: `{.bass_db = 5, .treble_db = 4, .hold = true}`, relative to
   1 kHz, which stays as loud as it was. It goes into a chain. `controls` stays. The sound

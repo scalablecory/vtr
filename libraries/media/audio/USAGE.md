@@ -362,6 +362,10 @@ new filter first runs unheard until it has settled, and then the old one fades i
 for a high-pass at 100 Hz that is 36 ms after the press, for a very narrow notch it can
 take seconds. What is pressed meanwhile waits, and the last wish wins.
 
+Two more effects follow the sound: `hold_back` turns down one band while it is too loud, and
+`duck` a whole sound while a voice speaks. [`audio-dynamics`](../audio-dynamics/USAGE.md)
+shows both.
+
 `set(gain(-3_dB))` finds the effect by its type. All filters of one steepness are one
 type, so with two of them say which: `set<1>(audio::peak(1_kHz, 3_dB))`, the first being
 0. `set_strength(0.5)` mixes the changed sound half and half with the one that came in.

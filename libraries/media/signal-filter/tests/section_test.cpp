@@ -2,6 +2,7 @@
 #include <cmath>
 #include <limits>
 #include <vtr/signal_filter/section.hpp>
+#include <vtr/signal_filter/settling.hpp>
 #include <vtr/testing/error_texts.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -23,6 +24,18 @@ TEST_CASE("signal-filter: identity and constexpr agree with runtime") {
   section_state state{};
   REQUIRE(advance({}, state, .25).value() == result);
   CHECK(state == section_state{});
+}
+TEST_CASE("settling: the slowest pole of all sections says how long, and none is at once") {
+  const auto near = [](double one, double two) { return std::fabs(one / two - 1) < 1e-9; };
+  const double at = std::exp(-0.01); // falls to 1/e in 100 samples
+  const section_coefficients slow{.a1 = -at}, quick{.a1 = 0.5}, pair{.a1 = -at, .a2 = at * at};
+  CHECK_EQ(time_constant(std::array{section_coefficients{.b1 = 1}}), 0.0);
+  CHECK(near(time_constant(std::array{slow}), 100));
+  CHECK(near(time_constant(std::array{quick, slow, quick}), 100));
+  CHECK(near(time_constant(std::array{pair}), 100)); // two poles at an angle, as far out
+  CHECK(near(time_constant(std::array{section_coefficients{.a1 = at}}), 100));
+  // So wide a filter that its pole is 1 when it is rounded.
+  CHECK(std::isinf(time_constant(std::array{section_coefficients{.a1 = -2, .a2 = 1}})));
 }
 TEST_CASE("signal-filter: strict stored coefficient stability and special values") {
   const double up = std::nextafter(1., 2.), down = std::nextafter(1., 0.);

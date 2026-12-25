@@ -14,6 +14,7 @@ names for sounds and units it has too. It moves no samples to a loudspeaker, and
 - Effects are descriptions: `low_pass`, `high_pass`, `band_pass`, `notch`, `peak`,
   `low_shelf`, `high_shelf`, `gain`, `compressor`, `hold_back`; or a function or object of
   the program's; or one of another library, as `contour`'s `enhancer`.
+- `duck` turns a sound down while another one is heard, which `process` is given beside it.
 - `player`: sounds in memory once or over and over, with fades of equal power, and up to
   four heard at once.
 - `loudness_of` and `true_peak_of`: one number for a whole sound.
@@ -109,7 +110,9 @@ copying the program's own effects throws.
   later. Its level is 0 dB for a sine that touches full scale, where `audio-dynamics` counts
   the same sine as -3 dB.
 - `hold_back` counts its threshold as the compressor does, and converts. It never turns
-  anything up.
+  anything up. The levels of `holding::bass_notes()` and `hiss()` are proposals.
+- `duck` listens as a compressor does. It is down by all of `.by` once the other sound is
+  1.1 times that above the threshold, from 7.5 dB on.
 - A player plays its own rate and number of channels only; a mono sound goes to every
   loudspeaker. A fade takes from 10 ms to an hour. A fifth sound waits, and the last wish
   wins. A sound that does not begin under -40 dB comes in 10 ms.
@@ -146,6 +149,7 @@ copying the program's own effects throws.
 - `audio_change_test`: a changed filter against one that always ran, wishes that wait, and
   steps against the sound's own.
 - `audio_band_test`: how far a tone goes down, against the settings' own arithmetic.
+- `audio_duck_test`: how far and how fast the music goes down, for which other sounds.
 - `audio_player_test`: every place of a fade, presses during one, and what is refused.
 - `audio_loudness_test`: a sound turned to a loudness has it.
 - `audio_chain_fuzz`, `audio_player_fuzz`: any form, settings, presses and bits; what comes

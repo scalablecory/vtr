@@ -2136,10 +2136,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
             keeps its default of 0: `contour_wav` relies on it.
-      - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
-        settings that are named for what they catch.
-      - `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,`
-        breaks 1: wanted `duck`, an effect in a chain that is given the voice.
+      - [x] `config::bass_notes(73)` and `config::hiss()`, the same as `audio`'s
+            `holding::bass_notes()` and `holding::hiss()`, whose `.notice` says how soon a
+            note counts. The numbers are proposals, for ears to judge.
+      - [x] `duck` in a chain of `audio`: `music.process(block, voice)`.
       - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
         refused and the next one welcome.
       - Holds 2: a chain's band has a pitch, a level and a time with units, and the fields
@@ -2160,8 +2160,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `switcher`, whose wish waits, and `shape::equal_power` (0247 item 18).
       - "A failed `process` is sticky until `reset`" breaks 5: wanted the sample silenced
         and counted, as in `audio`.
-      - `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});`
-        breaks 3: wanted a warmup that comes from the filter.
+      - [x] The switcher works out from the filter how long it runs unheard, by
+            `signal-filter`'s `time_constant`, as `audio`'s chain does.
       - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
       - Holds 2: a strength, a gain, a fade and a shape are named fields.
       - Holds 4: a wish at any time, several filters, any effect of the program's own by way

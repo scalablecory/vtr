@@ -11,6 +11,7 @@ endif()
 vtr_test(NAME audio_change_test SOURCES tests/audio_change_test.cpp DEPS audio)
 vtr_test(NAME audio_loudness_test SOURCES tests/audio_loudness_test.cpp DEPS audio audio-sample)
 vtr_test(NAME audio_band_test SOURCES tests/audio_band_test.cpp DEPS audio audio-sample)
+vtr_test(NAME audio_duck_test SOURCES tests/audio_duck_test.cpp DEPS audio)
 vtr_test(NAME audio_player_test SOURCES tests/audio_player_test.cpp DEPS audio audio-sample)
 vtr_benchmark(NAME audio_bench SOURCES benchmarks/audio_bench.cpp DEPS audio)
 vtr_fuzz(NAME audio_chain_fuzz SOURCES fuzz/audio_chain_fuzz.cpp DEPS audio

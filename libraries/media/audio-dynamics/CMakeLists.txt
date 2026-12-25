@@ -13,7 +13,7 @@ vtr_example(NAME band_picture SOURCES examples/band_picture.cpp DEPS audio-dynam
   OUTPUT examples/band_picture.svg)
 vtr_example(NAME band_punch SOURCES examples/band_punch.cpp DEPS audio-dynamics
   OUTPUT examples/band_punch.out)
-vtr_example(NAME band_duck SOURCES examples/band_duck.cpp DEPS audio-dynamics
+vtr_example(NAME band_duck SOURCES examples/band_duck.cpp DEPS audio-dynamics audio
   OUTPUT examples/band_duck.out)
 vtr_example(NAME band_refused SOURCES examples/band_refused.cpp DEPS audio-dynamics
   OUTPUT examples/band_refused.out)

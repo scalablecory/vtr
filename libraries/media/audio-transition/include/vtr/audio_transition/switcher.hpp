@@ -6,12 +6,13 @@
 //   radio.process(block);                 // in place
 //   radio.play({voice});                  // and each later one is faded to
 //
-// It holds two effects and a `processor` over them. A wish that comes during a change waits
-// for its end, and the last one wins. The same calls at the same frames give the same
-// samples, whatever the blocks. No allocation, nothing thrown; single-threaded.
+// It holds two effects and a `processor` over them. New filters run unheard until they have
+// settled, which it works out from them, and are then faded to. A wish that comes during a
+// change waits for its end, and the last one wins. The same calls at the same frames give the
+// same samples, whatever the blocks. No allocation, nothing thrown; single-threaded.
 //
-// `audio`'s chain does the same for effects by name, and works out by itself how long a filter
-// needs to settle. This one is for programs that stay with this library.
+// `audio`'s chain does the same for effects by name. This one is for programs that stay with
+// this library.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -19,15 +20,21 @@
 #include <expected>
 #include <span>
 #include <vtr/audio_transition/processor.hpp>
+#include <vtr/signal_filter/settling.hpp>
 
 namespace vtr::audio_transition {
-// How a `switcher` plays and changes.
+// As a number of unheard frames: as many as the filters need until they have settled.
+inline constexpr std::size_t until_settled = static_cast<std::size_t>(-1);
+// The most that `until_settled` can be: 10 seconds at 48 kHz.
+inline constexpr std::size_t most_unheard_frames = 480000;
+
+// How a `switcher` plays and changes. New filters run unheard at first, and are then faded to.
 struct playing {
-  double strength = 1; // how much of the filters is heard, from 0 to 1
-  double gain = 1;     // how much louder all of it is, not in decibels
-  // The new filters run unheard for the second, so that they have settled, and are then faded
-  // to. Filters for the deepest bass need longer than these 10 ms at 48 kHz.
-  options change{.fade_frames = 480, .warmup_frames = 480};
+  double strength = 1;           // how much of the filters is heard, from 0 to 1
+  double gain = 1;               // how much louder all of it is, not in decibels
+  std::size_t fade_frames = 480; // 2 or more; 10 ms at 48 kHz
+  // Seven time constants of the slowest filter, or a number of the program's own.
+  std::size_t unheard_frames = until_settled;
 };
 
 // Plays `Channels` channels through `Sections` filters that can be exchanged. It holds
@@ -53,7 +60,7 @@ public:
   std::expected<void, error> play(const filters& what) noexcept {
     if (sound_.lifecycle() == phase::failed)
       return std::unexpected(sound_.last_fault().code);
-    if (how_.change.fade_frames < 2)
+    if (how_.fade_frames < 2)
       return std::unexpected(error::invalid_parameter);
     if (!std::ranges::all_of(
             what, [](const auto& one) { return signal_filter::validate(one).has_value(); }))
@@ -116,12 +123,20 @@ private:
       return std::unexpected(error::invalid_parameter);
     if (sound_.active_bank() == nullptr)
       return sound_.bind(next.effect, Channels, {from_, to_});
-    const auto done = sound_.transition_to(next.effect, how_.change);
+    const options change{how_.fade_frames, unheard(what)};
+    const auto done = sound_.transition_to(next.effect, change);
     if (!done)
       return std::unexpected(done.error());
     if (*done == admission::accepted)
-      left_ = how_.change.warmup_frames + how_.change.fade_frames;
+      left_ = change.warmup_frames + change.fade_frames;
     return {};
+  }
+  // How many frames filters run before they are heard.
+  [[nodiscard]] std::size_t unheard(const filters& what) const noexcept {
+    if (how_.unheard_frames != until_settled)
+      return how_.unheard_frames;
+    const double frames = signal_filter::settled_times * signal_filter::time_constant(what);
+    return static_cast<std::size_t>(std::min(frames, static_cast<double>(most_unheard_frames)));
   }
 
   playing how_{};

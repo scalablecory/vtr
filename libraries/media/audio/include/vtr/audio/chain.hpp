@@ -60,7 +60,8 @@ concept whole_sound =
 //   std::expected<void, error> change(const T& how)
 //       from the next frame, without a click; on an error the old one goes on
 //   void process(std::span<double> frames)
-//       1 to 64 whole frames, finite, changed in place to finite ones
+//       1 to 64 whole frames, finite, changed in place to finite ones; or `process(frames,
+//       std::span<const double> beside)`, with the loudest sample of another sound in each
 //   void settle()
 //       after every 64th frame of the sound: what is nearly nothing becomes 0
 template <class T>
@@ -137,6 +138,10 @@ struct running_of<Effect, Room> {
 };
 template <class Effect, unsigned Room>
 using running = typename running_of<Effect, Room>::type;
+// What runs and is given another sound too.
+template <class Running>
+concept listening = requires(Running& runs, std::span<double> frames,
+                             std::span<const double> beside) { runs.process(frames, beside); };
 
 // The program's own effect moves into what runs; of a description nothing is needed yet.
 template <class Effect, unsigned Room>
@@ -157,6 +162,7 @@ class chain {
   static_assert(sizeof...(Effects) <= detail::most_effects, "at most 32 effects in one chain");
   template <class Effect>
   static constexpr std::size_t times = (std::size_t{std::same_as<Effect, Effects>} + ... + 0);
+  static constexpr bool listens = (detail::listening<detail::running<Effects, Room>> || ...);
 
 public:
   // A chain for a form that the program wrote: `mono(48000)`, `stereo(48000)` or a
@@ -175,20 +181,17 @@ public:
   // `float`. `block` is whole frames, the channels side by side: anything else is a mistake
   // of the program, and panics. An empty one does nothing.
   std::size_t process(std::span<float> block) noexcept {
-    VTR_ASSERT(block.size() % channels_ == 0);
-    std::size_t replaced = 0;
-    while (!block.empty()) {
-      const std::size_t room = (detail::piece_frames - settled_) * channels_;
-      const auto piece = block.first(std::min(room, block.size()));
-      block = block.subspan(piece.size());
-      replaced += process_piece(piece);
-      settled_ += static_cast<unsigned>(piece.size() / channels_);
-      if (settled_ == detail::piece_frames) {
-        settled_ = 0;
-        std::apply([](auto&... each) { (each.settle(), ...); }, running_);
-      }
-    }
-    return replaced;
+    static_assert(!listens, "an effect of this chain listens to another sound: give it that "
+                            "sound too, as process(block, voice)");
+    return process_all(block, {});
+  }
+  // The same for a chain with an effect that listens to another sound, as `duck` does.
+  // `beside` is that sound for the same frames, mono or with as many channels as the chain has,
+  // and stays as it is. Its samples that are no numbers are silence, and count too.
+  std::size_t process(std::span<float> block, std::span<const float> beside) noexcept {
+    static_assert(listens, "no effect of this chain listens to another sound");
+    VTR_ASSERT(beside.size() == block.size() || beside.size() == block.size() / channels_);
+    return process_all(block, beside);
   }
 
   // Changes a setting while the sound goes on, without a click: `set(high_pass(100_Hz))`
@@ -262,15 +265,49 @@ private:
     return no;
   }
 
-  // At most 64 frames.
-  std::size_t process_piece(std::span<float> piece) noexcept {
+  // `beside` is empty where no effect listens to it.
+  std::size_t process_all(std::span<float> block, std::span<const float> beside) noexcept {
+    VTR_ASSERT(block.size() % channels_ == 0);
+    const std::size_t others = beside.size() == block.size() ? channels_ : 1;
+    std::size_t replaced = 0;
+    while (!block.empty()) {
+      const std::size_t room = (detail::piece_frames - settled_) * channels_;
+      const auto piece = block.first(std::min(room, block.size()));
+      block = block.subspan(piece.size());
+      const std::size_t frames = piece.size() / channels_;
+      if constexpr (listens) {
+        replaced += process_piece(piece, beside.first(frames * others), others);
+        beside = beside.subspan(frames * others);
+      } else {
+        replaced += process_piece(piece, {}, 0);
+      }
+      settled_ += static_cast<unsigned>(frames);
+      if (settled_ == detail::piece_frames) {
+        settled_ = 0;
+        std::apply([](auto&... each) { (each.settle(), ...); }, running_);
+      }
+    }
+    return replaced;
+  }
+
+  // At most 64 frames, and the sound beside them with `others` channels.
+  std::size_t process_piece(std::span<float> piece, std::span<const float> beside,
+                            std::size_t others) noexcept {
     std::array<double, detail::piece_frames * Room> memory; // NOLINT: written before it is read
     const auto frames = std::span(memory).first(piece.size());
     std::size_t replaced = 0, again = 0;
     for (std::size_t i = 0; i < piece.size(); ++i)
       frames[i] = detail::finite(static_cast<double>(piece[i]), replaced);
+    std::array<double, listens ? detail::piece_frames : 0> loudest{}; // of each frame beside
+    if constexpr (listens)
+      for (std::size_t i = 0; i < beside.size(); ++i) {
+        const double sample = detail::finite(static_cast<double>(beside[i]), replaced);
+        loudest[i / others] = std::max(loudest[i / others], fmath::fabs(sample));
+      }
     const auto one = [&](auto& runs) {
-      if constexpr (std::is_void_v<decltype(runs.process(frames))>)
+      if constexpr (detail::listening<std::remove_cvref_t<decltype(runs)>>)
+        runs.process(frames, std::span<const double>(loudest).first(piece.size() / channels_));
+      else if constexpr (std::is_void_v<decltype(runs.process(frames))>)
         runs.process(frames);
       else
         replaced += runs.process(frames);

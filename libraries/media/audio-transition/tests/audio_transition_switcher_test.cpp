@@ -16,7 +16,7 @@ using coefficients = vtr::audio_process::section_coefficients;
 namespace {
 // A filter that only makes a sample `by` times as large: what comes out shows the fade.
 coefficients times(double by) { return {.b0 = by}; }
-constexpr change::playing quick{.change = {.fade_frames = 11, .warmup_frames = 5}};
+constexpr change::playing quick{.fade_frames = 11, .unheard_frames = 5};
 
 template <class Switcher>
 std::vector<float> listen(Switcher& from, std::size_t frames, std::size_t channels = 1,
@@ -100,11 +100,30 @@ TEST_CASE("switcher: with equal power the squares of both weights add up to one"
   CHECK_EQ(heard[1][15], 1.0f);
 }
 TEST_CASE("switcher: strength and gain are those of both effects") {
-  change::switcher<2, 1> radio({.strength = 0.5, .gain = 2, .change = quick.change});
+  change::switcher<2, 1> radio(
+      {.strength = 0.5, .gain = 2, .fade_frames = 11, .unheard_frames = 5});
   CHECK(radio.play({times(0.5), times(0)}));
   CHECK_EQ(listen(radio, 1)[0], 1.0f); // half of nothing and half of 1, twice as loud
   CHECK(radio.play({times(0.5), times(2)}));
   CHECK_EQ(listen(radio, 30).back(), 2.0f);
+}
+TEST_CASE("switcher: a filter runs unheard until it has settled, and no longer than 480000") {
+  // One pole at `at` falls to 1/e in -1 / log(at) frames: 100 of them here.
+  const auto frames_of = [](double at, change::playing how = {.fade_frames = 10}) {
+    change::switcher<1, 1> radio(how);
+    CHECK(radio.play({times(1)}));
+    CHECK(radio.play({coefficients{.b0 = 1 - at, .a1 = -at}}));
+    std::size_t count = 0;
+    for (std::array<float, 1> frame{1}; radio.changing(); frame = {1}, ++count)
+      if (count > 500000 || !radio.process(frame))
+        return std::size_t{0};
+    return count;
+  };
+  const auto quickly = frames_of(std::exp(-0.01));
+  CHECK(quickly >= 700 + 9 && quickly <= 700 + 11);
+  CHECK_EQ(frames_of(1 - 1e-9), change::most_unheard_frames + 10);
+  // Unless the program says how long.
+  CHECK_EQ(frames_of(std::exp(-0.01), {.fade_frames = 10, .unheard_frames = 5}), std::size_t{15});
 }
 TEST_CASE("switcher: what cannot be played is refused, and what fails says so until reset") {
   using change::error;
@@ -130,7 +149,7 @@ TEST_CASE("switcher: what cannot be played is refused, and what fails says so un
   CHECK(radio.process(block));
   CHECK(!radio.process(std::span(block).first(3)));
 
-  change::switcher<1, 1> hard({.change = {.fade_frames = 1}}), loud({.gain = -1});
+  change::switcher<1, 1> hard({.fade_frames = 1}), loud({.gain = -1});
   CHECK(hard.play({times(1)}) ==
         std::expected<void, error>(std::unexpected(error::invalid_parameter)));
   CHECK(loud.play({times(1)}) ==
