@@ -150,9 +150,11 @@ endif()
 
 # A test program (tests/events_app.cpp): the hosts' wiring hello.cpp does not reach, on the
 # Linux, simulated and UEFI hosts. An awaited route and a fetch, web::https on given credentials
-# and web::event_log, no web::ntp.
+# and web::event_log, no web::ntp. DISPLAY without web::zoned_display: the image's display
+# shows the log as text_grid's grid, the one image that does (hello_web_events_qemu checks
+# its pixels).
 vtr_app(NAME hello_web_events SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509 random
-  telemetry HOSTS linux sim uefi EVENT_LOG)
+  telemetry HOSTS linux sim uefi EVENT_LOG DISPLAY)
 if(TARGET hello_web_events_sim)
   # The twin: the awaited answers and throws, the fetcher's lookups and the TLS handshakes
   # in the event log; the live log at /log (sim/live_log_twin_test.cpp).
@@ -221,9 +223,17 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
 endif()
 if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   if(VTR_FREESTANDING)
+    # On a display (q35's VGA at 1280x800, AArch64's ramfb) the text grid's screendump is
+    # checked against the console's lines.
+    if(VTR_UEFI_ARCH STREQUAL "x86_64")
+      set(events_display VGA,xres=1280,yres=800)
+    else()
+      set(events_display ramfb)
+    endif()
     add_test(NAME hello_web_events_qemu COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_qemu_test.py
-      $<TARGET_FILE_DIR:hello_web_events>/hello_web_events.img --arch ${VTR_UEFI_ARCH})
+      $<TARGET_FILE_DIR:hello_web_events>/hello_web_events.img --arch ${VTR_UEFI_ARCH}
+      --display ${events_display})
     set_tests_properties(hello_web_events_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web_events" TIMEOUT 60)
   endif()

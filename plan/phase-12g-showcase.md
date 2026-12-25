@@ -2139,12 +2139,13 @@ line), each part's absence still proven by a footprint gate.
       - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
             193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
             something is live, about 0.4% of a core per live line.
-        - [ ] No image now shows text_grid::log_sink on its display: hello_web (and the
-              Hyper-V image, from the same hello.cpp) select the zoned display, and
-              hello_web_events has no `DISPLAY`. The UEFI host's grid path keeps its build
-              (an image without the option compiles it) but lost hello_web_qemu's pixel
-              replay; an image with `DISPLAY` and without web::zoned_display (a variant of
-              hello_web_events) would bring it back.
+        - [x] The text grid's log stays shown and tested on a display: hello_web_events
+              selects `DISPLAY` without web::zoned_display, so its display is
+              text_grid::log_sink's grid, and hello_web_events_qemu (`--display`, q35's VGA
+              at 1280x800, AArch64's ramfb) checks its screendump against the console's
+              lines pixel for pixel (hello_qemu_test's check_screen_shows), its status line
+              a host's with no NTP and a row a fetch's 200. hello_web (and the Hyper-V
+              image) keep the zoned display.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.

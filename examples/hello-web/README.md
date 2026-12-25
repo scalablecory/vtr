@@ -448,29 +448,32 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   checks the copied upstream Date body, an awaited throw logged once as 500 followed by a
   successful fetch on the same connection and on a new connection, refusal and resolver
   failure yielding 502 followed by recovery, `/ticks`, and repeated `/log` connections
-  closed by the client. The credentialed HTTPS listener serves too. Without `web::ntp`,
-  UEFI selects no clock and sends no Date header on either scheme; Linux uses realtime.
-  Outgoing HTTPS fetch remains covered by web and web-app only. `hello_web_events6_linux`,
-  the same program built with `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes
-  `web::ipv6` and takes `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6
-  server and connects over IPv6, and to the A record's address when IPv6 refuses.
-  `hello_web_events6_qemu` (`tests/events_qemu_test.py --ipv6`, x86-64), that image on the
-  UEFI host in an IPv6 lab whose lease names no DNS server: `upstream.test` asked of the
-  DNS server stateless DHCPv6 names, fetched over IPv6 from the SLAAC address, then over
-  IPv4 once the upstream listens on IPv4 alone. `hello_web_uncovered_linux`
-  (`tests/uncovered_linux_test.py`), the program built with `HELLO_EVENTS_UNCOVERED`: the
-  Linux host panics at start, its leaf not covering `uncovered.local`, and serves nothing.
-  `hello_web_events6_twin` (`sim/events6_twin_test.cpp`, 4 cases), that program on the
-  simulated host: a name with an AAAA record alone fetched over IPv6 from the SLAAC
-  address, one with an A record alone over IPv4, with no DHCPv6 server the lease's DNS
-  server at its mapped address, and on an IPv6-only segment the DNS server DHCPv6 names.
-  `hello_web_events_refused_0` to `_2` (`tests/events_refused.cpp`, compile-only):
-  `host_events` takes a sink with the two-argument UTC setters or none, and refuses one
-  whose `set_utc_offset` or `set_approximate_utc_offset` takes the offset alone.
-  `hello_web_display_out` (`tests/display_out_test.cpp`, 2 cases): the UEFI host's
-  `web_host::display_out` under `host_events` hands each clock change (the RTC's time,
-  then NTP's) to the display's marked sink with its instant, so a line logged before NTP's
-  time and drawn after it keeps the RTC's marked time; without a display nothing is drawn.
+  closed by the client. The credentialed HTTPS listener serves too. The image selects the
+  display without `web::zoned_display`, so its screen is the text grid's log, and the test
+  checks its screendump (q35's VGA at 1280x800, AArch64's ramfb) against the console's
+  lines pixel for pixel. Without `web::ntp`, UEFI selects no clock and sends no Date
+  header on either scheme; Linux uses realtime. Outgoing HTTPS fetch remains covered by
+  web and web-app only. `hello_web_events6_linux`, the same program built with
+  `HELLO_EVENTS_IPV6` (`hello_web_events6`: it passes `web::ipv6` and takes
+  `web::fetcher6`): the fetch asks AAAA through resolv.conf's IPv6 server and connects
+  over IPv6, and to the A record's address when IPv6 refuses. `hello_web_events6_qemu`
+  (`tests/events_qemu_test.py --ipv6`, x86-64), that image on the UEFI host in an IPv6 lab
+  whose lease names no DNS server: `upstream.test` asked of the DNS server stateless
+  DHCPv6 names, fetched over IPv6 from the SLAAC address, then over IPv4 once the upstream
+  listens on IPv4 alone. `hello_web_uncovered_linux` (`tests/uncovered_linux_test.py`),
+  the program built with `HELLO_EVENTS_UNCOVERED`: the Linux host panics at start, its
+  leaf not covering `uncovered.local`, and serves nothing. `hello_web_events6_twin`
+  (`sim/events6_twin_test.cpp`, 4 cases), that program on the simulated host: a name with
+  an AAAA record alone fetched over IPv6 from the SLAAC address, one with an A record
+  alone over IPv4, with no DHCPv6 server the lease's DNS server at its mapped address, and
+  on an IPv6-only segment the DNS server DHCPv6 names. `hello_web_events_refused_0` to
+  `_2` (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
+  two-argument UTC setters or none, and refuses one whose `set_utc_offset` or
+  `set_approximate_utc_offset` takes the offset alone. `hello_web_display_out`
+  (`tests/display_out_test.cpp`, 2 cases): the UEFI host's `web_host::display_out` under
+  `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
+  marked sink with its instant, so a line logged before NTP's time and drawn after it
+  keeps the RTC's marked time; without a display nothing is drawn.
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.

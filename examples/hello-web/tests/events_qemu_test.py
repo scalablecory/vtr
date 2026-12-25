@@ -14,8 +14,14 @@ log); then, with
 upstream.test listening on HOST_ADDR alone, the IPv6 connection refused, over IPv4 from the
 leased address.
 
+With --display DEVICE (hello_web_events_qemu: hello_web_events selects the display but not
+web::zoned_display, so its log is text_grid's grid), once the fetches are done and the
+console is quiet, QEMU's screendump is the grid the console's lines draw, pixel for pixel
+(hello_qemu_test.check_screen_shows, screen_text's console replay), its status line that
+of a host with no NTP and a row showing a fetch's 200.
+
 usage: events_qemu_test.py IMAGE [--arch x86_64|aarch64] [--keep-console FILE] [--ipv6]
-       (hello_lab.py's options)
+       [--display DEVICE] (hello_lab.py's options)
 """
 from contextlib import closing
 import http.client
@@ -172,10 +178,20 @@ def main6(args):
     print('events6_qemu ok: %s, %.1f s' % (args.arch, time.monotonic() - started))
 
 
+# With --display: the status line of a host with no web::ntp (format_status: the address, the
+# uptime, the requests' count, NTP not synchronized), and a fetch's end on a row of the grid.
+GRID_STATUS = re.compile(
+    r'vtr  192\.168\.100\.\d+  up \d+:[0-5]\d:[0-5]\d  requests \d+  ntp not synchronized$')
+GRID_FETCH_LINE = r' GET /fetch HTTP/1\.1 200 '
+
+
 def parse_args():
-    """hello_lab.py's options and --ipv6, from sys.argv."""
+    """hello_lab.py's options, --ipv6 and --display, from sys.argv."""
     parser = hello_lab.arguments(__doc__)
     parser.add_argument('--ipv6', action='store_true', help='the IPv6 lab (the docstring)')
+    parser.add_argument('--display', metavar='DEVICE',
+                        help='QEMU\'s display device: the text grid\'s screendump is checked '
+                             'against the console\'s lines (the docstring)')
     return parser.parse_args()
 
 
@@ -189,7 +205,8 @@ def main():
     out = lab.console(args.keep_console)
     dns = resolver(HOST_ADDR)
     upstream = Upstream(dual=True)
-    guest = subprocess.Popen(hello_lab.boot_command(args.image, args.arch, lab.tmp, cpu=args.cpu),
+    guest = subprocess.Popen(hello_lab.boot_command(args.image, args.arch, lab.tmp, args.display,
+                                                    cpu=args.cpu),
                              stdout=out, stderr=subprocess.STDOUT)
     try:
         leased = wait_for(out, guest, r'^address (192\.168\.100\.\d+) at ', started + 45, 'lease')
@@ -236,6 +253,11 @@ def main():
             raise RuntimeError('no fetch logged under its request: requests %s, fetches under '
                                '%s' % (sorted(parents), children))
         print('events_qemu: %d fetches logged under their requests' % len(children))
+        if args.display:
+            problem = hello.check_screen_shows(out, lab.tmp, GRID_FETCH_LINE, GRID_STATUS)
+            if problem:
+                raise RuntimeError('the display: ' + problem)
+            print('events_qemu: the display is the text grid the console\'s lines draw')
     except Exception:
         print(plain(out)[-5000:])
         raise
