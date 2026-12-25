@@ -82,6 +82,26 @@ struct held_band {
   return {at, how};
 }
 
+// The same band for `audio-dynamics` itself, for a cascade of the program's own.
+[[nodiscard]] constexpr audio_dynamics::config config_of(const held_band& band) noexcept {
+  const holding& how = band.how;
+  audio_dynamics::config low;
+  low.amount = 1;
+  low.punch_preserve = how.punch;
+  // The power of a sine is 3 dB below that of its peak.
+  low.curve = {.threshold_db = how.threshold.value - 3.010299956639812,
+               .ratio = how.ratio,
+               .knee_db = how.knee.value,
+               .range_db = how.most.value};
+  low.body_seconds = how.notice.seconds;
+  low.fast_seconds = std::min(low.fast_seconds, how.notice.seconds / 3);
+  low.engage_seconds = how.attack.seconds;
+  low.recover_seconds = how.release.seconds;
+  low.frequency_hz = band.at.value;
+  low.q = how.q;
+  return low;
+}
+
 namespace detail {
 template <unsigned Room>
 class running_band {
@@ -128,6 +148,8 @@ public:
     if (left_ > 0)
       coming_.settle();
   }
+  // How far the band is turned down after the last frame, 0 or less.
+  [[nodiscard]] decibels turned() const noexcept { return decibels(heard_.control.gain_db); }
 
 private:
   using prepared = std::expected<audio_dynamics::prepared, error>; // never an error when kept
@@ -143,21 +165,7 @@ private:
       return std::unexpected(error::setting);
     if (!(band.at.value < rate / 2))
       return std::unexpected(error::pitch);
-    audio_dynamics::config low;
-    low.amount = 1;
-    low.punch_preserve = how.punch;
-    // The power of a sine is 3 dB below that of its peak.
-    low.curve = {.threshold_db = how.threshold.value - 3.010299956639812,
-                 .ratio = how.ratio,
-                 .knee_db = how.knee.value,
-                 .range_db = how.most.value};
-    low.body_seconds = how.notice.seconds;
-    low.fast_seconds = std::min(low.fast_seconds, how.notice.seconds / 3);
-    low.engage_seconds = how.attack.seconds;
-    low.recover_seconds = how.release.seconds;
-    low.frequency_hz = band.at.value;
-    low.q = how.q;
-    const auto made = audio_dynamics::prepare(rate, low);
+    const auto made = audio_dynamics::prepare(rate, config_of(band));
     if (!made)
       return std::unexpected(error::setting);
     return *made;

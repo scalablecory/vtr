@@ -16,11 +16,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <expected>
 #include <optional>
 #include <span>
 #include <type_traits>
-#include <utility>
 #include <vtr/audio_meter/detail/weighting.hpp>
 #include <vtr/audio_meter/error.hpp>
 #include <vtr/audio_sample/layout.hpp>
@@ -95,26 +93,6 @@ public:
       if (!(weight >= 0 && weight <= 100))
         raise<invalid_argument>(error::unnamed_speakers);
     start(like.rate, Room);
-  }
-  // The first of the two for a sound whose form comes from a file, and for a program that is
-  // built without exceptions: what the constructor would throw, as a value.
-  [[nodiscard]] static std::expected<loudness, error> of(layout<Room> like) noexcept {
-    if (const auto no = loudness_refused({like.rate, like.channels}))
-      return std::unexpected(*no);
-    if (like.channels > Room)
-      return std::unexpected(error::too_many_channels);
-    if (like.rate > MostRate)
-      return std::unexpected(error::invalid_rate);
-    return std::expected<loudness, error>(std::in_place, checked{}, like);
-  }
-  // For `of` only.
-  class checked {
-    friend class loudness;
-    checked() = default;
-  };
-  loudness(checked, layout<Room> like) noexcept {
-    weights_.fill(1);
-    prepare(like.rate, like.channels);
   }
 
   // Hears a block and returns how many of its samples were no numbers, and silence here.
@@ -210,10 +188,6 @@ private:
   void start(double rate, unsigned channels) {
     if (rate > MostRate)
       raise<invalid_argument>(error::invalid_rate);
-    prepare(rate, channels);
-  }
-  // For a rate up to `MostRate`.
-  void prepare(double rate, unsigned channels) noexcept {
     rate_ = rate;
     channels_ = channels;
     head_ = rate == detail::table_rate ? detail::table_head : detail::head_at(rate);

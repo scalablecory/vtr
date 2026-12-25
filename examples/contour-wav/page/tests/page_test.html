@@ -11,37 +11,41 @@ const line = (name, value) => lines.push(`${name}: ${value}`);
 const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
   .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 // What the worker says of a file, its messages in one object.
-const ask = (file, [strength, bass, treble] = [1, 5, 4]) => new Promise((done, failed) => {
+const ask = (file, [strength, bass, treble, hold] = [1, 5, 4, false], more = { save: true }) => new Promise((done, failed) => {
   const worker = new Worker("/worker.js", { type: "module" }), all = {};
   worker.onerror = ({ message }) => failed(new Error(message));
   worker.onmessage = ({ data }) => {
     Object.assign(all, data);
-    if (!data.result && !data.refused && !data.failed) return;
+    if (!data.result && !data.refused && !data.failed && (more.save || !("peak" in data))) return;
     worker.terminate();
     done(all);
   };
-  worker.postMessage({ file, strength, bass, treble });
+  worker.postMessage({ file, strength, bass, treble, hold, ...more });
 });
 
 await part("same as the command", async () => {
   for (const [format, rate, channels, frames, tidy, ...knobs] of [
-    ["u8", 11025, 1, 5001, true, 1, 5, 4],
-    ["s16", 44100, 2, 44100, true, 1, 5, 4],
-    ["s16", 44100, 2, 44100, true, 0, 5, 4],
-    ["s16", 48000, 1, 30000, false, 0.35, -11.7, 0.5],
-    ["s24", 48000, 1, 255, true, 1, 5.5, 6.4],
-    ["s24", 96000, 2, 960000, false, 0.7, 3.2, 1.6], // more than a piece of the worker's
-    ["s32", 192000, 2, 100000, true, 1, 5, 4],
-    ["f32", 44100, 2, 44100, true, 0.5, 5, 7],
-    ["f64", 10000, 6, 12000, false, 1, 0, 2.5],
-    ["s16", 32000, 32, 9000, true, 1, 5, 4],
+    ["u8", 11025, 1, 5001, true, 1, 5, 4, false],
+    ["s16", 44100, 2, 44100, true, 1, 5, 4, false],
+    ["s16", 44100, 2, 44100, true, 1, 5, 4, true],
+    ["s16", 44100, 2, 44100, true, 0, 5, 4, true],
+    ["s16", 48000, 1, 30000, false, 0.35, -11.7, 0.5, false],
+    ["s24", 48000, 1, 255, true, 1, 5.5, 6.4, false],
+    ["s24", 96000, 2, 960000, false, 0.7, 3.2, 1.6, true], // more than a piece of the worker's
+    ["s32", 192000, 2, 100000, true, 1, 5, 4, false],
+    ["f32", 44100, 2, 44100, true, 0.5, 5, 7, false],
+    ["f64", 10000, 6, 12000, false, 1, 0, 2.5, false],
+    ["s16", 32000, 32, 9000, true, 1, 5, 4, true],
   ]) {
     const bytes = wav({ format, rate, channels, frames, tidy });
-    const { result, turned, before, after, form, refused, failed } = await ask(new Blob([bytes]), knobs);
-    const [strength, bass, treble] = knobs;
-    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, strength ${strength}, bass ${bass}, treble ${treble}`,
+    const { result, turned, form, refused, failed } = await ask(new Blob([bytes]), knobs);
+    const [strength, bass, treble, hold] = knobs;
+    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}`,
          result ? `input ${await hash(bytes)}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
-    line("  loudness", `${before.toFixed(1)} to ${after.toFixed(1)}`);
+    // As the page does it: first only the peaks, and to save it with the peak that is known.
+    const looked = await ask(new Blob([bytes]), knobs, { save: false });
+    const again = await ask(new Blob([bytes]), knobs, { save: true, peak: looked.peak });
+    line("  in two steps", `peak ${looked.peak.toFixed(3)}, of the file ${looked.filePeak.toFixed(3)}, nothing saved: ${!looked.result}, then the same: ${await hash(await again.result.arrayBuffer()) === await hash(await result.arrayBuffer())}`);
   }
 });
 

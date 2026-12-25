@@ -3,7 +3,7 @@
 <head>
 {{head}}
 <title>Contour on your own music</title>
-<meta name="description" content="Give a WAV file of yours more bass and more shine, hear it beside the original, and save it. The file stays on your computer.">
+<meta name="description" content="Two knobs that bend one curve: more bass and more treble, and the voices left alone. Play a WAV file of yours, switch Contour on and off, and save the result. The file stays on your computer.">
 <link rel="stylesheet" href="contour.css">
 <script type="module" src="contour.js"></script>
 </head>
@@ -11,77 +11,112 @@
 <a class="skip" href="#main">Skip to the page</a>
 <header class="top small">
 {{nav}}
-  <h1>More bass and more shine for your own music</h1>
-  <p>Small speakers and quiet rooms take the bottom and the top from music. Contour puts them
-    back and leaves the middle, where the voices are, as it is. Choose a WAV file, hear it with
-    and without, and save what you like.</p>
+  <h1>Contour: two knobs that bend one curve</h1>
+  <p>More bass and more treble, shaped the way one analog circuit would shape them, and the voices
+    left as they are. Drop in a WAV file of yours, and switch Contour on and off while it
+    plays.</p>
 </header>
 
 <main id="main">
 <section class="contour">
   <noscript><p class="needs">Your browser does the work here, with a script and a WebAssembly
     module, and scripts are turned off in it. Turn them on for this page to use it.</p></noscript>
-  <p class="needs" id="none" hidden>Your browser does the work here, with a WebAssembly module,
-    and this one does not run any. A newer browser will.</p>
+  <p class="needs" id="none" hidden>Your browser does the work here, with a WebAssembly module in a
+    worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless
+    WebAssembly is turned off in it.</p>
   <div class="tool" id="tool" hidden>
     <div class="file" id="drop">
       <label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">Choose a WAV file</span></label>
       <span class="or">or drop it here</span>
       <p class="name"><b id="name"></b> <span id="form"></span></p>
-      <p class="stays">The file never leaves your computer. This page changes it right here, in
-        your browser, and sends nothing anywhere.</p>
+      <p class="stays">The file never leaves your computer. This page plays and changes it right
+        here, in your browser, and sends nothing anywhere.</p>
     </div>
 
     <p class="refused" id="refused" role="alert" hidden></p>
 
+    <div class="player" id="player" role="group" aria-label="Player" hidden>
+      <button type="button" class="play" id="play"><svg viewBox="0 0 16 16" aria-hidden="true"><path id="sign" d="M3 1l11 7-11 7z"/></svg> <span id="play-says">Play</span></button>
+      <label class="with"><input type="checkbox" id="with" checked> With Contour</label>
+      <div class="place"><input id="place" type="range" min="0" max="1" step="1" value="0" aria-label="Place in the song"> <output id="time" for="place"></output></div>
+      <div class="loud"><label for="volume">Volume</label> <input id="volume" type="range" min="0" max="1" step="0.01" value="1"></div>
+      <p id="level"></p>
+    </div>
+    <p class="silent" id="silent" hidden></p>
+
+    <div class="curve">
+      <h2 id="curve">How much louder each pitch gets</h2>
+      <div class="plot">
+        <svg id="chart" role="img" aria-label="How much louder each pitch gets">
+          <clipPath id="clip"><rect id="inside"/></clipPath>
+          <g id="grid"></g>
+          <g id="between" hidden><path id="area" clip-path="url(#clip)"/>
+            <text id="while-soft" text-anchor="middle">bass is soft</text>
+            <text id="while-loud" text-anchor="middle">bass is loud</text></g>
+          <path id="line" clip-path="url(#clip)"/>
+          <g id="cross" hidden><path id="cross-line"/><circle id="dot" r="5"/></g>
+        </svg>
+        <p id="tip" hidden></p>
+      </div>
+      <details><summary>The same in numbers</summary>
+        <div class="wide"><table id="numbers"></table></div></details>
+    </div>
+
     <form class="knobs" id="knobs" aria-label="Contour's knobs">
-      <p><label for="strength">Strength</label> <output id="strength-says" for="strength"></output>
-        <input id="strength" type="range" min="0" max="1" step="0.01" value="1"></p>
       <p><label for="bass">Bass</label> <output id="bass-says" for="bass"></output>
         <input id="bass" type="range" min="-11.7" max="5.5" step="0.1" value="5"></p>
       <p><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
         <input id="treble" type="range" min="0.5" max="6.4" step="0.1" value="4"></p>
+      <p><label for="strength">Strength</label> <output id="strength-says" for="strength"></output>
+        <input id="strength" type="range" min="0" max="1" step="0.01" value="1"></p>
+      <div class="hold"><label><input type="checkbox" id="hold" aria-describedby="held"> Hold the bass
+        back where it is loud</label>
+        <p id="held"></p></div>
       <button type="reset" id="reset">Back to the first setting</button>
     </form>
 
-    <div class="result" id="result" hidden>
+    <div class="save" id="save-it" hidden>
+      <button type="button" class="go" id="save">Save the song with Contour</button>
       <div class="working" id="working" hidden>
         <progress id="progress" max="1" value="0" aria-label="How far it is"></progress>
         <span id="far"></span>
         <button type="button" id="stop">Stop</button>
       </div>
-      <p class="stopped" id="stopped" hidden>Stopped.
-        <button type="button" id="again">Go on with these knobs</button></p>
-      <div class="ready" id="ready" hidden>
-        <div class="listen">
-          <fieldset id="which"><legend>Listen to</legend>
-            <label><input type="radio" name="which" value="before"> the original</label>
-            <label><input type="radio" name="which" value="after" checked> with Contour</label>
-          </fieldset>
-          <audio id="before" controls preload="metadata" hidden aria-label="The original"></audio>
-          <audio id="after" controls preload="metadata" aria-label="With Contour"></audio>
-          <p id="loud"></p>
-        </div>
-        <div class="save">
-          <a class="go" id="save">Save the result</a>
-          <p id="level"></p>
-        </div>
-      </div>
-      <p class="unseen" id="said" role="status"></p>
+      <p id="saved" role="status"></p>
     </div>
   </div>
 </section>
 
-<section class="more">
-  <h2>What it does</h2>
+<section class="more own">
+  <h2>What makes it Contour</h2>
   <ul>
-    <li><b>Bass</b> is how much louder 60 Hz gets, where a bass drum is. <b>Treble</b> is the same
-      for the very top, where the cymbals are. Voices, at 1,000 Hz, stay where they were.</li>
-    <li><b>Strength</b> goes from your file as it is to all of Contour.</li>
+    <li><b>The bass is a hill.</b> The lift is highest near 50 Hz, where a bass drum is, and falls
+      off again below: at 20 Hz, where a small speaker gives next to nothing, 2 of the 5 dB are
+      left.</li>
+    <li><b>The knobs change its shape.</b> Behind them is a model of one analog circuit, in which
+      they are two variable resistors around one amplifier. With less bass the hill is not only
+      lower: its top moves up, from 43 Hz at the most to 114 Hz where 60 Hz gets nothing. With
+      more treble the rise begins higher and gets steeper. Turn them, and watch the curve.</li>
+    <li><b>The voices stay.</b> Whatever you turn, 1,000 Hz comes out as loud as it went in.</li>
+    <li><b>The bass can hold itself back.</b> Quiet music lacks bass, and loud music has enough. With
+      the box ticked, a soft bass gets its 5 dB, and a loud one ends up 1 dB below where it was. It
+      comes back in about a tenth of a second, and the first moment of a drum's stroke is held back
+      less than the boom after it. Tick it and play: the hill in the chart sinks and rises with the
+      song. It is off at first, since a loud recording has a loud bass nearly all the time, and you
+      would hardly hear what the bass knob does.</li>
+  </ul>
+  <p>And what it is not: without that box, Contour is a filter. It adds no tone that was not there,
+    and does not make soft and loud more alike. The values of the circuit's parts are our own
+    assumption, it is no copy of a product, and how it should sound in the end is not settled.</p>
+</section>
+
+<section class="more">
+  <h2>The file that you save</h2>
+  <ul>
+    <li>It has 16 bits, or 24 if yours has more. The title and the like, if yours has them, are not
+      copied.</li>
     <li>More bass can go above what a file can hold, and would be cut off there. Then all of the
-      music is turned down, by as little as is needed, and the page says by how much.</li>
-    <li>You get a WAV file of 16 bits, or of 24 if yours has more. The title and the like, if yours
-      has them, are not copied.</li>
+      song is turned down, by as little as is needed, and the page says by how much.</li>
     <li>Long recordings work, up to a result of 4 GB. The file is read piece by piece, and the
       browser keeps the result, in memory or on the disk, until you leave the page: it needs as
       much room there as your file has.</li>

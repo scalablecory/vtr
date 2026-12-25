@@ -1,13 +1,15 @@
 // Contour on one file, in a thread beside the page, so that the page never waits for it. The page
-// starts this worker for each result, posts one message, and ends the worker to stop it:
+// starts this worker for each task, posts one message, and ends the worker to stop it:
 //
-//   in   { file, strength, bass, treble }     a File or Blob, and the knobs (visitor.hpp)
+//   in   { file, strength, bass, treble, hold,    a File or Blob, and the knobs (visitor.hpp)
+//          save, peak }                           to be saved, or only gone through; `peak` is
+//                                                 what that found for the same file and knobs
 //   out  { form: { rate, channels, seconds, bits, mostTreble } }   it is a file that can be read
-//        { done: 0 to 1 }                     now and then
-//        { result, turned, before, after }    a Blob, in dB how far it is turned down, and the
-//                                             two loudnesses in LUFS, NaN for none
-//        { refused }                          a sentence for the visitor
-//        { failed }                           a fault of this program, in words for its authors
+//        { done: 0 to 1 }                         now and then
+//        { peak, filePeak }                       the highest samples, with Contour and of the file
+//        { result, turned }                       a Blob, and in dB how far it is turned down
+//        { refused }                              a sentence for the visitor
+//        { failed }                               a fault of this program, in words for its authors
 //
 // The module asks for the file's bytes in the middle of its work, which only a worker can answer,
 // with FileReaderSync. Of the file and of the result, a piece each is in memory here; the pieces
@@ -17,17 +19,18 @@ import { Module } from "./module.js";
 const PIECE = 4 << 20;
 const reader = new FileReaderSync();
 
-onmessage = async ({ data: { file, strength, bass, treble } }) => {
+onmessage = async ({ data: { file, strength, bass, treble, hold, save, peak } }) => {
   let piece = new Uint8Array(0), from = 0; // of the file
   let out = new Uint8Array(PIECE), used = 0; // of the result
   const parts = [];
-  let round = 0, last = 0; // the file is gone through twice, for `done`
+  const rounds = save && peak === undefined ? 2 : 1; // how often the file is gone through
+  let round = 0, last = 0;
 
   const say = (at) => {
     const now = performance.now();
     if (now - last < 100) return;
     last = now;
-    postMessage({ done: (round + at / file.size) / 2 });
+    postMessage({ done: (round + at / file.size) / rounds });
   };
   const read = (at, to, count) => {
     const into = module.view(to, count);
@@ -78,7 +81,7 @@ onmessage = async ({ data: { file, strength, bass, treble } }) => {
   let module;
   try {
     module = await Module.load("./contour_page.wasm", { read, write });
-    const knobs = [strength, bass, treble];
+    const knobs = [strength, bass, treble, hold];
     const step = (name, ...numbers) => {
       if (module.call(name, ...numbers)) return true;
       postMessage({ refused: module.ask("said") });
@@ -89,8 +92,12 @@ onmessage = async ({ data: { file, strength, bass, treble } }) => {
       rate: module.call("rate"), channels: module.call("channels"), seconds: module.call("seconds"),
       bits: module.call("bits"), mostTreble: module.call("most_treble_db"),
     } });
-    if (!step("measure", ...knobs)) return;
-    round = 1;
+    if (peak === undefined) {
+      if (!step("measure", ...knobs)) return;
+      round = 1;
+      postMessage({ peak: module.call("peak"), filePeak: module.call("file_peak") });
+    } else module.call("set_peak", peak);
+    if (!save) return;
     // Chromium keeps 500 MB of Blobs at most until it has looked at how much memory and disk there
     // is, which it may put off for long. It does so for a Blob made of a stream, and waits.
     await new Response(new Blob(["-"]).stream()).blob();
@@ -99,10 +106,7 @@ onmessage = async ({ data: { file, strength, bass, treble } }) => {
       postMessage({ refused: module.ask("no_room") });
       return;
     }
-    postMessage({
-      result: new Blob(parts, { type: "audio/wav" }), turned: module.call("turned_db"),
-      before: module.call("loudness_before"), after: module.call("loudness_after"),
-    });
+    postMessage({ result: new Blob(parts, { type: "audio/wav" }), turned: module.call("turned_db") });
   } catch (error) {
     postMessage({ failed: String(error) });
   }

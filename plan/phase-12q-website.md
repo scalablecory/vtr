@@ -162,6 +162,23 @@ Claude's reading:
   Claude's reading: the file never leaves the browser; the result is what
   `examples/contour-wav` writes for the same settings; a whole album's file works without
   a copy of it in memory; the knobs are Contour's own.
+
+  On the first rough page (the owner, 2026-12-25): "have it show a chart of the frequency
+  curve. also, contour is more than a simple frequency boost -- care should be taken to
+  describe what makes it unique in its design. also, once i drop a .wav, it would be great
+  if you can open up a media player in the page that will play my WAV, and a checkbox that
+  lets the user switch live between the original and with contour applied. the original
+  would be volume-matched." And on what matched means (the owner, 2026-12-25): "'equally
+  loud' would be based on the mid-point. basically i want to make sure it shows off the
+  bass/treble boost rather than e.g. the bass being so much louder, it just seems quiet
+  compared to the original." Claude's reading: 1 kHz is as loud with Contour as without, and
+  where the result would be cut off both are turned down alike.
+  - [ ] `contour_listen`, the guide's example for a listener, still compares by loudness
+    (LUFS), against the owner's rule above: match it at the middle too.
+  - [ ] The page is rough and waits for the owner's remarks. After them: mutations for the
+    page, `config_of`, `turned()` and `hold`, the guides, READMEs and changelogs, a file over
+    256 MB in the real page, a browser without module workers, a fuzz run of a minute, a
+    fresh reader, the 32-bit presets and the gate.
 - [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
   pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
   handler throws, and not only its picture here; the text version for `curl` stays.

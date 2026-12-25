@@ -1,23 +1,25 @@
-u8, 11025 Hz, channels 1, frames 5001, tidy true, strength 1, bass 5, treble 4: input c5c8e5d6679622b68e536c7ce3cd3a869238858be67c172ae68b6ee17f3fa0eb, bits 16, turned -4.2, result 6933c36fc82c39a98f5e9c8e35d4c5683fc70352f7819591559267231fe44bc4
-  loudness: -6.9 to -7.1
-s16, 44100 Hz, channels 2, frames 44100, tidy true, strength 1, bass 5, treble 4: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -4.4, result 4548b6f9e51878c425ef2408faad3641c39987a7d009780452a14fcee452ae82
-  loudness: -3.8 to -4.2
-s16, 44100 Hz, channels 2, frames 44100, tidy true, strength 0, bass 5, treble 4: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned 0, result 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0
-  loudness: -3.8 to -3.8
-s16, 48000 Hz, channels 1, frames 30000, tidy false, strength 0.35, bass -11.7, treble 0.5: input 3743fd9ed8f4537e787c99fd7b79092397fb7f4b11479c33a9cfbc21fe54f248, bits 16, turned -0.3, result e61168cfc59f75630ec89927414efc786d0cbcb56943e954b9f71946853ddc54
-  loudness: -6.8 to -9.4
-s24, 48000 Hz, channels 1, frames 255, tidy true, strength 1, bass 5.5, treble 6.4: input bba9d29aecb09e5e3e0876419827abe08104d01eacdaddcaaaf51d990702fd45, bits 24, turned -1.9, result 7a6d78662a53acf7fa6c40eaac255ebdb25b4f16e8ac5b882c2a633ae4f96355
-  loudness: NaN to NaN
-s24, 96000 Hz, channels 2, frames 960000, tidy false, strength 0.7, bass 3.2, treble 1.6: input f63fc85b3e501130991da07842cfabcfc5dbed6d9ac5a7060a12690b69f62dd6, bits 24, turned -2.3, result 8f1d0449a6853cb6ff76b524c341a63a87e86b384dfd92f34780480c5499e372
-  loudness: -3.9 to -4.5
-s32, 192000 Hz, channels 2, frames 100000, tidy true, strength 1, bass 5, treble 4: input 87f500bea4412da0cefa06b1520deee775f8a237806fd2c1330a1260c435cb02, bits 24, turned -6.5, result 73165e0c3aa46b3e85b0b07decf8ce6de2bc21c8dfafd39c3b449288f4082aa7
-  loudness: -4.0 to -6.5
-f32, 44100 Hz, channels 2, frames 44100, tidy true, strength 0.5, bass 5, treble 7: input 0b91eefa1a564f7113a756eb1a434f599a8fb665599c5fd73927542e82ba725e, bits 24, turned -8, result 243c5423431dd6a4d46c438cf06e6efaf54198d4ff28c00aa97f374fc05b0fde
-  loudness: 2.2 to -3.5
-f64, 10000 Hz, channels 6, frames 12000, tidy false, strength 1, bass 0, treble 2.5: input d9aa44067dfce3795f270db7b176fa620de173c08f4c506a09aa917ea50250cb, bits 24, turned 0, result 17325cf94da4912c09f92dcf8f807140a69d46c16d4170c486ba0a4422987e19
-  loudness: -9.9 to -9.6
-s16, 32000 Hz, channels 32, frames 9000, tidy true, strength 1, bass 5, treble 4: input 2b698cb070ab460a8fc7b79ea9c8f67dcb62bce54af7ab24de683d4f46ec8897, bits 16, turned -4.5, result 905f256ca6772aa39550ee462880bd7ac2804bfd498933fb1782cd608e625fb2
-  loudness: NaN to NaN
+u8, 11025 Hz, channels 1, frames 5001, tidy true, strength 1, bass 5, treble 4, hold false: input c5c8e5d6679622b68e536c7ce3cd3a869238858be67c172ae68b6ee17f3fa0eb, bits 16, turned -4.2, result 6933c36fc82c39a98f5e9c8e35d4c5683fc70352f7819591559267231fe44bc4
+  in two steps: peak 1.619, of the file 1.000, nothing saved: true, then the same: true
+s16, 44100 Hz, channels 2, frames 44100, tidy true, strength 1, bass 5, treble 4, hold false: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -4.4, result 4548b6f9e51878c425ef2408faad3641c39987a7d009780452a14fcee452ae82
+  in two steps: peak 1.659, of the file 1.000, nothing saved: true, then the same: true
+s16, 44100 Hz, channels 2, frames 44100, tidy true, strength 1, bass 5, treble 4, hold true: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -3.9, result f0d176ff07d2ab18013b6b7bfdde749030821f5d51eb2670aaff4f21fbe38130
+  in two steps: peak 1.552, of the file 1.000, nothing saved: true, then the same: true
+s16, 44100 Hz, channels 2, frames 44100, tidy true, strength 0, bass 5, treble 4, hold true: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned 0, result 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0
+  in two steps: peak 0.735, of the file 1.000, nothing saved: true, then the same: true
+s16, 48000 Hz, channels 1, frames 30000, tidy false, strength 0.35, bass -11.7, treble 0.5, hold false: input 3743fd9ed8f4537e787c99fd7b79092397fb7f4b11479c33a9cfbc21fe54f248, bits 16, turned -0.3, result e61168cfc59f75630ec89927414efc786d0cbcb56943e954b9f71946853ddc54
+  in two steps: peak 1.027, of the file 1.000, nothing saved: true, then the same: true
+s24, 48000 Hz, channels 1, frames 255, tidy true, strength 1, bass 5.5, treble 6.4, hold false: input bba9d29aecb09e5e3e0876419827abe08104d01eacdaddcaaaf51d990702fd45, bits 24, turned -1.9, result 7a6d78662a53acf7fa6c40eaac255ebdb25b4f16e8ac5b882c2a633ae4f96355
+  in two steps: peak 1.232, of the file 1.000, nothing saved: true, then the same: true
+s24, 96000 Hz, channels 2, frames 960000, tidy false, strength 0.7, bass 3.2, treble 1.6, hold true: input f63fc85b3e501130991da07842cfabcfc5dbed6d9ac5a7060a12690b69f62dd6, bits 24, turned -2.3, result e7a5dfccbad6ffef5e4a81763ea2dc07f340f326aac714e3a19f03a601a4da41
+  in two steps: peak 1.294, of the file 1.000, nothing saved: true, then the same: true
+s32, 192000 Hz, channels 2, frames 100000, tidy true, strength 1, bass 5, treble 4, hold false: input 87f500bea4412da0cefa06b1520deee775f8a237806fd2c1330a1260c435cb02, bits 24, turned -6.5, result 73165e0c3aa46b3e85b0b07decf8ce6de2bc21c8dfafd39c3b449288f4082aa7
+  in two steps: peak 2.090, of the file 1.000, nothing saved: true, then the same: true
+f32, 44100 Hz, channels 2, frames 44100, tidy true, strength 0.5, bass 5, treble 7, hold false: input 0b91eefa1a564f7113a756eb1a434f599a8fb665599c5fd73927542e82ba725e, bits 24, turned -8, result 243c5423431dd6a4d46c438cf06e6efaf54198d4ff28c00aa97f374fc05b0fde
+  in two steps: peak 2.497, of the file 1.471, nothing saved: true, then the same: true
+f64, 10000 Hz, channels 6, frames 12000, tidy false, strength 1, bass 0, treble 2.5, hold false: input d9aa44067dfce3795f270db7b176fa620de173c08f4c506a09aa917ea50250cb, bits 24, turned 0, result 17325cf94da4912c09f92dcf8f807140a69d46c16d4170c486ba0a4422987e19
+  in two steps: peak 0.799, of the file 0.368, nothing saved: true, then the same: true
+s16, 32000 Hz, channels 32, frames 9000, tidy true, strength 1, bass 5, treble 4, hold true: input 2b698cb070ab460a8fc7b79ea9c8f67dcb62bce54af7ab24de683d4f46ec8897, bits 16, turned -4.1, result 2655c13a436d4c270833ddf346da42cc0a925c2f688a62e72627d4ada5d25553
+  in two steps: peak 1.588, of the file 1.000, nothing saved: true, then the same: true
 empty: This file is empty. Choose another one.
 a word: This is not a WAV file, whatever its name says. Save the music as WAV in an audio program, and choose that.
 a picture: This is not a WAV file, whatever its name says. Save the music as WAV in an audio program, and choose that.

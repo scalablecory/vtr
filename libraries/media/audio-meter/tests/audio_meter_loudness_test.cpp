@@ -414,9 +414,7 @@ TEST_CASE("loudness: what it cannot measure is refused by name") {
   };
   const auto with = [&](double rate, unsigned channels, error why) {
     const auto told = loudness_refused({rate, channels});
-    const auto value = loudness<8>::of({rate, channels});
-    return refused([&] { loudness heard(layout<8>{rate, channels}); }, why) && told &&
-           *told == why && !value && value.error() == why;
+    return refused([&] { loudness heard(layout<8>{rate, channels}); }, why) && told && *told == why;
   };
   constexpr double nan = std::numeric_limits<double>::quiet_NaN();
   CHECK(with(7999, 2, error::invalid_rate) && with(192001, 2, error::invalid_rate));
@@ -430,28 +428,6 @@ TEST_CASE("loudness: what it cannot measure is refused by name") {
   for (const double rate : {8000.0, 192000.0})
     CHECK((loudness(stereo(rate)).form() == form{rate, 2}));
   CHECK((loudness(layout<8>{48000, 2}).form() == form{48000, 2}));
-  const auto full = loudness<1>::of({48000, 2});
-  REQUIRE(!full);
-  CHECK(full.error() == error::too_many_channels);
-  const auto fast = loudness<2, 48000>::of({48001, 2});
-  REQUIRE(!fast);
-  CHECK(fast.error() == error::invalid_rate);
-}
-
-TEST_CASE("loudness: the one that `of` gives measures as the constructor's does") {
-  for (const double rate : {44100.0, 48000.0, 96000.0}) {
-    loudness one(stereo(rate));
-    auto two = loudness<2>::of({rate, 2});
-    REQUIRE(two);
-    CHECK((two->form() == form{rate, 2}));
-    std::vector<float> sound(static_cast<std::size_t>(rate) * 2);
-    for (std::size_t i = 0; i < sound.size(); ++i)
-      sound[i] = i / 200 % 2 ? 0.5f : -0.25f;
-    (void)one.process(sound);
-    (void)two->process(sound);
-    REQUIRE(one.integrated() && two->integrated());
-    CHECK_EQ(one.integrated()->value, two->integrated()->value);
-  }
 }
 
 TEST_CASE("loudness: its memory is what the header says, and less without the high rates") {

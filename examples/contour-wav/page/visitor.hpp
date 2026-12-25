@@ -1,8 +1,9 @@
 // contour_wav for somebody who chose a file on a web page and can be asked nothing: `open`
-// looks at the file, `measure` hears all of it once, and `apply` writes the result. The two
-// go through the file with app.hpp's `render`, so the result is that of the command with
+// looks at the file, `measure` goes through all of it once, and `apply` writes the result. The
+// two use app.hpp's `render`, so the result is that of the command with
 //
-//   strength = S, bass_db = B, treble_db = T, gain_db = turned_db(), output = bits()
+//   strength = S, bass_db = B, treble_db = T, hold = on or off, gain_db = turned_db(),
+//   output = bits()
 //
 // The level: Contour adds, and what then passes full scale would be cut off in a file of whole
 // numbers. So `measure` finds the highest sample, and all of the sound is turned down by the
@@ -14,7 +15,7 @@
 // and says whether it could. No allocation; the memory is in the object, some 200 KB of it.
 #pragma once
 #include "../app.hpp"
-#include <vtr/audio_meter/loudness.hpp>
+#include "knobs.hpp"
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/charconv/floating.hpp>
 #include <vtr/charconv/integer.hpp>
@@ -33,12 +34,6 @@ public:
 private:
   std::array<char, 480> text_{};
   std::size_t size_ = 0;
-};
-
-// The three knobs of the page: `strength` from 0 to 1, the others in decibels.
-struct knobs {
-  double strength = 1;
-  vtr::contour::enhancer enhancer{};
 };
 
 template <class File>
@@ -108,39 +103,37 @@ public:
     end_ = whole;
     reader_ = *found;
     data_at_ = all.at;
-    before_.reset();
+    file_peak_ = 0;
+    set_peak(0);
     return true;
   }
 
-  // Hears the whole file with and without Contour. False as for `open`.
+  // Goes through the whole file for the highest samples. False as for `open`.
   bool measure(const knobs& how) noexcept {
     said_.clear();
-    after_ = meter();
-    const bool first = !before_;
-    if (first)
-      before_ = meter();
-    peak_ = 0;
-    turned_ = 0;
+    double peak = 0;
     settings cfg = asked(how);
     cfg.output = vtr::audio_sample::format::pcm_u8; // nobody reads it: the shortest there is
     cfg.clipping = vtr::audio_sample::clipping::hard;
     nowhere none;
-    piece source{*this, data_at_, first};
-    if (!go(source, none, cfg, [this](std::span<const float> made) noexcept {
-          for (const float sample : made)
-            peak_ = std::max(peak_, vtr::fmath::fabs(static_cast<double>(sample)));
-          hear(after_, made);
+    piece source{*this, data_at_, true};
+    if (!go(source, none, cfg, [&peak](std::span<const float> made) noexcept {
+          peak = std::max(peak, highest(made));
           return std::expected<void, failure>{};
-        })) {
-      if (first) // it heard a part
-        before_.reset();
+        }))
       return false;
-    }
+    set_peak(peak);
+    return true;
+  }
+  // What `measure` found as `peak`, for a visitor that opened the same file again and is to
+  // `apply` the same knobs.
+  void set_peak(double peak) noexcept {
+    peak_ = peak;
+    turned_ = 0;
     if (peak_ > 1) // the last term is far above what rounding to a float can add
       turned_ = static_cast<double>(static_cast<std::int64_t>(
                     decibels_each_log * vtr::fmath::log(peak_) * 10 + 1e-3 + 1)) /
                 -10;
-    return true;
   }
 
   // Writes the result to `sink` (io.hpp), turned as the last `measure` with the same knobs
@@ -166,18 +159,13 @@ public:
            8;
   }
   // What `measure` found: how far everything is turned, 0 or less, the highest sample before
-  // that, and how loud the file and the result are. `nullopt` for less than 0.4 seconds, or
-  // silence. Of more than two channels the first two are heard, which are left and right.
+  // that, and the highest one of the file itself. A file of whole numbers has none above 1 and
+  // is not looked through for it: then `file_peak` is 1.
   [[nodiscard]] double turned_db() const noexcept { return turned_; }
   [[nodiscard]] double peak() const noexcept { return peak_; }
-  [[nodiscard]] std::optional<double> loudness_before() const noexcept { return read(before_); }
-  [[nodiscard]] std::optional<double> loudness_after() const noexcept {
-    const auto heard = read(after_);
-    return heard ? std::optional(*heard + turned_) : std::nullopt;
-  }
+  [[nodiscard]] double file_peak() const noexcept { return whole_numbers() ? 1 : file_peak_; }
 
 private:
-  using loudness = vtr::audio_meter::loudness<2>;
   static constexpr double decibels_each_log = 8.6858896380650365530; // 20 / ln 10
   static constexpr std::size_t block = 256;                          // app.hpp's
 
@@ -185,7 +173,7 @@ private:
   struct piece {
     visitor& of;
     std::uint64_t at;
-    bool heard = false; // the sound that goes by is measured for `before_`
+    bool heard = false; // the sound that goes by counts for `file_peak`
     std::expected<std::size_t, int> read(std::span<std::byte> into) noexcept {
       const auto left = std::min<std::uint64_t>(of.end_ - at, into.size());
       into = into.first(static_cast<std::size_t>(left));
@@ -198,7 +186,7 @@ private:
       const auto real = pad ? into.first(into.size() - 1) : into;
       if (!real.empty() && !of.file_.read(at, real))
         return std::unexpected(1);
-      if (heard && at < of.data_at_ + of.reader_.data_bytes())
+      if (heard && !of.whole_numbers() && at < of.data_at_ + of.reader_.data_bytes())
         of.hear_file(real);
       at += into.size();
       return into.size();
@@ -219,7 +207,7 @@ private:
   }
   [[nodiscard]] settings asked(const knobs& how) const noexcept {
     settings cfg;
-    cfg.listener = how.enhancer;
+    cfg.take(how.enhancer);
     cfg.strength = how.strength;
     cfg.output = result_of(form()).encoding;
     return cfg;
@@ -233,42 +221,31 @@ private:
     const workspace work{.states = states_,
                          .scratch = std::span(scratch_).first(form().channels),
                          .samples = samples_,
-                         .bytes = bytes_};
+                         .bytes = bytes_,
+                         .dynamics_states = std::span(hold_.band_states).first(form().channels),
+                         .dynamics_groups = hold_.controls,
+                         .dynamics_bands = std::span(hold_.bands).first(form().channels),
+                         .dynamics_energy = hold_.energy,
+                         .dynamics_links = hold_.links};
     const auto done =
-        render_with_stage(source, sink, reader_, cfg, std::span(sections_).first(*made), work,
-                          vtr::audio_process::no_stage{}, observer);
+        render(source, sink, reader_, cfg, std::span(sections_).first(*made), work, observer);
     return done ? true : failed(done.error().code);
   }
 
-  [[nodiscard]] std::optional<loudness> meter() const noexcept {
-    const vtr::audio_meter::layout<2> like{static_cast<double>(form().sample_rate),
-                                           std::min<unsigned>(form().channels, 2)};
-    auto made = loudness::of(like); // the rate is one that `open` let through
-    return made ? std::optional<loudness>(*made) : std::nullopt;
+  [[nodiscard]] bool whole_numbers() const noexcept {
+    using vtr::audio_sample::format;
+    return form().encoding != format::float32 && form().encoding != format::float64;
   }
-  static std::optional<double> read(const std::optional<loudness>& meter) noexcept {
-    const auto heard = meter ? meter->integrated() : std::nullopt;
-    return heard ? std::optional(heard->value) : std::nullopt;
-  }
-  // `frames` are whole ones, a block of them at most.
-  void hear(std::optional<loudness>& meter, std::span<const float> frames) noexcept {
-    if (!meter)
-      return;
-    const std::size_t channels = form().channels;
-    if (channels > 2) {
-      const std::size_t count = frames.size() / channels;
-      for (std::size_t i = 0; i < count; ++i) {
-        front_[2 * i] = frames[i * channels];
-        front_[2 * i + 1] = frames[i * channels + 1];
-      }
-      frames = std::span(front_).first(2 * count);
-    }
-    (void)meter->process(frames);
+  static double highest(std::span<const float> samples) noexcept {
+    double peak = 0;
+    for (const float sample : samples)
+      peak = std::max(peak, vtr::fmath::fabs(static_cast<double>(sample)));
+    return peak;
   }
   void hear_file(std::span<const std::byte> bytes) noexcept {
     // What cannot be decoded, `render` finds a moment later and says so.
     if (const auto count = vtr::audio_sample::decode(form().encoding, bytes, heard_))
-      hear(before_, std::span(heard_).first(*count));
+      file_peak_ = std::max(file_peak_, highest(std::span(heard_).first(*count)));
   }
 
   bool looks_like_wav() noexcept {
@@ -333,13 +310,12 @@ private:
   std::uint64_t data_at_ = 0;        // where the sound begins
   vtr::wav::reader reader_{};        // stopped at the sound, from `open` on
   sentence said_{};
-  double turned_ = 0, peak_ = 0;
-  std::optional<loudness> before_{}, after_{}; // `before_` is kept for the next `measure`
+  double turned_ = 0, peak_ = 0, file_peak_ = 0;
   std::array<vtr::signal_filter::section_coefficients, 4> sections_{};
   std::array<vtr::signal_filter::section_state, std::size_t{4} * most_channels> states_{};
   std::array<double, most_channels> scratch_{};
   std::array<float, block * most_channels> samples_{}, heard_{};
   std::array<std::byte, block * most_channels * 8> bytes_{};
-  std::array<float, block * 2> front_{}; // left and right of more channels
+  vtr::audio_dynamics::workspace<most_channels> hold_{};
 };
 } // namespace wav_app

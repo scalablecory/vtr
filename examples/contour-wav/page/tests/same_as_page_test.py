@@ -16,7 +16,8 @@ from pathlib import Path
 
 FORMATS = {'u8': (1, 1), 's16': (1, 2), 's24': (1, 3), 's32': (1, 4), 'f32': (3, 4), 'f64': (3, 8)}
 LINE = re.compile(r'(\w+), (\d+) Hz, channels (\d+), frames (\d+), tidy (\w+), strength (\S+), '
-                  r'bass (\S+), treble (\S+): input (\w+), bits (\d+), turned (\S+), result (\w+)')
+                  r'bass (\S+), treble (\S+), hold (\w+): input (\w+), bits (\d+), '
+                  r'turned (\S+), result (\w+)')
 
 
 def sample(kind, value, low):
@@ -68,8 +69,10 @@ def main():
 
             def run(gain, knobs=knobs, bits=bits):
                 out.unlink(missing_ok=True)
-                config.write_text('strength = %s\nbass_db = %s\ntreble_db = %s\ngain_db = %s\n'
-                                  'output = pcm%s\n' % (*knobs, gain, bits))
+                hold = {'true': 'on', 'false': 'off'}[knobs[3]]
+                config.write_text(
+                    'strength = %s\nbass_db = %s\ntreble_db = %s\nhold = %s\ngain_db = %s\n'
+                    'output = pcm%s\n' % (*knobs[:3], hold, gain, bits))
                 return subprocess.run([*command, str(source), str(out), str(config)],
                                       capture_output=True, text=True, timeout=60, check=False)
 

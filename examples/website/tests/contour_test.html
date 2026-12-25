@@ -1,12 +1,15 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>The page of Contour, as a person uses it</title>
-<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 1400px }</style>
 <iframe id="page" src="/vtr/contour.html"></iframe>
 <script type="module">
-// What the bytes of a result have to be, contour_page_test and contour_wav_same_as_page say
-// (examples/contour-wav/page/tests); here it is that the page hands them on.
+// What the samples of the player and the bytes of a result have to be, contour_live_page_test and
+// contour_page_test say, with the native tests beside them (examples/contour-wav/page/tests); here
+// it is that the page plays, turns and hands them on. The keys are real ones, since a browser plays
+// nothing before a person has touched the page.
 import { report, until } from "/_test/page.js";
+import { connect } from "/_test/tree.js";
 import { wav } from "/_sounds/sounds.js";
 
 const lines = [];
@@ -14,8 +17,40 @@ const say = (name, value) => lines.push(`${name}: ${value}`);
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
 const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
-const words = (id) => $(id).textContent.trim(), seen = (id) => $(id).checkVisibility();
-const near = (value) => value.toFixed(3);
+const words = (id) => $(id).textContent.trim().replace(/\s+/g, " "), seen = (id) => $(id).checkVisibility();
+const browser = await connect();
+const press = async (id, key) => {
+  $(id).focus();
+  await browser.press(key);
+};
+
+// The page's own calls, looked at from here: what is downloaded, and what is played.
+const downloads = [];
+page.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+let played = null, listener = null; // the element, and what goes to the loudspeakers
+const { play } = page.HTMLMediaElement.prototype;
+page.HTMLMediaElement.prototype.play = function () { played = this; return play.call(this); };
+const { connect: join } = page.AudioNode.prototype;
+page.AudioNode.prototype.connect = function (to) {
+  if (to === this.context.destination) {
+    listener = new page.AnalyserNode(this.context, { fftSize: 32768, smoothingTimeConstant: 0 });
+    join.call(this, listener);
+  }
+  return join.call(this, to);
+};
+// How high the last 0.7 seconds are at `hz`, in dB.
+const height = (hz) => {
+  const all = new Float32Array(listener.fftSize);
+  listener.getFloatTimeDomainData(all);
+  let a = 0, b = 0;
+  all.forEach((sample, i) => {
+    const turn = 2 * Math.PI * hz * i / listener.context.sampleRate, window = 1 - Math.cos(2 * Math.PI * i / all.length);
+    a += window * sample * Math.sin(turn);
+    b += window * sample * Math.cos(turn);
+  });
+  return 20 * Math.log10(2 * Math.hypot(a, b) / all.length);
+};
+const rest = (ms) => new Promise((done) => setTimeout(done, ms));
 
 const file = (name, form) => new page.File([form instanceof Uint8Array ? form : wav(form)], name);
 const holding = (one) => {
@@ -35,69 +70,122 @@ const drop = (one) => {
   $("knobs").dispatchEvent(event("drop"));
 };
 const turn = (id, value) => {
-  $(id).value = value;
+  if (typeof value === "boolean") $(id).checked = value;
+  else $(id).value = value;
   $(id).dispatchEvent(new page.Event("input", { bubbles: true }));
-  $(id).dispatchEvent(new page.Event("change", { bubbles: true }));
 };
-const ready = () => until(() => $("save").href && !$("ready").hidden, "a result");
+const settled = () => until(() => seen("player") && /turned down\.|softer/.test(words("level")), "the level");
 const saved = async () => {
-  const bytes = await (await fetch($("save").href)).arrayBuffer();
+  $("save").click();
+  await until(() => words("saved"), "a result");
+  const bytes = new Uint8Array(await (await fetch(doc.querySelector("#saved a").href)).arrayBuffer());
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
-  return `${bytes.byteLength} bytes, ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}`;
+  return { bytes, words: `${words("saved")} ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}` };
 };
-const volumes = () => `${near($("before").volume)} and ${near($("after").volume)}`;
+// Three tones, 60, 1000 and 10000 Hz, 16 bits stereo, the first `bass` high.
+const tones = (seconds, bass, rate = 44100) => {
+  const bytes = wav({ format: "s16", rate, channels: 2, frames: rate * seconds }), view = new DataView(bytes.buffer);
+  for (let i = 0; i < rate * seconds; ++i) {
+    const at = (hz) => Math.sin(2 * Math.PI * hz * i / rate);
+    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * at(60) + 0.05 * at(1000) + 0.02 * at(10000)), true);
+  }
+  return bytes;
+};
 
-say("before a file", `knobs ${words("strength-says")}, ${words("bass-says")}, ${words("treble-says")}, a result: ${seen("result")}`);
+say("before a file", `${words("bass-says")}, ${words("treble-says")}, ${words("strength-says")}, a player: ${seen("player")}, to save: ${seen("save-it")}`);
+say("  the chart", $("chart").getAttribute("aria-label"));
 
+choose(file("Tones.wav", tones(30, 0.05)));
+await settled();
+say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
+say("  the level", words("level"));
+await rest(300);
+say("  plays by itself", played !== null);
+
+await press("play", "Enter");
+await until(() => played && played.currentTime > 1, "the song to play");
+const tell = () => [60, 1000, 10000].map(height);
+const change = (now, then) => now.map((one, i) => (one - then[i]).toFixed(1).replace("-0.0", "0.0")).join(", ");
+say("Enter on Play", `the button now says ${words("play")}`);
+const contour = tell();
+await press("with", "Space");
+await rest(1000);
+const original = tell();
+say("the switch", `Contour: ${$("with").checked}; with it 60, 1000 and 10,000 Hz were louder by ${change(contour, original)} dB`);
+await press("with", "Space");
+turn("bass", -6);
+await rest(1100); // 0.75 s of it are what `tell` looks at
+say("less bass", `${words("bass-says")}; heard ${change(tell(), original)} dB`);
+say("  the chart", $("chart").getAttribute("aria-label"));
+turn("strength", 0.5);
+await rest(1100);
+say("half of it", `1000 Hz is off by less than 0.1 dB: ${Math.abs(tell()[1] - original[1]) < 0.1}`);
+$("volume").value = 0.5;
+$("volume").dispatchEvent(new page.Event("input", { bubbles: true }));
+await rest(1000);
+say("half the volume", `1000 Hz ${(tell()[1] - original[1]).toFixed(0)} dB`);
+$("place").value = 20;
+$("place").dispatchEvent(new page.Event("input", { bubbles: true }));
+await until(() => played.currentTime > 20, "the place");
+say("the place", `${$("place").getAttribute("aria-valuetext").replace(/0:2\d of/, "0:2x of")}, still playing: ${!played.paused}`);
+await press("play", "Space");
+await until(() => played.paused, "a pause");
+say("Space on it", `the button now says ${words("play")}`);
+$("reset").click();
+await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
+say("the first setting", `${words("bass-says")}, ${words("strength-says")}, held: ${$("hold").checked}`);
+
+choose(file("Deep.wav", tones(10, 0.6)));
+await settled();
+say("a loud bass", words("level"));
+turn("hold", true);
+say("  held, before it plays", words("held"));
+await rest(1000); // for the worker, which goes through the file again
+await settled();
+say("  its level", words("level"));
+await press("play", "Enter");
+await until(() => /^Held back by [3-6]/.test(words("held")), "the bass to be held back");
+await rest(800);
+say("  while it plays", words("held"));
+say("  the chart", $("chart").getAttribute("aria-label"));
+await press("play", "Enter");
+await until(() => words("held").startsWith("Play"), "the pause");
+
+turn("hold", false);
 const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });
 choose(song);
-await ready();
-say("a file", `${words("name")}, ${words("form")}`);
-say("  to save", `${$("save").download}, ${await saved()}`);
-say("  its level", words("level"));
-say("  the loudness", words("loud"));
-say("  volumes", volumes());
-say("  plays by itself", !$("before").paused || !$("after").paused);
-
-$("after").currentTime = 0.5;
-doc.querySelector("[value=before]").click();
-say("the original", `the same place: ${near($("before").currentTime)}, seen: ${seen("before")}, the other: ${seen("after")}`);
-$("before").volume *= 0.5;
-await until(() => $("after").volume < 0.6, "the other volume");
-say("  half as loud", volumes());
-
-turn("bass", -11.7);
-say("less bass", `the old result is still offered: ${Boolean($("save").href)}, ${words("bass-says")}`);
-await ready();
-say("  to save", await saved());
-say("  its level", words("level"));
-say("  the volume stays the person's", volumes());
+await settled();
+say("to save", (await saved()).words);
+turn("hold", true);
+say("  held", (await saved()).words);
+turn("hold", false);
 turn("strength", 0);
-await ready();
-const same = new Uint8Array(await (await fetch($("save").href)).arrayBuffer()), was = new Uint8Array(await song.arrayBuffer());
-say("no strength", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}, ${words("loud")}`);
+const same = (await saved()).bytes, was = new Uint8Array(await song.arrayBuffer());
+say("  no strength", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}`);
+say("  downloads", downloads.join(", "));
 $("reset").click();
-await until(() => !$("save").href, "the start");
-await ready();
-say("the first setting again", `${words("strength-says")}, ${words("bass-says")}, ${await saved()}`);
 
-const long = file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 });
-choose(long);
-await until(() => $("progress").value > 0.1, "some of it");
-say("a long one", `to save: ${Boolean($("save").href)}, how far: ${/^\d+ %/.test(words("far"))}`);
-$("stop").click();
-say("  stopped", `${seen("stopped")}, the key goes on from there: ${doc.activeElement === $("again")}, at work: ${seen("working")}`);
-$("again").click();
-await until(() => $("progress").value > 0.1, "some of it again");
-say("  and again", `at work: ${seen("working")}`);
+choose(file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 }));
+await until(() => seen("save-it"), "a long one");
+say("a long one", `${words("treble-says")}, the most is ${$("treble").max}`);
+await press("save", "Enter");
+await until(() => $("progress").value > 0.05, "some of it");
+say("  at work", `how far: ${/^\d+ %/.test(words("far"))}, the key is on Stop: ${doc.activeElement === $("stop")}`);
+await browser.press("Enter");
+say("  stopped", `at work: ${seen("working")}, the key is on Save: ${doc.activeElement === $("save")}, saved: ${words("saved") !== ""}`);
+
+choose(file("exact.wav", { format: "f64", rate: 48000, channels: 1, frames: 48000 }));
+await until(() => seen("silent"), "a file that is not played");
+say("64 bits", `${words("silent")} A player: ${seen("player")}`);
+say("  to save", (await saved()).words);
 
 choose(file("photo.wav", new TextEncoder().encode("GIF89a and more")));
 await until(() => seen("refused"), "a refusal");
-say("no WAV", `${words("refused")} A result: ${seen("result")}`);
+say("no WAV", `${words("refused")} A player: ${seen("player")}, to save: ${seen("save-it")}`);
 drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 }));
-await ready();
-say("dropped", `${words("name")}, ${words("form")}, to ${$("save").download}, ${await saved()}, refused: ${seen("refused")}`);
-say("  its level", words("level"));
+await settled();
+say("dropped", `${words("name")}, ${words("form")}, ${words("treble-says")}, refused: ${seen("refused")}`);
+say("  to save", (await saved()).words);
 
 const asked = page.performance.getEntriesByType("resource").map(({ name }) => new URL(name)).filter(({ protocol }) => protocol !== "blob:");
 say("asked for", [...new Set(asked.map(({ origin, pathname, search }) => (origin === location.origin ? "" : origin) + pathname + search))].sort().join(" "));

@@ -273,6 +273,10 @@ public:
     if (holds_)
       bass_.settle();
   }
+  // How far `hold` turns the bass down now, 0 or less.
+  [[nodiscard]] audio::decibels turned() const noexcept {
+    return holds_ ? bass_.turned() : audio::decibels(0);
+  }
 
 private:
   using filters = std::array<signal_filter::section_coefficients, 4>;

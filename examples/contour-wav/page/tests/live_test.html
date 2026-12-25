@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>What the player gives in the browser's audio thread</title>
+<script type="module">
+// live_test.cpp has the same sounds, and the player's samples of them natively: the last number of
+// each line here is in its list.
+import { part, report } from "/_test/page.js";
+
+const lines = [];
+const bytes = await (await fetch("/contour_live.wasm")).arrayBuffer();
+const BLOCKS = 1000;
+
+// As `song` in live_test.cpp.
+function song(context, count, height) {
+  const buffer = context.createBuffer(count, BLOCKS * 128, context.sampleRate), half = Math.floor(context.sampleRate / 120);
+  const parts = Array.from({ length: count }, (_, c) => buffer.getChannelData(c));
+  let seed = 1;
+  for (let i = 0; i < BLOCKS * 128; ++i)
+    for (const each of parts) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      each[i] = ((Math.floor(i / half) % 2 ? 20000 : -20000) + (seed >>> 19) - 4096) * height / 32768;
+    }
+  return buffer;
+}
+function crc(buffer) {
+  let sum = 0xffffffff;
+  for (let c = 0; c < buffer.numberOfChannels; ++c)
+    for (const byte of new Uint8Array(buffer.getChannelData(c).buffer)) {
+      sum ^= byte;
+      for (let bit = 0; bit < 8; ++bit) sum = (sum & 1 ? 0xedb88320 : 0) ^ (sum >>> 1);
+    }
+  return ((sum ^ 0xffffffff) >>> 0).toString(16).padStart(8, "0");
+}
+async function play(rate, count, now, height, messages = []) {
+  const context = new OfflineAudioContext(count, BLOCKS * 128, rate), said = [];
+  await context.audioWorklet.addModule("/player.js");
+  const node = new AudioWorkletNode(context, "contour", {
+    channelCount: count, channelCountMode: "explicit", outputChannelCount: [count],
+    processorOptions: { bytes, on: true, ...now },
+  });
+  node.port.onmessage = ({ data }) => said.push(data);
+  const source = new AudioBufferSourceNode(context, { buffer: song(context, count, height) });
+  source.connect(node).connect(context.destination);
+  source.start();
+  for (const message of messages) node.port.postMessage(message);
+  const heard = await context.startRendering();
+  await new Promise((done) => setTimeout(done, 100));
+  return { heard, said };
+}
+
+await part("the same samples", async () => {
+  for (const [rate, count, strength, bass, treble, hold, height] of [
+    [44100, 2, 1, 5, 4, false, 0.25], [96000, 1, 0.35, -4, 2.5, true, 0.5], [48000, 2, 1, 5, 4, true, 1.36],
+  ]) {
+    const { heard, said } = await play(rate, count, { strength, bass, treble, hold }, height);
+    const last = said.at(-1) ?? { held: 0, room: 0 };
+    lines.push(`${rate} Hz, channels ${count}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}, height ${height}: `
+      + `held ${last.held?.toFixed(1)}, room ${last.room?.toFixed(1)}${last.failed ?? ""}, samples ${crc(heard)}`);
+  }
+});
+await part("a fault", async () => {
+  const { heard, said } = await play(8000, 1, { strength: 1, bass: 5, treble: 4, hold: false }, 0.5);
+  const own = song({ createBuffer: (c, n, sampleRate) => new AudioBuffer({ numberOfChannels: c, length: n, sampleRate }), sampleRate: 8000 }, 1, 0.5);
+  lines.push(`a rate that Contour does not take: ${said.at(-1)?.failed}; the song goes on as it is: ${crc(heard) === crc(own)}`);
+});
+await report(true, lines.join("\n") + "\n");
+</script>

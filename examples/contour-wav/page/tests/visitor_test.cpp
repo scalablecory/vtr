@@ -12,7 +12,7 @@ using page = wav_app::visitor<wav_app::memory_file>;
 
 // Half a second at 48 kHz of a deep square wave, `height` in the first two channels and `others`
 // in the rest, 16 bits.
-std::vector<std::byte> song(std::uint16_t channels,double height, double others = 0) {
+std::vector<std::byte> song(std::uint16_t channels, double height, double others = 0) {
   constexpr std::size_t frames = 24000;
   const vtr::wav::description like{vtr::audio_sample::format::pcm_s16, channels, 48000};
   std::array<std::byte, 80> header{};
@@ -88,31 +88,25 @@ TEST_CASE("visitor: other knobs on the same file tell what a new visitor tells")
   REQUIRE(fresh.of->open(file.size()) && fresh.of->measure(other));
   CHECK_EQ(both.of->turned_db(), fresh.of->turned_db());
   CHECK_EQ(both.of->peak(), fresh.of->peak());
-  REQUIRE(both.of->loudness_before() && both.of->loudness_after());
-  CHECK(both.of->loudness_before() == fresh.of->loudness_before());
-  CHECK(both.of->loudness_after() == fresh.of->loudness_after());
-  CHECK(*both.of->loudness_before() != *both.of->loudness_after());
 }
 
-TEST_CASE("visitor: the loudness after is that of the file that is saved") {
+TEST_CASE("visitor: one that is told the peak writes what the one that found it writes") {
   const auto file = song(2, 0.99);
-  opened one(file);
-  wav_app::memory_result out;
-  REQUIRE(one.of->open(file.size()) && one.of->measure(first) && one.of->apply(first, out));
-  REQUIRE(one.of->turned_db() < 0);
-  opened saved(out.bytes);
-  REQUIRE(saved.of->open(out.bytes.size()) && saved.of->measure(first));
-  REQUIRE(one.of->loudness_after() && saved.of->loudness_before());
-  CHECK(std::fabs(*one.of->loudness_after() - *saved.of->loudness_before()) < 0.001);
+  opened finds(file), told(file);
+  wav_app::memory_result one, two;
+  REQUIRE(finds.of->open(file.size()) && finds.of->measure(first) && finds.of->apply(first, one));
+  REQUIRE(finds.of->turned_db() < 0);
+  REQUIRE(told.of->open(file.size()));
+  told.of->set_peak(finds.of->peak());
+  REQUIRE(told.of->apply(first, two));
+  CHECK(one.bytes == two.bytes);
 }
 
-TEST_CASE("visitor: of more channels than two the first two are heard") {
+TEST_CASE("visitor: every channel has to fit") {
   const auto two = song(2, 0.5), five = song(5, 0.5, 0.9);
   opened few(two), more(five);
   REQUIRE(few.of->open(two.size()) && few.of->measure(first));
   REQUIRE(more.of->open(five.size()) && more.of->measure(first));
-  REQUIRE(few.of->loudness_before());
-  CHECK(few.of->loudness_before() == more.of->loudness_before());
-  CHECK(few.of->loudness_after() == few.of->loudness_after());
-  CHECK(more.of->peak() > few.of->peak()); // but all of them have to fit
+  CHECK(more.of->peak() > 1.5 * few.of->peak());
+  CHECK_EQ(few.of->file_peak(), 1.0); // whole numbers: nobody looked
 }

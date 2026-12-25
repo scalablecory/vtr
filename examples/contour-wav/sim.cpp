@@ -96,6 +96,16 @@ TEST_CASE("contour-wav: knobs in decibels give the enhancer's filters and no sec
   REQUIRE(!slow);
   CHECK(slow.error().code == wav_app::error::unsupported_rate);
 }
+TEST_CASE("contour-wav: hold is the enhancer's own band, and not beside another setting of it") {
+  const auto held = wav_app::parse("hold = on", {}), free = wav_app::parse("hold = off", {});
+  REQUIRE(held && free);
+  CHECK(held->dynamics == vtr::audio::config_of(vtr::contour::held_bass()));
+  CHECK(wav_app::dynamics_enabled(*held) && !wav_app::dynamics_enabled(*free));
+  CHECK(wav_app::parse("hold=off\ndynamics_amount=1", {}));
+  for (auto s : {"hold=yes", "hold=on\nhold=on", "hold=off\nbass=1", "hold=on\ndynamics_amount=1",
+                 "dynamics_floor_db=-90\nhold=on"})
+    CHECK(!wav_app::parse(s, {}));
+}
 TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled limits") {
   auto c = wav_app::parse(
       "dynamics_amount=.75\ndynamics_frequency_hz=90\ndynamics_q=1.1\n"

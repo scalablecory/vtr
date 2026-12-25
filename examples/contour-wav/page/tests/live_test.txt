@@ -1,0 +1,4 @@
+44100 Hz, channels 2, strength 1, bass 5, treble 4, hold false, height 0.25: held 0.0, room 0.0, samples 63387fef
+96000 Hz, channels 1, strength 0.35, bass -4, treble 2.5, hold true, height 0.5: held -6.0, room 0.0, samples b6f0e04e
+48000 Hz, channels 2, strength 1, bass 5, treble 4, hold true, height 1.36: held -6.0, room -6.6, samples a3e20e28
+a rate that Contour does not take: Error: no player for 8000 Hz, 1 channels; the song goes on as it is: true
