@@ -19,9 +19,8 @@ constexpr double infinite = std::numeric_limits<double>::infinity();
 
 timebase::offset ahead(double seconds) { return timebase::ahead(timebase::s(seconds)); }
 crystal watch(timebase::fine_duration compared_to, double thermometer = 0.1) {
-  return crystal({.kind = oscillator::watch_crystal,
-                  .compared_to = compared_to,
-                  .thermometer = thermometer});
+  return crystal(
+      {.kind = oscillator::watch_crystal, .compared_to = compared_to, .thermometer = thermometer});
 }
 
 // A place where a clock is for a week: day and night go so far from its usual temperature.
@@ -204,9 +203,8 @@ TEST_CASE("a comparison that cannot be used is left out and counted") {
 TEST_CASE("comparisons without an error, and a crystal without a rate, are no configuration") {
   const auto valid = [](const oscillator::crystal_kind& kind, double compared_to,
                         double thermometer = 0.1) {
-    return oscillator::crystal_config{.kind = kind,
-                                      .compared_to = timebase::s(compared_to),
-                                      .thermometer = thermometer}
+    return oscillator::crystal_config{
+        .kind = kind, .compared_to = timebase::s(compared_to), .thermometer = thermometer}
         .valid();
   };
   const auto kind = oscillator::watch_crystal;

@@ -1547,20 +1547,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
       - Held by the release check: `tests/fields_test.cpp`, `tests/framer_test.cpp`,
         `tests/pstm_writer_test.cpp`, `tests/sentences_test.cpp`.
-- [ ] `stability` ([guide](../libraries/time/stability/USAGE.md)): an estimator that owns
-      the past it looks back on, and takes its sample interval as a time.
-      Target example: examples/stability_target.cpp (new): a day's record with one hole
-      and one wild reading in it, printed with an error bar for each span, with no size
-      and no unit worked out by hand.
-      - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: wanted
-        `stability::record<adev<5>>`, sized by the longest span.
-      - `stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);` breaks
-        2: wanted `{.sample_every = 1s}`.
-      - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
-      - "gaps in the data (a missing sample must be filled by the caller or the record
-        split)" breaks 4: wanted `history.skip()`.
-      - "A `holdover` does not say that its history is too small" breaks 3: wanted
-        `history_too_small`, as the other estimators answer, and `loss.reset(record)`.
+- [x] `stability` ([guide](../libraries/time/stability/USAGE.md)): `steadiness` owns the
+      past it looks back on, takes its sample interval as a time and offsets with holes,
+      and gives each span a range that holds the truth 19 times in 20; `left_alone` does
+      the same for a clock without its reference (decision 0249). Examples:
+      `stability_first.cpp`, `stability_holdover.cpp`, `stability_known.cpp`.
+      - [x] A `holdover` whose history is too small says `history_too_small`, and
+        `reset` begins again.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
@@ -1571,21 +1564,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
         level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
-      says how sure it is, and whose `phase_noise` can be set alone (today that makes it
-      hold on to its first guess for weeks).
-      Target example: examples/oscillator_target.cpp (new): the first program with an
-      uncertainty in each line, and the lines for temperatures never seen marked as such.
-      - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
-        `clock.predict(now, degrees)` with an uncertainty.
-      - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
-        `best.choose(first, second)`.
-      - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
-        for each oscillator, with four statistics of which the choice reads one; wanted
-        only what `choose` needs.
-      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
-      - Holds 3: with or without a thermometer, with forgetting, another span or window
-        and more oscillators are an argument each.
+- [x] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): `crystal` learns a
+      crystal's rate over the temperature, says how sure a prediction is and whether that
+      temperature was ever seen, and `compared_to` can be set alone; `steadiest<2>` chooses
+      over a span in seconds, in 16 KB for each oscillator (decision 0249). Examples:
+      `oscillator_first.cpp`, `oscillator_alone.cpp`, `oscillator_choose.cpp`,
+      `oscillator_known.cpp`.
+      - Holds 3: another crystal, thermometer, comparison, span and number of oscillators
+        are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
 - [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
@@ -1596,31 +1582,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `robust` ([guide](../libraries/time/robust/USAGE.md)): a window that owns its memory
-      and takes a `double`, and an outlier test in standard deviations.
-      Target example: examples/robust_target.cpp (new): the first program with readings in
-      degrees, one object, and no array.
-      - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: wanted
-        `robust::rolling_window<31> last;`.
-      - `const robust::hampel odd(15, 1);` breaks 2: wanted
-        `robust::hampel odd{.sigmas = 10, .step = 10}`.
-      - "A NaN stays" breaks 3: wanted `creep.add` that leaves it out and counts it.
-      - "rolling windows over doubles" breaks 4: wanted the window for `double`.
+- [x] `robust` ([guide](../libraries/time/robust/USAGE.md)): `outliers<31>` owns its
+      window, takes a `double` and is told its limit in standard deviations; `creep` finds
+      a small lasting change, says by how much and since when, and leaves a NaN out and
+      counts it (decision 0249). Examples: `robust_first.cpp`, `robust_creep.cpp`,
+      `robust_trouble.cpp`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
       that takes times and errors, and leaves out what cannot be, with a way back.
-      Target example: examples/estimation_target.cpp (new): the clock over a network with
-      no matrix and no square, one line for a reading, and a clock that somebody set found
-      within ten readings.
-      - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
-        breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
-      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
-        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
-        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
-        a refusal that cannot be missed.
-      - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
-        `clock.update_unless_absurd(reading)`.
-      - "Extended and unscented filters" breaks 4: wanted the extended filter.
+      - [x] `clock_filter`, in units and without a matrix: it leaves out what cannot be,
+        and finds a clock that somebody set with the eighth reading (decision 0249).
+        Examples: `estimation_network.cpp`, `estimation_set.cpp`.
+      - [ ] "Extended and unscented filters" breaks 4: wanted the extended filter. No
+        program in the tree needs one; the first that does brings its test.
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.

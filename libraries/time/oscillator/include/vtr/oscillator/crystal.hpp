@@ -110,8 +110,7 @@ public:
     const bool sound = filter_.init(
         {{0, 0, 0, 0, kind.per_kelvin_squared.per_million()}},
         matrix::diagonal({error_, square(kind.at_room_spread), square(kind.ageing_spread),
-                          square(kind.per_kelvin_spread),
-                          square(kind.per_kelvin_squared_spread)}));
+                          square(kind.per_kelvin_spread), square(kind.per_kelvin_squared_spread)}));
     VTR_ASSERT(sound);
   }
 

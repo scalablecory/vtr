@@ -220,9 +220,10 @@ monitor's windows). A
   O(S^2) scalar update per member. A member's start, restart or reacquire is one more
   O(S^3) predict. The object holds the filter (S^2 + S doubles) and a `source_monitor`
   per member (about 3 KiB each).
-- `ensemble_clock<N>`: a `clock_ensemble<N, N / 2>` and about 200 bytes for each member:
-  18.4 KiB for N = 4 on a 64-bit machine. An error that lasts is taken to be the same for
-  minutes, and counts in each pulse's variance; receivers under one sky weigh as one.
+- `ensemble_clock<N>`: a `clock_ensemble<N, N / 2>`, about 200 bytes for each member, and
+  the witness that two receivers need: 10.0 KiB for N = 2 and 19.2 KiB for N = 4 on a
+  64-bit machine. An error that lasts is taken to be the same for minutes, and counts in
+  each pulse's variance; receivers under one sky weigh as one.
 - `characterizer<N, K, Cap>`: a ring of Cap samples per member (8 bytes each, Cap a
   power of two of at least 2^K + 1; 2^(K+1) by default) and an exact AVAR estimator per
   pair, (N + 1) N / 2 of them at K factors; for N = 7, K = 8: 28 KiB of rings. Averaging
