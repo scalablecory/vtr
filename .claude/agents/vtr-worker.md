@@ -32,8 +32,8 @@ the lead's messages are lost with it. This file stays.
   With more than four, gate each group as it is finished with `--only lint,tests,release`,
   and in the closing call whatever changed since. A component in which only `testing/`
   changed: `--only lint,release`, and its tests on one compiler.
-- **`check.py precheck NAME` before every gate** (under a minute), and the gate's presets
-  built side by side first: small failures then cost no second gate.
+- **The gate's presets are built side by side** before it. It runs `precheck`'s checks
+  first, says how long it will take, and tests no component twice on the same files.
 - **Early checks:** `check.py gate NAME --only lint` after a component's first code
   commit. In the commit that changes a public template: its `_frames` test, and
   `freestanding_link_probe` on a 32-bit and a 64-bit preset.
@@ -63,9 +63,8 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Nothing may show a window on the desktop. A browser runs through
   `tools/browser/browser.py` alone: Edge, headless, with a profile of its own.
 - Hyper-V: only when the brief allows it, and only through `tools/hyperv/hv_run.py`.
-- Skips expected here: `exfat_test`, `exfat_check_test` (no exfatprogs), the
-  `hello_web*_qemu` boots (no curl with HTTP/3), `dns_linux_test` on linux-aarch64 (no
-  io_uring). Read the log to see that a skip is one of these.
+- Skips expected here are in `tools/known_skips.json`; the gate's last line tells them
+  from failures.
 
 ## Before you start
 
@@ -252,7 +251,7 @@ On the Windows PC (`uname -r` says `microsoft`):
   their warnings differ. A new or changed library is also built on a 32-bit preset
   (`qemu-cortex-m`, `qemu-riscv32`, through `vtr_freestanding_probe`) at its first build;
   a header-only template is built there only if a file in `tests/freestanding/`
-  instantiates it: check, and add the instantiation when none does. A test that takes
+  instantiates it (the release check names one that none includes). A test that takes
   memory from `alloc::pages` also runs on linux-asan at its first build (there the pages
   are `::operator new`, with no chunk alignment). Include indirect paged-pool benchmark
   fixtures and their accounting getters in this check before artifact freeze. Unsupported
@@ -264,10 +263,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   those files and the `USAGE.md` output blocks for the numbers they print (frame peaks,
   bytes, counts) first.
 - Run `tools/lint/source_lint.py` on every new, moved or changed header, source and test
-  file at its first build, before you write mutation entries. After a component's first
-  code commit, run `tools/check.py gate NAME --only lint`: a gate runs lint and deps
-  first and stops at a failure there, or at its first failed build (`-k` runs every
-  step); `--only lint` is the same lint without the deps step.
+  file at its first build, before you write mutation entries. A gate stops at the first
+  failure of its lint, deps or a build (`-k` runs every step).
 - A brief's preset list applies to every test it names: a host test (`hello_web_linux`)
   runs on linux-asan too, not only on the two compilers; ASan finds teardown-order
   defects (an object outliving the ring it closes through) that pass elsewhere.
@@ -425,8 +422,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two), and its merge drops
-  hand-written seeds: check that they are still in the corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
+  it found to the committed corpus. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
@@ -468,10 +465,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   component-wide C++ tidy; the final complete gate is still required. The standalone step
   runs when a file of the component, a CMake file it reads or a tool its build runs
   changed since main (`--standalone` forces it); when it is skipped although a required
-  library changed, the output names the cheaper check. Before the first gate,
-  `check.py precheck NAME`; while a batch is open, `check.py gate --changed`; a finished
-  item is gated by name. Read a failed gate's every `[FAIL]` line (`grep -n FAIL` on its
-  log), not only its last lines, and fix them all before the next run.
+  library changed, the output names the cheaper check. While a batch is open,
+  `check.py gate --changed`; a finished item is gated by name. Read a failed gate's every
+  `[FAIL]` line (`grep -n FAIL` on its log), not only its last lines, and fix them all
+  before the next run.
 
 ## Before you report
 

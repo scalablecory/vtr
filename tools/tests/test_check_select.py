@@ -10,8 +10,10 @@ import unittest
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check  # noqa: E402
 import gate  # noqa: E402
+import gate_fakes  # noqa: E402
 
 gate.deps_passed.passed = lambda root: None  # not what ran in this checkout
 KNOWN = ['tls_test', 'tls_fuzz_replay', 'https_server_test', 'tcp_test', 'tcp_test_cubic',
@@ -166,7 +168,7 @@ class LintChanged(unittest.TestCase):
         self.assertEqual(lint.call_args.args[0].changed, 'main')
 
 
-class GateFailedSteps(unittest.TestCase):
+class GateFailedSteps(gate_fakes.Alone):
     def test_a_component_s_failed_steps_are_named(self):
         failed = []
         with patch.object(gate, 'gate_tests_on', side_effect=lambda p, *_, **__:

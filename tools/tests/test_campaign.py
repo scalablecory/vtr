@@ -97,10 +97,13 @@ class Campaign(unittest.TestCase):
         return corpus
 
     def main(self, *argv):
-        """(exit status or message, output lines) of `campaign.py ARGV`."""
-        out = io.StringIO()
-        with contextlib.redirect_stdout(out), self.assertRaises(SystemExit) as stop:
+        """(exit status or message, output lines) of `campaign.py ARGV`; `notes`: its other
+        lines, on stderr."""
+        out, err = io.StringIO(), io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), \
+                self.assertRaises(SystemExit) as stop:
             campaign.main(list(argv))
+        self.notes = err.getvalue().splitlines()
         return stop.exception.code, out.getvalue().splitlines()
 
     def calls(self, name):
@@ -152,7 +155,7 @@ class Merging(Campaign):
         # "hand" and "twin" cover the same: a merge from nothing would keep one of them.
         seeds = self.target('a_fuzz', {'hand': 'ab', 'twin.bin': 'ab', 'f' * 39: 'a',
                                        generated('a'): 'a', generated('bc'): 'bc'})
-        status, lines = self.main('--seconds', '60', 'a_fuzz')
+        status, lines = self.main('--merge', '--seconds', '60', 'a_fuzz')
         self.assertEqual(status, 0)
         self.assertEqual(self.corpus(seeds), {
             'hand': 'ab', 'twin.bin': 'ab', 'f' * 39: 'a', generated('bc'): 'bc',
@@ -161,32 +164,38 @@ class Merging(Campaign):
 
     def test_a_failed_merge_changes_nothing_and_fails_the_target(self):
         seeds = self.target('a_fuzz', {'hand': 'a?', generated('b'): 'b'})
-        status, lines = self.main('a_fuzz')
+        status, lines = self.main('--merge', 'a_fuzz')
         self.assertEqual(status, 1)
         self.assertEqual(self.corpus(seeds), {'hand': 'a?', generated('b'): 'b'})
         self.assertRegex(lines[-1], r'\| - \| FAILED \(the merge, .*/a_fuzz/merge\.log\) \|$')
         log = self.root / 'build/fuzz-campaigns/a_fuzz/merge.log'
         self.assertIn('a merge that fails', log.read_text())
 
-    def test_no_merge_leaves_the_corpus_alone(self):
+    def test_the_corpus_is_left_alone_unless_a_merge_is_asked_for(self):
         seeds = self.target('a_fuzz', {generated('a'): 'a', generated('ab'): 'ab'})
-        self.assertEqual(self.main('--no-merge', 'a_fuzz')[0], 0)
-        self.assertEqual(self.corpus(seeds), {generated('a'): 'a', generated('ab'): 'ab'})
+        for more in ((), ('--no-merge',)):  # its old name
+            self.assertEqual(self.main(*more, 'a_fuzz')[0], 0)
+            self.assertEqual(self.corpus(seeds), {generated('a'): 'a', generated('ab'): 'ab'})
+            self.assertIn('[note] a_fuzz: 1 input(s) found stay in %s; --merge adds' % (
+                self.root / 'build/fuzz-campaigns/a_fuzz/corpus'), '\n'.join(self.notes))
+        self.main('--merge', 'a_fuzz')
+        self.assertIn('n', self.corpus(seeds).values())
+        self.assertNotIn('--merge', '\n'.join(self.notes))
 
     def test_a_corpus_another_target_shares_only_grows(self):
         # "ab" adds nothing for a_fuzz once "a" and "b" are there; b_fuzz may need it.
         texts = ('a', 'b', 'ab')
         seeds = self.target('a_fuzz', {generated(t): t for t in texts})
         self.target('b_fuzz', corpus=seeds, built=False)
-        self.assertEqual(self.main('a_fuzz')[0], 0)
+        self.assertEqual(self.main('--merge', 'a_fuzz')[0], 0)
         self.assertEqual(self.corpus(seeds), {generated(t): t for t in texts + ('n',)})
 
 
 class Smoke(Campaign):
     def test_it_runs_from_the_committed_corpus_alone_and_then_the_long_run(self):
         seeds = self.target('a_fuzz', {'hand': 'ab'})
-        self.main('--no-merge', '--seconds', '60', 'a_fuzz')  # leaves "n" in the working corpus
-        status, lines = self.main('--smoke', '--seconds', '60', 'a_fuzz')
+        self.main('--seconds', '60', 'a_fuzz')  # leaves "n" in the working corpus
+        status, lines = self.main('--merge', '--smoke', '--seconds', '60', 'a_fuzz')
         self.assertEqual(status, 0)
         first, smoke, long, merge = self.calls('a_fuzz')
         self.assertEqual(first[0]['max_total_time'], '60')
@@ -205,12 +214,15 @@ class Smoke(Campaign):
     def test_its_working_directory_starts_empty_each_time(self):
         self.target('a_fuzz', {'hand': 'ab'})
         for _ in range(2):
-            self.main('--smoke', '--no-merge', 'a_fuzz')
+            self.main('--smoke', 'a_fuzz')
         self.assertEqual(self.calls('a_fuzz')[2][1][0][1], [])
+        # What it found is kept beside the long run's.
+        kept = self.corpus(self.root / 'build/fuzz-campaigns/a_fuzz/corpus')
+        self.assertEqual(sorted(kept.values()), ['n', 's'])
 
     def test_a_target_that_fails_at_once_is_not_run_long_or_merged(self):
         seeds = self.target('a_fuzz', {'hand': '!', generated('a'): 'a'})
-        status, lines = self.main('--smoke', '--seconds', '60', 'a_fuzz')
+        status, lines = self.main('--merge', '--smoke', '--seconds', '60', 'a_fuzz')
         self.assertEqual(status, 1)
         self.assertEqual(len(self.calls('a_fuzz')), 1)
         self.assertEqual(len(self.corpus(seeds)), 2)
@@ -220,7 +232,7 @@ class Smoke(Campaign):
 
     def test_without_it_the_output_is_the_table_alone(self):
         self.target('a_fuzz', {'hand': 'ab'})
-        _, lines = self.main('a_fuzz')
+        _, lines = self.main('--merge', 'a_fuzz')
         self.assertEqual(len(self.calls('a_fuzz')), 2)  # the run and the merge
         self.assertEqual([line[0] for line in lines], ['#', '|', '|', '|'])
 
@@ -233,11 +245,30 @@ class Artifacts(Campaign):
         (work / 'crash-0').write_text('old')
         self.assertEqual(self.main('a_fuzz')[0], 0)
         self.assertEqual((work / 'previous/crash-0').read_text(), 'old')
+        self.assertIn('[note] a_fuzz: 1 reproducer(s) of an earlier run are kept in %s: crash-0'
+                      % (work / 'previous'), self.notes)
+        # Another of that name does not take its place; the same one again adds nothing.
+        for text in ('other', 'third', 'other', 'old'):
+            (work / 'crash-0').write_text(text)
+            self.main('a_fuzz')
+        self.assertEqual(self.corpus(work / 'previous'), {
+            'crash-0': 'old', 'crash-0.1': 'other', 'crash-0.2': 'third'})
+        self.main('a_fuzz')
+        self.assertNotIn('earlier run', '\n'.join(self.notes))
+
+    def test_too_few_inputs_are_a_warning(self):
+        self.target('a_fuzz', {'hand': 'a'})  # which runs 1,234 inputs
+        self.assertEqual(self.main('--seconds', '13', 'a_fuzz')[0], 0)
+        self.assertRegex('\n'.join(self.notes), r'\[WARNING\] a_fuzz: 1,234 inputs in 13 s are '
+                         r'too few to mean much \(under 100 a second\)')
+        self.main('--seconds', '12', 'a_fuzz')
+        self.assertNotIn('WARNING', '\n'.join(self.notes))
 
     def test_a_crash_fails_the_run_and_nothing_is_merged(self):
         seeds = self.target('a_fuzz', {'hand': '!', generated('a'): 'a'})
         self.target('b_fuzz', {'hand': 'a'})
-        status, lines = self.main('--jobs', '1')
+        status, lines = self.main('--merge', '--jobs', '1')
+        self.assertNotIn('a_fuzz: 0 inputs', '\n'.join(self.notes))  # it failed: no more to say
         self.assertEqual(status, 1)
         self.assertIn('FAILED (exit 77; crash-1;', lines[-2])
         self.assertIn('| clean |', lines[-1])

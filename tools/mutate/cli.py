@@ -24,8 +24,10 @@ from . import times
 from . import verdicts
 from .warn import merge_base
 
-# A run whose low estimate is over this many seconds needs --yes.
+# A run that is likely to take more than this many seconds (estimate.Total) needs --yes.
 YES_OVER = 600
+# The part of it that a refusal offers stays under this: an estimate is not exact.
+PART = 0.9 * YES_OVER
 # One that is still running after this many seconds stops before its next oracle without it.
 STOP_AFTER = YES_OVER
 # tools/mutate/cli.py: the checkout is two levels up.
@@ -74,8 +76,8 @@ def parse_args(doc, argv=None):
     ap.add_argument('--yes', action='store_true',
                     help='run also when the estimate, or the run itself, is over %d minutes'
                          % (YES_OVER // 60))
-    ap.add_argument('--keep-going', action='store_true',
-                    help='run the other mutants when one cannot be written or does not build')
+    # What every run does since E75; older notes name it.
+    ap.add_argument('--keep-going', action='store_true', help=argparse.SUPPRESS)
     ap.add_argument('--since', metavar='REV',
                     help='only entries added since REV, or whose code or oracle changed '
                     'since; without --spec, of every tracked spec')
@@ -488,11 +490,18 @@ def run_main(doc, argv, root, held):
             if 2 * other > len(why):
                 print('mutate: %d of these %d entries run because of a changed oracle or build, '
                       'not a change to the entry or the code it mutates' % (other, len(why)))
-        if cost.low > YES_OVER and not a.yes:
+        if cost.likely > YES_OVER and not a.yes:
             print('mutate: refused: %s: over %d min needs --yes%s' % (
                 cost.text(), YES_OVER // 60, '' if cost.basis['measured'] == cost.entries else
                 '; what is not measured can be several times too high'))
-            print('mutate: run it with: ' + with_yes(argv))
+            some = part_words(a, *estimate.part(
+                [g for g in groups if g[1]], a.preset, tables, tree, PART,
+                not a.no_baseline, a.since))
+            if some:
+                print('mutate: a part that fits: ' + shlex.join(['tools/mutate.py'] + some))
+                print('mutate: then what is left, again in parts: ' + with_more(
+                    argv, '--skip-proven'))
+            print('mutate: all at once: ' + with_more(argv, '--yes'))
             return 2
         sys.stdout.flush()
     # A run of some entries checks the whole spec first, without building: an entry it left
@@ -596,21 +605,49 @@ SKIPPED_HERE = 4
 
 def out_of_time(argv, seconds, judged, entries, proved):
     """The last lines of a run that stopped at STOP_AFTER."""
-    argv = list(sys.argv[1:] if argv is None else argv)
-    go_on = argv + ['--skip-proven'] * ('--skip-proven' not in argv)
     lines = 'mutate: stopped after %s, over the limit without --yes: %d of %d entries have a ' \
             'verdict, %d left' % (estimate.duration(seconds), judged, entries, entries - judged)
     if not proved:  # it would come no further
         return lines + '; none is proven, so --yes is needed to get further'
     if proved < judged:
         lines += '; %d verdict(s) are no proof and run again' % (judged - proved)
-    return lines + '\nmutate: continue with: ' + shlex.join(['tools/mutate.py'] + go_on)
+    return lines + '\nmutate: continue with: ' + with_more(argv, '--skip-proven')
 
 
-def with_yes(argv):
-    """The command line `argv` (sys.argv's by default) with --yes, to paste."""
+def with_more(argv, option):
+    """The command line `argv` (sys.argv's by default) with `option`, to paste."""
     argv = list(sys.argv[1:] if argv is None else argv)
-    return shlex.join(['tools/mutate.py'] + argv + ['--yes'])
+    return shlex.join(['tools/mutate.py'] + argv + [option] * (option not in argv))
+
+
+def part_words(a, whole, entries):
+    """The options that run a part of the selection, as estimate.part gives it: the specs
+    that fit `whole` with the selectors of `a`, else the `entries` of the first one by their
+    indices. None when no entry fits, and for what names no spec of this checkout."""
+    if whole and a.rerun_failed is not None:  # which selects for itself: one spec, by index
+        whole, entries = [], whole[0][1]
+    if a.at or not a.places or not (whole or entries):
+        return None
+
+    def spec(sel):
+        return a.places[id(sel[0][1])][0]
+    if whole:
+        words = ['--spec', ','.join(spec(sel) for _, sel in whole)]
+        for name, value in (('--since', a.since), ('--only', a.only), ('--match', a.match),
+                            ('--test', a.by_test)):
+            words += [name, value] * bool(value)
+        words += [name for name, given in (
+            ('--ignore-added', a.ignore_added), ('--all-inputs', a.all_inputs),
+            ('--skip-proven', a.skip_proven)) if given]
+    else:
+        words = ['--spec', spec(entries),
+                 '--only', specs.ranges(index_of(i) for i, _ in entries)]
+    for name, value in (('-p', a.preset if a.preset != specs.DEFAULT_PRESET else None),
+                        ('--timeout', a.timeout), ('--append-to', a.append_to)):
+        words += [name, str(value)] * bool(value)
+    return words + [name for name, given in (
+        ('--no-compile', a.no_compile), ('--no-baseline', a.no_baseline),
+        ('--show-output', a.show_output), ('--quiet', a.quiet)) if given]
 
 
 class OutOfTime(Exception):
@@ -637,7 +674,8 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     called before each oracle and may raise."""
     many = len(groups) > 1
     # Every spec's mutants are compiled first (seconds each), so one that does not build
-    # shows before any oracle's build and run (--check returned above unless --compile).
+    # shows before any oracle's build and run (--check returned above unless --compile), and
+    # keeps no other from its verdict.
     ready, dbs = [], {}
     for name, sel in groups:
         sel, early = apply.applicable(sel, tree.root, book)
@@ -648,11 +686,11 @@ def run_groups(a, groups, tree, whole, checked, results, log, left, skipped, pro
     invalid = sum(early for _, _, early in ready)
     if a.check:
         return 1 if invalid or checked else 0
-    if invalid and not a.keep_going:
-        print('mutate: %d of %d selected mutant(s) cannot be written or do not build: no '
-              'oracle ran (fix them, or --keep-going runs the others)'
+    if invalid:
+        print('mutate: %d of %d selected mutant(s) cannot be written or do not build (above): '
+              'the others run, and the exit status is 1'
               % (invalid, sum(len(sel) for _, sel in groups)))
-        return 1
+        sys.stdout.flush()
     # One spec at a time, its summary printed when it finishes, so a run cut short (a
     # timeout) keeps the verdicts of the specs it finished.
     refused, seen, took = [], {}, {}
