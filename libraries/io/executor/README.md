@@ -141,7 +141,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   interrupt lines, one per bit of the widest always-lock-free word (64 on 64-bit targets,
   32 on Cortex-M; decision 0038).
 - Frames of `with_scope`, `exec::when_all(calls)`, `when_any(calls)` and `first_answer`:
-  one around each task beside the task's own (`executor_cost` counts them), from the
+  one around each task beside the task's own (`executor_cost` counts them): 88, 88 and 80
+  bytes with GCC, 72, 72 and 64 with Clang, the last for both races. They come from the
   default pool or, with `std::allocator_arg` and an allocator in front, from there. They
   have none of their own: what they keep lies in the awaiting coroutine. A scope takes the
   one around the task that its call returned, too.
@@ -245,3 +246,13 @@ About 27 of a pass's instructions under Clang are the clock's reading through
 had no timer armed, so it would add to nearly every pass. Timing a task's first step for
 stall detection would add 17 instructions to each spawn under Clang and 15 under GCC, in
 programs without a threshold too, so it is not done either.
+
+The calls that hand out a token beside the older forms, with tasks that end at once
+(instructions, the same tool, 2026-12-25). Only the calls give the tasks' results:
+
+| Benchmark | linux-clang | linux-gcc |
+|---|---|---|
+| `when_all` of two: over a source, of calls | 520.7, 629.7 | 3036.1, 1966.9 |
+| `when_any` of two: over a source, of calls | 578.7, 496.7 | 2888.1, 2099.0 |
+| three tasks: `task_scope`, `with_scope` | 874.7, 877.7 | 2424.8, 2253.9 |
+| one task: alone, `within` a limit | 50.6, 212.7 | 440.7, 720.8 |

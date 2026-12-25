@@ -296,16 +296,23 @@ contains them.
 | `when_all`, today, no results | one a task | 64 / 48 | 144 / 432 | 4 / 2 |
 | `when_all`, results | one a task | 80 / 64 | 176 / 464 | 4 / 2 |
 | `exec::when_any`, today | 1, and two a task | | 152 / 728 | 7 / 2 |
-| `exec::when_any(calls)` | one a task | 80 / 64 | 232 / 176 | 4 / 4 |
+| `exec::when_any(calls)` | one a task | 80 / 64 | 240 / 160 | 4 / 4 |
+| `exec::when_all`, today | 1, and two a task | | 152 / 680 | 7 / 2 |
+| `exec::when_all(calls)` | one a task | 88 / 72 | 248 / 160 | 4 / 4 |
+| `task_scope`, today | one a started task | 88 / 64 | 200 / 176 | 6 / 6 |
 | `exec::with_scope` | one a started task | 88 / 72 | 192 / 152 | 6 / 6 |
 | `vtr::start(task, handler)` | 1 | 64 / 48, and the captures | | |
 | `start_detached`, today | 1 | 88 / 64 | | |
-| `io::within` | none | | 320 / 272, a sleep in it | 0 |
+| `io::within`, a sleep in it | none | | 320 / 272 | 0 |
+| `io::within`, a task in it | none | | 240 / 184 | 1, the task |
 | `vtr::callback<int>` | none | | 128 / 80 | 0 |
 | `mailbox::receive` | none | | 224 / 168 | 0 |
 | `exec::run`, `take`, `lock` | none | | | 0 |
 
-`exec::when_all(calls)` is `when_any`'s machinery without the race; it was not measured.
+The rows of `exec::when_all`, `when_any(calls)`, the scopes and `within` were measured on
+the calls as they landed. In instructions the new calls cost about what the old ones do
+with Clang (629.7 for 520.7 in `when_all`, 496.7 for 578.7 in `when_any`, 877.7 for 874.7
+in a scope of three) and less with GCC; the README of `executor` has the table.
 
 ### When something goes wrong
 
@@ -640,7 +647,10 @@ literals; `when_all` with results; `with_scope`; `within` and the races; `start`
 - **Item 23 in today's `when_all`:** a child gets no new member. The object file of one
   `when_all` of two tasks goes from 14760 to 14771 bytes with Clang `-Os`, 16747 to 16511
   with `-O2`, and 17595 to 17418 with GCC `-O2`. A parent destroyed with one child still
-  waiting leaves no frame, where today it panics. hello_web was not measured.
+  waiting leaves no frame, where today it panics.
+- **What landed first** (`run`, the literals, `when_all`, `with_scope`, `within`, the
+  races): hello_web is +0 in every section on kvm-x86_64 and qemu-aarch64. The mutations
+  are in the four components' `tests/mutations.json`.
 - **Item 19:** seven forms of an awaiter compiled with both. GCC 14 warned for an `int`
   and for a reference, each with the GNU attribute, and for nothing else; Clang for all
   seven.
