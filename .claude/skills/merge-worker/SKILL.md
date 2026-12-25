@@ -18,7 +18,16 @@ instead of only at reviews.
 - **Slots.** One build-heavy worker at a time (the owner, 2026-12-22: two overload the 8
   cores), given `nice`. Light workers (text, research, decision drafts, Python-only tools,
   probes without a tree build) run beside it. The lead builds only small things itself
-  (one image, one test), never a tree.
+  (one image, one test), never a tree. (The Windows PC has 32 threads and runs several.)
+- **One agent for one area, for two or three batches.** A job in another area gets a new
+  agent with a name that says what it does. A long-lived one has been summarized dozens of
+  times: before it is replaced it writes a short hand-over file (what is open, what it
+  learned that no document says), which the next brief names.
+- **Messages do not last; files do.** A standing rule goes into the worker file, not into
+  a message to each worker; what must never be broken goes into a tool. A running agent may
+  still have the worker file of its start: send it a new rule once, for its `build/brief.md`.
+- **Show the owner early.** A guide's first program, a page or a picture goes to them as a
+  rough version, before the work around it is finished. It blocks nothing.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order or, when that collides with a running
   worker's files, work in an area no worker touches (the header splits of
@@ -326,7 +335,8 @@ A worker's `MEASURE:` message is a request for a quiet window, which only the le
 make: the procedure (`PAUSE`, `paused`, `GO`, `done`, `RESUME`) is the `measure` skill's
 section 1. Keep the queue in the conversation and the intents in the plan (each request
 is an unticked sub-item); open a window at the next lull, within about 30 minutes of the
-first request, and batch what is queued. Open sub-items that ask for a quiet machine
+first request, and batch what is queued. With several workers no lull comes by itself: open
+one after every third merge at the latest. Open sub-items that ask for a quiet machine
 (`tools/plan.py find "quiet machine"`) join the next window.
 
 ## 2. When a worker reports
