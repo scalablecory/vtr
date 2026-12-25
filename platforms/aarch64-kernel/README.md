@@ -67,6 +67,8 @@ Footprint gate: `kernel_footprint`
 
 - `include/vtr/platform/platform.hpp`: the platform an image is written against (decision
   0050): `app_main`, `start_cores` and decision 0036's arch-neutral names.
+- `include/vtr/platform/pci_devices.hpp`: `pci_devices()`, the machine's PCI as one object
+  for the drivers that start in one call (decision 0246), after `pci::assign`.
 - `include/vtr/platform/board.hpp`: what the platform reads from a board's device tree,
   the same way on every machine (raspi3b, raspi4b, virt, xlnx-zcu102).
 - `src/entry.cpp`: the arm64 Image header, the drop to EL1, relocation, the device tree,

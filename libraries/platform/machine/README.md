@@ -49,9 +49,9 @@ Footprint gate: `machine_footprint`.
 - `include/vtr/machine/machine.hpp`: the concepts, `linear_dma_domain`.
 - `include/vtr/machine/dma_lines.hpp`: `owns_dma_lines`.
 - `include/vtr/machine/serial_line.hpp`: `serial_line`.
-- `include/vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain over the host's
-  memory for the tests of drivers, which finds a mapping that is not given back as it was
-  taken.
+- `include/vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain over the
+  host's memory for the tests of drivers, which finds a mapping that is not given back as
+  it was taken; `host_dma_ref`, a copyable reference to one.
 
 ### HAL concepts
 

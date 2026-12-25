@@ -125,10 +125,6 @@ device<R, Dma, QueueDepth, Watch>::begin(R& r, Dma& dma, std::span<const std::by
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
 std::expected<bool, init_error>
 device<R, Dma, QueueDepth, Watch>::go_on(stage& at, std::span<std::byte> mem) noexcept {
-  const auto next = [&at](stage to) noexcept {
-    at = to;
-    return false;
-  };
   const auto here = at <= stage::enabling ? look_ready(at == stage::enabling) : look_admin();
   if (!here)
     return std::unexpected(at == stage::namespace_ && here.error() == init_error::admin_failed
@@ -137,14 +133,19 @@ device<R, Dma, QueueDepth, Watch>::go_on(stage& at, std::span<std::byte> mem) no
   if (!*here)
     return false;
 
+  // The next command, sent once at the end: most often an Identify, of `cdw10`.
+  std::uint8_t opcode = admin_op::identify;
+  std::uint32_t nsid = 0, cdw10 = cns::controller, cdw11 = 0;
+  std::size_t memory_at = identify_at;
+  stage next = stage::controller;
   switch (at) {
   case stage::disabling:
     if (!enable(mem))
       return std::unexpected(init_error::no_memory);
-    return next(stage::enabling);
+    at = stage::enabling;
+    return false;
   case stage::enabling:
-    send_admin(sqe(admin_op::identify, 0, dma_of(identify_at), 0, cns::controller));
-    return next(stage::controller);
+    break;
   case stage::controller:
     ctrl_ = parse_identify_controller(identify_page());
     // The entry sizes this driver uses (6: 64 bytes, 4: 16 bytes) within what it supports.
@@ -152,19 +153,17 @@ device<R, Dma, QueueDepth, Watch>::go_on(stage& at, std::span<std::byte> mem) no
         ctrl_.cq_entry_min > 4 || (ctrl_.cq_entry_max != 0 && ctrl_.cq_entry_max < 4))
       return std::unexpected(init_error::entry_size);
     // The namespace: the one named, or the first in the active list.
-    nsid_ = cfg_.nsid;
-    if (nsid_ == 0) {
-      send_admin(sqe(admin_op::identify, 0, dma_of(identify_at), 0, cns::active_namespaces));
-      return next(stage::namespaces);
-    }
-    send_admin(sqe(admin_op::identify, nsid_, dma_of(identify_at), 0, cns::namespace_));
-    return next(stage::namespace_);
+    nsid = nsid_ = cfg_.nsid;
+    cdw10 = nsid != 0 ? cns::namespace_ : cns::active_namespaces;
+    next = nsid != 0 ? stage::namespace_ : stage::namespaces;
+    break;
   case stage::namespaces:
-    nsid_ = detail::le32(identify_page().data()); // ascending; 0 ends the list
-    if (nsid_ == 0 || nsid_ >= 0xfffffffeu)
+    nsid = nsid_ = detail::le32(identify_page().data()); // ascending; 0 ends the list
+    if (nsid == 0 || nsid >= 0xfffffffeu)
       return std::unexpected(init_error::no_namespace);
-    send_admin(sqe(admin_op::identify, nsid_, dma_of(identify_at), 0, cns::namespace_));
-    return next(stage::namespace_);
+    cdw10 = cns::namespace_;
+    next = stage::namespace_;
+    break;
   case stage::namespace_: {
     const auto ns = parse_identify_namespace(identify_page());
     if (!ns)
@@ -177,32 +176,38 @@ device<R, Dma, QueueDepth, Watch>::go_on(stage& at, std::span<std::byte> mem) no
     depth_ = static_cast<std::uint16_t>(entries_ - 1 < QueueDepth ? entries_ - 1 : QueueDepth);
     if (const auto fits = set_geometry(*ns); !fits)
       return std::unexpected(fits.error());
-    send_admin(sqe(admin_op::set_features, 0, 0, 0, feature_number_of_queues, 0));
-    return next(stage::queues);
-  }
-  case stage::queues: {
-    std::uint32_t how = 1; // physically contiguous, no interrupts
-    if constexpr (Watch::watches)
-      how |= watch_.interrupts() ? 2u : 0u; // by vector 0
-    send_admin(
-        sqe(admin_op::create_cq, 0, dma_of(iocq_at), 0, ((entries_ - 1) << 16) | io_queue_id, how));
-    return next(stage::completions);
-  }
-  case stage::completions:
-    send_admin(sqe(admin_op::create_sq, 0, dma_of(iosq_at), 0, ((entries_ - 1) << 16) | io_queue_id,
-                   (std::uint32_t{io_queue_id} << 16) | 1 /* physically contiguous */));
-    return next(stage::submissions);
-  case stage::submissions:
+    opcode = admin_op::set_features; // no memory, and no queues but the first pair
+    cdw10 = feature_number_of_queues;
+    next = stage::queues;
     break;
   }
-  sq_tail_ = sq_head_ = cq_head_ = 0;
-  cq_phase_ = true;
-  free_count_ = 0;
-  for (std::uint16_t t = depth_; t > 0; --t)
-    free_[free_count_++] = static_cast<std::uint16_t>(t - 1);
-  tag_bits_ = static_cast<std::uint8_t>(std::bit_width(std::uint32_t{depth_ - 1u}));
-  running_ = true;
-  return true;
+  case stage::queues:
+  case stage::completions: {
+    const bool completions = at == stage::queues;
+    opcode = completions ? admin_op::create_cq : admin_op::create_sq;
+    memory_at = completions ? iocq_at : iosq_at;
+    cdw10 = ((entries_ - 1) << 16) | io_queue_id;
+    // Physically contiguous. The answers' queue sends no interrupts unless somebody waits for
+    // them, and then those of vector 0; the other queue names the answers' queue.
+    cdw11 = completions ? 1 : (std::uint32_t{io_queue_id} << 16) | 1;
+    if constexpr (Watch::watches)
+      cdw11 |= completions && watch_.interrupts() ? 2u : 0u;
+    next = completions ? stage::completions : stage::submissions;
+    break;
+  }
+  case stage::submissions:
+    sq_tail_ = sq_head_ = cq_head_ = 0;
+    cq_phase_ = true;
+    free_count_ = 0;
+    for (std::uint16_t t = depth_; t > 0; --t)
+      free_[free_count_++] = static_cast<std::uint16_t>(t - 1);
+    tag_bits_ = static_cast<std::uint8_t>(std::bit_width(std::uint32_t{depth_ - 1u}));
+    running_ = true;
+    return true;
+  }
+  send_admin(sqe(opcode, nsid, dma_of(memory_at), 0, cdw10, cdw11));
+  at = next;
+  return false;
 }
 
 template <registers R, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>

@@ -16,6 +16,8 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
   (ECAM), `identity_dma`, `idle_source`, `memory()`, `print`, `finish()`, ...) over
   `hal/aarch64`, plus the arch names (`counter_clock`, `gic_lines`), boot information
   (`boot_info`: the tree, the memory, the ECAM window, timing).
+- `include/vtr/platform/pci_devices.hpp`: `pci_devices()`, the machine's PCI as one object
+  for the drivers that start in one call (decision 0246).
 - `src/entry.cpp`: `efi_main`; `describe()`, which takes the UART (`stdout-path`, else the
   first PL011), the GIC and its v2m frame, the timer interrupt, PSCI's conduit, the ECAM
   window and the CPU count from the tree and refuses a tree without a GICv2; the memory

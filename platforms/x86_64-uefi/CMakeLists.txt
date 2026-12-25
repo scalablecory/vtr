@@ -90,7 +90,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     --drive "if=none,id=d1,format=raw,file.driver=null-co,file.size=1G,file.read-zeroes=on"
     --device nvme,drive=d1,serial=2,logical_block_size=4096,physical_block_size=4096
     EXPECT "67 MB, in blocks of 512 bytes" "1073 MB, in blocks of 4096 bytes" "no partitions"
-           "2 drives")
+           "2 drives, woken")
   # The image code of e1000's usage guide, on both chips, and on a network whose router has
   # another address.
   vtr_uefi_image(NAME guides_e1000_demo SOURCES demo/guides_e1000_demo.cpp

@@ -12,6 +12,8 @@ the fallback), exits boot services, sets up the CPU and memory, then calls
 `vtr::platform::app_main()`. The boot line gives each stage: on QEMU/KVM the platform
 takes about 11 ms.
 
+- `include/vtr/platform/pci_devices.hpp`: `pci_devices()`, the machine's PCI as one object
+  for the drivers that start in one call (decision 0246).
 - `include/vtr/platform/platform.hpp`: the machine services under their platform names
   (clock, idle source, interrupt sink and MSI messages, MMIO mapping, identity DMA, PCI
   config access, serial console, from `hal/x86_64`), the memory provider and heap

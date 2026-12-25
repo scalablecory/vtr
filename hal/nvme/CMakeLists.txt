@@ -26,9 +26,11 @@ vtr_example(NAME nvme_load SOURCES examples/nvme_load.cpp examples/nvme_bench.hp
   DEPS nvme executor coro OUTPUT examples/nvme_load.out)
 vtr_example(NAME nvme_keep SOURCES examples/nvme_keep.cpp examples/nvme_bench.hpp
   examples/save_block.hpp DEPS nvme executor OUTPUT examples/nvme_keep.out)
-vtr_example(NAME nvme_faults SOURCES examples/nvme_faults.cpp examples/disk_guard.hpp
-  examples/nvme_bench.hpp examples/save_block.hpp DEPS nvme executor coro
-  OUTPUT examples/nvme_faults.out)
+vtr_example(NAME nvme_faults SOURCES examples/nvme_faults.cpp examples/save_block.hpp
+  DEPS nvme executor simulation OUTPUT examples/nvme_faults.out)
+vtr_example(NAME nvme_drives SOURCES examples/nvme_drives.cpp examples/look_at_drives.hpp
+  examples/disk_report.hpp DEPS nvme executor partition simulation
+  OUTPUT examples/nvme_drives.out)
 # Booted by guides_nvme_qemu (platforms/x86_64-uefi).
-vtr_example(NAME nvme_pc SOURCES examples/nvme_pc.cpp examples/disk_guard.hpp
+vtr_example(NAME nvme_pc SOURCES examples/nvme_pc.cpp examples/look_at_drives.hpp
   examples/disk_report.hpp DEPS nvme executor partition pci x86_64 BOARD x86_64)

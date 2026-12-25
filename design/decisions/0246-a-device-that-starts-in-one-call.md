@@ -6,7 +6,8 @@
 - Phase: 12m (batch 15)
 - Governs: `hal/e1000/`, `hal/nvme/`, `hal/xhci/`, `hal/dwc2/`, `hal/sdhci/`,
   `hal/lan95xx/`, `libraries/platform/usb/`, `libraries/platform/pci/`,
-  `libraries/io/executor/`, `libraries/io/async-io/`, hal/raspberry-pi/ (new)
+  `libraries/io/executor/`, `libraries/io/async-io/`, `platforms/x86_64-uefi/`,
+  `platforms/aarch64-uefi/`, `platforms/aarch64-kernel/`, hal/raspberry-pi/ (new)
 
 ## Context
 

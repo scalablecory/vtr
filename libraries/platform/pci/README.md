@@ -58,7 +58,12 @@ An image that never enumerates links none of it: `kernel_pci_footprint`
 - `include/vtr/pci/detail/topology_impl.hpp`: their member functions.
 - `include/vtr/pci/pcie.hpp`: the PCI Express capability, link state, error reporting,
   secondary bus reset.
+- `include/vtr/pci/host.hpp`: `host`, a machine's PCI as one object for the drivers that
+  start in one call, `opened` and `open_error`; `include/vtr/pci/detail/host_impl.hpp`
+  has its bodies.
 - `include/vtr/pci/testing/sim_config.hpp`: the simulated configuration space.
+- `include/vtr/pci/testing/sim_slots.hpp`: a simulated PC's slots, for the models of cards
+  under a `host`: register windows, bus mastering, MSI and MSI-X, a card pulled out.
 
 ## Ownership, cancellation, allocation
 
@@ -72,6 +77,18 @@ bit. `subtree_restore` refers to the access and the topology, which must outlive
 Nothing allocates, blocks (except `reset_secondary_bus` and `restore_subtree`, through the
 caller's sleep) or is cancellable.
 
+A `host` holds copies of the access, the bridge, the mapper and the DMA domain, does not
+move, and outlives each `opened` that it gave. An `opened` owns nothing: its driver ends
+the function's DMA with `stop_dma()`.
+
+### Errors
+
+`host::open` is the only function that throws: `io_failure` (`not_connected`) when nothing
+answers at the address, `invalid_argument` (`unsupported`) when the function lacks the
+registers or they cannot be reached. The function's DMA and interrupts are off then, and
+its memory decoding is as it was. All else returns values: `send_interrupts` gives
+`interrupt_kind::none` where the function can send none.
+
 ## Limits and frames
 
 - `assign`: at most N functions (the rest counted as dropped), buses up to
@@ -80,7 +97,8 @@ caller's sleep) or is cancellable.
   downstream port. Placement is O(64 x N) per bridge and space.
 - I/O assigned from 0x1000 to 64 KiB only; non-prefetchable memory below 4 GiB.
 - Capability walks: 48 standard entries, 960 extended; offsets past 4 KiB read all ones.
-- `enumerate`: 8 bridges deep, each bus once. No coroutines, no frames.
+- `enumerate`: 8 bridges deep, each bus once. No coroutines, no frames. `host::all`: any
+  depth, each bus once, in the order of their numbers.
 - Reset waits (defaults, `reset_timing`): assert 2 ms, link 1 s, settle 100 ms (1 s
   below a conventional bridge), ready 1 s, polls 1 ms apart.
 
@@ -102,7 +120,10 @@ caller's sleep) or is cancellable.
 - **A reset's `done` speaks for device 0 of the secondary bus.** Behind a switch a device
   may need longer. `topology_view::restore` does not wait: it leaves out what does not
   answer, and returns how many that are. `subtree_restore` waits for each level.
-- **BAR sizing briefly disables decoding** (`read_bar`): meant for boot.
+- **BAR sizing briefly disables decoding** (`read_bar`): meant for boot. `host::open` and
+  `host::send_interrupts` do it, so no driver may run on that function.
+- **A card that was pulled out gets one BAR back.** `register_window::before` restores the
+  driver's own registers; firmware's other addresses on that function are lost.
 - **`reset_secondary_bus` blocks** for at least 100 ms (1 s behind a conventional
   bridge), and `restore_subtree` as long again for each level of links below; a
   cooperative caller at run time drives `secondary_reset` and `subtree_restore` from its
@@ -121,7 +142,8 @@ caller's sleep) or is cancellable.
 - `pci_test`: bus and window assignment over `sim_config` checked by an oracle
   (`tests/topology_test.cpp`); extended capabilities, MSI, MSI-X, link state, AER and
   every outcome of the reset stepper (`tests/pcie_test.cpp`); ECAM addressing, the
-  read-only scan, BAR sizing and host bridge windows (`tests/pci_test.cpp`). The cases
+  read-only scan, BAR sizing and host bridge windows (`tests/pci_test.cpp`); `host`'s
+  loops, opening and interrupts (`tests/host_test.cpp`). The cases
   each source covers are listed in `tests/README.md`.
 - `pci_config_fuzz`, `pci_topology_fuzz` (corpora in `fuzz/corpus/`,
   `fuzz/topology_corpus/`, replayed by `*_fuzz_replay`).

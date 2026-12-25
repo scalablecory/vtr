@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `vtr/pci/host.hpp` (decision 0246): `host`, a machine's PCI as one object. `all` and
+  `first` find functions, `open` gives a driver its registers or throws an `open_error` in
+  words, `send_interrupts` takes MSI-X or MSI. New hazard: "A card that was pulled out gets
+  one BAR back". Usage guide unchanged: the guides of the drivers show it.
+- `vtr/pci/testing/sim_slots.hpp`: the slots of a simulated PC, for the models of cards.
 - `USAGE.md`, the usage guide, with four examples in the place of the old one, and the
   common sections in the README, which names a hazard more:
   "A reset's `done` speaks for device 0 of the secondary bus".

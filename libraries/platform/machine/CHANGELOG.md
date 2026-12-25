@@ -5,8 +5,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - `vtr/machine/testing/host_dma.hpp`: `testing::host_dma`, a domain for the tests of
-  drivers. The models of `e1000`, `cadence`, `nvme` and `virtio` each had a copy.
-  Usage guide unchanged: it shows a board's domain.
+  drivers, and `host_dma_ref` for an object that copies its domain. The models of `e1000`,
+  `cadence`, `nvme` and `virtio` each had a copy. Usage guide unchanged: it shows a
+  board's domain.
 - `describe(dma_error)`: why a device cannot have a buffer, in words.
   Usage guide unchanged: the driver in it counts the refusal and shows no text.
 - `USAGE.md`, the usage guide, with two examples in the place of the old one, and the

@@ -85,8 +85,8 @@ if(VTR_FREESTANDING)
   add_library(vtr_freestanding_probe OBJECT tests/freestanding/probe.cpp
     tests/freestanding/bus_probe.cpp tests/freestanding/http3_probe.cpp
     tests/freestanding/storage_probe.cpp tests/freestanding/x509_probe.cpp
-    tests/freestanding/log_probe.cpp)
-  target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
+    tests/freestanding/log_probe.cpp tests/freestanding/device_probe.cpp)
+  target_link_libraries(vtr_freestanding_probe PRIVATE vtr_nvme vtr_pci vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
     vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_warnings vtr_profile)
 
