@@ -1,6 +1,6 @@
 // A card, a stick or a disk with the volume on it, for a program that keeps files there
 // (decision 0245). This is the part that does not depend on the file system: a program includes
-// <vtr/fat/drive.hpp>, which makes the class `fat::drive` of it.
+// <vtr/fat/drive.hpp> or <vtr/exfat/drive.hpp>, which make `fat::drive` and `exfat::drive` of it.
 //
 //   vtr::fat::drive drive(card, {.ours = "/cellar-weather.csv"});
 //   co_await drive.append("/cellar-weather.csv", line);
@@ -262,6 +262,9 @@ private:
                                       std::span<const std::byte> bytes);
   [[gnu::noinline]] task<step_result<typename System::file>>
   open_file(std::string_view path, typename System::open_mode how);
+  [[gnu::noinline]] task<cause> make_file(std::string_view path);
+  task<step_result<typename System::file>> open_or_make(std::string_view path,
+                                                        typename System::open_mode how = {});
   [[gnu::noinline]] task<cause> remove_file(std::string_view path);
   [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
   [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>

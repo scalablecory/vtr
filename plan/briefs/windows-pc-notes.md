@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
+  `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
+  `rename()` it leaves no senseless name after a power cut: one flush more now and then, and
+  about 400 bytes in an image that makes files. `sd::high_speed_card` has `find_medium()`;
+  without it a drive said "no card" with the card in its slot.
 - **An arena says where its memory comes from** (decision 0251, landed whole):
   `alloc::arena_from(buffers, alloc::then_heap)`, `alloc::only`, `arena_vector`,
   `arena_array`, and `lease::append(text)`. `arena_memory` is `page_supply` now, with the old

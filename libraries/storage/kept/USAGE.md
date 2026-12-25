@@ -311,8 +311,9 @@ What no error tells you:
   smaller than 4096 bytes, nothing fits. `.page = 32`, beside `.name`, makes room, if the
   data sheet says that a cut damages only what was being written.
 - **The medium can lose a copy.** There are two, of the last two saves. If the newer one
-  goes bad, `load` gives the older one, and if there was only one, nothing. On a disk
-  `may_be_older()` says so. In flash it knows only of a copy that the chip cannot read.
+  goes bad, `load` gives the older one, and if there was only one, nothing.
+  `may_be_older()` says so, on a disk and in flash. Write it to your log, and ask the user
+  to look at the settings.
 - **What you load is as good as the medium.** The checksum finds accidents, and nobody who
   writes to the card on purpose. Check that a number is in its range before you turn a
   motor by it.

@@ -8,6 +8,9 @@ vtr_test(NAME kept_test SOURCES tests/kept_test.cpp tests/kept_format_test.cpp
     tests/kept_damage_test.cpp tests/kept_unreadable_test.cpp
   DEPS kept block flash simulation)
 vtr_test(NAME kept_power_test SOURCES tests/kept_power_test.cpp DEPS kept block flash simulation)
+if(CMAKE_CROSSCOMPILING_EMULATOR AND TARGET kept_power_test) # fewer places, within the minute
+  target_compile_definitions(kept_power_test PRIVATE KEPT_TESTS_EMULATED)
+endif()
 vtr_test(NAME kept_refused_test SOURCES tests/kept_refused_test.cpp
   DEPS kept block flash simulation allocators)
 if(TARGET kept_refused_test)

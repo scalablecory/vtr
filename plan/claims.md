@@ -128,10 +128,9 @@ Claude's reading, the protocol both leads follow:
   and `platforms/rp2350-gpsdo-hat`: decision 0249 has landed whole; what stays is later
   corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
   (decision 0243).
-- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
-  calls that the guides ask for (a place on a disk that a program owns, a note that is kept
-  whatever fails, a line at the end of a file), decision 0245 first. The defects and decision
-  0241 that were claimed here have landed.
+- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
+  decisions 0241 and 0245 have landed whole; what stays is the open items of the batch and
+  later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,

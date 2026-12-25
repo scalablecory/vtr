@@ -2,7 +2,9 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-exfat VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME exfat KIND portable HEADER_ONLY DEPS core buffer coro async-io block)
+# `partition` and `drive` are for <vtr/exfat/drive.hpp> alone.
+vtr_library(NAME exfat KIND portable HEADER_ONLY
+  DEPS core buffer coro async-io block partition drive)
 # The crash sweeps take most of the time; VTR_CRASH_DRAWS=16 multiplies their draws for a
 # soak.
 vtr_test(NAME exfat_test SOURCES tests/exfat_test.cpp DEPS exfat block TIMEOUT 600)
@@ -44,8 +46,8 @@ vtr_example(NAME exfat_first SOURCES examples/exfat_first.cpp DEPS exfat block
   OUTPUT examples/exfat_first.out FOOTPRINT exfat)
 vtr_example(NAME exfat_card SOURCES examples/exfat_card.cpp DEPS exfat fat block partition
   OUTPUT examples/exfat_card.out)
-vtr_example(NAME exfat_keep SOURCES examples/exfat_keep.cpp DEPS exfat block
-  OUTPUT examples/exfat_keep.out)
+vtr_example(NAME exfat_drive SOURCES examples/exfat_drive.cpp DEPS exfat block executor
+  OUTPUT examples/exfat_drive.out)
 vtr_example(NAME exfat_power SOURCES examples/exfat_power.cpp DEPS exfat block partition
   OUTPUT examples/exfat_power.out)
 # The frames' bytes are the compiler's: the guide shows two builds, and others only build it.

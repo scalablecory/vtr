@@ -21,6 +21,8 @@ unlicensed (decision 0001).
   cannot read a torn sector.
 - A copy that the medium cannot read no longer stops every call: `load()` gives the other
   one, and the new `may_be_older()` is true when that can be the value before the last.
+- `may_be_older()` is also true for a copy in flash whose bytes went bad and can be read:
+  the marks behind it are now looked for without its size.
 - `.page` smaller than what the flash device says of itself is refused (`small_page`).
 - A usage guide, `USAGE.md`: a thermostat's settings through a power cut, a score in a
   disk image, and the program's next version.

@@ -156,7 +156,10 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
     if (!ok)
       co_return std::unexpected(ok.error());
     needs_repair_ = !*ok;
-    // The last step: a mount that fails before it leaves the volume clean.
+  }
+  if (!ro_ && !needs_repair_) {
+    // The last step: a mount that fails before it leaves the volume clean. One that asks for a
+    // repair has written nothing; the repair marks the volume.
     if (auto r = co_await write_flags(static_cast<std::uint16_t>(l_.flags | volume_flag::dirty));
         !r)
       co_return r;

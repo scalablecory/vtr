@@ -103,9 +103,10 @@ differ over the device (a driver refuses them), more than one core using a devic
   configurations.
 - The suite fails a case that a fixture has no hook for, so it cannot be counted as
   passed.
-- `flash_power_runs`: the guide's settings survive two power cuts at each pair of steps.
-- `flash_first_runs`, `flash_log_runs`: the guide's settings and log erase nothing on a
-  chip that holds something else.
+- `flash_power_runs`: settings in `kept` survive two power cuts at each pair of steps.
+- `flash_first_runs`: written over in place, settings are lost by some cuts, and in `kept`
+  by none. `flash_log_runs`: the guide's log erases nothing on a chip that holds something
+  else.
 - Mutation specs: `tests/mutations.json`, each killed by the test it names.
 
 ## Benchmarks
