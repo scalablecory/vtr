@@ -83,6 +83,14 @@ Since a596484f9:
   component is asked for when the change is designed; a component meets its first real peer
   with its first working version, not at the end. For `new-library`: `gate NAME --only release` on the
   skeleton, before the tests.
+- **A paper on the hard edge at blue in an OKLCH picker**, asked for by the owner:
+  `research/blue-edge-in-oklch.md`. `color::max_chroma` really jumps beside blue in sRGB and
+  Rec. 2020. The README of `libraries/media/color` names that hazard ("it gives 0.266, though
+  the blue itself has 0.313"); a link to the paper there is yours to add, as you have claimed
+  that library.
+- **Edge cuts wide CSS colors to sRGB** on the owner's HDR10 screen, though it says yes to
+  `color-gamut: p3`; a canvas is not cut, nor CSS on a page with a P3 picture. Of use to
+  hello-web, should its theme go beyond sRGB.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
   `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are
