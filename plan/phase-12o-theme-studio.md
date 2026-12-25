@@ -53,8 +53,10 @@ Claude's reading:
     `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
     color-blind reader can tell up to six chart colors from the four statuses.
   - [ ] The rest:
-    - [ ] the edges of sRGB and Display P3 in the field; the field has sRGB's colors only;
-    - [ ] a color-blind view, one switch over both forms;
+    - [ ] colors beyond sRGB: the field follows the screen, with the limits inside it drawn;
+    - [ ] `vtr::theme`, the snippet and the style sheet hold them: Display P3, Rec. 2020 and
+      Rec. 2100 (decision 0239, being revised);
+    - [ ] a color-blind view of the whole page, the field and its sliders included;
     - [ ] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [ ] hello-web's display as a fourth thing that wears the theme;
     - [ ] a telephone: the field stays in sight while a part is changed;
@@ -77,6 +79,20 @@ Claude's reading:
   - a shareable link that holds the seeds and overrides in the URL (no backend);
   - a pasted snippet loaded back (the grammar of its own output only).
 
+  The owner, after trying the page (all 2026-12-24):
+  - "i am on a HDR10 monitor, i feel like the clamping might be assuming an srgb monitor?
+    should it detect the monitor used to view the page?"
+  - of the line in the field that shows where sRGB ends: "i like the outline, don't remove
+    it."
+  - "beyond P3: rec.2020 / rec.2100 should be supported properly, lots of screens can go
+    beyond p3 these days. the colorblind selector should change the colorpicker gradients
+    too, basically the entire page's colors to be a live preview."
+
+  Claude's reading of the last one: the theme library supports these colors, and not the
+  page alone; Rec. 2100 includes light above a page's white. Names, hex values and the
+  snippet keep the true color while a color-blind view is on. Two choices of the lead's
+  went with it: a limit at Display P3, and HDR's brightness unused.
+
   From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
   to drag and a page that wears the theme, stays:
   - a remark stands at what it is about: a small mark at the button in the dark form, in a
@@ -85,7 +101,8 @@ Claude's reading:
   - overrides come next after the seed: click a color in the form, move it, and the
     `.with(...)` line appears; click the line away again. Then the second color's harmony,
     whose choices are small swatches beside the field;
-  - the color-blind view is one switch over both forms;
+  - the color-blind view is one switch over both forms (since then over the whole page: the
+    owner's words above);
   - more than one form: a page with text and links, and a chart with `distinct`;
   - small: a slider track that the page draws itself, a disabled button that says that it
     is one, and a long line of the snippet that wraps between its calls;
