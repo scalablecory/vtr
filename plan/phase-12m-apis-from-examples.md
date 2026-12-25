@@ -1985,6 +1985,10 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 ### Batches 11 and 12, audio, signals and pictures
 
+Decision 0247 (proposed) has the design for the eleven audio and signal components, a
+twelfth, `audio`, on top of them, the two parts it is built in, and which of the wishes
+below it does not follow. Not `color`, `theme` and `text-grid`.
+
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
       the tints of a brand color with the contrast of each, in five lines from `"#c2185b"`
