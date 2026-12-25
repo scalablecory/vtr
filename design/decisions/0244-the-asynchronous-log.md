@@ -169,6 +169,39 @@ operations anywhere but in the operation's own frame.
   could carry it, at the end's cost), or if 32-bit ids wrap within an operation's life on
   a real load.
 
+## Amendment A1: a request ends when its response is delivered; connections (2026-12-24)
+
+Proposed; decided by Claude under the delegation, with the lead's direction (12g (j3), the
+intent review of part 2: "a request's operation covers its I/O", and "the request isn't
+done until the peer has it").
+- **The end.** A server request answered over a transport that tells when its bytes are
+  acknowledged (the native stack's TCP: `net::tcp_stream::send_marks`, SND.UNA against
+  the end of what was written) ends when the peer has acknowledged its response. Its
+  answer is a `progress` record, "sending" and the status, and the end follows with the
+  text it had before, its elapsed time the delivered response's. Under a 150 ms path a
+  small GET now lasts a round trip instead of microseconds.
+- **Linux sockets** end the request when the answer is queued, as before: the kernel holds
+  the acknowledgment, and a query per poll (`TCP_INFO`) is not worth a request's cost
+  there. The Linux hosts' lines therefore read shorter than the images'.
+- **How it is read.** The host (`platforms/web-host/.../delivery.hpp`) keeps each held end
+  in a record from an `object_pool` over pages; a task reads the marks of the connections
+  that hold one every 4 ms and waits on a signal when none does, so an idle server takes
+  no wakeup. A response counts as written at the task's first look after the answer; one
+  the send window still holds back then counts what was written by then (its end can come
+  early), and on HTTP/2 another stream's later bytes can only delay an end. A closing
+  connection ends its held requests at once. A pool that refuses a record ends the
+  request at once.
+- **Connections.** A server connection is an operation in category `net` from its accept
+  to its close ("HTTP connection from {peer}", "closed after {n} requests"), the parent of
+  its TLS handshake and its requests. It is `net`'s, not `http`'s, so a display that
+  counts `http`'s done ends as served does not count it. HTTP/3's QUIC connections have no
+  operation yet.
+- **Alternatives.** A defaulted hook in netstack called at ACK processing (exact, no
+  polling; a field and a branch in every image's stack, against strict pay-for-use); a
+  `write_option` that completes a write at its acknowledgment (stalls HTTP/2's writer, and
+  the HTTP/1.1 connection's next read, for a round trip); ending a request at the
+  connection's next request (a keep-alive client that idles holds it open).
+
 ## Evidence
 
 - The token is at most 24 bytes on both pointer widths: `static_assert`s in
