@@ -56,6 +56,7 @@ Claude's reading:
     - [ ] colors beyond sRGB: the field follows the screen, with the limits inside it drawn;
     - [ ] `vtr::theme`, the snippet and the style sheet hold them: Display P3, Rec. 2020 and
       Rec. 2100 (decision 0239, being revised);
+    - [ ] the style sheet in `oklch()` as an option, from colors not rounded to 8 bits;
     - [ ] a color-blind view of the whole page, the field and its sliders included;
     - [ ] a pasted snippet loaded back, parsed in C++ and fuzzed;
     - [ ] hello-web's display as a fourth thing that wears the theme;
@@ -88,7 +89,11 @@ Claude's reading:
     beyond p3 these days. the colorblind selector should change the colorpicker gradients
     too, basically the entire page's colors to be a live preview."
 
-  Claude's reading of the last one: the theme library supports these colors, and not the
+  - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
+    rather than RGB-snapped colors."
+
+  Claude's reading of the last one: the colors are written as derived, before any rounding
+  to 8 bits, and the checks run on the values as written. Of the one before it: the theme library supports these colors, and not the
   page alone; Rec. 2100 includes light above a page's white. Names, hex values and the
   snippet keep the true color while a color-blind view is on. Two choices of the lead's
   went with it: a limit at Display P3, and HDR's brightness unused.
