@@ -93,6 +93,13 @@ void clock_ensemble<N, G>::applied_local(double change) noexcept {
 }
 
 template <std::size_t N, std::size_t G>
+void clock_ensemble<N, G>::expect_noise(std::size_t which, double variance,
+                                        double bias_allowance) noexcept {
+  c_.members[which].variance = variance;
+  mon_[which].allow(bias_allowance);
+}
+
+template <std::size_t N, std::size_t G>
 ensemble_time clock_ensemble<N, G>::time() const noexcept {
   ensemble_time t;
   const vec& x = kf_.state();

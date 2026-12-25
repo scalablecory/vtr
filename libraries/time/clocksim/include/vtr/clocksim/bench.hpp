@@ -167,6 +167,13 @@ public:
     return capture_count(static_cast<double>(second_), quartz_.phase(), config_.timer_hz,
                          config_.timer_bits);
   }
+  // The same at another moment, so long after the second: for the pulse of a receiver or a
+  // clock that is not the bench's own. The quartz's rate within the second does not matter
+  // to a nanosecond for a moment close to it, and is left out.
+  [[nodiscard]] constexpr std::uint64_t count_after(timebase::fine_duration time) const noexcept {
+    return capture_count(static_cast<double>(second_) + time.seconds(), quartz_.phase(),
+                         config_.timer_hz, config_.timer_bits);
+  }
   // The number of the second, from 0.
   [[nodiscard]] constexpr std::int64_t seconds() const noexcept { return second_; }
 

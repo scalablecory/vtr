@@ -9,6 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   the two situations found in which it does not are in the guide. With it `quartz`
   (`quartz.hpp`), `lasting_error` (`lasting.hpp`), and `describe` for a `mode` and an
   `event`. The guide begins with it, and `gpsdo_events` is new.
+- `ensemble_clock` (`ensemble_clock.hpp`, decision 0249): several receivers and second clocks
+  beside a `clock`, told in the same words, and three times apart with how good each is.
+  `gpsdo_three` shows it. For it `clock_ensemble` gained `expect_noise` and `watch_again`;
+  its bodies are in `detail/clock_ensemble_impl.hpp`, a pure move.
 - `discipline` gained `expect`, `doubt_frequency` and `source`, and `source_monitor`
   gained `allow`, all for `clock`. What was there gives the same results.
 - Hazard named in the README: "A quartz's name is a promise too".

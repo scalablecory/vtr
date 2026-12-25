@@ -148,6 +148,19 @@ TEST_CASE("clocksim bench: off() is a clock's error, finer than a step of its ti
   CHECK(std::fabs(board.off(said + duration::nanoseconds(-100'305)).behind().ns() - 3) < 0.1);
 }
 
+TEST_CASE("clocksim bench: count_after() is the timer a while after the second, wrapped") {
+  auto config = perfect;
+  config.quartz.pull = per_million(1.00302);
+  bench board(config, 1);
+  CHECK(board.set_dac(65535)); // 100.302 ppm fast
+  for (int second = 0; second <= 100; ++second)
+    REQUIRE(board.next_second());
+  // 0.25 s are 60,000,000 steps: the quartz's rate within the second is left out, as it says.
+  const std::uint64_t counts = 24'000'024'072 + 60'000'000;
+  CHECK_EQ(board.count_after(timebase::ms(250)), counts & 0xffffffffu);
+  CHECK_EQ(board.count_after(timebase::s(0)), board.count());
+}
+
 TEST_CASE("clocksim bench: the correction takes the receiver's own steps out") {
   bench board(
       {.quartz = {}, .receiver = {.noise = 0, .qerr_noise = 0}, .timer_hz = 1e12, .timer_bits = 64},

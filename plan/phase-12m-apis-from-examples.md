@@ -1632,18 +1632,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `tests/hat_loop_test.cpp`, `tests/hat_test.cpp`.
 - [ ] `gpsdo` ([guide](../libraries/time/gpsdo/USAGE.md)): a quartz by the name of its
       kind, a loop that keeps its own steering, and errors that are not squared.
-      Target example: examples/gpsdo_three.cpp (new): the ensemble's time, the steered
-      quartz's and the raw receiver's, each with how good it is.
+      Example: `libraries/time/gpsdo/examples/gpsdo_three.cpp`, the ensemble's time, the
+      steered quartz's and the raw receiver's, each with how good it is.
       - [x] `gpsdo::clock` (decision 0249): the first program names what stands on three
         data sheets, the clock knows what the DAC did and the steps of its timer, and
         finds a lasting error by itself. `good_to` holds in 28 of 30 situations; the guide
         names the two others.
-      - `about.local = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38};` breaks 1: several
-        receivers still need their quartz in the filter's numbers; wanted
-        `gpsdo::ensemble<4> all({.quartz = gpsdo::quartz::ovenized, ...})`.
-      - `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-        breaks 2: wanted `gpsdo::receiver{.jitter = ns(2.1)}`.
-      - "receiver time-jump detection from receiver messages" breaks 4: wanted
+      - [x] `gpsdo::ensemble_clock` (decision 0249): several receivers and second clocks
+        beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
+        one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
+        three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
         `vtr/gpsdo/capture.hpp density_config`, `vtr/gpsdo/capture.hpp frequency_config`,

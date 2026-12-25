@@ -21,8 +21,10 @@
 // nothing. Seconds are TAI, in which there are no leap seconds.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 #include <type_traits>
 
 #include <vtr/core/panic.hpp>
@@ -37,6 +39,10 @@
 #include <vtr/timebase/units.hpp>
 
 namespace vtr::gpsdo {
+
+class ensemble_member;
+template <std::size_t N>
+class ensemble_clock;
 
 // A receiver, by its data sheet.
 struct receiver {
@@ -56,6 +62,9 @@ struct receiver {
     return each.finite() && each.seconds() > 0 && cable.finite() &&
            (!lasting || (lasting->finite() && lasting->seconds() >= 0));
   }
+  // For an ensemble_clock (ensemble_clock.hpp): receivers under a sky of the same name hear
+  // the same satellites, and err together.
+  [[nodiscard]] constexpr ensemble_member under(std::string_view sky) const noexcept;
 };
 
 // The board.
@@ -152,6 +161,14 @@ public:
   [[nodiscard]] std::optional<timebase::instant> time_at(std::uint64_t count) const noexcept;
 
 private:
+  template <std::size_t N>
+  friend class ensemble_clock; // reads other pulses against the same timer
+
+  // What the DAC did to the rate between two codes, and how unsure that is.
+  struct pulled {
+    double change, doubt;
+  };
+  [[nodiscard]] pulled between(std::int64_t before, std::int64_t code) const noexcept;
   [[nodiscard]] std::int64_t take(const clock_reading& seen) noexcept; // the code to set
   [[nodiscard]] phase_sample sample(const clock_reading& seen) noexcept;
   void name(timebase::instant pulse) noexcept;

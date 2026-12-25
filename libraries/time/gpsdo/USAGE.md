@@ -132,9 +132,91 @@ what it should (`tests/gpsdo_coverage_test.cpp`). These two it did not keep:
 A jump of the receiver that is smaller than `status().blind_below` may be taken for the
 truth. That is some 20 ns, for the same reason: pulses that are off by a little are normal.
 
+## Ask more than one
+
+A clock goes where its receiver goes, also when that goes wrong. An `ensemble_clock` beside
+it asks everyone who knows something: other receivers, and clocks that nothing steers. It
+weighs each by how good it is, and tells three times apart: its own, that of the clock's
+steered quartz, and that of the raw receiver.
+
+<!-- example: examples/gpsdo_three.cpp#ensemble -->
+```cpp
+const gpsdo::receiver mine{.jitter = ns(2.1)};
+gpsdo::clock clock({.quartz = gpsdo::quartz::ovenized,
+                    .receiver = mine,
+                    .timer_hz = 240'000'000,
+                    .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)}});
+gpsdo::ensemble_clock<3> all(
+    {.members = {mine, gpsdo::receiver{.jitter = ns(6)},
+                 gpsdo::second_clock{.quartz = gpsdo::quartz::tcxo, .jitter = ns(1)}}});
+```
+
+The pulse of each is caught by the same timer. Tell the clock first, then all of them:
+
+<!-- example: examples/gpsdo_three.cpp#second -->
+```cpp
+const gpsdo::clock_reading first{.caught = board.caught(),
+                                 .correction = board.correction(),
+                                 .name = gps.second(board.now())};
+clock.second(first, [&](std::int64_t code) { return board.set_dac(code); });
+all.second(clock, {first, second, third});
+
+const auto& now = all.times();
+if (board.seconds() % 3600 == 0 && now.receiver) {
+  std::printf("%lld h  ", static_cast<long long>(board.seconds() / 3600));
+  print("all", now.ensemble);
+  print("   quartz", now.quartz);
+  print("   receiver", *now.receiver);
+  std::printf("\n");
+}
+const auto fault = all.fault();
+if (fault.kind != blamed.kind)
+  std::printf("%.2f h  number %d: %s\n", double(board.seconds()) / 3600, fault.member,
+              describe(fault.kind));
+blamed = fault;
+```
+
+<!-- output: examples/gpsdo_three.out -->
+```text
+how far ahead each is, and how good it is, in ns
+1 h  all    0.0 (  4.0)   quartz    3.0 (  7.0)   receiver   -1.4 (  5.4)
+2 h  all    0.0 (  3.3)   quartz    2.6 (  5.9)   receiver    0.3 (  3.7)
+3 h  all    0.0 (  3.2)   quartz    1.4 (  4.6)   receiver    4.4 (  7.6)
+4 h  all    0.0 (  3.1)   quartz   -1.6 (  4.8)   receiver   -0.4 (  3.6)
+5 h  all    0.0 (  3.1)   quartz   -0.5 (  3.6)   receiver    1.7 (  4.9)
+6 h  all    0.0 (  3.1)   quartz   -1.3 (  4.4)   receiver   -4.9 (  8.0)
+6.02 h  number 0: one of them is off
+7 h  all    0.0 (  3.7)   quartz  -41.2 ( 44.9)   receiver  -41.2 ( 44.9)
+8 h  all    0.0 (  3.6)   quartz  -40.3 ( 43.9)   receiver  -40.1 ( 43.7)
+9 h  all    0.0 (  3.6)   quartz  -41.0 ( 44.6)   receiver  -42.5 ( 46.1)
+In truth the ensemble is off by 0.2 ns.
+```
+
+After six hours the first receiver goes wrong by 40 ns, for good. The clock follows it. The
+ensemble names it and stays where it was: `all.time_at(clock, count)` is the time to use.
+In simulated days it was off by a third of what the clock was, about 0.5 ns, with two more
+receivers and a TCXO to ask (`tests/gpsdo_ensemble_clock_test.cpp`). It steers nothing. If
+the clock should follow it, give the clock another receiver.
+
+Who was found wrong has no say (`all.trusts(0)` is false) until it agrees with the rest
+again for a minute. While nobody else is left, the ensemble grows unsure, and believes that
+one again when its error is no longer more than that.
+
+- **Two receivers on one roof** hear the same satellites and can be wrong together. Say so,
+  `mine.under("roof")` and `other.under("roof")`, and by how much:
+  `.together = timebase::ns(3)`. They weigh as one then. Any word will do, if it is the same.
+- **Two receivers are not enough.** When they drift apart slowly only the quartz can say
+  which one it is, and it can be wrong. Ask three, better four.
+- **`good_to`** is what it is for `clock`, against the time that the receivers share. It
+  held 97 times in 100 or more in ten situations, among them 4 hours without any
+  receiver. Someone who sends false signals to all of them fools it as well.
+
 ## Ask four receivers, and let one lie
 
-This is the picture above. All four are read against the same quartz:
+This is the picture above, made with the filter below `ensemble_clock`. Take it when you
+have phases instead of counts, or members that `ensemble_clock` does not know: two outputs of
+one clock, or an output of your own that you read back. It takes bare numbers, in seconds and
+seconds squared. All four are read against the same quartz:
 
 <!-- example: examples/gpsdo_liar.cpp#four -->
 ```cpp
@@ -469,21 +551,13 @@ Call it with several seeds and take the worst: one lucky try proves nothing.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-It was written for one board, the GPSDO HAT, whose firmware uses it. So far it has met
-only simulated quartzes and receivers, never a real one.
+So far it has met only simulated quartzes and receivers, never a real one: count on its
+promises when you have seen them hold on your board. The firmware of the GPSDO HAT is built
+on the classes below `clock` and `ensemble_clock`, which take bare numbers. A receiver that
+says that it has moved its time is found out from its pulses only, after some were refused.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `about.local = {.q1 = 1e-24, .q2 = 1e-29, .q3 = 1e-38};` breaks 1: `clock` takes its
-  quartz by name, and several receivers still need it in the filter's numbers. Wanted:
-  `gpsdo::ensemble<4> all({.quartz = gpsdo::quartz::ovenized, ...})`.
-- `receiver = {.role = gpsdo::member_role::reference, .variance = 2.1e-9 * 2.1e-9};`
-  breaks 2: an error is given squared. Wanted: `gpsdo::receiver{.jitter = ns(2.1)}`.
-- "receiver time-jump detection from receiver messages" breaks 4: a receiver that
-  says it has moved its time is found out from its pulses only, after they were refused.
-  Wanted: `clock_reading::jumped`.
 - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`.
 - Held by the release check: `vtr/gpsdo/capture.hpp density_config`.
 - Held by the release check: `vtr/gpsdo/capture.hpp frequency_config`.

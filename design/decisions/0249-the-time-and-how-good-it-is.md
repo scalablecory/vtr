@@ -196,24 +196,34 @@ does not grow by a byte.
     numbers, in the way that data sheets print them (the Allan deviation).
   - The loop below it keeps its calls. An `update(seen, set)` that spares `applied()` is
     not built: with `clock` there, only a program that wants the parts calls the loop.
-- **20. The three times apart: `gpsdo::ensemble`**, in `<vtr/gpsdo/ensemble_clock.hpp>`,
-  is `clock_ensemble` in the same words, and it is the owner's own clock: "ensemble clock
-  VS steered OCXO vs GNSS raw", as something better than picking the best of them.
+- **20. The three times apart: `gpsdo::ensemble_clock`**, in
+  `<vtr/gpsdo/ensemble_clock.hpp>`, is `clock_ensemble` in the same words, and it is the
+  owner's own clock: "ensemble clock VS steered OCXO vs GNSS raw", as something better than
+  picking the best of them. (`gpsdo::ensemble` is taken: the filter of two quartzes.)
   - *What it is told:* a list of `gpsdo::receiver{.jitter = ns(5)}` and
-    `gpsdo::second_clock{.quartz = quartz::tcxo, .jitter = ps(40)}`, and which quartz they
-    are all read against. No square, no `q1`.
-  - *Which receivers fail together* is a word that they share: `.sky = "roof"` in two of
+    `gpsdo::second_clock{.quartz = quartz::tcxo, .jitter = ps(40)}`. No square, no `q1`.
+    Which quartz they are all read against, the `clock` that it is given knows.
+  - *Which receivers fail together* is a word that they share: `.under("roof")` on two of
     them says that they hear the same satellites, so that their agreement proves little.
     The error that they have in common is `.together`, a time. The words are compared when
     the object is made and not kept.
   - *What it does:* `second(clock, seen)` once a second, after the `gpsdo::clock` that
-    steers the quartz. It takes the first receiver's pulse and the steering from there, so
-    neither is said twice.
+    steers the quartz. `seen` has one `clock_reading` for each member, the clock's own
+    receiver too if it is one: the clock may follow a receiver that is not in the list. The
+    steering it takes from the clock.
   - *What it tells:* `times()`, with `.ensemble`, `.quartz` and `.receiver`: how far each is
     from the time that this object holds for true, each with its `good_to`. And who is to
     blame when one is off, by its place in the list, with `describe`.
-  - It is built at the end of part one, or first in part two if part one grows past it.
-    `gpsdo` is not called shippable without it.
+  - *A lasting error* goes into the variance of each pulse, as in `clock`, and once for all
+    who share a sky. As a state of the filter it was worse both ways that were tried: one
+    for each sky held the promise 84.9% of the time at 3 ns, one for each receiver held it
+    but was 1.65 ns off on a plain day, where this is 0.47.
+  - *Who was found wrong*, while another receiver was right, has no say until its mean over
+    a minute agrees with the rest. `clock_ensemble` takes it back at its new place after a
+    minute; with a receiver that drifts by 0.02 ns/s the promise then held 70.6% of the
+    time, and now 98.9%. When nobody else is left the ensemble grows unsure, and believes
+    that one again when its error is no more than that.
+  - *Two receivers* that drift apart cannot be told apart; the guide asks for three.
 - **9. `servo::clock_steering`** takes `{.time_constant, .at_most}` and an `offset`, so it
   cannot be connected backwards. `at_limit_for()` tells for how long it has pulled as
   hard as it may, and `refused()` counts. `servo::controller` is the same for a valve or a
@@ -286,7 +296,7 @@ does not grow by a byte.
 | `within_metres` | the true place | the receiver's own estimate, or HDOP times 10 m |
 | `gpsdo::clock`, `status().good_to` | the receiver's pulse without its jitter | twice the filter's spread; twice the lasting error that it found, was told, or may still have; the distance still to go after a jump |
 | `after(time)` | the same | the same, and what the quartz of that name may do alone |
-| `gpsdo::ensemble`, each of `times()` | the mean of the receivers, after the words that they share | twice the spread of that time |
+| `gpsdo::ensemble_clock`, each of `times()` | the mean of the receivers, after the words that they share | twice the spread of that time, and of the errors that last |
 | `clock_filter`, `within()` | the source of the readings | twice the filter's spread |
 | `crystal`, `predict().within` | the true rate | twice the spread, the quartz's wander in it |
 | the HAT's records, `good_to()` | the time scale of the receiver | twice what the board sends |
@@ -355,7 +365,7 @@ says what the figure does not cover.
 **Part one: the time itself.** Items 1 to 13, 19 and 20. It goes first, because every other
 library takes its units, and because it is what the owner spoke of. In this order, each
 able to land by itself: the defects; the units; `nmea::receiver`; `clocksim`; `servo`;
-`gpsdo::clock`; `gpsdo::ensemble`; the firmware. If it grows, the cut is after
+`gpsdo::clock`; `gpsdo::ensemble_clock`; the firmware. If it grows, the cut is after
 `gpsdo::clock`.
 
 **Part two: what readings tell.** Items 14 to 18: `robust`, `stability`, `estimation`,

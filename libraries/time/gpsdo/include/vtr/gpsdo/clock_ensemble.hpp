@@ -156,6 +156,11 @@ public:
   void expect(std::size_t i, double value) noexcept { expected_[i] = value; }
   // Known steering of the local oscillator: its frequency changed by `change`.
   void applied_local(double change) noexcept;
+  // From now on a member's samples have this variance (s^2) and this bias_allowance (s). A
+  // member that starts again has the configuration's allowance until the next call.
+  void expect_noise(std::size_t which, double variance, double bias_allowance) noexcept;
+  // The member's next sample is its first one: its past faults are forgotten.
+  void watch_again(std::size_t which) noexcept { st_[which].started = false; }
 
   [[nodiscard]] ensemble_time time() const noexcept;
   [[nodiscard]] member_estimate member(std::size_t i) const noexcept;

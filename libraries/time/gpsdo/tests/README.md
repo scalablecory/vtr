@@ -30,6 +30,29 @@ miscount, in order and nothing besides; no refusal in nine days with 0, 1 and 3 
 last; 8 of 8 jumps of 1.1 times `blind_below` noticed and none of a quarter of it; the
 forecast of 8 hours within 5% of what came. Mutations of both: `mutations.json`.
 
+## gpsdo_ensemble_clock_test
+
+`tests/gpsdo_ensemble_clock_test.cpp` prints this table: a `clock` that follows receiver 0,
+and an `ensemble_clock` of it, a poor (6 ns) and a good receiver on one roof, and a TCXO.
+Hours 1 to 12, 3 seeds; how often each time was within its `good_to`, and how far the
+ensemble and the clock were off, root mean square (linux-gcc):
+
+| | ensemble | clock | receiver | ensemble off | clock off |
+|---|---|---|---|---|---|
+| a day | 100% | 100% | 100% | 0.47 ns | 1.36 ns |
+| 3 ns that last, in each receiver | 97.9% | 99.4% | 98.6% | 1.88 ns | 2.44 ns |
+| 3 ns that last, on the roof | 100% | 100% | 100% | 0.89 ns | 1.36 ns |
+| the clock has a TCXO | 100% | 100% | 100% | 0.64 ns | 0.76 ns |
+| receiver 0 jumps by 100 ns | 100% | 100% | 100% | 0.47 ns | 72.72 ns |
+| receiver 0 drifts by 0.02 ns/s | 98.9% | 99.0% | 98.9% | 0.71 ns | 184.21 ns |
+| receiver 0 is gone for 4 hours | 100% | 100% | 100% | 0.44 ns | 84.37 ns |
+| all are gone for 4 hours | 100% | 100% | 100% | 59.70 ns | 84.37 ns |
+| the same, the clock has a TCXO | 100% | 100% | 100% | 1.81 us | 2.45 us |
+| and its DAC pulls 1.33 times what it should | 100% | 100% | 100% | 1.83 us | 2.40 us |
+
+The drift is why a receiver that was found wrong has to agree before it is believed again:
+taken back at its new place each time, the row was 70.6%, and the ensemble 4.91 ns off.
+
 ## gpsdo_test
 
 `tests/gpsdo_test.cpp`, against the simulated twin (`clocksim`, fixed seeds):

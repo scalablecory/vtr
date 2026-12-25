@@ -264,19 +264,24 @@ inline void clock::learn_knob(gpsdo::mode before, bool used) noexcept {
     knob_.learn(static_cast<double>(code_), rate);
 }
 
-// The DAC has taken a code: the loop hears what that does, and how sure that is.
-inline void clock::now_at(std::int64_t code) noexcept {
+inline clock::pulled clock::between(std::int64_t before, std::int64_t code) const noexcept {
   const auto rate = [&](std::int64_t at) {
     return knob_.rate_at(static_cast<double>(at)).fast().fraction();
   };
+  const double change = rate(code) - rate(before);
+  // A step to and fro between two codes is known well enough.
+  const double one = fmath::fabs((*config_.knob.pull).fraction()) / half_range();
+  const double far = fmath::fabs(change) - 2 * one;
+  return {change, far > 0 ? far * (locked_once_ || closing_in_ > 60 ? 0.02 : 1.0) : 0.0};
+}
+
+// The DAC has taken a code: the loop hears what that does, and how sure that is.
+inline void clock::now_at(std::int64_t code) noexcept {
   if (has_code_) {
-    const double change = rate(code) - rate(code_);
-    loop_.applied(change);
-    // A step to and fro between two codes is known well enough.
-    const double one = fmath::fabs((*config_.knob.pull).fraction()) / half_range();
-    const double far = fmath::fabs(change) - 2 * one;
-    if (far > 0)
-      loop_.doubt_frequency(far * (locked_once_ || closing_in_ > 60 ? 0.02 : 1.0));
+    const pulled did = between(code_, code);
+    loop_.applied(did.change);
+    if (did.doubt > 0)
+      loop_.doubt_frequency(did.doubt);
   }
   const bool at_end = code == *config_.knob.lowest || code == *config_.knob.highest;
   if (at_end)
