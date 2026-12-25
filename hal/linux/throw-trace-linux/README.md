@@ -1,6 +1,6 @@
 # throw-trace-linux
 
-Status: experimental (0.1.0). Decision 0107 (items 7 and 10a).
+Status: experimental (0.1.0). Decisions 0107 (items 7 and 10a) and 0257.
 
 Names: target `vtr::throw-trace-linux`, include `<vtr/throw_trace/linux.hpp>` and
 `<vtr/throw_trace/appended.hpp>`, namespace `vtr::throw_trace::linux_runtime`:
@@ -20,9 +20,11 @@ linking this alone.
 - The runtime's definitions are looked up at the first call and kept: a throw during
   static initialization works.
 - A sanitizer's interceptor of the throw (compiler-rt's ASan and TSan) stays in the path.
-- Any thread may throw: the capture keeps one table of `hosted_slots` (16) records for all
-  threads (throw-trace's `src/capture.cpp`), without a lock, so no throw waits for
-  another thread, also in a child of `fork()`.
+- Any thread may throw: the capture keeps one table of records for all threads
+  (throw-trace's `src/capture.cpp`), without a lock, so no throw waits for another thread,
+  also in a child of `fork()`.
+- What `throw_trace::print` asks of the system: the names and lines appended to the
+  program, the shared library that an address lies in, the build id, and standard error.
 - A program's own name table (`appended_names`, header-only): the table
   `tools/image-builder/trace_names.py --append` writes after the executable's last byte
   (CMake's `vtr_trace_names`), mapped read-only from the file, so a trace's frames are
@@ -37,7 +39,7 @@ CMakeLists.txt): `--defsym=__cxa_throw=__wrap___cxa_throw` and the same for
 `__cxa_allocate_exception`, both exported, and this library linked whole.
 
 ```cmake
-target_link_libraries(my_server PRIVATE vtr::throw-trace-capture)  # every throw traced
+vtr_throw_trace(my_server)  # every throw traced, with names, files and lines
 ```
 
 [USAGE.md](USAGE.md) shows it in use.
@@ -50,15 +52,17 @@ Footprint gate: `throw-trace-linux_footprint`.
   and `definition_or_abort`.
 - `src/interpose.cpp`: `next_definition`, `definition_or_abort`, `__real___cxa_throw` and
   `__real___cxa_allocate_exception`.
+- `src/program.cpp`: what `print` asks of Linux, and the memory for more records.
 - `include/vtr/throw_trace/appended.hpp`: `appended_names`, a file's appended name table,
   mapped (header-only).
 
 ## Ownership, cancellation, allocation
 Two atomic pointers, written once each at the first call (racing threads store the same
-value). Nothing allocates of its own; the dynamic linker's lookup may. An
-`appended_names` owns its read-only mapping of the file's last pages (the table and the
-page it starts in) and unmaps it when destroyed; its `name_table` views it. It opens the
-file, reads the footer with `pread` and closes the file in its constructor.
+value). Nothing here takes memory from the heap; the dynamic linker's lookup may. A block
+of 16 KiB for more records comes from `mmap`, and is kept. An `appended_names` owns its
+read-only mapping of the file's last pages (the table and the page it starts in) and
+unmaps it when destroyed; its `name_table` views it. It opens the file, reads the footer
+with `pread` and closes the file in its constructor.
 
 ### Errors
 `next_definition` is `noexcept` and answers `nullptr` when no other definition is loaded.
@@ -73,6 +77,9 @@ would recurse.
 No limits; no coroutines.
 
 ## Known hazards
+- **Names are read at the first `print`.** It opens the program's file (`/proc/self/exe`).
+  Where that fails, since the process has no file descriptor left or no `/proc`, this and
+  later traces have addresses and the build id in place of names.
 - A C++ runtime built with `-Bsymbolic`, or with its throw bound inside the library,
   keeps its own throws from the program's definition: they are thrown untraced.
   `throw_trace_linux_test`'s `vector::at` and `bad_alloc` cases fail on such a runtime.
@@ -84,8 +91,9 @@ No limits; no coroutines.
   if that library calls `__cxa_throw` through its PLT, as libstdc++.so does.
 
 ## Verification
-- `throw_trace_linux_test` (12 cases): finding the runtime's functions, throws from inside
-  libstdc++.so, and throws in threads, in children of `fork()` and under signals.
+- `throw_trace_linux_test` (15 cases): finding the runtime's functions, throws from inside
+  libstdc++.so, and throws in threads, in children of `fork()`, under signals and without
+  memory.
   linux-gcc, linux-clang, linux-asan, linux-tsan.
 - `throw_trace_linux_appended_test` (5 cases): the table of names behind a program's end,
   whole, cut off, wrong and missing.

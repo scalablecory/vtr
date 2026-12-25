@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+{{head}}
+<title>The libraries of vtr</title>
+<meta name="description" content="Each library of vtr with a sentence and, for most, its first program.">
+<link rel="stylesheet" href="lists.css">
+<script type="module" src="libraries.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top small">
+{{nav}}
+  <h1>{{count}} libraries, each with a guide</h1>
+  <p>Open one to see a first program, where its guide has one. The word at the right is about
+    writing programs with it: with a <b>polished</b> library they are short and clear, and what
+    they need is there. Where it says <b>rough edges</b>, the guide lists what is still in the
+    way. Neither word means that a library is free of bugs.</p>
+</header>
+
+<main id="main">
+<section class="find">
+  <p id="search" class="search" hidden><label for="words">Find one</label>
+    <input id="words" type="search" autocomplete="off" spellcheck="false">
+    <label><input id="ready" type="checkbox"> only polished ones ({{polished}})</label>
+    <span id="found" role="status"></span></p>
+  <nav class="areas" aria-label="Areas">{{areas}}</nav>
+{{libraries}}
+</section>
+</main>
+{{footer}}
+</body>
+</html>

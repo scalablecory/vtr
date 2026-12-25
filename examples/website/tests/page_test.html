@@ -5,18 +5,21 @@
 <iframe id="page" src="/vtr/"></iframe>
 <iframe id="studio"></iframe>
 <script type="module">
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
+import { looks, numbers, texts } from "./contrast.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "the first page");
 const page = frame.contentWindow, doc = page.document;
+await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
 const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
 
+say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // ---- the program and its screen
 const options = all("button.option");
 const option = (starts) => options.find((each) => each.textContent.startsWith(starts));
@@ -52,38 +55,13 @@ for (const each of options) {
 options.at(-1).click();
 say("over all lines", `without words: ${wordless}, beyond the screen: ${outside}`);
 
-// ---- what can be read: WCAG 2.2, 1.4.3, of each text on what is under it
-const channel = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-const numbers = (color) => color.match(/[\d.]+/g).map(Number);
-const luminance = ([r, g, b]) => 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-const under = (at) => {
-  for (; at; at = at.parentElement) {
-    const color = numbers(page.getComputedStyle(at).backgroundColor);
-    if (color.length === 3 || color[3] === 1) return color;
-  }
-  throw new Error("nothing is under a text");
-};
-function worst() {
-  let least = 99, count = 0, faint = [];
-  for (const each of all("body *")) {
-    if (each.closest("svg, .skip") || !each.checkVisibility()) continue;
-    if (![...each.childNodes].some((node) => node.nodeType === 3 && node.data.trim())) continue;
-    const look = page.getComputedStyle(each), a = luminance(numbers(look.color)), b = luminance(under(each));
-    const ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
-    count += 1;
-    least = Math.min(least, ratio);
-    if (ratio < 4.5) faint.push(each.id || each.className || each.tagName);
-  }
-  return { count: count > 60, least, faint };
-}
+// ---- what can be read
 for (const each of all("details")) each.open = true;
 option("web::h3{}").click();
-const sheet = await (await fetch("/vtr/colors.css")).text();
-const forms = { light: /^:root\{(.*?)\}/, dark: /dark\)\{:root\{(.*?)\}/ }; // whatever this system prefers
-for (const [name, form] of Object.entries(forms)) {
-  doc.documentElement.style.cssText = sheet.match(form)[1];
-  const { count, faint } = worst();
-  say(`text in ${name}`, `on ${page.getComputedStyle(doc.body).backgroundColor}, enough looked at: ${count}, too faint: ${faint}`);
+for (const [name, form] of Object.entries(await looks())) {
+  doc.documentElement.style.cssText = form;
+  const { count, faint } = texts(page);
+  say(`text in ${name}`, `on ${page.getComputedStyle(doc.body).backgroundColor}, enough looked at: ${count > 60}, too faint: ${faint}`);
 }
 doc.documentElement.removeAttribute("style");
 option("web::h3{}").click();
@@ -105,7 +83,7 @@ for (let at = 0; at <= 100; at += 4) {
   hue.dispatchEvent(new page.Event("input"));
   await drawn();
   seen.add(accent());
-  for (const each of worst().faint) faint.add(`${each} at ${at}`);
+  for (const each of texts(page).faint) faint.add(`${each} at ${at}`);
 }
 say("over the hues", `colors: ${seen.size}, too faint: ${[...faint]}`);
 const spread = (id) => { // of the lightness in a strip of grays
@@ -153,6 +131,21 @@ say("a line there", `its words come after it: ${option("web::h3{}").nextElementS
 frame.style.width = "1280px";
 await drawn();
 say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
+
+// ---- the sizes: every bar begins and ends where the others do, so that they can be compared
+const groups = all(".sizes details");
+for (const each of groups) each.open = true;
+for (const wide of [1280, 700, 390, 320]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  const bars = all(".sizes svg").map((each) => each.getBoundingClientRect());
+  const uneven = Math.max(...bars.map(({ left }) => left - bars[0].left), ...bars.map(({ width }) => Math.abs(width - bars[0].width)));
+  const cut = all(".sizes i, .sizes b, .sizes th").filter((each) => each.scrollWidth > each.clientWidth + 1 && each.clientWidth || each.getBoundingClientRect().right > wide);
+  say(`the sizes ${wide} wide`, `bars: ${bars.length > 20}, long enough: ${bars[0].width > 100}, uneven: ${uneven > 1}, cut: ${cut.map((each) => each.textContent).join(" ")}`);
+}
+for (const each of groups) each.open = false;
+frame.style.width = "1280px";
+await drawn();
 
 // ---- windows of every width, low ones too: who chooses a line sees it, its words and the screen
 if (find("#answer").textContent) doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

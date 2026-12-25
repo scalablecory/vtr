@@ -1,19 +1,16 @@
 // The HTTP server's handler boundary (decision 0096 items 19 and 21) in a no-OS image, on
 // the in-tree unwinder and C++ runtime: http::connection over scripted byte streams
 // (io::testing::scripted_stream), driven by an executor over a stepped clock. Every case
-// prints a line the QEMU test expects and checks that the core's exception pool ends
-// empty.
+// prints a line the QEMU test expects and checks that no exception is left on the core.
 //
 // Cases:
-// - early: five connections' streaming handlers, more than the core's four exception
-//   slots, are suspended at once, then each throws before its head: each is answered 500
-//   with an empty body. Inside the server's catch (on_failure) the pool holds two slots,
-//   the exception and the rethrow's dependent record, however many connections fail:
-//   nothing is held across a suspension, so the pool bounds the depth of one failure, not
-//   the number of connections failing;
+// - early: five connections' streaming handlers are suspended at once, then each throws
+//   before its head: each is answered 500 with an empty body. Inside the server's catch
+//   (on_failure) two exception records live, the exception and the rethrow's dependent
+//   one, however many connections fail: nothing is held across a suspension;
 // - late: a streaming handler throws after its head and part of its body went out: the
 //   stream is aborted, with no last chunk;
-// - buffered: a buffered handler throws (one slot in the catch: no rethrow), is answered
+// - buffered: a buffered handler throws (one record in the catch: no rethrow), is answered
 //   500, and the connection serves its next request.
 #include <cstddef>
 #include <cstring>
@@ -40,9 +37,9 @@ using vtr::time::milliseconds;
 // The old form while http is not converted (until 13j's E9).
 using stream_type = vtr::io::legacy_stream<vtr::io::testing::scripted_stream<false, 2048>>;
 
-std::size_t pool_in_use() noexcept { return vtr::cxxabi::this_core_state().pool.in_use(); }
+std::size_t live_now() noexcept { return vtr::cxxabi::this_core_state().live(); }
 
-constexpr std::size_t early_count = 5; // past the pool's slots
+constexpr std::size_t early_count = 5;
 constexpr std::size_t late_index = early_count, buffered_first = early_count + 1;
 
 // The streams and buffer pools, too large for the stack. Built in place by app_main and
@@ -82,14 +79,14 @@ struct env {
   vtr::exec::executor ex{vtr::time::clock_ref(clock)};
 };
 
-// What the server's catch saw: the calls, and the most pool slots in use inside it.
+// What the server's catch saw: the calls, and the most exception records live inside it.
 struct failures_seen {
   int calls = 0;
-  std::size_t peak_slots = 0;
+  std::size_t peak_records = 0;
   void note() noexcept {
     ++calls;
-    if (pool_in_use() > peak_slots)
-      peak_slots = pool_in_use();
+    if (live_now() > peak_records)
+      peak_records = live_now();
   }
 };
 
@@ -163,14 +160,14 @@ bool streaming_cases() {
   for (std::size_t i = 0; i < early_count; ++i)
     early = early && streams[i].wire().starts_with("HTTP/1.1 500 Internal Server Error\r\n") &&
             has(streams[i], "Content-Length: 0\r\n") && !streams[i].aborted();
-  early = early && h.seen.peak_slots == 2 && pool_in_use() == 0;
+  early = early && h.seen.peak_records == 2 && live_now() == 0;
   const stream_type& cut = streams[late_index];
   const bool late = cut.wire().starts_with("HTTP/1.1 200 OK\r\n") && has(cut, "partial ") &&
                     !has(cut, "\r\n0\r\n\r\n") && cut.aborted();
   const bool counted = stats.handler_failures == early_count + 1 && h.seen.calls == early_count + 1;
-  vtr::platform::print("http early %s: %d connections answered 500, %d slots in the catch\n",
+  vtr::platform::print("http early %s: %d connections answered 500, %d records in the catch\n",
                        early ? "ok" : "FAILED", static_cast<int>(early_count),
-                       static_cast<int>(h.seen.peak_slots));
+                       static_cast<int>(h.seen.peak_records));
   vtr::platform::print("http late %s: the stream aborted after its head\n", late ? "ok" : "FAILED");
   return early && late && counted;
 }
@@ -184,7 +181,7 @@ bool buffered_case() {
   for (std::size_t i = buffered_first; i < buffered_first + 2; ++i)
     feed(streams[i], "GET /boom HTTP/1.1\r\nHost: a\r\n\r\nGET /next HTTP/1.1\r\nHost: a\r\n\r\n");
   vtr::exec::run(e.ex, serve_all(e.ex, h, cfg, stats, buffered_first, 2), e.source);
-  bool ok = stats.handler_failures == 2 && h.seen.peak_slots == 1 && pool_in_use() == 0;
+  bool ok = stats.handler_failures == 2 && h.seen.peak_records == 1 && live_now() == 0;
   for (std::size_t i = buffered_first; i < buffered_first + 2; ++i)
     ok = ok && streams[i].wire().starts_with("HTTP/1.1 500 Internal Server Error\r\n") &&
          has(streams[i], "HTTP/1.1 200 OK\r\n") && has(streams[i], "fine") &&

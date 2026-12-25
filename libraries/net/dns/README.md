@@ -245,7 +245,7 @@ names the field, for a config outside its ranges.
 
 Both throw `out_of_space` (`no_space`) for a refused coroutine frame, and what the socket,
 timer or stream source throws beyond its `legacy` form. Over dual-stack streams the first
-such exception ends the race, is kept (one exception slot) while the other children are
+such exception ends the race, is kept while the other children are
 canceled and end, then rethrown, and later ones are released; the refusal of a lookup's or
 an attempt's frame likewise throws once the others have ended. With throw-trace's capture
 linked, a child's exception from a task it awaits records the task and the child (a child

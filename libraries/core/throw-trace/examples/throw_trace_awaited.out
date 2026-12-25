@@ -1,11 +1,10 @@
-stod
+std::invalid_argument: stod
+  #0 0x... (libstdc++.so.6+0x...)
 ...
-  price_of(...)
+  #... price_of(...) at throw_trace_awaited.cpp:22
 ...
-  main
+  #... main at throw_trace_awaited.cpp:45
 ...
-  _start
   task price_of(...)
   task bill()
   task order_page()
-  task vtr::detail::run_detached(...)

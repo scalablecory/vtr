@@ -42,7 +42,7 @@
     "why": "a line's place is that of its text"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  const wanted = paused || chosen || !started ? still : moving;",
     "to": "  const wanted = chosen || !started ? still : moving;",
     "test": "website_page_test",
@@ -50,7 +50,7 @@
     "why": "Pause stops the recording"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  if (chosen && !oneColumn.matches) bringIntoView();",
     "to": "  if (chosen && !oneColumn.matches && false) bringIntoView();",
     "test": "website_page_test",
@@ -58,7 +58,7 @@
     "why": "the screen is whole beside the last line in a low window"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "    own.push(lightnessOf(color));",
     "to": "    own.push(lightnessOf(\"#ff0000\"), lightnessOf(color));",
     "test": "website_page_test",
@@ -90,14 +90,14 @@
     "why": "the page does not say that it runs vtr before the module has come"
   },
   {
-    "file": "examples/website/page/index.html",
-    "from": "    <a class=\"tag\" href=\"#notice\">",
-    "to": "    <a class=\"tag\" href=\"#whole\">",
+    "file": "examples/website/page/parts/nav.html",
+    "from": "    <a class=\"tag\" href=\"./#notice\">",
+    "to": "    <a class=\"tag\" href=\"./#whole\">",
     "test": "website_make_test",
     "why": "the marker in the header leads to the disclaimer"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  if (chosen && oneColumn.matches) chosen.after(answer);",
     "to": "  if (chosen && oneColumn.matches && false) chosen.after(answer);",
     "test": "website_page_test",
@@ -105,7 +105,7 @@
     "why": "on a telephone the words stand under the line that was chosen"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  studio.href = `${studioPage}#${module.ask(\"link\")}`;",
     "to": "  studio.href = `${studioPage}#`;",
     "test": "website_page_test",
@@ -137,11 +137,49 @@
     "why": "the ring is seen on the band, which has its color"
   },
   {
-    "file": "examples/website/page/site.js",
+    "file": "examples/website/page/first.js",
     "from": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)} degrees`);",
     "to": "  hue.setAttribute(\"aria-valuetext\", `${Math.round(degrees)}`);",
     "test": "website_keys_test",
     "preset": "wasm",
     "why": "a screen reader gets the hue with its unit"
-  }
+  },
+ {"file": "examples/website/make_site.py", "from": "    if len(groups) < 2 or groups.pop()[0] != 'Total' or not all(rows for _, _, rows in groups):", "to": "    if len(groups) < 2 or groups.pop()[0] != 'Total':", "test": "website_make_test", "why": "a group whose rows are lost is shown"},
+ {"file": "examples/website/make_site.py", "from": "if len(groups) < 2 or", "to": "if not groups or", "test": "website_make_test", "why": "a table with nothing but its total is read"},
+ {"file": "examples/website/make_site.py", "from": "        if not set(parts) <= set(size_of):", "to": "        if False:", "test": "website_make_test", "why": "a line may name a row of sizes that is gone, and the run ends with a trace"},
+ {"file": "examples/website/make_site.py", "from": "        at += size\n", "to": "        at += 0\n", "test": "website_make_test", "why": "each piece of a group's bar starts at its left"},
+ {"file": "examples/website/make_site.py", "from": "bar([size for _, _, size in rows], most)", "to": "bar([size for _, _, size in rows], total)", "test": "website_make_test", "why": "a group's bar has a scale of its own"},
+ {"file": "examples/website/make_site.py", "from": "    for name, total, rows in groups:\n", "to": "    for name, total, rows in sorted(groups, key=lambda group: -group[1]):\n", "test": "website_make_test", "why": "the largest group comes first, not the wire's order"},
+ {"file": "examples/website/page/site.css", "from": "  .sizes details { padding-left: 1.1rem; }", "to": "  .sizes summary { padding-left: 1.1rem; }", "test": "website_page_test", "why": "on a telephone a group's bar is on another scale than those of its parts", "preset": "wasm"},
+ {"file": "examples/website/page/site.css", "from": ".sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%;", "to": ".sizes tr { grid-template-columns: 24% 1fr 30% !important; } .sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%;", "test": "website_page_test", "why": "the rows have other columns than their group's line", "preset": "wasm"},
+ {"file": "examples/website/make_site.py", "from": "groups.pop()[0] != 'Total'", "to": "groups.pop()[0] == ''", "test": "website_make_test", "why": "a table without its total is read"},
+ {"file": "examples/website/lists.py", "from": "if len(items) != len(re.findall(r'^- ', block, re.M)) or not items:", "to": "if not items:", "test": "website_lists_make_test", "why": "a library whose line has another shape is left out without a word"},
+ {"file": "examples/website/lists.py", "from": "        if grade not in GRADES:", "to": "        if False:", "test": "website_lists_make_test", "why": "a grade that the site has no words for ends the run with no message of its own"},
+ {"file": "examples/website/lists.py", "from": "(?=\\n## |\\Z)', guide, re.S)", "to": "\\Z', guide, re.S)", "test": "website_lists_make_test", "why": "a program of a later part of the guide is taken for the first"},
+ {"file": "examples/website/lists.py", "from": "path = path[3:] if path.startswith('../') else 'libraries/' + path", "to": "path = 'libraries/' + path", "test": "website_lists_make_test", "why": "the guides of hal/ are looked for below libraries/"},
+ {"file": "examples/website/lists.py", "from": "html.escape(program[1], quote=False)", "to": "program[1]", "test": "website_lists_make_test", "why": "an #include in a program is taken for markup"},
+ {"file": "examples/website/lists.py", "from": "tree.prose(program[0].split('\\n\\n')[0])", "to": "tree.prose(program[0])", "test": "website_lists_make_test", "why": "all that stands before a program is on the page, not its first paragraph"},
+ {"file": "examples/website/lists.py", "from": "if level != 'not needed']", "to": "if level]", "test": "website_lists_make_test", "why": "what a board does not need is counted among its functions"},
+ {"file": "examples/website/lists.py", "from": "    if [have[level] for level in LEVELS] != counts or sum(counts) != len(rows):", "to": "    if sum(counts) != len(rows):", "test": "website_lists_make_test", "why": "a board's page that says other levels than the table is taken"},
+ {"file": "examples/website/lists.py", "from": "!= counts or sum(counts) != len(rows):", "to": "!= counts:", "test": "website_lists_make_test", "why": "a function with a level that nobody knows is left out without a word"},
+ {"file": "examples/website/lists.py", "from": "    if later:", "to": "    if False:", "test": "website_lists_make_test", "why": "a board's line does not say that what was tested has changed since"},
+ {"file": "examples/website/lists.py", "from": "level + ', its code changed since' * changed)", "to": "level + ', its code changed since' * False)", "test": "website_lists_make_test", "why": "a tested function does not say that its code changed since"},
+ {"file": "examples/website/lists.py", "from": "sorted(rows, key=lambda row: LEVELS.index(row[1]))", "to": "rows", "test": "website_lists_make_test", "why": "a board's functions are not in the order of its squares"},
+ {"file": "examples/website/lists.py", "from": "ran = [name for name, _, counts in known if counts[0]]", "to": "ran = [name for name, _, counts in known if any(counts)]", "test": "website_lists_make_test", "why": "a board that was only emulated is said to have run on the real thing"},
+ {"file": "examples/website/lists.py", "from": " or not set(LEVELS) <= set(levels):", "to": ":", "test": "website_lists_make_test", "why": "a level without its explanation ends the run with no message of its own"},
+ {"file": "examples/website/lists.py", "from": "if any(counts[i] for _, _, counts in known)]", "to": "if known]", "test": "website_lists_make_test", "why": "a level that no function has is explained"},
+ {"file": "examples/website/tree.py", "from": "html.escape(' '.join(markdown.split()), quote=False)", "to": "' '.join(markdown.split())", "test": "website_lists_make_test", "why": "a < in a sentence is taken for markup"},
+ {"file": "examples/website/tree.py", "from": "[^)]+\\)', r'\\1', text)", "to": "[^)]+\\)', r'\\g<0>', text)", "test": "website_lists_make_test", "why": "a link of a document stands on the page as Markdown"},
+ {"file": "examples/website/make_site.py", "from": "\"%s.html\" aria-current=\"page\"' % name", "to": "\"%s.html\"' % name", "test": "website_make_test", "why": "no page says in the way to the others which it is"},
+ {"file": "examples/website/make_site.py", "from": "    if page.count(STUDIO_TITLE) != 1:", "to": "    if False:", "test": "website_make_test", "why": "a studio with another title has no way back, and nobody is told"},
+ {"file": "examples/website/make_site.py", "from": "replace('<h1>', '<h1><a href=\"../\">vtr</a> ')", "to": "replace('<h1>', '<h1>')", "test": "website_make_test", "why": "the studio has no way back"},
+ {"file": "examples/website/page/libraries.js", "from": "`(?<![a-z0-9])${", "to": "`${", "test": "website_lists_test", "preset": "wasm", "why": "a word is found inside of another, so that \"tcp\" is no help"},
+ {"file": "examples/website/page/libraries.js", "from": "!words.every((word)", "to": "!words.some((word)", "test": "website_lists_test", "preset": "wasm", "why": "one of the words is enough"},
+ {"file": "examples/website/page/libraries.js", "from": "word.replace(/[^\\w\\s]/g, \"\\\\$&\")", "to": "word", "test": "website_lists_test", "preset": "wasm", "expect": "survives", "why": "only a browser without RegExp.escape comes here, and the test's has it"},
+ {"file": "examples/website/page/libraries.js", "from": "area.hidden = !area.querySelector(\"details:not([hidden])\");", "to": "area.hidden = false;", "test": "website_lists_test", "preset": "wasm", "why": "an area without a hit keeps its heading"},
+ {"file": "examples/website/page/libraries.js", "from": "words.some((word) => name.includes(word)) ? 0 : 1", "to": "false ? 0 : 1", "test": "website_lists_test", "preset": "wasm", "why": "the library with the word for its name is not the first"},
+ {"file": "examples/website/page/libraries.js", "from": "($(\"ready\").checked && !ready) ||", "to": "", "test": "website_lists_test", "preset": "wasm", "why": "the filter does nothing"},
+ {"file": "examples/website/page/lists.css", "from": ".modeled { --level: var(--accent-tint); --edge: var(--accent); }", "to": ".modeled { --level: var(--accent); --edge: var(--accent); }", "test": "website_lists_test", "preset": "wasm", "why": "two levels look the same"},
+ {"file": "examples/website/page/lists.css", "from": ".square { width: 1.15rem;", "to": ".square { width: 1.35rem;", "test": "website_lists_test", "preset": "wasm", "why": "the squares of the longest board do not fit in a line, so that no board can be compared"},
+ {"file": "examples/website/page/site.css", "from": "  nav a:not(.mark, .tag) { order: 1; }\n", "to": "", "test": "website_lists_test", "preset": "wasm", "why": "on a telephone the way to the pages is torn over two lines"}
 ]

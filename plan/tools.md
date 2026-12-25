@@ -2447,6 +2447,11 @@ Done:
 - [ ] **K17.** `readme_image.py sources --write` rewrites the showcase's source blocks;
   `measure` without `--build` read a stale build in the main tree at a merge and gave a
   109 KB drift (see K61). (alog4, 2026-12-25.)
+- [ ] **K18.** `screenshots.py --resample FRAMESDIR` rebuilds the GIF from kept frames at
+  new intervals without a boot, printing bytes and frames; the tool removes its
+  `/tmp/vtr-shots-*` directory unless `--keep-frames` (one was 908 MB, 31 were left);
+  `screen_text.py --redact-lan` with `live_net.py`'s ranges; a recorder that keeps the GIF
+  under its cap whatever the run's length. (12g live-net, 2026-12-25.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
@@ -2727,6 +2732,15 @@ Done:
 - [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
   exhaustion check of a server example in three lines; and `usage.py status` shows the
   `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
+- [ ] **N25.** `usage.py held NAME` prints the "Held by the release check:" lines from
+  `ratchet.json`; `run_example.py --write` keeps `...` lines (three `.out` files written
+  by hand); `frames.py chain BIN FUNC` prints the deepest frame total of one call, elided
+  callees named. (12l usage9, 2026-12-25.)
+- [ ] **N26.** `usage.py lines NAME` checks that each `path:line` cell of a guide exists and
+  lands near the word its row quotes (14 checked by hand); `probe.py --link-for TARGET`
+  takes the link line of an existing CMake target; `rewrap.py` leaves text inside
+  backticks alone (it collapsed a quoted double space); `frames.py` lists GCC's
+  coroutine frames of a member such as `station::stream`. (12l usage10, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
@@ -2739,6 +2753,14 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
+  `footprint.py diff` says when the target links none of the changed files; `insn.py
+  --by-function` with a base prints both sides; `check.py build --at` accepts a directory
+  under `build/scratch/`.
+- [ ] **N82.** `check.py test NAME --write-expected` for page tests, which lists the new
+  lines that hold "false" and asks to read them: the runner's own switch wrote a real fault
+  down as the expected text. And `check.py gate website` runs the site's script tests, not
+  `website_colors_runs` alone. (From the self-review of the website's part 2, 2026-12-25.)
 - [x] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its
   answer, `run --again PART` does one part of the experiment again, and `run --only PART`
   does it alone; the loud bass without an effect is a step of it. (From the self-review of

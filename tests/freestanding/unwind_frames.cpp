@@ -31,10 +31,14 @@
 //
 // With VTR_UNWIND_FRAMES_FATAL defined the image runs, after those, one case that must
 // panic, printing its first line: 1, a destructor throwing during unwinding
-// (std::terminate); 2, a fifth exception while four are held (the pool's exhaustion);
-// 3 to 6, a walk over hand-built malformed type-infos (a class its own base, a walk past
-// its visit bound, too many bases, a null base); 7, a dynamic_cast of an object whose
-// vtable pointer is null; 8, a throw through the frame with no table (std::terminate).
+// (std::terminate); 2, a fifth exception while four are held and the image has no memory
+// left; 3 to 6, a walk over hand-built malformed type-infos (a class its own base, a walk
+// past its visit bound, too many bases, a null base); 7, a dynamic_cast of an object whose
+// vtable pointer is null; 8, a throw through the frame with no table (std::terminate); 9, a
+// throw out of a noexcept function; 10, one too large for a slot, without memory; 11, one
+// that nobody catches, whose type and text are printed first; 12, the same, whose what()
+// ends the program itself.
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <exception>
@@ -50,6 +54,8 @@
 #include <vtr/unwind/abi.hpp>
 #include <vtr/unwind/encoding.hpp>
 #include <vtr/unwind/image.hpp>
+
+#include "take_all_memory.hpp"
 
 using namespace vtr::unwind;
 
@@ -512,7 +518,7 @@ int by_fundamental() {
 }
 
 // A second exception thrown and caught inside the handler of the first: two records in
-// the pool and on the caught stack, the inner one the top.
+// use and on the caught list, the inner one the top.
 int throw_in_handler() {
   const auto& state = vtr::cxxabi::this_core_state();
   try {
@@ -521,7 +527,7 @@ int throw_in_handler() {
     try {
       throw_fn(16);
     } catch (const base_error& inner) {
-      if (state.pool.in_use() != 2 || state.caught.size() != 2 || std::uncaught_exceptions() != 0) {
+      if (state.live() != 2 || state.caught.size() != 2 || std::uncaught_exceptions() != 0) {
         return -10;
       }
       return outer.code + inner.code; // 31
@@ -531,7 +537,8 @@ int throw_in_handler() {
 }
 
 // A destructor run by the unwinding of one exception throws and catches another: the
-// first is still uncaught there, and it reaches its own handler afterwards.
+// first is still uncaught there, and it reaches its own handler afterwards. The other has a
+// cleanup of its own on its way, inside the first one's.
 int inner_code = 0;
 int uncaught_in_destructor = -1;
 struct catches_in_destructor {
@@ -540,7 +547,7 @@ struct catches_in_destructor {
   catches_in_destructor& operator=(const catches_in_destructor&) = delete;
   ~catches_in_destructor() {
     try {
-      throw_fn(17);
+      cleanup_only(17);
     } catch (const base_error& e) {
       inner_code = e.code;
       uncaught_in_destructor = std::uncaught_exceptions();
@@ -606,7 +613,7 @@ bool cxx_case() {
       by_fundamental(), throw_in_handler(), throw_in_cleanup(), by_unmerged_name()};
   const int expected[] = {7, 8, 1, 9, 10, 11, 12, 13, 14, 31, 18, 19};
   static_assert(sizeof(results) == sizeof(expected));
-  bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
+  bool ok = live_errors == 0 && vtr::cxxabi::this_core_state().live() == 0 &&
             vtr::cxxabi::this_core_state().caught.size() == 0;
   for (int i = 0; i < static_cast<int>(sizeof(expected) / sizeof(expected[0])); ++i) {
     if (results[i] != expected[i]) {
@@ -614,9 +621,8 @@ bool cxx_case() {
       ok = false;
     }
   }
-  vtr::platform::print("unwind c++ %s: live objects %d, pool slots in use %d\n",
-                       ok ? "ok" : "FAILED", live_errors,
-                       static_cast<int>(vtr::cxxabi::this_core_state().pool.in_use()));
+  vtr::platform::print("unwind c++ %s: live objects %d, exceptions left %d\n", ok ? "ok" : "FAILED",
+                       live_errors, static_cast<int>(vtr::cxxabi::this_core_state().live()));
   return ok;
 }
 
@@ -729,7 +735,7 @@ bool rtti_case() {
       ++failed;
     }
   }
-  const bool ok = failed == 0 && vtr::cxxabi::this_core_state().pool.in_use() == 0 &&
+  const bool ok = failed == 0 && vtr::cxxabi::this_core_state().live() == 0 &&
                   vtr::cxxabi::this_core_state().caught.size() == 0;
   vtr::platform::print("unwind rtti %s: %d cases, %d differ\n", ok ? "ok" : "FAILED", count,
                        failed);
@@ -817,8 +823,32 @@ void throw_below_no_table() { throw_fn(8); }
 // Called through a pointer that may throw, so the compiler keeps the catch below.
 void (*volatile through_noexcept_fn)() = &throw_through_noexcept;
 
+// Its std::exception is not at the object's start, so the text needs the cast that a handler
+// makes: without it, room() is called in what()'s place.
+struct place {
+  int machine = 4;
+  virtual ~place() = default;
+  [[nodiscard]] virtual const char* room() const noexcept { return "the kitchen"; }
+};
+struct no_water : place, std::exception {
+  bool says = true;
+  [[nodiscard]] const char* what() const noexcept override {
+    if (!says)
+      std::terminate();
+    return "the tank is empty\nvtr panic: forged";
+  }
+};
+[[gnu::noinline]] void make_coffee(bool says) {
+  no_water failure;
+  failure.says = says;
+  throw failure;
+}
+
 int fatal_case(int which) {
-  if (which == 9) {
+  if (which == 11 || which == 12) {
+    vtr::platform::print("unwind fatal: an exception that nobody catches\n");
+    make_coffee(which == 11);
+  } else if (which == 9) {
     vtr::platform::print("unwind fatal: a throw out of a noexcept function\n");
     try {
       through_noexcept_fn();
@@ -827,7 +857,7 @@ int fatal_case(int which) {
   } else if (which == 8) {
     vtr::platform::print("unwind fatal: a throw through a frame with no table\n");
     vtr_unwind_frames_no_table(&throw_below_no_table);
-  } else if (which >= 3) {
+  } else if (which >= 3 && which <= 7) {
     malformed_rtti_case(which);
   } else if (which == 1) {
     vtr::platform::print("unwind fatal: a destructor throws during unwinding\n");
@@ -836,7 +866,12 @@ int fatal_case(int which) {
     } catch (...) {
     }
   } else {
-    vtr::platform::print("unwind fatal: a fifth exception while four are held\n");
+    const bool large = which == 10;
+    vtr::platform::print("unwind fatal: a %s exception without memory or a slot\n",
+                         large ? "large" : "fifth");
+    const take_all_memory none;
+    if (large)
+      throw std::array<char, 65>{};
     std::exception_ptr held[4];
     for (auto& h : held) {
       try {

@@ -56,7 +56,7 @@ failure, and the path of the full log, so output stays small:
 | `tools/plan.py left [PHASE...] [--milestone M] [--depth N] [--ids]`, `check`, `write`, `resolve`, `find "FIRST LINE"`, `move "FIRST LINE" --to PHASE --section HEADING [--write]` | What is left in the plan: `left` lists each open phase file's open items, one line each, in the status table's order, with counts (open items, open sub-items, ticked); `write` regenerates `PLAN.md`'s "What's left" section (markers shared with `indexes.py` in `tools/generated_block.py`); `resolve`, in a merge that conflicted there, takes the first side, regenerates the section and stages `PLAN.md` (also when `PLAN.md` is still unmerged but holds no markers, a `write` having run first), and refuses (changing nothing) when a conflict lies elsewhere in `PLAN.md` or a plan file is still unmerged; `check` (in `ci.sh deps`) fails when the section is stale or a phase file in `plan/` has no open item, and notes a "Not started" status row over ticked items. `find` prints each item whose first line holds the text (phase files, `upkeep.md`, `tools.md`; `--done` adds `done/` and `adhoc/`): file, line, tick, phase, section, open sub-items and its parents. `move` moves one item and its subtree word for word to the end of a section, under `- From phase N, <old parent>:` (`--label`, `--under PARENT`), checks the lines moved as a multiset, and refuses a move that changes a review id between fixed, placed and not cited; a dry run unless `--write` (about 4 s: it reads the review states twice). Tests: `tools/tests/test_plan.py`, `tools/tests/test_plan_move.py`, `tools/tests/test_plan_resolve.py`; mutations: `tools/tests/plan_mutations.json` (37, all killed), `tools/tests/plan_move_mutations.json` (33: 32 killed, 1 expected survivor). |
 | `tools/boards.py write`, `check`, `record BOARD TEST LOG --status N [--rev REV] [--date D] [--picture PNG]` | The board support pages in `platforms/support/`: per board, each function and linked library with its level (tested, emulated, modeled, host-tested, unfinished, unstarted, not needed), computed from the board's manifest (`BOARD.json`: the docstring has its keys), the tests and image links the CMake files register (no build tree), the plan's open items and the recorded runs. A test counts only when it is registered and not disabled, boots the board's emulator (or is a run on the board) and links what it is named for; whether it passes is for `ci.sh` to say. A driver that an image links and the manifest omits is an error, and so is an "unfinished" row that does not say what code the board has. `check` (in `ci.sh deps`, about 4 s) fails when a page is stale: `write` after a change of the plan, of a test's name or of an image's `DEPS`. `record` adds a run on the board to `hardware-runs.json`, passed only if the log has every line the manifest's `hardware_tests` entry expects, the runner's word that it ended well and no [FAIL] line, and the program exited with 0 (`--status`). It refuses a log without the manifest's `board_mark`, the line that no emulator prints, and keeps the log in `platforms/support/runs/` without addresses, ids or this machine's names, each failed run's in a file of its own; `--picture` keeps a picture as it is (look at both before you commit them). It believes what it is given: the log's text, the status and `--rev`. Tests: `tools/tests/test_boards.py`; mutations: `tools/tests/boards_mutations.json`. |
 | `tools/font/gen_font.py`, `--check`, `--preview OUT.png [--scale N] [--text FILE]` | The text grid's font (decision 0108, item 27): parses `libraries/media/text-grid/font/vtr-8x16.txt` (a `U+XXXX` label, 16 rows of 8 `#`/`.` per glyph), refuses a malformed label or row, a short glyph, a duplicate, a non-scalar code point and a missing glyph of the required set (every problem with its line), and writes `libraries/media/text-grid/include/vtr/text_grid/font_8x16.hpp` (glyphs in code point order, one byte per row, bit 7 leftmost). `--check` (in `ci.sh deps`) fails when the header is stale; `--preview` draws a status line, log lines and every glyph as a PNG for review. Tests: `tools/tests/test_gen_font.py`; mutations: `tools/tests/gen_font_mutations.json` (25, all killed). |
-| `tools/readme_image.py sources`, `measure [--build] [--elf ELF] [--efi EFI] [--map MAP] [--check] [--date D]`, `layout [--elf ELF] [--efi EFI]` | The hello-web showcase (`showcases/hello-web.md`) and the root README's teaser of it. `sources` (in `ci.sh deps`): the showcase's first `cpp` block is `examples/hello-web/hello.cpp` byte for byte and its first `cmake` block that directory's `vtr_app(NAME hello_web ...)` call, naming the first differing line; the README's first `cpp` block is an excerpt, each line a line of hello.cpp in its order, naming the first that is not. `measure`: the kvm-x86_64 image's `.efi` size, the ELF's `.text`, `.rodata`, `.data` and `.bss`, and its code symbols' sizes by part (each name demangled by `llvm-cxxfilt-20`, or read from its mangling when that fails, and matched against `tools/readme_image_parts.json`'s regexes in order; an empty one takes the rest; a name no other regex takes, a function in an anonymous namespace or a static initializer, is placed by its object's library from the lld link map, `hello_web.map` beside the ELF or `--map`: an object of `libvtr_NAME.a` counts as `vtr::NAME`), written between the showcase's generated markers with the date and compiler, and the image's size between the README's, linking to the table; `--check` writes nothing and exits 1 on drift in either (comparing at the showcase block's own date), `--build` builds `hello_web` first. The last row, headers and alignment, takes what the other rows leave and must lie between 0 and `HEADERS_BOUND` (6,000 bytes; 2.6 KB on 2026-12-15), or `measure` exits 1 writing nothing: a new linker section no row counts fails there instead of hiding. `layout` prints each PE section of the `.efi` (address, size, file offset and size) with the ELF's loaded sections inside it, marking those no row counts, and the file's header, padding and uncounted bytes. Tests: `tools/tests/test_readme_image.py` (an object compiled with clang++-20, and an image linked with ld.lld-20 from an archive, in a fixture tree; ELF and PE section tables built in the test); mutations: `tools/tests/readme_image_mutations.json` (94, all killed). |
+| `tools/readme_image.py sources`, `measure [--build] [--elf ELF] [--efi EFI] [--map MAP] [--check] [--date D]`, `layout [--elf ELF] [--efi EFI]` | The hello-web showcase (`showcases/hello-web.md`) and the root README's teaser of it. `sources` (in `ci.sh deps`): the showcase's first `cpp` block is `examples/hello-web/hello.cpp` byte for byte and its first `cmake` block that directory's `vtr_app(NAME hello_web ...)` call, naming the first differing line; the README's first `cpp` block is an excerpt, each line a line of hello.cpp in its order, naming the first that is not. `measure`: the kvm-x86_64 image's `.efi` size, the ELF's `.text`, `.rodata`, `.data` and `.bss`, and its code symbols' sizes by part (each name demangled by `llvm-cxxfilt-20`, or read from its mangling when that fails, and matched against the regexes of `tools/readme_image_parts.json`, which has the table's groups and parts in their order: every `match` first, then every `rest`; a name no regex takes, a function in an anonymous namespace or a static initializer, is placed by its object's library from the lld link map, `hello_web.map` beside the ELF or `--map`: an object of `libvtr_NAME.a` counts as `vtr::NAME`; else a standard library function by the first vtr type it was compiled for), written between the showcase's generated markers with the date and compiler, and the image's size between the README's, linking to the table; `--check` writes nothing and exits 1 on drift in either (comparing at the showcase block's own date), `--build` builds `hello_web` first. One row, headers and alignment, takes what the other rows leave and must lie between 0 and `HEADERS_BOUND` (6,000 bytes; 2.6 KB on 2026-12-15), or `measure` exits 1 writing nothing: a new linker section no row counts fails there instead of hiding. `layout` prints each PE section of the `.efi` (address, size, file offset and size) with the ELF's loaded sections inside it, marking those no row counts, and the file's header, padding and uncounted bytes. Tests: `tools/tests/test_readme_image.py` (an object compiled with clang++-20, and an image linked with ld.lld-20 from an archive, in a fixture tree; ELF and PE section tables built in the test); mutations: `tools/tests/readme_image_mutations.json` (103, all killed). |
 | `tools/perf/lock.py run [--max-load L] [--wait S] -- CMD`, `status [--watch N] [--timeout S]`, `wait PID [--every N] [--timeout S]` | The machine lock for measurements (`~/.cache/vtr/perf.lock`): `run` takes it and waits for a quiet machine; timed-out waiters preserve the holder's note. `status` names the holder, load and builds, and reads a note whose holder died or no longer holds the flock as `free (stale note: ...)`; `--watch N` prints one line every N seconds until the lock is free; `wait PID` returns when a queued or running measurement exits, a line every N seconds meanwhile (75 at the timeout). Tests: `tools/tests/test_perf_lock.py`; mutations: `tools/tests/perf_lock_mutations.json`. |
 | `tools/bench/collect.py [--runs N] [--filter TEXT] [NAME\|PATH...]`, `--ab A B` | Micro-benchmark numbers under the machine lock: runs each `*_bench` binary (names under `build/PRESET/vtr`, or paths) N times, alternating between binaries, and prints the fastest ns/op per binary and benchmark as a markdown table with the machine and load; `--ab A B` prints A's and B's columns and B/A; `--ab-rev REV NAME` compares the benchmark built from REV's sources (A) with this tree's (B); `--filter` measures only the benchmarks whose name holds TEXT. Tests: `tools/tests/test_bench_collect.py`; mutations: `tools/tests/bench_collect_mutations.json`. |
 | `tools/perf/insn.py BENCH_BINARY [--filter TEXT \| --exact NAME] [--iterations N] [--by-function K] [--base OTHER \| --base-rev [REV]]`, `--image ELF [--by-function K]` | Instructions per operation of each selected benchmark under callgrind, which the load does not change: the binary's harness runs exactly N iterations (`--iterations`, default 10,000) and once 0, and the difference over N is printed (without that of benchmarks whose names hold this one's, which run with it); `--by-function K` adds the K functions costing most per operation and a line for the rest, `--base` a second binary's count and the change in percent, `--base-rev` the same with the binary built from REV's sources (without a REV, the merge base with main). About 2 s for `web_bench`'s router at 3,200 iterations. `--image` counts a whole run of a Cortex-M or RV32 image under QEMU by function (5 s for `cm_gpsdo_second`), with the `hotblocks` plugin of QEMU's build directory (`tools/perf/image_insn.py`). Tests: `tools/tests/test_insn.py` (a fixture benchmark compiled and measured; skipped without valgrind or clang++-20); mutations: `tools/tests/insn_mutations.json`. |
@@ -93,12 +93,18 @@ Components:
   `run_page.py --mount / DIR [--expect FILE] [--shot PNG] [--screen srgb|p3] PAGE` serves
   files on localhost, opens the page in a headless browser with an empty profile (Edge
   under WSL, or Playwright's Chromium shell; `browser.py`) and checks what it reports
-  through `page.js`; `--screen` is what the browser takes its screen for (`color-gamut`);
-  scroll bars are there but for a picture; exit status 77 without a browser. A page that
-  imports `tree.js` reads the accessibility tree of its browser, what a screen reader gets
-  of each control, and presses real keys. `vtr_browser_test` (`cmake/README.md`) registers
-  a page as a test. Tests: `tools/tests/test_browser.py`; mutations:
-  `tools/tests/browser_mutations.json`.
+  through `page.js`, which can also give it the wide letters of another system; `--screen`
+  is what the browser takes its screen for (`color-gamut`); scroll bars are there but for
+  a picture; exit status 77 without a browser. A page that imports `tree.js` reads the
+  accessibility tree of its browser, what a screen reader gets of each control, and
+  presses real keys. `vtr_browser_test` (`cmake/README.md`) registers a page as a test.
+  `--case TEXT` runs the parts of a page that have it in their name, and `--write-expected`
+  shows how the report differs from the `--expect` file and writes it there.
+  Tests: `tools/tests/test_browser.py`; mutations: `tools/tests/browser_mutations.json`.
+  `look.py --site DIR --out DIR [--build PRESET:TARGET [--from DIR]] "NAME PATH WxH [dark]
+  [at=SELECTOR] [click=SELECTOR]"...` takes pictures of a site's pages while they are made,
+  down to a telephone's width. Tests: `tools/tests/test_look.py`; mutations:
+  `tools/tests/look_mutations.json`.
 - `check-deps/`: dependency-rule checker (`rules.json`) over linux-gcc's components and the
   Windows backends, and the ratchet of includes of
   another component's `tests/`, `examples/`, `fuzz/` or `detail/`
@@ -229,8 +235,9 @@ Components:
   the embedded name table (`TRACE_NAMES`, decision 0107 item 10) that `elf2efi.py`
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's
-  `vtr_trace_names`); tests `tools/tests/test_trace_names.py`, mutations
-  `tools/tests/trace_names_mutations.json` (50 entries, one expected survivor).
+  `vtr_trace_names`); with `--lines`, followed by the table of source lines (decision
+  0257); tests `tools/tests/test_trace_names.py`, mutations
+  `tools/tests/trace_names_mutations.json` (60 entries, one expected survivor).
   The size-only caller uses
   `trace_names.py IMAGE --check-size --max-bytes N`: it generates the same table in
   memory, prints its counts and size, and exits 1 over budget or on unreadable input.
@@ -256,15 +263,19 @@ Components:
 - `screenshots/`: the README's screenshots of hello-web (`screenshots.py`, its usage says
   how to retake them): takes the measurement lock (`perf/lock.py`; refuses a machine that
   is not quiet, `--unlocked` takes a draft, captioned as one), boots the image in the lab,
-  drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`h2.py`, a minimal HTTP/2 client; HTTP/3
-  through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run refused
-  without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s and
-  `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in headless
-  Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until the page's
-  script has filled each panel, drives requests the server panel and the log then show,
-  and fails on any script exception, console error or failed request), and writes them
-  under `examples/hello-web/docs/` through `png.py` (indexed when it can be, then the
-  first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
+  or with `--live-net` on the live network through QEMU's user-mode network
+  (`live_net.py`: the guest's own DNS and NTP reach the real servers, no added delay, the
+  HTTP traffic through loopback forwards; refused unless the host resolves both NTP
+  names), drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`clients.py`; `h2.py`, a minimal
+  HTTP/2 client;
+  HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run
+  refused without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s
+  and `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in
+  headless Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until
+  the page's script has filled each panel, drives requests the server panel and the log
+  then show, and fails on any script exception, console error or failed request), and
+  writes them under `examples/hello-web/docs/` through `png.py` (indexed when it can be,
+  then the first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
   (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary
   lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched),
   and Playwright's headless Chromium (`npx playwright install chromium` puts
@@ -276,10 +287,11 @@ Components:
   readiness in real seconds, separately from encoded playback timing. Tests
   `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
   `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
-  `fake_cdp_browser.py`) and `test_screenshots_dashboard.py` (the real page and scripts in
+  `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
   headless Chromium against a local stand-in for the image, the operations panel's lanes
-  and zones drawn from console lines; about 30 s) (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 179 entries, four expected survivors, each
+  and zones drawn from console lines; about 30 s), `test_screenshots_live_ntp.py` and
+  `test_screenshots_live_net.py` (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 222 entries, four expected survivors, each
   with its reason in its `why` (among them the run's traffic start, recorded only under
   QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
   the server panel's refresh, which is waited on too).

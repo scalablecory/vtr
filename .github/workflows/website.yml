@@ -25,9 +25,46 @@ jobs:
           shell="$HOME/.cache/ms-playwright/chromium_headless_shell-runner/chrome"
           mkdir -p "$shell"
           ln -s "$(command -v google-chrome)" "$shell/chrome-headless-shell"
-      - run: tools/check.py test website_colors_runs,website_make_test -p linux-clang
+        id: ready
+      # A test that fails hides no other's result: each of these runs once the runner is ready.
+      - run: tools/check.py test website_colors_runs,website_make_test,website_lists_make_test -p linux-clang
       - run: tools/check.py build -p wasm website
-      - run: tools/check.py test website_page_test,website_keys_test,theme_studio_page_test,theme_studio_keys_test -p wasm
+        id: site
+        if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
+      - run: tools/check.py test website_page_test,website_page_test_wide,website_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - run: tools/check.py test website_lists_test,website_lists_test_wide -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - run: tools/check.py test theme_studio_page_test,theme_studio_page_test_wide,theme_studio_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      # What only this machine can show: how the pages look with its fonts. The pages send no
+      # report, so run_page.py waits its five seconds and says that they failed.
+      - name: Take pictures of the pages
+        if: ${{ failure() && steps.site.outcome == 'success' }}
+        run: |
+          site=build/wasm/vtr/website/site/vtr
+          mkdir -p build/logs/pictures
+          picture() {
+            python3 tools/browser/run_page.py --mount /vtr "$site" --mount /vtr/ "$site/index.html" \
+              --mount /vtr/theme-studio/ "$site/theme-studio/index.html" --timeout 5 \
+              --size "$2" --shot "build/logs/pictures/$1.png" "$3" || true
+          }
+          picture first 1280x900 vtr/
+          picture first-low 1366x650 vtr/
+          picture first-whole 1280x6000 vtr/
+          picture libraries 1280x1600 vtr/libraries.html
+          picture boards 1280x1600 vtr/boards.html
+          picture studio 1366x650 vtr/theme-studio/
+          picture studio-whole 1366x1600 vtr/theme-studio/
+          fc-match system-ui && fc-match sans-serif && fc-match monospace
+          fc-list : family | sort -u > build/logs/pictures/fonts.txt
+      - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        if: ${{ failure() }}
+        with:
+          name: logs-and-pictures
+          path: build/logs
+          if-no-files-found: ignore
+          retention-days: 5
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: build/wasm/vtr/website/site/vtr

@@ -13,21 +13,22 @@ the toolchain.
 
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
 and a line in its zone, a ring while it runs, then a check or a cross. The lease and
-vtr.local's claim run at once, the claim's probes and announcement shown as they go;
-time.local and pool.ntp.org resolve to the lab's NTP servers (one chronyd on the host, at
-two addresses), their queries follow, and the clock moves from the RTC's time to NTP's,
-the times turning to UTC. Then two live-log streams stay open, pinned live at the Web
-zone's foot, while three clients send requests at once: HTTP/1.1, HTTP/2 on one TLS
+vtr.local's claim run at once, the claim's probes and announcement shown as they go.
+Taken on a live network, with no delay added: QEMU's user-mode network carries the
+image's traffic through the host's own connection, so pool.ntp.org resolves to real pool
+servers and time.home.arpa to the home network's own time server, their queries take the
+real wide-area and LAN round trips, and the clock moves from the RTC's time to NTP's, the
+times turning to UTC. Then two live-log streams stay open, pinned live at the Web zone's
+foot, while three clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS
 connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
-read, a 404, a 400 and the two failing routes with a cross. The lab's link adds about 150
-ms to each round trip, as for a client a wide-area hop away, so the TLS handshakes and the
-DNS and NTP lookups are seen in flight; a request is handled in microseconds once its head
-has arrived, so its line ends at once, and only the held `/log` streams stay live in the
-Web zone. The Network zone keeps a live line for each open connection, its protocol and
-the requests it has carried so far (four at once near the end), and the Time zone shows
+read, a 404, a 400 and the two failing routes with a cross. A request is handled in
+microseconds once its head has arrived, so its line ends at once, and only the held
+`/log` streams stay live in the Web zone. The Network zone keeps a live line for each open
+connection, its protocol and the requests it has carried so far, and the Time zone shows
 ten whole lines of NTP's queries, their offsets and the clock's moves. The status bar
-counts the operations in flight, the core's busy share (7 to 9% while the clients send)
-and the requests served. Each frame is a QMP
+counts the operations in flight, the core's busy share and the requests served. The
+user-mode network carries no multicast, so vtr.local is advertised with nobody to answer,
+and its IPv6 is QEMU's own, not the LAN's. Each frame is a QMP
 screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
 build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
 
@@ -178,7 +179,7 @@ int vtr::platform::app_main() noexcept {
     web::https{},
     web::h2{},
     web::h3{},
-    web::ntp("pool.ntp.org", {.local = "time.local"}),
+    web::ntp("pool.ntp.org", {.local = "time.home.arpa"}),
     web::stability{},
     web::metrics{},
     web::mdns("vtr"),
@@ -296,15 +297,16 @@ a check or a cross. It needs nothing more from the image than the console's line
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 
-*The dashboard in headless Chromium, served by the booted image under QEMU a few minutes
-after boot: the clock synchronized to the lab's NTP server, the stability charts' first
-averaging time (they grow one octave at a time as NTP polls every 64 s), the server's
-counters after the traffic of the event log above, the operations panel drawing the same
-lines as the display does (the held `/log` stream a live bar and row, the connections
-live in the Network zone, the requests just served checked), and the log panel's last
-lines over `/log`, the page's own polling among them. The run fails on any script error
-or failed request on the page. Taken by `tools/screenshots/screenshots.py`; the build is
-in [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
+*The dashboard in headless Chromium, served by the booted image under QEMU on the same
+live network, after the event log's traffic: the clock synchronized to its NTP sources
+(the real pool servers and the home network's own), the stability charts' first averaging
+time (they grow one octave at a time as NTP polls every 64 s), the server's counters after
+the traffic of the event log above, the operations panel drawing the same lines as the
+display does (the held `/log` stream a live bar and row, the connections live in the
+Network zone, the requests just served checked), and the log panel's last lines over
+`/log`, the page's own polling among them. The run fails on any script error or failed
+request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
+[examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`find`** shows typed path captures and typed results. The `{id}` in `/items/{id}` takes
 its type from `find`'s parameter, so `/items/abc` and `/items/-1` are answered `400 Bad
@@ -357,8 +359,9 @@ runtime for it. `[[gnu::noinline]]` keeps `take` and `fail_plain` as frames of t
 so the stack trace names them.
 
 Once captured, a trace stays with its exception through later throws and rethrows.
-The Linux host shares sixteen entries across threads and counts traces dropped when
-that table is full. Images keep one record per primary exception slot on each core.
+The Linux host shares one table across threads; it grows as needed, and a trace that finds
+no memory is counted as dropped. In an image the trace lies in memory beside its exception,
+and goes when the exception does.
 
 <img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
 
@@ -402,13 +405,14 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   `Alt-Svc: h3=":443"; ma=86400` (port 80 lists HTTP/2 too), so a browser that first
   came over TCP moves to it; an image without the option links none of QUIC, QPACK or
   HTTP/3.
-- `web::ntp("pool.ntp.org", {.local = "time.local"})`: finds independent pool servers
-  and the local chrony server through DNS, then filters, intersects, clusters and combines
-  their measurements into an ensemble clock. The dashboard reports the contributing
-  sources and their individual measurements, reach and packet counts. It keeps the clock set and
-  disciplined: a large error is stepped out, a small one slewed, and a server that refuses
-  service or disagrees with the others is replaced from the pool. In a UEFI image the
-  clock starts from the machine's real-time clock.
+- `web::ntp("pool.ntp.org", {.local = "time.home.arpa"})`: finds independent pool servers
+  and the home network's own time server (RFC 8375's `home.arpa`) through DNS, then
+  filters, intersects, clusters and combines their measurements into an ensemble clock.
+  The dashboard reports the contributing sources and their individual measurements, reach
+  and packet counts. It keeps the clock set and disciplined: a large error is stepped out,
+  a small one slewed, and a server that refuses service or disagrees with the others is
+  replaced from the pool. In a UEFI image the clock starts from the machine's real-time
+  clock.
 - `web::mdns("vtr")`: answers as `vtr.local` on the local network, and advertises the
   server through DNS-SD (`_http._tcp`, and `_https._tcp` with `web::https`), so `curl
   http://vtr.local/` works without any DNS setup.
@@ -474,41 +478,52 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,794,048 bytes**, 1,328,698 bytes of them code. Its
-zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. The file
-holds the code grouped by role, then its data, its tables and its headers:
+`hello_web.efi` for x86-64 is **1,796,608 bytes**, 1,330,890 bytes of them code. Its
+zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. Each
+byte of the file is in one row, and the rows stand in groups with their sums:
 
 | Part | Contents | Size |
 |---|---|---|
-| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
+| **Network** | | **276.0 KB** |
 | Network driver | virtio-net | 16.0 KB |
-| TCP/IP | Ethernet, ARP, IPv4, IPv6 with SLAAC, UDP, ICMP, ICMPv6, TCP | 149.7 KB |
-| Address and name services | DHCPv4 and DHCPv6 clients, DNS resolver | 64.5 KB |
-| mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 44.0 KB |
-| NTP | the pool, the clock discipline and its filter, the wall clock | 32.0 KB |
-| TLS | TLS 1.3 server, its handshake and record layer, the stream over TCP | 112.7 KB |
-| Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
+| Ethernet and IP | ARP, IPv4, IPv6 with its address configuration, ICMP, multicast groups, UDP | 92.7 KB |
+| TCP | its connections, listeners, timers and SYN cookies | 56.7 KB |
+| QUIC | the transport under HTTP/3, over UDP | 110.5 KB |
+| **Security** | | **199.5 KB** |
+| TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 116.2 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
-| HTTP/3 | QUIC transport, HTTP/3 server, QPACK | 176.5 KB |
-| HTTP/2 | HTTP/2 server, HPACK | 79.5 KB |
-| HTTP | HTTP/1.1 server, URI parsing | 110.5 KB |
+| Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
+| **HTTP** | | **258.1 KB** |
+| HTTP/1.1 | its server and parser, compiled twice: over TCP and over TLS | 101.0 KB |
+| HTTP/2 | its server, HPACK | 80.0 KB |
+| HTTP/3 | its server, QPACK | 59.4 KB |
+| Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.6 KB |
+| **Addresses, names and time** | | **162.9 KB** |
+| DHCP | clients for IPv4 and IPv6, and the link-local address taken without a server | 52.4 KB |
+| DNS | the resolver | 15.4 KB |
+| mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 49.2 KB |
+| NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 45.9 KB |
+| **Application** | | **309.3 KB** |
+| Web framework | routing, parameter binding, error pages, the host's services | 170.3 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.0 KB |
-| The web framework | routing, parameter binding, error pages, the host's services | 169.0 KB |
-| Event log and screen | the log, its serial and screen sinks, the text grid and font | 65.2 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 34.4 KB |
-| Runtime | cooperative executor, allocators and pools, buffers, entropy, clocks, number formatting | 51.5 KB |
-| Other | sorting, memory copies, compiler support | 69.6 KB |
-| Code outside the symbols | alignment between functions, code with no symbol size | 10.1 KB |
-| Read-only data | constants, strings, tables, the font | 144.6 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 178.2 KB |
-| Data | initialized variables | 26.2 KB |
-| Function names (stack traces) | the name table elf2efi.py appends (`.vtrn`) | 75.8 KB |
+| Event log | the log, its sinks, and how a line is written | 64.8 KB |
+| Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 44.2 KB |
+| **C++ and the machine** | | **367.9 KB** |
+| Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
+| Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 46.7 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 36.0 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 178.7 KB |
+| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 76.2 KB |
+| **The rest of the file** | | **222.9 KB** |
+| Read-only data | constants, strings, tables, the font | 144.7 KB |
+| Data | initialized variables | 26.1 KB |
 | Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.6 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 3.0 KB |
-| **Total** | | **1,794.0 KB** |
+| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 12.2 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.3 KB |
+| **Total** | | **1,796.6 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
-is **353,792 bytes**.
+is **355,328 bytes**.
 
 These figures were measured on 2026-12-25 by `tools/readme_image.py`, from the symbol
 table of the kvm-x86_64 build (Clang 20), with every option above selected.
@@ -520,12 +535,10 @@ Multitasking is cooperative, written as C++ coroutines.
 
 Part by part:
 
-- **The protocols** are most of the code: TCP/IP, TLS and its cryptography and X.509,
-  HTTP/1.1, HTTP/2, HTTP/3 with QUIC, the address and name services, mDNS and NTP: ten of
-  the table's rows, about two thirds of the code when measured on 2026-12-15. HTTP/3
+- **The protocols**, the table's first four groups, are about two thirds of the code. HTTP/3
   brings a second instance of the TLS server, over QUIC's handshake transport, which is
-  most of the TLS row's growth since then.
-- **Unwind tables**, about as large as TCP/IP or TLS, are what exceptions cost. Every
+  most of the TLS row's growth since 2026-12-15.
+- **Unwind tables**, larger than any protocol's row, are what exceptions cost. Every
   function has an entry, so an exception can unwind through it and a stack trace can walk
   it, in every build, the image included.
 - **Function names** are the table the error page's stack traces read their names from;

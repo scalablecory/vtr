@@ -1,6 +1,7 @@
 """Starts http2_first (the command given) and asks it with curl, over HTTP/2 and HTTP/1.1:
 the reading and a short log, one log by both versions, a large log beside the reading on
 one connection, what is not there, and an HTTP/1.1 client at the HTTP/2 port."""
+import json
 import subprocess
 import sys
 
@@ -49,7 +50,8 @@ try:
         _, out = curl('--http2-prior-knowledge', '-X', method, '-w',
                       '  %{response_code} %{header_json}\n', '-o', '/dev/null', h2 + path)
         status, fields = out.strip().split(' ', 1)
-        allow = ' allow: GET' if '"allow"' in fields else ''
+        allowed = json.loads(fields).get('allow')
+        allow = ' allow: ' + ', '.join(allowed) if allowed else ''
         print(f'  {status}{allow}')
 
     print('HTTP/1.1 GET /reading at the HTTP/2 port')

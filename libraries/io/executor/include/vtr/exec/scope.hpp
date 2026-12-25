@@ -13,7 +13,7 @@
 // requests cancellation, so its other children see the token requested and end early;
 // join still waits until every child has ended (cancellation is not reclamation), then
 // rethrows that first exception. Each later exception is counted in failures_dropped()
-// and released at once, so a scope holds at most one exception slot of the core's pool.
+// and released at once, so a scope holds at most one exception.
 // The token stays requested after a failure: a child spawned later sees it.
 #pragma once
 

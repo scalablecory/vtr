@@ -1,3 +1,4 @@
+the letters are those of the address: true
 lines to choose: 15
 at first: Pause, answer: ""
 a line: screen.png, dimmed: true, rows left bright: 4, says HTTP/3: true, its size: true
@@ -24,6 +25,10 @@ a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&made=7
 320 wide: no wider than the window: true
 a line there: its words come after it: true, with the rows: true, the screen in sight: true
 wide again: under the screen: true, without the rows: true
+the sizes 1280 wide: bars: true, long enough: true, uneven: false, cut: none
+the sizes 700 wide: bars: true, long enough: true, uneven: false, cut: none
+the sizes 390 wide: bars: true, long enough: true, uneven: false, cut: none
+the sizes 320 wide: bars: true, long enough: true, uneven: false, cut: none
 windows: 108, one column and two columns, wrong: none
 asked for beyond its own folder: none
 links of its own: some: true, broken: none

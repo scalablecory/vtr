@@ -27,7 +27,9 @@ instead of only at reviews.
   a message to each worker; what must never be broken goes into a tool. A running agent may
   still have the worker file of its start: send it a new rule once, for its `build/brief.md`.
 - **Show the owner early.** A guide's first program, a page or a picture goes to them as a
-  rough version, before the work around it is finished. It blocks nothing.
+  rough version, before the work around it is finished. It blocks nothing. What nobody
+  asked for by name goes to them as one sentence before it is built: what a person comes
+  to it for.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order or, when that collides with a running
   worker's files, work in an area no worker touches (the header splits of
@@ -105,7 +107,9 @@ design choice in it skips this.
   runner (`interop-runner` label, 40 Docker cases, about 15 minutes) runs it once, on
   linux-gcc. A pay-for-use brief names both programs to measure: one that uses the changed
   code without the optional feature, and one that links the feature without using the
-  changed code. Where the brief departs from a plan sub-item's text, it says which wins.
+  changed code. A brief quotes the plan item's own condition and does not put it in other
+  words, and asks for a number of things ("two or three") only when each is known to be
+  wanted. Where the brief departs from a plan sub-item's text, it says which wins.
   It quotes a decision's failure-path consequences (what is announced or refused when a
   resource is refused at start), and names where out-of-tree test tools are installed
   (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change

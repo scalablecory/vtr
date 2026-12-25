@@ -129,9 +129,8 @@ if(VTR_FREESTANDING)
     set_tests_properties(freestanding_link_probe_no_gc PROPERTIES
       LABELS "build-target:freestanding_link_probe" TIMEOUT 60)
   endif()
-  # The C++ runtime's per-core state (cxxabi's exception pool and caught stack, and on
-  # Arm its stack of running cleanups) stays within cxxabi_core_state_bytes for each core
-  # the toolchain's VTR_ALLOC_MAX_CPUS allows.
+  # The C++ runtime's per-core state (cxxabi's exception slots and list heads) stays
+  # within cxxabi_core_state_bytes for each core the toolchain's VTR_ALLOC_MAX_CPUS allows.
   set(cxxabi_core_state_bytes 896)
   set(cxxabi_cores 1)
   if(CMAKE_CXX_FLAGS MATCHES "-DVTR_ALLOC_MAX_CPUS=([0-9]+)")
@@ -147,9 +146,9 @@ if(VTR_FREESTANDING)
   # The DWARF unwinder and the C++ runtime on real frames (decision 0096 item 2): a
   # backtrace, a two-phase raise, a forced unwind and an unhandled raise on the image's
   # own tables, then C++ throw and catch and the RTTI case table; more images, built from
-  # the same file, each end in a panic (std::terminate; the exception pool's exhaustion;
-  # each bound of the type-info walk; a cast of an object with no vtable; a throw through
-  # a frame with no table; a throw out of a noexcept function).
+  # the same file, each end in a panic (std::terminate; an exception with neither memory
+  # nor a slot; each bound of the type-info walk; a cast of an object with no vtable; a
+  # throw through a frame with no table; a throw out of a noexcept function).
   if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(x86_64|aarch64|riscv32|arm)$")
     set(frames_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/unwind_frames.cpp)
     # The frame with no unwind entry (tools/footprint/unwind_exempt.json lists it).
@@ -158,39 +157,60 @@ if(VTR_FREESTANDING)
       # exceptions-off: the case under test is a frame the compiler gave no unwind table.
       "-fno-exceptions;-fno-asynchronous-unwind-tables;-fno-unwind-tables")
     set(frames_sources ${frames_source} ${no_table_source})
-    vtr_image(NAME unwind_frames SOURCES ${frames_sources} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    vtr_image(NAME unwind_frames SOURCES ${frames_sources}
+      DEPS ${VTR_PLATFORM} unwind cxxabi allocators)
     vtr_qemu_test(NAME unwind_frames_qemu IMAGE unwind_frames TIMEOUT 60
       EXPECT "unwind backtrace ok" "unwind raise ok" "unwind forced ok"
              "unwind end of stack ok" "unwind c\\+\\+ ok" "unwind rtti ok"
              "unwind lsda bounds ok" "unwind no table ok" "unwind frames ok")
     set_property(TEST unwind_frames_qemu APPEND PROPERTY LABELS "build-target:unwind_frames")
-    foreach(fatal IN ITEMS "terminate|1|std::terminate" "exhaust|2|exception pool exhausted"
+    foreach(fatal IN ITEMS "terminate|1|std::terminate"
+        "exhaust|2|no memory for an exception, and every slot is taken"
+        "large|10|no memory for an exception too large for a slot"
         "rtti_depth|3|malformed type-info: bases nested past max_class_depth"
         "rtti_visits|4|malformed type-info: a walk past max_class_visits"
         "rtti_bases|5|malformed type-info: more than max_direct_bases bases"
         "rtti_null_base|6|malformed type-info: a null base"
         "rtti_no_vtable|7|malformed type-info: an object with a null vtable"
-        "no_table|8|std::terminate" "noexcept|9|std::terminate")
+        "no_table|8|std::terminate" "noexcept|9|std::terminate"
+        "uncaught|11|std::terminate" "uncaught_what|12|std::terminate")
       string(REPLACE "|" ";" parts "${fatal}")
       list(GET parts 0 name)
       list(GET parts 1 number)
       list(GET parts 2 message)
       vtr_image(NAME unwind_frames_${name} SOURCES ${frames_sources}
-        DEPS ${VTR_PLATFORM} unwind cxxabi)
+        DEPS ${VTR_PLATFORM} unwind cxxabi allocators)
       target_compile_definitions(unwind_frames_${name} PRIVATE VTR_UNWIND_FRAMES_FATAL=${number})
+      set(said)
+      if(name STREQUAL "uncaught") # one line, whatever the text holds
+        set(said "uncaught [N0-9_A-Z]*8no_waterE: the tank is empty\\?vtr panic: forged\\r?\\n")
+      endif()
       vtr_qemu_test(NAME unwind_frames_${name}_qemu IMAGE unwind_frames_${name} TIMEOUT 60
-        ARGS --expect-status 35 EXPECT "unwind fatal: " "vtr panic: ${message}")
+        ARGS --expect-status 35 EXPECT "unwind fatal: " ${said} "vtr panic: ${message}")
       set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
         "build-target:unwind_frames_${name}")
     endforeach()
     # An image's own code in an interrupt handler (each HAL's interrupt_hook.hpp): the hook
-    # runs on its timer interrupt and backtraces from there; the second image throws from
-    # the hook, which is noexcept, into std::terminate.
+    # runs on its timer interrupt and backtraces from there, and prints the trace that goes
+    # on into the code it interrupted; the second image throws from the hook, which is
+    # noexcept, into std::terminate.
     set(hook_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/interrupt_hook.cpp)
     vtr_image(NAME interrupt_hook SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
+    # On Arm the callers of interrupted code are marked as possibly wrong. On a Cortex-M,
+    # whose lr is not 0 at reset, the trace ends with the reset handler all the same.
+    set(hook_trace "#0 0x[0-9a-f]+ +.*on_interrupt\\(\\)"
+      "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\) +[a-z(]" "#[0-9]+ 0x[0-9a-f]+ .*wait_for_hook\\(\\)"
+      "#[0-9]+ 0x[0-9a-f]+ .*app_main\\(\\)")
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(aarch64|arm)$")
+      list(APPEND hook_trace "\\(interrupted\\).*\n.*\\(the next lines can be wrong: ")
+    endif()
+    if(CMAKE_SYSTEM_PROCESSOR STREQUAL "arm")
+      list(APPEND hook_trace "reset\\(\\).*\n.*the trace ends")
+    endif()
     vtr_qemu_test(NAME interrupt_hook_qemu IMAGE interrupt_hook TIMEOUT 60
       EXPECT "interrupt hook ok" "interrupt hook backtrace ok" "interrupt hook other line ok"
-             "interrupt hook done")
+             "interrupt hook done"
+      SYMBOLIZED ${hook_trace})
     set_property(TEST interrupt_hook_qemu APPEND PROPERTY LABELS "build-target:interrupt_hook")
     vtr_image(NAME interrupt_hook_throw SOURCES ${hook_source} DEPS ${VTR_PLATFORM} unwind cxxabi)
     target_compile_definitions(interrupt_hook_throw PRIVATE VTR_INTERRUPT_HOOK_THROW=1)
@@ -205,6 +225,15 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME clock_contract_qemu IMAGE clock_contract TIMEOUT 60
       EXPECT "clock contract ok")
     set_property(TEST clock_contract_qemu APPEND PROPERTY LABELS "build-target:clock_contract")
+    # Nothing in it throws, so it carries nothing that raises or prints an exception. (GCC,
+    # which builds the 32-bit images, adds a throw: a `new T[n]` whose size overflows.)
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(riscv32|arm)$")
+      add_test(NAME clock_contract_no_throw_footprint COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:clock_contract>
+        --forbid "vtr_print_exception|__cxa_throw|vtr::cxxabi::put")
+      set_tests_properties(clock_contract_no_throw_footprint PROPERTIES
+        LABELS "footprint;build-target:clock_contract" TIMEOUT 60)
+    endif()
     # charconv's doubles on the image's arithmetic (soft float and libgcc's 64-bit
     # division on RV32 and Cortex-M), against answers from exact rationals made at build
     # time (tests/freestanding/charconv_cases.py).
@@ -236,6 +265,10 @@ if(VTR_FREESTANDING)
       set(hook_aliases --alias vtr_cm_route_system=vtr_cm_unexpected
         --alias vtr_cm_route_irq=vtr_cm_irq)
     endif()
+    # A board whose panic prints no trace links print_trace only for a caller of it.
+    if(CMAKE_SYSTEM_PROCESSOR MATCHES "^(riscv32|arm)$")
+      list(APPEND hook_aliases --forbid "print_trace|vtr_interrupted_frames")
+    endif()
     add_test(NAME interrupt_hook_unused_footprint COMMAND ${Python3_EXECUTABLE}
       ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:unwind_frames> ${hook_aliases})
     set_tests_properties(interrupt_hook_unused_footprint PROPERTIES
@@ -251,9 +284,8 @@ if(VTR_FREESTANDING)
 
     # Exceptions across co_await on the in-tree runtime (decision 0096 items 5, 6 and 16):
     # a chain of awaits, when_all, a task_scope with a throwing child, exec::when_all with a
-    # cancel source, exception_ptrs held
-    # across a suspension, cancellation as a value; two more images end in their panics
-    # (a spawned task's escaping exception, and the exception pool's exhaustion). Each links
+    # cancel source, exception_ptrs held across a suspension, cancellation as a value; one
+    # more image ends in its panic (a spawned task's escaping exception). Each links
     # throw-trace's capture: the chain case prints its exception's awaited frames (decision
     # 0107 item 3), which the offline symbolizer names from the ELF.
     set(coro_ex_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/coro_exceptions.cpp)
@@ -280,9 +312,7 @@ if(VTR_FREESTANDING)
              "coro scope ok" "coro join ok" "coro held ok" "coro cancel ok" "coro exceptions ok"
       SYMBOLIZED ${coro_chain_names})
     set_property(TEST coro_exceptions_qemu APPEND PROPERTY LABELS "build-target:coro_exceptions")
-    foreach(fatal IN ITEMS
-        "detached|1|exception escaped the detached task image_worker \\("
-        "exhaust|2|exception pool exhausted")
+    foreach(fatal IN ITEMS "detached|1|exception escaped the detached task image_worker \\(")
       string(REPLACE "|" ";" parts "${fatal}")
       list(GET parts 0 name)
       list(GET parts 1 number)
@@ -307,6 +337,45 @@ if(VTR_FREESTANDING)
         "build-target:coro_exceptions_${name}")
     endforeach()
 
+    # throw_trace::print on a board's console (decision 0257), and what print_uncaught adds to
+    # the panic of a detached task and of a noexcept function. A UEFI image names its frames,
+    # with files and lines; the others print addresses.
+    foreach(fatal detached terminate)
+      set(number 1)
+      set(panic "exception escaped the detached task night_shift")
+      if(fatal STREQUAL "terminate")
+        set(number 2)
+        set(panic "std::terminate")
+      endif()
+      vtr_image(NAME throw_print_${fatal} SOURCES tests/freestanding/throw_print.cpp
+        DEPS ${VTR_PLATFORM} unwind cxxabi core coro throw-trace)
+      vtr_throw_trace(throw_print_${fatal})
+      target_compile_definitions(throw_print_${fatal} PRIVATE VTR_THROW_PRINT_FATAL=${number})
+      if(VTR_PLATFORM MATCHES "-uefi$")
+        set(at_shelf "#[0-9] shop::read_shelf\\(\\) at throw_print.cpp:30")
+        set(at_count "#[0-9] shop::count\\(...\\) at throw_print.cpp:38")
+        set(waits "  task shop::night_shift\\(\\)")
+      else()
+        set(at_shelf "#0 0x[0-9a-f]+")
+        set(at_count "\\nint\\r?\\n(image: [^\\n]*\\n)?  #0 0x[0-9a-f]+")
+        set(waits "#[0-9]+ 0x[0-9a-f]+ \\(awaited\\)")
+      endif()
+      set(ends "terminate, with this exception:" "vtr panic: ${panic}")
+      if(fatal STREQUAL "detached")
+        list(APPEND ends "${waits}")
+      else()
+        list(APPEND ends "slots taken: 4")
+      endif()
+      vtr_qemu_test(NAME throw_print_${fatal}_qemu IMAGE throw_print_${fatal} TIMEOUT 60
+        ARGS --expect-status 35
+        EXPECT "shop::closed: no flour\\r?\\n    and no eggs" "caused by vtr::io_failure: "
+          "${at_shelf}" "\\[shop::closed: no flour\\]\\r?\\n\\[    and no eggs\\]\\r?\\nlines taken: 2"
+          "${at_count}" "  \\(no trace\\)" "no C\\+\\+ exception"
+          "throw print ok" ${ends})
+      set_property(TEST throw_print_${fatal}_qemu APPEND PROPERTY LABELS
+        "build-target:throw_print_${fatal}")
+    endforeach()
+
     # A cause's trace (decision 0107 item 8): two wraps by std::throw_with_nested, each
     # level's trace found through throw-trace's capture and printed.
     vtr_image(NAME throw_causes SOURCES tests/freestanding/throw_causes.cpp
@@ -314,60 +383,26 @@ if(VTR_FREESTANDING)
     target_link_libraries(throw_causes PRIVATE vtr::throw-trace-capture)
     vtr_qemu_test(NAME throw_causes_qemu IMAGE throw_causes TIMEOUT 60
       EXPECT "causes: three traces" "causes: each named by its class"
-             "causes: pool empty after the handler" "throw causes ok")
+             "causes: none left after the handler" "throw causes ok")
     set_property(TEST throw_causes_qemu APPEND PROPERTY LABELS "build-target:throw_causes")
-    if(VTR_BUILD_TESTS) # Exception lifetime test compositions.
-      vtr_image(NAME throw_default_lifetime SOURCES tests/freestanding/throw_causes.cpp
-        DEPS ${VTR_PLATFORM} unwind cxxabi core throw-trace)
-      target_link_libraries(throw_default_lifetime PRIVATE vtr::throw-trace-capture)
-      target_compile_definitions(throw_default_lifetime PRIVATE VTR_THROW_DEFAULT_LIFETIME=1)
-      vtr_qemu_test(NAME throw_default_lifetime_qemu IMAGE throw_default_lifetime TIMEOUT 60
-        EXPECT "causes: default lifetime survives later throws" "throw causes ok")
-      set_property(TEST throw_default_lifetime_qemu APPEND PROPERTY LABELS
-        "build-target:throw_default_lifetime")
+    # Many exceptions held at once, a large one, and none of the image's memory left
+    # (decision 0257 item 18), each with its trace.
+    vtr_image(NAME throw_lifetime SOURCES tests/freestanding/throw_lifetime.cpp
+      DEPS ${VTR_PLATFORM} unwind cxxabi core allocators throw-trace)
+    target_link_libraries(throw_lifetime PRIVATE vtr::throw-trace-capture)
+    vtr_qemu_test(NAME throw_lifetime_qemu IMAGE throw_lifetime TIMEOUT 60
+      EXPECT "throw lifetime ok")
+    set_property(TEST throw_lifetime_qemu APPEND PROPERTY LABELS "build-target:throw_lifetime")
 
-      # Lifetime stress has its own typed five-slot runtime; every other image keeps four.
-      add_library(vtr_throw_trace_stress_capture STATIC libraries/core/throw-trace/src/capture.cpp)
-      target_include_directories(vtr_throw_trace_stress_capture PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/libraries/core/throw-trace/include)
-      target_link_libraries(vtr_throw_trace_stress_capture PUBLIC vtr_cxxabi_stress
-        PRIVATE vtr_warnings vtr_profile)
-      target_compile_definitions(vtr_throw_trace_stress_capture PRIVATE VTR_CXXABI_STRESS=1)
-      target_link_options(vtr_throw_trace_stress_capture INTERFACE
-        LINKER:--wrap=__cxa_throw LINKER:--wrap=__cxa_allocate_exception)
-      vtr_image(NAME throw_lifetime SOURCES tests/freestanding/throw_lifetime.cpp
-        DEPS ${VTR_PLATFORM} unwind cxxabi-stress core)
-      target_include_directories(throw_lifetime PRIVATE
-        ${CMAKE_CURRENT_SOURCE_DIR}/libraries/core/throw-trace/include)
-      target_link_libraries(throw_lifetime PRIVATE vtr_throw_trace_stress_capture)
-      vtr_qemu_test(NAME throw_lifetime_qemu IMAGE throw_lifetime TIMEOUT 60
-        EXPECT "throw lifetime ok")
-      set_property(TEST throw_lifetime_qemu APPEND PROPERTY LABELS "build-target:throw_lifetime")
-      foreach(both IN ITEMS 0 1)
-        add_test(NAME throw_lifetime_runtime_selection_${both} COMMAND ${CMAKE_COMMAND}
-          -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR} -DVTR_BOTH_RUNTIMES=${both}
-          -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/runtime_selection_refused.cmake)
-        set(expected_selection "runtime selection ok")
-        if(both)
-          set(expected_selection "an image must select exactly one cxxabi runtime")
-        endif()
-        set_tests_properties(throw_lifetime_runtime_selection_${both} PROPERTIES TIMEOUT 60
-          PASS_REGULAR_EXPRESSION "${expected_selection}" LABELS "build-nothing")
-      endforeach()
-      get_filename_component(lifetime_toolchain "${CMAKE_TOOLCHAIN_FILE}" ABSOLUTE
-        BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}")
-      add_test(NAME throw_lifetime_without_tests COMMAND ${CMAKE_COMMAND}
-        -DVTR_ROOT=${CMAKE_CURRENT_SOURCE_DIR}
-        -DVTR_TEST_BINARY=${CMAKE_CURRENT_BINARY_DIR}/lifetime_without_tests
-        -DVTR_TOOLCHAIN=${lifetime_toolchain}
-        -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/freestanding/lifetime_without_tests.cmake)
-      set_tests_properties(throw_lifetime_without_tests PROPERTIES TIMEOUT 60
-        PASS_REGULAR_EXPRESSION "no-tests lifetime selection ok" LABELS "build-nothing")
-    endif()
+    # <stdexcept> in an image (decision 0257 items 16 and 17).
+    vtr_image(NAME std_errors SOURCES tests/freestanding/std_errors.cpp
+      DEPS ${VTR_PLATFORM} cxxabi core allocators)
+    vtr_qemu_test(NAME std_errors_qemu IMAGE std_errors TIMEOUT 60 EXPECT "std errors ok")
+    set_property(TEST std_errors_qemu APPEND PROPERTY LABELS "build-target:std_errors")
 
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several
-    # connections at once within the exception pool. Not on the constrained profiles,
+    # connections at once. Not on the constrained profiles,
     # which have no network (and no memchr for http's parser).
     if(NOT VTR_PLATFORM MATCHES "^(mps2-an505|riscv32-virt)$")
       vtr_image(NAME http_exceptions SOURCES tests/freestanding/http_exceptions.cpp

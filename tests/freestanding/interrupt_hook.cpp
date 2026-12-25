@@ -14,12 +14,13 @@
 // - SSE (x86-64): a timer interrupt in an assembly spin holding xmm0 and a non-default
 //   MXCSR leaves both as they were though the hook writes xmm0, and the hook sees the
 //   default MXCSR;
-// - backtrace: _Unwind_Backtrace from inside the hook. On the DWARF targets the walk ends
-//   cleanly at HAL code with no unwind entry: on x86-64 and AArch64 four frames, the
-//   trace function, the hook, the route and the entry stub; on RV32 three, the trace
-//   function, the hook and the switch to the interrupted stack. On Cortex-M it crosses
-//   the EXC_RETURN (libraries/core/unwind's ehabi_exception.hpp) into the interrupted
-//   function, found at the interrupted pc, and goes on to its caller and up.
+// - backtrace: _Unwind_Backtrace from inside the hook goes through the interrupt into the
+//   code that it interrupted, found at the interrupted pc, and on to its callers: on
+//   Cortex-M over the EXC_RETURN (libraries/core/unwind's ehabi_exception.hpp), on the
+//   others by the HAL's table (interrupted_frames.cpp), which platform::print_trace links.
+//   The hook prints that trace too, whose functions the QEMU test looks for by name;
+// - registers (not Cortex-M): the walk finds in the interrupted code the values of the
+//   registers that a function keeps for its caller.
 // On RV32 the image also reports how much of the 2 KiB trap stack the trap used (the hook
 // runs on the interrupted stack, so a backtrace there leaves the trap stack untouched).
 //
@@ -148,7 +149,40 @@ reason record_frame(context* frame, void* argument) noexcept {
 void (*volatile throw_fn)() = &throw_in_handler;
 #endif
 
+#if !defined(__arm__)
+// The registers that a walk needs of interrupted code, by the DWARF numbers of the psABIs:
+// those that a function keeps for its caller, and the one with the return address.
+#if defined(__x86_64__)
+constexpr int kept[] = {3, 6, 12, 13, 14, 15}; // rbx, rbp, r12 to r15
+#elif defined(__aarch64__)
+constexpr int kept[] = {19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 30}; // x19 to x28, lr
+#else
+constexpr int kept[] = {8, 9, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 1}; // s0 to s11, ra
+#endif
+constexpr int kept_count = sizeof kept / sizeof kept[0];
+volatile bool look_at_registers = false;
+word found[kept_count];
+word found_sp;
+
+reason record_registers(context* frame, void*) noexcept {
+  int interrupted = 0;
+  (void)_Unwind_GetIPInfo(frame, &interrupted);
+  if (interrupted == 0)
+    return reason::no_reason;
+  for (int i = 0; i < kept_count; ++i)
+    found[i] = static_cast<word>(_Unwind_GetGR(frame, kept[i]));
+  found_sp = static_cast<word>(_Unwind_GetCFA(frame));
+  return reason::end_of_stack;
+}
+#endif
+
 [[gnu::noinline]] void on_interrupt() noexcept {
+#if !defined(__arm__)
+  if (look_at_registers) {
+    look_at_registers = false;
+    (void)_Unwind_Backtrace(&record_registers, nullptr);
+  }
+#endif
   const unsigned calls = hook_calls;
   hook_calls = calls + 1;
 #if defined(VTR_INTERRUPT_HOOK_SYSTICK)
@@ -164,6 +198,9 @@ void (*volatile throw_fn)() = &throw_in_handler;
   in_handler = running_in_handler();
 #if defined(VTR_INTERRUPT_HOOK_THROW)
   throw_fn();
+#else
+  vtr::platform::print_trace();
+  vtr::platform::print("the trace ends\n");
 #endif
   trace_from_hook();
   sink = sink + 1; // not a tail call
@@ -226,29 +263,34 @@ volatile std::byte* trap_stack_bottom() noexcept {
   // pcs[0] is in trace_from_hook; pcs[1] returns into the hook, pcs[2] into the route.
   bool ok =
       trace_reason == reason::end_of_stack && log.count >= 3 && log.pcs[1] == return_into_hook;
+  int next = 2; // the first frame past the hook's caller
 #if defined(VTR_UNWIND_EHABI)
   // GCC may tail-call the hook from the route, which then leaves no frame: the hook
   // returns straight to the EXC_RETURN value.
-  int next = 2;
   if (!ehabi::exception_return(return_into_route)) {
     ok = ok && log.pcs[2] == return_into_route;
     next = 3;
   }
-  // Past the EXC_RETURN: the interrupted pc in wait_for_hook (looked up at the pc), then
-  // its return into the caller.
-  const auto interrupted = reinterpret_cast<word>(_Unwind_FindEnclosingFunction(
-      reinterpret_cast<void*>(static_cast<std::uintptr_t>(log.pcs[next])))); // NOLINT
-  ok = ok && log.count >= next + 2 &&
-       interrupted == (reinterpret_cast<word>(&wait_for_hook) & ~word{1}) &&
-       log.before[next] == 1 && log.before[next - 1] == 0 && log.pcs[next + 1] == return_into_main;
-#elif defined(__riscv)
-  // The third frame is the HAL's switch to the interrupted stack, with no unwind entry:
-  // the walk ends there.
-  ok = ok && log.pcs[2] == return_into_route && log.count == 3;
 #else
-  // The fourth frame is the HAL's entry stub, with no unwind entry: the walk ends there.
-  ok = ok && log.pcs[2] == return_into_route && log.count == 4;
+  ok = ok && log.pcs[2] == return_into_route;
+  next = 3;
 #endif
+  // The HAL's own frames, none of them interrupted, and then the one that was. It is
+  // wait_for_hook or, where that waits in the idle source, a function that it called: the
+  // walk comes back through wait_for_hook to the caller, and no second frame is marked.
+  const int most = log.count < 16 ? log.count : 16;
+  while (next < most && log.before[next] == 0) {
+    ++next;
+  }
+  ok = ok && next < most && next <= 5;
+  bool back_in_main = false;
+  int deeper = 0;
+  for (int i = next + 1; i < most && !back_in_main; ++i) {
+    back_in_main = log.pcs[i] == return_into_main;
+    ok = ok && log.before[i] == 0;
+    ++deeper;
+  }
+  ok = ok && back_in_main && deeper <= 3;
   vtr::platform::print("interrupt hook backtrace %s: %d frames, reason %d\n", ok ? "ok" : "FAILED",
                        log.count, static_cast<int>(trace_reason));
   if (!ok) {
@@ -285,6 +327,89 @@ volatile std::byte* trap_stack_bottom() noexcept {
 #endif
   return ok;
 }
+
+#if !defined(__arm__)
+// The timer, armed directly, interrupts an assembly spin that holds 1, 2, 3 and so on in the
+// registers `kept`: the walk from the hook finds each of them, and the spin's stack pointer.
+[[maybe_unused]] bool registers_case() {
+  const unsigned calls = hook_calls;
+  look_at_registers = true;
+  word sp = 0;
+#if defined(__x86_64__)
+  vtr::x86_64::cpu::wrmsr(0x6e0, vtr::x86_64::cpu::rdtsc() + 10'000'000);
+  asm volatile("push %%rbp\n\t"
+               "mov $1, %%rbx\n\t"
+               "mov $2, %%rbp\n\t"
+               "mov $3, %%r12\n\t"
+               "mov $4, %%r13\n\t"
+               "mov $5, %%r14\n\t"
+               "mov $6, %%r15\n\t"
+               "mov %%rsp, %[sp]\n\t"
+               "mov $200000000, %%ecx\n"
+               "1:\n\t"
+               "pause\n\t"
+               "cmpl %%eax, (%%rdx)\n\t"
+               "jne 2f\n\t"
+               "dec %%ecx\n\t"
+               "jnz 1b\n"
+               "2:\n\t"
+               "pop %%rbp"
+               : [sp] "=&S"(sp)
+               : "a"(calls), "d"(&hook_calls)
+               : "rbx", "r12", "r13", "r14", "r15", "ecx", "cc", "memory");
+#elif defined(__aarch64__)
+  vtr::aarch64::cpu::timer_set_compare(vtr::aarch64::cpu::counter() + 1'000'000);
+  vtr::aarch64::cpu::timer_control(vtr::aarch64::cpu::timer_enable);
+  asm volatile("mov x19, #1\n\tmov x20, #2\n\tmov x21, #3\n\tmov x22, #4\n\tmov x23, #5\n\t"
+               "mov x24, #6\n\tmov x25, #7\n\tmov x26, #8\n\tmov x27, #9\n\tmov x28, #10\n\t"
+               "mov x30, #11\n\t"
+               "mov %[sp], sp\n\t"
+               "mov w2, #200000000 & 0xffff0000\n"
+               "1:\n\t"
+               "ldr w3, [%[now]]\n\t"
+               "cmp w3, %w[was]\n\t"
+               "b.ne 2f\n\t"
+               "subs w2, w2, #1\n\t"
+               "b.ne 1b\n"
+               "2:"
+               : [sp] "=&r"(sp)
+               : [was] "r"(calls), [now] "r"(&hook_calls)
+               : "x2", "x3", "x19", "x20", "x21", "x22", "x23", "x24", "x25", "x26", "x27", "x28",
+                 "x30", "cc", "memory");
+#else
+  // QEMU virt's CLINT: mtimecmp and mtime (platforms/riscv32-virt).
+  auto* const compare = reinterpret_cast<volatile std::uint32_t*>(0x0200'4000);          // NOLINT
+  const auto* const time = reinterpret_cast<const volatile std::uint32_t*>(0x0200'bff8); // NOLINT
+  compare[1] = 0xffff'ffff;
+  compare[0] = time[0] + 100'000; // mtime is young: its low word does not wrap here
+  compare[1] = time[1];
+  asm volatile("li s0, 1\n\tli s1, 2\n\tli s2, 3\n\tli s3, 4\n\tli s4, 5\n\tli s5, 6\n\t"
+               "li s6, 7\n\tli s7, 8\n\tli s8, 9\n\tli s9, 10\n\tli s10, 11\n\tli s11, 12\n\t"
+               "li ra, 13\n\t"
+               "mv %[sp], sp\n\t"
+               "li a2, 200000000\n"
+               "1:\n\t"
+               "lw a3, 0(%[now])\n\t"
+               "bne a3, %[was], 2f\n\t"
+               "addi a2, a2, -1\n\t"
+               "bnez a2, 1b\n"
+               "2:"
+               : [sp] "=&r"(sp)
+               : [was] "r"(calls), [now] "r"(&hook_calls)
+               : "a2", "a3", "s0", "s1", "s2", "s3", "s4", "s5", "s6", "s7", "s8", "s9", "s10",
+                 "s11", "ra", "memory");
+#endif
+  bool ok = hook_calls != calls && found_sp == sp;
+  for (int i = 0; i < kept_count; ++i)
+    ok = ok && found[i] == static_cast<word>(i + 1);
+  vtr::platform::print("interrupt hook registers %s:", ok ? "ok" : "FAILED");
+  for (const word value : found)
+    vtr::platform::print(" %lx", static_cast<unsigned long>(value));
+  vtr::platform::print(", sp %lx of %lx\n", static_cast<unsigned long>(found_sp),
+                       static_cast<unsigned long>(sp));
+  return ok;
+}
+#endif
 
 #if defined(__x86_64__)
 // The timer, armed directly (IA32_TSC_DEADLINE), interrupts an assembly spin that holds a
@@ -347,6 +472,9 @@ int run_cases() {
   bool ok = hook_case();
   ok = backtrace_case() && ok;
   ok = other_line_case() && ok;
+#if !defined(__arm__)
+  ok = registers_case() && ok;
+#endif
 #if defined(__x86_64__)
   ok = sse_case() && ok;
 #endif

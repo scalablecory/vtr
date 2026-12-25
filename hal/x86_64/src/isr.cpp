@@ -41,6 +41,8 @@ vtr_isr_common:
   pushq %r15
   movq %rsp, %rdi
   cld
+  .globl vtr_isr_call
+vtr_isr_call:                 # interrupted_frames.cpp describes the stack at this call
   call vtr_isr_route
   popq %r15
   popq %r14

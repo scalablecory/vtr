@@ -80,6 +80,8 @@ Footprint gate: `kernel_footprint`
   windows as resources for `pci::assign`, INTx routing.
 - `src/smp.cpp`: core start from the tree's cpu nodes and enable-method (spin-table or
   PSCI; decision 0037), in its own file so an image that starts no core links none of it.
+- `../uefi-common/src/trace.cpp` (shared): `print_trace()` and the crash's trace through
+  the exception entry, as on `x86_64-uefi`; `vtr_kernel_image` links it.
 
 ## Ownership, interrupts, allocation
 The boot stack is 16 KiB in bss until `hal/aarch64` switches to the main stack. The

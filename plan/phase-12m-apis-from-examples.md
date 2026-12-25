@@ -401,12 +401,12 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
   - [x] A Debug build overwrites what goes back.
   - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
-        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
-        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
-        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
-        `libraries/net/http3/examples/hello.cpp` and
-        `libraries/net/http/tests/http_pipeline_client.cpp`, which people read. They are the
-        Linux lead's files.
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`,
+        `https`, `reverse-proxy`, `multicore-http`, `hosted-http-client`),
+        `tests/freestanding/` and `hal/bcm2835`'s test, then delete the alias from
+        `arena.hpp`. First `libraries/net/http/tests/http_pipeline_client.cpp`, which
+        people read (http3's examples, which people read too, name `page_supply`). It is
+        the Linux lead's file.
   - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
@@ -631,24 +631,24 @@ Each batch of 12l appends its components' items under its own heading below.
         component's to say, for every backend.
       - Holds 3: the same `greet` runs over io_uring and a scripted stream, unchanged.
       - Holds 5: no example reaches into `detail/` or works around a defect.
-- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
-      an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
-      bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
-      line with file and line number where the program has its debug information.
-      - `const std::uintptr_t start = getauxval(AT_PHDR) - sizeof(ElfW(Ehdr));` breaks 1:
-        wanted `vtr::throw_trace::print(e);`, on Linux, on Windows and in an image, that
-        also says when a trace was cut and which file a function without a name is in.
-      - `if (own_names.table() && address - start <= UINT32_MAX)` breaks 5: wanted a
-        `name_table` that takes the address and refuses one outside the program.
-      - `// noinline: or the compiler makes one function of these` breaks 4: wanted the
-        inlined functions too, with file and line.
-      - "Further throws have no trace" breaks 4: wanted a number of places that one can
-        choose, since 32 threads that throw at once lose one trace in six.
-      - `} catch (...) { // no std::exception: it has no trace that one can ask for`
-        breaks 4: wanted a `find` for the exception that is being handled, whatever its
-        type.
+- [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints
+      where an exception was thrown. Target example: examples/throw_trace_target.cpp
+      (new): the bakery's order with `vtr::throw_trace::print(e);` and no header of its
+      own, each line with file and line number where the program has its debug
+      information. The API is decision 0257's.
+      - "A hosted program that opts in and links libstdc++ statically" breaks 4: wanted a
+        capture for it, `vtr::throw-trace-capture-static` (0257 item 9; tried in 12
+        combinations of compiler, linker and static form, not built).
+      - Holds 1: one call prints, and one line of CMake gives it the names and lines.
       - Holds 2: asking gives the trace or nothing, and a forgotten capture does not link.
-      - Holds 3: the same `find` works in an image, on Linux and on Windows, and for tasks.
+      - Holds 3: the same calls work in an image, on Linux and on Windows, and for tasks.
+      - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `print(e)` and `print(e, line)` write the exception, its trace with files, lines
+        and inlined functions, its causes and its tasks, on Linux, on Windows and in an
+        image (`throw_trace_print_test`, `throw_print_detached_qemu`).
+  - [x] `print` and `find` take a `std::exception_ptr`, so any exception in `catch (...)`.
+  - [x] Every throw has a trace however many are held: the hosted table grows
+        (`throw_trace_test`, `throw_trace_linux_test`).
   - [x] A function that begins with an inlined call is classed by its own file, not by the
         inlined function's: `trace_names.py` takes the outermost entry of
         `llvm-symbolizer-20 --output-style=JSON`. In optimized Clang's
@@ -656,46 +656,56 @@ Each batch of 12l appends its components' items under its own heading below.
   - [x] A throw waits for no other thread on Linux: the table of traces has no lock, so a
         child of `fork()` that throws, and a signal handler that calls `find`, get on
         whatever other threads were doing (`throw_trace_linux_test`).
-  - [ ] An exception that leaves a detached task ends the program with `vtr panic:
-        exception escaped the detached task` and its type, but without its trace, even in
-        a program that has the capture (`escaped_detached`,
-        `libraries/core/coro/include/vtr/coro/detached.hpp`). Wanted: the frames and the
-        waiting tasks after that line, as an image's panic prints its own.
-  - [ ] `vtr_trace_names` needs `llvm-cxxfilt-20` and `llvm-symbolizer-20` at fixed paths
-        and fails a link with `-s`, each at build time. Wanted: a CMake error, at
-        configure time, that names the package.
+  - [x] An exception that leaves a detached task, a `noexcept` function or a thread is
+        printed with its trace before the program ends, where the program calls
+        `print_uncaught()` (`throw_trace_print_test`, `throw_print_terminate_qemu`).
+  - [x] `vtr_trace_names` says when it configures that an LLVM tool is missing, with the
+        package's name, and that a link with `-s` leaves nothing to write.
+  - [ ] A 32-bit image prints addresses alone: it has no table of names and lines, which
+        `tools/image-builder/elf2efi.py` writes for UEFI images only. `symbolize.py` names
+        them afterwards.
   - [x] A coroutine without parameters is `bill()` in GCC's builds as in Clang's: GCC's
         clone takes the frame's pointer, and `trace_names.py` names the coroutine itself.
 
-- [ ] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
-      handler reaches the code that was interrupted, on every target. Target example:
-      examples/unwind_target.cpp (new): an image whose timer interrupt prints which
-      function the program was in.
-      - "the interrupted code is not reported" breaks 4: wanted the interrupted code on
-        x86-64, 64-bit Arm and RISC-V too, as on Cortex-M.
-      - "may report wrong callers" breaks 4: wanted a walk that knows, in a function's
-        first and last instructions, where the return address is.
-      - `extern "C" std::size_t vtr_image_line(char* out, std::size_t size) noexcept;`
-        breaks 5: wanted `vtr::platform::print_trace()`, for the 30 lines of
-        `unwind_image.cpp`.
+- [x] `unwind` ([guide](../libraries/core/unwind/USAGE.md)): a backtrace from an interrupt
+      handler reaches the code that was interrupted, on every target (decision 0257 items
+      12 to 15). Target example: `platforms/x86_64-uefi/demo/guides_panic_demo.cpp`, which
+      prints a trace and crashes; `interrupt_hook_qemu` prints one from an interrupt.
       - Holds 1: an image has it without a line of code.
       - Holds 2: there is no call that anybody could forget or get wrong.
       - Holds 3: a program that wants more takes the same walk, or the readers alone.
+      - Holds 4: the interrupted code on x86-64, 64-bit Arm and RISC-V too, as on
+        Cortex-M. Where a caller can be wrong, on Arm, the trace says so.
+      - Holds 5: `vtr::platform::print_trace()`, for 30 lines and a function that a
+        program declared by hand.
+  - [ ] Every web application's image prints a crash's callers too, hello-web's among
+        them: take `SHORT_CRASH_TRACE` out of `vtr_app_uefi` (`cmake/vtr-app.cmake`),
+        which builds them all, once the Linux lead agrees.
+  - [ ] A guide's example prints a trace from an interrupt. The HALs have no plain call
+        for "interrupt me in 100 ms": the timer belongs to the idle source, and a program
+        writes to its registers, as `tests/freestanding/interrupt_hook.cpp` does.
   - [x] `tools/symbolize/symbolize.py` prints `??` for an address before the image, such as
         `#3 0x0` in a log, and names the other frames (it ended in a Python traceback).
-- [ ] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
-      image, and an exception that is too large found by the build. Target example:
-      examples/cxxabi_target.cpp (new): the coffee machine without exception classes of
-      its own.
-      - `const char* what() const noexcept override { return "the pump does not turn"; }`
-        breaks 4: wanted `throw std::runtime_error("the pump does not turn");`. libstdc++
-        keeps its text in a counted string from the heap.
-      - "Throwing an object larger than" breaks 4: wanted a build that fails. The size is
-        an argument of `__cxa_allocate_exception`, a constant in the object code.
-      - "`slots_per_core` exceptions in flight" breaks 3: wanted a setting of the image.
+- [x] `cxxabi` ([guide](../libraries/core/cxxabi/USAGE.md)): `std::runtime_error` in an
+      image (decision 0257 items 16 to 19). Target example: examples/cxxabi_image.cpp, the
+      coffee machine without exception classes of its own, which `guides_qemu` boots.
       - Holds 1: it is the language; nothing of vtr's is in the example.
-      - Holds 2: a limit that is passed ends the program with its name.
-      - Holds 5: the example includes only `<exception>`.
+      - Holds 2: a throw with no memory and no slot left ends the program with that text.
+      - Holds 3: the number and the size of exceptions have no limit to set.
+      - Holds 4: `throw std::runtime_error("the pump does not turn");`. Its text takes no
+        memory, and another's is copied.
+      - Holds 5: the example includes only `<stdexcept>`.
+  - [x] An exception that is large, or thrown while others are kept, comes from memory,
+        and slots are left for when there is none (decision 0257 item 18), in place of a
+        setting for the slots and a build that refuses a large one.
+  - [x] An exception that nobody catches in an image is named with its text before the
+        panic (decision 0257 item 20; `unwind_frames_uncaught_qemu`). It costs
+        hello_minimal 282 bytes on x86-64 and 333 on 64-bit Arm.
+  - [ ] An exception of another runtime that its handler rethrows, and that a handler
+        inside the same one catches, is never deleted (`end_catch` in
+        `libraries/core/cxxabi/src/runtime.cpp`): the inner handler's end takes it off the
+        list as one in flight. No image has a second runtime. Count a foreign one's
+        handlers in its record, as a native one's are.
 - [x] `charconv` ([guide](../libraries/core/charconv/USAGE.md)): a number's text in one
       call (decision 0253 items 1 to 8). Target example: examples/charconv_first.cpp, with
       charconv_settings.cpp and charconv_requests.cpp: the form's sum, the clock and a line
@@ -905,6 +915,37 @@ Each batch of 12l appends its components' items under its own heading below.
         the stream reset, or answered 503 before its head, at once and counted.
       - Holds 3: the simulator, the pools, the limits and the handler kinds are a type or
         a field away, and the handler is `http`'s.
+- [ ] `http3` ([guide](../libraries/net/http3/USAGE.md)): an HTTP/3 server that is a call
+      and a certificate, its QUIC endpoint (slots, TLS factory, ALPN, stream counts) made
+      by the library for HTTP/3.
+      Target example: examples/http3_target.cpp (new): the station served over HTTP/3 from
+      a PEM certificate and key, in about fifteen lines, with no QUIC storage, slot,
+      factory or stream count written by hand, its handler's row writes gathered into
+      DATA frames, and tested by one call on simulated datagrams.
+      - `vtr::http3::server<udp_socket, vtr::exec::executor, station> server(` breaks 1:
+        wanted `http3::serve(socket, endpoint, handler)`, the rest defaulted.
+      - `struct slots {` breaks 1: wanted `quic::server_endpoint<4> endpoint(credentials,
+        entropy)`.
+      - `quic_config.max_streams_uni = 4; // the client's control and QPACK streams, one spare`
+        breaks 5: wanted the endpoint configured for HTTP/3 by the library.
+      - `constexpr std::string_view alpn[] = {"h3"}; // what a client asks for to speak HTTP/3`
+        breaks 2: wanted the HTTP/3 endpoint offering "h3" itself.
+      - `std::optional<signer> read_key(const char* path) {` breaks 4: wanted
+        `tls::read_key_pem(text)` beside `x509::read_pem`.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4: wanted writes gathered into DATA frames, as `http2`'s response buffer
+        gathers them.
+      - `struct bench {` breaks 1: wanted `http3::testing::ask(handler, requests)`.
+      - "It is not a client and does not push" breaks 4: wanted `http3::client`, its
+        bodies read in pieces.
+      - `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4:
+        wanted `serve`'s stop to send GOAWAY, drain the requests begun within a bound and
+        close each connection.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4 a second time: wanted a bound on a response's whole time and a limit of
+        connections per address in `server_config`.
+      - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
+        loop of one's own are a type or a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the
       library, so that a routed program outside the tree does not repeat `http`'s setup;
       text answers formatted into the arena; state that wakes its events routes.
@@ -1041,6 +1082,43 @@ and is not changed, so nothing that is new here is used by an image yet.
         less. Tried with the IPv6 table alone on `kvm-x86_64`, it adds 1636 bytes to
         `hello_web` (decision 0240, "Evidence").
       - [ ] Then the overloads with a `bool` and loose ports in `ip`, `udp` and `tcp` go.
+- [ ] `netstack` ([guide](../libraries/net/netstack/USAGE.md)): a time limit, received
+      text and a machine put together are each one line. Target example:
+      examples/netstack_board.cpp (new): a board that serves its page and sends its
+      readings, its card, frames, pools and stack one declaration, each wait with a limit
+      in its own call, with no cast to read text and no check before `append`.
+      - `const exec::executor::deadline limit(loop, late, loop.now() + vtr::time::seconds(5));`
+        breaks 1: wanted `co_await guest.read(std::move(request), loop.within(5s))`.
+      - `const std::string_view text(reinterpret_cast<const char*>(head.data()), head.size());`
+        breaks 1: wanted `request.text()` (shared with every guide that reads text from a
+        lease).
+      - `if (reply.tailroom() < hello.size())` breaks 2: wanted `if
+        (!reply.try_append(hello))`; `append` asserts, so an empty pool is a panic unless
+        checked first.
+      - `stack({.secret = secret, .mac = mac, .ip = {address, 24, {}}}, limits, clock, frames,
+        {})` breaks 2: wanted a `net::machine<card_type>` holding the card, its frames and
+        the TCP pools, built from the configuration and the limits.
+      - `small_stack::table_bytes<small_stack::protocols>(limits)` breaks 1: wanted
+        `small_stack::table_bytes(limits)`.
+      - `network.limits.connections = 2; // the laptop's own table: two connections at once`
+        breaks 3: wanted `network.add_host(9, {.connections = 2})` in `simulation`'s
+        `sim_network`.
+      - "is not refused at once, and an address resolution that fails is reported to
+        nobody" breaks 4: a defect, open in phase 12g ("From the netstack guide").
+      - Holds 5: no example reaches into `detail/` or works around a defect; the 183 s
+        lines of `netstack_trouble` show the defect as it is.
+      - Held by the release check: `vtr/net/stack_config.hpp ipv6_config`,
+        `vtr/net/stack_config.hpp stack_config`.
+      - Held by the release check: `tests/ipv4_test_config.cpp`,
+        `tests/ipv4_test_icmp.cpp`, `tests/ipv4_test_pmtu.cpp`, `tests/ipv4_test_tcp.cpp`,
+        `tests/ipv4_test_udp.cpp`, `tests/ipv6_test_groups.cpp`,
+        `tests/ipv6_test_icmp.cpp`, `tests/ipv6_test_mld.cpp`, `tests/ipv6_test_nd.cpp`,
+        `tests/ipv6_test_slaac.cpp`, `tests/ipv6_test_tcp.cpp`, `tests/ipv6_test_udp.cpp`,
+        `tests/steering_test.cpp`, `tests/tso_test.cpp`.
+      - [ ] `examples/netstack_example.cpp`, frames in and out by hand, is the only check
+        of a TCP segment to a stack without TCP (protocol unreachable) and of a fragment
+        to one without reassembly; it stays as the program `netstack_udp_only` gates until
+        a test of `netstack_ipv4_test` checks both and `netstack_sensor` takes the gate.
 - [ ] `ethernet` ([guide](../libraries/net/ethernet/USAGE.md)): a frame is one call, and the
       way to an IPv4 neighbour another; IPv6 has none yet. Target example:
       `examples/ethernet_send.cpp`.
@@ -2790,8 +2868,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       printed by one call.
       Target example: examples/interpose_target.cpp (new): the bakery, without a function
       that prints.
-      - `void* const call = reinterpret_cast<void*>(trace->frames[i] - 1); // a frame is one further`
-        breaks 1: wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - Holds 1: one call prints, as for `throw-trace` (decision 0257).
       - "A statically linked C++ runtime (`-static-libstdc++`, `-static`)" breaks 3: wanted
         a capture for it, as an image without an operating system has one.
       - Holds 2: a program that cannot have it does not link, or says so when it ends.
@@ -2903,8 +2980,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       printed by one call.
       Target example: examples/throw_trace_windows_target.cpp (new): the bakery, without a
       function that prints.
-      - `alignas(::SYMBOL_INFO) char room[sizeof(::SYMBOL_INFO) + 256] = {};` breaks 1:
-        wanted `vtr::throw_trace::print(e);`, as for `throw-trace`.
+      - Holds 1: one call prints, as for `throw-trace` (decision 0257).
       - "The C++ runtime as a DLL (`/MD`)" breaks 3: that is Visual Studio's setting for a
         new program. Wanted a capture for it, or a reason in the message why there is none.
       - Holds 2: a build that cannot have it is refused, with the reason.
@@ -2982,11 +3058,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       report says `watch` and the line of the bug.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted
         `vtr::platform::run(watch(sensor));`, the same on every platform.
-      - `const unsigned long long alarms = a64::interrupts_taken().timer;` breaks 1: wanted
-        a `print` that knows its arguments, as `log` does.
-      - "naming the place of a fault" breaks 2: wanted the function and the line, from the
-        image's name table where it has one, and `tools/symbolize/symbolize.py` to read the
-        line with ELR as it reads the trace.
+      - `const unsigned long long alarms = a64::interrupts_taken().timer - before;` breaks
+        1: wanted a `print` that knows its arguments, as `log` does.
       - "GICv3 and the ITS" breaks 4: wanted a driver for it, for cloud servers.
       - `a64::print("%d degrees\n", sensor->celsius); // the bug: is there a thermometer?`
         breaks 4: a panic or a fault ends in `platform::finish(1)`, which turns the board
@@ -2994,9 +3067,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
         Wanted: a program can choose `platform::reset()`, on every platform that has it.
         Design (Claude's, 2026-12-24; nothing is built):
         - One name, `vtr::platform::after_crash()`, `[[noreturn]]` and `noexcept`. It is
-          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp`) calls in place
-          of `finish(1)`. The platform's own is a weak symbol that calls `finish(1)`, so a
-          program that says nothing keeps today's end, at the cost of one jump.
+          what `vtr_panic_handler` (`platforms/uefi-common/src/runtime.cpp` and
+          `trace.cpp` beside it) calls in place of `finish(1)`. The platform's own is a
+          weak symbol that calls `finish(1)`, so a program that says nothing keeps today's
+          end, at the cost of one jump.
         - A program chooses by defining it: `reset()`, then `finish(1)` in case the reset
           does not come. That is a choice at link time, so no flag is read in a crash.
         - A normal end (`app_main` returns) stays `finish(status)`: only a panic or a fault
@@ -3025,9 +3099,13 @@ does not follow. Not `color`, `theme` and `text-grid`.
         sets it and takes it out; on `x86_64`, `cortex_m` and `riscv` as well.
       - Held by the release check: `tests/crypto_features_test.cpp`,
         `tests/drivers_test.cpp`.
+      - Holds 2: in this guide's own programs, whose crash says the function and its line;
+        the two calls of `arm`'s guide above are open.
       - Holds 3: another serial port, another interrupt controller and more cores are
         fields or one call.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] A crash names its function and its line through `tools/symbolize/symbolize.py`,
+        and its callers (decision 0257 item 15; `kernel_guides_virt_qemu`).
 - [ ] `x86_64` ([guide](../hal/x86_64/USAGE.md)): a coroutine run on a bare PC by one call.
       Target example: examples/x86_64_target.cpp (new): the strobe light in ten lines.
       - `vtr::exec::executor executor{vtr::time::clock_ref(clock)};` breaks 1: wanted

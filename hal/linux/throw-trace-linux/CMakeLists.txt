@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # throw-trace's capture on Linux (decision 0107 item 7): the runtime's ends of the capture,
 # reached by ELF interposition rather than the linker's --wrap.
-vtr_library(NAME throw-trace-linux KIND hosted DEPS throw-trace SOURCES src/interpose.cpp)
+vtr_library(NAME throw-trace-linux KIND hosted DEPS throw-trace
+  SOURCES src/interpose.cpp src/program.cpp)
 target_link_libraries(vtr_throw_trace_linux PUBLIC ${CMAKE_DL_LIBS})
 
 # What vtr::throw-trace-capture is on Linux (libraries/core/throw-trace's CMakeLists.txt):
@@ -34,6 +35,10 @@ vtr_benchmark(NAME throw_trace_linux_bench SOURCES benchmarks/interpose_bench.cp
 vtr_example(NAME throw_trace_linux_example SOURCES examples/interpose_example.cpp
   DEPS throw-trace-linux OUTPUT examples/interpose_example.out
   DRIVER examples/interpose_example.py FOOTPRINT throw-trace-linux)
+if(TARGET throw_trace_linux_example)
+  # Its driver names the frames with symbolize.py, from the debug information.
+  target_compile_options(throw_trace_linux_example PRIVATE -g)
+endif()
 foreach(t throw_trace_linux_test throw_trace_linux_bench throw_trace_linux_example)
   if(TARGET ${t})
     target_link_libraries(${t} PRIVATE vtr_throw_trace_linux_capture)

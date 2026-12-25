@@ -5,7 +5,7 @@
 **Hardware: 15 emulated, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 17 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
-The web applications (the M1 application and hello-web) as UEFI images for an x86-64 PC or virtual machine. Emulator: QEMU's `q35` with OVMF, on KVM. Under KVM the instructions run on a real processor; the machine around it is emulated.
+The web applications (web-app and hello-web) as UEFI images for an x86-64 PC or virtual machine. Emulator: QEMU's `q35` with OVMF, on KVM. Under KVM the instructions run on a real processor; the machine around it is emulated.
 
 See [the board's README](../../platforms/x86_64-uefi/README.md), [its bring-up on hardware](../../plan/phase-15-hardware.md), [what the levels mean](README.md#the-levels).
 

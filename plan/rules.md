@@ -148,8 +148,9 @@ One policy each, so that components do not choose locally.
   where it cannot (a full volume, a table that must hold what was loaded) the operation
   throws `out_of_space`, and 13i's `operator new` throws `std::bad_alloc` (decision 0096
   item 4; it does not, until 13j's E8). Panic only where the bound is a sizing error the
-  tests find (coroutine frame storage, the exception pool). The caller counts each
-  exhaustion it absorbs and, if it retries, suspends first.
+  tests find (coroutine frame storage), or a throw that has neither memory nor an
+  exception slot. The caller counts each exhaustion it absorbs and, if it retries,
+  suspends first.
 - **Timers** (decision 0093): arming cannot fail. `arm()` returns nothing, a deadline
   always arms, and a sleep completes with success or `canceled`, so the wait after a
   failure (`io::pause_until`) always waits. Code does not test for, count or recover

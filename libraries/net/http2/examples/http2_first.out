@@ -16,6 +16,6 @@ GET /log?rows=1000000 and /reading at once, on one HTTP/2 connection
 HTTP/2 GET /log?rows=many
   404
 HTTP/2 POST /reading
-  405 allow: GET
+  405 allow: GET, HEAD
 HTTP/1.1 GET /reading at the HTTP/2 port
   curl exit 1, status 000

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- An exception that leaves a detached task is printed with its trace before the panic, in
+  a program that calls `throw_trace::print_uncaught` (decision 0257). Others are as they
+  were, but for a null pointer and a test of it on Windows, in the function that panics.
+  Usage guide unchanged: the call is throw-trace's, whose guide shows it.
 - `co_await vtr::callback<int>([&](auto done) { shop.ask(done); })` waits for anything that
   calls back, without an awaiter of the program's own and without an allocation (decision
   0252). `done.fail(...)` is thrown from the await, and so is what making the answer throws;

@@ -32,13 +32,13 @@ rows = 'HTTP/2'
 
 ["web::h3{}"]
 says = "HTTP/3 over QUIC, on UDP port 443: the same routes once more."
-parts = ["HTTP/3"]
+parts = ["QUIC", "HTTP/3"]
 rows = 'HTTP/3|QUIC'
 
 ["web::ntp("]
 says = "Finds time servers, weighs them against each other and keeps the clock set. In this recording it moved the clock from the machine's battery-backed one to NTP's."
-parts = ["NTP"]
-rows = '^NTP |time\.local|pool\.ntp\.org'
+parts = ["NTP and the clock"]
+rows = '^NTP |time\.home\.arpa|pool\.ntp\.org'
 where = "status"
 
 ["web::stability{}"]
@@ -52,11 +52,11 @@ rows = '/metrics'
 ["web::mdns("]
 says = "Answers for the name `vtr.local`, so a machine on the same network finds it with no DNS set up."
 parts = ["mDNS"]
-rows = '^mDNS '
+unseen = "Its probes and its announcement are done before the first row that this picture still has."
 
 ["web::ipv6{}"]
 says = "Takes an IPv6 address without asking a server, and listens on IPv4 and IPv6 alike."
-parts = ["TCP/IP", "Address and name services"]
+parts = ["Ethernet and IP"]
 rows = 'fe80::|AAAA'
 
 ["web::link_local{}"]
@@ -65,12 +65,12 @@ unseen = "In this recording a DHCP server answered, so it had nothing to do."
 
 ["web::error_page{}"]
 says = "An exception that leaves a handler becomes a page with its stack trace, the functions named."
-parts = ["Exceptions", "Unwind tables", "Function names (stack traces)"]
+parts = ["Exceptions", "Unwind tables", "Function names"]
 rows = 'threw'
 
 ["web::event_log_levels{}"]
 says = "The server logs what it does, at a level for each subject. This line asks for more detail on NTP."
-parts = ["Event log and screen"]
+parts = ["Event log"]
 rows = '^NTP .*(slewed|→)'
 
 ["web::live_log{}"]
@@ -79,5 +79,5 @@ lanes = [0]
 
 ["web::zoned_display{"]
 says = "Draws this screen: the bars, the marks and the letters, in a font that the project drew too."
-parts = ["Event log and screen"]
+parts = ["Screen"]
 where = "all"

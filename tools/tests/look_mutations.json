@@ -1,0 +1,9 @@
+[
+ {"file": "tools/browser/look.py", "from": "    path.unlink(missing_ok=True)", "to": "    path.exists()", "why": "a picture of an earlier run is taken for the new one", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "max(want['size'][0], LEAST)", "to": "want['size'][0]", "why": "a telephone's page is cut by the browser's window", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "path + 'index.html' if path.endswith('/') else path", "to": "path", "why": "a folder's address gives nothing", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "if site.report and not site.report.get('passed'):", "to": "if False:", "why": "a selector that finds nothing is not said", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "            raise Bad('no such word: %s' % word)", "to": "            pass", "why": "a word that is misspelled does nothing, in silence", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "        status = 1 if wrong else status", "to": "        status = int(bool(wrong))", "why": "a picture that failed is forgotten when the next one is made", "cmd": "python3 -m unittest -q tools.tests.test_look"},
+ {"file": "tools/browser/look.py", "from": "            if site.reached:\n                break", "to": "            break", "why": "a browser that learns late of the port makes no picture", "cmd": "python3 -m unittest -q tools.tests.test_look"}
+]

@@ -1,7 +1,11 @@
+terminate, with this exception:
+std::invalid_argument: stoi
+  #0 0x... (libstdc++.so.6+0x...)
 ...
-  port_from(...)
-  main
+  #... port_from(...) at throw_trace_uncaught.cpp:6
+  #... main at throw_trace_uncaught.cpp:10
 ...
-  _start
+  #... _start
 terminate called after throwing an instance of 'std::invalid_argument'
   what():  stoi
+Aborted

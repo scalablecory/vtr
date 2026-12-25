@@ -453,9 +453,9 @@ parts of the same area, each closed as a batch.
         functions let a NaN pass; a reader found more, now fixed (12m). A fresh agent's
         thrown ball compiled, gave 9.78 m/s^2, and refused a lost reading. Cut: "five
         lines" and "the calculations are exact".
-- [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
+- [x] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
-  - [ ] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
+  - [x] `http`, `web`, `http2` and `http3`: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web` is in
         that item below.
     - [x] `http`: an informed demo. Today: Boost.Beast, cpp-httplib, or nginx in front;
@@ -517,7 +517,32 @@ parts of the same area, each closed as a batch.
           stream), `exchange` has four ways to return false and `failed` does not cover
           the others, the client's 16 slots, the log compared by length only, the request
           timeout comment, and the server's end unreported.
-    - [ ] `http3`: not started in this batch (cut by the brief's order); next batch.
+    - [x] `http3`: an informed demo. Today: nginx or Caddy in front, or a server on ngtcp2
+          with nghttp3, quiche, lsquic or MsQuic; not measured, none compared. Three
+          examples: `http2`'s weather station served over HTTP/3 on io_uring with TLS 1.3
+          from a certificate and key on the command line, asked by curl 8.24.0 over HTTP/3
+          (the reading beside a log of a million rows on one connection ending first,
+          HEAD, a client that does not trust the authority refused at the handshake); the
+          same handler tested over simulated datagrams that lose one in twenty; and
+          `server_connection` driven from a loop of one's own with a response in steps (it
+          replaces examples/hello.cpp as the footprint gate's program). Under
+          `ulimit -n 64` the idle server took no CPU; ten clients at once on its four
+          slots: eight served, two refused (CONNECTION_REFUSED, curl exit 56), and after a
+          client was killed the server took no CPU and served the next. Three readers. The
+          examples' reader found a failed respond kept its request, the test asserted
+          nothing, the station's comments were wrong for HTTP/3 and HEAD got 405
+          (`station.hpp` now answers HEAD, in `http2` too), and the `server::refuse`
+          defect (a README hazard and a phase 11 item). The newcomer's greenhouse did not
+          compile: it guessed the station's headers, the test's storage, socket and
+          `serve`, which were outside the regions shown (the guide now shows them whole).
+          The sceptic's findings, all corrected in the guide: a streaming handler's
+          invalid status is sent as set (a defect, probed: a README hazard and a phase 11
+          item), a request stream's framing and QPACK errors close the connection,
+          `peer_resets` counts no connection's end, a refused fifth client is not retried
+          by curl, six refusals had no row, the cost left out the connection's and
+          request's heap records and that a write is queued whole past `write_window`,
+          GCC's two frames per write, and the stop without GOAWAY and the response without
+          a whole-time bound (two 12m frictions).
   - [x] `quic`: an informed demo. A thermometer served over io_uring with TLS 1.3, a
         client's question and its answer, a server name the certificate does not hold
         (`bad_certificate`) and a port where nobody serves (the handshake's time out);
@@ -641,12 +666,35 @@ parts of the same area, each closed as a batch.
         did not start it again after, and that the bus could hand out the answer to the
         question before; all corrected. No PHY on a board has been tried, and the page
         says so. The intent review of these five: serves, no findings.
-  - [ ] `netstack`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to
-        take"). To look at when it is written: on a
-        /31 link it takes its peer for the broadcast address (four comparisons with
-        `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
-        later piece of the same packet starts a new one, which its IPv6 half no longer
-        does (RFC 5722).
+  - [x] `netstack` (the Linux lead's, 2026-12-25): an informed demo. A page served to a
+        laptop on a simulated cable, a sensor put together by hand with no TCP (1984 bytes
+        of tables) over a cable that loses one frame in five, and how each failure looks
+        and how long it takes. `today:` an operating system's sockets: the kernel's stack
+        served 186,130 requests a second at 24 connections and this one over TAP 190,003,
+        an upload 3471.3 against 482.7 MB/s (the web app's numbers); lwIP on a board, not
+        measured (not in the tree). A sceptic read the examples before the prose: the
+        laptop let a refusal escape as a panic and waited without a limit, an empty lease
+        was a panic at `append`, an accept loop would spin on a closed listener, and the
+        collector misnamed a lost datagram; all corrected. The trouble example found two
+        defects, in phase 12g ("From the netstack guide"): a connect with no route, and
+        one to an address nobody has, wait 183 s for `timed_out`. The README's Errors had
+        claimed `network_unreachable` for no route; corrected, and a hazard. Of the two
+        defects named here before: `subnet_broadcast()` is right on a /31 since `ip`'s 12m
+        work, and the test netstack lacks is open in 12m; the IPv4 reassembly that frees
+        its slot on an overlap is in 12g. The newcomer, given only the guide, served "/"
+        and "/count" with a 404 on port 8080 and a laptop that asked each with a limit:
+        it compiled and ran first time (`tools/probe.py`); its guesses gave the page
+        `office.ex` and `run`'s limit, why the second visit is faster, which value or
+        throw a short-cut request meets, the frame sums spelt out, that `receive_loop`
+        is started by the program (the guide's `#work` block now holds it), that `http`
+        is the way to a real server, and what lwIP lacks beside it. The reader against
+        the code corrected: `with_scope` asks only what takes its token (a visitor ends
+        at its own deadline); IPv6 also waits a connect's timeout (a soft error, then
+        `host_unreachable`), in the README too; Linux refuses no route at once; the
+        simulated hosts' 8 KiB buffers; a close sends a reset only over unread bytes;
+        `run` is false on a stall too; the UDP refusal comes at a send too, and
+        `no_buffer_space` also for no free port; `canceled` after partial writes; and in
+        `netstack_trouble` a read lease and a UDP send's value that went unchecked.
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`,
       `net-config`, `net-config-testing`.
   - [x] `net-config-testing` (2026-12-24): an informed demo. `today:` network namespaces with

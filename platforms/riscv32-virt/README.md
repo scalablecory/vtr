@@ -50,6 +50,8 @@ Footprint gate: `rv_constrained_footprint`
   pages the default pool takes coroutine frames from (decisions 0040 and 0113 item 6):
   one region, every byte from the end of .bss to the stack's guard, from `link.ld`'s
   symbols.
+- `../uefi-common/src/trace.cpp` (shared with every no-OS platform): `print_trace()`,
+  linked only into an image that calls it. A panic prints no trace.
 - `link.ld`: code and read-only data at 0x80000000 (in place of the RP2350's flash).
   Data and .bss start at 0x80400000; a 512-byte guard and the 16 KiB main stack take the
   top of RAM, and the system pages (`__pages_start`, `__pages_end`, `__pages_bytes`) all

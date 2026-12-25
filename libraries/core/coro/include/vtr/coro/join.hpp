@@ -29,7 +29,7 @@ using value_or_nothing = std::conditional_t<std::is_void_v<T>, nothing, T>;
 
 // Shared by a join and its tasks: the join's front (the tasks left and the parent), which a
 // walk reaches through a frame's link (async_frame.hpp), then the first failure, which the
-// join rethrows when all have ended. It holds at most one of the core's exception slots.
+// join rethrows when all have ended.
 struct join_state : async_join {
   std::exception_ptr failure{};
 

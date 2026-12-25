@@ -3,6 +3,8 @@ what a screen reader gets:
   link "vtr"
   link "AI-written experiment"
   link "Theme studio"
+  link "Libraries"
+  link "Boards"
   link "Source on GitHub"
   heading "This C++ file boots as a web server, with no operating system under it."
   link "hello.cpp"
@@ -11,7 +13,7 @@ what a screen reader gets:
   button "web::https{}," (pressed false)
   button "web::h2{}," (pressed false)
   button "web::h3{}," (pressed false)
-  button "web::ntp("pool.ntp.org", {.local = "time.local"})," (pressed false)
+  button "web::ntp("pool.ntp.org", {.local = "time.home.arpa"})," (pressed false)
   button "web::stability{}," (pressed false)
   button "web::metrics{}," (pressed false)
   button "web::mdns("vtr")," (pressed false)
@@ -31,14 +33,13 @@ what a screen reader gets:
   slider "Hue" = 38 degrees
   link "Open the theme studio"
   heading "What is in the N bytes"
-  table "The largest parts"
   heading "The whole program"
   heading "Read on"
   link "hello-web, part by part"
   link "The libraries"
   link "The boards"
   link "The plan"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.local"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | hue | studio | The 16 smaller parts, N KB together | Show hello.cpp | Read the recorded screen as text | What each option does | hello-web, part by part | The libraries | The boards | The plan
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Libraries | Boards | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.home.arpa"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | hue | studio | Network Network driver, Ethernet and IP, TCP, QUIC N KB | Security TLS, X.509, Cryptography N KB | HTTP HTTP/1.1, HTTP/2, HTTP/3, Shared by all three N KB | Addresses, names and time DHCP, DNS, mDNS, NTP and the clock N KB | Application Web framework, JSON, Event log, Screen N KB | C++ and the machine Boot and platform, Runtime, Exceptions, Unwind tables, Function names N KB | The rest of the file Read-only data, Data, Relocations, Other code, Headers and alignment N KB | Show hello.cpp | Read the recorded screen as text | What each option does | hello-web, part by part | The libraries | The boards | The plan
 without a ring that is seen: none
 Enter on a line: pressed: true, the focus stays: true, there is a status: true
 Escape: pressed: false

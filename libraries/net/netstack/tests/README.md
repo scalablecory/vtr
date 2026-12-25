@@ -19,7 +19,35 @@ acknowledged, one unsent) and at most two buffers; 200-byte writes are copied, a
 waiting write's buffer out; a peer that stops acknowledging holds 6 buffers for 342 s of
 virtual time (twelve retransmissions), then every lease comes back; an 8 MiB download of
 16 KiB owned writes over a 1 ms link takes 153 ms of virtual time (54.8 MB/s), as before
-the admission changed.
+the admission changed. Send marks (`tests/netstack_watch_test.cpp`) show a write sent with
+it, its acknowledgment a round trip later, the sent mark behind the written one past the
+window, and none once closed; a function put in front by `swap_transmitter` sees each
+frame after its segment moved the sent mark, and is given back when taken out. Local close
+and abort end pending empty reads and blocked writes while the peer stays open; queued
+direct-read delivery survives cancellation and local detach. A read woken by direct
+delivery also takes the ring's bytes, up to its lease's room. Close markers are stored
+only in TCP reads and writes; UDP and other shared waiters retain their original
+initialization.
+
+## netstack_orphan_test
+
+`tests/netstack_orphan_test.cpp` (2 cases): the native application's close reports
+late-data loss to its peer; `shutdown_write` retains reads. `tests/ipv4_test.hpp` provides
+accept and connect over the simulated Ethernet network.
+
+## The examples
+
+`netstack_first_runs`, `netstack_sensor_runs` and `netstack_trouble_runs` compare what
+the guide's examples print with their `.out` files; `netstack_example_runs` runs the
+frame-level example that `netstack_udp_only` gates, whose exit status checks an ARP
+reply, an echo reply, protocol unreachable for a TCP segment and a dropped fragment.
+
+## Mutations
+
+Two defensive mutations survive as expected: destruction of resource-empty IPv6 tables,
+and redundant clearing of an unselected TCP connection count. TCP layout is independently
+gated and IPv6 connection addresses live in TCP chunks; a separate mutation proves the
+no-TCP allocation budget stays independent of the caller's connection count.
 
 ## netstack_ipv4_test
 

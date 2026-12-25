@@ -12,11 +12,10 @@
 //    an operation abandons that operation; the operation, not the frame, owns its buffer
 //    until terminal completion (async-io).
 //  - An exception that leaves the body is stored in the promise and rethrown by the await
-//    (`co_await` rethrows it; decision 0096 item 5): it crosses any chain of awaits with
-//    the standard semantics, one rethrow per frame. Until the await, or the task's
-//    destruction, the stored `std::exception_ptr` holds the exception, which in a no-OS
-//    image is one of the core's exception slots (`cxxabi`'s `slots_per_core`). Cancellation
-//    is never thrown: it is the value the awaited operation returns.
+//    (`co_await` rethrows it; decision 0096 item 5): it crosses any chain of awaits with the
+//    standard semantics, one rethrow per frame. Until the await, or the task's destruction, the
+//    stored `std::exception_ptr` holds the exception. Cancellation is never thrown: it is the value
+//    the awaited operation returns.
 //  - A task, its stored exception and its await stay on one core: the executors resume a
 //    task only on their own core, and a no-OS runtime panics on an `exception_ptr` used
 //    on another core.

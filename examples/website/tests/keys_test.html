@@ -8,6 +8,7 @@
 // certain screen reader says it is not tested.
 import { report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
+import { ringed } from "./contrast.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
@@ -23,7 +24,7 @@ page.scrollTo(0, 0);
 await drawn();
 
 // A name without the sizes in it, which change with the tree.
-const unsized = (name) => name.replace(/\d+(,\d{3})+|\d+(?= KB)/g, "N");
+const unsized = (name) => name.replace(/\d+(,\d{3})+|[\d.]+(?= KB)/g, "N");
 const useful = new Set(["button", "heading", "image", "link", "slider", "table"]);
 const nodes = await tree(page);
 lines.push("what a screen reader gets:");
@@ -32,19 +33,7 @@ for (const { role, name, value, states } of nodes.filter(({ role }) => useful.ha
   lines.push(`  ${role} "${unsized(name)}"${role === "slider" ? ` = ${value}` : ""}${pressed}`);
 }
 
-// Every stop of the Tab key, and that each is seen: a ring, in a color that differs from what is
-// around it by 3 to 1 (WCAG 2.2, 1.4.11), and not under anything.
-const channel = (v) => (v /= 255) <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
-const luminance = (color) => {
-  const [r, g, b] = color.match(/[\d.]+/g).map(Number);
-  return 0.2126 * channel(r) + 0.7152 * channel(g) + 0.0722 * channel(b);
-};
-const around = (at) => {
-  for (at = at.parentElement; at; at = at.parentElement) {
-    const color = page.getComputedStyle(at).backgroundColor;
-    if (!color.startsWith("rgba")) return color;
-  }
-};
+// Every stop of the Tab key, and that each is seen.
 frame.focus();
 const stops = [], unseen = [];
 for (;;) {
@@ -54,9 +43,7 @@ for (;;) {
   if (stops.length > 80 || !document.hasFocus() || document.activeElement !== frame || on === page.document.body) break;
   const name = on.getAttribute("aria-label") ?? (on.id || on.textContent.trim().replace(/\s+/g, " "));
   stops.push(unsized(name));
-  const ring = page.getComputedStyle(on), box = on.getBoundingClientRect();
-  const [a, b] = [ring.outlineColor, around(on)].map(luminance).sort((x, y) => y - x);
-  if (ring.outlineStyle === "none" || (a + 0.05) / (b + 0.05) < 3 || box.top < 0 || box.bottom > page.innerHeight + 1) unseen.push(name);
+  if (!ringed(on)) unseen.push(name);
 }
 say("the Tab key stops at", stops.join(" | "));
 say("without a ring that is seen", unseen.join(" | "));

@@ -1,6 +1,7 @@
 # throw-trace
 
-Status: experimental (0.1.0). Decisions 0105, 0107 (items 1 to 3, 6 to 8 and 10) and 0230.
+Status: experimental (0.1.0). Decisions 0105, 0107 (items 1 to 3, 6 to 8 and 10), 0230 and
+0257.
 
 Names: target `vtr::throw-trace` (and the opt-in `vtr::throw-trace-capture`), include
 `<vtr/throw_trace/...>`, namespace `vtr::throw_trace`.
@@ -10,9 +11,13 @@ the catch. The capture replaces the C++ runtime's throw at link time (the linker
 an image and on Windows, ELF interposition on Linux), so it sees every throw (a
 `vtr::raise`, an application's own `throw`, the standard library's), and only a program
 linked with `vtr::throw-trace-capture` has it: every other program, and `vtr::raise`
-itself, holds nothing of it. It holds return addresses; naming them is the host's (web's
-error page, decision 0105). [USAGE.md](USAGE.md) shows it in use.
+itself, holds nothing of it. `print` writes a trace with its functions, files and lines; a
+record itself holds return addresses, which web's error page names its own way (decision
+0105). [USAGE.md](USAGE.md) shows it in use.
 
+- `print` writes an exception, its trace, its causes and the tasks that waited, to
+  standard error, a board's console or a callable. `print_uncaught` does it for an
+  exception that ends the program.
 - A trace per throw, the frame that threw first, taken with the Itanium ABI's
   `_Unwind_Backtrace` (libgcc on Linux, `libraries/core/unwind` in an image) or the
   system's own walk on Windows.
@@ -20,8 +25,8 @@ error page, decision 0105). [USAGE.md](USAGE.md) shows it in use.
   earlier one was forgets the earlier record.
 - Rethrows (`throw;`, `std::rethrow_exception`, a copied `std::exception_ptr`) show the
   original throw; an exception never thrown (`std::make_exception_ptr`) shows none.
-- Records follow exception lifetime: per-primary-pool-slot storage in images, and a
-  bounded shared table on Linux and Windows. Later throws cannot overwrite a live record.
+- Records follow exception lifetime: per-primary-pool-slot storage in images, and on Linux
+  and Windows a shared table that grows. Later throws cannot overwrite a live record.
 - The awaited part (decision 0107 items 1 to 3): when the exception first leaves a vtr
   coroutine's body, the coroutines awaiting it, outward, each by the function that names
   it (its destroy function), up to sixteen.
@@ -35,12 +40,16 @@ error page, decision 0105). [USAGE.md](USAGE.md) shows it in use.
   application's functions from the platform's (item 10a); a hosted program's table is
   appended to its file, after a footer `name_table::appended_at` places
   (throw-trace-linux's `appended_names` reads it).
+- A table of source lines after the name table (`line_table`), for a program that asks for
+  it: each call's file and line, and the functions inlined there.
 
-API: `vtr/throw_trace/trace.hpp` (`record`, `find`, `counters`);
+API: `vtr/throw_trace/print.hpp` (`print`, `print_uncaught`); `vtr/throw_trace/trace.hpp`
+(`record`, `find`, `counters`); `vtr/throw_trace/lines.hpp` (`line_table`);
 `vtr/throw_trace/names.hpp` (`name_table`: `open`, `open_at`, `function_at`, `type_at`,
 `classed`, `application_at`) and `vtr/throw_trace/causes.hpp` (`cause_of`, `cause`,
-`made_around`), which need no capture. To opt in, link `vtr::throw-trace-capture`
-(`vtr_app(... TRACES)` does for a web application). It adds
+`made_around`), which need no capture. To opt in, call `vtr_throw_trace(TARGET)` in CMake,
+which links `vtr::throw-trace-capture` and gives the program its names and lines; or link
+the capture alone (`vtr_app(... TRACES)` does for a web application). It adds
 `-Wl,--wrap=vtr_coro_keep_exception` (coro's boundary, `src/awaited.cpp`) everywhere. In
 an image it adds `-Wl,--wrap=__cxa_throw,--wrap=__cxa_allocate_exception`; on Linux it
 links `hal/linux/throw-trace-linux`, which makes the program's own `__cxa_throw` and
@@ -53,13 +62,26 @@ than finding no trace.
 
 Examples: `examples/throw_trace_example.cpp` (a throw of the standard library, caught),
 `examples/throw_trace_uncaught.cpp` (one that nobody catches) and
-`examples/throw_trace_awaited.cpp` (one in a coroutine). They run on Linux and share
-`examples/print_trace.hpp`, which names the addresses.
+`examples/throw_trace_awaited.cpp` (one in a coroutine). `examples/bakery/CMakeLists.txt`
+is the first as a project of its own, which `consumer_traced` builds.
 
-Untrusted input: a name table and an appended one's footer (`throw_trace_names_fuzz`).
+Untrusted input: a name table, an appended one's footer and a line table
+(`throw_trace_names_fuzz`, `throw_trace_lines_fuzz`).
 Footprint gate: `throw-trace_footprint`.
 
 ## Files
+- `include/vtr/throw_trace/print.hpp`: `print` and `print_uncaught`, and the form of what
+  they write.
+- `src/print.cpp`: the text, the same on every system.
+- `src/uncaught.cpp`: `print_uncaught`, an archive member of its own.
+- `include/vtr/throw_trace/printer.hpp`: between the text and the system, which takes the
+  exception apart, names an address and takes a line; not for applications.
+- `src/places.cpp`: the names of addresses and types from the tables in the program (Linux
+  and images); `src/image.cpp`: where an image has them, and its console. Linux's is
+  `hal/linux/throw-trace-linux/src/program.cpp`, Windows'
+  `hal/windows/throw-trace-windows/src/places.cpp`.
+- `include/vtr/throw_trace/lines.hpp`, `src/lines.cpp`: `line_table`, the reader of the
+  source lines.
 - `include/vtr/throw_trace/trace.hpp`: the record, its limits, `find` and the counters.
 - `src/capture.cpp`: `__wrap___cxa_throw`, `__wrap___cxa_allocate_exception`, the storage
   and `find`; `detail::attach_awaited`, the awaited part's writer. Windows has its own
@@ -83,39 +105,45 @@ Footprint gate: `throw-trace_footprint`.
   Windows capture; not for applications.
 
 ## Ownership, cancellation, allocation
-Storage is static: images have one record per exception slot per configured core; Linux
-has `hosted_slots` (16) entries shared by all threads, and Windows 32, since a held or
-rethrown exception is a copy there with a record of its own. Nothing allocates of its own.
-On Linux there is no lock, and a throw, `find` and an exception's release wait for no
-other thread: they work in a signal handler, whatever its thread was doing, and in a child
-of `fork()`, which has none of the other threads. (What the C++ runtime and `malloc` do in
-these places is theirs.) Windows' table is under a lock, held for a few steps. On Linux
-the throw installs a destructor trampoline only when a free entry exists; final release
-frees the entry before invoking the original destructor. Null destructors and destructors
-that themselves throw and catch are supported. `find` returns a copy, including when an
-exception_ptr crosses threads or outlives the thread that threw it. `cause_of` reaches a
-cause by rethrowing it: the C++ runtime takes one more exception (in an image, a pool
-slot) until it returns, and a full pool panics there. On Windows it rethrows nothing: it
-reads where the cause is from the throw's own record. The cause it returns is the nest's
-own object, valid while the outer exception lives.
+Images have one static record per exception slot per configured core. An exception that
+lies in no slot (`cxxabi`) has its record in the same piece of memory, so the trace comes
+and goes with it. Where the piece would have room only for the exception, it goes without
+a trace, and `stats::dropped` counts it. Linux has `hosted_slots` (16) static records
+shared by all threads, and Windows 32, since a held or rethrown exception is a copy there
+with a record of its own. When all are taken, a throw takes a block of memory for more
+from the system (`mmap`, 16 KiB; `VirtualAlloc`, 64 KiB), which the process keeps. Neither
+recording nor printing takes memory from a heap, but for DbgHelp's on Windows. `print`
+calls the callable with no lock held. On Linux there is no lock, and a throw, `find` and
+an exception's release wait for no other thread: they work in a signal handler, whatever
+its thread was doing, and in a child of `fork()`, which has none of the other threads.
+(What the C++ runtime and `malloc` do in these places is theirs.) Windows' table is under
+a lock, held for a few steps. On Linux the throw installs a destructor trampoline only
+when it has a record; final release frees the entry before invoking the original
+destructor. Null destructors and destructors that themselves throw and catch are
+supported. `find` returns a copy, including when an exception_ptr crosses threads or
+outlives the thread that threw it. `cause_of` and `print` take no exception from the C++
+runtime (in an image, neither memory nor a slot): they ask its type information, and on
+Windows the throw's own record, where the cause is. The cause it returns is the nest's own
+object, valid while the outer exception lives.
 
 ### Errors
 Nothing throws of its own: `find` and the allocation wrap are `noexcept`; the throw wrap
 throws what it was given. A stack the unwinder cannot walk past a frame ends the trace
 there (fewer frames, not an error). `find` answers `std::nullopt` for an exception never
-thrown, or whose hosted capture was dropped because the table was full.
+thrown, or for whose record the throw found no memory. `print` and `print_uncaught`
+are `noexcept`: what the callable throws ends the printing there and goes no further,
+since a log that fails must not replace the failure it reports. That `catch (...)`, in
+`print.hpp`, is the library's one conversion boundary.
 
 ## Limits and frames
 - `max_frames` (16) per record; a deeper stack keeps the innermost and sets `truncated`;
   a longer chain of awaiting coroutines likewise, `awaited_truncated`.
-- `slots` (4) records per core in ordinary images: the exception pool's four per core
-  (decision 0096 item 9). A test-only typed five-slot runtime provisions the lifetime
-  stress image; it does not change ordinary images.
-- Linux and Windows admit at most `hosted_slots` live traced exceptions across all threads
-  (on Windows each copy counts). Further throws have no trace; `stats::dropped` counts
-  them. Releasing a traced exception restores admission capacity. Threads that throw at
-  once share the entries: of 64,000 throws on 32 threads at once, 9834 to 11,914 had no
-  trace (Linux, 32 hardware threads, two runs).
+- `slots` (4) static records per core in an image, as many as `cxxabi` has slots.
+- The number of live traced exceptions is limited by memory alone. A
+  throw that finds none for its record goes on without a trace; `stats::dropped` counts
+  it, and `print` says so. A lookup reads the records one after the other, so it takes
+  longer the more exceptions the program has held at once.
+- `print` cuts `what()` at 1024 bytes, and names eight causes.
 - Counters are 32-bit and wrap independently of record identity and lookup. Hosted
   counters remain per calling thread; image counters count all cores.
 
@@ -124,7 +152,7 @@ thrown, or whose hosted capture was dropped because the table was full.
   32 bits from the program's start. A trace holds addresses in shared libraries too,
   further away than that: cut to 32 bits, one can fall on some function. Compare the whole
   offset first, and take the program's own start: in a shared library `__ehdr_start` is
-  the library's. `examples/print_trace.hpp` does both.
+  the library's. `print` does both; this is for a program that reads the table itself.
 - Image exception references stay on their throwing core, as cxxabi requires. Storage
   is per configured core, so a selected multicore profile reserves records for every
   configured core even before it starts them.
@@ -132,10 +160,9 @@ thrown, or whose hosted capture was dropped because the table was full.
   says who did, but only once the exception leaves a coroutine's body: one caught in the
   coroutine that threw it has none (the full tier, 0107 item 4, is not built).
 - **A child of `fork()` starts with the entries that other threads had taken.** Those
-  threads are not in the child and never give them back, so where all 16 were taken at the
-  fork, no later throw in the child has a trace.
-- A record's awaited part is written at the first boundary the exception crosses;
-  hosted table exhaustion can leave the exception without a record.
+  threads are not in the child and never give them back: the child's own throws take
+  others.
+- A record's awaited part is written at the first boundary the exception crosses.
 - A group child (dns's race children: no async frame header, decision 0107 item 1) is
   not such a boundary: a throw in a task it awaits records the task and the child, but one
   made in the child's own body records no chain at the child (its resume function is in
@@ -155,10 +182,10 @@ thrown, or whose hosted capture was dropped because the table was full.
   `-Bsymbolic`) throws them untraced; `throw_trace_test`'s `vector::at` case fails on one.
 
 ## Not supported
-- Names in a record: it holds addresses; a host names them (Linux's dynamic symbols, an
-  image's embedded table through `name_table`, or `tools/symbolize/symbolize.py` offline
-  from the ELF, with the line). The table's names are short (template arguments as
-  `<...>`, parameters as `()` or `(...)`), its size gated per image
+- Names in a record: it holds addresses, which `print` names, or
+  `tools/symbolize/symbolize.py` afterwards from the ELF, with the line. A 32-bit image
+  has no table of names, so `print` gives its addresses. The table's names are short
+  (template arguments as `<...>`, parameters as `()` or `(...)`), its size gated per image
   (`hello_web_trace_names_size`).
 - Throws in a shared library the program loads (hosted) other than the C++ runtime: traced
   only if it calls `__cxa_throw` through its PLT, as libstdc++.so does.
@@ -168,17 +195,20 @@ thrown, or whose hosted capture was dropped because the table was full.
   PDB (`throw-trace-windows`'s README says how `llvm-symbolizer` does it).
 
 ## Verification
-`tests/README.md` says what each test shows, and has the measurements of storage.
-- Hosted: `throw_trace_test` (16 cases), `throw_trace_awaited_test` (7 cases),
-  `throw_trace_causes_test` (11 cases), `throw_trace_image_test` (4 cases),
-  `throw_trace_names_test` (13 cases) with `throw_trace_names_fuzz`, and on Windows
+`tests/README.md` says what each test shows.
+- Hosted: `throw_trace_print_test` (20 cases), `throw_trace_test` (17 cases),
+  `throw_trace_awaited_test` (7 cases), `throw_trace_causes_test` (11 cases),
+  `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
+  `throw_trace_lines_test` (8 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
-- In images, on five no-OS presets: `throw_causes_qemu`, `throw_lifetime_qemu`,
-  `throw_default_lifetime_qemu` and `coro_exceptions_qemu`.
+- In images, on five no-OS presets: `throw_print_detached_qemu`,
+  `throw_print_terminate_qemu`, `throw_causes_qemu`, `throw_lifetime_qemu` and
+  `coro_exceptions_qemu`.
 - `throw_trace_needs_capture`: `find` without the capture does not link. A program that
   has no capture has none of its code: `web_footprint_unused`,
   `hello_minimal_footprint_no_trace`, `core_raise_footprint`.
-- The examples' outputs are compared on linux-gcc, linux-clang and linux-asan.
+- The examples' outputs are compared on linux-gcc, linux-clang and linux-asan;
+  `consumer_traced` builds the guide's project from outside the repository.
 - Through web: `web_error_test`, `hello_web_twin`, `hello_web_linux`, `hello_web_qemu`.
 - Mutations: `tests/mutations.json`; the ones that survive by design say why there.
 

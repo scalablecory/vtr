@@ -8,9 +8,10 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   include(${VTR_ROOT}/cmake/vtr-native.cmake)
   set(runtime ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/runtime.cpp)
   set(display ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/display.cpp)
+  set(trace ${CMAKE_CURRENT_LIST_DIR}/../uefi-common/src/trace.cpp)
   vtr_library(NAME x86_64-uefi KIND platform
     DEPS core random time coro executor allocators buffer pci acpi machine x86_64 uefi unwind
-    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${display})
+    SOURCES src/entry.cpp src/smp.cpp ${runtime} ${display} ${trace})
   # The C runtime functions must not be turned back into calls to themselves.
   set_source_files_properties(${runtime} PROPERTIES COMPILE_OPTIONS -fno-builtin)
   # The display's opt-in: the entry that finds the firmware's framebuffer before boot
@@ -63,13 +64,12 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
            "guides: usb: port 6, USB 2: 0627:0001, a keyboard"
            "guides: usb: port 8, USB 2: 0409:55aa, a hub" "guides: usb: woken [1-9]"
            "guides demo ok")
-  # The panic of unwind's usage guide: the way to it, by function.
-  vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp
-    ${CMAKE_CURRENT_LIST_DIR}/../../libraries/core/unwind/examples/unwind_image.cpp
-    DEPS x86_64-uefi)
+  # The program of unwind's usage guide: the way to a place, and to a crash, by function.
+  vtr_uefi_image(NAME guides_panic_demo SOURCES demo/guides_panic_demo.cpp DEPS x86_64-uefi)
   vtr_qemu_test(NAME guides_panic_qemu IMAGE guides_panic_demo TIMEOUT 60
-    ARGS --expect-status 35 EXPECT "vtr panic: the tank is empty"
-    SYMBOLIZED "fill_tank\\(\\)" "pump_water\\(int\\)" "make_coffee\\(int\\)" "app_main\\(\\)")
+    ARGS --expect-status 35 EXPECT "vtr: null pointer dereference"
+    SYMBOLIZED "#0 0x[0-9a-f]+    fill\\(tank&\\)"
+               "\\(interrupted\\)    make_coffee\\(tank const\\*\\)" "app_main\\(\\)")
   # The image code of virtio's usage guide, on a disk that says "starts: " (the boot disk, a
   # virtio disk too, does not) and on a network card on QEMU's user network.
   set(virtio_guide ${CMAKE_CURRENT_LIST_DIR}/../../hal/virtio/examples)
@@ -205,7 +205,7 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
   vtr_qemu_test(NAME pci_config_nomcfg_qemu IMAGE pci_config_nomcfg_demo TIMEOUT 60
     EXPECT "pci config demo ok" ARGS --machine pc)
   # Page permissions: each forbidden access ends in a diagnosed #PF, not a reset or a
-  # silent success.
+  # silent success. The trace goes through the fault into the function that failed.
   foreach(fault IN ITEMS "1;null_deref;null pointer dereference"
                          "2;write_text;write to a read-only page"
                          "3;exec_data;execution of a no-execute page")
@@ -214,8 +214,13 @@ if(VTR_FREESTANDING AND CMAKE_SYSTEM_PROCESSOR STREQUAL "x86_64")
     list(GET fault 2 says)
     vtr_uefi_image(NAME ${name}_demo SOURCES demo/page_fault_demo.cpp DEPS x86_64-uefi)
     target_compile_definitions(${name}_demo PRIVATE VTR_FAULT=${n})
+    set(failed "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\) +vtr::platform::app_main\\(\\)")
+    if(name STREQUAL "exec_data") # what it runs is no function: the address, and no caller
+      set(failed "#[0-9]+ 0x[0-9a-f]+ \\(interrupted\\)")
+    endif()
     vtr_qemu_test(NAME ${name}_qemu IMAGE ${name}_demo TIMEOUT 60
-      EXPECT "vtr: ${says}" "vtr exception 14 #PF" ARGS --expect-status 35)
+      EXPECT "vtr: ${says}" "vtr exception 14 #PF" ARGS --expect-status 35
+      SYMBOLIZED ${failed})
   endforeach()
   # The local APIC set up a second time: refused, or the new mode holds.
   foreach(second IN ITEMS "1;xapic;35;vtr panic: the local APIC is in x2APIC mode"

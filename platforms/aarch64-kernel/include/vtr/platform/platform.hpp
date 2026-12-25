@@ -170,6 +170,12 @@ static_assert(random::entropy_source<board_entropy>);
 // Which source board_entropy uses: "FEAT_RNG", "bcm2835-rng", "rng-seed" or "none".
 const char* entropy_name() noexcept;
 
+// --- where the program is --------------------------------------------------------------------
+// Prints the calls that lead here (platforms/x86_64-uefi's platform.hpp has the contract).
+// After interrupted code it prints that the next lines can be wrong: on 64-bit Arm the
+// compiler does not describe the stack in a function's first and last instructions.
+void print_trace() noexcept;
+
 // --- end of run ----------------------------------------------------------------------------
 // Signals the result to a QEMU test harness (semihosting exit status 33 for 0, 35
 // otherwise; skipped without semihosting), then powers off: PSCI SYSTEM_OFF, or the

@@ -263,14 +263,14 @@ own frames and the sink's `disconnected()`; what the sink's `connected()` and `f
 throw comes out of it, and the next `run()` goes on.
 
 `sockets::run` is a boundary for any exception that a taker's `connected()`, `failed()` or
-`wish()` throws: the first is kept as an `exception_ptr` while the hubs' tasks end, which
-holds one slot of an image's exception pool, and leaves through `run()`; later ones are
-dropped. A refused frame or an empty pool inside it is not thrown: the device is told once
-as `failed(no_buffer_space)` and tried again. `run()` itself throws `out_of_space` when it
-has no buffer or frame to begin with. `stick::find_medium()` passes on what the program's
-choice throws, and that stick is given up. `keyboards::pressed()` returns `canceled` and
-`no_buffer_space` (another one waits), and throws `out_of_space` when its frame is
-refused; no failure of a keyboard comes out of it, but is counted (`retries`).
+`wish()` throws: the first is kept as an `exception_ptr` while the hubs' tasks end, and
+leaves through `run()`; later ones are dropped. A refused frame or an empty pool inside it
+is not thrown: the device is told once as `failed(no_buffer_space)` and tried again.
+`run()` itself throws `out_of_space` when it has no buffer or frame to begin with.
+`stick::find_medium()` passes on what the program's choice throws, and that stick is given
+up. `keyboards::pressed()` returns `canceled` and `no_buffer_space` (another one waits),
+and throws `out_of_space` when its frame is refused; no failure of a keyboard comes out of
+it, but is counted (`retries`).
 
 An `enumerate` that ends early in any way may leave the device at address 0, where it
 would answer for the next one: its port is disabled before another is reset. `enumerate`

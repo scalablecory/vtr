@@ -41,6 +41,16 @@ void vtr::alloc::give_system_chunks(void* p, std::size_t bytes) noexcept {
   vtr::platform::memory().deallocate({static_cast<std::byte*>(p), bytes}, page_bytes);
 }
 
+// An exception's memory when it lies in no slot (vtr/cxxabi/runtime.hpp).
+// Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
+extern "C" void* vtr_exception_take(std::size_t bytes) noexcept {
+  return vtr::alloc::default_pool::allocate(bytes, 16);
+}
+extern "C" void vtr_exception_give(void* memory, std::size_t bytes) noexcept {
+  vtr::alloc::default_pool::deallocate(memory, bytes, 16);
+}
+
 namespace vtr::platform {
 frame_counters default_frames() noexcept {
   const auto s = alloc::default_pool::stats();
@@ -230,7 +240,7 @@ std::size_t vtr_image_line(char* out, std::size_t size) noexcept {
 }
 
 namespace {
-// The panic's trace: each frame's return address, the panic handler's caller first.
+// The panic's trace: each frame's return address, that in the panic handler first.
 constexpr int urc_no_reason = 0;
 constexpr int urc_end_of_stack = 5;
 constexpr unsigned panic_frames = 24;
@@ -250,7 +260,10 @@ int panic_step(_Unwind_Context* frame, void* argument) {
 bool panicking = false;
 } // namespace
 
-[[noreturn]] void vtr_panic_handler(const char* message, const char* file, unsigned line) noexcept {
+// Weak: trace.cpp has one whose trace goes on through an interrupt, for the images that link
+// it. Mirrored there: change both.
+[[noreturn, gnu::weak]] void vtr_panic_handler(const char* message, const char* file,
+                                               unsigned line) noexcept {
   vtr::platform::disable_interrupts();
   vtr::platform::console_try_again();
   vtr::platform::print("\nvtr panic: %s (%s:%u)\n", message, file, line);
@@ -267,9 +280,26 @@ bool panicking = false;
 }
 }
 
-// libstdc++ calls this when a noexcept boundary or a hardened precondition fails.
+// The text of throw_trace::print (libraries/core/throw-trace/src/image.cpp).
+extern "C" void vtr_console_write(const char* text, std::size_t size) noexcept {
+  vtr::platform::write(text, size);
+}
+
+// Prints the type and text of an exception that nobody caught (vtr/cxxabi/uncaught.hpp), in an
+// image that throws; null in one that does not.
+extern "C" [[gnu::weak]] void vtr_print_exception(void (*out)(char) noexcept) noexcept;
+
+// What an exception that nobody catches ends in, a noexcept function that throws, and a
+// hardened precondition of libstdc++. Weak: an image that calls throw_trace::print_uncaught
+// has one that prints the exception with its trace.
+// Mirrored in platforms/mps2-an505/src/runtime.cpp: change both.
+// Mirrored in platforms/riscv32-virt/src/runtime.cpp: change both.
 namespace std {
-void terminate() noexcept { vtr_panic_handler("std::terminate", "", 0); }
+[[gnu::weak]] void terminate() noexcept {
+  if (vtr_print_exception != nullptr)
+    vtr_print_exception([](char c) noexcept { vtr::platform::print("%c", c); });
+  vtr_panic_handler("std::terminate", "", 0);
+}
 } // namespace std
 
 // Library code does not use the general-purpose heap, but deleting destructors of

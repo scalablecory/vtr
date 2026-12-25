@@ -1,6 +1,6 @@
 {
  "name": "AArch64 server (UEFI)",
- "about": "The web applications (the M1 application and hello-web) as UEFI images for an AArch64 virtual machine or server. The real machines planned for it are Arm cloud instances.",
+ "about": "The web applications (web-app and hello-web) as UEFI images for an AArch64 virtual machine or server. The real machines planned for it are Arm cloud instances.",
  "directory": "platforms/aarch64-uefi",
  "phase": "14",
  "preset": "qemu-aarch64",

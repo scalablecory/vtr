@@ -20,9 +20,27 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
-- **The website** (phase 12q part 1, landed; not online, which is the owner's step):
-  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen and
-  the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
+- **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
+  hand-written `switch` over the path's characters". The matcher goes by path segment: a
+  trie with one function for each node, which compares its literal children one after the
+  other. The website says it that way; the showcase's sentence is yours to change.
+- **What a program says when it fails** (decision 0257, landed but for item 9):
+  `vtr::throw_trace::print(e)` gives files, lines, causes and tasks on Linux, on Windows and
+  in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`
+  prints the callers on the five boards, through an interrupt too. An image has
+  `<stdexcept>`. Its exceptions have no limit in number or size any more but its memory;
+  three slots stay for when that is out. One that nobody catches ends the image with its
+  type and text before the panic. `hello_web.efi` is 2,560 bytes larger for it. For
+  you:
+  - the question on hello-web's crash report under our claim;
+  - `hello_web_footprint_event_log` (kvm-x86_64, qemu-aarch64) requires
+    `marked_log_sink::write`, which main's image has not had since before this merge;
+  - entry 5 of `hal/aarch64/tests/mutations.json` (the framebuffer's last partial page) is
+    expected to survive and is killed on this PC.
+- **The website** (phase 12q, landed; putting it online is the owner's step):
+  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen, the
+  README's size table, the usage guides and `platforms/support/`. A new guide or board needs
+  no edit there. `tools/browser/look.py` takes pictures of a page while you make it. `website_make_test` (linux-gcc) fails when a line of `app_main`
   has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
   no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
   **A question on `tools/ci/`:** may the PC make the outer tier run the site's page tests

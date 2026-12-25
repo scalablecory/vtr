@@ -12,7 +12,8 @@ MEMORY
 SECTIONS
 {
   .text : { KEEP(*(.text.vtr_start)) *(.text .text.*) } > CODE
-  .rodata : ALIGN(4) { *(.rodata .rodata.* .srodata .srodata.*) } > CODE
+  /* Its bounds tell libraries/core/cxxabi's stdexcept.cpp which texts are the image's own. */
+  .rodata : ALIGN(4) { __rodata_start = .; *(.rodata .rodata.* .srodata .srodata.*) __rodata_end = .; } > CODE
   /* The build id (decision 0107 item 10), as in tools/image-builder/uefi.ld. */
   .note.gnu.build-id : ALIGN(4) { __build_id_start = .; KEEP(*(.note.gnu.build-id)) __build_id_end = .; } > CODE
   /* The unwind tables (decision 0096): the search table --eh-frame-hdr builds, the CFI

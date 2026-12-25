@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- A backtrace from an interrupt or a fault goes on into the interrupted code, in an image
+  that links `vtr_interrupted_frames` (decision 0257 item 13).
+  Usage guide unchanged: `unwind`'s shows it.
 - Fixed: `setup_local_apic_without_timer` in x2APIC mode after a call without it sent
   interrupts through the memory-mapped registers, which no longer answered. Asked for those
   registers in x2APIC mode, it panics.

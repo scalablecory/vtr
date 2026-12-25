@@ -28,7 +28,7 @@ decision records behind it.
 | [`parse`](parse/README.md) | One parser for a whole text, for pieces and for a stream: a `step` for each decision, or a kernel over an iterator; tests at every cut |
 | [`unwind`](unwind/README.md) | The DWARF unwinder no-OS images throw through: `.eh_frame` rows, the search table, two-phase raise |
 | [`throw-trace`](throw-trace/README.md) | The stack trace of a failure raised with `vtr::raise`, captured at the raise and found by the catch |
-| [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, per-core exception pool |
+| [`cxxabi`](cxxabi/README.md) | The C++ runtime no-OS images throw and catch with: personality routine, LSDA, `__cxa_*`, exceptions in slots and then in memory |
 
 ## How they depend on each other
 

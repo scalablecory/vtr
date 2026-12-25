@@ -13,7 +13,7 @@ routes), items by id as JSON (404 for an unknown one), `POST /items` reading an 
 JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
 id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
 past the server's body limit, 507 when the slots are full), `/now`, the time of day as
-JSON with where it comes from (`web::ntp("pool.ntp.org", {.local = "time.local"})`,
+JSON with where it comes from (`web::ntp("pool.ntp.org", {.local = "time.home.arpa"})`,
 decision 0108 amendment A4; `vtr/web/time_json.hpp`): `"quality":"synchronized"` with the
 stratum, the last adjustment's offset and the seconds since it, or `"past_holdover"` with
 the same; before NTP's first adjustment the RTC's time, `"quality":"rtc"` and nothing
@@ -238,38 +238,45 @@ held pages also count the request arenas, coroutine frames and the stack's table
 
 Under `tools/run.py`'s QEMU serve mode (user networking) the image leases 10.0.2.15 and
 its DNS server is slirp's 10.0.2.3, which forwards to the host's: `/now` there uses the
-real pool.ntp.org and time.local, untried by the tests (they use the netns lab and chronyd).
-The additional hostname reserves one of four associations; the other three are distinct
-pool addresses. If the local name fails, all slots remain available to the pool. Both
-names use the configured DNS resolver; LAN deployments must make time.local available
-there. The NTP engine filters each source, rejects falsetickers by interval intersection,
-clusters the survivors, and combines their offsets weighted by root distance. The
-dashboard shows which sources contribute and each source's measured offset, round-trip
-delay, jitter, dispersion, polling interval, accepted replies, sent packets and KoD count.
-Missing measurements remain absent rather than appearing as zero. The clock's stability
-charts use discipline updates, not synthetic interpolated samples.
-The event log shows every resolved address and successfully sent NTP query. The initial
-validated time adjustment is followed by `ensemble acquired` when an actual slew uses
-at least two contributing sources, then `ensemble refined` on a further multi-source
-slew at least one nominal poll later. These lines include the contributor count,
-measured offset and frequency correction; subsequent discipline continues at every
-usable update, with routine slews logged at debug level.
-If local discovery fails while the pool fills every association, the local name is
-retried on the next pool lookup after a source needs replacing; it is not polled in the
-background while the pool is full.
+real pool.ntp.org and time.home.arpa, untried by the tests (they use the netns lab and
+chronyd); `tools/screenshots/screenshots.py --live-net` takes the pictures that way. The
+additional hostname reserves one of four associations; the other three are distinct pool
+addresses. If the local name fails, all slots remain available to the pool. Both names use
+the configured DNS resolver; LAN deployments must make time.home.arpa (RFC 8375's name for
+a home network, a unicast DNS name) available there. The NTP engine filters each source,
+rejects falsetickers by interval intersection, clusters the survivors, and combines their
+offsets weighted by root distance. The dashboard shows which sources contribute and each
+source's measured offset, round-trip delay, jitter, dispersion, polling interval, accepted
+replies, sent packets and KoD count. Missing measurements remain absent rather than
+appearing as zero. The clock's stability charts use discipline updates, not synthetic
+interpolated samples. The event log shows every resolved address and successfully sent NTP
+query. The initial validated time adjustment is followed by `ensemble acquired` when an
+actual slew uses at least two contributing sources, then `ensemble refined` on a further
+multi-source slew at least one nominal poll later. These lines include the contributor
+count, measured offset and frequency correction; subsequent discipline continues at every
+usable update, with routine slews logged at debug level. If local discovery fails while
+the pool fills every association, the local name is retried on the next pool lookup after
+a source needs replacing; it is not polled in the background while the pool is full.
 
-Retake README and showcase media with `python3 tools/screenshots/screenshots.py --live-ntp`.
-Use this mode rarely: it resolves three real pool addresses and time.local separately,
-then relays NTP packets unchanged through host sockets into the private QEMU lab, with
-a single boot and a limit of 16 requests per peer. DHCP and mDNS remain local fixtures;
-the NTP responses and the displayed source measurements are real. Ordinary development
-captures and tests omit this flag and use only local chronyd fixtures.
+Retake README and showcase media with `python3 tools/screenshots/screenshots.py
+--live-net`: one boot on QEMU's user-mode network, NAT through the host's own connection
+(no root, no change to the host), with the HTTP traffic driven through loopback forwards.
+The guest gets QEMU's DHCP lease and DNS forwarder, which asks the host's resolver, so it
+resolves pool.ntp.org and time.home.arpa itself to their real addresses and queries the
+real servers, with no lab, relay or added delay; the ordinary poll schedule bounds the
+pool traffic. It refuses before booting unless the host resolves both names, and after
+the traffic unless time.home.arpa and two pool sources had replies accepted. The
+user-mode network carries no multicast, so mDNS has nobody to answer (the log shows it
+advertising), and no IPv6 from the LAN: the guest's second IPv6 address is from QEMU's
+own site-local prefix, fec0::/64. Ordinary development captures and tests omit the live
+flags and use only local chronyd fixtures.
 
-For a machine already configured by its administrator with an accessible TAP bridged
-onto the LAN, `python3 tools/screenshots/screenshots.py --lan-tap IFACE` captures one
-boot with real LAN DHCP, DNS, mDNS and NTP. This command does not configure the host's
-network or create a bridge. The LAN DNS server must resolve time.local: the NTP name
-resolver uses unicast DNS even for `.local` names.
+`--live-ntp` instead relays NTP packets unchanged from three host-resolved pool addresses
+and time.home.arpa into the private QEMU lab (16 requests per peer at most), DHCP and mDNS
+staying in the lab. For a machine already configured by its administrator with an
+accessible TAP bridged onto the LAN, `--lan-tap IFACE` captures one boot with real LAN
+DHCP, DNS, mDNS and NTP; it does not configure the host's network or create a bridge
+(Wi-Fi cannot bridge a guest's MAC, so it normally needs a wired link).
 
 ## Verification
 
@@ -613,13 +620,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
 - `hello_web_now_linux` (`tests/now_linux_test.py`, label netns, about 2 s): `/now` when
   the NTP names get no answer, a failure or a late one. `--dns-timeout-ms` refuses values
   out of 10 to 60000; then five Linux processes at once, with a 250 ms resolver timeout
-  (60000 for NXDOMAIN), each in a mount namespace of its own whose resolv.conf names a name
-  server on lo answering pool.ntp.org NXDOMAIN, SERVFAIL, REFUSED, never, or 1.5 timeouts
-  late (the retry's answer taken). `/now` is 503 with no Date: Retry-After 1 while the
-  lookup is in flight, the pool's next lookup (64) once `/ntp` shows it failed; the late
-  answer's source in `/ntp`; `/` still served; the server sees the questions one lookup
-  asks (time.local and pool.ntp.org, AAAA then A, twice each when failed or unanswered) and
-  no more; the event log's `dns` lines; SIGTERM's exit 0.
+  (60000 for NXDOMAIN), each in a mount namespace of its own whose resolv.conf names a
+  name server on lo answering pool.ntp.org NXDOMAIN, SERVFAIL, REFUSED, never, or 1.5
+  timeouts late (the retry's answer taken). `/now` is 503 with no Date: Retry-After 1
+  while the lookup is in flight, the pool's next lookup (64) once `/ntp` shows it failed;
+  the late answer's source in `/ntp`; `/` still served; the server sees the questions one
+  lookup asks (time.home.arpa and pool.ntp.org, AAAA then A, twice each when failed or
+  unanswered) and no more; the event log's `dns` lines; SIGTERM's exit 0.
 - `hello_web_fetch_timeout_linux` (`tests/fetch_timeout_linux_test.py`, label netns, under
   a second): `--dns-timeout-ms 100` on the fetcher's resolver. `hello_web_events` with
   resolv.conf naming a server that never answers: `/fetch` 502 within 2 s (the default

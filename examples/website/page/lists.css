@@ -1,0 +1,51 @@
+/* The pages of the libraries and the boards: lines that open. */
+.find, .boards { padding-top: 1.5rem; }
+.search { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; max-width: none; }
+.search label { font-weight: 600; }
+.search label + input { flex: 1 1 14rem; max-width: 26rem; padding: 0.6rem 0.8rem; font: inherit; color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
+.search label:has(input) { font-weight: 400; }
+.search span { color: var(--text-soft); }
+.areas { gap: 0.25rem 1.25rem; margin-bottom: 1rem; }
+
+.area { padding: 0; margin-top: 2.5rem; }
+.area h2 { font-size: 1.75rem; margin-bottom: 0.5rem; }
+.area details, .board { max-width: none; border-top: 1px solid var(--border); }
+.area summary { display: grid; grid-template-columns: 15rem 1fr 8.5rem; gap: 0 1.5rem; padding: 0.55rem 0; font-weight: 400; }
+.area summary b { overflow-wrap: anywhere; }
+.area summary i { font-style: normal; color: var(--text-soft); text-align: right; }
+.area summary i.ready { color: var(--accent-text); font-weight: 600; }
+.area details > p { margin: 0.5rem 0; }
+.area details > :last-child { margin-bottom: 1.5rem; }
+
+.levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(12.5rem, 1fr)); gap: 0.75rem 2rem; margin: 0 0 2rem; font-size: 0.9375rem; }
+.levels dt { margin: 0; font-weight: 600; }
+.levels dd { margin: 0; color: var(--text-soft); }
+.board summary { display: grid; grid-template-columns: 18rem 1fr; gap: 0.25rem 1.5rem; align-items: center; font-weight: 400; }
+.board summary::before { margin-top: 0; }
+.board summary b { font-size: 1.0625rem; }
+.board summary span { color: var(--text-soft); font-size: 0.9375rem; }
+.board summary span span { display: flex; flex-wrap: wrap; gap: 3px; }
+.square, .dot { display: inline-block; background: var(--level); border: 2px solid var(--edge); }
+.square { width: 1.15rem; height: 1.15rem; }
+.dot { width: 0.8em; height: 0.8em; margin-right: 0.5em; vertical-align: -0.05em; }
+/* Shown to run, from the board itself down to a library's own tests; then what is not shown. */
+.tested { --level: var(--text); --edge: var(--text); }
+.emulated { --level: var(--accent); --edge: var(--accent); }
+.modeled { --level: var(--accent-tint); --edge: var(--accent); }
+.host-tested { --level: var(--accent-tint); --edge: var(--accent-tint); }
+.unfinished { --level: var(--outline); --edge: var(--outline); }
+.unstarted { --level: transparent; --edge: var(--outline); }
+.board > p { max-width: 50rem; }
+.board ul { list-style: none; margin: 0 0 1rem; padding: 0; columns: 24rem; column-gap: 2.5rem; font-size: 0.9375rem; }
+.board li { padding: 0.25rem 0 0.25rem 1.3em; break-inside: avoid; } /* the dot and its space */
+.board li .dot { margin-left: -1.3em; }
+.board li span { color: var(--text-soft); }
+
+@media (max-width: 40rem) {
+  .area summary { grid-template-columns: 1fr auto; }
+  .area summary span { grid-column: 1 / -1; grid-row: 2; color: var(--text-soft); }
+  .area details, .board { padding-left: 1.1rem; } /* the mark's place */
+  .board summary { grid-template-columns: 1fr; }
+  .board summary::before { align-self: start; margin-top: 0.5rem; }
+  .square { width: 1rem; height: 1rem; }
+}

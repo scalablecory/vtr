@@ -12,6 +12,9 @@ A code block of a guide is a copy of an example. The line above its fence names 
                                                   that CMake file expects of its image; a
                                                   tier has to run it. It stands for the
                                                   output of a `vtr_example(... BOARD p)`
+    <!-- example: ../../platforms/p/demo/x.cpp#a -->   an image's program that calls its
+                                                  platform; the guide also has an
+                                                  `expected:` block of a test of p's
 
 The `guide:` lines themselves are never shown. A picture, `![what it shows](examples/x.svg)`,
 is an example's expected output too. A component that a program only links has the short
@@ -42,6 +45,8 @@ HOW = '[In your own program](%s#in-your-own-program): how CMake gets this librar
 TITLE = re.compile(r'^# ([\w-]+): (\S.*)$', re.M)
 GRADE = re.compile(r'^Grade: \*\*([\w ]+)\*\*', re.M)
 MARKER = re.compile(r'^<!-- (example|output|expected): ([^\s#]+)(?:#([\w-]+))? -->$')
+# An image's program that calls the platform, which a library's example may not include.
+BOARD_PROGRAM = re.compile(r'^(?:\.\./)+platforms/[\w-]+/demo/[\w-]+\.cpp$')
 IMAGE = re.compile(r'!\[([^\]]*)\]\(\s*([^)\s]+)[^)]*\)')
 FENCE = re.compile(r'^(\s*)(`{3,}|~{3,})\s*(\w*)')
 GUIDE_LINE = re.compile(r'^\s*(?://|#) guide: ([\w-]+)\s*$')
@@ -152,8 +157,9 @@ def source_of(d, b):
         raise ValueError('no marker: a code block is an example\'s text, with '
                          '`<!-- example: examples/x.cpp -->` on the line above it')
     parts = pathlib.PurePosixPath(b.path).parts
-    if parts[0] != 'examples' or '..' in parts:
-        raise ValueError('%s is not under examples/' % b.path)
+    if (parts[0] != 'examples' or '..' in parts) and not (
+            b.kind == 'example' and BOARD_PROGRAM.match(b.path)):
+        raise ValueError('%s is not under examples/, nor a platform\'s demo/x.cpp' % b.path)
     if (b.kind == 'output') != b.path.endswith(OUTPUT_SUFFIX):
         raise ValueError('an `output:` marker names a %s file, an `example:` one a source'
                          % OUTPUT_SUFFIX)
@@ -527,6 +533,10 @@ def example_problems(d, tested, text=''):
     in_tiers = {t['test'] for t in tested if t['expected'] is None}
     out = ['no tier runs the test %s, so nothing checks what the guide shows of it' % name
            for name in images if name not in in_tiers]
+    booted = [b.path.rpartition('/')[0] for b in blocks(text) if b.kind == 'expected']
+    out += ['%s: the guide shows nothing that a test of its platform expects (`expected:`)'
+            % b.path for b in blocks(text) if b.kind == 'example' and
+            BOARD_PROGRAM.match(b.path) and b.path.partition('/demo/')[0] not in booted]
     for f in files:
         rel = f.relative_to(d)
         if f.suffix in (OUTPUT_SUFFIX, PICTURE_SUFFIX):

@@ -1,0 +1,129 @@
+// -*- C++ -*-
+// <stdexcept> in a no-OS image, where libstdc++'s refuses to compile: logic_error,
+// runtime_error and their seven children (C++23, [std.exceptions]), each made from a
+// `const char*`. There is no constructor from std::string, which an image does not have.
+//
+//   throw std::runtime_error("the pump does not turn");
+//
+// A text in the image's read-only data, as a literal is, is kept by its address. Any other is
+// copied, so a buffer may go when the exception is thrown; the copies of an exception share
+// it, and the last one gives it back. It takes memory where exceptions do
+// (vtr_exception_take in vtr/cxxabi/runtime.hpp). Nothing here throws: with no memory left
+// for a copy the exception is what it is, its type included, and what() says that the text
+// is missing (decision 0257 items 16 and 17).
+//
+// cmake/vtr.cmake puts this directory in front of the standard library's in a no-OS build,
+// and only there. The bodies are in src/stdexcept.cpp.
+#pragma once
+
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <exception>
+
+namespace vtr::cxxabi {
+
+// The text of one of the exceptions below, counted when it had to be copied.
+class error_text {
+public:
+  // `text` is not null and ends with a zero.
+  explicit error_text(const char* text) noexcept;
+  error_text(const error_text& other) noexcept;
+  error_text& operator=(const error_text& other) noexcept;
+  ~error_text();
+
+  [[nodiscard]] const char* get() const noexcept { return text_; }
+
+private:
+  // What stands before a copied text.
+  struct copied {
+    std::atomic<std::uint32_t> users; // the exceptions that have it
+    std::size_t bytes;                // of the piece, this included
+  };
+  void release() noexcept;
+
+  const char* text_;
+  copied* copy_ = nullptr; // null: the text is the image's own
+};
+
+} // namespace vtr::cxxabi
+
+namespace std {
+
+class logic_error : public exception {
+public:
+  explicit logic_error(const char* text) noexcept;
+  logic_error(const logic_error&) noexcept;
+  logic_error& operator=(const logic_error&) noexcept;
+  ~logic_error() noexcept override;
+  [[nodiscard]] const char* what() const noexcept override;
+
+private:
+  vtr::cxxabi::error_text text_;
+};
+
+class runtime_error : public exception {
+public:
+  explicit runtime_error(const char* text) noexcept;
+  runtime_error(const runtime_error&) noexcept;
+  runtime_error& operator=(const runtime_error&) noexcept;
+  ~runtime_error() noexcept override;
+  [[nodiscard]] const char* what() const noexcept override;
+
+private:
+  vtr::cxxabi::error_text text_;
+};
+
+// The children differ in their type alone. Each destructor is defined in src/stdexcept.cpp,
+// so that the class has one vtable and one type-info.
+class domain_error : public logic_error {
+public:
+  using logic_error::logic_error;
+  domain_error(const domain_error&) noexcept = default;
+  domain_error& operator=(const domain_error&) noexcept = default;
+  ~domain_error() noexcept override;
+};
+class invalid_argument : public logic_error {
+public:
+  using logic_error::logic_error;
+  invalid_argument(const invalid_argument&) noexcept = default;
+  invalid_argument& operator=(const invalid_argument&) noexcept = default;
+  ~invalid_argument() noexcept override;
+};
+class length_error : public logic_error {
+public:
+  using logic_error::logic_error;
+  length_error(const length_error&) noexcept = default;
+  length_error& operator=(const length_error&) noexcept = default;
+  ~length_error() noexcept override;
+};
+class out_of_range : public logic_error {
+public:
+  using logic_error::logic_error;
+  out_of_range(const out_of_range&) noexcept = default;
+  out_of_range& operator=(const out_of_range&) noexcept = default;
+  ~out_of_range() noexcept override;
+};
+class range_error : public runtime_error {
+public:
+  using runtime_error::runtime_error;
+  range_error(const range_error&) noexcept = default;
+  range_error& operator=(const range_error&) noexcept = default;
+  ~range_error() noexcept override;
+};
+class overflow_error : public runtime_error {
+public:
+  using runtime_error::runtime_error;
+  overflow_error(const overflow_error&) noexcept = default;
+  overflow_error& operator=(const overflow_error&) noexcept = default;
+  ~overflow_error() noexcept override;
+};
+class underflow_error : public runtime_error {
+public:
+  using runtime_error::runtime_error;
+  underflow_error(const underflow_error&) noexcept = default;
+  underflow_error& operator=(const underflow_error&) noexcept = default;
+  ~underflow_error() noexcept override;
+};
+
+} // namespace std

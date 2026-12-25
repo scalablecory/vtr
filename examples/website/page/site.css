@@ -1,4 +1,4 @@
-/* The first page. Every color is a property of colors.css, the theme of colors.cpp, but for the
+/* Every page, and the first one. Every color is a property of colors.css, the theme of colors.cpp, but for the
    shade over the recorded screen, which is a picture and has its own. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -37,7 +37,10 @@ nav .mark { margin-right: auto; line-height: 0; }
 nav .tag { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.7rem; border: 2px solid; font-weight: 600; text-decoration: none; }
 nav .tag:hover { text-decoration: underline; }
 .tag svg { height: 1rem; fill: currentColor; }
+nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
 .top p { font-size: 1.1875rem; line-height: 1.5; margin: 1rem 0 0; max-width: 56rem; }
+.top.small { padding-bottom: 2rem; }
+.top.small h1 { font-size: clamp(2.25rem, 4.5vw, 3.75rem); }
 
 .machine {
   display: grid;
@@ -135,16 +138,23 @@ input[type="range"]::-moz-range-thumb {
 .strips span { display: block; margin: 0.15rem 0 0.6rem; }
 .running { font-size: 1.1875rem; }
 
-table { margin-top: 1.5rem; border-collapse: collapse; width: 100%; font-size: 0.9375rem; table-layout: fixed; }
-th, td { text-align: left; vertical-align: baseline; padding: 0.4rem 1.5rem 0.4rem 0; border-bottom: 1px solid var(--border); }
-tbody th { font-weight: 600; }
-td { color: var(--text-soft); }
-thead th { color: var(--text-soft); font-weight: 400; }
-thead th:first-child { width: 21%; }
-thead th:last-child { width: 36%; }
-td:last-child { padding-right: 0; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
-td svg { width: calc(100% - 6rem); height: 0.7rem; fill: var(--accent); }
-td span { display: inline-block; width: 6rem; text-align: right; }
+/* The groups' lines and the rows under them have the same three columns. */
+.sizes summary, .sizes tr { display: grid; grid-template-columns: 24% 1fr 36%; gap: 0 1.5rem; align-items: baseline; font-size: 0.9375rem; }
+.sizes summary { padding: 0.7rem 0; font-weight: 400; }
+.sizes summary::before, .area summary::before, .board summary::before { content: ""; position: absolute; margin: 0.55rem 0 0 -1.1rem; border: 0.3rem solid transparent; border-left: 0.45rem solid var(--text-soft); }
+.sizes [open] summary::before, .area [open] summary::before, .board[open] summary::before { transform: translate(-0.1rem, 0.1rem) rotate(90deg); }
+.sizes b { font-size: 1.0625rem; }
+.sizes small, .sizes td:not(:last-child) { font-size: inherit; color: var(--text-soft); }
+.sizes span { display: flex; align-items: center; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.sizes svg { flex: 1; height: 0.7rem; fill: var(--accent); }
+.sizes i { width: 6rem; text-align: right; font-style: normal; }
+.sizes summary i { font-weight: 600; }
+.sizes table, .sizes tbody { display: block; }
+.sizes table { padding-bottom: 1rem; }
+.sizes tr { padding: 0.35rem 0; border-top: 1px solid var(--border); }
+.sizes th { text-align: left; font-weight: 400; }
+.sizes th, .sizes td { padding: 0; }
+.sizes td svg { height: 0.45rem; }
 
 .throws {
   background: var(--surface);
@@ -159,8 +169,9 @@ details { border-top: 1px solid var(--border); max-width: 60rem; }
 summary { padding: 0.8rem 0; cursor: pointer; font-weight: 600; }
 details pre { overflow-x: auto; padding: 1rem; margin-bottom: 1rem; background: var(--raised); border: 1px solid var(--border); }
 .sizes { padding-bottom: 0; }
-.sizes details { max-width: none; border: 0; }
-.sizes details table { margin-top: 0; }
+.sizes details { max-width: none; }
+.sizes > p { margin-bottom: 1.5rem; }
+.sizes details:last-child { border-bottom: 1px solid var(--border); }
 dt { margin-top: 1rem; }
 dd { margin: 0.2rem 0 0; }
 .more { padding-top: 0; }
@@ -172,7 +183,7 @@ footer { padding-block: 2rem 3rem; border-top: 1px solid var(--border); color: v
   .color, .throws { grid-template-columns: minmax(0, 1fr); }
   .machine { grid-template-columns: minmax(0, 1fr) min(50%, 72vh * 1.6); }
 }
-/* One column (site.js has the same condition). The screen stays in sight while the lines below
+/* One column (first.js has the same condition). The screen stays in sight while the lines below
    it are chosen, and leaves them more than half of the window. */
 @media (max-width: 40rem), (max-width: 62rem) and (orientation: portrait) {
   .machine { grid-template-columns: minmax(0, 1fr); }
@@ -182,11 +193,14 @@ footer { padding-block: 2rem 3rem; border-top: 1px solid var(--border); color: v
   .screen > :not(.glass) { order: -1; }
 }
 @media (max-width: 40rem) {
-  nav { font-size: 0.9375rem; gap: 0.75rem 1rem; }
-  nav .tag { order: 1; }
+  /* Two lines: the mark and the notice, then the pages. */
+  nav { font-size: clamp(0.8125rem, 4vw, 0.9375rem); gap: 0.75rem 1.2em; }
+  nav .tag { padding-inline: 0.5em; }
+  nav a:not(.mark, .tag) { order: 1; }
+  .top nav::after { content: ""; flex-basis: 100%; }
+  nav span { display: none; }
   .top p { font-size: 1.0625rem; }
-  thead { display: none; }
-  tbody tr { display: block; border-bottom: 1px solid var(--border); padding: 0.5rem 0; }
-  tbody th, tbody td { display: block; border: 0; padding: 0; }
+  .sizes summary, .sizes tr { grid-template-columns: minmax(0, 1fr); }
+  .sizes details { padding-left: 1.1rem; } /* the mark's place */
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

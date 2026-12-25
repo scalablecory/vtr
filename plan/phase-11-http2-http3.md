@@ -332,6 +332,46 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
+  - [ ] `http3::server`'s 503 for a request refused at its start keeps the request's
+        record and arena until the connection ends when that 503 cannot be sent (found by
+        the usage guide's reader, 2026-12-25; a README hazard). `server::refuse`
+        (`detail/server_impl.hpp`) does `(void)s.h3.respond(id, status, {}, {})` and
+        releases nothing; `respond` fails when the heap refuses the answer's output, and
+        then `stream_error` keeps a claimed request "gone, until release()"
+        (`src/response.cpp`). `start()` calls `refuse` for a refused run record, an empty
+        response pool and a refused task frame, where no run will release it later, and
+        those 503s are themselves memory refusals, so the second refusal is likely there.
+        Each such record is held until the QUIC connection ends; QUIC frees the stream, so
+        the peer can go on opening requests. Probe: a case of `http3_server_test` with a
+        heap that refuses the run record and then the answer's queue (as "the heap
+        refusing each take in turn" does for `server_connection`), checking the session's
+        records after the stream's end. Fix to check: release the request after a failed
+        respond in `refuse` when no run owns it.
+  - [ ] `http3::server` sends a streaming handler's status outside 200 to 599 when the
+        handler writes nothing, where `http` and `http2` answer 500 and count
+        `invalid_status` (found by the usage guide's second reader, 2026-12-25; a README
+        hazard). `response_stream::end()` (`detail/server_stream.hpp`) calls `send_head`
+        without `valid_status()`, and `encode_head` (`src/response.cpp`) checks nothing:
+        a status of 0 is taken as a trailer section (a HEADERS frame without `:status`),
+        and 100 goes out as the final head with FIN. A handler that writes first only
+        fails the write (`head()` checks), and its stream is reset with
+        H3_REQUEST_CANCELLED, not answered 500. Probe (the guide's bench with a streaming
+        handler that sets the status from the path and writes nothing): `/42` was
+        received complete with status 42, `/0` was reset, the requests after `/100` never
+        ended, and `invalid_status` stayed 0. Fix to check: answer 500 and count
+        `invalid_status` in `end()` and `head()` as `http2`'s `server_stream.hpp` does,
+        with a case in `http3_server_test`.
+  - [ ] A client that takes a little of a response every few seconds holds its slot for
+        as long as it likes, and one address can hold every slot: no bound on a
+        response's whole time and no per-address limit (the guide's sceptic, 2026-12-25;
+        a README hazard; filed by the lead, also a 12m friction). Wanted: run-time
+        configured bounds, a response deadline and connections per address, each
+        answered at once when reached; HTTP/2's open item on a response held back by
+        its window is the same family.
+  - [ ] A stop sends no GOAWAY and does not drain the requests in flight (the guide,
+        2026-12-25; a README hazard; filed by the lead). RFC 9114 5.2's level for a
+        server's graceful shutdown is quoted before the fix; then GOAWAY with the last
+        stream ID served, in-flight requests finished up to a bound, the rest refused.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

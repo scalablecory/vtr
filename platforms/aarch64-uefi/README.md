@@ -28,6 +28,8 @@ up the CPU, switches to its own stack and calls `vtr::platform::app_main()`.
 - `src/smp.cpp`: `start_cores`, linked only into an image that calls it.
 - `../uefi-common/src/runtime.cpp` (shared with `x86_64-uefi`): the C functions, frame
   pools, the panic handler.
+- `../uefi-common/src/trace.cpp` (shared): `print_trace()` and the crash's trace through
+  the exception entry, as on `x86_64-uefi`.
 - `../uefi-common/src/display.cpp` (shared with `x86_64-uefi`): `display()` and the
   opt-in entry `vtr_display_efi_main` (link `vtr::platform-display`), as on x86-64; the
   framebuffer is mapped Normal Non-cacheable (`hal/aarch64`'s `map_write_combining`),

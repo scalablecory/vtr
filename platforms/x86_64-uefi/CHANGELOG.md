@@ -4,13 +4,18 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- An exception that nobody catches is printed, `uncaught TYPE: TEXT`, before the panic
+  (decision 0257 item 20).
+- `print_trace()`: the calls that lead to it, also through an interrupt. A crash's trace
+  names the function that failed and its callers, unless the image says
+  `SHORT_CRASH_TRACE` (decision 0257 items 12 to 15).
 - `pci_devices.hpp`: `pci_devices()`, the machine's PCI as a `pci::host` (decision 0246).
   `guides_nvme_demo` uses it, and its drives interrupt.
 - `setup_demo` with `setup_x2apic_qemu` and `setup_xapic_qemu`: the local APIC set up a
   second time.
 - `guides_demo` with `guides_qemu`: the image examples of the usage guides of `acpi`,
-  `cxxabi`, `x86_64` and `xhci`, booted; the last makes it this platform's first image with
-  USB. `guides_panic_demo` with `guides_panic_qemu`: the panic of `unwind`'s.
+  `cxxabi`, `x86_64` and `xhci`, booted; the last makes it this platform's first image
+  with USB. `guides_panic_demo` with `guides_panic_qemu`: the program of `unwind`'s.
 - `runtime_bench` times the write of the timer's register, and `tick_demo` checks the idle
   source's timer: left armed for a later deadline, written for a nearer one, woken early
   with nothing due, delivered early, and already past. `hyperv_timer_demo` does the same

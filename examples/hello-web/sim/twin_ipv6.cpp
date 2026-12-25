@@ -301,8 +301,8 @@ TEST_CASE("hello-web IPv6 twin: the event log records the IPv6 address, DHCPv6's
   CHECK(!t.logged_lines("I dns A pool.ntp.org: no records of the type").empty());
   // The pool waits for DHCPv6's DNS server: no lookup fails for want of one.
   for (const auto& line : t.logged_lines("W "))
-    CHECK((line.starts_with("W dns A time.local: no such name ") || // then the lookup's time
-           line.starts_with("W dns AAAA time.local: no such name ")));
+    CHECK((line.starts_with("W dns A time.home.arpa: no such name ") || // then the lookup's time
+           line.starts_with("W dns AAAA time.home.arpa: no such name ")));
 }
 
 TEST_CASE("hello-web IPv6 twin: without an IPv4 address the status line shows the SLAAC "

@@ -1,10 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
-<meta name="referrer" content="no-referrer">
+{{head}}
 <title>vtr: a C++ file that boots as a web server</title>
 <meta name="description" content="C++23 systems libraries written from scratch, and a web server made of them that a virtual machine boots with no operating system.">
 <meta property="og:type" content="website">
@@ -14,20 +11,12 @@
 <meta property="og:image" content="{{address}}screen.png">
 <meta property="og:image:alt" content="The recorded screen of the booted web server: a line for each request, connection and clock query">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="icon.svg" type="image/svg+xml">
-<link rel="stylesheet" href="colors.css">
-<link rel="stylesheet" href="site.css">
-<script type="module" src="site.js"></script>
+<script type="module" src="first.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
 <header class="top">
-  <nav aria-label="Site">
-    <a class="mark" href="./" aria-label="vtr">{{wordmark}}</a>
-    <a class="tag" href="#notice"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>AI-written experiment</a>
-    <a href="theme-studio/">Theme studio</a>
-    <a href="{{repository}}">Source on GitHub</a>
-  </nav>
+{{nav}}
   <h1>This C++ file boots as a web server, with no operating system under it.</h1>
   <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3 and its
     cryptography, HTTP/3, DNS, NTP, drivers, a coroutine runtime. Linked with this file they
@@ -50,7 +39,7 @@
     <figcaption>
       <span>A recording, not live: the image's own screen under QEMU on {{recorded}}.
         <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span>
-        The test network adds 150 ms to each round trip.</span>
+        Its network was a real one: real DNS and time servers, no delay added.</span>
       <button type="button" id="pause" hidden>Pause</button>
       <a href="screen.png">Full size</a>
     </figcaption>
@@ -118,22 +107,8 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
     to it. There is no separate kernel. With two of the routes and none of the options
     it would be {{minimal_bytes}} bytes. Both sizes are measured: for x86-64, built with
-    Clang 20, on {{measured}}.</p>
-  <table aria-label="The largest parts">
-    <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
-    <tbody>
-{{large_parts}}
-    </tbody>
-  </table>
-  <details>
-    <summary>The {{small_count}} smaller parts, {{small_kb}} KB together</summary>
-    <table aria-label="The smaller parts">
-      <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
-      <tbody>
-{{small_parts}}
-      </tbody>
-    </table>
-  </details>
+    Clang 20, on {{measured}}. Each group opens to its parts.</p>
+{{sizes}}
 </section>
 
 <section class="whole" id="whole" aria-labelledby="whole-title">
@@ -162,18 +137,15 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   <ul>
     <li><a href="{{repository}}/blob/main/showcases/hello-web.md">hello-web, part by part</a>: each
       handler explained, and where a request's memory comes from.</li>
-    <li><a href="{{repository}}/blob/main/libraries/README.md">The libraries</a>: each builds on its own
-      and has its own tests and README.</li>
-    <li><a href="{{repository}}/blob/main/platforms/support/README.md">The boards</a>: what runs on
-      QEMU, what is only modeled, and what is not started. Physical hardware comes last in the plan.</li>
+    <li><a href="libraries.html">The libraries</a>: each builds on its own and has its own tests.
+      Search them, and read their first programs.</li>
+    <li><a href="boards.html">The boards</a>: what runs on QEMU, what is only modeled, and what is
+      not started. Physical hardware comes last in the plan.</li>
     <li><a href="{{repository}}/blob/main/PLAN.md">The plan</a>: what is done and what is next.</li>
   </ul>
 </section>
 </main>
 
-<footer>
-  <p><strong>License:</strong> {{license}}</p>
-  <p>This site sets no cookies and loads nothing from anywhere else.</p>
-</footer>
+{{footer}}
 </body>
 </html>

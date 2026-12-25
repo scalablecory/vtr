@@ -42,6 +42,7 @@ which, and `tools/usage/usage.py sync NAME` writes the text, so leave a new bloc
 |---|---|
 | `<!-- example: examples/first.cpp -->` | the whole file |
 | `<!-- example: examples/first.cpp#limits -->` | the lines between `// guide: limits` and `// guide: end` in that file |
+| `<!-- example: ../../../platforms/x/demo/boot.cpp#image -->` | an image's program that calls its platform, where a library's example cannot; the guide also has an `expected:` block of a test of `x` |
 | `<!-- output: examples/first.out -->` | what the program prints, whole |
 | `<!-- expected: ../../../platforms/x/CMakeLists.txt#boot_qemu -->` | lines that the test `boot_qemu` of that CMake file expects of its image (`sync` leaves it to you) |
 

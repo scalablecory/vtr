@@ -4,19 +4,20 @@
 // `vtr::throw-trace-capture` (CMakeLists.txt; `--wrap` in an image, interposition on Linux through
 // hal/linux/throw-trace-linux) sends every `__cxa_throw` through this component's
 // `__wrap___cxa_throw`, which walks the throwing core's machine stack with `_Unwind_Backtrace` (the
-// toolchain's unwinder when hosted, libraries/core/unwind's in an image) into static bounded
-// storage, then throws. Image records are indexed by primary exception pool slot per core; hosted
-// records share a table across threads (no lock on Linux). Every throw is observed: a `vtr::raise`,
-// an application's own `throw`, and the standard library's (libstdc++.so's own calls of
-// `__cxa_throw` bind to the program's interposed one). A program that does not opt in has no wrap
-// and none of this code; `vtr::raise` holds nothing for it.
+// toolchain's unwinder when hosted, libraries/core/unwind's in an image) into a record, then
+// throws. An image has a static record for each exception slot of a core, and for an exception in
+// memory one in the same piece; hosted records share a table across threads (no lock on Linux).
+// Every throw is observed: a `vtr::raise`, an application's own `throw`, and the standard library's
+// (libstdc++.so's own calls of `__cxa_throw` bind to the program's interposed one). A program that
+// does not opt in has no wrap and none of this code; `vtr::raise` holds nothing for it.
 //
 // A catch finds the record of the exception it holds with `find`, by the thrown object's
-// address. Records live until final exception release; hosted table exhaustion drops a
-// new trace and counts it rather than replacing a live record. The allocation wrap
-// clears reused storage, including never-thrown objects. A call without the capture
-// does not link (the undefined `__real___cxa_allocate_exception`, on Windows `find` itself),
-// so a forgotten opt-in is never a silent "no trace".
+// address. A record lives until its exception's final release. A hosted program that holds
+// more exceptions than there are static records has further ones in blocks of memory from
+// the system, which it keeps; only a throw that finds no memory for its record goes without,
+// and is counted. The allocation wrap clears reused storage, including never-thrown objects.
+// A call without the capture does not link (the undefined `__real___cxa_allocate_exception`,
+// on Windows `find` itself), so a forgotten opt-in is never a silent "no trace".
 //
 // On Windows the capture is hal/windows/throw-trace-windows, which wraps the Microsoft
 // runtime's functions instead; the rest of this comment holds there too, but that a rethrown
@@ -35,8 +36,7 @@
 // first leaves a vtr coroutine's body, the capture's wrap of that boundary
 // (`vtr_coro_keep_exception`, src/awaited.cpp) walks from that coroutine through each one
 // awaiting it (vtr/coro/async_frame.hpp) and keeps each one's destroy function, which
-// names it. Turning an address into a name is the host's (web's error page asks its
-// host's symbols).
+// names it. print.hpp prints a record with the names of its addresses.
 #pragma once
 
 #include <cstddef>
@@ -51,11 +51,13 @@ inline constexpr bool captures = true;
 
 // The frames a record holds; a deeper stack keeps the innermost ones (record::truncated).
 inline constexpr std::size_t max_frames = 16;
-// Ordinary images reserve one record per primary exception pool slot per core.
+// The static records of each core of an image: one for each of its exception slots
+// (vtr/cxxabi/runtime.hpp, `slots_per_core`).
 inline constexpr std::size_t slots = 4;
-// Maximum simultaneously traced live exception objects in a hosted process, across threads.
-// On Windows std::current_exception and std::rethrow_exception copy the object, and each copy
-// has a record: an exception that is held takes one, and one more while it is caught.
+// The static records of a hosted process, for the exceptions that all its threads hold at a time;
+// for more it takes memory from the system. On Windows std::current_exception and
+// std::rethrow_exception copy the object, and each copy has a record: an exception that is held
+// takes one, and one more while it is caught.
 #ifdef _WIN32
 inline constexpr std::size_t hosted_slots = 32;
 #else
@@ -77,13 +79,16 @@ struct record {
 };
 
 // A copy of the live exception's original trace, matched by its most derived address.
-// std::nullopt for a never-thrown object or hosted capture dropped on exhaustion.
+// std::nullopt for a never-thrown object, and hosted when the throw found no memory for it.
 // Images retain cxxabi's core-local exception ownership; hosted exception_ptrs may move
 // between threads and outlive their producing thread. No allocation; does not throw.
 [[nodiscard]] std::optional<record> find(const std::exception& thrown) noexcept;
+// The same for whatever exception `thrown` holds, also one that is no std::exception;
+// std::nullopt for a null pointer.
+[[nodiscard]] std::optional<record> find(const std::exception_ptr& thrown) noexcept;
 
-// Throws observed, interrupted image record copies skipped, and hosted traces dropped
-// on exhaustion. Hosted counters are per calling thread; image counters span cores.
+// Throws observed, interrupted image record copies skipped, and hosted traces dropped for
+// want of memory. Hosted counters are per calling thread; image counters span cores.
 // All wrap independently at 2^32; wrapping does not affect lookup or lifetime.
 struct stats {
   std::uint32_t thrown = 0;
