@@ -176,8 +176,9 @@ SHOTS = [
     ('event-log.gif', 'animation',
      'The event log\'s operations on the QEMU display from boot (web::zoned_display): the '
      'status bar (address, uptime then UTC, NTP stratum and offset, the operations in '
-     'flight and the requests served), the waterfall of the last seconds with a bar per '
-     'operation in its subsystem\'s lane, and the Web, Network and Time zones of lines '
+     'flight, the core\'s busy share and the requests served), the waterfall of the last '
+     'seconds with a bar per operation in its subsystem\'s lane, and the Web, Network and '
+     'Time zones of lines '
      'that evolve, a ring while live, a check, a cross or a dash at the end, the '
      'duration ticking: the lease, mDNS\'s probes and announcements, DNS and NTP, the '
      'times stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, '
@@ -203,8 +204,10 @@ SHOTS = [
     ('dashboard.png', 'dashboard',
      'GET / in headless Chromium after the traffic: the dashboard\'s clock and NTP sources '
      'from /ntp, the clock\'s stability (ADEV, MDEV and TDEV) from /stability, the server '
-     'panel from /metrics.js and /metrics, and the live log streamed over SSE from /log, '
-     'each panel filled by the page\'s own script.'),
+     'panel from /metrics.js and /metrics, the operations panel from /waterfall.js (the '
+     'display\'s lanes and Web, Network and Time zones, drawn from the log\'s lines), and '
+     'the live log streamed over SSE from /log, each panel filled by the page\'s own '
+     'script.'),
 ]
 
 # The dashboard's panels, each true once the page's script has filled it from its route
