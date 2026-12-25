@@ -5,14 +5,13 @@
 // silicon; here the CPU's copy always does.
 #pragma once
 
-#include "sim_dwc2.hpp"
-
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <map>
 #include <span>
 #include <vector>
+#include <vtr/dwc2/testing/sim_dwc2.hpp>
 #include <vtr/machine/dma_lines.hpp>
 
 namespace vtr::dwc2::testing {

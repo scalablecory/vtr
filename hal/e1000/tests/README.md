@@ -6,10 +6,10 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 ## e1000_test
 
 `tests/e1000_test.cpp`, every case on both chips against register models
-(`tests/sim_nic.hpp`, written from the 82574 and 82576 datasheets: register access
-semantics with a recorded fault for an undeclared offset, a wrong width or the wrong
-direction, CTRL.RST, GIO master disable, MDIC to the PHY, the MSI-X interrupt causes and
-masks with EIAC as QEMU models them, the descriptor rings with DMA checked against the
+(`vtr/e1000/testing/sim_nic.hpp`, written from the 82574 and 82576 datasheets: register
+access semantics with a recorded fault for an undeclared offset, a wrong width or the
+wrong direction, CTRL.RST, GIO master disable, MDIC to the PHY, the MSI-X interrupt causes
+and masks with EIAC as QEMU models them, the descriptor rings with DMA checked against the
 driver's mappings, and rule checks: ring registers changed while enabled, RDLEN not a
 multiple of 128, a tail past the ring, a malformed transmit descriptor). Cases:
 

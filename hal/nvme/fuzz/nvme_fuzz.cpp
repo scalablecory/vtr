@@ -14,11 +14,10 @@
 // released in either order, the stale phase, any status, a stall, a fatal status. The
 // driver must not crash, must not complete a request twice or never, must keep its DMA
 // mappings balanced, and after shutdown every buffer is back in its pool.
-#include "sim_controller.hpp"
-
 #include <cstdint>
 #include <vtr/coro/detached.hpp>
 #include <vtr/nvme/nvme.hpp>
+#include <vtr/nvme/testing/sim_controller.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 
 using namespace vtr;

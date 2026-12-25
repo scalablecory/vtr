@@ -4,10 +4,8 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <vtr/audio_sample/convert.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
 
-namespace audio = vtr::audio_sample;
 namespace wav = vtr::wav;
 
 constexpr int rate = 96000;
@@ -24,37 +22,23 @@ bool record(int block, std::array<float, 1024>& samples) {
 }
 
 int main() {
-  std::FILE* file = std::fopen("take.wav", "wb");
-  if (!file)
-    return 1;
-
   // guide: record
-  const wav::description format{
-      .encoding = audio::format::pcm_s24, .channels = 2, .sample_rate = rate};
-  std::array<std::byte, 80> header; // the longest there is
-  const auto header_size = wav::write_header(format, 0, header);
-  if (!header_size || std::fwrite(header.data(), 1, *header_size, file) != *header_size)
+  auto take = wav::create("take.wav", wav::stereo(rate), {.format = wav::pcm24});
+  if (!take) {
+    std::printf("take.wav: %s\n", describe(take.error()));
     return 1;
-
-  std::uint64_t frames = 0;
-  std::array<float, 1024> samples;
-  std::array<std::byte, samples.size() * 3> bytes; // three bytes a sample
-  for (int block = 0; record(block, samples); ++block) {
-    // Refused when the file would pass 4 GiB: the header keeps the length written so far.
-    if (!wav::write_header(format, frames + samples.size() / format.channels, header))
-      break;
-    const auto size = audio::encode(format.encoding, samples, bytes, audio::clipping::hard);
-    if (!size || std::fwrite(bytes.data(), 1, *size, file) != *size)
-      return 1;
-    frames += samples.size() / format.channels;
   }
-
-  // The header again, now with the length.
-  if (std::fseek(file, 0, SEEK_SET) != 0 ||
-      std::fwrite(header.data(), 1, *header_size, file) != *header_size)
-    return 1;
+  std::array<float, 1024> samples;
+  for (int block = 0; record(block, samples); ++block)
+    if (const auto written = take->write(samples); !written) {
+      std::printf("the recording stops: %s\n", describe(written.error()));
+      break;
+    }
+  const auto saved = take->finish();
   // guide: end
-  if (std::fclose(file) != 0)
+  if (!saved) {
+    std::printf("take.wav: %s\n", describe(saved.error()));
     return 1;
-  std::printf("take.wav: %.2f seconds, stereo, 24 bits\n", double(frames) / rate);
+  }
+  std::printf("take.wav: %.2f seconds, stereo, 24 bits\n", double(saved->frames) / rate);
 }

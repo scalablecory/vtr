@@ -2,8 +2,6 @@
 // 4 of USB 3 and 5 to 8 of USB 2, and simulated time.
 #pragma once
 
-#include "../tests/sim_xhci.hpp" // the model: only a bench needs it
-
 #include <array>
 #include <cstddef>
 #include <utility>
@@ -11,6 +9,7 @@
 #include <vtr/sim/world.hpp>
 #include <vtr/usb/testing/sim_keyboard.hpp>
 #include <vtr/usb/testing/sim_storage.hpp>
+#include <vtr/xhci/testing/sim_xhci.hpp> // the model: only a bench needs it
 #include <vtr/xhci/xhci.hpp>
 
 struct bench {

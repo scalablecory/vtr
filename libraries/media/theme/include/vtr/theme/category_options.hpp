@@ -8,17 +8,21 @@ namespace vtr::theme {
 struct category_options {
   double lightness = 0;  // 0 for the usual: 0.7, or what suits the mode of a theme
   double chroma = 0.13;  // the most; sRGB's weakest hue at this lightness may allow less
-  double stagger = 0;    // of lightness, up and down; 0 for exactly one lightness
+  double stagger = 0;    // of lightness, up and down; 0 for one, below 0 for what `distinct` has
   double first_hue = -1; // below 0 for the usual: a blue, or the hue of a theme's brand
   double clear_of = 18;  // degrees kept from the hue of each color to avoid
   // The Oklab difference that the check of a theme asks between each two, to every vision;
   // below 0 for the usual (least_between, for_everyone).
   double least_apart = -1;
 
-  // The options with nothing left open.
-  [[nodiscard]] constexpr category_options settled(double usual_lightness,
-                                                   double usual_hue) const noexcept {
+  // The options with nothing left open. A `wide` set may have lightnesses farther apart: beside
+  // four statuses, someone without red or green cones finds three more colors only then.
+  [[nodiscard]] constexpr category_options settled(double usual_lightness, double usual_hue,
+                                                   bool wide = false) const noexcept {
+    constexpr double usual_stagger = 0.05, wide_stagger = 0.11;
     category_options out = *this;
+    if (stagger < 0)
+      out.stagger = wide ? wide_stagger : usual_stagger;
     if (lightness <= 0)
       out.lightness = usual_lightness;
     if (first_hue < 0)

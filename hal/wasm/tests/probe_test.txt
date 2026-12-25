@@ -2,6 +2,7 @@ constructors ran: 1
 memory functions: 0
 turned: cba
 no text: []
+a text in, a number out: 5
 a full buffer: true
 one byte more: RangeError, echo: the text is too long for the module
 half a character more: RangeError, echo: the text is too long for the module

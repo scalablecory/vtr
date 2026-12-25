@@ -76,6 +76,8 @@ stack) go together.
         `acpi`, `regs`, `machine`, `nmea` and `timebase` have it, and `uefi`'s three and
         `devicetree`'s agree with it. `vtr/testing/error_texts.hpp` checks the texts in each
         one's test. `acpi`'s `init` returned a `bool` and has an `error` now.
+      - [x] The `init` errors of `e1000`, `nvme`, `virtio`, `xhci`, `dwc2`, `sdhci` and
+            `cadence` have it, and their guides' own `why()` functions are gone.
       - [x] The libraries of `libraries/media/` and `libraries/time/`, and `bcm2835`,
         `rp2350`, `arm` and `rp1` have it too. `clocksim`'s `converter_fault` has none: it
         is a setting of the simulation, not an error.
@@ -90,6 +92,8 @@ stack) go together.
       rule for a model that a second component uses (`.claude/rules/drivers.md`).
       - [x] The models of `ti`, `sciosense`, `skyworks`, `bcm2835` and `rp2350` are in their
         `testing/`. The GPSDO HAT's twin takes `ti`'s and `sciosense`'s from there.
+      - [x] The models of `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci`, `cadence` and `lan95xx`
+            are there too.
       - [ ] `hal/rp2350/tests/dma_model.hpp` stays, as one include of the moved model:
         `.claude/rules/drivers.md` names that path as its example. Its sentence should name
         `hal/rp1/include/vtr/rp1/testing/rp1_model.hpp`, and the file goes in that commit.
@@ -1861,6 +1865,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             interrupts to sleep for; 5. a transaction on a bus holds the core, 0.12 ms for
             a register at 400 kHz; 6. a Pi's `gpio_bank` needs a flag for pins that can be
             waited for, and the Pico's never does.
+      - [ ] The pin banks of `bcm2835` and `rp1` have no test for a wait for low that begins
+            while a wait for high ends. The one of `rp2350` lacked it too, and a mutant
+            survived there.
+      - [ ] 63 of the entries in `hal/rp2350/tests/mutations.json` were not run since they
+            were moved; three of the 31 that were run had proved nothing before.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
@@ -1965,6 +1974,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `tests/hid_test.cpp`, `tests/recovery_test.cpp`.
       - Holds 3: the same task runs on a board's controller and a simulated one.
       - Holds 5: a device pulled out at a random moment ended every wait, in 60 runs.
+      - [x] A device in any socket, directly or behind hubs, comes to the program by itself
+            (`usb::sockets`), and a stick in any of them is one block device (`usb::stick`),
+            over `xhci` and `dwc2` alike (`usb_sockets_test`, `xhci_sockets_test`,
+            `dwc2_sockets_test`).
+        - [ ] No real hub or stick has been used with them, no QEMU image runs them yet,
+              and no hub of USB 3 was tried but the model's.
+        - [ ] Over DWC2 the contract breaks a hub at every third of its requests only, to
+              stay under a minute with AddressSanitizer.
   - [x] `hid::keyboard::start()` releases the keys that were down when the keyboard was
         pulled out (`libraries/platform/usb/include/vtr/usb/hid_keyboard.hpp`). It kept
         them, and the first press of such a key was lost.
@@ -1977,6 +1994,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
           demos with it.
 
 ### Batches 11 and 12, audio, signals and pictures
+
+Decision 0247 has the design for the eleven audio and signal components, a twelfth,
+`audio`, on top of them, the two parts it is built in, and which of the wishes below it
+does not follow. Not `color`, `theme` and `text-grid`.
+
+- [x] Part one of 0247, items 1 to 13 (2026-12-24): units, files, named filters, effects and
+      the chain.
+- [ ] Part two of 0247, items 14 to 20: loudness and the peak between the samples, the
+      player, `switcher`, `hold_back`, `contour::enhancer`, and `contour_wav` on the new
+      calls if its output keeps every bit. BS.1770-5 is looked up first.
+- [ ] First numbers of `audio_bench`, on a quiet machine, into `audio`'s README.
 
 - [ ] `color` ([guide](../libraries/media/color/USAGE.md)): hex in and hex out, and a
       blend that names its space once. Target example: examples/color_target.cpp (new):
@@ -2009,44 +2037,36 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 2: one object has both modes, and `colors[accent][now]` reads as what it is.
       - Holds 3: a color, a rule, a role, a set or a requirement of the program's own is one
         more call on the recipe. Holds 5: no example works around anything.
-- [ ] `wav` ([guide](../libraries/media/wav/USAGE.md)): a sound and a file, instead of a
-      header and bytes. Target example: examples/wav_target.cpp (new): the chime written
-      in one call, and the meter's file read with one loop over blocks of samples, both
-      over a file the caller opened, or memory.
-      - `vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header))`
-        breaks 1: wanted `wav::write(file, format, sound)`.
-      - `std::array<std::byte, 80> header; // the longest there is` breaks 1: wanted no
-        header in the program, or a named size.
-      - `const auto used = reader.feed(std::span(bytes).first(got));` breaks 1: wanted
-        `wav::reader reader(source);`.
-      - `const auto block = bytes.size() / sample_bytes * sample_bytes;` breaks 1: wanted
-        `for (auto block : reader.samples())`.
+- [x] `wav` ([guide](../libraries/media/wav/USAGE.md)): graded shippable (2026-12-24): a
+      sound to a file and back in one call, a recording of any length, a long file block by
+      block, and all of it without files too (0247 item 6; the target program is
+      `examples/wav_chime.cpp`).
+      - [x] `load`, `save`, `open` and `create`; `input` and `output` over a source and a
+            sink of the program's; `from_bytes` and `to_bytes`.
+      - [x] The reader takes a length of 0xFFFFFFFF and a last pad byte that is missing.
       - [x] Its errors have a text each.
-      - `wav::write_header(format, frames + samples.size() / format.channels, header)`
-        breaks 4: wanted a writer whose `finish()` puts the length in.
-      - "An odd payload needs a pad byte" breaks 4: wanted a writer that adds it.
-      - "a length of 0xFFFFFFFF, which programs that write to a pipe leave" breaks 4:
-        wanted a reader that then reads to the end of the file, and one that accepts a
-        RIFF length without the last pad byte.
-      - Holds 3: files, memory and streams are all fed the same way, and a new encoding or
-        channel count is a field of `description`.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - The plan had a loop over the file's blocks; `each_block` is a call in its place,
+        since a file that is cut off ends a loop as a whole one does.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio-sample` ([guide](../libraries/media/audio-sample/USAGE.md)): the way down to
-      fewer bits, and a stream cut anywhere. Target example:
-      examples/sample_target.cpp (new): 24-bit sound from a pipe to 8 bits with dither, in
-      one loop with no byte kept by hand.
-      - "a sample that is split between two calls" breaks 4: wanted a decoder that holds
-        the part of a sample until the rest comes, `decoder.feed(bytes)`.
-      - `sample += half_step(random) + half_step(random);` breaks 4: wanted
-        `encode(format, sound, bytes, dither)`.
-      - `const char* names[]{"pcm_u8", "pcm_s16", "pcm_s24", "pcm_s32", "float32", "float64"};`
-        breaks 2: wanted `name(f)`.
+- [x] `audio-sample` ([guide](../libraries/media/audio-sample/USAGE.md)): graded shippable
+      (2026-12-24): bytes cut anywhere, and the way down to fewer bits with dither (0247
+      items 3, 4 and 7; the target program is `examples/sample_pipe.cpp`).
+      - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
-      - Holds 1: a conversion is one call over two spans.
-      - Holds 3: a format is a value, and the storage is the caller's.
-      - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
+- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
+      plays or a whole recording (0247 items 1, 12 and 13). Target example:
+      examples/audio_player.cpp (new, part two of 0247): two songs brought to one loudness,
+      and one faded into the other.
+      - "Loudness, a limiter and a fade between two recordings" breaks 4: wanted
+        `gain(-16_LUFS - *loudness(talk))` and `limiter{.ceiling = -1_dB}`. The loudness and
+        the fade are items 14 to 17 of 0247; the limiter is in no record yet.
+      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
+        `resampler`.
+      - Holds 1: an effect is a line, and nothing is bound or prepared.
+      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
+      - Holds 3: another effect is another argument, and one of the program's own a function.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
@@ -2109,64 +2129,28 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `.shape = fade::equal_power`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): a level in, a factor
-      out. Target example: examples/curve_target.cpp (new): the voice compressor with
-      makeup gain, two lines for each block, silence included.
-      - `const auto gain = cut ? curve::linear(-*cut) : cut;` breaks 1: wanted
-        `c.gain(level)`, the factor itself.
-      - `sample *= float(*gain * std::pow(10, makeup_db / 20));` breaks 4: wanted
-        `.makeup_db = 18` in the settings.
-      - `return 10 * std::log10(sum / double(block.size()) + 1e-12); // -120 dB for silence`
-        breaks 5: wanted a cut of 0 at minus infinity.
-      - Holds 2: threshold, ratio, knee and range are the words that an engineer uses.
-      - Holds 3: the settings are one struct with defaults, and nothing is bound or kept.
+- [x] `gain-curve` ([guide](../libraries/media/gain-curve/USAGE.md)): graded shippable
+      (2026-12-24): a level in, a factor out, silence included (0247 item 11; the target
+      program is `examples/curve_voice.cpp`).
+      - [x] `leveler`: `gain(level)`, with `.makeup_db` in its settings. A type of its own,
+            since `audio-dynamics` keeps a `compression` for each band and has no use for a
+            make-up gain.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): a follower
-      that is given sound and asked how loud. Target example:
-      examples/envelope_target.cpp (new): the needle and the beats, over blocks, with no
-      square, root or choice of speed in the program.
-      - `const auto next = evaluate(power > needle.value ? *rise : *fall, needle, power);`
-        breaks 1: wanted `needle.follow(sample)`.
-      - `const double power = sample * sample;` breaks 2: wanted `needle.level_db()`.
-      - `const auto f = evaluate(*now, fast, power), s = evaluate(*lately, slow, power);`
-        breaks 1: wanted one check, of the block.
-      - "Audio squaring, channel linking, peak hold" breaks 4: wanted a follower that
-        takes a frame of samples and keeps the last peak for a second or two.
-      - Holds 3: any time, any rate and any quantity, a knob as well as a sound.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `signal-envelope` ([guide](../libraries/media/signal-envelope/USAGE.md)): graded
+      shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
+      10; the target program is `examples/envelope_needle.cpp`).
+      - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): a filter that
-      keeps its own state. Target example: examples/filter_target.cpp (new): the heartbeat
-      cleaned by `notch(rate, 50, 5)` and one call for each sample, and the filter changed
-      while it runs with one more.
-      - `const section_coefficients notch{0.940809, -1.522261, 0.940809, -1.522261, 0.881619};`
-        breaks 1: wanted `notch(500, 50, 5)`, here or in `filter-design`.
-      - `states[s] = result.next;` breaks 1: wanted
-        `filter::chain<2> low_pass(sections);`, and `low_pass(sample)`.
-      - `record(history, sample, output);` breaks 1: wanted `low_pass.change(sections)`.
-      - Holds 2: a section, its state and an output are what a textbook calls them, and
-        each error names its cause.
-      - Holds 3: the arithmetic keeps nothing, so any number of filters, channels and
-        threads are the caller's arrays.
-      - Holds 4: for a part that others build on: steeper filters, a change without a
-        click, refusals that name their cause.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
+      (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
+      `examples/filter_heart.cpp`).
+      - [x] `chain<N>`: `clean(sample)`, and `change(sections)` while it runs.
       - Held by the release check: `tests/section_test.cpp`.
-- [ ] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): the filters
-      that people ask for by name, and a look at what they do. Target example:
-      examples/design_target.cpp (new): an equalizer of a low-pass, a shelf and a peak,
-      with named fields, and its curve printed by a function of the library.
-      - `return design::bilinear({1, 0, 0}, {1, std::numbers::sqrt2 / w, 1 / (w * w)}, rate);`
-        breaks 4: wanted `low_pass(rate, 1000)`, and the high-pass, the notch and the
-        shelves.
-      - `return 2 * rate * std::tan(std::numbers::pi * hz / rate);` breaks 1: wanted
-        `bilinear` told the pitch to keep.
-      - `return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));`
-        breaks 4: wanted `response_db(section, rate, hz)`.
-      - `peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band`
-        breaks 2: wanted `peaking(rate, {.hz = 100, .q = 0.7, .db = -6})`.
-      - Holds 3: any circuit of the second order goes in as its six numbers.
-      - Holds 5: no example reaches inside the library or works around a defect.
+- [x] `filter-design` ([guide](../libraries/media/filter-design/USAGE.md)): graded shippable
+      (2026-12-24): the filters that people ask for by name, and a look at what they do
+      (0247 item 8; the target program is `examples/design_equalizer.cpp`).
+      - [x] The filters by name with named fields, `butterworth_low_pass<4>` and its like,
+            `bilinear` told the pitch to keep, and `response_db`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
       are a listener's. Target example: examples/contour_target.cpp (new): the band made
@@ -2501,8 +2485,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `disk.start(device, m.bridge, map, dma, interrupt)`, with its memory in the object.
       - `(device.device_id() == virtio::pci_device_blk_modern ||` breaks 1: wanted
         `virtio::is_disk(device)`. The web host and the storage demo write the same line.
-      - `return "the device breaks the virtio rules";` breaks 2: wanted
-        `describe(started.error())`, as in the shared item above.
+      - [x] `describe(started.error())` says why a disk or a card does not start.
       - `disk.shutdown();` breaks 4: wanted `{.vector = 0, .time_limit = seconds(30)}`, and
         an MSI-X entry for the configuration change, as `net_config::config_vector` is.
         Only `check_device()` sees DEVICE_NEEDS_RESET on a disk today.
@@ -2748,6 +2731,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
 
 ### Batch 15, device drivers
 
+Decision 0246 (proposed) has the design for `e1000`, `nvme`, `xhci`, `dwc2`, `sdhci` and
+`lan95xx`, the order of the steps, and which of the wishes below were wrong.
+
 - [ ] `designware` ([guide](../hal/designware/USAGE.md)): a block that the chip's library
       hands out ready, and a bus that serves itself.
       Target example: examples/designware_target.cpp (new): the freezer on a Pico 2, with
@@ -2831,15 +2817,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       cable that a program can wait for.
       Target example: examples/e1000_target.cpp (new): the socket tester on a PC and on
       the model, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_nic.hpp" // the model: only a bench needs it` breaks 5: the
-        shared items above.
+      - [x] `describe(started.error())` says why the card does not start, the model is
+            `<vtr/e1000/testing/sim_nic.hpp>` for a program's own tests, and `nic_config`
+            has `valid()` for its rings (the vectors depend on the chip: `init` checks them).
       - `if (!pc.start(device, m, interrupt)) {` breaks 1: `pc_card` is written again for
         each kind of card (`virtio`'s guide has `vm_card`). Wanted one `start` in the
         library, with the memory in its object.
       - `(void)card.link_changed(); // looks: has somebody pulled the cable?` breaks 1:
         wanted `co_await card.link_change(stop)`, for every packet device.
-      - Held: `vtr/e1000/nic.hpp nic_config` has no `valid()`.
       - A frame that the card drops because no buffer waits is counted by the card and
         read by nobody: wanted it in `nic_stats`.
       - Holds 3: the same `check_socket` runs on the model and on both chips.
@@ -2849,9 +2834,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       limit, and lets the processor sleep.
       Target example: examples/nvme_target.cpp (new): the report on each drive of a PC and
       the loading of a picture, without the guard, on public headers.
-      - `return "it does not answer in time";` breaks 2, and
-        `#include "../tests/sim_controller.hpp" // the model: only a bench needs it` breaks
-        5: the shared items above.
+      - [x] `describe(started.error())` says why the drive does not start, the model is
+            `<vtr/nvme/testing/sim_controller.hpp>` for a program's own tests, and `config`
+            has `valid()`.
       - `return registers.probe(device, bridge, hw::uncached_mmio{}) &&` breaks 1: wanted
         `drive.start(device, bridge, map, dma)`, with its memory in the object.
       - `vtr::lease blocks = vtr::lease::borrow(bytes); // room for bytes, none in it yet`
@@ -2869,7 +2854,6 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         gone when `fat` takes a converted device (13j's E9).
       - `co_await vtr::when_all(load_pieces(disk, job), load_pieces(disk, job), load_pieces(disk, job),`
         breaks 1: wanted `block::load(disk, first, into)`, for every block device.
-      - Held: `vtr/nvme/nvme.hpp config` has no `valid()`.
       - Holds 3: the same functions run on the model and on a PC.
 - [ ] `sdhci` ([guide](../hal/sdhci/USAGE.md)): a board's slot in one object, and files on
       the card in one type.
@@ -2889,8 +2873,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         breaks 4: gone when `fat` takes a converted device (13j's E9).
       - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1:
         wanted `co_await log.append(line)`, in `fat`.
-      - `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe` of an `sdhci::init_error` says why the slot does not start, and the
+            model is `<vtr/sdhci/testing/sim_sdhci.hpp>` for a program's own tests.
       - Holds 3: the same `report` runs on the model and on QEMU's Pi.
 - [ ] `dwc2` ([guide](../hal/dwc2/USAGE.md)): the keyboards of a Pi's sockets in a few
       lines.
@@ -2906,8 +2890,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         `pi::usb_port port(clock)`, in `bcm2835`.
       - `struct no_sleep { // the loop asks again and again` breaks 4: wanted the interrupt
         in `init`, as `virtio` has it.
-      - `#include "../tests/sim_dwc2.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/dwc2/testing/sim_dwc2.hpp>` for a program's own tests.
       - "Isochronous transfers, high-bandwidth endpoints" breaks 4: wanted isochronous
         transfers, as for `xhci`.
       - Holds 2: a refusal, a device that is silent and one that is gone are told apart by
@@ -2922,14 +2906,11 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `card.set_link(*link); // the controller has to send at that speed` breaks 1:
         wanted `co_await card.link_up(stop)`, the shared wait of `e1000`'s item, with the
         transmit clock.
-      - `return "a ring's size or the clock is not possible";` breaks 2: the shared item on
-        errors.
+      - [x] `describe(started.error())` says why the controller does not start, the model is
+            `<vtr/cadence/testing/sim_gem.hpp>` for a program's own tests, and `gem_config`
+            has `valid()`.
       - `for (int c = port.get(); c >= 0; c = port.get()) {` breaks 1: wanted
         `co_await port.read_line(line)`, for every serial port.
-      - `#include "../tests/sim_gem.hpp" // the model: only a bench needs it` breaks 5: the
-        shared item on models.
-      - Held: `vtr/cadence/gem.hpp gem_config` has no `valid()`, and `tests/gem_test.cpp`
-        has not the component's name.
       - Holds 3: the same `who_is_here` runs on the model and on QEMU's ZCU102.
 - [ ] `lan95xx` ([guide](../hal/lan95xx/USAGE.md)): a Pi's network socket as one object that
       finds its chip, its address and its cable by itself.
@@ -2945,8 +2926,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - `socket.card.use_address({*own});` breaks 1: wanted the socket to ask the firmware.
       - `struct no_sleep { // the loop asks again and again` breaks 4: the interrupt of
         `dwc2`'s item.
-      - `#include "../tests/sim_lan95xx.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item on models.
+      - [x] The model is `<vtr/lan95xx/testing/sim_lan95xx.hpp>`, for a program's own tests.
       - [ ] `usb::cdc::supervisor::last_error()` keeps `canceled` when the keeper is stopped
             during an attempt, does not hold `no_buffer_space` when the pool had no scratch
             buffer, and is never cleared after a start that succeeded.
@@ -2965,10 +2945,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       a change of a port that a program can wait for.
       Target example: examples/xhci_target.cpp (new): the watch, without its table of
       ports, its pause or its addresses, on public headers.
-      - `#include "../tests/sim_xhci.hpp" // the model: only a bench needs it` breaks 5:
-        the shared item above, wanted `#include <vtr/xhci/testing/sim_xhci.hpp>`.
-      - `return "no xHCI controller at this address";` breaks 2: the shared item above,
-        wanted `describe(started.error())`.
+      - [x] `describe(started.error())` says why the controller does not start, and the
+            model is `<vtr/xhci/testing/sim_xhci.hpp>` for a program's own tests.
       - `const auto address = static_cast<std::uint8_t>(port); // no two ports share one`
         breaks 1: wanted `co_await controller.meet(port)`.
       - `void connected(usb::place at, const usb::device& found,` breaks 1: a hub that is
@@ -3084,9 +3062,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
           that left during its try nothing is told.
         - `usb::place` is {the hub's address, 0 for the controller itself; the port}, two
           bytes, comparable, so that one sink can serve a hub's ports as well.
-        - [ ] After the watcher, an item of its own: `hub_watcher` takes this sink too. It
-              then enumerates itself, at an address of the bus below. Until then a program
-              with a hub starts `hub_watcher` from `connected`, with that one's own sink.
+        - [x] The devices behind hubs come to one place too: `usb::sockets` (decision 0246)
+              enumerates them, at an address of the bus below, and offers them to its takers
+              with those of the root ports. `hub_watcher` keeps its own sink.
         - Address 0 and the addresses are kept by one object, `usb::shared_bus`: which
           device is at address 0 (hub and port), whether an enumeration holds it, a
           disable that a hub still owes, and 128 bits for the addresses in use. It passes

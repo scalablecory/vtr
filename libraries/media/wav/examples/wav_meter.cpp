@@ -1,61 +1,35 @@
-// Tells what a WAV file holds, how long it plays and how loud it gets, in buffers of 20 KiB
-// however long the file is.
+// Tells what a WAV file holds, how long it plays and how loud it gets. A file that is cut
+// off is read to where it ends, and the program says so.
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstdio>
 #include <span>
-#include <vtr/audio_sample/convert.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
 
-namespace audio = vtr::audio_sample;
 namespace wav = vtr::wav;
 
 int main(int argc, char** argv) {
-  std::FILE* file = argc == 2 ? std::fopen(argv[1], "rb") : nullptr;
-  if (!file) {
+  if (argc != 2) {
     std::puts("usage: wav_meter FILE");
     return 1;
   }
-
-  // guide: header
-  wav::reader reader;
-  std::array<std::byte, 4096> bytes;
-  while (!reader.ready()) {
-    const auto got = std::fread(bytes.data(), 1, reader.window(), file);
-    const auto used = reader.feed(std::span(bytes).first(got));
-    if (!used || got == 0) {
-      std::printf("cannot read it: %s\n", describe(used ? wav::error::truncated : used.error()));
-      return 1;
-    }
+  auto file = wav::open(argv[1]);
+  if (!file) {
+    std::printf("cannot read it: %s\n", describe(file.error()));
+    return 1;
   }
-  const wav::description format = reader.info();
-  // guide: end
-  const auto frames = reader.data_bytes() / format.frame_bytes();
-  std::printf("%u channel(s), %u Hz, %zu bits, %.2f seconds\n", unsigned{format.channels},
-              unsigned{format.sample_rate}, 8 * audio::bytes_per_sample(format.encoding),
-              double(frames) / format.sample_rate);
+  std::printf("%u channel(s), %.0f Hz, %s\n", file->channels(), file->rate(),
+              name(file->info().encoding));
 
-  // guide: samples
-  std::array<float, bytes.size()> samples;
-  const auto sample_bytes = audio::bytes_per_sample(format.encoding);
-  const auto block = bytes.size() / sample_bytes * sample_bytes; // whole samples only
+  // guide: blocks
   float peak = 0;
-  for (std::size_t left = reader.data_bytes(); left > 0;) {
-    const auto got = std::fread(bytes.data(), 1, std::min(left, block), file);
-    const auto count = audio::decode(format.encoding, std::span(bytes).first(got), samples);
-    if (!count || got == 0) {
-      std::puts("cannot read it: the sound is cut short or damaged");
-      return 1;
-    }
-    for (const float sample : std::span(samples).first(*count))
+  const auto end = file->each_block([&](std::span<const float> block) {
+    for (const float sample : block)
       peak = std::max(peak, std::fabs(sample));
-    left -= got;
-  }
+  });
+  std::printf("%.2f seconds, peak %.1f dB\n", double(file->frames_read()) / file->rate(),
+              20 * std::log10(double{peak}));
+  if (!end)
+    std::printf("then it stops: %s\n", describe(end.error()));
   // guide: end
-  if (peak > 0)
-    std::printf("peak %.1f dB\n", 20 * std::log10(double{peak}));
-  else
-    std::puts("silence");
-  std::fclose(file);
 }

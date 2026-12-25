@@ -129,8 +129,13 @@ TEST_CASE("wav: payload handoff validates trailer bounds padding and duplicates"
   reader short_trailer;
   REQUIRE(short_trailer.feed(std::span(bytes).first(44)));
   REQUIRE(short_trailer.resume_after_data());
-  REQUIRE(short_trailer.feed(std::span(bytes).subspan(46, 9)));
+  REQUIRE(short_trailer.feed(std::span(bytes).subspan(46, 8)));
   CHECK(!short_trailer.finish());
+  reader no_pad; // nothing is missing but the last pad byte
+  REQUIRE(no_pad.feed(std::span(bytes).first(44)));
+  REQUIRE(no_pad.resume_after_data());
+  REQUIRE(no_pad.feed(std::span(bytes).subspan(46, 9)));
+  CHECK(!no_pad.complete() && no_pad.finish());
   auto bad = bytes;
   put_id(bad.data() + 46, "data");
   vtr::store_le32(bad.data() + 50, 0);

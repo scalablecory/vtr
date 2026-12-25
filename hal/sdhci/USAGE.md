@@ -520,6 +520,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1: a
   lease, a commit and a pair, for a line at the end of a file. Wanted:
   `co_await log.append(line)`.
-- `#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it` breaks 5: the
-  model is in the library's own tests, where a program outside this repository cannot
-  include it. Wanted: `#include <vtr/sdhci/testing/sim_sdhci.hpp>`.

@@ -31,8 +31,3 @@ vtr_example(NAME sdhci_faults SOURCES examples/sdhci_faults.cpp examples/slot_be
 # Booted by kernel_guides_sd_qemu (platforms/aarch64-kernel).
 vtr_example(NAME sdhci_pi SOURCES examples/sdhci_pi.cpp examples/card_report.hpp
   DEPS sdhci sd executor bcm2835 aarch64 regs BOARD aarch64)
-foreach(t sdhci_status_fuzz sdhci_bench)
-  if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/tests)
-  endif()
-endforeach()

@@ -1,34 +1,22 @@
 // An equalizer for a dull recording of a voice, and what it does at each pitch.
 #include <array>
-#include <cmath>
-#include <complex>
 #include <cstdio>
-#include <numbers>
-#include <vtr/filter_design/design.hpp>
+#include <vtr/filter_design/named.hpp>
+#include <vtr/filter_design/response.hpp>
 
-using namespace vtr::filter_design;
-
-// How much louder a section makes a tone of `hz`, in dB.
-double response(const section& s, double rate, double hz) {
-  const auto z = std::polar(1.0, -2 * std::numbers::pi * hz / rate);
-  return 20 * std::log10(std::abs((s.b0 + z * (s.b1 + z * s.b2)) / (1.0 + z * (s.a1 + z * s.a2))));
-}
+namespace design = vtr::filter_design;
 
 int main() {
   const double rate = 48000; // samples a second
-  const std::array bands{
-      peaking(rate, 100, 0.7, -6), // less rumble: 6 dB down at 100 Hz, over a wide band
-      peaking(rate, 350, 1.2, -4), // less mud
-      peaking(rate, 3500, 0.9, 5), // more consonants
-  };
-
-  for (const double hz : {50, 100, 200, 350, 700, 1400, 3500, 7000, 14000}) {
-    double db = 0;
-    for (const auto& band : bands) {
-      if (!band)
-        return 1;
-      db += response(*band, rate, hz);
-    }
-    std::printf("%5.0f Hz %+5.1f dB\n", hz, db);
+  const auto rumble = design::peaking(rate, {.hz = 100, .q = 0.7, .db = -6});
+  const auto mud = design::peaking(rate, {.hz = 350, .q = 1.2, .db = -4});
+  const auto consonants = design::peaking(rate, {.hz = 3500, .q = 0.9, .db = 5});
+  if (!rumble || !mud || !consonants) {
+    std::puts("a filter that this sample rate cannot have");
+    return 1;
   }
+
+  const std::array equalizer{*rumble, *mud, *consonants};
+  for (const double hz : {50, 100, 200, 350, 700, 1400, 3500, 7000, 14000})
+    std::printf("%5.0f Hz %+5.1f dB\n", hz, design::response_db(equalizer, rate, hz));
 }

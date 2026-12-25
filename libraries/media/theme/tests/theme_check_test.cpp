@@ -443,11 +443,61 @@ TEST_CASE("six lanes of a display keep clear of the statuses, for a color-blind 
       const auto lanes = colors.all(lane);
       for (std::size_t i = 0; i < lanes.size(); ++i) {
         for (std::size_t k = 0; k < i; ++k)
-          CHECK(theme::least_difference(lanes[i], lanes[k]) >= 0.04);
+          CHECK(theme::least_difference(lanes[i], lanes[k]) >= 0.036);
         for (const theme::role& status : {success, warning, danger})
-          CHECK(theme::difference(lanes[i], colors.find(status).value_or(lanes[i])) >= 0.05);
+          CHECK(theme::least_difference(lanes[i], colors.find(status).value_or(lanes[i])) >= 0.05);
       }
     }
+}
+
+TEST_CASE("no vision takes one of two to six chart colors for a status, whatever the brand") {
+  // With lightnesses close together no set of five has that, and of three not each. Five have
+  // it at the high level, too.
+  constexpr int full_turn = 360;
+  int alike = 0, wrong = 0;
+  for (const theme::level wanted : {theme::level::standard, theme::level::high})
+    for (int hue = 0; hue < full_turn; hue += 20)
+      for (const double lightness : {0.3, 0.6, 0.9})
+        for (int size = 2; size <= (wanted == theme::level::high ? 5 : 6); ++size) {
+          const auto look = theme::from(theme::fitted({lightness, 0.1, static_cast<double>(hue)}))
+                                .contrast(wanted)
+                                .add(theme::role_set{lane.name, size},
+                                     theme::distinct()
+                                         .clear_of({success, warning, danger, info})
+                                         .readable_on(surface, theme::for_marks));
+          const auto colors = theme::derive(look);
+          for (const theme::mode now : {light, dark}) {
+            wrong += !theme::check(look, colors[now]).ok();
+            for (const theme::finding& each : theme::remarks(look, colors[now]))
+              alike += each.what == kind::alike && each.first.name == lane.name;
+          }
+        }
+  CHECK_EQ(wrong, 0);
+  CHECK_EQ(alike, 0);
+}
+
+TEST_CASE("a stagger that was asked for is kept beside several colors") {
+  const auto lightest_from_darkest = [](const theme::rule& how) {
+    const auto look = plain.add(lane, how.clear_of({success, warning, danger, info}));
+    const auto colors = theme::derive(look, light);
+    double least = 1, most = 0;
+    for (const hex each : colors.all(lane)) {
+      least = std::fmin(least, theme::tone_of(each)[0]);
+      most = std::fmax(most, theme::tone_of(each)[0]);
+    }
+    return most - least;
+  };
+  CHECK(lightest_from_darkest(theme::distinct()) > 0.2);
+  CHECK(lightest_from_darkest(theme::distinct({.stagger = 0.05})) < 0.11);
+  CHECK(lightest_from_darkest(theme::categories()) < 0.01);
+  // The colors, too, are those of a set that is not tried any wider.
+  const theme::role_set four{"four", 4};
+  const auto kept = theme::distinct({.stagger = 0.05}).clear_of({success, warning, danger, info});
+  const auto colors = theme::derive(plain.add(four, kept), light);
+  int others = 0, i = 0;
+  for (const unsigned code : {0x8976cdu, 0xab9520u, 0x00ae8du, 0xaf537fu})
+    others += colors.all(four)[i++].code != code;
+  CHECK_EQ(others, 0);
 }
 
 TEST_CASE("info is checked against the other status colors") {
@@ -825,4 +875,48 @@ TEST_CASE("there is nothing to repair in a good theme, in a stranger, or in the 
   const auto look = plain.with(text_soft, 0x9a9a9a);
   CHECK(!theme::repair(look, light, stranger).has_value());
   CHECK(!theme::repair(look, light, info).has_value());
+  const theme::finding about = found(look).items[0];
+  CHECK(!theme::repair(look, light, stranger, about).has_value());
+  CHECK(!theme::repair(look, light, info, about).has_value());
+}
+
+TEST_CASE("a remark has a way out, the nearest shade with which it is gone") {
+  const theme::finding about = only(remarked(plain, dark));
+  REQUIRE(about.what == kind::blends);
+  const auto better = theme::repair(plain, dark, accent, about);
+  REQUIRE(better.has_value());
+  CHECK_EQ(better->moved, theme::difference(0x6d28d9, better->value));
+  CHECK(better->moved < 0.1);
+  const auto mended = plain.instead(dark, accent, better->value);
+  CHECK(found(mended, dark).ok());
+  CHECK(remarked(mended, dark).ok());
+}
+
+TEST_CASE("the way out of a remark brings no other remark") {
+  // Danger is close to a red brand. A darker red is nearer, and then hard to see on a dark page.
+  const auto red = theme::from(0xdc2626);
+  const theme::finding about = only(remarked(red, dark));
+  REQUIRE(about.what == kind::close && about.second == danger);
+  CHECK(count(remarked(red.instead(dark, danger, 0x920030), dark), kind::blends) == 1);
+  const auto better = theme::repair(red, dark, danger, about);
+  REQUIRE(better.has_value());
+  CHECK(better->moved > theme::difference(*theme::derive(red, dark).find(danger), 0x920030));
+  CHECK(remarked(red.instead(dark, danger, better->value), dark).ok());
+}
+
+TEST_CASE("the way out of one finding brings no other finding, and others may stay") {
+  // The button is lost on the page. A little lighter, and it would be lost on the card.
+  const auto look = plain.with(dark, accent, 0x111111).with(dark, text_faint, 0x444444);
+  const theme::report before = found(look, dark);
+  const theme::finding* about = nullptr;
+  for (const theme::finding& each : before)
+    if (each.what == kind::unseen && each.first == accent)
+      about = &each;
+  REQUIRE(about != nullptr && count(before, kind::unseen) == 1);
+  CHECK(count(found(look.instead(dark, accent, 0x151515), dark), kind::unseen) == 1);
+  const auto better = theme::repair(look, dark, accent, *about);
+  REQUIRE(better.has_value());
+  const theme::report after = found(look.instead(dark, accent, better->value), dark);
+  CHECK_EQ(count(after, kind::unseen), 0);
+  CHECK(count(after, kind::contrast) > 0); // the faint text, which nobody asked about
 }

@@ -132,8 +132,14 @@ task<io::result<void>> hub_watcher<Hub, Sink>::handle_pending(io::cancel_token s
     const auto bit = static_cast<std::uint16_t>(1u << i);
     if ((pending_ & bit) == 0)
       continue;
-    auto looked = i == 0 ? look_at_hub(stop) : look(i, stop);
-    const auto r = co_await std::move(looked);
+    io::result<void> r{};
+    try {
+      auto looked = i == 0 ? look_at_hub(stop) : look(i, stop);
+      r = co_await std::move(looked);
+    } catch (const vtr::out_of_space&) { // still pending, and the next ports are looked at
+      ++stats_.no_memory;
+      continue;
+    }
     if (r) {
       pending_ &= static_cast<std::uint16_t>(~bit);
     } else if (ends(r.error())) {

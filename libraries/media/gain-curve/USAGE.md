@@ -2,8 +2,10 @@
 
 The whisper is lost and the shout hurts. A compressor turns down what is loud and leaves
 what is quiet alone, and what it does is one curve: this loud in, that loud out. This
-library is that curve. It answers a single question, "how many decibels off, at this
-level?", and leaves the listening and the turning to your program.
+library is that curve. It answers a single question, "how much, at this level?", and
+leaves the listening and the turning to your program. For the whole compressor in one
+line, take [`audio`](../audio/USAGE.md); this is for a loop of your own, and for what is no
+sound at all, such as the brightness of a lamp.
 
 ![Loudness in and out for a gentle, a firm and a limiting
 curve](examples/curve_picture.svg)
@@ -54,8 +56,9 @@ int main() {
 Well below its threshold a curve leaves a sound alone. Well above it, `ratio` says how
 many decibels more in make one decibel more out: with 4, a sound that gets 8 dB louder
 comes out 2 dB louder. `knee_db` is the width of the bend between the two, half of it on
-either side of the threshold, and `range_db` the most it takes off. What you do not set is
--24 dB, 3, 6 dB and 6 dB; the last of these is small, so set `range_db` yourself.
+either side of the threshold, and `range_db` the most it takes off. What you do not set in
+a `compression` is -24 dB, 3, 6 dB and 6 dB; the last of these is small, so set `range_db`
+yourself.
 `reduction` returns a `std::expected`: the decibels, or an `error`. Link
 `vtr::gain-curve`.
 
@@ -65,63 +68,56 @@ either side of the threshold, and `range_db` the most it takes off. What you do 
 
 ## Even out a voice
 
-A recording of someone who whispers, talks and shouts. The program calls the same curve
-again and again, so it checks the settings once and keeps the result. `curve` is short for
-`vtr::gain_curve`.
+A recording of someone who whispers, talks and shouts. A `leveler` is a curve that gives the
+factor itself, with a gain for all of it on top. It checks the settings once. `curve` is
+short for `vtr::gain_curve`.
 
 <!-- example: examples/curve_voice.cpp#prepare -->
 ```cpp
-const auto voice = curve::prepared_compression::prepare(
-    {.threshold_db = -40, .ratio = 3, .knee_db = 10, .range_db = 40});
+const auto voice =
+    curve::leveler::prepare({.threshold_db = -40, .ratio = 3, .knee_db = 10, .makeup_db = 18});
 if (!voice) {
-  std::puts("these settings make no curve");
+  std::printf("%s\n", describe(voice.error()));
   return 1;
 }
 ```
 
-Then, for each tenth of a second: how loud is it, how much must go, and what is that as a
-factor? `linear` turns decibels into the factor. It is made for cuts, so it takes 0 or a
-negative number, and the makeup gain is a formula beside it.
+Then, for each tenth of a second: how loud is it, and what is it multiplied by?
 
 <!-- example: examples/curve_voice.cpp#even_out -->
 ```cpp
-// Loud blocks come down along the curve, then everything goes up by `makeup_db`.
-bool even_out(std::span<float> block, const curve::prepared_compression& c, double makeup_db) {
-  const auto cut = c.reduction(level_db(block));
-  const auto gain = cut ? curve::linear(-*cut) : cut;
-  if (!gain)
-    return false; // the block holds a sample that is infinite or not a number
-  for (float& sample : block)
-    sample *= float(*gain * std::pow(10, makeup_db / 20));
-  return true;
-}
+const double before = level_db(block);
+const double factor = voice->gain(before);
+for (float& sample : block)
+  sample *= float(factor);
 ```
 
 <!-- output: examples/curve_voice.out -->
 ```text
-            before    after
-a pause     -120 dB  -120 dB
-a whisper    -49 dB   -31 dB
-talking      -27 dB   -18 dB
-a shout       -4 dB   -10 dB
+              before     after
+a pause      -inf dB   -inf dB
+a whisper     -49 dB    -31 dB
+talking       -27 dB    -18 dB
+a shout        -4 dB    -10 dB
 ```
 
 Whisper and shout were 45 dB apart, and are 21 dB apart now. `level_db` is this program's
 own way to measure: the library takes any scale of decibels, as long as the threshold is
-on the same one. The pause here is silent; hiss in a real one comes up by the 18 dB too.
+on the same one. The level of silence is minus infinity, and `gain` takes that as it takes
+any level, one that is no number included. The pause here is silent; hiss in a real one
+comes up by the 18 dB too.
 
 A gain that jumps from one block to the next can be heard. To let it glide, put
-[`signal-envelope`](../signal-envelope/USAGE.md) between the curve and the sound. The two
-are put together, with a filter around them, in
-[`audio-dynamics`](../audio-dynamics/USAGE.md).
+[`signal-envelope`](../signal-envelope/USAGE.md) between the curve and the sound, or take
+the compressor of `audio`, where the two are together.
 
 ## When it goes wrong
 
-`curve::error` has two values that you can meet. `invalid_parameter` is a setting that
-makes no curve: a ratio below 1, a negative knee or range. `invalid_input` is a level that
-is infinite or not a number, or a positive number given to `linear`. (The third,
-`unrepresentable`, needs a level near the largest `double`.) `describe` says them in
-words:
+A setting that makes no curve is `invalid_parameter`: a ratio below 1, a negative knee or
+range. That is all a `leveler` can say no to. `reduction` alone also refuses a level that
+is infinite or not a number, and `linear`, which turns a cut into a factor, a number above
+0 (`invalid_input`); `unrepresentable` needs a level near the largest `double`. `describe`
+says them in words:
 
 <!-- example: examples/curve_refused.cpp#mistakes -->
 ```cpp
@@ -139,9 +135,7 @@ a ratio of 0.5             a setting of the curve is out of its range
 the level of silence       the level is infinite or not a number, or the gain is above 0 dB
 ```
 
-The last one meets you with the first pause: the level of digital silence is minus
-infinity, and that is no number to look up. Add a little before taking the logarithm, as
-`level_db` in `examples/curve_voice.cpp` does with `1e-12`.
+The last one meets you with the first pause, and is why there is a `leveler`.
 
 ## Testing your program
 
@@ -151,20 +145,11 @@ and the numbers you expect.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The curve is right and quick (about 2 ns a level,
-[measured](README.md#benchmarks) on a 2.8 GHz Haswell processor). Around it, a program
-moves between decibels and factors by hand.
+[measured](README.md#benchmarks) on a 2.8 GHz Haswell processor), and asks nothing of the
+machine it runs on. It turns down what is loud; a gate or an expander, which turn down what
+is quiet, are not in it.
 
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `const auto gain = cut ? curve::linear(-*cut) : cut;` breaks 1: the curve gives a
-  positive number of decibels, and its own `linear` wants a negative one. Wanted:
-  `c.gain(level)`, the factor itself.
-- `sample *= float(*gain * std::pow(10, makeup_db / 20));` breaks 4: a compressor that
-  only turns down is half of one. Wanted: `.makeup_db = 18` in the settings.
-- `return 10 * std::log10(sum / double(block.size()) + 1e-12); // -120 dB for silence`
-  breaks 5: silence is refused, so each program finds a small number to add. Wanted: a cut
-  of 0 at minus infinity.
 - Held by the release check: `tests/test.cpp`.

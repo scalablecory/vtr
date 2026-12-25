@@ -2,14 +2,13 @@
 // number.
 #pragma once
 
-#include "../tests/sim_sdhci.hpp" // the model: only a bench needs it
-
 #include <cstdint>
 #include <utility>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/sdhci/sdhci.hpp>
+#include <vtr/sdhci/testing/sim_sdhci.hpp> // the model: only a bench needs it
 #include <vtr/time/time.hpp>
 
 // The slot's controller as a register model, with a card in it.

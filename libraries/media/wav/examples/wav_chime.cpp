@@ -2,36 +2,25 @@
 #include <cmath>
 #include <cstdio>
 #include <numbers>
-#include <span>
-#include <vector>
-#include <vtr/audio_sample/convert.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
+
+namespace wav = vtr::wav;
 
 int main() {
-  const vtr::wav::description format{.channels = 1, .sample_rate = 48000};
-
-  std::vector<float> sound(2 * format.sample_rate); // two seconds, silent
-  int start = 0;
+  wav::sound chime(wav::mono(48000), 2); // two seconds of silence
+  std::size_t start = 0;
   for (const double pitch : {523.25, 659.25, 783.99}) { // C, E, G
-    for (int i = start; i < std::ssize(sound); ++i) {
-      const double t = double(i - start) / format.sample_rate;
-      const double bell = std::sin(2 * std::numbers::pi * pitch * t) * std::exp(-4 * t);
-      sound[i] += float(0.3 * bell);
+    for (std::size_t i = start; i < chime.samples.size(); ++i) {
+      const double t = double(i - start) / chime.rate;
+      chime.samples[i] +=
+          float(0.3 * std::sin(2 * std::numbers::pi * pitch * t) * std::exp(-4 * t));
     }
     start += 9600; // the next note, 0.2 seconds later
   }
 
-  const auto header = vtr::wav::header_bytes(format);
-  std::vector<std::byte> bytes(header + sound.size() * format.frame_bytes());
-  if (!vtr::wav::write_header(format, sound.size(), bytes) ||
-      !vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header)))
+  if (const auto saved = wav::save("chime.wav", chime); !saved) {
+    std::printf("chime.wav: %s\n", describe(saved.error()));
     return 1;
-
-  std::FILE* file = std::fopen("chime.wav", "wb");
-  if (!file)
-    return 1;
-  const auto written = std::fwrite(bytes.data(), 1, bytes.size(), file);
-  if (std::fclose(file) != 0 || written != bytes.size())
-    return 1;
-  std::printf("chime.wav: 2 seconds, %zu bytes\n", written);
+  }
+  std::puts("chime.wav: 2 seconds");
 }

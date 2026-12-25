@@ -113,7 +113,7 @@ unchanged, and the DWC2 compositions must not pay for it.
   phase 15) or when a USB 3 hub is needed.
 
 ## Evidence
-- Host: `xhci_test` over a register model (`hal/xhci/tests/sim_xhci.hpp`) that checks
+- Host: `xhci_test` over a register model (`vtr/xhci/testing/sim_xhci.hpp`) that checks
   memory accesses against live mappings, TRBs, contexts and data toggles; the shared
   packet contract for CDC-ECM at super, high and full speed; `xhci_event_fuzz` (hostile
   event TRBs into the ring).

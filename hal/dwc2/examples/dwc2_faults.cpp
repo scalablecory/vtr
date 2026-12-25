@@ -2,7 +2,6 @@
 // a hub that is lost.
 #include "pi_bench.hpp"
 #include "usb_list.hpp"
-#include "why.hpp"
 
 #include <cstdarg>
 #include <cstdio>
@@ -35,7 +34,7 @@ int main() {
   // guide: faults
   const auto start = [] {
     const auto started = on.start();
-    std::puts(started ? "started" : why(started.error()));
+    std::puts(started ? "started" : describe(started.error()));
   };
   on.memory_access.capacity = 0; // memory that it cannot reach
   start();

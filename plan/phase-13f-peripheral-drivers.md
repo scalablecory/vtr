@@ -528,24 +528,19 @@ QEMU models the blocks of the first six items; the last has register models.
       Evaluate Context mapped from the core's enumeration, transfer rings with link TRBs,
       residue, short packets, stalls (Reset Endpoint, Set TR Dequeue), babble and
       transaction errors, cancellation by Stop Endpoint keeping the lease, hubs (route
-      string, hub and TT fields; `usb::hub_device` enumerates full speed behind high
-      speed through `translates_transactions`), 32- and 64-byte contexts; the usb core
-      learns super speed and the 512-byte 09h control endpoint.
-      `xhci_test` (on the register model `tests/sim_xhci.hpp`), `xhci_event_fuzz`,
-      `xhci_bench`, `xhci_first`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2
-      and usb-storage enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
+      string, hub and TT fields; `usb::hub_device` enumerates full speed behind high speed
+      through `translates_transactions`), 32- and 64-byte contexts; the usb core learns
+      super speed and the 512-byte 09h control endpoint. `xhci_test` (on the register
+      model `vtr/xhci/testing/sim_xhci.hpp`), `xhci_event_fuzz`, `xhci_bench`,
+      `xhci_first`, `kernel_xhci_net_virt_qemu` (usb-net ARP to 10.0.2.2 and usb-storage
+      enumerated at super speed), `kernel_xhci_kbd_virt_qemu`,
       `kernel_xhci_hub_virt_qemu`, `kernel_xhci_footprint`, `kernel_xhci_dwc2_footprint`,
-      `kernel_xhci_demo_footprint`.
-      `partial: the adversarial review is not run`;
-      `partial: isochronous endpoints, streams, USB 3 hubs, link power management,
-      suspend and remote wakeup, and more than one interrupter or event ring segment are
-      not supported (decision 0091)`;
+      `kernel_xhci_demo_footprint`. `partial: the adversarial review is not run`;
+      `partial: isochronous endpoints, streams, USB 3 hubs, link power management, suspend and remote wakeup, and more than one interrupter or event ring segment are not supported (decision 0091)`;
       (Mass storage came later: decision 0232, under "USB classes".)
-      `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are
-      tested on the register model only (QEMU has none of them)`;
+      `partial: scratchpads, 64-byte contexts, port power switching and legacy handoff are tested on the register model only (QEMU has none of them)`;
       `partial: VL805's firmware load is written in 13k (item 12); RP1 and VL805 on hardware are phase 15`;
-      `partial: only the kernel-image platform composes it with a class driver (x86-64:
-      the guide's image, below)`.
+      `partial: only the kernel-image platform composes it with a class driver (x86-64: the guide's image, below)`.
   - [x] A PC: `examples/xhci_pc.cpp` finds the controller where the firmware has put it
         (`pci::enumerate`, `read_bar`), and `guides_qemu` boots it on `q35` behind a root
         port, where it names a stick, a keyboard and a hub.

@@ -1,12 +1,11 @@
-// GEM driver costs per frame against the register model (tests/sim_gem.hpp, transmitted
+// GEM driver costs per frame against the register model (testing/sim_gem.hpp, transmitted
 // frames not recorded): receive (the model fills the buffer at its pointer, writes the
 // descriptor back and reads the next; the driver completes the receive and posts the fresh
 // lease) and transmit (post, the start bit, the model sends and sets used, reclaim on the
 // next poll). The model's own work (its register lookups, the memcpy into the receive
 // buffer, the mapping checks) is included.
-#include "sim_gem.hpp"
-
 #include <vtr/bench/bench.hpp>
+#include <vtr/cadence/testing/sim_gem.hpp>
 
 using namespace vtr;
 

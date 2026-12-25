@@ -107,7 +107,6 @@ foreach(board 3b zero_2w 3b_lan)
     ARGS "m1-sim fault matrix: clean link" LABELS "m1;sim" TIMEOUT 120
     DEPS ${web_app_deps} dhcp netstack dwc2 usb lan95xx sdhci sd simulation random)
   if(TARGET ${t})
-    target_include_directories(${t} PRIVATE ${VTR_ROOT}/hal/dwc2/tests ${VTR_ROOT}/hal/lan95xx/tests ${VTR_ROOT}/hal/sdhci/tests)
     target_compile_definitions(${t} PRIVATE ${defs})
     m1_sim_fault_rows(${t} m1-sim 120 loss duplication corruption jitter "every fault")
     m1_sim_board(${t} ${shortages})

@@ -1,7 +1,7 @@
 // The Cadence GEM's register map and bits (Zynq UltraScale+ TRM UG1085, chapter 34, and
 // its register reference; checked against QEMU's hw/net/cadence_gem.c): the registers
 // gem.hpp's driver uses as regs::reg types, and their fields and descriptor words as
-// constants. gem.hpp includes it; the register model (tests/sim_gem.hpp) uses it too.
+// constants. gem.hpp includes it; the register model (testing/sim_gem.hpp) uses it too.
 #pragma once
 
 #include <cstdint>
