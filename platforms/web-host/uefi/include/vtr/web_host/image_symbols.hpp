@@ -62,15 +62,18 @@ struct image_symbols {
                ? web::frame_origin::application
                : web::frame_origin::platform;
   }
-  // The file and line of the call that returns to `pc` ("hello.cpp:104"), into `out`, from
-  // the line table behind the names, which has those of the application's functions.
-  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+  // Where the call that returns to `pc` stands in the application's sources, from the line
+  // table behind the names; empty for a call that has nothing of the application's.
+  static web::frame_place place_at(std::uintptr_t pc, std::span<char> out) noexcept {
     const auto names = throw_trace::name_table::open_at(__trace_names);
     const auto base = reinterpret_cast<std::uintptr_t>(__image_start);
     if (!names || !names->lines_follow() || pc <= base || pc - base > 0xffffffffU)
       return {};
     const auto lines = throw_trace::line_table::open_at(__trace_names + names->size_bytes());
-    return lines ? lines->place_at(static_cast<std::uint32_t>(pc - base), out) : std::string_view();
+    if (!lines)
+      return {};
+    const auto place = lines->place_at(static_cast<std::uint32_t>(pc - base), out);
+    return {.inlined = place.inlined, .at = place.at};
   }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.

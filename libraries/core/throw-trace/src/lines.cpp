@@ -11,7 +11,7 @@
 namespace vtr::throw_trace {
 namespace {
 
-constexpr std::uint32_t magic = 0x314c5456;   // "VTL1", the layout's version in it
+constexpr std::uint32_t magic = 0x324c5456;   // "VTL2", the layout's version in it
 constexpr std::uint32_t rows_per_block = 32;  // of calls and of inlined calls
 constexpr std::uint32_t texts_per_block = 16; // of functions and of files
 
@@ -129,7 +129,9 @@ line_table::inlined(std::uint32_t number) const noexcept {
   inlined_call call;
   for (std::uint32_t i = 0; i <= (number - 1) % rows_per_block; ++i) {
     call.at = {.inlined = rows.number(), .file = rows.number(), .line = rows.number()};
-    call.function = rows.number();
+    const std::uint32_t function = rows.number();
+    call.function = function >> 1;
+    call.application = (function & 1U) != 0;
   }
   if (rows.past || call.at.inlined >= number)
     return std::nullopt;
@@ -160,13 +162,16 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
   return text(file_rows, number, out);
 }
 
-[[gnu::cold]] std::string_view line_table::place_at(std::uint32_t offset,
-                                                    std::span<char> out) const noexcept {
+[[gnu::cold]] line_table::named_place line_table::place_at(std::uint32_t offset,
+                                                           std::span<char> out) const noexcept {
   std::optional<position> at = call_returning_to(offset);
+  std::optional<inlined_call> in; // the application's function that `at` lies in, once found
   // Each inlined call stands in one with a smaller number (inlined checks it), so this ends.
   while (at && at->inlined != 0) {
-    const std::optional<inlined_call> call = inlined(at->inlined);
-    at = call ? std::optional(call->at) : std::nullopt;
+    in = inlined(at->inlined);
+    if (in && in->application)
+      break;
+    at = in ? std::optional(in->at) : std::nullopt;
   }
   if (!at)
     return {};
@@ -179,7 +184,10 @@ std::string_view line_table::file(std::uint32_t number, std::span<char> out) con
     return {};
   out[name] = ':';
   std::reverse_copy(digits, digits + count, out.begin() + static_cast<std::ptrdiff_t>(name + 1));
-  return {out.data(), name + 1 + count};
+  const std::size_t size = name + 1 + count;
+  return {.inlined =
+              at->inlined != 0 ? function(in->function, out.subspan(size)) : std::string_view(),
+          .at = {out.data(), size}};
 }
 
 } // namespace vtr::throw_trace

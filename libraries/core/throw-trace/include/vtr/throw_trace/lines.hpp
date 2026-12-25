@@ -27,10 +27,18 @@ public:
     std::uint32_t file = 0;
     std::uint32_t line = 0;
   };
-  // An inlined call: where it stands, and which function was inlined there.
+  // An inlined call: where it stands, which function was inlined there, and whether that is
+  // one of the application's (never in a table written without the application's sources).
   struct inlined_call {
     position at;
     std::uint32_t function = 0;
+    bool application = false;
+  };
+  // A place as text, "hello.cpp:104", and the application's function inlined there that it
+  // lies in, or empty when it lies in the function that holds the call.
+  struct named_place {
+    std::string_view inlined;
+    std::string_view at;
   };
 
   // The table at the start of `bytes`, which may run on past it; std::nullopt when the bytes
@@ -51,10 +59,12 @@ public:
   // to its size); empty when there is none.
   [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
-  // Where the call that returns to `offset` stands in the function that holds it, not in one
-  // inlined there: "hello.cpp:104", into `out`. Empty when the table has no such call or
-  // `out` is too short for all of it.
-  [[nodiscard]] std::string_view place_at(std::uint32_t offset, std::span<char> out) const noexcept;
+  // Where the call that returns to `offset` stands for a reader of the application's sources:
+  // in the innermost of the application's functions inlined there, else in the function that
+  // holds the call; what else is inlined there is passed over. Both texts lie in `out`, the
+  // function's cut to what the place leaves. Both are empty when the table has no such call or
+  // `out` is too short for the place.
+  [[nodiscard]] named_place place_at(std::uint32_t offset, std::span<char> out) const noexcept;
 
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
   [[nodiscard]] std::uint32_t calls() const noexcept { return calls_; }

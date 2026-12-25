@@ -95,6 +95,12 @@ struct page {
     }
     raw(s.substr(from));
   }
+  // `s` as `text` writes it, in HTML what stands out in its line.
+  void strong(std::string_view s) noexcept {
+    raw(html ? "<b>" : "");
+    text(s);
+    raw(html ? "</b>" : "");
+  }
   // A line of the page is what is written between the two; in HTML a block of its own, so
   // that a copied page has the same lines.
   void begin() noexcept { raw(html ? "<div>" : ""); }
@@ -208,14 +214,21 @@ bool classed(const throw_trace::record& trace, const page_symbols& symbols) noex
 // The lines of `frames`, numbered from `first`: return addresses, or with `awaited` the
 // destroy functions of the coroutines the exception left (each a function's start: looked
 // up at the byte after it, since `symbols` takes return addresses). On a `marked` page the
-// application's frames have a "*"; in HTML they stand out, and two or more of the
-// platform's in a row are folded under a line saying how many.
+// application's frames have a "*", and so has one of the platform's into which a function of
+// the application's is inlined: that function is named first. In HTML they stand out, and two
+// or more of the platform's in a row are folded under a line saying how many.
 void write_frames(page& p, std::span<const std::uintptr_t> frames, std::size_t first, bool awaited,
                   const page_symbols& symbols, bool marked) noexcept {
   char name[line_room];
   char digits[24];
+  const auto place_of = [&](std::size_t i) {
+    return marked && symbols.place_at != nullptr
+               ? symbols.place_at(frames[i] + awaited, std::span<char>(name))
+               : frame_place{};
+  };
   const auto platform = [&](std::size_t i) {
-    return marked && origin(symbols, frames[i] + awaited) != frame_origin::application;
+    return marked && origin(symbols, frames[i] + awaited) != frame_origin::application &&
+           place_of(i).inlined.empty();
   };
   std::size_t fold_end = 0; // the index after the open fold's last frame; 0: none is open
   for (std::size_t i = 0; i < frames.size(); ++i) {
@@ -240,33 +253,37 @@ void write_frames(page& p, std::span<const std::uintptr_t> frames, std::size_t f
     p.raw(number(first + i, 10, digits));
     p.raw(mine ? " * " : " ");
     p.raw(number(frames[i], 16, digits));
+    frame_place place = mine ? place_of(i) : frame_place{};
+    const bool inlined = !place.inlined.empty();
+    if (inlined) {
+      p.raw(" ");
+      p.strong(place.inlined);
+      p.raw(" at ");
+      p.strong(place.at);
+      p.raw(", inlined into");
+      place = {}; // written, so its room in `name` is free
+    }
     std::uintptr_t offset = 0;
-    std::string_view fn = symbols.function_at(frames[i] + awaited, std::span<char>(name), offset);
+    std::string_view fn = symbols.function_at(
+        frames[i] + awaited, std::span<char>(name).subspan(place.at.size()), offset);
     if (awaited)
       fn = coroutine_name(fn);
     if (!fn.empty()) {
-      const bool strong = p.html && !theirs;
-      p.raw(strong ? " <b>" : " ");
-      p.text(fn);
-      if (strong)
-        p.raw("</b>");
+      p.raw(" ");
+      if (theirs || inlined)
+        p.text(fn);
+      else
+        p.strong(fn);
     }
-    // The name is written: its room is free for the place.
-    const std::string_view place =
-        mine && symbols.place_at != nullptr
-            ? symbols.place_at(frames[i] + awaited, std::span<char>(name))
-            : std::string_view();
     if (awaited)
       p.raw(" (awaited)");
-    else if (!fn.empty() && place.empty()) {
+    else if (!fn.empty() && place.at.empty()) {
       p.raw("+");
       p.raw(number(offset, 16, digits));
     }
-    if (!place.empty()) {
+    if (!place.at.empty()) {
       p.raw(awaited ? ", begins at " : " at "); // where it waits is not known
-      p.raw(p.html ? "<b>" : "");
-      p.text(place);
-      p.raw(p.html ? "</b>" : "");
+      p.strong(place.at);
     }
     p.end();
     if (i + 1 == fold_end) {

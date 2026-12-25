@@ -56,9 +56,11 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
 // which the page marks: application frames with a `*` (shaded in HTML); in HTML the
 // platform's are muted, and two or more of them in a row folded; and `place_at(pc, out)`,
-// the file and line of the call that returns to `pc` ("hello.cpp:104"), or empty, which the
-// page shows after the name of an application's frame. For an awaited coroutine the page
-// asks with the byte after its destroy function's start: the line where the coroutine begins.
+// where the call that returns to `pc` stands in the application's sources (`frame_place`),
+// which the page shows after the name of an application's frame; a frame of the platform's
+// into which one of the application's functions is inlined counts as the application's, that
+// function named first. For an awaited coroutine the page asks with the byte after its destroy
+// function's start: the line where the coroutine begins.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
@@ -71,6 +73,14 @@ concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::ui
 // function holds); `unclassed` when the source cannot tell, for which the page marks
 // nothing.
 enum class frame_origin : std::uint8_t { unclassed, platform, application };
+
+// Where a frame stands in the application's sources (a source's `place_at`): the file and
+// line, "hello.cpp:104", empty when the source does not know; and, when the compiler inlined a
+// function of the application's there, that function, in which the line then lies.
+struct frame_place {
+  std::string_view inlined;
+  std::string_view at;
+};
 
 // Symbols for a host that has none: frames are shown as addresses, types by their mangled
 // names.
@@ -98,7 +108,7 @@ struct page_symbols {
   // The source's `origin_at`, or null when it has none.
   frame_origin (*origin_at)(std::uintptr_t) noexcept = nullptr;
   // The source's `place_at`, or null when it has none.
-  std::string_view (*place_at)(std::uintptr_t, std::span<char>) noexcept = nullptr;
+  frame_place (*place_at)(std::uintptr_t, std::span<char>) noexcept = nullptr;
 };
 // `S::image`, or null.
 template <class S>
@@ -122,10 +132,9 @@ constexpr auto origin_of() noexcept -> frame_origin (*)(std::uintptr_t) noexcept
 }
 // `S::place_at`, or null.
 template <class S>
-constexpr auto place_of() noexcept
-    -> std::string_view (*)(std::uintptr_t, std::span<char>) noexcept {
+constexpr auto place_of() noexcept -> frame_place (*)(std::uintptr_t, std::span<char>) noexcept {
   if constexpr (requires(std::uintptr_t pc, std::span<char> out) {
-                  { S::place_at(pc, out) } noexcept -> std::same_as<std::string_view>;
+                  { S::place_at(pc, out) } noexcept -> std::same_as<frame_place>;
                 })
     return &S::place_at;
   else
