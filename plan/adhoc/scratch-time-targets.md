@@ -35,7 +35,7 @@ void keep_time(auto& board, auto show) {
 
   while (board.next_second()) {
     gps.feed(board.received(), board.now());
-    clock.second({.caught = board.caught(), .name = gps.pulse_name(board.now())},
+    clock.second({.caught = board.caught(), .name = gps.second()},
                  [&](std::int64_t code) { return board.set_dac(code); });
     show(clock.status());
   }
@@ -58,8 +58,8 @@ using namespace vtr;
 
 int main() {
   clocksim::bench board({.quartz = clocksim::ocxo, .timer_hz = 240'000'000}, 7);
-  board.gps().add_outage({.from = time::seconds(4 * 3600), .lasting = time::seconds(8 * 3600)});
-  board.stop_after(time::seconds(14 * 3600));
+  board.gps().add_outage({.from = timebase::s(4 * 3600), .lasting = timebase::s(8 * 3600)});
+  board.stop_after(timebase::s(14 * 3600));
 
   auto before = gpsdo::mode::warmup;
   station::keep_time(board, [&](const gpsdo::clock_status& now) {
@@ -88,10 +88,10 @@ gpsdo_trouble_target.cpp, what the clock says when the receiver is wrong:
 int main() {
   clocksim::bench board({.quartz = clocksim::ocxo, .timer_hz = 240'000'000}, 7);
   auto& gps = board.gps();
-  const auto hour = [](int n) { return time::seconds(n * 3600); };
-  gps.add_outage({.from = hour(2), .lasting = time::seconds(600)});
+  const auto hour = [](int n) { return timebase::s(n * 3600); };
+  gps.add_outage({.from = hour(2), .lasting = timebase::s(600)});
   gps.add_jump({.from = hour(3), .later_by = timebase::us(1)});
-  gps.miscount({.from = hour(5), .lasting = time::seconds(30), .by = 1});
+  gps.miscount({.from = hour(5), .lasting = timebase::s(30), .by = 1});
   gps.announce_leap_second_at(hour(6));
   board.stop_after(hour(7));
 
@@ -113,6 +113,34 @@ int main() {
 ```
 
 (The leap second at hour 6 prints nothing: the clock counts in TAI.)
+
+gpsdo_three_target.cpp, the three times apart: the ensemble's, the steered quartz's and the
+raw receiver's.
+
+```cpp
+gpsdo::clock clock({...}); // as above, with the first receiver
+gpsdo::ensemble<3> all({
+    .quartz = gpsdo::quartz::ovenized, // the one that `clock` steers, and all are read against
+    .members = {gpsdo::receiver{.jitter = ns(5), .sky = "roof"},
+                gpsdo::receiver{.jitter = ns(20), .sky = "roof"}, // the same satellites
+                gpsdo::second_clock{.quartz = gpsdo::quartz::tcxo, .jitter = ns(1)}},
+    .together = ns(3), // what satellites do to both receivers on the roof
+});
+while (board.next_second()) {
+  gps.feed(board.received(), board.now());
+  clock.second({.caught = board.caught(), .name = gps.second()}, set_dac);
+  all.second(clock, {board.second_receiver(), board.tcxo()});
+
+  const auto now = all.times();
+  std::printf("quartz %s, receiver %s\n", text(now.quartz), text(now.receiver));
+  if (const auto fault = all.blame())
+    std::printf("number %d: %s\n", fault.member, describe(fault.why));
+}
+```
+
+```text
+quartz 0.4 ns ahead, give or take 1.2, receiver 3.1 ns behind, give or take 10.0
+```
 
 ## 2. Where am I, and what time is it
 
@@ -158,7 +186,7 @@ nmea_pulse_target.cpp, the same receiver with its pulse on a pin:
 
 ```cpp
 // guide: pulse
-board.on_pulse([&](time::instant at) { gps.pulse(at); }); // from here on, good to microseconds
+board.on_pulse([&](time::instant at) { gps.pulse(at, {.caught_within = timebase::us(5)}); });
 // guide: end
 ```
 
@@ -260,7 +288,7 @@ for (double watts; std::scanf("%lf", &watts) == 1;)
 using namespace vtr;
 
 int main() {
-  static stability::steadiness<10'000> clock({.sample_every = time::seconds(1)});
+  static stability::steadiness<10'000> clock({.sample_every = timebase::s(1)});
   static robust::outliers<31> odd({.sigmas = 20, .step = 1});
   for (char line[64]; std::scanf("%63s", line) == 1;) {
     char* end;
@@ -283,9 +311,9 @@ stability_alone_target.cpp:
 ```cpp
 // guide: alone
 // Up to 14,400 seconds alone, after 3600 in which it learns the rate.
-static stability::left_alone<14'400, 3600> clock({.sample_every = time::seconds(1)});
+static stability::left_alone<14'400, 3600> clock({.sample_every = timebase::s(1)});
 // ... clock.add(...) and clock.skip() for each second of a good day ...
-for (const auto& after : clock.table({time::seconds(60), time::seconds(3600), time::seconds(14'400)}))
+for (const auto& after : clock.table({timebase::s(60), timebase::s(3600), timebase::s(14'400)}))
   std::printf("%5.0f min alone: typically %.2f us off, at worst %.2f\n", after.span.seconds() / 60,
               after.typical.us(), after.worst.us());
 // guide: end
@@ -305,19 +333,19 @@ using namespace vtr;
 
 int main() {
   clocksim::oscillator clock({.runs = timebase::slow(timebase::per_million(20))}, 1);
-  servo::clock_steering steer({.time_constant = time::seconds(30),
+  servo::clock_steering steer({.time_constant = timebase::s(30),
                                .at_most = timebase::per_million(500)});
   const auto set_wrong_by = timebase::behind(timebase::ms(40));
 
   for (int second = 0; second <= 300; ++second) {
     const auto off = clock.offset() + set_wrong_by;
-    const auto rate = steer.update(off, time::seconds(1));
+    const auto rate = steer.update(off, timebase::s(1));
     if (second % 60 == 0)
       std::printf("%4d   %7.3f ms behind   runs %6.1f ppm fast\n", second, off.behind().ms(),
                   rate.fast().per_million());
-    if (steer.at_limit_for() == time::seconds(60))
+    if (steer.at_limit_for() == timebase::s(60))
       std::puts("it has pulled as hard as it may for a minute");
-    clock.step(time::seconds(1), {.steered = rate});
+    clock.step(timebase::s(1), {.steered = rate});
   }
   std::printf("%d measurements were no number\n", int(steer.refused()));
 }
@@ -327,10 +355,10 @@ servo_valve_target.cpp, for something that is not a clock:
 
 ```cpp
 // guide: valve
-servo::controller valve({.time_constant = time::seconds(30),
+servo::controller valve({.time_constant = timebase::s(30),
                          .effect = 0.2, // open by 1, it lets in 0.2 litres a second
                          .least = 0, .most = 1});
-const double open = valve.update({.wanted = 50, .is = litres}, time::seconds(1));
+const double open = valve.update({.wanted = 50, .is = litres}, timebase::s(1));
 // guide: end
 ```
 
@@ -376,8 +404,8 @@ int main() {
     if (minute % 30 == 0)
       std::printf("minute %3d: %7.1f ms ahead, within %.1f\n", minute, clock.now().ahead().ms(),
                   clock.within().ms());
-    clock.pass(time::seconds(60));
-    real.step(time::seconds(60));
+    clock.pass(timebase::s(60));
+    real.step(timebase::s(60));
   }
 }
 ```
@@ -405,8 +433,8 @@ int main() {
   for (const int degrees : {0, 5, 10, 15, 20, 25}) {
     const auto day = clock.predict(timebase::s(now), degrees);
     std::printf("%2d C     %+.2f s, give or take %.2f%s\n", degrees,
-                day.rate.gained_in(time::seconds(86'400)).ahead().seconds(),
-                day.within.gained_in(time::seconds(86'400)).seconds(),
+                day.rate.gained_in(timebase::s(86'400)).ahead().seconds(),
+                day.within.gained_in(timebase::s(86'400)).seconds(),
                 day.seen ? "" : "  (it was never that cold or warm)");
   }
 }
@@ -416,7 +444,7 @@ oscillator_choose_target.cpp:
 
 ```cpp
 // guide: choose
-static oscillator::steadiest<2> best({.over = time::seconds(16)});
+static oscillator::steadiest<2> best({.over = timebase::s(16)});
 for (;;) {
   // `first` and `second`: how far each was ahead at this pulse, or nothing without one.
   const auto use = best.add({first, second});
@@ -443,15 +471,15 @@ int main() {
     clocksim::oscillator clock(kind, seed++);
     std::printf("%-14s", kind.name);
     for (const int minutes : {60, 23 * 60, 6 * 24 * 60}) {
-      clock.run(time::seconds(minutes * 60));
+      clock.run(timebase::s(minutes * 60));
       std::printf("%+13.6f s", clock.offset().ahead().seconds());
     }
     std::puts("");
   }
 
-  const auto day = time::seconds(86'400);
+  const auto day = timebase::s(86'400);
   clocksim::gnss_receiver gps({}, seed);
-  if (!gps.add_outage({.from = day * 10, .lasting = time::seconds(3600), .every = day * 30}))
+  if (!gps.add_outage({.from = day * 10, .lasting = timebase::s(3600), .every = day * 30}))
     return 1; // it holds eight different ones
   int missing = 0;
   for (std::int64_t second = 0; second < 365 * 86'400; ++second)

@@ -1,6 +1,6 @@
 # 0249: The time, where I am, and how good the answer is
 
-- Status: proposed
+- Status: proposed (the PC lead agreed to it, 2026-12-24; auto-accepted once it is built)
 - Date: 2026-12-24
 - Phase: 12m (batch 8)
 - Governs: none yet. When it is built: `libraries/time/` (the ten libraries below) and
@@ -90,15 +90,18 @@ does not grow by a byte.
   | `parts`, a fraction | `per_million(5)`, `per_billion(20)` | `.per_million()`, `.per_billion()` |
   | `rate`, how fast a clock runs | `fast(per_million(5))`, `slow(...)` | `.fast()`, `.slow()`, `.gained_in(time)` |
 
-  An offset and a rate do not convert to a `double`, to each other or to a plain
+  A program writes a time in one way, `s(60)`, `ms(5)`, `ns(2.1)`: wherever a new object
+  takes a time, it takes a `fine_duration`. A `time::duration` converts to it, for the
+  programs that have one. An offset and a rate do not convert to a `double`, to each other or to a plain
   duration, so the direction is always in a word. `behind()` of a clock that is ahead is
   negative. Each type is one `double`. A frequency is an integer in a field that ends in
   `_hz`, as `max_hz` is for the buses. `timebase::ppb`, which makes an exact fraction for a
   `rate_map`, stays as it is; that is why the new makers have other names.
-- **2. An answer carries its quality.** What tells a time or an offset also tells
-  `good_to` or `within`, and says in words why there is none. Which it is, one standard
-  deviation or 19 times in 20, is in the comment of each and in the guide, and it is 19
-  times in 20 in every new object: people read "give or take" so.
+- **2. An answer carries its quality, and the figure is a promise.** What tells a time or
+  an offset also tells `good_to` or `within`, and says in words why there is none. The
+  truth is within the figure at least 19 times in 20, because people read "give or take"
+  so. The section "What good to means" says what each figure is measured against, what is
+  in it, and how the promise is counted.
 - **3. An object owns its memory**, whose size is a template argument or fixed. None
   allocates. The table below has the sizes.
 - **4. A number that is not one changes nothing and is counted.** Each new object refuses
@@ -119,15 +122,23 @@ does not grow by a byte.
   - An answer is stale after `.keeps_for`, 5 s unless set. The time goes on for longer,
     because the machine's clock does: `good_to` grows by 100 parts in a million of the
     time since, or by what the program says of its clock.
-  - `within_metres` is from GST where the receiver sends it. Otherwise it is HDOP times
-    5 m and marked as reckoned.
+  - `within_metres` is from GST where the receiver sends it: twice the root of the sum of
+    the squares of its two errors. Otherwise it is HDOP times 10 m, for an error of 5 m
+    (one standard deviation) in the distance to each satellite, and marked as reckoned.
   - A sentence comes some tenths of a second after its second, so the time is good to one
-    second. `pulse(at)`, called with the moment of the receiver's pulse, makes it as good
-    as that moment was caught, 1 ms unless the program knows better.
+    second. `pulse(at, {.caught_within = us(5)})`, called with the moment of the receiver's
+    pulse, makes it as good as the program says that it caught it; there is no default.
+  - `second()` is the second that the newest sentences stand for, in TAI: the name of the
+    pulse before them.
   - `released`, a date that the program was built on, has no default. It repairs the date
     of a receiver whose week count has started again, which is older by 1024 weeks.
-  - A step that is not the clock's is told once, as `jumped()`. The object cannot know
-    which side is right: a receiver just switched on may not know the leap seconds yet.
+  - When a sentence disagrees with the time that the object had, it keeps its time, and
+    `good_to` covers both. After ten sentences that agree with each other it takes theirs,
+    and `jumped()` tells of it once.
+  - A receiver just switched on may not know the leap seconds: its UTC can be off by some
+    seconds and step later. Until they are known, `good_to` for UTC has 3 s more. They are
+    known when `$PSTMUTC` says that they are valid, after 12.5 minutes with a fix, which is
+    how long GPS takes to send them once, or when the program says so.
 - **7. Around it:** `nmea::decode<gga>(sentence)`; `degrees(coordinate)` in a header of
   its own; decoders for VTG, GLL, GST and TXT, which `receiver` uses or people ask for
   first, in the fuzz target as the others are; `timebase::civil(utc)` with `hour`,
@@ -149,9 +160,14 @@ does not grow by a byte.
     timer, which it knows from the frequency; and how large an error of the receiver is
     that lasts. For this it multiplies each surprise by the one four seconds before and
     averages over four hours; errors that are independent cancel in that and lasting ones
-    do not. `status().lasting` reports it.
+    do not. `status().lasting` reports it. The loop allows the smaller of what it finds now
+    and what it had found an hour ago, so that a receiver that begins to lie does not
+    teach it to believe the lie. A program that knows the size says `.lasting = ns(1)`,
+    and then nothing is searched.
   - *What it tells:* `status()` with the mode, `good_to`, the last event in words, how
-    near the DAC is to its end; `after(time)`, how far off it would be if GPS went now;
+    near the DAC is to its end, and `blind_below`, the size of a jump that it cannot see
+    now ("cannot see a jump under 3 ns"); `after(time)`, how far off it would be if GPS
+    went now;
     `time_at(count)`, the time of any count of its timer, for a time stamp.
   - *When the receiver goes away* it goes on, with the ageing that it learned, and
     `good_to` grows. *When the pulse jumps* it is left out for a minute, and followed at
@@ -159,8 +175,35 @@ does not grow by a byte.
     leaves it out at once. *When only the number of the second is wrong* the pulse is
     still good, and the steering uses it. The name changes after 60 seconds that agree
     with each other, and the event says so.
+  - *The kinds of quartz* are what a cheap part of the name keeps, and not a good one:
+
+    | | at 1 s | in the long run | from |
+    |---|---|---|---|
+    | `ovenized` | 5e-11 | 5e-12 at 1000 s | the specification of the HAT's OSC5A2B02 and the HAT's budget, `design/hardware/gpsdo-hat.md` |
+    | `tcxo` | 1e-10 | 8e-11 at 10 s, growing | Connor-Winfield's TB series (at most) and Rakon's RTN5032A, in the HAT's research notes, `r3-timing-silicon.md` |
+
+    `quartz::data_sheet({.at_1_s = 1e-12, .at_1000_s = 1e-12})` takes the part's own
+    numbers, in the way that data sheets print them (the Allan deviation).
   - The loop below it keeps its calls. `discipline::update(seen, set)` spares
-    `applied()`, and `gpsdo::receiver{.jitter = ns(2.1)}` the square, for the ensembles.
+    `applied()`.
+- **20. The three times apart: `gpsdo::ensemble`**, in `<vtr/gpsdo/ensemble_clock.hpp>`,
+  is `clock_ensemble` in the same words, and it is the owner's own clock: "ensemble clock
+  VS steered OCXO vs GNSS raw", as something better than picking the best of them.
+  - *What it is told:* a list of `gpsdo::receiver{.jitter = ns(5)}` and
+    `gpsdo::second_clock{.quartz = quartz::tcxo, .jitter = ps(40)}`, and which quartz they
+    are all read against. No square, no `q1`.
+  - *Which receivers fail together* is a word that they share: `.sky = "roof"` in two of
+    them says that they hear the same satellites, so that their agreement proves little.
+    The error that they have in common is `.together`, a time. The words are compared when
+    the object is made and not kept.
+  - *What it does:* `second(clock, seen)` once a second, after the `gpsdo::clock` that
+    steers the quartz. It takes the first receiver's pulse and the steering from there, so
+    neither is said twice.
+  - *What it tells:* `times()`, with `.ensemble`, `.quartz` and `.receiver`: how far each is
+    from the time that this object holds for true, each with its `good_to`. And who is to
+    blame when one is off, by its place in the list, with `describe`.
+  - It is built at the end of part one, or first in part two if part one grows past it.
+    `gpsdo` is not called shippable without it.
 - **9. `servo::clock_steering`** takes `{.time_constant, .at_most}` and an `offset`, so it
   cannot be connected backwards. `at_limit_for()` tells for how long it has pulled as
   hard as it may, and `refused()` counts. `servo::controller` is the same for a valve or a
@@ -211,11 +254,44 @@ does not grow by a byte.
   damaged record; `scaled_ns` becomes a type with `.ns()` and the same eight bytes on the
   wire; `text_reader` for `$PVTRT`, `$PVTRS` and `$PVTRX`, with a fuzz target; and two
   programs for the Pi, `hatproto_watch` and `hatproto_say`, that read standard input and
-  write standard output, so that they need no code for a port.
+  write standard output, so that they need no code for a port. The wire has one standard
+  deviation. The records' `good_to()` gives 19 times in 20, and the raw field gets "sigma"
+  into its name. `hatproto_watch` prints what the owner asked for by name, "PPS was at your
+  clock X" (`$PVTRX`), from a recorded file; its guide says that the firmware does not send
+  that line yet.
 - **19. The firmware** keeps its two DACs, its converters and its integer path. It takes
   `decode<T>`, the type of item 18 and `update(seen, set)`, and nothing that adds floating
   point to the path of the sentences. `gpsdo::clock` is not for it: it is for one DAC and
   one timer.
+
+### What "good to" means
+
+| the figure | against | what is in it |
+|---|---|---|
+| `nmea::receiver`, `time().good_to` | UTC | how late a sentence comes (1 s) or how well the pulse was caught; the machine's clock since then; both sides of a disagreement; 3 s until the leap seconds are known |
+| `within_metres` | the true place | the receiver's own estimate, or HDOP times 10 m |
+| `gpsdo::clock`, `status().good_to` | the receiver's pulse without its jitter | twice the filter's spread; twice the lasting error that it found, was told, or may still have; the distance still to go after a jump |
+| `after(time)` | the same | the same, and what the quartz of that name may do alone |
+| `gpsdo::ensemble`, each of `times()` | the mean of the receivers, after the words that they share | twice the spread of that time |
+| `clock_filter`, `within()` | the source of the readings | twice the filter's spread |
+| `crystal`, `predict().within` | the true rate | twice the spread, the quartz's wander in it |
+| the HAT's records, `good_to()` | the time scale of the receiver | twice what the board sends |
+
+Before four hours are over, a lasting error is not known. Until then `good_to` of the
+clock has one as large as the receiver's jitter, less and less as the search goes on, or
+`.lasting` where the program tells it.
+
+What a clock with one receiver cannot promise stands in one sentence in the comment, in
+`describe` and in the guide: it is as good as the receiver is, and a receiver that drifts
+slowly takes the clock with it. The antenna's cable is in it too, 5 ns for each metre,
+unless `.cable` says so.
+
+The promise is counted on the bench, for each object and each row that it can meet: a
+normal day; the recovery after an outage; a jump that is followed; a lasting error of 1
+and of 3 ns; a quartz at the good and at the bad end of its name, and one worse than it;
+one hour and eight hours alone; the first hour; leap seconds unknown. The bench's kinds of
+quartz are numbers of their own, not the clock's. A row has 95 of 100 or more, or the guide
+says what the figure does not cover.
 
 ### What each keeps in memory
 
@@ -262,11 +338,11 @@ does not grow by a byte.
 
 ### In two parts
 
-**Part one: the time itself.** Items 1 to 13 and 19: `timebase`, `nmea`, `servo`, `gpsdo`,
-`clocksim`, the defects, and the firmware. It goes first, because every other library
-takes its units, and because it is what the owner spoke of. In this order, each able to
-land by itself: the units and the fix for the NaN; `nmea::receiver`; `clocksim`; `servo`;
-`gpsdo::clock`. If it is too much, the cut is before `servo`.
+**Part one: the time itself.** Items 1 to 13, 19 and 20. It goes first, because every other
+library takes its units, and because it is what the owner spoke of. In this order, each
+able to land by itself: the defects; the units; `nmea::receiver`; `clocksim`; `servo`;
+`gpsdo::clock`; `gpsdo::ensemble`; the firmware. If it grows, the cut is after
+`gpsdo::clock`.
 
 **Part two: what readings tell.** Items 14 to 18: `robust`, `stability`, `estimation`,
 `oscillator`, `hatproto`.
@@ -275,8 +351,7 @@ land by itself: the units and the fix for the NaN; `nmea::receiver`; `clocksim`;
 
 | | why, and what it would take |
 |---|---|
-| an extended filter in `estimation`, for things that turn | no program in the tree needs one. The first that does brings its test |
-| the ensemble as one object with names | its configuration needs a word on which receivers share a fault, and the HAT is its only user. It gets `.jitter` |
+| an extended filter in `estimation`, for things that turn | no program in the tree needs one. The first that does brings its test. The plan's item stays open for it |
 | time zones with their rules | a table that changes several times a year. A fixed offset is what a program can know |
 | one `quality` type for these libraries and hello-web's clock | `web::wall_time` and `ntp` are the Linux lead's. The words are chosen to fit, and joining them is a proposal for him |
 | the outputs of the HAT (item L6 of its plan) | unmerged work on a branch of its own |
@@ -316,14 +391,18 @@ lasts besides. Refusals a day, 6 runs of 5 days each:
 What it costs when the receiver goes wrong after 12 hours. Seconds until it is refused,
 the median of 21 runs and the slowest in brackets:
 
-| | a good receiver, today | a good receiver, finding | 1 ns that lasts 100 s, finding |
-|---|---|---|---|
-| drifts by 1 ns/s | 13 (15) | 13 (15) | 15 (17) |
-| 0.1 ns/s | 41 (45) | 43 (52) | 73 (97) |
-| 0.01 ns/s | 195 (233) | 230 (313) | 625 (1211), and in 2 of 21 not in five hours, up to 181 ns off |
-| jumps by 2 ns | 42 (63) | 57 (204) | never |
-| by 5 ns | 12 (20) | 14 (23) | 44 (376), and in 2 of 21 never |
-| by 20 ns | 4 (4) | 4 (4) | 4 (4) |
+| | a good receiver, today | a good receiver, finding | 1 ns that lasts 100 s, today's loop told 3 ns | the same, finding |
+|---|---|---|---|---|
+| drifts by 1 ns/s | 13 (15) | 13 (15) | 15 (17) | 15 (17) |
+| 0.1 ns/s | 41 (45) | 43 (52) | 73 (97) | 73 (97) |
+| 0.01 ns/s | 195 (233) | 230 (313) | 668 (1345), up to 6 ns off | 625 (1211), and in 2 of 21 not in five hours, up to 181 ns off |
+| jumps by 2 ns | 42 (63) | 57 (204) | never | never |
+| by 5 ns | 12 (20) | 14 (23) | 50 (371), and in 3 of 21 never | 44 (376), and in 2 of 21 never |
+| by 20 ns | 4 (4) | 4 (4) | 4 (4) | 4 (4) |
+
+So most of the price is the allowance's and not the search's. The two slow drifts that were
+missed are the search's: it took the drift for a lasting error. The hour that item 8 looks
+back is against that, and was not in this probe.
 
 **The knob.** Nine runs, learned at five settings and then told one each second, noise of
 0.01 ppm. The slope over the true one: at the start both 0.97 to 1.00; after a day
@@ -342,7 +421,6 @@ for 30 days, and follows an ageing of 1 part in 10^9 a day to 0.25 parts in 10^9
 
 **The firmware before**, `gpsdo_hat_fw` on qemu-cortex-m at ba89e06cb: 71,728 bytes of
 code, 13,536 of constants, 54,880 of data and zeroed data besides the stack. Its README
-says 66.2 and 13.5 KiB, which is out of date. The same figures, and `gpsdo_hat_bench`'s time
-for one second in a quiet window, are taken before the first commit of source and after the
-last. Not measured yet: the new objects' memory (the table above adds up today's parts, on
+says 66.2 and 13.5 KiB, which is out of date. The same figures, and the instructions that
+`gpsdo_hat_bench` takes for one second (`tools/perf/insn.py`), are compared before and after. Not measured yet: the new objects' memory (the table above adds up today's parts, on
 64 bits), and what `gpsdo::clock` costs a small chip each second.
