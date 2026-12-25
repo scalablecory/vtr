@@ -21,28 +21,21 @@ goes in front.
 #include <cstdio>
 #include <cstring>
 #include <format>
-#include <span>
 #include <string>
 #include <vtr/buffer/lease.hpp>
-
-std::uint32_t size(const std::string& text) { return static_cast<std::uint32_t>(text.size()); }
-
-void put(std::span<std::byte> room, const std::string& text) {
-  std::memcpy(room.data(), text.data(), room.size());
-}
 
 int main() {
   vtr::static_storage<2048> memory;
   vtr::lease page = memory.borrow();
   page.clear(100); // leaves 100 bytes in front
 
-  for (const char* item : {"tea", "bread", "apples"}) {
-    const std::string line = std::format("<li>{}</li>\n", item);
-    put(page.append(size(line)), line);
-  }
+  for (const char* item : {"tea", "bread", "apples"})
+    page.append(std::format("<li>{}</li>\n", item));
+
   const std::string header =
       std::format("HTTP/1.1 200 OK\r\nContent-Length: {}\r\n\r\n", page.size());
-  put(page.prepend(size(header)), header);
+  const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));
+  std::memcpy(front.data(), header.data(), header.size());
 
   std::fwrite(page.bytes().data(), 1, page.size(), stdout); // one piece, ready to send
 }
@@ -58,10 +51,11 @@ Content-Length: 44
 <li>apples</li>
 ```
 
-`clear(100)` empties the lease and leaves 100 bytes in front. `append` gives you the next
-bytes to write, and `prepend` gives you bytes in front of what is there. The page did not
-move, and the network gets one piece. Each layer of a protocol can put its header in front
-in the same way, as long as `clear` left room for all of them.
+`clear(100)` empties the lease and leaves 100 bytes in front. `append` copies a text
+behind what is there; given a number, it hands you that many bytes to write yourself.
+`prepend` does the same in front, for a number only. The page did not move, and the
+network gets one piece. Each layer of a protocol can put its header in front in the same
+way, as long as `clear` left room for all of them.
 
 When you do not know the length before you write, as with a read from a file, write into
 `spare()`, all the room that is left, and then say how much it was with `commit(n)`. All
@@ -168,7 +162,7 @@ std::string text(const vtr::local_slice& s) {
 ```cpp
 vtr::lease message(new std::byte[1024], 1024, &free_message, nullptr);
 message.clear(vtr::share_headroom<vtr::local_count>);
-std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);
+message.append("anna: lunch at 12");
 
 vtr::local_slice line = vtr::share<vtr::local_count>(std::move(message));
 std::deque<vtr::local_slice> ben{line}, chris{line};
@@ -367,12 +361,9 @@ own way of putting a string in.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1: the text's
-  length is given twice, and a wrong one is not noticed. Wanted:
-  `message.append("anna: lunch at 12");`.
-- `put(page.append(size(line)), line);` breaks 1: a length is 32 bits and a string's is
-  not. Without the cast that `size` hides it compiles too, and a longer one is cut in
-  silence. Wanted: `page.append(line);`.
+- `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));` breaks 1:
+  text goes behind in one call, and in front in two lines with a cast. Wanted:
+  `page.prepend(header);`.
 - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
   breaks 1: the way home is a function with a `void*` to cast. Wanted:
   `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.

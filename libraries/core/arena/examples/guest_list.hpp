@@ -3,29 +3,20 @@
 
 #include <string_view>
 #include <vtr/arena/arena.hpp>
+#include <vtr/arena/arena_vector.hpp>
 
 // guide: read
-struct guest {
-  std::string_view name;
-  const guest* before; // the one who came before on the list
-};
-
-// Adds the names of a line such as "Anna,Ben" to the list. false: a name is empty, or there
-// is no memory; the list is then as it was.
-inline bool read_line(vtr::alloc::arena& notes, std::string_view line, const guest*& list) {
-  const guest* longer = list;
+// Adds the names of a line such as "Anna,Ben" to the list, and keeps their text in `texts`.
+// false: a name is empty, or there is no memory. Some names may then be in the list already.
+inline bool read_line(vtr::alloc::arena& texts, vtr::alloc::arena_vector<std::string_view>& guests,
+                      std::string_view line) {
   for (;;) {
     const std::size_t end = line.find(',');
-    const auto name = notes.copy(line.substr(0, end));
-    if (!name || name->empty())
+    const auto name = texts.copy(line.substr(0, end));
+    if (!name || name->empty() || !guests.push_back(*name))
       return false;
-    longer = notes.make<guest>(*name, longer);
-    if (longer == nullptr)
-      return false;
-    if (end == line.npos) {
-      list = longer;
+    if (end == line.npos)
       return true;
-    }
     line.remove_prefix(end + 1);
   }
 }

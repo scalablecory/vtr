@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- "PPS was at your clock X": `$PVTRX` each second, from the edges of the Pi's clock around
+  the instant at which the second began (`pi_clock.hpp`). `pi_clock_hz = 0` in the
+  configuration is a board without that clock.
+- The Pi's commands (`commands.hpp`): `OUTPUT` for the three sentences, `DELAY` and `BAUD`,
+  each answered with `OK` or with `ERR` and a reason. What the firmware cannot do yet it
+  refuses.
+- Fixed: the outputs' controller was called without the read-backs of its second. No
+  controller is in the image yet.
+- Fixed: after a converter had been started again, the firmware refused every PPS, for good:
+  the new index 0 was taken for the first one. Reference time now goes on through it.
+- Fixed: the offset of the OCXO PPS, in `epoch` and in `$PVTRT`, was up to half a second
+  wrong, by where in a second the board had started. Before the first PPS there is none.
 - The twin counts how often the truth lies within the figure that the board tells its host
   (`hatproto::epoch::good_to()`, decision 0249). A pulse whose phase is no number counts as
   no pulse (`gpsdo`'s fix), for 84 bytes of code.

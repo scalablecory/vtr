@@ -4,7 +4,7 @@
 
 - `loudness`: ITU-R BS.1770-6 in LUFS while a sound plays, at 8 to 192 kHz, with
   `surround_5_1` and `surround_7_1` for more channels than two.
-- `true_peak`: the peak between the samples.
+- `true_peak`: the peak between the samples, and `frame_peak`, the same for each frame.
 - `meter<N>`: the measurements of `processor` in an object that holds its memory and takes
   whole blocks; `reading` has `peak_db()` and `rms_db()`, which end at -120.
 - `error` is in `error.hpp`, which `meter.hpp` includes, has four more values and an error

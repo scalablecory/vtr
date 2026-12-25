@@ -12,10 +12,11 @@ now pass.
 
 ## audio_transition_switcher_test
 
-`tests/audio_transition_switcher_test.cpp`, six cases, with filters that only make a sample
-larger, so that what comes out is the fade itself: the first filters at once and later ones
-faded to, wishes that wait in blocks of 1, 7 and 100 frames, a wish taken back, the squares
-of both weights with equal power, strength and gain, and each refusal.
+`tests/audio_transition_switcher_test.cpp`, seven cases, most with filters that only make a
+sample larger, so that what comes out is the fade itself: the first filters at once and later
+ones faded to, wishes that wait in blocks of 1, 7 and 100 frames, a wish taken back, the
+squares of both weights with equal power, strength and gain, and each refusal. A filter with
+a time constant of 100 frames is heard after 700, and one that hardly settles after 480000.
 
 ## Gates and QEMU
 

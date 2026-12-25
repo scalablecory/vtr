@@ -39,6 +39,7 @@ The GPSDO HAT's twin, `hat.hpp` (`design/hardware/gpsdo-hat.md`):
   ambient plus its self-heating; TMP117 registers (offset, noise, 7.8125 m°C LSB).
 - `gpsdo_hat`: the OCXO (EFC from the chain, tempco at its node), the 12 MHz TCXO, the
   receiver (sawtooth on the 65.472 MHz grid, qErr, outages, time jumps), its CLK_OUT,
+  the Pi's clock if it has a frequency (`pi_clock_hz`),
   the converters with the PIO's coarse windows, and faults (stuck or empty converter, an
   OCXO frequency step). `write_dacs()` then `step()`: one second, whose record carries the
   converter bytes of each input, the PPS's qErr, the three sensor registers and the

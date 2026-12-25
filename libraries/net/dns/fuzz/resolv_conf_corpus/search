@@ -1,0 +1,4 @@
+domain old.example
+nameserver 192.0.2.53
+search office.example. lab.example corp.local ..bad . OFFICE.example # not.this
+options ndots:5

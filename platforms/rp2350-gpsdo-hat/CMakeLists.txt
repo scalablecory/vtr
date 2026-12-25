@@ -11,6 +11,8 @@ vtr_library(NAME rp2350-gpsdo-hat KIND platform HEADER_ONLY
 
 vtr_test(NAME gpsdo_hat_byte_ring_test SOURCES tests/rp2350_gpsdo_hat_byte_ring_test.cpp
   DEPS rp2350-gpsdo-hat)
+vtr_fuzz(NAME gpsdo_hat_commands_fuzz SOURCES fuzz/commands_fuzz.cpp DEPS rp2350-gpsdo-hat
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/commands_corpus)
 
 # The twin (F4): the composition on the drivers' register models, behind which the L8
 # clock model runs the HAT; closed loop from power-on, with faults, fixed seeds.
@@ -21,8 +23,11 @@ vtr_benchmark(NAME gpsdo_hat_bench SOURCES benchmarks/second_bench.cpp
 # The twin runs the loop for simulated hours through header-only code: optimized in every
 # preset, as gpsdo_test is (-ffp-contract=off keeps the arithmetic as written). 288 s at
 # -O0 under the outer tier's load, 21 s at -O2 alone at load 4 (2026-12-13).
+vtr_test(NAME gpsdo_hat_pi_test SOURCES tests/rp2350_gpsdo_hat_pi_test.cpp
+  DEPS rp2350-gpsdo-hat clocksim)
 if(TARGET gpsdo_hat_twin_test)
   target_compile_options(gpsdo_hat_twin_test PRIVATE -O2)
+  target_compile_options(gpsdo_hat_pi_test PRIVATE -O2)
 endif()
 
 # The image (F3): the Cortex-M33 build, the constrained profile's compiler and 32-bit

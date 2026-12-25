@@ -7,13 +7,13 @@ gives a sentence, not a crash.
 ![The sound of the first program: three bell notes, C, E and G, one after the other,
 fading together](examples/wav_picture.svg)
 
-**To read MP3, FLAC or Ogg too, look at [libsndfile](https://libsndfile.github.io/libsndfile/)
-first**, or at [dr_libs](https://github.com/mackron/dr_libs), a header for each kind of
-file. This library knows WAV and nothing else. What it does better: a file that is saved
-takes the old one's place only when it is whole, so a full disk costs you nothing that you
-had; 8 and 16 bits get dither without asking; and it runs without files, from the flash
-memory of a small board. To change the sound on its way, put
-[`audio`](../audio/USAGE.md) beside it.
+**To read MP3, FLAC or Ogg too, look at
+[libsndfile](https://libsndfile.github.io/libsndfile/) first**, or at
+[dr_libs](https://github.com/mackron/dr_libs), a header for each kind of file. This
+library knows WAV and nothing else. What it does better: a file that is saved takes the
+old one's place only when it is whole, so a full disk costs you nothing that you had; 8
+and 16 bits get dither without asking; and it runs without files, from the flash memory of
+a small board. To change the sound on its way, put [`audio`](../audio/USAGE.md) beside it.
 
 ## A first program
 
@@ -61,8 +61,10 @@ player that knows nothing else, write
 `wav::save("chime.wav", chime, {.format = wav::pcm16})`. There are `pcm8`, `pcm16`,
 `pcm24`, `pcm32`, `float32` and `float64`. Link `vtr::wav`.
 
-`wav::load("chime.wav")` gives the sound back. **Title, artist and pictures of a file are
-not kept:** `load` a song and `save` it over the original, and they are gone.
+`wav::load("chime.wav")` gives the sound back. For a sound card or a program that wants
+another rate than the file has, `wav::load("chime.wav", {.rate = 44100})` gives it at that
+one. **Title, artist and pictures of a file are not kept:** `load` a song and `save` it
+over the original, and they are gone.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -186,10 +188,10 @@ Eight samples, in rooms for three:
 ```
 
 Include `<vtr/wav/input.hpp>` for this, and not `file.hpp`. For bytes that are in memory
-already there is `wav::bytes_source`, and for a sound in one piece `wav::from_bytes(bytes)`
-and `wav::to_bytes(sound)`. The way back is `wav::output`, with your own `write` and
-`rewrite`; the second puts the lengths into the header at the end. The lowest calls, a
-header without the sound, are `wav::reader` and `wav::write_header` in
+already there is `wav::bytes_source`, and for a sound in one piece
+`wav::from_bytes(bytes)` and `wav::to_bytes(sound)`. The way back is `wav::output`, with
+your own `write` and `rewrite`; the second puts the lengths into the header at the end.
+The lowest calls, a header without the sound, are `wav::reader` and `wav::write_header` in
 `<vtr/wav/wav.hpp>`.
 
 ## When it goes wrong

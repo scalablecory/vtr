@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `buffer_pool::in_use()`: how many buffers are lent.
+- A Debug build (`CMAKE_BUILD_TYPE=Debug`) overwrites what comes back with 0xdd, and the
+  free list's node in a buffer that is lent (decision 0251). It costs that build, in
+  instructions (`insn.py`, linux-gcc at `-Og`): a buffer taken and given back 170 to 330
+  from a fixed pool and 168 to 333 from a paged one, an object 224 to 273. The fill itself
+  is a `memset` of the whole buffer. Other builds are unchanged.
+- A pool made with a buffer size of 0 panics; it divided by 0 later.
 - A usage guide (`USAGE.md`) and five examples whose output is tested. The per-test list
   moved from the README to `tests/README.md`.
 - Known hazards, now in the README; the code is as it was:

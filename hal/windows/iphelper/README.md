@@ -12,6 +12,8 @@ when they may have changed. On Linux a host reads the same from `/etc/resolv.con
 
 - `name_servers`: the resolvers of the interfaces that are up, in the order of their
   metrics.
+- `read_name_settings`: the same servers, and the suffixes that a short name is completed
+  with.
 - `default_interface`, `default_interface6`, `find_interface`: the interface by which IPv4
   or IPv6 packets to the Internet leave, a VPN's included, or the one a user named.
 - `read_interface`: whether it runs, its first IPv4 address and mask, its IPv6 addresses.
@@ -42,11 +44,11 @@ watch waits for calls under way.
 
 ### Errors
 
-`name_servers`, `read_interface` and the two for the default interface throw `io_failure`
-when Windows refuses the question and `out_of_space` when it has no memory for it, the
-first two also `std::bad_alloc`; nothing is left behind. The constructor of `change_watch`
-throws the first two, and watches nothing then. "None" is a value: a count of 0, an index
-of 0. `find_interface` throws nothing.
+`name_servers`, `read_name_settings`, `read_interface` and the two for the default
+interface throw `io_failure` when Windows refuses the question and `out_of_space` when it
+has no memory for it, the first three also `std::bad_alloc`; nothing is left behind. The
+constructor of `change_watch` throws the first two, and watches nothing then. "None" is a
+value: a count of 0, an index of 0. `find_interface` throws nothing.
 
 ## Limits and frames
 
@@ -66,18 +68,21 @@ machine with six interfaces, during which the calling thread does nothing else.
 
 ## Not supported
 
-The interface for an address you give: ask Windows' `GetBestInterfaceEx`. Word of a change of the name servers alone. The name servers of one interface, those a
-policy gives for one domain, and link-local ones. Setting anything.
+The interface for an address you give: ask Windows' `GetBestInterfaceEx`. Word of a change
+of the name servers alone. The name servers of one interface, those a policy gives for one
+domain, and link-local ones. The parents of the machine's own domain as suffixes, which
+Windows can also try ("devolution"). Setting anything.
 
 ## Verification
 
-`iphelper_test` (21 cases), on Windows (decision 0210 item 5), in the `windows-clang`
+`iphelper_test` (25 cases), on Windows (decision 0210 item 5), in the `windows-clang`
 preset. Over lists made up by the test: the order, duplicates and limits of the name
-servers, the servers that Windows makes up, addresses under duplicate detection, and the
-default interface with a VPN's half routes (IPv4 and IPv6), without them, and beside
-routes to one host. Over the machine's own: the loopback interface, the default interfaces
-against `GetBestInterfaceEx`, the name servers against `GetNetworkParams`. The IPv4 ones
-are skipped without a network. Mutations: `tests/mutations.json`.
+servers, the order of the suffixes and a list for the whole machine, the servers that
+Windows makes up, addresses under duplicate detection, and the default interface with a
+VPN's half routes (IPv4 and IPv6), without them, and beside routes to one host. Over the
+machine's own: the loopback interface, the default interfaces against
+`GetBestInterfaceEx`, the name servers against `GetNetworkParams`. The IPv4 ones are
+skipped without a network. Mutations: `tests/mutations.json`.
 
 - **Not tested**: a real change, since the tests alter no setting; the watch's calls are
   those Windows makes when it starts. A watch that is never canceled therefore passes too

@@ -224,9 +224,8 @@ Each batch of 12l appends its components' items under its own heading below.
       lease in one call, and a lease is shared without planning for it. Target example:
       examples/buffer_target.cpp (new): the page with its header and the chat message,
       with no `memcpy`, cast or length written by hand.
-      - `std::memcpy(message.append(17).data(), "anna: lunch at 12", 17);` breaks 1:
-        wanted `message.append("anna: lunch at 12");`.
-      - `put(page.append(size(line)), line);` breaks 1: wanted `page.append(line);`.
+      - `const auto front = page.prepend(static_cast<std::uint32_t>(header.size()));`
+        breaks 1: wanted `page.prepend(header);`, as `append` has.
       - `static void give_back(void* of, std::byte*) noexcept { static_cast<slot*>(of)->in_use = false; }`
         breaks 1: wanted `vtr::lease::lend(s.pixels, s)`, which calls `s.give_back()`.
       - `message.clear(vtr::share_headroom<vtr::local_count>);` breaks 1: wanted
@@ -238,6 +237,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 2: a lease, a slice and a chain do what their names say, and an empty lease
         is the one answer for "none left".
       - Holds 3: the code that takes a lease is the same for a card, a pool and a test.
+  - [x] `message.append("anna: lunch at 12")` and `page.append(line)`: text and bytes go
+        into a lease in one call (decision 0251 item 8).
   - [ ] A `line_reader` for lines from strangers, over leases. The guide tried to write
         one on a `chain` twice, and a reader broke both (2026-12-24); what it has to do:
         the same bytes get the same answer however they are cut, one letter to a packet
@@ -403,18 +404,20 @@ Each batch of 12l appends its components' items under its own heading below.
         The likely fix is a compile error: `seconds` and its siblings, `*` and `/` take
         integers only.
 - [ ] `arena` ([guide](../libraries/core/arena/USAGE.md)): a list that grows in an arena,
-      one way to say no, and late reads that a debug build shows. Target example:
-      examples/arena_target.cpp (new): the badges and the guest list with
-      `alloc::arena_vector`, in the order in which the guests were read.
-      - `const guest* before; // the one who came before on the list` breaks 4: wanted
-        `alloc::arena_vector<guest>`, or that a `std::vector` takes an arena.
-      - `if (badges.data() == nullptr)` breaks 1: wanted `if (!badges)`, for all three
-        calls.
-      - `winner = first_party.copy("Anna").value_or("");` breaks 3: wanted a debug build
-        that overwrites what goes back, as `test_memory` does.
-      - Holds 2: each call does what its name says, `mark` and `rewind` included.
-      - Holds 5: no example reaches inside the library or works around a defect.
-  - [ ] **Where an arena's memory comes from is plain in the first program.** The owner
+      one way to say no, and late reads that a debug build shows. Decision 0251. The target
+      examples are the guide's own: `arena_example.cpp`, `arena_large.cpp`,
+      `arena_guests.cpp`.
+  - [x] `alloc::arena_vector<T>`: a list that grows, in the order of its elements.
+  - [x] `if (!x)` for all calls: `make_array` gives an `arena_array`.
+  - [x] A Debug build overwrites what goes back.
+  - [ ] `arena_memory`, the older name of `page_supply`, goes: convert `http`, `http2`,
+        `http3`, `web`, `platforms/web-host`, `examples/` (`hello-web`, `web-app`, `https`,
+        `reverse-proxy`, `multicore-http`, `hosted-http-client`), `tests/freestanding/` and
+        `hal/bcm2835`'s test, then delete the alias from `arena.hpp`. First
+        `libraries/net/http3/examples/hello.cpp` and
+        `libraries/net/http/examples/pipeline_client.cpp`, which people read. They are the
+        Linux lead's files.
+  - [x] **Where an arena's memory comes from is plain in the first program.** The owner
         (2026-12-24), on the guide: "in the arena usage sample, it has an arena pulling
         from an arena. that doesn't make any sense to me as a realistic example. the arena
         would be pulling from potentially an object/buffer pool or gheap". Claude's
@@ -424,31 +427,25 @@ Each batch of 12l appends its components' items under its own heading below.
         `arena_memory` that no one takes for an arena, and a first program that is a real
         use (a request whose arena takes its pages from the server's buffer pool) in place
         of the badges. The other guides that make an arena follow. Decision 0251.
-  - [ ] `rewind` takes a mark of another arena without a word (found by a reader,
+  - [x] `rewind` takes a mark of another arena without a word (found by a reader,
         2026-12-24): `a.rewind(fresh.mark())`, with `fresh` empty and over the same
-        memory, drops all that `a` holds. A position carries its block's address and
-        serial, and an empty arena has no block. Refuse it, for instance with the arena's
-        own address in the position.
-  - [ ] Design question: an arena over a fixed pool falls back to the heap when the pool
-        is empty (a pool of 2 pages: 100 of 100 pieces of 2000 bytes were given, 96 from
-        the heap; found by a reader, 2026-12-24). Whoever sets `.pages` to a fixed pool
-        expects a limit. Today that takes a `take` that returns `nullptr`, as the guide's
-        `arena_order.cpp` has. Is that the right default, or should the two be named
-        apart ("pages from here first", "pages from here only")?
+        memory, dropped all that `a` holds. It panics; decision 0251 item 7 says which
+        marks of arenas that are gone only a Debug build notices, and which nothing does.
+  - [x] An arena over a fixed pool fell back to the heap in silence when the pool was
+        empty (found by a reader, 2026-12-24). The two are named apart: `then_heap` and
+        `only`, with no default.
 - [ ] `pools` ([guide](../libraries/core/pools/USAGE.md)): bytes go into a buffer in one
-      call, the pool says how many are out, and old bytes do not look new. Target example:
-      examples/pools_target.cpp (new): the post office with `letter.append(text)` and
-      `envelopes.in_use()`, no cast and no `memcpy`.
-      - `const auto length = static_cast<std::uint32_t>(text.size());` breaks 1: wanted
-        `letter.append(text)` (the same wish as `buffer`'s).
-      - `static_cast<int>(envelopes.count() - envelopes.available()),` breaks 1: wanted
-        `envelopes.in_use()`, as an object pool has `live()`.
-      - `const auto text = next.append(36); // room for 36 bytes, and nothing written yet`
-        breaks 3: wanted a debug build that overwrites what comes back.
+      call, the pool says how many are out, and old bytes do not look new. Decision 0251.
+      Target example: examples/pools_example.cpp, the guide's first.
       - "An object pool is slow in random order." breaks 4: wanted one that is never
         slower than the general heap.
+      - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
       - Holds 2: an empty lease or handle is the one answer for "none left".
+      - Holds 3: a `buffer_pool&` is a pool that grows or one that does not.
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [x] `letter.append(text)`, for text and bytes (`vtr::lease`).
+  - [x] `envelopes.in_use()`, as an object pool has `live()`.
+  - [x] A Debug build overwrites what comes back.
   - [ ] `object_pool` is slower than the heap when objects go back in random order, and
         when a long queue of large ones goes back oldest first (2026-12-24, Ryzen 9 5950X,
         `-O2`, GCC 14, quiet, best of 9; Clang 20 alike). One object given back and
@@ -472,28 +469,29 @@ Each batch of 12l appends its components' items under its own heading below.
         records, and each pair reads the slab's record and the object, which are far apart
         and by then both out of the cache; glibc's header lies beside its block. Counting
         cache misses (`perf stat`, not possible under WSL2) settles it.
-        **Random order:** a guess from the code, not profiled: no slab is searched for (the lease carries
-        it), but almost every pair moves two of them. The slab of the object that goes
-        back is usually full, so `release` unlinks it from `full_` and links it into
+        **Random order:** almost every pair moves two slabs. The slab of the object that
+        goes back is usually full, so `release` unlinks it from `full_` and links it into
         `partial_`; the current slab has no free buffer left, so the next `try_acquire`
         goes through `grow`, which links that one into `full_` and takes the other out of
-        `partial_` again, with one free buffer in it. That is four list changes, which
-        write to the records of neighbouring slabs too, and with 100,000 alive those are
-        not in the cache. Before any fix, count the list moves per pair in the benchmark's
-        random order: near four confirms the guess, near none refutes it.
+        `partial_` again, with one free buffer in it. Counted (2026-12-24): 3.99 to 4.02
+        list moves a pair with 100,000 alive; with 1000 alive 2.76 for 20 bytes, 3.79 for
+        200 and 3.98 for 1500. But they are not what makes it slow, as was guessed here: a
+        pool without its list of full slabs makes 2.0, and is no faster with 1000 alive
+        (18 to 19 ns, `new` 10, on a loaded machine). The next thing to try is one free
+        list for the whole pool, so that the object just given back is the next one taken
+        and no slab is looked for; that changes when slabs go back, and so decision 0113's
+        item 7.
         The probes are `op_fair.cpp` and `op_queue.cpp` in `research/object-pool-order/`,
         with every number in `results-2026-12-24.txt` there; their cases belong in
         `pools_bench`. Every allocator there must construct the same object: a first
         measurement zeroed the pool's and not the heap's, and said wrongly that large
         objects take twice as long in the pool.
-  - [ ] `fixed_buffer_pool<0, N>` compiles, and its first use divides by zero
-        (`buffer_pool.hpp`; UBSan: "division by zero"; found by a reader, 2026-12-24).
-        Refuse a size of 0 at compile time, and in `buffer_pool`'s constructor.
-  - [ ] A buffer that is handed out starts with the free list's words, the address of
-        another buffer among them (found by a reader, 2026-12-24: `try_acquire()`, then
-        `append(8)`; `owns()` says yes to the pointer read there). Whoever sends a buffer
-        that is not fully written tells a peer where the memory lies. Decide whether
-        `try_acquire` clears those three words, and what that costs.
+  - [x] `fixed_buffer_pool<0, N>` does not compile, and a pool made with a size of 0
+        panics; the first use divided by zero (found by a reader, 2026-12-24).
+  - [x] A buffer that is handed out starts with the free list's words, the address of
+        another buffer among them (found by a reader, 2026-12-24). Decided: `try_acquire`
+        does not clear them (decision 0251 item 11: 22 bytes at each inlined call, and the
+        rest of the buffer would still hold old bytes). A Debug build overwrites them.
 
 ### Batch 2, I/O and the runtime's corners
 - [ ] `executor` ([guide](../libraries/io/executor/USAGE.md)): a program is its tasks, and
@@ -566,6 +564,12 @@ Each batch of 12l appends its components' items under its own heading below.
         and the next datagram comes truncated to nothing, a success of size 0; the
         guide's own shop baked a pizza for one. The `datagram_socket` concept does not
         say what an empty lease does, so the cure is async-io's, for every backend.
+      - [x] `virtual_clock::move_at_each_reading`: a clock that moves on at each reading, as
+        a real one does, so that code which reads the time twice and needs both to agree fails
+        in the simulator (2026-12-24; `simulation_contracts_test`; it finds the service
+        browser's old spin). The network tests (dhcp, dhcp6, dns, linklocal, mdns, net-config,
+        netstack, ntp, web) ran once with every simulated clock moving, by 1 ns and by 1 us a
+        reading: nothing hung, and what failed asks for an exact time or an exact tie.
       - Holds 3: the code under test is the same over `uring::udp_socket` (run).
       - Holds 5: a thousand runs take a few milliseconds.
       - Held by the release check: `vtr/sim/stream.hpp stream_config`.
@@ -726,8 +730,8 @@ Each batch of 12l appends its components' items under its own heading below.
       - "containers that allocate" breaks 4: wanted `std::string` and `std::vector` as
         members, where there is a heap. First, because it decided the sceptical reader
         against the library for a tool's settings and for a service, and glaze has it.
-      - `std::byte room[256];` breaks 1: wanted `json::read<settings>(text)`, which keeps
-        what it needs beside the struct.
+      - `auto notes = vtr::alloc::arena_from(vtr::alloc::default_heap);` breaks 1: wanted
+        `json::read<settings>(text)`, which keeps what it needs beside the struct.
       - `const auto line = 1 + std::ranges::count(before, '\n');` breaks 4: wanted
         `json::place_of(text, wanted.error())`.
       - `wanted->workers.value_or(4)` breaks 3: wanted `int workers = 4;` and a word in
@@ -942,40 +946,44 @@ and is not changed, so nothing that is new here is used by an image yet.
 
 - [ ] `dns` ([guide](../libraries/net/dns/USAGE.md)): a resolver made in one line that asks
       whom the machine asks, outcomes with texts, and no waiting for a server that is known
-      to be dead. Target example: examples/dns_target.cpp (new): the `host` of today's
-      first program in fifteen lines, `localhost` and the names of `/etc/hosts` included.
-      - `const char* in_words(dns::status code) {` breaks 2: wanted
-        `dns::describe(found.code)`, as the first shared item has it for errors. First,
-        because it weighs most: every guide with outcomes opens with such a switch, which
-        a newcomer reads before the library does anything.
-      - `const std::size_t count = dns::parse_resolv_conf(text, addresses);` breaks 1:
-        wanted `resolver.set_servers(vtr::system_name_servers());`.
+      to be dead. Target example: `hal/linux/dns-linux/examples/host.cpp`: the `host` of
+      today's first program, `localhost` and the names of `/etc/hosts` included.
+      - [x] On Linux `dns::system_resolver` of the new `dns-linux`, and on the native stack
+        `net::resolver` of `net-config`, are a line to make and ask whom the machine asks
+        (decision 0248; 2026-12-24; `dns_linux_test`, `net_config_test`).
+      - [x] `dns::describe` for `status` and `connect_status`, which has `no_resources` now
+        (2026-12-24; `dns_words_test`).
+      - [x] `resolve(name, dns::family::ipv4, limit, stop)`: the name copied at the call, no
+        record type that is no address, a limit without a deadline object (2026-12-24;
+        `dns_words_test`).
+      - [x] `dns::silent_last`: a dead server is asked last. Not "starts with the server that
+        answered last": a company's first server knows names that the second does not
+        (2026-12-24; `dns_order_test`).
+      - [x] A reader for a hosts file, and `localhost`: `find_in_hosts`, `known_here`
+        (2026-12-24; `dns_hosts_test`).
       - `vtr::uring::legacy::udp_socket_source sockets{vtr::uring::udp_socket_source{&ring}};`
         breaks 1: wanted `vtr::uring::udp_socket_source sockets(ring);`, once the resolver
         converts to decision 0096 (phase 13j, E9).
-      - `return "the name servers could not say, or this machine has no socket or memory left";`
-        breaks 2: wanted `dns::connect_status::no_resources`; the connector folds the
-        resolver's into `resolver_failure`.
-      - "a record type other than" breaks 3: wanted
-        `resolver.resolve(name, dns::family::ipv4)`, so that `type_srv` and `type_txt`,
-        which are the codec's, do not compile there.
       - "Lookups must end before their resolver" breaks 2: wanted the resolver's own
-        assertion, which names the lookup, in place of the buffer pool's.
-      - `found = co_await resolver.resolve(name.c_str(), type, stop);` breaks 1: wanted
-        `resolver.resolve(name, type, stop)` with a `std::string_view`, copied at the call.
-      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(4));`
-        breaks 1: wanted `resolver.resolve(name, type, vtr::time::seconds(4))`.
+        assertion, which names the lookup, in place of the buffer pool's. The two finished
+        forms have one, `lookups_ == 0`.
+      - `vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));`
+        breaks 1: wanted `connector.connect(host, port, vtr::time::seconds(10))`.
       - "merging concurrent identical lookups" breaks 3: wanted one query, for whose answer
         the later lookups wait. It is a security item, in phase 11d.
       - "in which the Linux sockets wait for TCP": wanted no frame from the default pool in
         a connect whose frames are the caller's. `uring::connect`
         (`hal/linux/uring/include/vtr/uring/net.hpp`) is a coroutine that takes no
         allocator.
-      - `ran &= two_servers("the first says nothing:", manner::silent);` breaks 4: wanted a
-        resolver that starts with the server that answered last.
       - `struct test_network {` breaks 4: wanted `dns::testing::network office;`.
-      - "search lists, `/etc/hosts`" breaks 4: wanted
-        `resolver.add_host("printer", address)`, and a reader for the file.
+      - [x] The `search` line in `system_resolver`, for a name without a dot; `resolver` and
+        `net::resolver` complete none, and the guide's table says so (2026-12-24;
+        `dns_linux_search_test`, `dns_search_test`).
+      - [x] A server that no query can be sent to costs a lookup no time under `silent_last`;
+        it took 2 s, an IPv6 server on a machine without IPv6 for one (2026-12-24;
+        `dns_order_test`).
+      - [x] One base for `net::resolver` and the two `system_resolver`s:
+        `dns::machine_resolver` and `dns::searching_resolver` (2026-12-24).
       - "(4) addresses per answer" breaks 4: wanted `found.dropped`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dns/resolver.hpp config`.
@@ -998,13 +1006,15 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/dhcp/dhcp.hpp config`.
 - [ ] `dhcp6` ([guide](../libraries/net/dhcp6/USAGE.md)): a client that says when its
-      address may be used, and why there is none. Target example: examples/dhcp6_target.cpp
-      (new): one coffee machine for both families, with its test, in fifty lines, no server
-      or router written.
+      address may be used, and why there is none. Target example:
+      `libraries/net/net-config/examples/coffee_beans.cpp`: one coffee machine for both
+      families, which orders from a shop that it knows by name, with its test, no server or
+      router written.
       - [x] On the native stack `net::any_address6` (decision 0248) waits until the address may
         be used, says why there is none, has the routers' name servers too, clears its hooks
         and brings a server and a router for tests (2026-12-24; `net_config_test`,
         `libraries/net/net-config/examples/sensor_on_ipv6.cpp`). The client did not change.
+        By hand against dnsmasq (`libraries/net/net-config/tests/README.md`).
       - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1:
         wanted `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
       - "stored leases across restarts" breaks 4: wanted `dhcp`'s `lease_store`.
@@ -1575,20 +1585,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Held by the release check: `vtr/nmea/framer.hpp framer_config`.
       - Held by the release check: `tests/fields_test.cpp`, `tests/framer_test.cpp`,
         `tests/pstm_writer_test.cpp`, `tests/sentences_test.cpp`.
-- [ ] `stability` ([guide](../libraries/time/stability/USAGE.md)): an estimator that owns
-      the past it looks back on, and takes its sample interval as a time.
-      Target example: examples/stability_target.cpp (new): a day's record with one hole
-      and one wild reading in it, printed with an error bar for each span, with no size
-      and no unit worked out by hand.
-      - `static std::array<stability::history<>::entry, 32768> storage;` breaks 1: wanted
-        `stability::record<adev<5>>`, sized by the longest span.
-      - `stability::adev<5> steadiness({1, 10, 100, 1000, 10000}, 1'000'000'000);` breaks
-        2: wanted `{.sample_every = 1s}`.
-      - `using history = stability::history<loss.moments>;` breaks 1: wanted no such line.
-      - "gaps in the data (a missing sample must be filled by the caller or the record
-        split)" breaks 4: wanted `history.skip()`.
-      - "A `holdover` does not say that its history is too small" breaks 3: wanted
-        `history_too_small`, as the other estimators answer, and `loss.reset(record)`.
+- [x] `stability` ([guide](../libraries/time/stability/USAGE.md)): `steadiness` owns the
+      past it looks back on, takes its sample interval as a time and offsets with holes,
+      and gives each span a range that holds the truth 19 times in 20; `left_alone` does
+      the same for a clock without its reference (decision 0249). Examples:
+      `stability_first.cpp`, `stability_holdover.cpp`, `stability_known.cpp`.
+      - [x] A `holdover` whose history is too small says `history_too_small`, and
+        `reset` begins again.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/confidence_test.cpp`,
         `tests/total_edf_test.cpp`, `tests/windowed_test.cpp`.
@@ -1599,21 +1602,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] `knob.learn(code, rate)` keeps the slope through a month at one setting; the
         level follows the oscillator as it ages.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): a model that
-      says how sure it is, and whose `phase_noise` can be set alone (today that makes it
-      hold on to its first guess for weeks).
-      Target example: examples/oscillator_target.cpp (new): the first program with an
-      uncertainty in each line, and the lines for temperatures never seen marked as such.
-      - `clock.frequency(now, degrees) * 86400` breaks 4: wanted
-        `clock.predict(now, degrees)` with an uncertainty.
-      - `const std::array<const steadiness*, 2> both{&first, &second};` breaks 1: wanted
-        `best.choose(first, second)`.
-      - `using steadiness = oscillator::pps_statistics<7, 1024>;` breaks 4: 67,176 bytes
-        for each oscillator, with four statistics of which the choice reads one; wanted
-        only what `choose` needs.
-      - `constexpr std::size_t over_16_s = 4;` breaks 2: wanted the seconds as an argument.
-      - Holds 3: with or without a thermometer, with forgetting, another span or window
-        and more oscillators are an argument each.
+- [x] `oscillator` ([guide](../libraries/time/oscillator/USAGE.md)): `crystal` learns a
+      crystal's rate over the temperature, says how sure a prediction is and whether that
+      temperature was ever seen, and `compared_to` can be set alone; `steadiest<2>` chooses
+      over a span in seconds, in 16 KB for each oscillator (decision 0249). Examples:
+      `oscillator_first.cpp`, `oscillator_alone.cpp`, `oscillator_choose.cpp`,
+      `oscillator_known.cpp`.
+      - Holds 3: another crystal, thermometer, comparison, span and number of oscillators
+        are an argument each.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `vtr/oscillator/model.hpp model_config`.
 - [x] `timebase` ([guide](../libraries/time/timebase/USAGE.md)): a moment is printed as a
@@ -1624,31 +1620,19 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: another satellite system, counter width, rate or format is a name or a
         template argument.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `robust` ([guide](../libraries/time/robust/USAGE.md)): a window that owns its memory
-      and takes a `double`, and an outlier test in standard deviations.
-      Target example: examples/robust_target.cpp (new): the first program with readings in
-      degrees, one object, and no array.
-      - `robust::rolling_window last(by_time, by_size, scratch);` breaks 1: wanted
-        `robust::rolling_window<31> last;`.
-      - `const robust::hampel odd(15, 1);` breaks 2: wanted
-        `robust::hampel odd{.sigmas = 10, .step = 10}`.
-      - "A NaN stays" breaks 3: wanted `creep.add` that leaves it out and counts it.
-      - "rolling windows over doubles" breaks 4: wanted the window for `double`.
+- [x] `robust` ([guide](../libraries/time/robust/USAGE.md)): `outliers<31>` owns its
+      window, takes a `double` and is told its limit in standard deviations; `creep` finds
+      a small lasting change, says by how much and since when, and leaves a NaN out and
+      counts it (decision 0249). Examples: `robust_first.cpp`, `robust_creep.cpp`,
+      `robust_trouble.cpp`.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `estimation` ([guide](../libraries/time/estimation/USAGE.md)): a filter for a clock
       that takes times and errors, and leaves out what cannot be, with a way back.
-      Target example: examples/estimation_target.cpp (new): the clock over a network with
-      no matrix and no square, one line for a reading, and a clock that somebody set found
-      within ten readings.
-      - `clock.predict(estimation::clock_transition2(60), estimation::clock_process_noise2(wander, 60));`
-        breaks 2: wanted `clock.pass(60s)` on an `estimation::clock_filter`.
-      - `clock.init({}, vtr::linalg::matrix<2, 2>::diagonal({1, 1e-8}));` breaks 2: squares,
-        and a refusal (a variance of 0) is a `bool` that a caller misses, after which the
-        filter is certain of 0; wanted `{.offset_within = 1.0, .rate_within = 1e-4}`, and
-        a refusal that cannot be missed.
-      - `if (seen.residual * seen.residual > 25 * seen.variance) {` breaks 1: wanted
-        `clock.update_unless_absurd(reading)`.
-      - "Extended and unscented filters" breaks 4: wanted the extended filter.
+      - [x] `clock_filter`, in units and without a matrix: it leaves out what cannot be,
+        and finds a clock that somebody set with the eighth reading (decision 0249).
+        Examples: `estimation_network.cpp`, `estimation_set.cpp`.
+      - [ ] "Extended and unscented filters" breaks 4: wanted the extended filter. No
+        program in the tree needs one; the first that does brings its test.
       - Holds 3: the number of states, the matrices, the noise and the gate are the
         caller's.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -1674,6 +1658,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         beside a `clock`, in the same words: `gpsdo::receiver{.jitter = ns(2.1)}`, two on
         one roof with `.under("roof")`, and no `q1` or square in a program. Each of its
         three times is within its `good_to` 97 times in 100 or more in ten situations.
+      - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
+        `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
@@ -1691,8 +1677,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       that say what they are (`frame->as<hatproto::epoch>()`), times in units and how good
       they are (`second->good_to()`), `text_reader` for a Pi with only the serial line,
       and two programs for the Pi, `hatproto_watch` and `hatproto_say`.
-      - [ ] The board's firmware sends no `$PVTRX` ("PPS was at your clock X") and reads
-        no `$PVTRC`: `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [x] The board's firmware sends `$PVTRX` ("PPS was at your clock X"), within 1 ns of
+        the simulator's own count over two hours, and does what `$PVTRC` asks with `BAUD`,
+        `DELAY` and `OUTPUT`.
+      - [ ] The firmware refuses `SAVE`, `SURVEY` and the two 10 MHz outputs, sends no
+        `cross` record and no marker, and reads no `config` records:
+        `platforms/rp2350-gpsdo-hat/README.md`, "Not supported".
+      - [ ] `rp2350_board::release_rstidx()` takes index 0 to be one period after the
+        timer's value at the release. Every coarse window needs it exact, and the timer is
+        not known to a tick against the reference's edge. The twin gives it exactly, so
+        only the board on the chip's register models (item F5), or a bench, can show it.
 
 ### Batch 9, platform, the machine
 
@@ -1840,6 +1834,13 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       processor twice if the tree lists it twice. Read from the code; no machine with such a
       tree is known. After batch 9, with its own check on QEMU. `rtc_seconds` reads a clock
       that the firmware marks disabled, on purpose: it needs `dt::every`.
+- [ ] `topology` knows at most 256 processors, a number fixed when it is compiled; more are
+      counted and left out, so a larger server uses a part of itself. `plan/rules.md`
+      ("Between embedded and general purpose") wants a size that depends on the machine to
+      be a run-time value. Not in batch 9 (decision 0250, "Not now"): `cpu_set` is a value
+      with its bits inside, and a `machine` holds its lists inside, so both need memory from
+      somewhere, also in a kernel that has no heap yet. `topology-linux` and
+      `examples/multicore-http/` use both.
 
 ### Batch 10, platform, the buses
 
@@ -2095,18 +2096,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `decoder`, `encode` with a `dither`, and `name(format)`.
       - [x] Its errors have a text each.
       - Held by the release check: `tests/test.cpp`.
-- [ ] `audio` ([guide](../libraries/media/audio/USAGE.md)): effects by name, for a sound that
-      plays or a whole recording (0247 items 1, 12, 13 and 16 to 19). Target example:
-      `examples/audio_fade.cpp`: a garden that fades from rain to birds.
+- [x] `audio` ([guide](../libraries/media/audio/USAGE.md)): graded shippable (2026-12-24):
+      effects by name, for a sound that plays or a whole recording (0247 items 1, 12, 13, 16
+      to 19, 23 to 25 and 27; the target program is `examples/audio_fade.cpp`, a garden that
+      fades from rain at one sample rate to birds at another).
       - [x] `loudness_of`, `true_peak_of`, `player` and `hold_back`.
-      - "A limiter that turns down only the peaks" breaks 4: wanted
-        `limiter{.ceiling = -1_dB}`. It is in no record yet.
-      - "Echo, reverberation and a change of the sample rate" breaks 4: wanted a
-        `resampler`.
-      - Holds 1: an effect is a line, and nothing is bound or prepared.
-      - Holds 2: a pitch, a level and a time have units, and a refusal is a sentence.
-      - Holds 3: another effect is another argument, and one of the program's own a function.
-      - Holds 5: no example reaches inside the library or works around a defect.
+      - [x] `limiter{.ceiling = -1_dB}`, which turns down only the peaks.
+      - [x] `to_rate(48_kHz)`, and a `player` that takes sounds of any rate.
+      - [ ] Echo and reverb want memory of the caller's in a chain (0247, "Not now").
+      - [ ] Its times in the README, from a quiet machine (`audio_bench`).
+      - Held by the release check: `tests/audio_chain_test.cpp`.
 - [ ] `audio-process` ([guide](../libraries/media/audio-process/USAGE.md)): a box with
       named knobs that turn while it plays. Target example: examples/process_target.cpp
       (new): the telephone in stereo, in one object that holds its memory, its strength
@@ -2129,10 +2128,10 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
             keeps its default of 0: `contour_wav` relies on it.
-      - `settings.body_seconds = 0.03;` breaks 3: wanted `dynamics::config::bass()`, and
-        settings that are named for what they catch.
-      - `const auto next = dynamics::controller::evaluate(*plan, state, voice * voice,`
-        breaks 1: wanted `duck`, an effect in a chain that is given the voice.
+      - [x] `config::bass_notes(73)` and `config::hiss()`, the same as `audio`'s
+            `holding::bass_notes()` and `holding::hiss()`, whose `.notice` says how soon a
+            note counts. The numbers are proposals, for ears to judge.
+      - [x] `duck` in a chain of `audio`: `music.process(block, voice)`.
       - `band.reset(); // else each later frame is refused too` breaks 5: wanted the frame
         refused and the next one welcome.
       - Holds 2: a chain's band has a pitch, a level and a time with units, and the fields
@@ -2145,6 +2144,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       items 14 and 15; the target program is `examples/meter_match.cpp`).
       - [x] `loudness` by BS.1770-6, `true_peak`, and `meter<N>` with `rms_db()` and
             `peak_db()`.
+      - [ ] A longer filter in `true_peak`, if it costs little: a reader with 400 samples
+            finds up to 1.3 dB more in noise up to half of the rate.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-transition` ([guide](../libraries/media/audio-transition/USAGE.md)): "play
       this now", as one call. Target example: `examples/change_many.cpp`: a player whose
@@ -2153,8 +2154,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - [x] `switcher`, whose wish waits, and `shape::equal_power` (0247 item 18).
       - "A failed `process` is sticky until `reset`" breaks 5: wanted the sample silenced
         and counted, as in `audio`.
-      - `{.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});`
-        breaks 3: wanted a warmup that comes from the filter.
+      - [x] The switcher works out from the filter how long it runs unheard, by
+            `signal-filter`'s `time_constant`, as `audio`'s chain does.
       - Holds 1: two calls are all there is, `play` and `process`, and the memory is inside.
       - Holds 2: a strength, a gain, a fade and a shape are named fields.
       - Holds 4: a wish at any time, several filters, any effect of the program's own by way
@@ -2171,7 +2172,15 @@ does not follow. Not `color`, `theme` and `text-grid`.
       shippable (2026-12-24): a follower that is given sound and asked how loud (0247 item
       10; the target program is `examples/envelope_needle.cpp`).
       - [x] `follower`: a sample or a block of several channels, `level_db()`, and a hold.
+      - [x] `ahead`, the gain of a limiter as a part of its own (0247 item 26).
       - Held by the release check: `tests/test.cpp`.
+- [x] `signal-resample` ([guide](../libraries/media/signal-resample/USAGE.md)): new, and graded
+      shippable (2026-12-24): a signal at another sample rate, block by block (0247 items 21
+      and 22; the target program is `examples/resample_card.cpp`).
+      - [x] `resampler`: `process`, `end`, `needed` and `window_seconds`, all memory inside.
+      - [ ] Its times in the README, from a quiet machine (`signal_resample_bench`).
+      - [ ] A processor without a floating-point unit wants a shorter filter.
+      - Held by the release check: `tests/signal_resample_test.cpp`.
 - [x] `signal-filter` ([guide](../libraries/media/signal-filter/USAGE.md)): graded shippable
       (2026-12-24): a filter that keeps its own state (0247 item 9; the target program is
       `examples/filter_heart.cpp`).
@@ -2279,6 +2288,8 @@ does not follow. Not `color`, `theme` and `text-grid`.
       doorbell, and a test in which the network changes.
       Target example: examples/iphelper_target.cpp (new): a responder that follows the
       machine from one network to the next, name servers included.
+      - [x] `read_name_settings`: the servers of all adapters, IPv6 ones too, and the suffixes
+        in Windows' order (2026-12-24, for `dns-windows`; `iphelper_test`).
       - `[](void* bell) noexcept { static_cast<iocp::doorbell*>(bell)->ring(); }, &bell);`
         breaks 1: wanted `iphelper::change_watch watch(bell);`, a template over what has a
         `ring()`, so that `iphelper` does not depend on `iocp`.
@@ -2351,6 +2362,46 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `dns-windows` ([guide](../hal/windows/dns-windows/USAGE.md)): Windows' own rules for
+      single domains, too. New with batch 5 (0248 item 10).
+      Target example: `hal/windows/dns-windows/examples/dns_windows_host.cpp` as it is, given
+      a name that only the VPN's servers know.
+      - [x] The object, with the servers and suffixes of the adapters that are up
+        (`iphelper::read_name_settings`), the hosts file and `localhost` (2026-12-24;
+        `dns_windows_test`, and by hand names of the Internet on Windows 11).
+      - "It does not know the rules for single domains" breaks 4: wanted the policy table
+        read, and each name asked of the servers that it says.
+      - "Questions go out as they are" breaks 4: wanted a word when Windows is set to encrypt
+        them, or encryption here too.
+      - "a real change of network" breaks 5: wanted a run in the virtual machine, whose
+        network a test may change.
+      - [ ] Numbers from a quiet machine: `dns_windows_bench`.
+      - [ ] Not tested: a Windows whose IPv6 is off. `dns_linux_family_test` has the shared
+        code.
+      - Holds 1: a line to make, and one for a lookup.
+      - Holds 2: each outcome has a text, and a file that cannot be read an exception that
+        names it.
+      - Holds 3: other settings and another hosts file are an argument, and on Linux the
+        object has the same calls.
+- [ ] `dns-linux` ([guide](../hal/linux/dns-linux/USAGE.md)): a service of a Kubernetes
+      cluster is found by its short name. New with batch 5 (0248 item 10).
+      Target example: `hal/linux/dns-linux/examples/host.cpp`, given `db.shop` in Kubernetes.
+      - [x] The search list, for a name without a dot (2026-12-24; `dns_linux_search_test`).
+      - [x] IPv4 sockets where there are none for IPv6, as in some containers (2026-12-24;
+        `dns_linux_family_test`, with a filter of system calls and with IPv6 switched off in a
+        network namespace).
+      - [x] `options ndots`: a name with fewer dots goes through the search list first
+        (2026-12-24; `dns_linux_search_test`, with a domain outside `.local`).
+      - [ ] "A domain under `.local`" breaks 4: `cluster.local` is the usual domain of a
+        cluster, so the target example fails there. Waits for the owner (0248 item 10).
+      - [ ] Not tested: a kernel built without IPv6. The filter stands for one.
+      - [ ] Numbers from a quiet machine: `dns_linux_bench`.
+      - Holds 1: a line to make, and one for a lookup.
+      - Holds 2: each outcome has a text, and a file that cannot be read an exception that
+        names it.
+      - Holds 3: other files are an argument, and on the native stack `net::resolver` has the
+        same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `x509-linux` ([guide](../hal/linux/x509-linux/USAGE.md)): an authority that is only
       partly trusted counts in part. New with batch 6 (0242 item 15).

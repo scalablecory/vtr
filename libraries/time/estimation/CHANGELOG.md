@@ -1,9 +1,15 @@
 # Changelog: estimation
 
-Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `clock_filter`: the filter of one clock in units, from what is known of it beforehand.
+  It leaves out what cannot be, and begins again when the clock was set (decision 0249).
+  `plain_crystal`: a computer's crystal, for it.
+- Hazard named in the README: "An error that all readings share is not seen".
 - Usage guide unchanged: `fit_noise`'s comment says what its column scaling is for, now
   that `linalg::nnls` tests each column against its own norm.
 - A usage guide, `USAGE.md`, and its examples: a tank's level, a clock followed over a

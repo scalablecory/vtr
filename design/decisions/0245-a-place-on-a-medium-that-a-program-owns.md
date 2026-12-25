@@ -1,6 +1,6 @@
 # 0245: A place on a medium that a program owns, and a card that comes and goes
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (batch 7)
 - Governs: `libraries/storage/`

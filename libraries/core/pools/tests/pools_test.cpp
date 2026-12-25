@@ -1,3 +1,6 @@
+#include <algorithm>
+#include <cstddef>
+#include <span>
 #include <type_traits>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/testing/panics.hpp>
@@ -51,6 +54,46 @@ TEST_CASE("pools: memory smaller than memory_required panics") {
     vtr::buffer_pool pool{std::span<std::byte>(memory), 64, 2};
     survived();
   }));
+}
+
+TEST_CASE("pools: a buffer size of zero panics") {
+  CHECK(panics([] {
+    alignas(64) std::byte memory[1024];
+    vtr::buffer_pool pool{std::span<std::byte>(memory), 0, 2};
+    survived();
+  }));
+}
+
+TEST_CASE("pools: in_use() counts the buffers that are lent") {
+  vtr::fixed_buffer_pool<100, 3> pool;
+  CHECK_EQ(pool.in_use(), 0u);
+  auto a = pool.try_acquire();
+  auto b = pool.try_acquire();
+  CHECK_EQ(pool.in_use(), 2u);
+  CHECK_EQ(pool.in_use() + pool.available(), pool.count());
+  a.reset();
+  CHECK_EQ(pool.in_use(), 1u);
+}
+
+TEST_CASE("pools: a Debug build lends no old bytes and no address of the free list") {
+  vtr::fixed_buffer_pool<100, 2> pool;
+  auto first = pool.try_acquire();
+  std::byte* const storage = first.storage();
+  std::ranges::fill(first.append(100), std::byte{0x5a});
+  first.reset();
+#ifdef VTR_DEBUG_FILL
+  CHECK(std::ranges::all_of(std::span(storage + 24, 76),
+                            [](std::byte b) { return b == std::byte{vtr::returned_byte}; }));
+#endif
+  auto again = pool.try_acquire();
+  REQUIRE(again.storage() == storage);
+  const auto bytes = again.append(100);
+#ifdef VTR_DEBUG_FILL
+  CHECK(std::ranges::all_of(bytes, [](std::byte b) { return b == std::byte{vtr::returned_byte}; }));
+#else // nothing is written past the free list's three words
+  CHECK(std::ranges::all_of(bytes.subspan(3 * sizeof(void*)),
+                            [](std::byte b) { return b == std::byte{0x5a}; }));
+#endif
 }
 
 TEST_CASE("pools: an exhausted pool returns an empty lease and counts the failure") {

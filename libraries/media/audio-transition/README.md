@@ -66,7 +66,8 @@ that bank's own progress and cause. Frames are written whole or not at all.
 ## Known hazards
 
 - **A cold bank can be heard.** A filter that has not settled by the end of the warmup
-  sounds different for a while; give it more frames.
+  sounds different for a while. A `switcher` waits until it has, 480000 frames at most; a
+  `processor` takes the number from the program (`signal-filter`'s `settling.hpp` has it).
 - **Two sounds out of step cancel.** A linear fade does not keep the level when the banks
   shift the phase differently. With equal power two like sounds get 3 dB louder.
 - **Nothing limits the output.** Values above full scale pass; only what float32 cannot
@@ -76,16 +77,17 @@ that bank's own progress and cause. Frames are written whole or not at all.
 
 Scheduling a graph, banks with different delays, resampling,
 concurrent mutation, automatic limiting, banks with other sample types, a queue of more than
-one change, a warmup that comes from the filter (`audio`'s chain has it).
+one change.
 
 ## Verification
 
 `audio_transition_test` covers commit ordering, preserved histories, warmup and bounded
-cancellation, admission failures, count overflow, sticky publication failures, and
-window, budget and backpressure invariance; `audio_transition_switcher_test` (six cases)
-covers wishes that wait, both fades, and refusals. The composition smoke runs on all four QEMU
-profiles. The mutation spec is `tests/mutations.json`; `tests/README.md` has the per-test
-evidence, the gates and the composition spec that holds the processor's mutations.
+cancellation, admission failures, count overflow, sticky publication failures, and window,
+budget and backpressure invariance; `audio_transition_switcher_test` (seven cases) covers
+wishes that wait, how long a filter runs unheard, both fades, and refusals. The
+composition smoke runs on all four QEMU profiles. The mutation spec is
+`tests/mutations.json`; `tests/README.md` has the per-test evidence, the gates and the
+composition spec that holds the processor's mutations.
 
 ## Benchmarks
 

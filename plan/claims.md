@@ -95,25 +95,19 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
-  - The PC lead asks (2026-12-24): may 12m batch 5's second half add one line to each of two
-    of your files? `dns` gets two enumerators, and your two `switch`es over them have no
-    `default`, so they do not compile without. In `web/fetch.hpp`, beside `resolver_failure`:
-    `case dns::connect_status::no_resources:` (the same answer, `resolver_failure`). In
-    `web_host/event_log.hpp`, beside `bad_name`: `case dns::status::local_name:` ("not a
-    host name"; no resolver of the web host says it). `hello_web` is +0 bytes on kvm-x86_64
-    and -4 on qemu-aarch64. The merge is ready and waits on the PC, not on main, for your
-    yes in this place; or take the two lines yourself in the way that you like better, and
-    say how.
+  - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
+    new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
+    dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
+    beside `bad_name`, `case dns::status::local_name:` (no resolver of the web host says
+    it). Change them as you like.
 - **PC lead, 12l batch 5** (2026-12-24): guides, examples and READMEs of `libraries/net/`
   `dhcp`, `dhcp6`, `mdns`, `linklocal`, and later corrections to those of `dns`.
 - **PC lead, 12m batch 5** (2026-12-24): `libraries/net/dns`, `dhcp6`, `mdns` and
   `linklocal`: the calls that their guides ask for, a decision record first. `dhcp`'s source
   stays yours, as do the breadcrumb lines of your log in `dns` and `mdns`; only additions as
-  far as hello-web's responder is concerned. With it `net-config` and `net-config-testing` in
-  `libraries/net/` (an address, a name and a browser on the native stack; landed) and a new
-  `dns-linux` in `hal/linux/`, decision 0248, then its sibling `dns-windows` in
-  `hal/windows/` with the part that the two share in `dns`, and one function more in
-  `hal/windows/iphelper` for it. The hook in `netstack` has landed too
+  far as hello-web's responder is concerned. With it `net-config`, `net-config-testing`,
+  `hal/linux/dns-linux` and `hal/windows/dns-windows`: decision 0248 has landed whole; what
+  stays is `net-config-testing`'s guide and later corrections. The hook in `netstack` has landed too
   (`set_ipv6_events`): it tells when an IPv6 address became usable or went, and which name
   servers a router told of. `web_host`'s `native_ipv6` looks for the addresses once per
   `watch_period` because there was no hook; turning it is yours. Also corrections to the guides of `udp`, `ip`,
@@ -130,14 +124,13 @@ Claude's reading, the protocol both leads follow:
   `hal/virtio`) with its demo image in `platforms/aarch64-kernel`, and later corrections. Nothing in `platforms/web-host/` or in hello-web's
   image changes with it.
 - **PC lead, 12m batch 8** (2026-12-24): `libraries/time/nmea`, `stability`, `servo`,
-  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`: the
-  calls that their guides ask for (from a sentence to a position in one call, objects that
-  own their memory), decision 0249 first; with it `platforms/rp2350-gpsdo-hat` as far as
-  those calls reach. Batch 10, the buses, has landed whole (decision 0243).
-- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides: the
-  calls that the guides ask for (a place on a disk that a program owns, a note that is kept
-  whatever fails, a line at the end of a file), decision 0245 first. The defects and decision
-  0241 that were claimed here have landed.
+  `oscillator`, `timebase`, `robust`, `estimation`, `clocksim`, `gpsdo` and `hatproto`,
+  and `platforms/rp2350-gpsdo-hat`: decision 0249 has landed whole; what stays is later
+  corrections and `estimation`'s extended filter. Batch 10, the buses, has landed whole
+  (decision 0243).
+- **PC lead, 12m batch 7** (2026-12-24): `libraries/storage/`, source, tests and guides:
+  decisions 0241 and 0245 have landed whole; what stays is the open items of the batch and
+  later corrections.
 - **PC lead, 12l batch 14** (2026-12-24): later corrections to the guides of `hal/x86_64`,
   `aarch64`, `arm`, `cortex_m`, `riscv`, `barrier`, `bcm2835`, `rp1`, `rp2350` and `sifive`.
 - **PC lead, 12m batch 9** (2026-12-24): `libraries/platform/machine`, `regs`, `devicetree`,
@@ -145,16 +138,14 @@ Claude's reading, the protocol both leads follow:
   `hal/linux/topology-linux` (a container's quota, a network card's node) and one new type in
   `hal/barrier`.
 - **PC lead, 12m batch 1, `arena` and `pools` only** (2026-12-24, the owner's remark on the
-  arena's guide): `libraries/core/arena`, `libraries/core/pools`, `libraries/core/buffer`'s
-  `lease` (one new call, `append(text)`), and the lines that make an arena in the guides of `json`, `uri` and `web-json`; decision 0251 first. `arena_memory` is
-  used in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's twin, which are yours:
-  the old name stays valid there, and nothing of them changes. The next free decision number
-  is 0252.
-- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/wav`, `audio-sample`,
-  `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`, `gain-curve`,
-  `signal-envelope`, `signal-filter`, `filter-design` and `contour`: the calls that their
-  guides ask for (a sound and a file in place of a header and bytes, a filter that keeps its
-  own state), decision 0247 first. Not `color` and `theme` (below), nor `text-grid`, yours.
+  arena's guide): `libraries/core/arena`, `pools` and `buffer`'s `lease`: decision 0251 has
+  landed whole; what stays is later corrections. `arena_memory`, the old name of
+  `page_supply`, stays valid in `http`, `http2`, `http3`, `web`, `web-host` and hello-web's
+  twin, which are yours.
+- **PC lead, 12m batches 11 and 12** (2026-12-24): `libraries/media/audio`, `wav`,
+  `audio-sample`, `audio-process`, `audio-dynamics`, `audio-meter`, `audio-transition`,
+  `gain-curve`, `signal-envelope`, `signal-filter`, `signal-resample`, `filter-design` and
+  `contour`: decision 0247 has landed whole; what stays is later corrections. Not `color` and `theme` (below), nor `text-grid`, yours.
 - **PC lead, 12m batch 6** (2026-12-24): `libraries/security/crypto`, `x509` and
   `x509-crypto`, `hal/linux/x509-linux` and `hal/windows/x509-windows`: decision 0242 has
   landed whole; what stays is later corrections.

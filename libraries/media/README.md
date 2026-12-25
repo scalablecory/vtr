@@ -4,14 +4,14 @@ Color, text on a framebuffer, and audio signal processing: from section arithmet
 the Contour enhancement profile. Each library's README cites the decision records behind
 it. Every library here is portable and allocates nothing (storage belongs to the caller),
 but for a sound in memory and files by name (`audio-sample`'s `sound`, `wav`'s `file.hpp`),
-and all but `text-grid` and `canvas` are header-only.
+and all but `text-grid`, `canvas` and `signal-resample` are header-only.
 
 To change a sound, start with [`audio`](audio/USAGE.md); the others are its parts, or go
 deeper.
 
 | Library | What it is for |
 |---|---|
-| [`audio`](audio/README.md) | Effects by name for a sound that plays or a whole recording: filters, gain and a compressor in a chain that can be changed while it runs |
+| [`audio`](audio/README.md) | Effects by name for a sound that plays or a whole recording: filters, gain, a compressor, a limiter and another sample rate in a chain that can be changed while it runs; a player |
 | [`color`](color/README.md) | Typed color values and spaces, conversions planned at compile time, differences, gamut mapping, pixel formats, Y'CbCr, BT.2100 HDR |
 | [`theme`](theme/README.md) | A color theme derived from one color, with overrides, checked at compile time for contrast and color blindness |
 | [`signal-filter`](signal-filter/README.md) | Second-order sections run over any row of numbers, independent of audio formats and sample rates |
@@ -23,6 +23,7 @@ deeper.
 | [`audio-process`](audio-process/README.md) | Running a cascade of sections over interleaved float32 frames, in caller storage |
 | [`audio-transition`](audio-transition/README.md) | Structural changes to a running cascade between two banks |
 | [`signal-envelope`](signal-envelope/README.md) | How loud a signal is just now, and smoothing |
+| [`signal-resample`](signal-resample/README.md) | A signal at another sample rate, block by block, all memory inside |
 | [`gain-curve`](gain-curve/README.md) | A bounded compression transfer curve, and the factor it gives |
 | [`audio-dynamics`](audio-dynamics/README.md) | A linked dynamic band: envelope and curve driving a filtered band's gain |
 | [`audio-meter`](audio-meter/README.md) | Sample peak, DC and RMS meters over caller storage |
@@ -33,16 +34,18 @@ deeper.
 Inside the area (`a <- b` means b depends on a); everything also uses `core` or `fmath`:
 
 ```text
-signal-filter   <- filter-design, audio-process, audio-dynamics, audio
+signal-filter   <- filter-design, audio-process, audio-dynamics, audio-meter, audio, contour
 audio-process   <- audio-transition, contour
 filter-design   <- audio-dynamics, contour, audio
-signal-envelope <- audio-dynamics
+signal-envelope <- audio-dynamics, audio
+signal-resample <- audio, wav
 gain-curve      <- audio-dynamics
-audio-dynamics  <- contour
-audio-sample    <- wav, audio
+audio-dynamics  <- audio, contour
+audio-sample    <- wav, audio-meter, audio
+audio-meter     <- audio
+audio           <- contour
 color           <- theme
 text-grid       <- canvas
-audio-meter: nothing in the area
 ```
 
 The `DEPS` of each `CMakeLists.txt` are the source.

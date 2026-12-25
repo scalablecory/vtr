@@ -4,6 +4,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME robust KIND portable HEADER_ONLY DEPS core wide fmath linalg)
 vtr_test(NAME robust_test SOURCES tests/robust_test.cpp DEPS robust)
+vtr_test(NAME robust_outliers_test SOURCES tests/robust_outliers_test.cpp DEPS robust)
 vtr_benchmark(NAME robust_bench SOURCES benchmarks/robust_bench.cpp DEPS robust)
 # The driver makes the readings of the sensors; ARGS says which.
 vtr_example(NAME robust_first SOURCES examples/robust_first.cpp DEPS robust

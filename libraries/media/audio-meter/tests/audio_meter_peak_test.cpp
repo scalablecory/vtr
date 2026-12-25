@@ -6,6 +6,7 @@
 #include <limits>
 #include <numbers>
 #include <vector>
+#include <vtr/audio_meter/frame_peak.hpp>
 #include <vtr/audio_meter/meter.hpp>
 #include <vtr/audio_meter/true_peak.hpp>
 #include <vtr/testing/testing.hpp>
@@ -184,6 +185,35 @@ TEST_CASE("true peak: the same sound in any pieces gives the same bits, and NaN 
     CHECK_EQ(replaced, 2u);
     CHECK_EQ(pieces.read(0).value, whole.read(0).value);
     CHECK_EQ(pieces.read(1).value, whole.read(1).value);
+  }
+}
+
+TEST_CASE("frame peak: what true_peak finds, at the frame that it belongs to") {
+  for (const double rate : {44100.0, 96000.0, 192000.0}) {
+    auto sound = sine(0.21, 0.5, 10, 2000);
+    sound[2 * 1000 + 1] = 0.9f; // the right channel, alone
+    frame_peak peaks(stereo(rate));
+    double highest = 0;
+    std::size_t at = 0;
+    for (std::size_t i = 0; i < 2000 + 32; ++i) {
+      std::array<double, 2> frame{};
+      if (i < 2000)
+        frame = {static_cast<double>(sound[2 * i]), static_cast<double>(sound[2 * i + 1])};
+      if (const double size = peaks.follow(frame); size > highest) {
+        highest = size;
+        at = i;
+      }
+    }
+    CHECK(std::fabs(decibels::of(highest).value - peak_of(rate, sound)) < 1e-9);
+    // Between this sample and one of its neighbours.
+    CHECK(at == 1000 + frame_peak<2>::late || at == 999 + frame_peak<2>::late);
+
+    // A click in silence is highest at its own sample: that frame, and no other.
+    frame_peak click(stereo(rate));
+    for (std::size_t i = 0; i < 100; ++i) {
+      const double size = click.follow(std::array{i == 40 ? 0.9 : 0.0, 0.0});
+      CHECK_EQ(size == 0.9, i == 40 + frame_peak<2>::late);
+    }
   }
 }
 

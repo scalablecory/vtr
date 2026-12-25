@@ -13,15 +13,8 @@ int main() {
   const int rate = 48000; // samples a second
 
   // guide: band
-  dynamics::config settings;
-  settings.frequency_hz = 73; // the D
-  settings.q = 1.5;
-  settings.amount = 1; // all of what the next line asks for
-  settings.curve = {.threshold_db = -24, .ratio = 10, .range_db = 18};
-  settings.fast_seconds = 0.01; // notice a note, and let go of it, sooner than usual
-  settings.body_seconds = 0.03;
-  settings.engage_seconds = 0.005;
-  settings.recover_seconds = 0.05;
+  auto settings = dynamics::config::bass_notes(73); // the D
+  settings.curve.threshold_db = -24;                // from here on, ten decibels become one
   const auto plan = dynamics::prepare(rate, settings);
   if (!plan)
     return 1;

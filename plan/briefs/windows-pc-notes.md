@@ -20,6 +20,31 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A drive over FAT or exFAT, and fewer ways to lose a file** (decision 0245, landed whole):
+  `exfat::drive` has the calls of `fat::drive`. `fat::volume::create(path)` is new, and with
+  `rename()` it leaves no senseless name after a power cut: one flush more now and then, and
+  about 400 bytes in an image that makes files. `sd::high_speed_card` has `find_medium()`;
+  without it a drive said "no card" with the card in its slot.
+- **An arena says where its memory comes from** (decision 0251, landed whole):
+  `alloc::arena_from(buffers, alloc::then_heap)`, `alloc::only`, `arena_vector`,
+  `arena_array`, and `lease::append(text)`. `arena_memory` is `page_supply` now, with the old
+  name as an alias. When a pool is empty, the heap gives a page of a buffer's size, not a
+  block for each piece. A Debug build overwrites memory that is given back with 0xdd in
+  arenas and pools: 722 tests of the dependents, yours included, read none of it.
+  `hello_web`: -16 bytes on kvm-x86_64. When you write the guides of `http` and `http3`,
+  their examples `pipeline_client.cpp` and `hello.cpp` are the first that the new names help.
+- **A sound at another sample rate** (decision 0247, landed whole): the new library
+  `signal-resample`, and in `audio` a limiter, `duck` and a `player` that converts.
+- **Names from the machine's own settings** (12m batch 5, decision 0248, landed whole): the
+  new `dns-linux` and `dns-windows` look a host up as the machine is configured to. `dns` has
+  two more enumerators, `connect_status::no_resources` and `status::local_name`; a `switch`
+  without a `default` over either needs a line, which your two have (`plan/claims.md`, "M5's
+  path"). `local_name` means that a `.local` name is asked by mDNS, not of a name server.
+- **The clock board tells the Pi "PPS was at your clock X"** and obeys the Pi's commands
+  (12m batch 8, decision 0249, landed whole). `gpsdo` says "cannot tell" when two receivers
+  drift apart too slowly for its quartz to judge. `robust`, `stability`, `estimation` and
+  `oscillator` have a call for each task of their guides. Nothing of `ntp` or `hello_web`
+  changes (+0 bytes).
 - **Twelve usage guides are yours to take; the PC does not write them** (the owner's word,
   2026-12-24): `http`, `http2`, `http3`, `web`, `qpack`, `quic`, `netstack`, `ntp`, `tls`,
   `tls-stream`, `async-io` and `uring`. `plan/claims.md`, "Free to take", says what a guide

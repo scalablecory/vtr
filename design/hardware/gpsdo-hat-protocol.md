@@ -35,7 +35,7 @@ never inside one. Times are UTC, as NMEA's are.
 |---|---|---|
 | `$PVTRT` | Once a second, after the receiver's sentences for that second | UTC time and date of the second's PPS edge; mode (W warm-up, A acquire, L lock, H holdover, R recovery); offsets from ensemble time of the GNSS PPS, OCXO PPS and ensemble PPS edges, in ns with 3 decimals; ensemble time uncertainty, 1 sigma, ns |
 | `$PVTRS` | Every 10 s and on any change | Mode; GNSS state (fix, satellites used, receiver reset count); holdover estimate (expected error after 1 h, ns); OCXO temperature; control codes (coarse, fine); alarms |
-| `$PVTRX` | Once a second when the Pi clock is measured | UTC second; the Pi-clock count at the ensemble PPS edge, as an integer count and a fraction of a cycle (6 decimals) |
+| `$PVTRX` | Once a second when the Pi clock is measured | UTC second; the Pi-clock count when that second began in ensemble time, as an integer count and a fraction of a cycle (6 decimals) |
 | `$PVTRC` | Pi to HAT, and the HAT's reply | A command name and its arguments; the reply repeats the name with `OK` or an error |
 
 Text commands cover what a terminal user needs: baud rate, which outputs are enabled,
@@ -75,9 +75,14 @@ Fixed by the codec (item L2, `libraries/time/hatproto`, `vtr/hatproto/text.hpp`)
   up to eight arguments, each possibly empty. The checksum is required. The HAT's reply
   repeats the name with `OK`, or with `ERR` and a reason. Commands: `BAUD,<rate>`
   (115200, 230400, 460800 or 921600), `OUTPUT,<PVTRT|PVTRS|PVTRX|OCXO10M|ENS10M>,<ON|OFF>`,
-  `DELAY,<ns>` (the antenna cable delay, decimal ns), `SURVEY,<START|STOP>`, `SAVE`. A
-  terminal user needs a tool to append the checksum: `hatproto_say`, an example of
-  `hatproto`.
+  `DELAY,<ns>` (how late the GNSS PPS is measured, the antenna's cable for the most part:
+  decimal ns, 0 to 100000), `SURVEY,<START|STOP>`, `SAVE`. A terminal user needs a tool to
+  append the checksum: `hatproto_say`, an example of `hatproto`. A line that is damaged is
+  not answered, and neither is an answer that comes back from a terminal that echoes. The
+  answer to `BAUD` still has the old rate, and everything after it the new one. The reasons
+  are words for a person: `bad argument`, `unknown command`, and `this firmware cannot do it
+  yet`, which is today's answer to `SURVEY`, `SAVE` and the two 10 MHz outputs. So a setting
+  lasts until the board starts again.
 
 ## Binary frames (SPI)
 Every frame:
@@ -237,13 +242,19 @@ mode (0 or 1).
 update failed) and the type of the request refused.
 
 ## Cross-timestamps: "PPS was at your clock X"
-The HAT measures every rising edge of the Pi's clock output against its own timebase.
-For each ensemble PPS edge it reports the Pi-clock count at that instant: an integer
+The HAT measures a hundred rising edges a second of the Pi's clock output against its own
+timebase, and knows how many cycles lie between them. For each second it reports the
+Pi-clock count at the instant at which the second began in ensemble time: an integer
 count of Pi-clock cycles since the HAT started counting, plus the fraction of the
-current cycle (unsigned 32-bit, units of 2^-32 cycle). The Pi's interrupt handler
-timestamps the same edge with its own counter. The difference between the two, over
-many seconds, is the interrupt latency, measured edge by edge, instead of noise on
-the Pi's estimate of the PPS.
+current cycle (unsigned 32-bit, units of 2^-32 cycle). A pulse on one of the PPS lines came
+at that count plus its offset in the same second's `epoch` or `$PVTRT`, times the clock's
+frequency. The Pi's interrupt handler timestamps the same edge with its own counter. The
+difference between the two, over many seconds, is the interrupt latency, measured edge by
+edge, instead of noise on the Pi's estimate of the PPS.
+
+There is no report for a second in which the clock could not be counted without doubt. If
+it stopped, or the HAT missed more than about 40 ms of it, the count begins again at 0: a
+count that is smaller than the one before is a new count, and needs its label again.
 
 The count is unlabelled: the HAT does not know which of the Pi's counter values a
 given Pi-clock edge belongs to. Two ways fix the label:

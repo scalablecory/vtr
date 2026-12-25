@@ -226,6 +226,10 @@ public:
     steer_ += change;
     kf_.shift(linalg::vector<3>{{0, change, 0}});
   }
+  // From now on the samples are `change` seconds more than they would have been (a delay in
+  // their path was corrected). It is no fault of theirs: the estimate moves along, and the
+  // loop steers the output to the new zero as slowly as to any other phase.
+  void zero_moved(double change) noexcept { kf_.shift(linalg::vector<3>{{change, 0, 0}}); }
   // The frequency may have moved by this much besides (one standard deviation).
   void doubt_frequency(double spread) noexcept {
     kf_.predict(linalg::matrix<3, 3>::identity(),

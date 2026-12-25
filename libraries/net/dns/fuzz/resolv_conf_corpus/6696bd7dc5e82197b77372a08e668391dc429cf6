@@ -1,0 +1,7 @@
+om
+nameserver	10.0.0.1 # first
+nameserver 2001:db8::1
+  nameserver 192.168.1.1
+nameserm
+nameserver	10.0.0.1 # first
+nameserver 2001:dX8:4

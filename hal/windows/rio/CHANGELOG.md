@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- In a Debug build the registered pool overwrites a buffer that comes back with 0xdd, as
+  the pools of `vtr::pools` do.
 - A usage guide, `USAGE.md`, and its examples: a game server that takes its players' moves
   and answers them all in one call, bursts against the receives that are posted, a map cut
   into packets, and what a server takes from memory.

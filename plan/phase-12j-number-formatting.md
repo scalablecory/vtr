@@ -239,9 +239,13 @@ depend on `charconv`.
         skill.
   - [x] The decision record has its number: decision 0223
         (`design/decisions/0223-uprof-profiling.md`), auto-accepted on 2026-12-23.
-  - [ ] Hardware counters for a Windows program. uProf refuses them while WSL2 is enabled.
-        Item 1 counts its Linux builds with perf events in WSL2 instead. Closing this
-        needs the owner: turn WSL2 off for a session, or accept the gap.
+  - [x] Hardware counters of a whole Windows program: `uprof.py --counters`, through
+        Windows' own tracing and an elevated runner that the owner had installed on
+        2026-12-24 (`tools/perf/counters/`, decision 0223). uProf itself refuses them
+        while WSL2 is enabled, elevated too.
+  - [ ] Hardware counters by function of a Windows program. Windows delivers no counter
+        samples here (0223, "Evidence"). Item 1 counts its Linux builds instead. Closing
+        this needs the owner: turn WSL2 off for a session, or accept the gap.
 - [ ] The benchmarks repeat one input (WR-T6, S; from the whole-repository review, placed
       by the lead 2026-12-23): `opaque("1234567")` each time
       (`libraries/core/charconv/benchmarks/charconv_bench.cpp`), so the branch predictor

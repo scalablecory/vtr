@@ -16,10 +16,11 @@ tests, the serial-stage composition and its typed faults.
 
 ## contour_enhancer_test
 
-`tests/contour_enhancer_test.cpp`, nine cases. Tones of 60 Hz, 1 kHz and the treble's pitch
+`tests/contour_enhancer_test.cpp`, ten cases. Tones of 60 Hz, 1 kHz and the treble's pitch
 through a chain get the decibels that the knobs say; `knobs_for` holds them over both ranges
 at ten rates; a knob turned up gives more, and stands at its stop beyond its range. The
-enhancer is the four sections of `prepare`, only louder. `hold` turns a loud bass down and
+enhancer is the four sections of `prepare`, only louder, and the formula that finds its knobs
+is within 1e-8 dB of what those sections do. `hold` turns a loud bass down and
 leaves a soft one and the voice. A knob turned at any place of the sound makes no step.
 
 ## contour_enhancer_fuzz

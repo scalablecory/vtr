@@ -23,9 +23,7 @@ double middle() {
   const auto second = [&](int n) { return std::span(sound).subspan(n * 48000, 48000); };
 
   // guide: shape
-  // Two seconds of fade, after a tenth of a second for the filter to settle.
-  change::switcher<1, 1, Shape> radio(
-      {.change = {.fade_frames = 2 * 48000 + 1, .warmup_frames = 4800}});
+  change::switcher<1, 1, Shape> radio({.fade_frames = 2 * 48000}); // two seconds
   // guide: end
   if (!radio.play({*bass}) || !radio.process(second(0)) || !radio.play({*treble}) ||
       !radio.process(std::span(sound).subspan(48000)))
@@ -36,7 +34,7 @@ double middle() {
       sum += double(sample) * sample;
     return sum / double(part.size());
   };
-  const auto half_way = std::span(sound).subspan(48000 + 4800 + 48000 - 480, 960);
+  const auto half_way = std::span(sound).subspan(48000 + 48000 - 480, 960);
   return 10 * std::log10(power(half_way) / power(second(0).last(960)));
 }
 

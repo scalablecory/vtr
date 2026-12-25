@@ -18,6 +18,11 @@
 // It begins when the clock has locked, and again when the clock starts again. Two receivers
 // under one sky count as one witness: what they agree on may be wrong in both.
 //
+// When only two receivers are left and part, the quartz is the third witness
+// (detail/third_witness.hpp). If they part faster than its data sheet lets it run, one of
+// them has a name. If not, fault() is `blame::either`: both keep their say, and `good_to` is
+// as large as what lies between them.
+//
 // The filter below it is `clock_ensemble` (clock_ensemble.hpp). It allocates nothing, and
 // keeps no pointer to the clock.
 #pragma once
@@ -31,6 +36,7 @@
 #include <vtr/fmath/fmath.hpp>
 #include <vtr/gpsdo/clock.hpp>
 #include <vtr/gpsdo/clock_ensemble.hpp>
+#include <vtr/gpsdo/detail/third_witness.hpp>
 #include <vtr/gpsdo/lasting.hpp>
 #include <vtr/gpsdo/quartz.hpp>
 #include <vtr/timebase/instant.hpp>
@@ -171,6 +177,9 @@ private:
     std::int64_t last = 0; // where in the second its pulse was, in counts, going on past 1 s
     std::optional<double> phase{}; // the timer's time at its pulse less the second's
     double allowed = 0;            // what it may be off by for long and be right
+    int missed = 0;                // seconds since its last pulse
+    bool wild = false;             // the filter refused its last one, or refuses it since one, as
+                                   // far off at once
     bool doubted = false;          // it has no say
     int minute = 0;                // and how far it was from the rest in these seconds, on average
     double apart = 0;
@@ -182,7 +191,15 @@ private:
   static kept keep(const ensemble_clock_config<N>& config, std::size_t which) noexcept;
   void begin(const clock& steered) noexcept;
   void weigh(const clock& steered, const clock_reading (&seen)[N]) noexcept;
+  void compare() noexcept;
   void doubt() noexcept;
+  void part() noexcept;
+  // Whether it is one of the only two receivers that have a say.
+  [[nodiscard]] bool paired(std::size_t which) const noexcept {
+    const int one = static_cast<int>(which);
+    return pair_[0] == one || pair_[1] == one;
+  }
+  [[nodiscard]] double halfway() const noexcept { return pair_[1] < 0 ? 0 : between_.apart() / 2; }
   [[nodiscard]] int under_its_sky(std::size_t which, const clock_reading (&seen)[N]) const noexcept;
   [[nodiscard]] time_quality quality(double off) const noexcept;
 
@@ -194,6 +211,9 @@ private:
   bool running_ = false;
   std::int64_t second_ = 0; // the clock's second, and its DAC's code, at the last call
   std::int64_t code_ = 0;
+  double turned_ = 0;               // by how much the DAC changed the rate then
+  detail::third_witness between_;   // of the only two receivers that have a say, if two have:
+  std::array<int, 2> pair_{-1, -1}; // their places
   attribution fault_{};
   ensemble_times times_{};
 };
