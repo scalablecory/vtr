@@ -212,6 +212,10 @@ Components:
   host, and the elevated runner it needs; `hv_traffic.py` and `hv_hello.py`, checks of the
   two web images there (`tools/hyperv/README.md`; tests `tools/tests/test_hv_run.py`,
   `test_hv_traffic.py`, `test_hv_relay.py`).
+- `winvm/`: `winvm.py run --iso FILE`, a Windows 11 in QEMU that sets itself up and tries
+  our audio effect in each form of installation, without a network or a window (decision
+  0254, `tools/winvm/README.md`; tests `tools/tests/test_winvm.py`, mutations
+  `tools/tests/winvm_mutations.json`, 20, all killed).
 - `image-builder/`: ELF to PE/COFF conversion and the FAT ESP image; `mkvhdx.py ESP.img
   DISK.vhdx [--raw DISK.raw] [--first-bytes TEXT]`, the ESP in a GPT disk as a fixed VHDX
   for Hyper-V, with TEXT before the partition table for a program that looks for its mark
@@ -268,11 +272,12 @@ Components:
   `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
   `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
   `fake_cdp_browser.py`) and `test_screenshots_dashboard.py` (the real page and scripts in
-  headless Chromium against a local stand-in for the image; about 25 s) (fixtures, no
-  QEMU), mutations `tools/tests/screenshots_mutations.json`, 152 entries: two expected
-  survivors, the run's traffic start (recorded only under QEMU) and the dashboard's wait
-  on its log lines (the fixture's lines always come before the server panel's refresh,
-  which is waited on too).
+  headless Chromium against a local stand-in for the image, the operations panel's lanes
+  and zones drawn from console lines; about 30 s) (fixtures, no QEMU), mutations
+  `tools/tests/screenshots_mutations.json`, 179 entries, four expected survivors, each
+  with its reason in its `why` (among them the run's traffic start, recorded only under
+  QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
+  the server panel's refresh, which is waited on too).
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

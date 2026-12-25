@@ -19,17 +19,19 @@
 //   deliveries<Events>  the event log's (host_events'): the pool, the tap, the watched
 //                       connections and the ends' bookkeeping.
 //
-// Which bytes are the response's: the HTTP/1.1 server tells when it has written a response
-// whole (http::connection's response_written hook, through logged_handler), and the end's
-// target is the transport's written mark then. Its sent mark moves only as the stack hands
-// a segment to its transmit function, so while a connection holds an end not yet sent the
-// tap is on that stack and each frame it passes on reads the watched connections' marks
-// again: the end comes with the frame that carries the target's byte, and the stack itself
-// holds nothing for it (a program without the event log links none of this). With no end
-// waiting the tap is off. Only connections whose server tells (connection_watch::
-// responses_told: HTTP/1.1, over TCP or TLS) hold ends; an HTTP/2 request ends when its
-// answer is queued. A connection that closes ends its held requests then, and a pool that
-// refuses a record ends the request at once. Everything runs on the host's core.
+// Which bytes are the response's: the HTTP/1.1 server tells when it has written a response whole
+// (http::connection's response_written hook, through logged_handler), and the end's target is the
+// transport's written mark then. Its sent mark moves only as the stack hands a segment to its
+// transmit function, so while a connection holds an end not yet sent the tap is on that stack and
+// each frame it passes on reads the watched connections' marks again: the end comes with the frame
+// that carries the target's byte, and the stack itself holds nothing for it (a program without the
+// event log links none of this). With no end waiting the tap is off. Only connections whose server
+// tells (connection_watch::responses_told: HTTP/1.1, over TCP or TLS, and HTTP/2) hold ends.
+// HTTP/2 interleaves its streams' bytes, so its server tells each stream's id, at its handler's
+// call and after the flush that carried its last frame (http2's server.hpp, "Told"): the held end
+// with that stream (held_request::stream) alone takes the written mark then. A connection that
+// closes ends its held requests then, and a pool that refuses a record ends the request at once.
+// Everything runs on the host's core.
 #pragma once
 
 #include <cstddef>
@@ -77,6 +79,7 @@ struct held_request {
   operation_parts op{};         // the request's operation
   io::ipv6_address peer{};      // the request's peer, as its end names it
   std::uint32_t target = 0;     // the written mark the end waits for, once `armed`
+  std::uint32_t stream = 0;     // its HTTP/2 stream, which arms it alone; 0: HTTP/1.1's
   std::uint16_t status = 0;     // the answer's status
   bool armed = false;           // `target` taken (deliveries::written)
   bool waited = false;          // its "sending" step logged (not sent when written)
@@ -174,7 +177,7 @@ public:
     marks_ = nullptr;
   }
   // Its server tells when each response is written whole (deliveries::written: the HTTP/1.1
-  // server's response_written hook); set by its owner before its first request.
+  // and HTTP/2 servers' response_written hooks); set by its owner before its first request.
   void responses_told() noexcept { told_ = true; }
   // Whether a request's end can wait for its response to be sent here: the transport is
   // followed and the server tells when each response is written.
@@ -235,10 +238,11 @@ public:
       tap_.swap(tap_, false);
   }
 
-  // A record for an end `conn` holds, linked to it until its response is written (written);
-  // null when the connection's transport is closed, its stack is not the one the tap is on
-  // now, or the pool refused (the caller ends the request at once). The caller fills it.
-  [[nodiscard]] held_request* hold(connection_watch& conn) noexcept {
+  // A record for an end `conn` holds, linked to it until its response is written (written;
+  // an HTTP/2 request's, `stream`'s); null when the connection's transport is closed, its
+  // stack is not the one the tap is on now, or the pool refused (the caller ends the request
+  // at once). The caller fills the rest.
+  [[nodiscard]] held_request* hold(connection_watch& conn, std::uint32_t stream = 0) noexcept {
     if (!conn.marks() || (tap_.stack != nullptr && tap_.stack != conn.stack_))
       return nullptr;
     pool_ptr<held_request> slot = pool_.acquire();
@@ -246,6 +250,7 @@ public:
       return nullptr;
     held_request* record = slot.get();
     record->self = std::move(slot);
+    record->stream = stream;
     record->next = conn.held_;
     conn.held_ = record;
     return record;
@@ -254,17 +259,10 @@ public:
   // `conn`'s server wrote a response whole: the held ends not armed take the written mark as
   // their target, then end if it is sent, else say they are sending and wait, `conn`
   // watched (each frame its stack sends checks it).
-  void written(connection_watch& conn) noexcept {
-    const std::optional<send_marks> now = conn.marks();
-    for (held_request* record = conn.held_; record != nullptr; record = record->next)
-      if (!record->armed && now) {
-        record->armed = true;
-        record->target = now->written;
-      }
-    changed(conn, now);
-    if (conn.held_ != nullptr)
-      watch(conn);
-  }
+  void written(connection_watch& conn) noexcept { arm(conn, false, 0); }
+  // `conn`'s HTTP/2 server wrote stream `stream`'s response whole (its END_STREAM flushed):
+  // its held end, alone, takes the written mark as above.
+  void written(connection_watch& conn, std::uint32_t stream) noexcept { arm(conn, true, stream); }
 
   // `conn` closes: its held ends end now, it is no longer watched and it is forgotten.
   void closed(connection_watch& conn) noexcept {
@@ -293,6 +291,18 @@ public:
   [[nodiscard]] std::uint64_t refusals() const noexcept { return pool_.stats().acquire_failures; }
 
 private:
+  // written's: the held ends not armed (`one`: only `stream`'s) take the written mark.
+  void arm(connection_watch& conn, bool one, std::uint32_t stream) noexcept {
+    const std::optional<send_marks> now = conn.marks();
+    for (held_request* record = conn.held_; record != nullptr; record = record->next)
+      if (!record->armed && now && (!one || record->stream == stream)) {
+        record->armed = true;
+        record->target = now->written;
+      }
+    changed(conn, now);
+    if (conn.held_ != nullptr)
+      watch(conn);
+  }
   // Links `conn` into the watched list, the tap put on its stack first when none was.
   void watch(connection_watch& conn) noexcept {
     if (conn.link_ != nullptr || conn.swap_ == nullptr)

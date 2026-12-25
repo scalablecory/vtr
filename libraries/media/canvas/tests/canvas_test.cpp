@@ -17,13 +17,30 @@ using vtr::canvas::testing::frame;
 
 TEST_CASE("canvas light: every sRGB code goes to linear light and back unchanged") {
   for (unsigned c = 0; c < 256; ++c)
-    CHECK_EQ(unsigned{srgb_of[linear_of[c] >> 4]}, c);
+    CHECK_EQ(unsigned{srgb_code(linear_of[c])}, c);
   CHECK_EQ(linear_of[0], 0u);
   CHECK_EQ(linear_of[255], 65535u);
   // IEC 61966-2-1's two pieces: 10 is on the straight part, 128 on the curve
   // (((128/255 + 0.055) / 1.055)^2.4 = 0.21586).
   CHECK_EQ(linear_of[10], static_cast<std::uint16_t>(10 / 255.0 / 12.92 * 65535 + 0.5));
   CHECK_EQ(linear_of[128], 14146u);
+}
+
+TEST_CASE("canvas light: every linear value goes to the code whose linear value is nearest, "
+          "a tie to the lower") {
+  // The nearest code of each value 0 to 65535, by distance alone.
+  unsigned near = 0, wrong = 0, first_wrong = 0;
+  for (unsigned linear = 0; linear < 65536; ++linear) {
+    while (near < 255 && linear_of[near + 1] - static_cast<int>(linear) <
+                             static_cast<int>(linear) - linear_of[near])
+      ++near;
+    if (srgb_code(linear) != near && wrong++ == 0)
+      first_wrong = linear;
+  }
+  CHECK_EQ(wrong, 0u);
+  CHECK_EQ(first_wrong, 0u);
+  // The table is a quarter of the bytes of one indexed by 12 bits.
+  CHECK(sizeof(srgb_of) <= 1024);
 }
 
 TEST_CASE("canvas light: a mix is the under colour at 0, the over colour at 255, and "

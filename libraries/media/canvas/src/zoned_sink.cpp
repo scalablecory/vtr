@@ -255,6 +255,12 @@ void zoned_sink::status(std::string_view text) noexcept {
   wake();
 }
 
+void zoned_sink::busy(std::uint8_t percent) noexcept {
+  busy_ = std::min<std::uint8_t>(percent, 100);
+  changed_ = true;
+  wake();
+}
+
 void zoned_sink::timed(time::duration took) noexcept {
   const std::uint64_t ns = took.ns > 0 ? static_cast<std::uint64_t>(took.ns) : 0;
   stats_.frame_ns_last = ns;

@@ -1,8 +1,9 @@
 // hello-web's twin: /metrics (decision 0116 amendments A1 and A3), the host's counters and
 // memory gauges as JSON through the host view the simulated host binds for web::metrics,
 // the pool registry they read, and the dashboard's
-// panel script at /metrics.js, and the log panel's at /log.js (amendment A2). The fixture is
-// twin.hpp's.
+// panel script at /metrics.js, the log panel's at /log.js (amendment A2) and the operations
+// panel's at /waterfall.js, and the display's busy share (<vtr/web_host/busy_meter.hpp>).
+// The fixture is twin.hpp's.
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -10,6 +11,7 @@
 #include <hello_web/dashboard.hpp>
 #include <hello_web/log_js.hpp>
 #include <hello_web/metrics_js.hpp>
+#include <hello_web/waterfall_js.hpp>
 #include <string>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
@@ -24,6 +26,7 @@
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/metrics.hpp>
 #include <vtr/web/stability.hpp>
+#include <vtr/web_host/busy_meter.hpp>
 
 #include "twin.hpp"
 
@@ -277,6 +280,84 @@ TEST_CASE("hello-web twin: the log panel's script is served as JavaScript and th
   CHECK(hello_web::log_js.find("new EventSource('/log')") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<script src="/log.js">)") != std::string_view::npos);
   CHECK(hello_web::dashboard.find(R"(<pre id="l")") != std::string_view::npos);
+}
+
+TEST_CASE("hello-web twin: the operations panel's script is served as JavaScript and the "
+          "page loads it after the log panel's") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto js = t.request("/waterfall.js");
+  CHECK_EQ(js.code, 200);
+  CHECK_EQ(js.field("Content-Type"), "text/javascript; charset=utf-8");
+  CHECK_EQ(js.body, hello_web::waterfall_js);
+  // It listens on the log panel's feed, so it loads after log.js.
+  CHECK(hello_web::waterfall_js.find("feed.addEventListener") != std::string_view::npos);
+  const std::size_t log = hello_web::dashboard.find(R"(<script src="/log.js">)");
+  const std::size_t ops = hello_web::dashboard.find(R"(<script src="/waterfall.js">)");
+  REQUIRE(log != std::string_view::npos);
+  REQUIRE(ops != std::string_view::npos);
+  CHECK(log < ops);
+  CHECK(hello_web::dashboard.find(R"(<canvas id="wc")") != std::string_view::npos);
+}
+
+namespace {
+// The busy share's clock, which the stand-in idle source moves as it sleeps.
+struct stepped_clock {
+  instant at{};
+  instant now() noexcept { return at; }
+};
+stepped_clock busy_clock;
+// An idle source whose wait takes `sleep_ms` of busy_clock.
+struct sleeping_idle {
+  std::int64_t sleep_ms = 0;
+  bool poll() noexcept { return false; }
+  void wait(instant /*deadline*/) noexcept {
+    busy_clock.at = busy_clock.at + milliseconds(sleep_ms);
+  }
+};
+} // namespace
+
+TEST_CASE("hello-web twin: the display's busy share is the time outside the run loop's idle "
+          "waits, rounded, unknown until a timed loop runs") {
+  vtr::web_host::busy_meter meter;
+  vtr::web_host::busy_share share;
+  CHECK(!share.read(meter, busy_clock.at)); // no timed loop: unknown, never 0
+  vtr::web_host::timed_idle<sleeping_idle> idle({.sleep_ms = 150}, meter, clock_ref(busy_clock));
+  CHECK(meter.started);
+  // The first reading of a started meter has nothing before it: the one without a loop
+  // was no baseline, though a second has passed since.
+  busy_clock.at = busy_clock.at + seconds(1);
+  CHECK(!share.read(meter, busy_clock.at));
+  // A second: two waits of 150 ms, the rest busy.
+  busy_clock.at = busy_clock.at + milliseconds(700);
+  idle.wait(busy_clock.at);
+  idle.wait(busy_clock.at);
+  CHECK_EQ(meter.idle_ns, 300'000'000u);
+  auto busy = share.read(meter, busy_clock.at);
+  REQUIRE(busy.has_value());
+  CHECK_EQ(int(*busy), 70);
+  // 5 ms busy of a second rounds to 1%; 4 ms, to 0%.
+  vtr::web_host::timed_idle<sleeping_idle> rest({.sleep_ms = 995}, meter, clock_ref(busy_clock));
+  busy_clock.at = busy_clock.at + milliseconds(5);
+  rest.wait(busy_clock.at);
+  busy = share.read(meter, busy_clock.at);
+  REQUIRE(busy.has_value());
+  CHECK_EQ(int(*busy), 1);
+  vtr::web_host::timed_idle<sleeping_idle> more({.sleep_ms = 996}, meter, clock_ref(busy_clock));
+  busy_clock.at = busy_clock.at + milliseconds(4);
+  more.wait(busy_clock.at);
+  busy = share.read(meter, busy_clock.at);
+  REQUIRE(busy.has_value());
+  CHECK_EQ(int(*busy), 0);
+  // Idle longer than the reading's span (two clocks a little apart): 0%, not a wrap (which
+  // would read 35 here).
+  vtr::web_host::timed_idle<sleeping_idle> over({.sleep_ms = 1100}, meter, clock_ref(busy_clock));
+  over.wait(busy_clock.at);
+  busy = share.read(meter, busy_clock.at - milliseconds(70));
+  REQUIRE(busy.has_value());
+  CHECK_EQ(int(*busy), 0);
+  // No time since the last reading: unknown.
+  CHECK(!share.read(meter, busy_clock.at - milliseconds(70)));
 }
 
 namespace {

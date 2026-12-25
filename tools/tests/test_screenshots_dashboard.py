@@ -42,6 +42,28 @@ STABILITY = {'tau0_s': 64, 'samples': 4, 'series': 1, 'points': [
 EMPTY = {'/ntp': {'time': {}, 'system': {}, 'sources': []},
          '/stability': {'samples': 0, 'series': 0, 'points': []},
          '/metrics': {'uptime_s': 3.5}}
+# The operations panel's colours, the theme's property names (colors.cpp's css_sheet): each
+# lane's own, so a test can tell which lane a pixel is drawn in.
+LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000']
+THEME = (':root{color-scheme:light dark;--track:#202020;--text:#ffffff;--text-soft:#888888;'
+         + ''.join('--lane-%d:%s;' % (n, ink) for n, ink in enumerate(LANE_INK))
+         + '}\n').encode()
+# /log's lines as the console writes them (vtr/log/console.hpp): an HTTP request still
+# live, a DNS lookup it started that ended in 14 ms, an NTP query that failed, an event.
+OPERATIONS = ('info +3.000 I http > #41 GET /now from 192.168.100.31',
+              'info +3.001 I dns  > #42 lookup upstream.test (in #41)',
+              'info +3.015 I dns  < #42 (14 ms) 192.168.100.1',
+              'info +3.020 I ntp  > #43 query 192.168.100.3',
+              'warning +3.040 W ntp  x #43 (20 ms) no reply',
+              'info +3.050 I mdns vtr.local announced')
+# The pixel at the middle of LANE's first sub-row: at X, or at the start of its first bar
+# plus 3 (OPS_X is waterfall.js's own scale, read in the same turn that draws).
+OPS_PIXEL = '''(() => {
+wfBars(); const cv = document.getElementById('wc'), now = wfNow(), from = now - 4,
+ x0 = 60, x1 = cv.width - 70, px = t => x0 + (t - from) / 4 * (x1 - x0), y = 6 + %d * 22 + 2;
+const x = %s;
+return [...cv.getContext('2d').getImageData(Math.floor(x), y, 1, 1).data];
+})()'''
 
 
 class Image:
@@ -57,9 +79,10 @@ class Image:
                       '/dashboard.js': (APP / 'dashboard.js').read_bytes(),
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
                       '/log.js': (APP / 'log.js').read_bytes(),
+                      '/waterfall.js': (APP / 'waterfall.js').read_bytes(),
                       # The image's is the theme's (colors.cpp, made when it compiles); the
-                      # page's panels fill without it.
-                      '/theme.css': b':root{color-scheme:light dark}\n'}
+                      # page's panels fill without it, the operations' colours from THEME.
+                      '/theme.css': THEME}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
         # /log ends a second after its lines are sent. Until then the page is as if the log
@@ -237,6 +260,40 @@ class DashboardTest(unittest.TestCase):
                 self.assertIn('age 128 s', text)
                 self.assertEqual(page.evaluate("document.querySelectorAll('clock').length"), 0)
 
+    def test_the_operations_panel_draws_the_logs_operations_by_lane_and_zone(self):
+        image = Image(lines=OPERATIONS)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({operations: document.getElementById('z2').textContent"
+                                ".includes('no reply')})", 10)
+                zones = [page.evaluate("document.getElementById('z%d').textContent" % z)
+                         .split('\n') for z in range(3)]
+                live = page.evaluate(OPS_PIXEL % (0, 'x1 - 20'))
+                ended = page.evaluate(OPS_PIXEL % (2, 'px(3.001) + 3'))
+                quiet = page.evaluate(OPS_PIXEL % (3, 'x1 - 20'))
+        words = [[row.split() for row in zone] for zone in zones]
+        # Each zone's header counts its live rows; a row is its state's mark, the lane, the
+        # message, what the end said (the start's text left out), and the time taken.
+        self.assertEqual(words[0][0], ['Web', '1', 'in', 'progress'])
+        self.assertEqual(words[0][1][:6], ['◌', 'HTTP', 'GET', '/now', 'from',
+                                           '192.168.100.31'])
+        self.assertEqual(len(words[0]), 2)
+        self.assertEqual(words[1], [['Network', 'idle'],
+                                    ['✓', 'DNS', 'lookup', 'upstream.test', '192.168.100.1',
+                                     '14', 'ms'],
+                                    ['•', 'MDNS', 'vtr.local', 'announced']])
+        self.assertEqual(words[2], [['Time', 'idle'],
+                                    ['✗', 'NTP', 'query', '192.168.100.3', 'no', 'reply',
+                                     '20', 'ms']])
+        # The live request's bar runs to now in its lane's ink, whole; the ended lookup's
+        # is that ink at 0.3 over the track; DHCP's lane, with nothing, is the track.
+        self.assertEqual(live, [255, 0, 0, 255])
+        self.assertTrue(80 <= ended[1] <= 120 and ended[0] < 40 and ended[2] < 40, ended)
+        self.assertEqual(quiet, [32, 32, 32, 255])
+
     def shoot(self, image, timeout, at_rest=None):
         """What shoot_dashboard makes of IMAGE. AT_REST, (log lines, log class): the page
         never fills, and its time runs out once it is at rest so."""
@@ -286,15 +343,19 @@ class DashboardTest(unittest.TestCase):
 
     def test_the_log_needs_its_lines(self):
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
-                                    r'.*log "04 Live event log one one"$'):
+                                    r'.*log "05 Live event log one one"$'):
             self.shoot(Image(lines=['info one'] * (shots.LOG_LINES - 1)), 2,
                        (shots.LOG_LINES - 1, ''))
+
+    def test_the_operations_panel_needs_its_script(self):
+        with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: operations; '):
+            self.shoot(Image(files={'/waterfall.js': b'\n'}), 2, (3, ''))
 
     def test_a_log_stream_that_ends_is_stale_whatever_it_showed(self):
         image = Image()
         image.log_ends = True
         with self.assertRaisesRegex(RuntimeError, r'not filled after 2 s: log; its panels: '
-                                    r'.*log \(stale\) "04 Live event log boot GET /fail '
+                                    r'.*log \(stale\) "05 Live event log boot GET /fail '
                                     r'threw: 500 ntp"(;|$)'):
             self.shoot(image, 2, (3, 'stale'))
 

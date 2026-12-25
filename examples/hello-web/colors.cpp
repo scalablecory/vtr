@@ -81,13 +81,16 @@ constexpr std::string_view page_rules =
     "#m td:first-child{width:90px;color:var(--accent-text)}"
     "#l{max-height:180px;overflow:auto;margin:0;font:11px/1.9 monospace;color:var(--text-soft)}"
     ".stale{opacity:.45}#s .profile{white-space:normal;line-height:1.8;text-align:left}"
+    "#wc{width:100%;height:auto}.zones{display:grid;grid-template-columns:1fr 1fr;gap:12px}"
+    ".zones pre{margin:0;font:11px/1.8 monospace;overflow:hidden;color:var(--text-soft)}"
+    "#z0{grid-column:1/3}"
     "@media(max-width:600px){header,main{padding:20px 16px}section{padding:18px}"
     ".charts{flex-direction:column}#v td{font-size:11px}#v th{font-size:8px}}";
 
 // The properties the page uses, and only those.
 constexpr std::string_view properties =
     theme::css_sheet<colors, ground, surface, border, text, text_soft, text_faint, accent,
-                     on_accent, accent_text, second>;
+                     on_accent, accent_text, second, track, lane>;
 
 constexpr auto sheet = [] {
   std::array<char, properties.size() + 1 + page_rules.size()> out{};

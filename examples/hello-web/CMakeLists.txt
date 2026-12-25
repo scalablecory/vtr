@@ -46,6 +46,21 @@ inline constexpr std::string_view log_js = R\"vtrpage(@log_js_text@)vtrpage\";
 static_assert(log_js.size() <= 3584, \"log.js: at most 3,584 bytes (decision 0116)\");
 } // namespace hello_web
 " @ONLY)
+# The operations panel's script (12g j4): waterfall.js embedded as
+# <hello_web/waterfall_js.hpp> (hello_web::waterfall_js), served at /waterfall.js, bounded as
+# the page is. It draws the display's lanes and zones from the log panel's /log feed.
+set(waterfall_js ${CMAKE_CURRENT_SOURCE_DIR}/waterfall.js)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${waterfall_js})
+file(READ ${waterfall_js} waterfall_js_text)
+file(CONFIGURE OUTPUT ${CMAKE_CURRENT_BINARY_DIR}/generated/hello_web/waterfall_js.hpp CONTENT
+  "// Generated from examples/hello-web/waterfall.js by its CMakeLists.txt: edit the script.
+#pragma once
+#include <string_view>
+namespace hello_web {
+inline constexpr std::string_view waterfall_js = R\"vtrpage(@waterfall_js_text@)vtrpage\";
+static_assert(waterfall_js.size() <= 3584, \"waterfall.js: at most 3,584 bytes (decision 0116)\");
+} // namespace hello_web
+" @ONLY)
 include_directories(${CMAKE_CURRENT_BINARY_DIR}/generated)
 # Clock and chart script, separate from the styled page; the same response bound.
 set(dashboard_js ${CMAKE_CURRENT_SOURCE_DIR}/dashboard.js)
@@ -150,9 +165,11 @@ endif()
 
 # A test program (tests/events_app.cpp): the hosts' wiring hello.cpp does not reach, on the
 # Linux, simulated and UEFI hosts. An awaited route and a fetch, web::https on given credentials
-# and web::event_log, no web::ntp.
+# and web::event_log, no web::ntp. DISPLAY without web::zoned_display: the image's display
+# shows the log as text_grid's grid, the one image that does (hello_web_events_qemu checks
+# its pixels).
 vtr_app(NAME hello_web_events SOURCES tests/events_app.cpp DEPS tls tls-stream crypto x509 random
-  telemetry HOSTS linux sim uefi EVENT_LOG)
+  telemetry HOSTS linux sim uefi EVENT_LOG DISPLAY)
 if(TARGET hello_web_events_sim)
   # The twin: the awaited answers and throws, the fetcher's lookups and the TLS handshakes
   # in the event log; the live log at /log (sim/live_log_twin_test.cpp).
@@ -221,9 +238,17 @@ if(NOT VTR_FREESTANDING AND VTR_BUILD_TESTS AND VTR_URING_RUNS AND TARGET hello_
 endif()
 if(VTR_BUILD_TESTS AND TARGET hello_web_events)
   if(VTR_FREESTANDING)
+    # On a display (q35's VGA at 1280x800, AArch64's ramfb) the text grid's screendump is
+    # checked against the console's lines.
+    if(VTR_UEFI_ARCH STREQUAL "x86_64")
+      set(events_display VGA,xres=1280,yres=800)
+    else()
+      set(events_display ramfb)
+    endif()
     add_test(NAME hello_web_events_qemu COMMAND ${Python3_EXECUTABLE}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/events_qemu_test.py
-      $<TARGET_FILE_DIR:hello_web_events>/hello_web_events.img --arch ${VTR_UEFI_ARCH})
+      $<TARGET_FILE_DIR:hello_web_events>/hello_web_events.img --arch ${VTR_UEFI_ARCH}
+      --display ${events_display})
     set_tests_properties(hello_web_events_qemu PROPERTIES
       LABELS "netns;qemu;build-target:hello_web_events" TIMEOUT 60)
   endif()

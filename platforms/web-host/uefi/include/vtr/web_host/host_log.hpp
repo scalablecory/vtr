@@ -168,6 +168,7 @@ public:
     const std::string_view line = web_host::format_status(
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
         events_.ntp_status(now), v6, marks, screen_.columns());
+    screen_.show_busy(now);
     sink.status(screen_.without_requests(text, line.size()));
   }
 

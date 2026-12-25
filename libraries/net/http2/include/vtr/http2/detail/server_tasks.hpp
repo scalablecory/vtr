@@ -84,7 +84,13 @@ void server_connection<Stream, Timers, Handler, Storage>::answer_ended() noexcep
       continue;
     if (c.run.orphaned) { // reset while it ran: nothing to answer
       c.run.task.destroy();
-      c.clear();
+      if constexpr (tells_streams) {
+        const std::uint32_t id = c.id;
+        c.clear();
+        stream_done(id); // its reset is the stream's last frame
+      } else {
+        c.clear();
+      }
       continue;
     }
     if constexpr (streamed) {

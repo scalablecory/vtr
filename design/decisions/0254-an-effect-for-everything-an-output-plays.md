@@ -4,7 +4,7 @@
 - Date: 2026-12-25
 - Phase: 13d (section 6)
 - Governs: `examples/contour-windows/`, `hal/windows/audio-effect-windows/`,
-  `libraries/media/audio-effect/`
+  `libraries/media/audio-effect/`, `tools/winvm/`
 
 ## Context
 
@@ -57,8 +57,10 @@ choice. Neither way has been tried.
 
 **Risk 2: the effect pack.** It is Windows 11's own form of an effect that belongs to no
 sound card, so it is the only way found that works with any output, touches no vendor's
-key and is removed by Windows' own command. It is documented nowhere. Its form was read
-from the pack that Microsoft ships with Windows.
+key and is removed by Windows' own command. Its keys are named in a header of the SDK
+(audioenginebaseapo.h: the pack's schema, and for which outputs it is). How a pack is
+installed is documented nowhere: that was read from the pack that Microsoft ships with
+Windows.
 
 | if it turns out that | what settles it | then |
 |---|---|---|
@@ -83,15 +85,17 @@ there, by WASAPI's loopback, and plays it with Contour on the real output.
 
 ### The first experiment, on a virtual machine
 
-A plan only: nothing of it has run, and Hyper-V is not needed.
+Prepared, and not run: it waits for the Windows of step 2. `tools/winvm/` does steps 1 and
+3 to 10 by one command, but for spatial sound, which a person has to switch on. Hyper-V is
+not needed.
 
 | | step | needs |
 |---|---|---|
 | 1 | A virtual machine in QEMU, with a sound card whose output goes into a WAV file on this machine. Nothing sounds on the PC, and the file is what we measure | nothing new: the installed QEMU has `intel-hda`, `hda-output` and the `wav` driver, and `/dev/kvm` is there. Hyper-V has no sound card of its own; its sound goes through remote desktop to the PC's own output |
 | 2 | Windows 11 Enterprise, 26H2, the evaluation of 90 days. Its licence allows a test, and no use beyond that | **the owner:** Microsoft's page says to register before the download, and that a Microsoft account is required. An 8.2 GB download; about 64 GB of disk (general knowledge), and 740 GB are free. Below: what else there is |
-| 3 | Setup without a TPM | the setup's check switched off inside the virtual machine (`BypassTPMCheck` in the registry's `LabConfig`). It is widely known, and Microsoft does not document it. The clean way is `swtpm`, **an installation on this machine** |
+| 3 | Setup with a TPM 2.0 | `swtpm`, installed on 2026-12-25 with the owner's leave. The setup's check stays on |
 | 4 | A snapshot. Then a tone at 0 dB recorded without any effect, and a list of the audio keys and the driver store: the state that a removal must come back to | the card working with Windows' own driver, to be seen at once |
-| 5 | An effect that only turns the sound down by 6 dB, so that a recording shows it, signed with a certificate made for this. On Windows as it is: no test mode, and Secure Boot on if QEMU's firmware can have Microsoft's keys (not checked) | a script that signs, with `signtool` and `makecat` of the SDK. The certificate stays in the virtual machine |
+| 5 | An effect that only turns the sound down by 6 dB, so that a recording shows it, signed with a certificate made for this. On Windows as it is: no test mode, and Secure Boot on: QEMU's firmware has Microsoft's keys, starts what they signed and refuses the rest | a script that signs, with `signtool` and `makecat` of the SDK. The certificate stays in the virtual machine |
 | 6 | If it is refused: Secure Boot off, `bcdedit /set testsigning on`, restart, and again | Windows' "Test Mode", in the virtual machine only |
 | 7 | Steps 5 and 6 with the pack and an EFX; then the pack and an MFX; then an extension INF for this card. For each: does a vendor's effect that was on the output before still work beside ours, or does ours take its place? | three INF files, and a second effect of ours in the vendor's part. The removal of each is written before its installation |
 | 8 | For the one that works: a knob from a program without administrator rights; 5.1; spatial sound, if the card offers it; a 0 dB bass with +5 dB, to see what Windows' limiter does with it (item 10). The last one at full volume **and at a lowered one**: where the sound card does its own volume, Windows' limiter comes before it and may work at any setting (general knowledge) | the settings of item 11, in a first form |
@@ -115,16 +119,35 @@ and none was found that is clean:
   and the licence forbids to "work around any technical restrictions". Whether switching
   the check off is that, we do not judge; with `swtpm` the question does not arise.
 
-**The one question for the owner:** may we make a Windows 11 virtual machine on this PC
-for it, in test mode inside if need be, with the evaluation that they register for and
-download, and with `swtpm` installed in the Linux part of this PC? It changes no sound
-setting of the PC, and is deleted afterwards.
+**The question to the owner** (2026-12-25): "May I install `swtpm` in WSL and set up a
+temporary Windows 11 test machine with a local account from that ISO, using test mode
+inside it if needed?" **Their answer** (the same day): "yes you may create a windows test
+image". Claude's reading: this covers the virtual machine and nothing on the PC itself.
+They register for the evaluation and download it.
+
+**What was shown without a Windows** (2026-12-25, `winvm.py prove` and `on_windows.py`):
+
+- The firmware runs with Secure Boot in its protected mode, also inside WSL. It started a
+  program that Microsoft signed and refused one that nobody did, and started that one with
+  Secure Boot off.
+- It measures its start into the TPM, and a Linux in the machine finds a TPM 2.0.
+- A tone of -12 dB, played on the sound card's own registers, is at -12.0 dB in the file.
+- Files go in and out by a USB stick's image, a snapshot comes back, and there is no
+  network.
+- The answer file has only settings that Microsoft documents, each where it may stand.
+- Windows' own reader reads the INF files as they were meant, `makecat` makes their
+  catalogues, and PowerShell parses the scripts. The toolchain has no checker for drivers
+  (`infverif` comes with another kit), so whether Windows takes the files is open.
+
+**What may still go wrong at the start:** that the setup asks something although the
+answer file has it, since the machine has no network; and that a pack has to be chosen by
+hand in the sound settings, of which the machine then takes pictures.
 
 ### How an effect gets onto an output with another vendor's driver
 
 | way | what it touches | on Windows 11 | removal |
 |---|---|---|---|
-| **Effect pack**: an extension INF on the computer itself (`COMPUTER\Generic`) adds a software component of class AudioProcessingObject, whose `EffectPackRegistration` key names the effect and the kinds of output it is for | its own keys only | Microsoft ships Voice Clarity so. Not documented; whether others may, and whether a pack may hold an EFX, has no source (Microsoft's holds a mode effect) | `pnputil /delete-driver oem<N>.inf /uninstall` |
+| **Effect pack**: an extension INF on the computer itself (`COMPUTER\Generic`) adds a software component of class AudioProcessingObject, whose `EffectPackRegistration` key names the effect and the kinds of output it is for | its own keys only | Microsoft ships Voice Clarity so. Its keys are in a header of the SDK, its installation is not documented; whether others may, and whether a pack may hold an EFX, has no source (Microsoft's holds a mode effect) | `pnputil /delete-driver oem<N>.inf /uninstall` |
 | **Extension INF beside the driver** [1, 2]: Microsoft's documented way. It may come from another company than the driver | the device's own effect keys, through the driver installation | supported. The INF must name the hardware or compatible IDs of the sound card, so a listener with another card needs another INF, and each needs a signed catalogue | the same command; the base driver stays |
 | **Writing the output's `FxProperties` key**, as Equalizer APO documents of itself [7] | keys of the vendor's driver, which belong to TrustedInstaller; the program takes them over | works by accident ("not officially supported by Microsoft" [8]): every reinstallation of the driver, and some Windows updates, undo it. Needs a restart of the audio service | the old values, the old owner and the old rights of each key must have been saved, and may be out of date |
 | **A virtual sound card** in front of the real one | a kernel driver, and the default output | works, but it is another device, with its own delay, and a kernel driver's signature | the driver's |
@@ -490,14 +513,11 @@ not change while the format is locked. Every method that takes a pointer answers
 which calls it as Windows would. **Windows itself has never loaded it**, and nobody has
 heard it on an output.
 
-**What we need from you:** a yes to a Windows 11 in a virtual machine on this PC, to find
-out whether Windows takes it. For that:
-
-- you register at Microsoft for the free 90-day test version of Windows 11 Enterprise,
-  with a Microsoft account, and download it (8.2 GB);
-- about 64 GB of disk, until the test is over;
-- one small program, `swtpm`, installed in the Linux part of this PC. It stands in for the
-  security chip that Windows 11 asks for.
+**What we need from you:** the free 90-day test version of Windows 11 Enterprise, for
+which you register at Microsoft, with a Microsoft account, and which you download (8.2
+GB). You have said yes to the virtual machine in which we find out whether Windows takes
+Contour. It is prepared, and starts when the file is there. It takes up to 80 GB of disk
+until the test is over.
 
 No sound setting of your PC changes, and nothing plays aloud.
 

@@ -49,7 +49,10 @@ instead of only at reviews.
   phase file; an accepted decision's status changes in its record.
 - **Report to the owner in plain terms** after each merge: what landed, measured; what is
   left; what is running. Every decision that is the owner's is a question, with a
-  recommendation.
+  recommendation. One about a deviation carries the RFC's own strongest sentence, which the
+  lead looks up in the RFC and not in the worker's record: an answer to a question that
+  leaves a MUST out does not cover it, and has to be asked again. Guides and plan lines
+  that depend on the answer are written after it.
 
 ## 1. The brief
 

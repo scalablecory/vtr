@@ -171,6 +171,10 @@ public:
   void write(const log::record& rec) noexcept;
   // Sets the status bar's text (its left part).
   void status(std::string_view text) noexcept;
+  // Sets the share of the core's time spent outside its idle wait, as a percentage (at most
+  // 100, a larger value taken as 100), drawn beside the operations in flight; a sink never
+  // given one draws none (a host that cannot measure it shows nothing, never 0).
+  void busy(std::uint8_t percent) noexcept;
   // From `since` on, start times show UTC, as log_sink::set_utc_offset.
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     clock_.set(utc_minus_monotonic, false, since);
@@ -302,6 +306,8 @@ private:
   log::line_clock<true> clock_; // the start times; changed by the setters
   char status_[160];
   std::uint8_t status_used_ = 0;
+  static constexpr std::uint8_t no_busy = 0xff;
+  std::uint8_t busy_ = no_busy; // the busy share (busy()), or no_busy: never given
   std::uint32_t status_columns_ = 0;
   std::uint32_t lines_made_ = 0;     // every line made, for their order
   std::uint32_t live_ = 0;           // lines live now

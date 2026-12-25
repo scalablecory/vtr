@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Tones into WAV files, and how loud a tone is in a recording.
+
+    python3 -I tools/winvm/wave.py RECORDING.wav HERTZ...
+
+The recording comes out of the virtual machine, so nothing in it is believed: a header that is
+wrong is refused, and a recording that was cut off is read as far as it goes. 16-bit whole
+numbers only. A level is in dB of full scale: a sine that reaches full scale has 0 dB.
+"""
+import array
+import math
+from pathlib import Path
+import struct
+import sys
+
+WINDOW_S = 0.1
+MOST_BYTES = 200 << 20  # 18 minutes of stereo
+SILENT = -120.0
+
+
+class NoSound(Exception):
+    """The file is not a recording that can be read."""
+
+
+def tone(path, hertz, decibels, seconds, rate=48000, channels=2, only=None):
+    """A sine with 10 ms of fade at both ends. `only` is the one channel that has it."""
+    top = 32767 * 10 ** (decibels / 20)
+    count = round(seconds * rate)
+    fade = rate // 100
+    samples = array.array('h')
+    for at in range(count):
+        shape = min(1.0, at / fade, (count - 1 - at) / fade)
+        value = round(top * shape * math.sin(2 * math.pi * hertz * at / rate))
+        samples.extend(value if only in (None, channel) else 0 for channel in range(channels))
+    data = samples.tobytes()
+    if channels <= 2:
+        form = struct.pack('<HHIIHH', 1, channels, rate, rate * channels * 2, channels * 2, 16)
+    else:  # which loudspeaker is which; 0x3F is 5.1
+        places = {6: 0x3F, 8: 0x63F}[channels]
+        form = struct.pack('<HHIIHHHHI', 0xFFFE, channels, rate, rate * channels * 2,
+                           channels * 2, 16, 22, 16, places)
+        form += bytes.fromhex('0100000000001000800000aa00389b71')  # whole numbers
+    body = b'WAVEfmt ' + struct.pack('<I', len(form)) + form
+    body += b'data' + struct.pack('<I', len(data)) + data
+    Path(path).write_bytes(b'RIFF' + struct.pack('<I', len(body)) + body)
+
+
+def read(path):
+    """(rate, channels), each channel an array of whole numbers."""
+    path = Path(path)
+    if path.stat().st_size > MOST_BYTES:
+        raise NoSound('too long')
+    raw = path.read_bytes()
+    if len(raw) < 12 or raw[:4] != b'RIFF' or raw[8:12] != b'WAVE':
+        raise NoSound('no WAV file')
+    at, form = 12, None
+    while at + 8 <= len(raw):
+        name, size = raw[at:at + 4], int.from_bytes(raw[at + 4:at + 8], 'little')
+        at += 8
+        if name == b'fmt ':
+            if size < 16 or at + size > len(raw):
+                raise NoSound('its format is cut off')
+            kind, channels, rate, _, frame, bits = struct.unpack_from('<HHIIHH', raw, at)
+            # QEMU says 4 bytes a frame also when there are six channels.
+            if kind not in (1, 0xFFFE) or bits != 16 or not 1 <= channels <= 8 \
+                    or frame not in (2 * channels, 4) or not 8000 <= rate <= 192000:
+                raise NoSound('a format that is not expected')
+            form = rate, channels
+        elif name == b'data':
+            if form is None:
+                raise NoSound('sound before its format')
+            rate, channels = form
+            # QEMU writes the size at its end only: 0 stands there if it was killed.
+            end = min(at + size, len(raw)) if size else len(raw)
+            samples = array.array('h')
+            samples.frombytes(raw[at:at + (end - at) // (2 * channels) * 2 * channels])
+            if sys.byteorder == 'big':
+                samples.byteswap()
+            return rate, [samples[channel::channels] for channel in range(channels)]
+        at += size + size % 2
+    raise NoSound('no sound in it')
+
+
+def _window(samples, begin, count, hertz, rate):
+    """The amplitude of `hertz` in a window, and the RMS of everything in it."""
+    turn = 2 * math.pi * hertz / rate
+    twice_cos = 2 * math.cos(turn)
+    one = two = energy = 0.0
+    for sample in samples[begin:begin + count]:
+        one, two = sample + twice_cos * one - two, one
+        energy += sample * sample
+    power = one * one + two * two - twice_cos * one * two
+    return 2 * math.sqrt(max(power, 0.0)) / count, math.sqrt(energy / count)
+
+
+def decibels(amplitude):
+    return max(SILENT, 20 * math.log10(amplitude / 32767)) if amplitude > 0 else SILENT
+
+
+def level(samples, rate, hertz):
+    """How loud the tone is where it plays, how much of the sound is something else, and for how
+    long it plays: {'db', 'rest_db', 'seconds'}, or None if it does not play.
+
+    A window belongs to the tone if more than half of its energy is the tone's. The level is the
+    median of these windows, so that neither the begin nor a gap counts. `rest_db` is what is
+    not the tone, against the tone: harmonics of something that limits, and noise.
+    """
+    # Whole periods, so that the tone does not leak out of its window.
+    count = round(round(WINDOW_S * hertz) * rate / hertz)
+    found = []
+    for begin in range(0, len(samples) - count + 1, count):
+        if max(samples[begin:begin + count:16], default=0) == 0:
+            continue
+        amplitude, rms = _window(samples, begin, count, hertz, rate)
+        own = amplitude / math.sqrt(2)
+        if amplitude > 3 and own * own > 0.5 * rms * rms:
+            rest = math.sqrt(max(rms * rms - own * own, 0.0))
+            found.append((amplitude, decibels(rest * math.sqrt(2)) - decibels(amplitude)))
+    if not found:
+        return None
+    found.sort()
+    middle = found[len(found) // 2]
+    rests = sorted(rest for _, rest in found)
+    return {'db': round(decibels(middle[0]), 2), 'rest_db': round(rests[len(rests) // 2], 1),
+            'seconds': round(len(found) * count / rate, 1)}
+
+
+def levels(path, tones):
+    """{hertz: [level of each channel]}"""
+    rate, channels = read(path)
+    return {hertz: [level(samples, rate, hertz) for samples in channels] for hertz in tones}
+
+
+def main(argv):
+    if len(argv) < 2:
+        sys.exit(__doc__.split('\n\n')[1].strip())
+    for hertz, found in levels(argv[0], [int(text) for text in argv[1:]]).items():
+        print(f'{hertz} Hz:', '; '.join(
+            'not there' if one is None else
+            f'{one["db"]} dB for {one["seconds"]} s, the rest {one["rest_db"]} dB'
+            for one in found))
+
+
+if __name__ == '__main__':
+    main(sys.argv[1:])

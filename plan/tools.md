@@ -2386,6 +2386,14 @@ Done:
   lines, each lane's bars per sub-row and its "+N", or the best frame, through
   `screen_text`; a flat trial retake was committed before anyone counted its bars. (12g
   display, 2026-12-24.)
+- [ ] **K15.** `screenshots.py` checks the GIF's size cap against the trial's bytes per
+  frame before the committed capture, or lengthens `--interval` to fit, instead of
+  refusing after it: a capture at 0.33 s was lost at 1,011,442 bytes. (alog4, 2026-12-25.)
+- [ ] **K16.** `screen_text.py --gif FILE --frames LIST` reads frames of a committed GIF,
+  and `--expect FILE --diff` compares a frame with expected text. (alog4, 2026-12-25.)
+- [ ] **K17.** `readme_image.py sources --write` rewrites the showcase's source blocks;
+  `measure` without `--build` read a stale build in the main tree at a merge and gave a
+  109 KB drift (see K61). (alog4, 2026-12-25.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
@@ -2658,6 +2666,10 @@ Done:
   charconv CCV fixes self-review, 2026-12-15.)
 - [ ] **N20.** A script that prints a log template's width on the console, with the prefix
   and its fields at their widest. (From the mDNS address-line self-review, 2026-12-16.)
+- [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
+  sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
+  an example links: both were found by hand, five rebuilds of one example. (12l usage7,
+  2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the
@@ -2670,6 +2682,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N76.** From the self-review of the `.local` names (2026-12-25): a script in
+  `tools/compliance/`, given an RFC's number and a word, prints each sentence that has the
+  word and a MUST, SHOULD or MAY, with its section; and `compliance.py` names the sections
+  with such a sentence that no row of the matrix cites. Today a MUST without a row is
+  reported by nothing, and one was missing from a question to the owner.
 - [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
   is done: its `release` step did already, once a component has more than three files, and a
   test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
