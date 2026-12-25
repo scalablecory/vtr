@@ -55,10 +55,12 @@ sessions and cross-origin rules as filters; HTTP caching last.
         entries and the open speed item below, as a pure move in its own commit. `json`
         keeps only its number grammar (no leading zeros, no `+`, no `inf`, `nan` or hex)
         and calls `charconv` for the value.
-  - [ ] A double near the ends of the range or subnormal takes up to 4.4 µs to read
-        (about 0.9 µs a byte, "8e294") and 21 to 31 µs to write (`charconv`'s README,
-        "Known hazards"): a faster path (Eisel-Lemire before the decimal, Ryu-style
-        shortest digits) if a peer's body of such numbers matters.
+  - [x] The time to read or write a double hardly depends on the number (decision 0253,
+        item 8): Lemire's method before the decimal, Schubfach for the shortest digits, on
+        one table of 840 bytes. All 685 powers and the old results are checked against
+        exact arithmetic (`charconv_exact_oracle`).
+    - [ ] `charconv_bench` and `json_bench`'s body of "8e307" on a quiet machine, both
+          before and after: the README's numbers for doubles were taken at a load of 9.
   - [x] The API: integers of every width to and from decimal text (range errors as
         values); text to double, correctly rounded; double to its shortest round-trip
         text; double to fixed precision (a given number of fraction digits, correctly

@@ -5,9 +5,10 @@
 - `loudness`: ITU-R BS.1770-6 in LUFS while a sound plays, at 8 to 192 kHz, with
   `surround_5_1` and `surround_7_1` for more channels than two. Its low-pass above 48 kHz
   works on several samples at once and leaves out the taps that are 0.
-  Usage guide unchanged: the low-pass is faster, and nothing that a caller writes or reads
-  is different.
-- `true_peak`: the peak between the samples, and `frame_peak`, the same for each frame.
+  Usage guide unchanged: the low-pass and `true_peak` are faster, and nothing that a caller
+  writes or reads is different.
+- `true_peak`: the peak between the samples, and `frame_peak`, the same for each frame. Its
+  sums are made for several samples at once.
 - `meter<N>`: the measurements of `processor` in an object that holds its memory and takes
   whole blocks; `reading` has `peak_db()` and `rms_db()`, which end at -120.
 - `error` is in `error.hpp`, which `meter.hpp` includes, has four more values and an error

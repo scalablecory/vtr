@@ -169,3 +169,8 @@ does not need the lock.
 
 A number goes into the component's README with the date, the machine, the load, the
 preset and the command that produced it. A claim without them is not recorded.
+
+Before it goes in, divide the rows that belong together (two rates, two sizes, two forms of
+one call). A ratio that the work does not explain is looked into in the same turn, and a
+reason written beside it is a guess until it is counted: twice the samples for 56 times the
+time stood in a table with a plausible reason.

@@ -1,18 +1,25 @@
 // `to_double`: a number's text as the nearest double (floating.hpp).
 //
-// Short path (Clinger 1990): at most 19 significant digits whose integer is at most 2^53,
-// and a decimal exponent within the exactly representable powers of ten (10^0 to 10^22):
-// one IEEE multiplication or division of two exact doubles, which rounds correctly.
-// Every other number goes through the decimal (decimal.hpp): scale it by powers of two
-// into [1/2, 1), then take 53 bits rounded to nearest, ties to even. First with the
-// decimal kept to `first_attempt_digits`: each dropped digit only lowers the value, by
-// under 10^-57 of it over a whole conversion, so the result is the exact one unless the
-// bits past the 53rd are just under a half (`near_half`). Only then, again with every
-// digit (up to `decimal::capacity`), which is exact. A text whose first attempt is
-// undecided agrees with a midpoint between two doubles to about 54 significant digits.
+// The first 19 significant digits and an exponent are read into integers. A number that
+// people write ("12.25") then takes one division (`short_value`); for any other
+// `nearest_bits` rounds them (detail/powers.hpp). That is the whole answer when the text
+// has no more digits. When digits other than zero were left out, the number lies between
+// the 19 digits and the same digits plus one in the last place: if both round to the same
+// double, so does the number. Else, for about one long text in a thousand, it goes through
+// the decimal (decimal.hpp).
+//
+// The decimal: scale it by powers of two into [1/2, 1), then take 53 bits rounded to
+// nearest, ties to even. First with the decimal kept to `first_attempt_digits`: each
+// dropped digit only lowers the value, by under 10^-57 of it over a whole conversion, so
+// the result is the exact one unless the bits past the 53rd are just under a half
+// (`near_half`). Only then, again with every digit (up to `decimal::capacity`), which is
+// exact. A text whose first attempt is undecided agrees with a midpoint between two
+// doubles to about 54 significant digits.
 #include <bit>
-#include <cstring>
+#include <iterator>
+#include <optional>
 #include <vtr/charconv/detail/decimal.hpp>
+#include <vtr/charconv/detail/powers.hpp>
 #include <vtr/charconv/floating.hpp>
 
 namespace vtr::charconv {
@@ -20,144 +27,108 @@ namespace {
 
 constexpr bool is_digit(char c) noexcept { return c >= '0' && c <= '9'; }
 
-// Whether `text` is the whole of floating.hpp's grammar:
+// The most significant digits that always fit in 64 bits.
+constexpr int kept_digits = 19;
+
+// The counts of digits saturate here, and the exponent stops growing once it reaches it
+// (ending under ten times it), so no int overflows ("1e99999999999"). Below it every count
+// is exact: a text whose counts reach it is over 100 MB, and the README states the limit.
+constexpr int exponent_clamp = 100'000'000;
+
+// What a text says. The value is `significand` * 10^`exponent`, or a little more when
+// `more_digits`; then the significand has all of `kept_digits`.
+struct parsed {
+  std::uint64_t significand = 0;
+  int exponent = 0;
+  bool negative = false;
+  bool more_digits = false; // digits other than zero were left out
+};
+
+// Reads the whole of `text`; whether it is floating.hpp's grammar:
 // `-?(D+(\.D*)?|\.D+)([eE][+-]?D+)?`.
-bool valid_text(std::string_view text) noexcept {
-  std::size_t at = 0;
+bool parse(std::string_view text, parsed& out) noexcept {
   const std::size_t size = text.size();
-  const auto digits = [&] { // how many, from `at`
+  std::size_t at = 0;
+  int kept = 0;                            // significant digits in the significand
+  int point = 0;                           // the exponent that the point's place gives
+  const auto digits = [&](bool fraction) { // whether there is one at least
     const std::size_t start = at;
-    while (at < size && is_digit(text[at]))
-      ++at;
-    return at - start;
+    for (; at < size && is_digit(text[at]); ++at) {
+      const int digit = text[at] - '0';
+      if (kept < kept_digits) {
+        out.significand = out.significand * 10 + static_cast<unsigned>(digit);
+        kept += out.significand != 0 ? 1 : 0; // a leading zero is not significant
+        point -= fraction && point > -exponent_clamp ? 1 : 0;
+      } else {
+        out.more_digits |= digit != 0;
+        point += !fraction && point < exponent_clamp ? 1 : 0;
+      }
+    }
+    return at != start;
   };
-  if (at < size && text[at] == '-')
+  if (at < size && text[at] == '-') {
+    out.negative = true;
     ++at;
-  std::size_t mantissa_digits = digits();
+  }
+  bool any = digits(false);
   if (at < size && text[at] == '.') {
     ++at;
-    mantissa_digits += digits();
+    any |= digits(true);
   }
-  if (mantissa_digits == 0)
+  if (!any)
     return false;
+  int exponent = 0;
   if (at < size && (text[at] == 'e' || text[at] == 'E')) {
     ++at;
+    const bool down = at < size && text[at] == '-';
     if (at < size && (text[at] == '+' || text[at] == '-'))
       ++at;
-    if (digits() == 0)
+    const std::size_t start = at;
+    for (; at < size && is_digit(text[at]); ++at)
+      if (exponent < exponent_clamp)
+        exponent = exponent * 10 + (text[at] - '0');
+    if (at == start)
       return false;
+    if (down)
+      exponent = -exponent;
   }
+  out.exponent = point + exponent;
   return at == size;
 }
 
 // IEEE 754 binary64.
 constexpr int mantissa_bits = 52;
-constexpr int exponent_bits = 11;
 constexpr int bias = -1023;
-
-// 10^0 to 10^22, each exact in binary64.
-constexpr double exact_powers[] = {1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,
-                                   1e8,  1e9,  1e10, 1e11, 1e12, 1e13, 1e14, 1e15,
-                                   1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22};
+constexpr int max_biased = 2047;
+constexpr std::uint64_t infinity = std::uint64_t{max_biased} << mantissa_bits;
 
 // How far to shift so the decimal point moves by at most `digits` places (2^n < 10^n):
 // the table up to 8 digits, then 3 bits a digit (8^n < 10^n), at most `max_shift` bits
 // at once. Each shift is a pass over every digit, so the largest safe shift sets the
-// exact path's cost near the ends of the range (README, "Known hazards").
+// decimal's cost near the ends of the range (README, "Known hazards").
 constexpr int powers_of_two[] = {1, 3, 6, 9, 13, 16, 19, 23, 26};
 int scaling_shift(int digits) noexcept {
   if (digits < static_cast<int>(std::size(powers_of_two)))
     return powers_of_two[digits];
   return digits < detail::decimal::max_shift / 3 ? 3 * digits : detail::decimal::max_shift;
 }
-// The counts of leading zeros and of digits saturate here, and the exponent stops growing
-// once it reaches it (ending under ten times it), so no int overflows ("1e99999999999").
-// Below it every count is exact: a text whose counts reach it is over 100 MB, and the
-// README states the limit.
-constexpr int exponent_clamp = 100'000'000;
 
-double from_bits(std::uint64_t bits) noexcept { return std::bit_cast<double>(bits); }
-
-// The short path's view of a number: value = significand * 10^exponent when it has at
-// most 19 significant digits.
-struct parsed {
-  std::uint64_t significand = 0; // the first 19 significant digits
-  int significant_digits = 0;    // all of them, leading zeros excluded
-  int exponent = 0;              // of the significand, as an integer of all the digits
-};
-
-// The exponent part of a validated number ("e-12", or empty for none), no longer growing
-// once it reaches exponent_clamp.
-int read_exponent(std::string_view part) noexcept {
-  if (part.empty())
-    return 0;
-  std::size_t at = 1; // past 'e' or 'E'
-  const bool negative = part[at] == '-';
-  if (part[at] == '+' || part[at] == '-')
-    ++at;
-  int exponent = 0;
-  for (; at < part.size(); ++at)
-    if (exponent < exponent_clamp)
-      exponent = exponent * 10 + (part[at] - '0');
-  return negative ? -exponent : exponent;
-}
-
-// The digits of `text` (already validated) into `dec`, and the short path's view of them.
-parsed read_digits(std::string_view text, detail::decimal& dec) noexcept {
-  parsed view;
-  std::size_t at = 0;
-  if (text[at] == '-') {
-    dec.negative = true;
-    ++at;
-  }
-  bool saw_point = false;
-  int fraction_digits = 0; // significant or trailing digits after the point
-  for (; at < text.size(); ++at) {
-    const char c = text[at];
-    if (c == '.') {
-      saw_point = true;
-      dec.dp = view.significant_digits;
-      continue;
-    }
-    if (!is_digit(c))
+// The significant digits of a parsed text into `dec`, up to its limit. `exponent` is that
+// of `parsed`, for a text that has more than `kept_digits`.
+void read_digits(std::string_view text, int exponent, detail::decimal& dec) noexcept {
+  dec.nd = 0;
+  dec.dp = exponent + kept_digits;
+  dec.truncated = false;
+  for (const char c : text) {
+    if (c == 'e' || c == 'E')
       break;
-    if (saw_point && fraction_digits < exponent_clamp)
-      ++fraction_digits;
-    if (c == '0' && view.significant_digits == 0) { // a leading zero
-      if (dec.dp > -exponent_clamp)
-        --dec.dp;
+    if (!is_digit(c) || (c == '0' && dec.nd == 0)) // the sign, the point, a leading zero
       continue;
-    }
-    if (view.significant_digits < 19)
-      view.significand = view.significand * 10 + static_cast<std::uint64_t>(c - '0');
-    if (view.significant_digits < exponent_clamp)
-      ++view.significant_digits;
     if (dec.nd < dec.limit)
       dec.digits[dec.nd++] = static_cast<std::uint8_t>(c - '0');
     else if (c != '0')
       dec.truncated = true;
   }
-  if (!saw_point)
-    dec.dp = view.significant_digits;
-  const int exponent = read_exponent(text.substr(at));
-  dec.dp += exponent;
-  // value = digits-as-integer * 10^(exponent - fraction digits); trailing zeros of the
-  // fraction are part of the integer, which is fine (the short path checks the size).
-  view.exponent = exponent - fraction_digits;
-  return view;
-}
-
-// Whether `p` takes the short path, and its value if so.
-bool short_path(const parsed& p, bool negative, double& out_value) noexcept {
-  constexpr std::uint64_t max_exact = std::uint64_t{1} << 53;
-  if (p.significant_digits > 19 || p.significand > max_exact)
-    return false;
-  if (p.exponent < -22 || p.exponent > 22)
-    return false;
-  auto value = static_cast<double>(p.significand);
-  value = p.exponent >= 0 ? value * exact_powers[p.exponent] : value / exact_powers[-p.exponent];
-  out_value = negative ? -value : value;
-  return true;
 }
 
 // The decimal kept on the first attempt, and how close to a half (10^-half_window) its
@@ -188,21 +159,12 @@ bool near_half(const detail::decimal& dec) noexcept {
   return true;
 }
 
-// What to_bits found.
-enum class bits_outcome : std::uint8_t { found, overflow, undecided };
-
-// The decimal to binary64 bits. `undecided` only when digits were dropped (`limit` under
-// `capacity`) and the rounding is too close to call.
-bits_outcome to_bits(detail::decimal& dec, std::uint64_t& out_bits) noexcept {
+// The decimal to binary64 bits, or an infinity's; false when digits were dropped (`limit`
+// under `capacity`) and the rounding is too close to call. The decimal is not zero, and
+// its value is between half the least subnormal and 2^1024, nearly: `to_double` asks only
+// about a number that is near the middle of two that `nearest_bits` gave.
+bool to_bits(detail::decimal& dec, std::uint64_t& out_bits) noexcept {
   int exponent = 0;
-  std::uint64_t mantissa = 0;
-  const std::uint64_t sign = dec.negative ? std::uint64_t{1} << 63 : 0;
-  if (dec.nd == 0 || dec.dp < -330) { // zero, or under half the smallest subnormal
-    out_bits = sign;
-    return bits_outcome::found;
-  }
-  if (dec.dp > 310)
-    return bits_outcome::overflow;
   // Scale into [1/2, 1).
   while (dec.dp > 0) {
     const int n = scaling_shift(dec.dp);
@@ -220,51 +182,65 @@ bits_outcome to_bits(detail::decimal& dec, std::uint64_t& out_bits) noexcept {
     dec.shift(-n);
     exponent += n;
   }
-  constexpr int max_biased = (1 << exponent_bits) - 1;
-  if (exponent - bias >= max_biased)
-    return bits_outcome::overflow; // the exact value is no lower
   dec.shift(1 + mantissa_bits);
   if (dec.limit < detail::decimal::capacity && near_half(dec))
-    return bits_outcome::undecided;
-  mantissa = dec.rounded_integer();
-  if (mantissa == std::uint64_t{2} << mantissa_bits) { // rounding carried out a bit
-    mantissa >>= 1;
-    ++exponent;
-    if (exponent - bias >= max_biased)
-      return bits_outcome::overflow;
+    return false;
+  // The significand's first bit is not stored: it adds one to an exponent one too low. A
+  // subnormal has no such bit, and rounding up to 2^53 carries into the exponent, up to
+  // the infinity's.
+  out_bits =
+      (static_cast<std::uint64_t>(exponent - bias - 1) << mantissa_bits) + dec.rounded_integer();
+  return true;
+}
+
+// The bits of a text whose first digits did not decide them, without its sign. Out of
+// line: only it needs the decimal's 820 bytes of stack.
+[[gnu::noinline]] std::uint64_t exact_bits(std::string_view text, int exponent) noexcept {
+  detail::decimal dec;
+  std::uint64_t bits = 0;
+  dec.limit = first_attempt_digits;
+  read_digits(text, exponent, dec);
+  if (!to_bits(dec, bits)) { // again, with every digit
+    dec.limit = detail::decimal::capacity;
+    read_digits(text, exponent, dec);
+    (void)to_bits(dec, bits);
   }
-  if ((mantissa & (std::uint64_t{1} << mantissa_bits)) == 0)
-    exponent = bias; // subnormal or zero
-  out_bits = sign | (mantissa & ((std::uint64_t{1} << mantissa_bits) - 1)) |
-             (static_cast<std::uint64_t>(exponent - bias) << mantissa_bits);
-  return bits_outcome::found;
+  return bits;
+}
+
+// The value of a number with few digits (Clinger 1990), or no value: a significand and a
+// power of five that a double both holds exactly are multiplied or divided once, which
+// rounds correctly, and then scaled by a power of two, which is exact.
+std::optional<double> short_value(const parsed& number) noexcept {
+  constexpr std::uint64_t max_exact = std::uint64_t{1} << (mantissa_bits + 1);
+  constexpr int greatest = 22; // 5^22 is under 2^53
+  if (number.more_digits || number.significand > max_exact || number.exponent < -greatest ||
+      number.exponent > greatest)
+    return std::nullopt;
+  const int power = number.exponent < 0 ? -number.exponent : number.exponent;
+  const auto five = static_cast<double>(detail::powers_of_five[static_cast<unsigned>(power)]);
+  const auto scale = std::bit_cast<double>(static_cast<std::uint64_t>(number.exponent - bias)
+                                           << mantissa_bits); // 2^exponent
+  const auto value = static_cast<double>(number.significand);
+  const double result = (number.exponent < 0 ? value / five : value * five) * scale;
+  return number.negative ? -result : result;
 }
 
 } // namespace
 
 std::expected<double, error> to_double(std::string_view text) noexcept {
-  if (!valid_text(text))
+  parsed number;
+  if (!parse(text, number))
     return std::unexpected(error::invalid);
-  detail::decimal dec;
-  dec.limit = first_attempt_digits;
-  const parsed p = read_digits(text, dec);
-  double value = 0;
-  if (short_path(p, dec.negative, value))
-    return value;
-  std::uint64_t bits = 0;
-  bits_outcome outcome = to_bits(dec, bits);
-  if (outcome == bits_outcome::undecided) { // again, with every digit
-    dec.nd = 0;                             // not dec = {}, which would clear every digit
-    dec.dp = 0;
-    dec.limit = detail::decimal::capacity;
-    dec.negative = false;
-    dec.truncated = false;
-    (void)read_digits(text, dec);
-    outcome = to_bits(dec, bits);
-  }
-  if (outcome == bits_outcome::overflow)
+  if (const std::optional<double> value = short_value(number))
+    return *value;
+  std::uint64_t bits = detail::nearest_bits(number.significand, number.exponent, detail::binary64);
+  if (number.more_digits &&
+      bits != detail::nearest_bits(number.significand + 1, number.exponent, detail::binary64))
+    bits = exact_bits(text, number.exponent);
+  if (bits == infinity)
     return std::unexpected(error::out_of_range);
-  return from_bits(bits);
+  return std::bit_cast<double>(bits | std::uint64_t{number.negative} << 63);
 }
 
 } // namespace vtr::charconv

@@ -9,10 +9,10 @@ They need no operating system and no heap, which is what they were written for: 
 program without an operating system `<charconv>` does not even compile, not for whole
 numbers either.
 
-On Linux the standard library's are faster: hardly for `12.50`, over ten times for
-seventeen digits, and hundreds of times for very large and very small numbers. Where speed
-matters, take those and check that they read all of the text. For reading alone there is
-also fast_float, headers with no heap; it writes no numbers.
+On Linux the standard library's are about as fast for `12.50` and `0.1`, and up to twice
+as fast for some numbers with many digits. Where that matters, take those and check that
+they read all of the text. For reading alone there is also fast_float, headers with no
+heap; it writes no numbers.
 
 ## A first program
 
@@ -158,15 +158,14 @@ made a `double` first, and then 0.1 comes out as `0.10000000149011612`.
 
 A number too close to zero for a `double`, such as `1e-400`, is no error: it becomes 0.
 
-**Text from strangers:** limit how long a number may be, and how many of them you take. 32
-characters are enough for every `double` in its shortest form, and a text with hundreds of
-digits can take 34 µs. But short ones are costly too: `1e-300` took 1.9 µs to read, where
-`12.50` took 0.01, and 16 µs to write (a Ryzen 9 5950X with other work on it; [more
-numbers](README.md#known-hazards)). A megabyte of such numbers, read and written again,
-keeps a processor busy for more than two seconds.
+**Text from strangers:** limit how long a number may be. 32 characters are enough for
+every `double` in its shortest form. Such a text took 8 to 50 ns to read (a Ryzen 9 5950X
+with other work on it), however large or small the number is, unless somebody built it to
+be slow: then one with twenty digits took 2 µs, and one with 800 took 16 µs ([more
+numbers](README.md#known-hazards)).
 
-All of `to_double` uses up to 1.4 KB of stack, and `format_double` 3 KB, which counts on a
-microcontroller.
+`to_double` and `format_double` use less than 512 bytes of stack each, but for a text with
+more than nineteen digits `to_double` may need 1.3 KB, which counts on a microcontroller.
 
 `format_double` of a NaN or an infinity ends the program, because its text could not be
 read back. `format_fixed` writes them as `nan` and `inf`.
@@ -204,5 +203,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   compiler does not let you drop.
 - "a `float` converts through `double`" breaks 4: the text of a `float` is longer than it
   has to be. Wanted: `cc::format_float(0.1f, text)`, which gives `0.1`.
-- "a hundred times slower than the usual ones" breaks 4: with long numbers from strangers,
-  your program needs a limit of its own. Wanted: a time that hardly depends on the number.
