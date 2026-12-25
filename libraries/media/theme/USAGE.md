@@ -54,9 +54,9 @@ The names in `roles` say what a color is for. The ones you need first:
 
 - `ground`, `surface`, `raised`: the page, a card on it, and a menu above that;
 - `text`, `text_soft`, `text_faint`: three strengths, all readable; `disabled` is not;
-- `accent`, `on_accent`, `accent_hover`, `accent_active`: the main button and its label. It
-  has your color, or a shade of it where yours would be lost on the page, as a dark brown
-  is in the dark theme; `brand` is always yours exactly;
+- `accent`, `on_accent`, `accent_hover`, `accent_active`: the main button and its label.
+  It has your color, or a shade of it where yours would be lost on the page, as a dark
+  brown is in the dark theme; `brand` is always yours exactly;
 - `second` and its like: another button, in the partner of your color;
 - `success`, `warning`, `danger`, `info`: each with `on_`, `_tint` and `_text`, as in
   `danger_text`, which is for `ground`, `surface`, `raised` and `danger_tint`;
@@ -212,8 +212,9 @@ The six have one lightness, so none looks more important. The price is that hue 
 cannot keep that many colors apart for people who are color blind. Here a remark says that
 the blue of room 3 and `info` look alike to some of them, though not to others. That is
 fine with labels, as the rooms have. Where color is the only clue, as in a line chart,
-write `theme::distinct()` instead of `theme::categories()`: up to three lightnesses, a
-little apart. It helps up to about four; beyond that add a label, a dash or a marker.
+write `theme::distinct()` instead of `theme::categories()`: up to three lightnesses,
+farther apart when there are several colors to keep clear of. Beside the four statuses
+that is enough for up to six colors; beyond that add a label, a dash or a marker.
 
 ## Write to a terminal
 

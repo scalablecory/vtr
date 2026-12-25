@@ -1,0 +1,85 @@
+# theme-studio
+
+A page on which a person makes a color theme by eye, and takes it with them as C++ for
+`vtr::theme` (`libraries/media/theme`). It is a folder of static files: the library runs
+in the browser, compiled to WebAssembly, and no request leaves the page. The colors on the
+page are the ones that a compiler gives the snippet, to the bit, and a snippet compiles
+when the page says so.
+
+- A field of every color to drag through, or sliders, or a value typed in; a second color
+  by harmony or of one's own; a contrast level.
+- The theme worn by a form, a page of text and a chart, light and dark side by side. A
+  click on a part gives it a color of its own, in one form or in both, and what depends on
+  it follows.
+- What the library finds stands at the part that it is about, in a person's words, with
+  the two colors now and after a mend, and one click that mends it without breaking
+  another pair.
+- The snippet, or a style sheet, to copy. Each line can be taken back where it stands.
+- The address holds the whole design, so a link is a theme. Undo and redo.
+- Everything can be done with the keyboard.
+
+## Build and open it
+
+```sh
+tools/check.py build -p wasm theme_studio_site
+python3 -m http.server --directory build/wasm/vtr/theme-studio/site
+```
+
+The folder `site` is the whole page (about 280 KB). A browser does not load a module from
+`file:`, so it needs a server, and any server of plain files will do.
+
+## How it is made
+
+Everything that decides a color, and every sentence that judges one, is C++ (`studio/`);
+the JavaScript (`page/`) draws, and passes on what a person does. So the tests of the same
+code run natively.
+
+- `studio/design.hpp`: the choices of a person, and the changes to them.
+- `studio/link.hpp`: a design as the last part of an address, and back.
+- `studio/snippet.hpp`: a design as C++, each line with the part that it writes.
+- `studio/notes.hpp`: the library's findings and remarks as sentences, and the ways out.
+- `studio/names.hpp`: the words for each role.
+- `studio/page.cpp`: the exports of the module.
+- `page/index.html`, `studio.css`, `studio.js`, `preview.js`: the page, and what wears the
+  theme.
+
+The page wears the theme of the seeds alone, not the colors that were given to parts, so
+that its own text can be read whatever a person tries out. `.expect`, the fingerprint that
+keeps a later version of the library from other colors, is not in a snippet unless "Keep
+exactly these colors" is on: a link always has it, and the page says when a link gives
+other colors today.
+
+Untrusted input: the text after an address's `#`, which anybody can write. `read_link`
+takes exactly what `write_link` can give and refuses the rest whole; `studio_link_fuzz`
+fuzzes it. The page puts what comes back on itself as text, never as markup, and its
+content security policy allows its own files only.
+
+## Limits
+
+- A theme holds as many given colors, exemptions and so on as a recipe
+  (`libraries/media/theme/README.md`, "Limits and frames"), and a chart has 2 to 8 colors.
+- Colors are those of sRGB.
+- On a telephone the page works, but the field does not stay in sight while a part is
+  changed.
+- Not there yet (`plan/phase-12o-theme-studio.md`): the edge of Display P3, a view for the
+  color blind, a snippet pasted back, hello-web's display, a guide on the page, and a
+  check with a screen reader.
+
+## Tests
+
+- `studio_core_test` (15 cases): links read back and refused, colors given and taken back,
+  the notes, their ways out and pictures.
+- `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
+  `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
+  with the number of reasons for which the page says that one does not compile.
+- `studio_compiled_1_test` to `studio_compiled_6_test`: each of those without a fault,
+  compiled as it is; every color of both modes is the page's.
+- `studio_refused_1` and `studio_refused_2`: the compiler refuses each of the others for
+  as many reasons as the page gives.
+- `theme_studio_page_test` (preset `wasm`, in a headless browser): the page as a person
+  uses it, with the keyboard too; that every snippet of `tests/snippets.txt` is what
+  "Copy" gives; that 20 moves within a frame draw once; addresses that a stranger wrote.
+- `studio_link_fuzz`: what `read_link` takes, it writes and reads back unchanged.
+
+Mutations are in `tests/mutations.json`. When a snippet changes on purpose,
+`studio_snippet_test` writes the new file to `snippets_now.txt` in its build directory.

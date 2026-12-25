@@ -187,6 +187,7 @@ record needs only its file; the record holds the full status.
 | [0244](0244-the-asynchronous-log.md) | The asynchronous log: operations as start, progress and end records, and run-time levels | proposed |
 | [0245](0245-a-place-on-a-medium-that-a-program-owns.md) | A place on a medium that a program owns, and a card that comes and goes | proposed |
 | [0246](0246-a-device-that-starts-in-one-call.md) | A device that starts in one call, and says why when it does not | proposed |
+| [0247](0247-a-sound-and-what-is-done-to-it.md) | A sound, and what is done to it, in the words of a musician | auto-accepted |
 | [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md) | An address, a name and the neighbors in a line each | proposed |
 
 Proposed, waiting on the owner (6): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0248](0248-an-address-a-name-and-the-neighbors-in-a-line-each.md).

@@ -44,7 +44,28 @@ Claude's reading:
   - [ ] Exceptions in a module (decision 0238 item 3). Until then a module that throws or
     catches does not link, and the linker's message says why.
   - [ ] No tier runs the preset: `tools/ci/run.py` has no line for it.
-- [ ] The studio page (`examples/`, an application):
+- [ ] The studio page (`examples/`, an application). It is built in two parts:
+  - [x] What makes it useful (`examples/theme-studio/`): the field and its sliders, a
+    second color by harmony with its choices to see, contrast, a color of its own for each
+    part by a click, each remark at its part with its colors now and after a mend, the
+    snippet and the style sheet to copy, the design in the address, undo, and the form,
+    the page of text and the chart, all with the keyboard. In the library for it:
+    `partner_of`, `repair` of one finding or remark, and a wider `distinct`, so that a
+    color-blind reader can tell up to six chart colors from the four statuses.
+  - [ ] The rest:
+    - [ ] colors beyond sRGB: the field follows the screen, with the limits inside it drawn;
+    - [ ] `vtr::theme`, the snippet and the style sheet hold them: Display P3, Rec. 2020 and
+      Rec. 2100 (decision 0239, being revised);
+    - [ ] the style sheet in `oklch()` as an option, from colors not rounded to 8 bits;
+    - [ ] a color-blind view of the whole page, the field and its sliders included;
+    - [ ] a pasted snippet loaded back, parsed in C++ and fuzzed;
+    - [ ] hello-web's display as a fourth thing that wears the theme;
+    - [ ] a telephone: the field stays in sight while a part is changed;
+    - [ ] the time of a frame in a quiet window. On a busy machine (load 20, headless) a
+      frame's script took at most 9.5 ms and its style and layout 3.3 ms at the 95th
+      percentile, and frames came every 16.7 ms; paint was not measured.
+
+  What was asked for:
   - an OKLCH picker that draws the sRGB and Display P3 gamut edges, from the library;
   - seeds, harmony (complementary, analogous, triadic, split-complementary), dark or
     light, and contrast level, all updated live as the user drags;
@@ -59,6 +80,27 @@ Claude's reading:
   - a shareable link that holds the seeds and overrides in the URL (no backend);
   - a pasted snippet loaded back (the grammar of its own output only).
 
+  The owner, after trying the page (all 2026-12-24):
+  - "i am on a HDR10 monitor, i feel like the clamping might be assuming an srgb monitor?
+    should it detect the monitor used to view the page?"
+  - of the line in the field that shows where sRGB ends: "i like the outline, don't remove
+    it."
+  - "beyond P3: rec.2020 / rec.2100 should be supported properly, lots of screens can go
+    beyond p3 these days. the colorblind selector should change the colorpicker gradients
+    too, basically the entire page's colors to be a live preview."
+
+  - of the hues around blue, which had been given more width to soften an edge there: "i
+    actually don't think i like the stretched hue as a fix. it makes blue have way too much
+    representation on the gradient."
+  - "CSS output should have an option to be put into oklch not RGB, for higher fidelity
+    rather than RGB-snapped colors."
+
+  Claude's reading of the last one: the colors are written as derived, before any rounding
+  to 8 bits, and the checks run on the values as written. Of the one before it: the theme library supports these colors, and not the
+  page alone; Rec. 2100 includes light above a page's white. Names, hex values and the
+  snippet keep the true color while a color-blind view is on. Two choices of the lead's
+  went with it: a limit at Display P3, and HDR's brightness unused.
+
   From the lead's look at a rough page (2026-12-24), whose first view, a field of colors
   to drag and a page that wears the theme, stays:
   - a remark stands at what it is about: a small mark at the button in the dark form, in a
@@ -67,7 +109,8 @@ Claude's reading:
   - overrides come next after the seed: click a color in the form, move it, and the
     `.with(...)` line appears; click the line away again. Then the second color's harmony,
     whose choices are small swatches beside the field;
-  - the color-blind view is one switch over both forms;
+  - the color-blind view is one switch over both forms (since then over the whole page: the
+    owner's words above);
   - more than one form: a page with text and links, and a chart with `distinct`;
   - small: a slider track that the page draws itself, a disabled button that says that it
     is one, and a long line of the snippet that wraps between its calls;
@@ -75,12 +118,17 @@ Claude's reading:
   - dragging updates once for each frame, and no frame takes over 16 ms on the machine it
     is measured on (the rough page's update took 3 to 4 ms).
 - [ ] Tests:
-  - the library's checks natively;
-  - a headless-browser test that loads the page, sets seeds and reads the snippet back;
-  - a test that compiles generated snippets natively and requires their
-    `static_assert`s to pass.
-- [ ] Usable by people: keyboard and screen reader access, the page's own contrast held to
-  the checks it teaches, a short guide on the page.
+  - [x] a headless-browser test that loads the page, sets seeds and reads the snippet back
+    (`theme_studio_page_test`);
+  - [x] a test that compiles generated snippets natively and requires their
+    `static_assert`s to pass (`studio_compiled_1_test` to `_6_test`; those with faults are
+    refused for as many reasons as the page gives, `studio_refused_1` and `_2`);
+  - [ ] no tier runs the browser tests (the preset's item above).
+- [ ] Usable by people:
+  - [x] the keyboard; the page wears the theme of the seeds, which the library's own
+    checks hold to its contrasts;
+  - [ ] a check with a screen reader;
+  - [ ] a short guide on the page.
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when

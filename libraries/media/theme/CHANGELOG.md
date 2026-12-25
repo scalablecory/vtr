@@ -14,6 +14,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   along, and a status color the other three. What the library itself chose is a remark at
   most, but for a set with two members of one color, which is refused; `no_remarks` makes
   the remarks errors. `carries` says which text lies on a color of the program's own.
+- **Other colors:** `distinct` with several colors to keep clear of and no `stagger` given
+  now looks among lightnesses farther apart first, so that a color-blind reader can tell
+  up to six chart colors from four statuses. Such a set has other colors than before, and
+  its members are a little closer to each other (eight: at least 0.020, before 0.024). A
+  `stagger` of 0.05 written out keeps the old colors.
+- `partner_of`: the second color of a recipe alone. `repair` also takes one finding or
+  remark, and gives the nearest shade without it that brings no other.
 - The parts alone: `complement`, `analogous`, `split_complement`, `triad`, `square`,
   `ramp`, `mixed`, `readable`, `ink`, `categories<N>` and `distinct<N>`.
 - Outputs: 24-bit values, pixel formats, a style sheet of custom properties (`css.hpp`)

@@ -5,6 +5,7 @@
 // with `power_state{}`), nothing is retained, nothing allocates. A non-finite or
 // out-of-domain state is refused, never repaired.
 #pragma once
+#include <cstdint>
 #include <expected>
 #include <limits>
 #include <vtr/fmath/fmath.hpp>
@@ -14,7 +15,13 @@ namespace vtr::signal_envelope {
 // fraction rounds to 0 or to no change; `invalid_state`: the previous value is not
 // finite (or a power is negative); `invalid_input`: the target is not finite (or a power
 // is negative); `overflow`: the update left the finite range.
-enum class error { invalid_parameter, unrepresentable, invalid_state, invalid_input, overflow };
+enum class error : std::uint8_t {
+  invalid_parameter,
+  unrepresentable,
+  invalid_state,
+  invalid_input,
+  overflow
+};
 
 // What happened and what to look at, in words for the person who runs the program.
 [[nodiscard]] constexpr const char* describe(error why) noexcept {
