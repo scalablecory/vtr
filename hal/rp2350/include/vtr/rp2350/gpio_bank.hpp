@@ -255,7 +255,7 @@ bool gpio_bank<B>::poll() noexcept {
       latches_[n].deliver(((events & edge_high) != 0 ? edge::rising : edge::none) |
                           ((events & edge_low) != 0 ? edge::falling : edge::none));
       if ((events & (level_low | level_high)) != 0) {
-        end_level_wait(n); // a level that stays would interrupt again and again
+        end_level_wait(n); // now: a task resumed below may begin a wait for the other level
         level_waits_.find(n)->settle({});
       }
     }

@@ -98,6 +98,11 @@ task<gpio::result<edge_event>> next_edge(gpio::edge_input auto& pin) {
 task<gpio::result<void>> until(gpio::level_input auto& pin, bool level) {
   co_return co_await pin.wait_level(level);
 }
+task<gpio::result<void>> low_after_edge(auto& pin) {
+  if (const auto came = co_await pin.wait_edge(); !came)
+    co_return std::unexpected(came.error());
+  co_return co_await pin.wait_level(false);
+}
 
 } // namespace
 
@@ -225,6 +230,25 @@ TEST_CASE("rp2350 pins: one pin is waited for by its edges and by its level at o
   p.chip.drive(30, ext::low);
   CHECK(p.bank.poll());
   CHECK(fell.done());
+}
+
+TEST_CASE("rp2350 pins: a wait for low, begun while a wait for high ends, waits for low") {
+  pins p;
+  auto pin = *p.bank.take_input<30>(gpio::pull::down);
+  CHECK(pin.arm(edge::rising).has_value());
+  auto high = until(pin, true);
+  high.handle().resume();
+  auto low = low_after_edge(pin);
+  low.handle().resume();
+  p.chip.drive(30, ext::high);
+  CHECK(p.bank.poll()); // ends both waits, and the edge's task begins the next one
+  CHECK(high.done() && !low.done());
+  CHECK_EQ(p.enabled(30), 0x9u); // low, and the rising edge
+  CHECK(!p.bank.poll());
+  CHECK(!low.done());
+  p.chip.drive(30, ext::low);
+  CHECK(p.bank.poll());
+  CHECK(low.done());
 }
 
 TEST_CASE("rp2350 pins: who waits for a pin that is given back ends disarmed") {

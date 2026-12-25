@@ -12,7 +12,7 @@
   "from": "write_dacs(r.codes);\n    b_->clear_windows();",
   "to": "write_dacs(r.codes);",
   "test": "gpsdo_hat_twin_test",
-  "filter": "acquires and locks",
+  "filter": "a stuck or empty converter",
   "why": "the coarse windows are cleared each second"
  },
  {
