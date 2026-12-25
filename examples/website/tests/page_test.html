@@ -112,7 +112,7 @@ const spread = (id) => { // of the lightness in a strip of grays
   const each = [...find(id).style.background.matchAll(/oklch\(([\d.]+)/g)].map((found) => Number(found[1]));
   return each.length === 73 ? Math.max(...each) - Math.min(...each) : NaN;
 };
-say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HSL's is not: ${spread("#hsl-light") > 0.4}`);
+say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HSL's is not: ${spread("#hsl-light") > 0.4}, in the text: ${find(".color-words .strips").checkVisibility()}, the hues are drawn: ${["#own", "#hsl"].every((id) => page.getComputedStyle(find(id)).backgroundImage.startsWith("linear-gradient("))}`);
 hue.value = 70;
 hue.dispatchEvent(new page.Event("input"));
 await drawn();

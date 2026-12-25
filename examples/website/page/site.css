@@ -129,9 +129,10 @@ input[type="range"]::-moz-range-thumb {
   background: var(--accent);
   border: 3px solid var(--on-accent);
 }
-.strips { padding: 0.5rem 3px 0; font-size: 0.875rem; } /* each hue under that of the slider */
-.strips i { display: block; height: 0.9rem; }
-.strips .hues { height: 1.6rem; margin-top: 0.75rem; }
+.strips { max-width: 38rem; margin-bottom: 1.25rem; font-size: 0.875rem; } /* a figure in the text */
+.strips i { display: block; height: 0.5rem; }
+.strips .hues { height: 0.75rem; }
+.strips span { display: block; margin: 0.15rem 0 0.6rem; }
 .running { font-size: 1.1875rem; }
 
 table { margin-top: 1.5rem; border-collapse: collapse; width: 100%; font-size: 0.9375rem; table-layout: fixed; }

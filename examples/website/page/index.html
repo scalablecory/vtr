@@ -92,18 +92,18 @@
     <p class="live" hidden>The slider is not HSL. It turns the hue in Oklch, a space made so
       that equal steps look equal, and the lightness holds all the way round. The gray under
       each strip is how light its colors are.</p>
+    <div class="live strips" hidden>
+      <i class="hues" id="own"></i><i id="own-light"></i>
+      <span>vtr: one lightness at every hue</span>
+      <i class="hues" id="hsl"></i><i id="hsl-light"></i>
+      <span>HSL: the same hues, light at yellow and dark at blue</span>
+    </div>
     <p>The theme studio goes on from there: beyond sRGB, to the colors of Display P3 and
       Rec. 2020 where your screen has them.</p>
   </div>
   <div class="try">
     <label class="live" for="hue" hidden>Hue</label>
     <input class="live" type="range" id="hue" min="0" max="100" step="0.5" value="0" hidden>
-    <div class="live strips" hidden>
-      <i id="own-light"></i>
-      <span>vtr: one lightness at every hue</span>
-      <i class="hues" id="hsl"></i><i id="hsl-light"></i>
-      <span>HSL: the same hues, light at yellow and dark at blue</span>
-    </div>
     <pre><code>constexpr auto look = theme::from(<b id="seed">{{seed}}</b>);
 constexpr theme::checked&lt;look&gt; colors;</code></pre>
     <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>

@@ -15,7 +15,7 @@ without the module: it says that it runs vtr: false
 with it: it says so: true
 its own color: 0xff4f00, the band has it: true, back: false
 over the hues: colors: 25, too faint: none
-lightness over the hues: vtr's is one: true, HSL's is not: true
+lightness over the hues: vtr's is one: true, HSL's is not: true, in the text: true, the hues are drawn: true
 a blue one: 0x2b97ff, 252 degrees, /vtr/theme-studio/#seed=2b97ff&made=cc912e6d
 back: true, true, theme-studio/, the button is gone: true
 the studio has the page's color: true

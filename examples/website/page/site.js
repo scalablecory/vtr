@@ -118,10 +118,11 @@ function wear() {
 }
 const later = () => { frame ||= requestAnimationFrame(wear); };
 
-// Under the slider: how light its colors are, and the same hues as HSL has them at full
-// saturation, with how light those are. vtr reads the lightness of both.
+// The figure in the text: the slider's colors, and the same hues as HSL has them at full
+// saturation, each with how light they are. vtr reads the lightness of both.
 function compare() {
   const own = [], hsl = [], gray = [];
+  $("own").style.background = hue.style.getPropertyValue("--track");
   const lightnessOf = (color) => `oklch(${module.tell("spot_of", color, 1)} 0 0)`;
   for (let i = 0; i <= 72; ++i) {
     module.call("pick", module.call("hue_at", i / 72), lightness, strength, 0);

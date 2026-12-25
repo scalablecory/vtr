@@ -58,7 +58,7 @@ Claude's reading:
       disclaimer, and only there is it said in full. The recorded screen is bounded by the
       window's height too, and is in sight whenever a line is chosen, from 360 to 1400
       pixels wide and from 600 high. The page says that it runs vtr once the module has
-      come. Strips under the slider show how light its colors are and those of HSL.
+      come. Strips show how light the slider's colors are and those of HSL.
   - [x] The owner on the disclaimer (2026-12-25): "the disclaimer reads a bit too strong
     now. lets soften it. my intent is to show (make better words) "this is made by AI,
     it's riddled with bugs and its code has not been reviewed by a human. it has been
@@ -69,6 +69,8 @@ Claude's reading:
     excitement of an experiment with a clear disclaimer that this is not making promises
     it wasn't intended to keep." Claude's reading: the page has words of its own, no
     longer the README's, on a quiet tint.
+  - [x] The owner on the comparison with HSL (2026-12-25): "the HSL comparison gradient
+    should be with the text, not next to the controls."
   - [ ] What the owner says of the page as it is now.
 - [x] The first page (`examples/website/page/`): what vtr is in a sentence, hello-web's
   program beside its recorded boot, what is in that image, the studio, the notice. A line of
