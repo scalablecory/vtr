@@ -221,12 +221,11 @@ Claude's reading, the protocol both leads follow:
   in `coro`, and hello-web's error page only by calls that stay as they are. What needs
   more than a forced addition there is asked here first.
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
-  background agent work on it"): `plan/phase-12q-website.md`, a new directory for the
-  site's sources and its generator, `examples/theme-studio/` and `hal/wasm/` as far as the
-  site needs, and a new workflow file in `.github/workflows/` beside `ci.yml` and
-  `scheduled.yml`, which stay as they are. It reads and never changes your guides,
-  hello-web's source, its pictures and the README. Decision 0258; the next free number is
-  0259.
+  background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
+  `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
+  `.github/workflows/website.yml`. Part 1 has landed (decision 0258); part 2 is open. It
+  reads and never changes your guides, hello-web's source, its pictures and the README. The
+  next free decision number is 0259.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

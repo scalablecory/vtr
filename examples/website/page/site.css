@@ -1,0 +1,192 @@
+/* The first page. Every color is a property of colors.css, the theme of colors.cpp, but for the
+   shade over the recorded screen, which is a picture and has its own. */
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+:root {
+  --wide: 84rem;
+  --side: clamp(1rem, 4vw, 3.5rem);
+  /* Narrow, drawn for signs and machines: each system has one of these. */
+  --sign: Bahnschrift, "DIN Condensed", "Avenir Next Condensed", "Roboto Condensed",
+    "Noto Sans Display", "Liberation Sans Narrow", ui-sans-serif, sans-serif;
+  --plain: system-ui, "Segoe UI", sans-serif;
+  --code: ui-monospace, "Cascadia Code", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace;
+}
+body { margin: 0; background: var(--ground); color: var(--text); font: 1.0625rem/1.55 var(--plain); }
+h1, h2 { font-family: var(--sign); font-stretch: 75%; font-weight: 700; line-height: 1.02; text-wrap: balance; }
+h1 { font-size: clamp(2.5rem, 6.1vw, 5.25rem); margin: 0; max-width: 17em; letter-spacing: -0.01em; }
+h2 { font-size: clamp(1.9rem, 3.6vw, 3rem); margin: 0 0 1rem; }
+p { margin: 0 0 1rem; max-width: 38rem; }
+a { color: var(--accent-text); text-underline-offset: 0.18em; }
+code, pre { font-family: var(--code); font-size: 0.875rem; overflow-wrap: anywhere; }
+pre { margin: 0; line-height: 1.6; }
+button { font: inherit; color: inherit; cursor: pointer; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.skip { position: absolute; left: -99rem; }
+.skip:focus { left: 1rem; top: 1rem; z-index: 2; padding: 0.5rem 1rem; background: var(--raised); }
+
+.top, section, footer { padding-inline: max(var(--side), (100vw - var(--wide)) / 2); }
+section { padding-block: clamp(2.5rem, 6vw, 5rem); }
+
+/* The band of the color itself, and the machine half on it. */
+.top { background: var(--accent); color: var(--on-accent); padding-block: 1rem 8.5rem; }
+.top a { color: inherit; }
+.top :focus-visible { outline-color: var(--on-accent); }
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem; margin-bottom: clamp(1.25rem, 2.4vw, 2.25rem); }
+nav .mark { margin-right: auto; line-height: 0; }
+.mark svg { height: 2rem; width: auto; fill: currentColor; shape-rendering: crispEdges; }
+nav .tag { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.7rem; border: 2px solid; font-weight: 600; text-decoration: none; }
+nav .tag:hover { text-decoration: underline; }
+.tag svg { height: 1rem; fill: currentColor; }
+.top p { font-size: 1.1875rem; line-height: 1.5; margin: 1rem 0 0; max-width: 56rem; }
+
+.machine {
+  display: grid;
+  /* The picture is 8 to 5, and the words under it have room in the window too. */
+  grid-template-columns: minmax(0, 1fr) min(60.5%, 72vh * 1.6);
+  align-items: start;
+  gap: 0 1.25rem;
+  margin-top: -7rem;
+  padding-block: 0;
+}
+.program { background: var(--raised); border: 1px solid var(--border); }
+.bar { margin: 0; max-width: none; padding: 0.6rem 1rem; font-size: 0.875rem; color: var(--text-soft); border-bottom: 1px solid var(--border); }
+.hint { display: block; color: var(--text); font-size: 1rem; }
+#program { padding: 0.6rem 1rem; font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: break-word; }
+#program code { font-size: inherit; }
+button.option {
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  max-width: calc(100% - 4ch);
+  vertical-align: top;
+  border: 0;
+  margin: 0 -0.4rem;
+  padding: 0 0.4rem 0 calc(0.4rem + 2ch); /* what does not fit on a line goes on further in */
+  text-indent: -2ch;
+  background: none;
+  text-decoration: underline dotted var(--outline) 1px;
+  text-underline-offset: 0.25em;
+}
+button.option:hover { background: var(--accent-tint); }
+button.option[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); text-decoration: none; }
+
+figure { margin: 0; }
+.screen { position: sticky; top: 0.75rem; } /* beside a line further down, too */
+.glass { position: relative; background: #060d0b; }
+.glass img { display: block; width: 100%; height: auto; }
+.glass svg { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 0.2s; pointer-events: none; }
+.glass.asked svg { opacity: 1; }
+.glass path { fill: rgb(0 0 0 / 0.62); fill-rule: evenodd; }
+.answer:not(:empty) { padding-top: 0.6rem; font: 1.0625rem/1.45 var(--plain); }
+#program .answer { padding: 0.4rem 0 0 4ch; } /* an empty line of the program follows */
+.part { font-weight: 600; }
+samp { display: block; margin-top: 0.5rem; font: 0.8125rem/1.5 var(--code); white-space: pre-line; overflow-wrap: anywhere; color: var(--text-soft); }
+.screen samp { display: none; } /* they can be read in the picture above */
+figcaption { display: flex; gap: 0.4rem 1rem; align-items: baseline; padding: 0.6rem 0; font-size: 0.875rem; color: var(--text-soft); }
+figcaption > span { flex: 1; }
+figcaption button { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+figcaption a { white-space: nowrap; }
+
+.note { padding: clamp(1.25rem, 3vw, 2.25rem); background: var(--warning-tint); }
+.note svg { height: 0.7em; margin-right: 0.4em; fill: var(--warning-text); }
+.note p { font-size: 1.125rem; max-width: 48rem; }
+.note p:last-child { margin: 0; }
+
+.color {
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem 4rem;
+}
+.color :focus-visible { outline-color: var(--on-accent); }
+.try label { font-weight: 600; }
+.try pre { background: var(--raised); color: var(--text); padding: 1rem; margin-block: 1.25rem; white-space: pre-wrap; }
+.try b { background: var(--accent-tint); font-weight: 600; }
+.go { display: inline-block; background: var(--on-accent); color: var(--accent); padding: 0.7rem 1.4rem; font-weight: 600; text-decoration: none; }
+#back { background: none; border: 0; padding: 0.7rem; text-decoration: underline; }
+input[type="range"] {
+  appearance: none;
+  display: block;
+  width: 100%;
+  height: 3rem;
+  margin: 0.5rem 0 0;
+  background: var(--track, var(--accent-tint));
+  border: 3px solid var(--on-accent);
+  cursor: ew-resize;
+}
+input[type="range"]::-webkit-slider-thumb {
+  appearance: none;
+  width: 1.2rem;
+  height: 3.8rem;
+  background: var(--accent);
+  border: 3px solid var(--on-accent);
+}
+input[type="range"]::-moz-range-thumb {
+  width: 0.9rem;
+  height: 3.4rem;
+  border-radius: 0;
+  background: var(--accent);
+  border: 3px solid var(--on-accent);
+}
+.strips { max-width: 38rem; margin-bottom: 1.25rem; font-size: 0.875rem; } /* a figure in the text */
+.strips i { display: block; height: 0.5rem; }
+.strips .hues { height: 0.75rem; }
+.strips span { display: block; margin: 0.15rem 0 0.6rem; }
+.running { font-size: 1.1875rem; }
+
+table { margin-top: 1.5rem; border-collapse: collapse; width: 100%; font-size: 0.9375rem; table-layout: fixed; }
+th, td { text-align: left; vertical-align: baseline; padding: 0.4rem 1.5rem 0.4rem 0; border-bottom: 1px solid var(--border); }
+tbody th { font-weight: 600; }
+td { color: var(--text-soft); }
+thead th { color: var(--text-soft); font-weight: 400; }
+thead th:first-child { width: 21%; }
+thead th:last-child { width: 36%; }
+td:last-child { padding-right: 0; white-space: nowrap; color: var(--text); font-variant-numeric: tabular-nums; }
+td svg { width: calc(100% - 6rem); height: 0.7rem; fill: var(--accent); }
+td span { display: inline-block; width: 6rem; text-align: right; }
+
+.throws {
+  background: var(--surface);
+  border-block: 1px solid var(--border);
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  gap: 1rem 4rem;
+}
+.throws img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); }
+
+details { border-top: 1px solid var(--border); max-width: 60rem; }
+summary { padding: 0.8rem 0; cursor: pointer; font-weight: 600; }
+details pre { overflow-x: auto; padding: 1rem; margin-bottom: 1rem; background: var(--raised); border: 1px solid var(--border); }
+.sizes { padding-bottom: 0; }
+.sizes details { max-width: none; border: 0; }
+.sizes details table { margin-top: 0; }
+dt { margin-top: 1rem; }
+dd { margin: 0.2rem 0 0; }
+.more { padding-top: 0; }
+.more ul { padding: 0; margin: 0; list-style: none; max-width: 46rem; }
+.more li { padding: 0.6rem 0; border-top: 1px solid var(--border); }
+footer { padding-block: 2rem 3rem; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 0.875rem; }
+
+@media (max-width: 62rem) {
+  .color, .throws { grid-template-columns: minmax(0, 1fr); }
+  .machine { grid-template-columns: minmax(0, 1fr) min(50%, 72vh * 1.6); }
+}
+/* One column (site.js has the same condition). The screen stays in sight while the lines below
+   it are chosen, and leaves them more than half of the window. */
+@media (max-width: 40rem), (max-width: 62rem) and (orientation: portrait) {
+  .machine { grid-template-columns: minmax(0, 1fr); }
+  .screen { display: contents; }
+  .glass { order: -2; position: sticky; top: 0; z-index: 1; }
+  .glass img { max-height: 40vh; object-fit: contain; }
+  .screen > :not(.glass) { order: -1; }
+}
+@media (max-width: 40rem) {
+  nav { font-size: 0.9375rem; gap: 0.75rem 1rem; }
+  nav .tag { order: 1; }
+  .top p { font-size: 1.0625rem; }
+  thead { display: none; }
+  tbody tr { display: block; border-bottom: 1px solid var(--border); padding: 0.5rem 0; }
+  tbody th, tbody td { display: block; border: 0; padding: 0; }
+}
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

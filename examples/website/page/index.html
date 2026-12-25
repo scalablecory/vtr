@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<title>vtr: a C++ file that boots as a web server</title>
+<meta name="description" content="C++23 systems libraries written from scratch, and a web server made of them that a virtual machine boots with no operating system.">
+<meta property="og:type" content="website">
+<meta property="og:title" content="vtr: a C++ file that boots as a web server">
+<meta property="og:description" content="C++23 systems libraries written from scratch, and a web server made of them that a virtual machine boots with no operating system.">
+<meta property="og:url" content="{{address}}">
+<meta property="og:image" content="{{address}}screen.png">
+<meta property="og:image:alt" content="The recorded screen of the booted web server: a line for each request, connection and clock query">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="colors.css">
+<link rel="stylesheet" href="site.css">
+<script type="module" src="site.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  <nav aria-label="Site">
+    <a class="mark" href="./" aria-label="vtr">{{wordmark}}</a>
+    <a class="tag" href="#notice"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>AI-written experiment</a>
+    <a href="theme-studio/">Theme studio</a>
+    <a href="{{repository}}">Source on GitHub</a>
+  </nav>
+  <h1>This C++ file boots as a web server, with no operating system under it.</h1>
+  <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3 and its
+    cryptography, HTTP/3, DNS, NTP, drivers, a coroutine runtime. Linked with this file they
+    make an image of {{image_bytes}} bytes that a virtual machine boots.</p>
+</header>
+
+<main id="main">
+<section class="machine" aria-label="hello-web, the program and its recorded screen">
+  <div class="program">
+    <p class="bar"><a href="#whole">hello.cpp</a>, the last {{main_lines}} of {{all_lines}} lines
+      <strong class="hint" id="hint" hidden>Choose a line to see what it did.</strong></p>
+    <pre id="program"><code>{{app_main}}</code></pre>
+  </div>
+  <figure class="screen">
+    <div class="glass" id="glass">
+      <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took.">
+      <svg id="dim" viewBox="0 0 {{width}} {{height}}" aria-hidden="true"><path/></svg>
+    </div>
+    <div class="answer" id="answer" role="status"></div>
+    <figcaption>
+      <span>A recording, not live: the image's own screen under QEMU on {{recorded}}.
+        <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span>
+        The test network adds 150 ms to each round trip.</span>
+      <button type="button" id="pause" hidden>Pause</button>
+      <a href="screen.png">Full size</a>
+    </figcaption>
+  </figure>
+</section>
+
+<section class="notice" id="notice" aria-labelledby="notice-title">
+  <div class="note">
+    <h2 id="notice-title"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>This is an experiment</h2>
+    <p>How far can AI agents get on a hugely complex code base, working on their own for a long
+      time? vtr is one attempt to find out, and it is hands-off on purpose. Agents wrote it. An
+      experienced systems engineer guided the design in places, but only so much.</p>
+    <p>So enjoy it for what it is. No human has reviewed the code, and there are plenty of bugs
+      in it. It isn't meant for professional projects, and it doesn't promise to be fit for
+      them. Please don't use it as if it did.</p>
+  </div>
+</section>
+
+<section class="throws" aria-labelledby="throws-title">
+  <div>
+    <h2 id="throws-title">Exceptions, with no operating system</h2>
+    <p>The unwinder and the C++ runtime in the image are the project's own as well. When
+      <code>/fail</code> throws, the server answers with the stack: the functions of
+      <code>hello.cpp</code> are marked, and the coroutines that were waiting are in it.</p>
+    <p>The picture is the page as a browser got it from the booted image.</p>
+  </div>
+  <img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. The exception order_failed, &quot;the order could not ship&quot;, and the trace of its throw; caused by vtr::state_conflict, &quot;out of range&quot;, thrown in take, which ship called.">
+</section>
+
+<section class="color" aria-labelledby="color-title">
+  <div class="color-words">
+    <h2 id="color-title">One color makes this page's theme</h2>
+    <p class="live running" hidden><strong>This page is running vtr.</strong> The C++ of its color
+      libraries, compiled to WebAssembly, is at work in your browser. Drag, and it makes every
+      color of this page anew.</p>
+    <p>From one color the theme library works out the rest of a page, light and dark, and
+      computes the contrast of the text on what is behind it. In a program that happens while
+      the program compiles: too little contrast is a compile error.</p>
+    <p class="live" hidden>The slider is not HSL. It turns the hue in Oklch, a space made so
+      that equal steps look equal, and the lightness holds all the way round. The gray under
+      each strip is how light its colors are.</p>
+    <div class="live strips" hidden>
+      <i class="hues" id="own"></i><i id="own-light"></i>
+      <span>vtr: one lightness at every hue</span>
+      <i class="hues" id="hsl"></i><i id="hsl-light"></i>
+      <span>HSL: the same hues, light at yellow and dark at blue</span>
+    </div>
+    <p>The theme studio goes on from there: beyond sRGB, to the colors of Display P3 and
+      Rec. 2020 where your screen has them.</p>
+  </div>
+  <div class="try">
+    <label class="live" for="hue" hidden>Hue</label>
+    <input class="live" type="range" id="hue" min="0" max="100" step="0.5" value="0" hidden>
+    <pre><code>constexpr auto look = theme::from(<b id="seed">{{seed}}</b>);
+constexpr theme::checked&lt;look&gt; colors;</code></pre>
+    <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>
+      <button type="button" id="back" hidden>Back to orange</button></p>
+    <p>There you choose any color and see it on a form, a page and a chart, with the C++ and
+      the style sheet that it gives.</p>
+  </div>
+</section>
+
+<section class="sizes" aria-labelledby="sizes-title">
+  <h2 id="sizes-title">What is in the {{image_bytes}} bytes</h2>
+  <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
+    to it. There is no separate kernel. With two of the routes and none of the options
+    it would be {{minimal_bytes}} bytes. Both sizes are measured: for x86-64, built with
+    Clang 20, on {{measured}}.</p>
+  <table aria-label="The largest parts">
+    <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
+    <tbody>
+{{large_parts}}
+    </tbody>
+  </table>
+  <details>
+    <summary>The {{small_count}} smaller parts, {{small_kb}} KB together</summary>
+    <table aria-label="The smaller parts">
+      <thead><tr><th scope="col">Part</th><th scope="col">What it is</th><th scope="col">Size</th></tr></thead>
+      <tbody>
+{{small_parts}}
+      </tbody>
+    </table>
+  </details>
+</section>
+
+<section class="whole" id="whole" aria-labelledby="whole-title">
+  <h2 id="whole-title">The whole program</h2>
+  <p>{{all_lines}} lines. The same file also builds as a Linux process, and as a simulated
+    machine in which the tests lose and reorder packets. Another test boots the image under
+    QEMU and asks for its routes with curl and aioquic, over HTTP/1.1, HTTP/2 and HTTP/3.</p>
+  <details>
+    <summary>Show hello.cpp</summary>
+    <pre><code>{{program}}</code></pre>
+  </details>
+  <details>
+    <summary>Read the recorded screen as text</summary>
+    <pre><code>{{screen_text}}</code></pre>
+  </details>
+  <details id="line-by-line">
+    <summary>What each option does</summary>
+    <dl>
+{{options}}
+    </dl>
+  </details>
+</section>
+
+<section class="more" aria-labelledby="more-title">
+  <h2 id="more-title">Read on</h2>
+  <ul>
+    <li><a href="{{repository}}/blob/main/showcases/hello-web.md">hello-web, part by part</a>: each
+      handler explained, and where a request's memory comes from.</li>
+    <li><a href="{{repository}}/blob/main/libraries/README.md">The libraries</a>: each builds on its own
+      and has its own tests and README.</li>
+    <li><a href="{{repository}}/blob/main/platforms/support/README.md">The boards</a>: what runs on
+      QEMU, what is only modeled, and what is not started. Physical hardware comes last in the plan.</li>
+    <li><a href="{{repository}}/blob/main/PLAN.md">The plan</a>: what is done and what is next.</li>
+  </ul>
+</section>
+</main>
+
+<footer>
+  <p><strong>License:</strong> {{license}}</p>
+  <p>This site sets no cookies and loads nothing from anywhere else.</p>
+</footer>
+</body>
+</html>

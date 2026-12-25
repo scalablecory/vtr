@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The website** (phase 12q part 1, landed; not online, which is the owner's step):
+  `examples/website/` makes its pages from hello-web's `hello.cpp`, its recorded screen and
+  the README's size table. `website_make_test` (linux-gcc) fails when a line of `app_main`
+  has no words in `examples/website/lines.toml`: add them there in the same commit, it needs
+  no question. Page tests run with real scroll bars now (`tools/browser/browser.py`).
 - **Tools batch 14** (landed): `mutate.py` compiles each mutant once and four at a time,
   each shown to its own compiler at the file's own path: about twice as fast with the same
   verdicts on 256 entries. `commit_checks.py` refuses while a mutation run is live or has
