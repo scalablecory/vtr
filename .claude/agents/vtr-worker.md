@@ -47,9 +47,16 @@ the lead's messages are lost with it. This file stays.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
   who needs them, or say in the report what a program that does not use the feature gets
   for them.
-- **Early checks:** `check.py gate NAME --only lint` after a component's first code
-  commit. In the commit that changes a public template: its `_frames` test, and
-  `freestanding_link_probe` on a 32-bit and a 64-bit preset.
+- **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
+  mutant, and nothing refuses that yet (`plan/tools.md` A70).
+- **A change to when memory goes back**, or to anything that depends on time: run the
+  example programs of the libraries above it with several at once, before the gate.
+- **A new class needs a user:** one in the tree that takes it in this batch, or a program
+  outside that the record names. Without either, the few lines go into the guide.
+- **Early checks:** `check.py precheck NAME` and `check.py gate NAME --only standalone`
+  after a component's first code commit and after its last. In the commit that changes a
+  public template: its `_frames` test, and `freestanding_link_probe` on a 32-bit and a
+  64-bit preset.
 - **What will stop somebody else's gate or build** goes to the lead by message when you
   find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no

@@ -57,6 +57,8 @@ the one that a real caller has over the one that shows a feature.
   (`design/decisions/README.md`): two asked for what decision 0124 refuses.
 - Write the guide around them from the template, then `tools/usage/usage.py sync NAME`.
 - Read it from the top as someone who has never seen vtr. Cut what they do not need yet.
+- A new or changed call goes to a fresh reader who is asked to write the program that breaks
+  it, before the guide is written: two guides were written twice for what that found.
 - Show the comparison that goes against the library too, with its numbers, and say what to
   use instead: `gheap`'s opening once promised what plain `malloc` does better. Before you
   settle on the first program, write and run it on what the reader has today: the
