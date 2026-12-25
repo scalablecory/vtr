@@ -301,7 +301,7 @@ inline constexpr theme::checked<look> colors;
   not carry. A P3 fill that was given stayed in all 5,237 palettes that had kept it. For
   Rec. 2020 it moved in 6 of 5,117, where neither white nor black is readable both on the
   color and on its bytes. With the bytes of P3 asked for as well, 4.5 % of the P3 colors
-  moved, 3,882 of them by 0.005 or more; without, 4,510 of the 6,000 palettes are short
+  moved, 3,882 of them by 0.005 or more; without, 4,514 of the 6,000 palettes are short
   there, by up to 0.07 of 7.
 - **The distances after the cut**: 120 of 6,000 P3 palettes had a pair 0.048 apart for
   0.050. A Rec. 2020 theme cut to P3 and then to sRGB lost nothing
