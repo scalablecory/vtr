@@ -364,8 +364,9 @@ gpsdo_bench`, fastest median of five, ns for each operation. 5950X: 2026-12-25, 
 | `clock`, one second, locked | 181.0 | not measured |
 | the same with an `ensemble_clock` of 3 receivers | 2,898 | not measured |
 
-The discipline and ensemble updates differ 13 and 7 times between the two, the other
-rows 2 to 4 times. The cause is not known, so take the larger ones for planning.
+The i7's numbers for the discipline and ensemble updates are from before `fmath::sqrt`
+used the processor's instruction. With the integer root of that day the 5950X takes 518
+and 1,027 ns for them. Processors without a root for doubles still use that one.
 
 At one update per second this is at most some tens of microseconds a second on these
 machines. On a microcontroller none of it was timed.

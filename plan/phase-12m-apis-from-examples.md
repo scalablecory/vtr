@@ -1683,11 +1683,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         three times is within its `good_to` 97 times in 100 or more in ten situations.
       - [x] Two receivers that drift apart: the quartz names the right one, or `fault()` is
         `blame::either` and `good_to` has the parting in it (decision 0249, item 8).
-      - [ ] `gpsdo_bench`'s "discipline update" takes 102.1 ns on a Ryzen 9 5950X and
-        1,352 ns on the i7-4810MQ (2026-12-16), 13 times apart, "ensemble update" 7 times,
-        where the other rows are 2 to 4 times apart. The cause is not known: count
-        instructions on both, and see which branch the benchmark's phase ramp ends in.
-      - [ ] What a second of `gpsdo::clock` costs a microcontroller is not measured.
+      - [x] Why `gpsdo_bench`'s "discipline update" takes 102.1 ns on a Ryzen 9 5950X and
+        1,352 ns on the i7-4810MQ (2026-12-16): `fmath::sqrt` was an integer root until
+        2026-12-23. The sources of 2026-12-16 take 518 ns on the 5950X, and 114 ns with
+        today's `fmath`; "ensemble update" 1,027 and 395 ns. No subnormal number is in it.
+      - [ ] `gpsdo_bench`'s "discipline update" ramps its phase and does not follow the
+        steering, so the loop goes round lock, holdover and recovery instead of the locked
+        second that the name says. Close the loop as "clock, one second" does, and measure.
+      - [ ] What a second of `gpsdo::clock` costs a microcontroller is not measured. With
+        doubles in software its roots are the integer ones, 4 of 5 parts of the old
+        discipline update on the 5950X.
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
