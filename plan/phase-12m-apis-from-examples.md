@@ -441,7 +441,7 @@ Each batch of 12l appends its components' items under its own heading below.
         slower than the general heap.
       - Holds 1: text goes in with `append(text)`, and `in_use()` says how many are out.
       - Holds 2: an empty lease or handle is the one answer for "none left".
-      - Holds 3: `buffer_pool&` takes a pool that grows and one that does not.
+      - Holds 3: a `buffer_pool&` is a pool that grows or one that does not.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `letter.append(text)`, for text and bytes (`vtr::lease`).
   - [x] `envelopes.in_use()`, as an object pool has `live()`.
