@@ -2,7 +2,8 @@
 """The zoned display's pixels read back (ctest canvas_zoned_screen): the zoned_display example saves
 its screen, and tools/test-runner/screen_text.py's zone reader, which the QEMU tests read
 screendumps with, must find in it what zoned_screen.txt holds: the status bar, each lane's bars by
-sub-row (HTTP's live stream above its other requests), and each zone's lines with their marks (live,
+sub-row (HTTP's live stream, its other requests in the badge: every lane has a bar, so
+none has room to grow), and each zone's lines with their marks (live,
 done, failed, event), categories, labels and states as drawn (a state cut with an ellipsis where its
 column ends).
 
@@ -27,8 +28,8 @@ def main(argv):
     with tempfile.TemporaryDirectory() as tmp:
         ppm = os.path.join(tmp, 'screen.ppm')
         subprocess.run([argv[1], ppm], check=True, stdout=subprocess.DEVNULL, timeout=60)
-        # The example's six lanes in the zones Web 9, Network 6 and Time 3.
-        return screen_text.main(['--ppm', ppm, '--zones', '6:9:6:3',
+        # The example's six lanes in the zones Web 9, then Network 9 with Time beside it.
+        return screen_text.main(['--ppm', ppm, '--zones', '6:9:9|3',
                                  '--expect', str(HERE / 'zoned_screen.txt')])
 
 

@@ -102,6 +102,18 @@ struct server<Socket, Timers, Handler, Frames>::turn {
   void operator()(quic::connection& c) noexcept { self->on_turn(c); }
 };
 
+// The same, for serve with a watch: the watch reads the connection after its turn.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+template <class Watch>
+struct server<Socket, Timers, Handler, Frames>::watched_turn {
+  server* self;
+  Watch* watch;
+  void operator()(quic::connection& c) noexcept {
+    self->on_turn(c);
+    watch->turned(static_cast<const quic::connection&>(c));
+  }
+};
+
 // The awaiter a handler's task ends in: the request is released, the task's frame (this
 // awaiter's storage) destroyed and its record freed, so nothing here is touched after
 // run_ended; serve resumes when the last task of its end has gone.
@@ -153,6 +165,21 @@ vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& e
   co_await driver_.serve(ep, t, stop);
   for (session* s = sessions_; s != nullptr; s = s->next)
     close_session(*s); // every handler's stop requested
+  co_await all_ended{this};
+  while (sessions_ != nullptr)
+    free_session(*sessions_);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+template <class Watch>
+vtr::task<void> server<Socket, Timers, Handler, Frames>::serve(quic::endpoint& ep,
+                                                               io::cancel_token stop,
+                                                               Watch& watch) {
+  stop_ = stop;
+  watched_turn<Watch> t{this, &watch};
+  co_await driver_.serve(ep, t, stop);
+  for (session* s = sessions_; s != nullptr; s = s->next)
+    close_session(*s);
   co_await all_ended{this};
   while (sessions_ != nullptr)
     free_session(*sessions_);

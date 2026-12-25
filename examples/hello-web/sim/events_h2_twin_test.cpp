@@ -161,4 +161,11 @@ TEST_CASE("hello-web events h2 twin: a live-log stream over HTTP/2 is logged whe
   REQUIRE(lines.size() == 2u); // the request's start, then its end
   CHECK_EQ(lines[0], "I http > 10.0.0.4 GET /log HTTP/2");
   CHECK(lines[1].starts_with("I http 10.0.0.4 GET /log HTTP/2 "));
+  // A request that ends at once (no response left to deliver) gives its connection's line
+  // its status too (decision 0244 A2), quiet: the console prints no line for it.
+  bool status = false;
+  for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log))
+    if (op.what == log::kind::progress && op.line.starts_with("I net ~ HTTP/2 · 1 requests"))
+      status = op.quiet;
+  CHECK(status);
 }

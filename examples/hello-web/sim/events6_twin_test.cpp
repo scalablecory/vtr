@@ -168,7 +168,7 @@ TEST_CASE("hello-web events6 twin: with web::ipv6 the fetcher asks AAAA and fetc
   CHECK_EQ(got.first, 200);
   CHECK_EQ(got.second, upstream_date);
   CHECK(t.peer == t.env.ipv6->global()); // from the application's SLAAC address
-  CHECK_EQ(t.lines("I dns upstream.test → 2001:db8:76::3").size(), 1u);
+  CHECK_EQ(t.lines("I dns AAAA upstream.test → 2001:db8:76::3").size(), 1u);
 }
 
 TEST_CASE("hello-web events6 twin: the fetcher reaches a name with an A record alone over "
@@ -178,7 +178,7 @@ TEST_CASE("hello-web events6 twin: the fetcher reaches a name with an A record a
   CHECK_EQ(got.first, 200);
   CHECK_EQ(got.second, upstream_date);
   CHECK(t.peer == io::ipv6_address::mapped(addr(2)));
-  CHECK_EQ(t.lines("I dns upstream.test → 10.0.0.3").size(), 1u);
+  CHECK_EQ(t.lines("I dns A upstream.test → 10.0.0.3").size(), 1u);
 }
 
 TEST_CASE("hello-web events6 twin: with no DHCPv6 server the fetcher asks the lease's DNS "

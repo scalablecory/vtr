@@ -154,8 +154,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
   goes stale), before the first gate and again after each merge of main. After each merge
-  of main, run `check.py gate NAME --only release,lint` (seconds) before any long gate:
-  main brings new guide and page rules. A retake of screenshots or a GIF that you will
+  of main, run `check.py gate A,B,C --only release,lint` once, every component in one call
+  (its tidy takes about 4 minutes, and a loop of calls repeats it), before any long gate:
+  main brings new guide and page rules. After each commit that changes a library, run
+  `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
+  build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
+  Gate netstack alone: its three presets take about 9 minutes, so with other components
+  the gate passes the 20-minute tier. A retake of screenshots or a GIF that you will
   commit comes after trial frames read with `screen_text` show what the item claims. After
   changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
   blocks from it; the `usage-guide` skill is the procedure.

@@ -1,0 +1,8 @@
+client: ClientHello, 175 bytes
+client: handshake done
+server: handshake done
+client: ticket received
+server read 37 bytes
+client read: HTTP/1.1 200 OK...
+server: peer sent close_notify
+client: peer sent close_notify

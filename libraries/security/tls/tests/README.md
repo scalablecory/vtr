@@ -82,6 +82,13 @@ equal to OpenSSL's each way.
 The connection corpus is what the fuzzer's seed generator writes, and replays to the end
 of each conversation.
 
+## The guide's examples
+
+`tls_handshake_example_runs`, `tls_example_runs`, `tls_client_only_example_runs` and
+`tls_server_only_example_runs` compare each example's output with its `.out` file: the
+events of a whole conversation in memory, a record sealed and opened, and a refusal by
+alert name on each side.
+
 ## Mutations not in mutations.json
 
 Each was run with `tools/mutate.py`; the specs are not in the tree, so these need

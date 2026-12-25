@@ -16,7 +16,7 @@ like any sink, and `paint` draws them as they are at that instant.
 <!-- example: examples/zoned_display.cpp -->
 ```cpp
 // A zoned display of a web server's log: requests, a TLS handshake, lookups, a lease renewal,
-// an NTP query and an mDNS claim, some ended and some in flight, drawn into a 1024 by 768
+// an NTP query and an mDNS claim, some ended and some in flight, drawn into a 1280 by 800
 // screen in memory. It prints what each zone's rows show; given a path, it also saves the
 // screen there as a PPM image.
 #include <cstdio>
@@ -42,7 +42,9 @@ constexpr canvas::lane_spec lanes[] = {
     {.category = log::cat::dhcp.id, .name = "DHCP", .ink = 0xf5b26b, .zone = 1},
     {.category = log::cat::mdns.id, .name = "mDNS", .ink = 0xf49ac1, .zone = 1},
 };
-constexpr canvas::zone_spec zones[] = {{"Web", 9}, {"Network", 6}, {"Time", 3}};
+// Web across the screen; below it Network and Time side by side, sharing their row.
+constexpr canvas::zone_spec zones[] = {
+    {"Web", 9}, {"Network", 9}, {.name = "Time", .beside = true}};
 
 const char* mark(canvas::line_state state) {
   switch (state) {
@@ -65,10 +67,10 @@ const char* mark(canvas::line_state state) {
 
 int main(int argc, char** argv) {
   // The back buffer the sink draws in, and the screen it presents to (here memory too).
-  std::vector<std::uint32_t> back(1024 * 768);
-  std::vector<std::byte> front(1024 * 768 * 4);
-  canvas::zoned_sink display(canvas::surface(back, 1024, 768, 1024),
-                             {front.data(), 1024, 768, 1024, text_grid::bgrx_8888},
+  std::vector<std::uint32_t> back(1280 * 800);
+  std::vector<std::byte> front(1280 * 800 * 4);
+  canvas::zoned_sink display(canvas::surface(back, 1280, 800, 1280),
+                             {front.data(), 1280, 800, 1280, text_grid::bgrx_8888},
                              {.lanes = lanes, .zones = zones});
   scene_clock clock;
   log::logger<log::config, log::sinks<canvas::zoned_sink&>> lg{
@@ -105,13 +107,15 @@ int main(int argc, char** argv) {
   missing.failed<"no such name">();
   auto query = lg.start<log::cat::ntp, "query {server}">(std::string_view("time.local [fd01::3]"));
   at(2830);
-  query.done<"offset -0.8 ms, delay 1.9 ms">();
+  query.done<"offset -0.8 ms">();
   lg.info<log::cat::mdns, "answer {name} AAAA to {peer}">(std::string_view("vtr.local"),
                                                           std::string_view("fd01::99"));
   at(3000);
   lg.drain_some(256);
   display.status("vtr.local  192.168.100.20  fd01::20");
-  display.paint(clock.at);
+  // A lane's height moves toward what its bars need a step each frame: ten settle it.
+  for (int frame = 0; frame < 10; ++frame)
+    display.paint(clock.at);
 
   for (std::size_t zone = 0; zone < 3; ++zone) {
     std::printf("%s\n", zones[zone].name.data());
@@ -132,7 +136,7 @@ int main(int argc, char** argv) {
     std::FILE* out = std::fopen(argv[1], "wb");
     if (out == nullptr)
       return 1;
-    std::fprintf(out, "P6\n1024 768\n255\n");
+    std::fprintf(out, "P6\n1280 800\n255\n");
     for (const std::uint32_t pixel : back) {
       const unsigned char rgb[3] = {static_cast<unsigned char>(pixel >> 16),
                                     static_cast<unsigned char>(pixel >> 8),
@@ -155,6 +159,7 @@ What it prints, the rows of each zone (`o` live, `v` done, `x` failed, `.` an ev
 <!-- output: examples/zoned_display.out -->
 ```text
 Web
+  v TLS    handshake from fd01::4a: TLS 1.3, h2
   v HTTP   GET / from fd01::4a: 200, 14.1 KB
   v TLS    handshake from fd01::4a: TLS 1.3, h2
   v HTTP   GET / from fd01::4a: 200, 14.1 KB
@@ -171,14 +176,19 @@ Network
   x DNS    A nowhere.test: no such name
   . mDNS   answer vtr.local AAAA to fd01::99
 Time
-  v NTP    query time.local [fd01::3]: offset -0.8 ms, delay 1.9 ms
+  v NTP    query time.local [fd01::3]: offset -0.8 ms
 4 in flight, 5 served
 ```
 
-On a device, the back buffer comes from the page heap (3 MiB at 1024 by 768) and the
+On a device, the back buffer comes from the page heap (4 MiB at 1280 by 800) and the
 framebuffer from the firmware (UEFI GOP); the paint task, `canvas::paint(sink, timers,
 status, stop)`, runs on the log's core: it draws a frame every 50 ms while something is
-live or a bar is in the window, and sleeps when the screen is still.
+live or a bar is in the window, and sleeps when the screen is still. A lane grows while its
+operations overlap and shrinks when idle, a few pixels a frame, which is why the example
+paints ten frames before it saves the screen. The Time zone is marked `.beside = true`, so
+it shares the Network zone's row; its rows then have no start time and a narrower state.
+On a screen under 1200 pixels wide (at scale 1) half a row would leave a label too few
+glyphs, so such zones are stacked in their row instead, each at the full width.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -216,7 +226,7 @@ if (argc > 1) { // the screen as a PPM image
   std::FILE* out = std::fopen(argv[1], "wb");
   if (out == nullptr)
     return 1;
-  std::fprintf(out, "P6\n1024 768\n255\n");
+  std::fprintf(out, "P6\n1280 800\n255\n");
   for (const std::uint32_t pixel : back) {
     const unsigned char rgb[3] = {static_cast<unsigned char>(pixel >> 16),
                                   static_cast<unsigned char>(pixel >> 8),

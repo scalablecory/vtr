@@ -1,0 +1,4 @@
+a reference to nothing: a section that cannot be decoded, close the connection with 0x200
+an entry larger than the table: an encoder instruction that cannot be applied, close the connection with 0x201
+an acknowledgment of nothing: a decoder instruction that cannot be applied, close the connection with 0x202
+five lines, 4 kept: past this program's room, not past the limit

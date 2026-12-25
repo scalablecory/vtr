@@ -197,6 +197,12 @@ public:
   // Serves `ep`'s connections until `stop`; returns once every handler has ended and every
   // connection's state is gone.
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop);
+  // As serve, and after each turn of a connection (one the driver ran for a datagram, a
+  // timer or a wake, and the last one a timer's close adds) calls `watch.turned(conn)`,
+  // which must be noexcept: what a host reads a connection's state from (its handshake's
+  // start, confirmation or failure) with no hook in quic. `watch` must outlive the call.
+  template <class Watch>
+  vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop, Watch& watch);
 
   // The pulled body and a streaming handler's response (detail/server_stream.hpp).
   class body_reader;
@@ -227,6 +233,8 @@ private:
   struct session;
   struct run;
   struct turn;
+  template <class Watch>
+  struct watched_turn;
   struct end_of_run;
   struct all_ended;
 

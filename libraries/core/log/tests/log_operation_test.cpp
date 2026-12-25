@@ -396,6 +396,25 @@ TEST_CASE("log: the console ties an operation's lines by id") {
   CHECK_EQ(console_line(f.sink()[6]), "+1.247 I tls  < #3 (312 us) cancelled\n");
 }
 
+TEST_CASE("log: a status is a progress record of its operation that the console leaves out") {
+  fixture f;
+  f.clock.at = time::instant{1'000'000'000};
+  auto connection = f.lg.start<log::cat::net, "HTTP client {peer}">("10.0.0.4");
+  connection.status<"{version} · {n} requests">("HTTP/1.1", 2u);
+  connection.progress<"draining">(); // a progress beside it still has its line
+  connection.done<"closed">();
+  f.lg.drain_some(10);
+  REQUIRE(f.sink().size() == 4);
+  const log::record& status = f.sink()[1];
+  CHECK(status.kind() == log::kind::progress);
+  CHECK(status.where->quiet);
+  CHECK(!f.sink()[2].where->quiet);
+  CHECK_EQ(status.op_id(), connection.id().value);
+  CHECK_EQ(message(status), "HTTP/1.1 · 2 requests");
+  CHECK_EQ(console_line(status), "");
+  CHECK_EQ(console_line(f.sink()[2]), "+1.000 I net  ~ #1 draining\n");
+}
+
 TEST_CASE("log: the console colours an operation's mark by its kind") {
   fixture f;
   auto op = f.lg.start<log::cat::app, "x">();

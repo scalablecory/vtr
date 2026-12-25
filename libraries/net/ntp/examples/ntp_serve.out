@@ -1,0 +1,3 @@
+laptop: 10 answers, 10 questions, the last offset +0.750 s, ended: stopped
+gadget: 307 answers, 60 requests to slow down, 832 left unanswered
+server: 1210 requests, 317 answers, 60 requests to slow down, 833 dropped

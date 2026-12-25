@@ -36,7 +36,8 @@ std::uint8_t message_into(char (&out)[N], const log::record& rec) noexcept {
 }
 // `rec`'s message as `entry`'s state: what it adds to the label when it starts with the
 // whole label (an end that repeats its request line shows its status; a label keep cut,
-// less its ellipsis), else all of it.
+// less its ellipsis), less a colon after it ("A name: no records" shows "no records"), else
+// all of it.
 template <class Line>
 void state_into(Line& entry, const log::record& rec) noexcept {
   char whole[message_bytes];
@@ -46,6 +47,8 @@ void state_into(Line& entry, const log::record& rec) noexcept {
     label.remove_suffix(ellipsis.size());
   if (!label.empty() && text.size() > label.size() && text.starts_with(label)) {
     text.remove_prefix(label.size());
+    if (text.starts_with(':'))
+      text.remove_prefix(1);
     while (!text.empty() && text.front() == ' ')
       text.remove_prefix(1);
   }
@@ -63,7 +66,7 @@ bool zoned_config::valid() const noexcept {
   for (const zone_spec& zone : zones)
     if (zone.weight == 0)
       return false;
-  return true;
+  return !zones.front().beside;
 }
 
 zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,
@@ -141,7 +144,9 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
   bar& b = bars_[lane][next_bar_[lane]];
   next_bar_[lane] = static_cast<std::uint8_t>((next_bar_[lane] + 1) % lane_bars);
   b = bar{.id = id == 0 ? 0xffffffffu : id, .started = rec.at, .ended = rec.at, .state = state};
-  b.sub_row = free_sub_row(lane, rec.at, b);
+  // A one-shot event is a tick across the track and takes no sub-row (lane_slots).
+  b.tick = state == line_state::event;
+  b.sub_row = b.tick ? lane_slots : free_sub_row(lane, rec.at, b);
   changed_ = true;
   line* entry = take(config_.lanes[lane].zone);
   if (entry == nullptr) { // every line of the zone is live: counted, not shown

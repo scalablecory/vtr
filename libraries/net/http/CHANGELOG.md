@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: a handler's optional `response_written()`, which `connection` calls after each
+  response is written whole, before it reads the next request (an event log ends the
+  request when the transport has sent those bytes, decision 0244 A1). A handler without it
+  compiles nothing.
+  Usage guide unchanged: a host's hook, not a task the guide shows.
+
 - Added: `peer_streaming_handler` and `detail::call_stream` (`peer.hpp`): a streaming
   handler with `stream(head, body, out, peer)` is called so when the connection knows its
   peer, by this server and by http2's and http3's; the three-argument form is unchanged.

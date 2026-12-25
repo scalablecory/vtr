@@ -41,7 +41,10 @@ constexpr canvas::lane_spec lanes[] = {
     {.category = cat::net.id, .name = "NET", .ink = dark(lane[5]), .zone = 1},
     {.category = cat::ntp.id, .name = "NTP", .ink = dark(lane[6]), .zone = 2},
 };
-constexpr canvas::zone_spec zones[] = {{"Web", 9}, {"Network", 6}, {"Time", 3}};
+// Network and Time side by side under Web, sharing the height they would split one above
+// the other.
+constexpr canvas::zone_spec zones[] = {
+    {"Web", 9}, {"Network", 9}, {.name = "Time", .beside = true}};
 
 // The page's rules (dashboard.html's layout), on the theme's properties.
 constexpr std::string_view page_rules =

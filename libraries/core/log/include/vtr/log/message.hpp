@@ -106,10 +106,11 @@ constexpr bool parse_template(std::string_view text, site& out, const char** why
   return true;
 }
 
-template <level L, category C, message_text S, kind K>
+template <level L, category C, message_text S, kind K, bool Quiet>
 consteval site make_site() noexcept {
   site s;
   s.lvl = L;
+  s.quiet = Quiet;
   s.cat = &C; // C is a template parameter object: static storage
   s.kind = K;
   const char* why = nullptr;
@@ -123,9 +124,10 @@ consteval site make_site() noexcept {
 
 } // namespace detail
 
-// The static site of one (level, category, template, kind): records point at it.
-template <level L, category C, message_text S, kind K = kind::event>
-inline constexpr site site_of = detail::make_site<L, C, S, K>();
+// The static site of one (level, category, template, kind, quiet: a status's,
+// site::quiet): records point at it.
+template <level L, category C, message_text S, kind K = kind::event, bool Quiet = false>
+inline constexpr site site_of = detail::make_site<L, C, S, K, Quiet>();
 
 // The types a field may be passed as (see the header comment).
 template <class T>

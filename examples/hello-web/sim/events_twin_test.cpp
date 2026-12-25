@@ -72,8 +72,14 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   const auto* lookup = find(log::kind::start, "I dns > A upstream.test");
   const auto* connected = find(log::kind::progress, "I http ~ connected");
   const auto* fetched = find(log::kind::done, "I http 200 ");
-  const auto* found = find(log::kind::done, "I dns upstream.test → 10.0.0.3 ");
+  const auto* found = find(log::kind::done, "I dns A upstream.test → 10.0.0.3 ");
   const auto* answered = find(log::kind::done, "I http 10.0.0.4 GET /fetch HTTP/1.1 200 ");
+  const auto* connection = find(log::kind::start, "I net > HTTP client 10.0.0.4");
+  const auto* closed = find(log::kind::done, "I net closed after 1 requests ");
+  REQUIRE(connection != nullptr);
+  REQUIRE(closed != nullptr);
+  CHECK_EQ(connection->parent, 0u);
+  CHECK_EQ(closed->id, connection->id);
   REQUIRE(request != nullptr);
   REQUIRE(fetch != nullptr);
   REQUIRE(lookup != nullptr);
@@ -82,7 +88,8 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   REQUIRE(found != nullptr);
   REQUIRE(answered != nullptr);
   CHECK(request->id != 0);
-  CHECK_EQ(request->parent, 0u);
+  CHECK_EQ(request->parent, connection->id); // a request is its connection's child
+  CHECK(answered < closed);
   CHECK_EQ(fetch->parent, request->id); // the handler's web::cause
   CHECK(fetch->id != request->id);
   CHECK(lookup->id != fetch->id);
@@ -95,6 +102,90 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   // The fetch ends inside the request: its end before the request's.
   CHECK(fetched < answered);
   CHECK(request < fetch);
+  // After the request's end, the connection's status (decision 0244 A2): its version and its
+  // requests, on the connection's line.
+  const auto* status = find(log::kind::progress, "I net ~ HTTP/1.1 · 1 requests");
+  REQUIRE(status != nullptr);
+  CHECK_EQ(status->id, connection->id);
+  CHECK(status->quiet); // so the console prints no line for it
+  CHECK(answered < status);
+  CHECK(status < closed);
+}
+
+namespace {
+// The records of the last of `times` requests for `path`, one after another on one host, on
+// a link of 40 ms each way: its start, its "sending" step (null without one) and its end.
+struct sent_request {
+  hello_twin::logged_op request, sending, answered;
+  bool waited = false;
+};
+constexpr duration one_way = milliseconds(40);
+sent_request request_over_slow_link(std::string path, int times = 1) {
+  twin t(1, sim::link_config{.latency = one_way});
+  for (int i = 0; i < times; ++i) {
+    const auto got = t.request(path);
+    CHECK_EQ(got.code, 200);
+    (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  }
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const std::string start = "I http > 10.0.0.4 GET " + path + " HTTP/1.1";
+  sent_request out;
+  std::uint32_t id = 0;
+  bool ended = false;
+  for (const hello_twin::logged_op& op : ops) {
+    if (op.what == log::kind::start && op.line.starts_with(start)) {
+      id = op.id;
+      out = sent_request{};
+      ended = false;
+      out.request = op;
+    } else if (id != 0 && op.id == id && op.what == log::kind::progress) {
+      out.sending = op;
+      out.waited = true;
+    } else if (id != 0 && op.id == id && op.what == log::kind::done) {
+      out.answered = op;
+      ended = true;
+    }
+  }
+  REQUIRE(id != 0);
+  REQUIRE(ended);
+  return out;
+}
+} // namespace
+
+TEST_CASE("hello-web events twin: a request ends when its response's last byte is sent, not "
+          "when the peer acknowledges it") {
+  // The greeting goes in one segment as soon as it is written: the end is at once, though
+  // the client's acknowledgment takes a round trip.
+  const sent_request small = request_over_slow_link("/");
+  CHECK(!small.waited);
+  CHECK(small.answered.line.starts_with("I http 10.0.0.4 GET / HTTP/1.1 200 "));
+  CHECK(small.answered.elapsed < milliseconds(5));
+}
+
+TEST_CASE("hello-web events twin: a response larger than the congestion window says it is "
+          "sending until its last byte is sent") {
+  // /big's 32 KiB is more than the first window: its last segments wait for the client's
+  // acknowledgments, at least one round trip.
+  const sent_request large = request_over_slow_link("/big");
+  REQUIRE(large.waited);
+  CHECK(large.sending.line.starts_with("I http ~ sending 200"));
+  CHECK(large.answered.line.starts_with("I http 10.0.0.4 GET /big HTTP/1.1 200 "));
+  CHECK(large.answered.elapsed >= one_way + one_way);
+  // Slow start with delayed acknowledgments sends the last segment four round trips in
+  // (320 ms on this seed); an end held to the connection's close would come a round trip
+  // later, when the client has it all and its FIN is back.
+  CHECK(large.answered.elapsed < one_way * 9);
+}
+
+TEST_CASE("hello-web events twin: a second response that waits for the window on the same "
+          "host ends when sent too") {
+  // The first wait's end takes the tap off the stack; the second puts it on again.
+  const sent_request second = request_over_slow_link("/big", 2);
+  REQUIRE(second.waited);
+  CHECK(second.answered.line.starts_with("I http 10.0.0.4 GET /big HTTP/1.1 200 "));
+  CHECK(second.answered.elapsed >= one_way + one_way);
+  CHECK(second.answered.elapsed < one_way * 9);
 }
 
 TEST_CASE("hello-web events twin: the event log's ring drops nothing while fetching requests "
@@ -155,9 +246,9 @@ TEST_CASE("hello-web events twin: the fetcher's lookup is logged with the addres
   twin t;
   CHECK_EQ(t.request("/fetch").code, 200);
   CHECK_EQ(t.lines("I dns > A upstream.test").size(), 1u);
-  const auto found = t.lines("I dns upstream.test");
+  const auto found = t.lines("I dns A upstream.test →");
   REQUIRE(found.size() == 1u);
-  CHECK(found[0].starts_with("I dns upstream.test → 10.0.0.3 "));
+  CHECK(found[0].starts_with("I dns A upstream.test → 10.0.0.3 "));
 }
 
 TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS server") {
@@ -169,7 +260,7 @@ TEST_CASE("hello-web events twin: the fetcher's resolver follows the lease's DNS
   t.env.dns_server = addr(1); // bound again
   t.env.address_changed();
   CHECK_EQ(t.request("/fetch").code, 200);
-  CHECK_EQ(t.lines("I dns upstream.test → 10.0.0.3").size(), 1u);
+  CHECK_EQ(t.lines("I dns A upstream.test → 10.0.0.3").size(), 1u);
 }
 
 TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {

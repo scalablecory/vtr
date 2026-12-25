@@ -73,18 +73,20 @@ task<void> client_side(C& c, bool* ok, std::string* got, bool* eof) {
   }
 }
 
+// guide: serve
 template <class S>
 task<void> server_side(S& s, bool* ok, std::string* got, bool* eof) {
   try {
     if (!co_await s.handshake())
       co_return; // canceled
     std::printf("server: connected\n");
-    co_await hear(s, got, eof);
+    co_await hear(s, got, eof); // to the client's close_notify
     co_await say(s, "hello back\n", io::write_option::flush_and_shutdown_write, ok);
   } catch (const vtr::failure& f) {
     std::printf("server: failed: %s\n", f.what());
   }
 }
+// guide: end
 
 template <class C, class S>
 task<void> both(C& c, S& s, bool* oks, std::string* got, bool* eofs) {
@@ -107,9 +109,10 @@ int main() {
   if (!cd || !sd)
     return 1;
   example::fixed_clock clock;
+  // guide: credentials
   const bytes leaf = example::unhex(example::leaf_hex), root = example::unhex(example::root_hex);
-  const std::span<const std::byte> chain[] = {leaf};
-  auto key = signer::from_private(example::leaf_key());
+  const std::span<const std::byte> chain[] = {leaf};    // DER, the leaf first
+  auto key = signer::from_private(example::leaf_key()); // the P-256 key's 32 bytes
   auto anchor = x509::parse_trust_anchor(root);
   if (!key || !anchor)
     return 1;
@@ -121,7 +124,9 @@ int main() {
                                                   .server_name = "server.test"};
   const tls::server_config<provider, signer> scfg{
       .random = *sd, .clock = tls::clock_ref(clock), .certificates = chain, .key = *key};
+  // guide: end
 
+  // guide: pair
   sim::world w(1);
   sim::io_backend b(w);
   auto [x, y] = sim::make_stream_pair(b);
@@ -135,6 +140,7 @@ int main() {
   std::string got[2];
   if (!w.run(both(cs, ss, oks, got, eofs)))
     return 1;
+  // guide: end
   std::printf("server read: %s", got[1].c_str());
   std::printf("client read: %s", got[0].c_str());
   std::printf("close_notify both ways: %s\n", eofs[0] && eofs[1] ? "yes" : "no");

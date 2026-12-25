@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `connection::acknowledged_mark`, `sent_mark` and `written_mark` (SND.UNA, SND.MAX and the
+  end of the bytes written), for netstack's send watch (decision 0244 A1).
+  Usage guide unchanged: accessors a driver reads, not a task the guide shows.
+
 - `packet.hpp` (decision 0240): segments in whole packets, over IPv4 and IPv6: `parse`,
   `write_packet` for a segment or a connection's output, with the ECN bits of the IP header,
   and `refusal`. Fuzz target `tcp_packet_fuzz`.

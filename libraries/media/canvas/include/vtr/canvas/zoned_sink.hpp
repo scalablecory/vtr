@@ -6,7 +6,8 @@
 // The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
 // and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
 // a log category), each operation a bar from its start to its end that grows while it is open; then
-// zones, full-width bands each holding some lanes' operations as lines that evolve: an activity
+// zones, bands (full-width, or side by side in a row) each holding some lanes' operations as
+// lines that evolve: an activity
 // ring while live, a check when done, a cross when failed, a dash when cancelled, a "?" when its
 // end was lost, a dot for a one-shot event; its start time, category, label (the start's message),
 // current state (the last progress's message, then the end's, less the label when the message
@@ -65,9 +66,13 @@ inline constexpr std::size_t state_bytes = 48;
 // A waterfall bar's least width in pixels at scale 1, so a short operation is a mark.
 inline constexpr std::int32_t bar_min_width = 8;
 // The sub-rows a lane stacks overlapping bars in. A bar takes the lowest sub-row free when it
-// starts (no bar there still live, nor ended within its least width), and keeps it; the lane
-// draws as many sub-rows as its bars in the window use, thinner the more there are. A bar
-// that finds every sub-row taken is not drawn: the lane shows "+N" for those in the window.
+// starts (no bar there still live, nor ended within its least width), and keeps it; a
+// one-shot event takes none and is a tick across the track. A lane is as tall as the
+// sub-rows its bars in the window use (each bar 10 pixels thick at scale 1, up to twice the
+// lane's usual height for lane_slots), an idle one shorter but for its name's row, within
+// the waterfall's fixed height: when the busy lanes want more than it holds, the busiest
+// give up sub-rows first. A lane's height moves toward its target a few pixels a frame. A
+// bar with no sub-row drawn is counted in the lane's "+N" badge.
 inline constexpr std::uint8_t lane_slots = 3;
 
 // The colours the display draws with, 0xRRGGBB: the host's theme gives them (each a role
@@ -99,10 +104,14 @@ struct lane_spec {
   bool served = false;
 };
 
-// A zone: its name and its share of the height the zones take (its weight over the sum).
+// A zone: its name and its share of the height the zones take (its weight over the sum of
+// the weights of the zones that start a row). With `beside` it sits right of the zone
+// before it, in that zone's row, the row's width split evenly among them; its own weight is
+// not used. The first zone cannot be beside another.
 struct zone_spec {
   std::string_view name;
   std::uint8_t weight = 1;
+  bool beside = false;
 };
 
 // What the display shows (static: the spans must outlive the sink). Records of a category
@@ -114,8 +123,8 @@ struct zoned_config {
   time::duration window = time::seconds(4); // the waterfall's span
   time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
 
-  // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones, each
-  // lane's zone one of them, a window above zero.
+  // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
+  // not `beside`), each lane's zone one of them, a window above zero.
   [[nodiscard]] bool valid() const noexcept;
 };
 
@@ -229,6 +238,7 @@ private:
     time::instant started{}, ended{};
     line_state state = line_state::live;
     std::uint8_t sub_row = 0; // its sub-row in the lane (begin's free_sub_row); lane_slots: none
+    bool tick = false;        // a one-shot event's: a tick, in no sub-row
   };
   struct zone_rows_t {
     std::array<line, zone_lines> lines{};
@@ -242,7 +252,7 @@ private:
   struct layout_t {
     std::int32_t scale = 1;
     rect status{}, waterfall{}, tracks{};
-    std::int32_t lane_top = 0, lane_pitch = 0, lane_height = 0;
+    std::int32_t lane_top = 0, lane_pitch = 0;
     std::int32_t row_height = 0;
   };
 
@@ -257,11 +267,18 @@ private:
   void lose_open(time::instant at) noexcept;
   void wake() noexcept;
   void lay_out() noexcept;
+  void lay_out_zone(std::size_t zone, const rect& area) noexcept;
   void select_rows(std::size_t zone, std::array<std::int16_t, zone_lines>& slots,
                    std::array<bool, zone_lines>& pinned) const noexcept;
   void draw_frame() noexcept;
   void draw_status() noexcept;
   bool draw_waterfall(time::instant now) noexcept;
+  // Moves each lane's shown height a step toward the one its bars in the window ask for
+  // (zoned_draw.cpp: lane_slots' rule); true while one still moves.
+  bool step_lanes(time::instant now) noexcept;
+  // One lane at its shown height from `top`: its name, track, bars, ticks, "+N" and live
+  // count; true when a bar or tick of it is in the window.
+  bool draw_lane(std::size_t lane, std::int32_t top, time::instant now) noexcept;
   void draw_zone(std::size_t zone, time::instant now) noexcept;
   void draw_row(std::size_t zone, std::size_t row, const line* shown, bool pinned,
                 time::instant now) noexcept;
@@ -276,6 +293,12 @@ private:
   std::array<std::array<bar, lane_bars>, max_lanes> bars_{};
   std::array<std::uint8_t, max_lanes> next_bar_{};         // each lane's next slot to take
   std::array<std::uint16_t, max_lanes> lane_live_shown_{}; // live counts as last drawn
+  // Each lane's height (its pitch, pixels) as last drawn, moved toward its target by
+  // draw_waterfall; lay_out sets the usual one.
+  std::array<std::int32_t, max_lanes> lane_shown_{};
+  // Each lane's sub-rows drawn (step_lanes: those its bars use, less any the waterfall's
+  // height could not hold).
+  std::array<std::uint8_t, max_lanes> lane_rows_{};
   log::line_clock<true> clock_; // the start times; changed by the setters
   char status_[160];
   std::uint8_t status_used_ = 0;
