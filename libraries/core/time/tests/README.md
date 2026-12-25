@@ -17,6 +17,14 @@ debug check in `erase` is killed by the executor's `timer_owner_test`.
 - Erasing an unarmed node or another heap's node panics.
 - Each literal against its function, `minutes()` and `hours()` at the ends of their range.
 
+## time_queue_test
+
+`tests/time_queue_test.cpp`: `timer_queue` with an entry whose node is not its first base,
+so that a cast that ignores the difference fails, and with one that is defined after the
+queue; `move` earlier and later, of the first entry and of others, and its panic for one that
+is in no queue. `text` at the last value below each unit and the first in it, with zeros in
+the decimals, negative, and for the shortest and the longest duration, which fit exactly.
+
 ## time_system_clock_test, time_literals_refused
 
 `tests/time_system_clock_test.cpp`: the system's clock between two readings of

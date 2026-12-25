@@ -54,7 +54,9 @@
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/sync.hpp>
+#include <vtr/time/text.hpp>
 #include <vtr/time/timer_heap.hpp>
+#include <vtr/time/timer_queue.hpp>
 
 #if __STDC_HOSTED__
 #error "probe must be compiled freestanding"
@@ -174,6 +176,17 @@ extern "C" int vtr_freestanding_callback(vtr::exec::executor& ex) {
   bell(1);
   bell(2);
   return heard;
+}
+
+extern "C" int vtr_freestanding_queue(std::int64_t at) {
+  struct alarm : vtr::time::timer_node {};
+  alarm bell;
+  vtr::time::timer_queue<alarm> due;
+  due.insert(bell);
+  due.move(bell, vtr::time::instant{at});
+  const vtr::time::text when(due.first()->when.since_epoch());
+  due.erase(bell);
+  return when.c_str()[0];
 }
 
 extern "C" int vtr_freestanding_program() {

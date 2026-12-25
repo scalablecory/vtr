@@ -389,19 +389,18 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
-      printed, a list that knows what it holds, and the system's clock ready made. Target
-      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
-      `time::timer_heap<pot>`, and no `.ns`.
-      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
-        `time::text(took)`, which says `2.500 ms`.
-      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
-        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+      calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
+      `.ns`.
+      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
+        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `minutes()`, `hours()` and the literals `12_min`, `250_ms`, and
         `time::system_clock` (decision 0252 item 18).
+  - [x] `time::text(took)` says `2.500 ms`, and `time::timer_queue<pot>` gives a `pot`, with
+        `first()` and `move` (decision 0252 item 18).
   - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
         armed one copied its links, found with this guide, 2026-12-24).
   - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
