@@ -65,8 +65,8 @@ struct bar_addresses {
 // Which registers a driver needs.
 struct register_window {
   unsigned bar = 0;
-  std::uint64_t least = 0; // bytes: a smaller BAR is refused
-  std::uint64_t most = 0;  // bytes: of a larger BAR only these are mapped
+  std::uint64_t least = 0;                // bytes: a smaller BAR is refused
+  std::uint64_t most = ~std::uint64_t{0}; // bytes: of a larger BAR only these are mapped
   // What opened::bus() said before, for a device that was pulled out and is back: its BARs read
   // 0, and get these addresses again.
   bar_addresses before{};
@@ -74,6 +74,18 @@ struct register_window {
 
 // How a function tells the processor that it has done something.
 enum class interrupt_kind : std::uint8_t { none, msi, msix };
+// The name that the specification gives it.
+[[nodiscard]] constexpr const char* describe(interrupt_kind how) noexcept {
+  switch (how) {
+  case interrupt_kind::msix:
+    return "MSI-X";
+  case interrupt_kind::msi:
+    return "MSI";
+  case interrupt_kind::none:
+    break;
+  }
+  return "none";
+}
 
 namespace detail {
 

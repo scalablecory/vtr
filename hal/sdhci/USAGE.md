@@ -264,89 +264,117 @@ start number 2
   during a write, the block can hold the old bytes, the new ones or neither, so a number
   that must not be lost goes into two blocks in turn, each with a checksum.
 
-## Write a line to a file
+## Write files
 
-A PC wants files on the card. [`fat`](../../libraries/storage/fat/USAGE.md) writes them,
-on the partition that a card from a shop has. It takes the card as
-`vtr::sd::legacy::card`, which returns its failures where `vtr::sd::card` throws them:
+A PC wants files on the card. `vtr::fat::drive` takes the card and keeps them on it. This
+counts the starts of a machine, a pump say, and writes each of them down:
 
-<!-- example: examples/sdhci_log.cpp#log -->
+<!-- example: examples/note_start.hpp#note -->
 ```cpp
-namespace fat = vtr::fat;
-using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;
-using part_type = vtr::block::slice<card_type>;
+// Names that only this program gives. By the first one it knows its own card again.
+constexpr const char* count_file = "/pump-starts.txt";
+constexpr const char* log_file = "/pump-log.txt";
 
-// Adds a line to the end of a file on the card's first partition, and makes the file if it is not
-// there. When this returns, the line outlives a power cut. One call at a time. `sectors` is aligned
-// to 4 bytes and has room for eight blocks. Whatever fails throws: the line may be there or not.
-vtr::task<void> add_line(card_type& card, std::string path, std::string line,
-                         std::span<std::byte> sectors) {
-  vtr::lease block = vtr::lease::borrow(sectors);
-  const auto table = (co_await vtr::partition::read_table(card, block)).value();
-  part_type part(card, 0, card.geometry().block_count); // some cards have no partitions
-  if (table.count != 0)
-    part = part_type(card, table.partitions()[0].first, table.partitions()[0].count);
+template <class Card>
+vtr::task<void> note_start(Card& card, void (*print)(const char*, ...)) {
+  vtr::fat::drive drive(card, {.ours = count_file});
+  try {
+    std::array<char, 16> memory;
+    const std::optional<std::string_view> before = co_await drive.load(count_file, memory);
+    // A new card has no such file, and counting begins.
+    const unsigned count =
+        1 + vtr::charconv::to_integer<unsigned>(before.value_or("0")).value_or(0);
 
-  fat::volume<part_type> volume;
-  (co_await volume.mount(part, sectors)).value();
-  if (volume.needs_repair()) { // the power went, or the card, before an earlier unmount
-    std::vector<std::uint64_t> bitmap(fat::repair_bitmap_words(volume.geometry()));
-    (co_await fat::repair(volume, bitmap)).value();
+    const auto digits = vtr::charconv::format_integer(count, memory);
+    memory[digits] = '\n';
+    const std::string_view line(memory.data(), digits + 1);
+    co_await drive.keep(count_file, line.substr(0, digits)); // the old number or this one
+    co_await drive.append(log_file, line);                   // one line more
+    print("start %u is on the card\n", count);
+  } catch (const vtr::failure& failed) { // no card, a full one, one that was pulled out
+    print("not on the card: %s\n", failed.what());
   }
-  fat::file log = (co_await volume.open(path, {.create = true})).value();
-  vtr::lease bytes = vtr::lease::borrow(std::as_writable_bytes(std::span(line)));
-  bytes.commit(bytes.tailroom()); // all of the line is to be written
-  (co_await volume.write(log, log.size, std::move(bytes))).first.value();
-  (co_await volume.unmount()).value();
-  std::printf("%s has %u bytes now\n", path.c_str(), log.size);
 }
 ```
 
-It notes when a door opens:
+Three starts, and at the second the card is not in the slot:
 
-<!-- example: examples/sdhci_log.cpp#door -->
+<!-- example: examples/sdhci_log.cpp#days -->
 ```cpp
-// Each time the door opens.
-vtr::task<void> door_opens(card_type& card, std::string when) {
-  alignas(4) static std::array<std::byte, 8UL * 512> sectors;
-  try {
-    if (!card.converted().ready()) // not greeted yet, or exchanged
-      (co_await card.converted().init({})).value();
-    co_await add_line(card, "/door.txt", when + " open\n", sectors);
-  } catch (const std::exception&) {
-    std::printf("the line of %s may be missing\n", when.c_str());
-  }
+vtr::task<void> days(bench& on) {
+  vtr::sd::card card(on.host, on.loop);
+  co_await note_start(card, &print);
+  on.slot.pull_card();
+  co_await note_start(card, &print);
+  on.slot.put_card();
+  co_await note_start(card, &print);
+
+  vtr::fat::drive drive(card);
+  std::array<char, 100> memory;
+  const auto log = co_await drive.load(log_file, memory);
+  print("%s:\n%s", log_file, std::string(log.value_or("no log\n")).c_str());
 }
 ```
 
 <!-- output: examples/sdhci_log.out -->
 ```text
-/door.txt has 11 bytes now
-the line of 12:05 may be missing
-/door.txt has 22 bytes now
+start 1 is on the card
+not on the card: no card or disk answers: see that it is in its place
+start 2 is on the card
+/pump-log.txt:
+1
+2
 ```
 
-At 12:05 the card was not in the slot. On it is now a file `door.txt` with two lines, for
-any PC. `card.converted()` is the `vtr::sd::card` inside, for `init` and `ready`.
+On a Raspberry Pi the card is in `pi::card_slot`, and the same function runs:
 
-- **One call at a time.** Two doors that open together would write over each other's
-  lines: let one task write for all.
-- **A line that was reported written is safe from a power cut after it.** A cut while a
-  later line is written can, on some cards, take earlier blocks with it. For a log that
-  matters begin a new file now and then.
-- **The volume is put in order first,** with `fat::repair`, when the last one was not
-  closed: the power went, or the card. Without that every later line would be refused.
-- **`add_line` opens and closes the file system for each line.** That is the simple way to
-  have every line safe, and wears the card more than it must. For many lines keep the
-  volume open and call `sync`: [`fat`'s guide](../../libraries/storage/fat/USAGE.md) keeps
-  a log for years, and says what a power cut can do.
+<!-- example: examples/sdhci_log_pi.cpp#pi -->
+```cpp
+// The start-up has bound pi::card_interrupt to line 0 of `interrupts`.
+void note_start_of_pi(vtr::exec::executor& time, hw::idle_source& idle,
+                      interrupt_source& interrupts) {
+  static pi::board<hw::noncoherent_memory> board(pi::pi3, time);
+  pi::card_slot slot(board);
+  try {
+    slot.start();
+  } catch (const vtr::failure& e) {
+    hw::print("the card slot: %s\n", e.what());
+    return;
+  }
+  vtr::sd::card card(slot, time);
+  vtr::exec::on_line slot_line(interrupts, 0, slot);
+  vtr::exec::run(time, note_start(card, &hw::print), idle, interrupts, slot_line);
+}
+```
+
+A test boots that on QEMU's Pi, and starts twice with one card:
+
+<!-- expected: ../../platforms/aarch64-kernel/CMakeLists.txt#kernel_guides_card_log_qemu -->
+```text
+start 1 is on the card
+start 2 is on the card
+```
+
+- **`keep` replaces a file, and `append` adds to one.** The bytes are safe when either
+  returns. After a power cut in the middle of a `keep` the file has the old text or the
+  new. A cut during a later `append` can, on some cards, take lines before it too: for a
+  log that matters begin a new file now and then.
+- **`.ours` names a file that only this program gives.** A card that has it is put in order
+  after a power cut without a question. On any other such card each call throws, and
+  nothing was written.
+- **The drive makes no file system by itself.** On a card with nothing on it, or something
+  else, each call throws, and `what()` says what is there. `erase_and_format` makes one,
+  for a person who has said that the card may be erased.
+- **Each call opens the drive and closes it again,** so the card may be another one the
+  next time. A program that writes often opens it once:
+  [`fat`'s guide](../../libraries/storage/fat/USAGE.md) keeps a log for years.
+- **One call at a time.** A second one while the first runs panics: let one task write.
 - **On a Pi this is the partition that it starts from.** A file more does no harm. A
   mistake there, and the Pi does not start until you repair the card at a PC. Try it with
   a card that you can spare.
-- **Cards of more than 32 GB** come with exFAT, and `mount` refuses them:
-  [`exfat`](../../libraries/storage/exfat/README.md) is for those.
-- The parts: [`block`](../../libraries/storage/block/README.md) for the slice of a card,
-  [`partition`](../../libraries/storage/partition/README.md) for the table in block 0.
+- **Cards of more than 32 GB** come with exFAT, and `fat::drive` refuses them.
+  [`exfat`](../../libraries/storage/exfat/README.md) is for those, and takes a longer
+  program.
 
 ## When it goes wrong
 
@@ -431,8 +459,8 @@ and again:      read from card 0000cafe
   write one card's directory onto another. After `init`, a file system has to be mounted
   anew. `card.ready()` is false whenever `init` is due.
 - **A card that a PC wrote meanwhile looks like the same card.** A program that kept a
-  file system open would then damage it. `add_line` mounts anew for each line, so it is
-  safe. Cheap cards that all have one number cannot be told apart either.
+  file system open would then damage it. A drive that opens for each call is safe.
+  Cheap cards that all have one number cannot be told apart either.
 - **After a restart nothing is known.** `exchanged()` compares with the card that `init`
   met. To know a card again next week, keep its number.
 - **A bad contact costs one request.** Try it again, and after some failures in a row tell
@@ -452,8 +480,7 @@ and again:      read from card 0000cafe
 - **Up to twice as fast.** `vtr::sd::high_speed_card`, from `<vtr/sd/high_speed.hpp>`, in
   the place of `vtr::sd::card` raises the clock to 50 MHz at most when the card and the
   controller can; from a Pi's 250 MHz that makes 41.7. After three requests in a row that
-  failed it goes back, and those three are lost. On real hardware nobody has tried it. For
-  files, `vtr::io::legacy_block_device` goes around it.
+  failed it goes back, and those three are lost. On real hardware nobody has tried it.
 - **The processor carries each word** between the controller and memory. With
   `vtr::sdhci::host<vtr::sdhci::adma2<registers, dma>>` the controller fetches the data
   itself, where it can. The Pi's cannot.
@@ -497,9 +524,4 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 
 - `inline const char* why(vtr::io::error e) {` breaks 2: each program writes the words for
   what `init` returns. Wanted: `describe(met.error())`.
-- `using card_type = vtr::sd::legacy::card<bench::driver, vtr::exec::executor>;` breaks 4:
-  files need another type of card than blocks do. Wanted: `fat::volume` on
-  `vtr::sd::card`.
-- `(co_await volume.write(log, log.size, std::move(bytes))).first.value();` breaks 1: a
-  lease, a commit and a pair, for a line at the end of a file. Wanted:
-  `co_await log.append(line)`.
+- Cards of more than 32 GB have no `drive`. Wanted: `vtr::exfat::drive drive(card);`.

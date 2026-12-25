@@ -376,6 +376,31 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     EXPECT "QEMU!, serial number deadbeef: 4 MB, 4 wires, 25 MHz" "guides sd demo ok")
   vtr_qemu_test(NAME kernel_guides_no_sd_qemu IMAGE kernel_guides_sd_demo TIMEOUT 60
     ARGS ${raspi3b} --expect-status 35 EXPECT "no card answers: is one in")
+  # The same guide's files on a card, which gets a file system only when it carries the mark.
+  set(card_file --drive "if=sd,format=raw,file={tmp}/disk.img" --blank-disk)
+  vtr_kernel_image(NAME kernel_guides_card_log_demo SOURCES demo/guides_card_log_demo.cpp
+    ${hal_guides}/sdhci/examples/sdhci_log_pi.cpp
+    DEPS aarch64-kernel aarch64 block executor fat raspberry-pi sd)
+  vtr_qemu_test(NAME kernel_guides_card_log_qemu IMAGE kernel_guides_card_log_demo TIMEOUT 60
+    ARGS ${raspi3b} ${card_file} 64 ${stick_mark}
+    EXPECT "start 1 is on the card" "start 2 is on the card" "guides card log demo ok")
+  vtr_qemu_test(NAME kernel_guides_strange_card_qemu IMAGE kernel_guides_card_log_demo TIMEOUT 60
+    ARGS ${raspi3b} ${card_file} 64 --disk-text "0=somebody else's" --disk-unchanged
+    --expect-status 35
+    EXPECT "the card has no mark, and is left alone"
+    "not on the card: this disk holds something that this program does not know")
+  # usb's usage guide: a note that is typed behind a hub and kept on a stick there.
+  vtr_kernel_image(NAME kernel_guides_note_demo SOURCES demo/guides_note_demo.cpp
+    ${guides}/usb/examples/usb_note_pi.cpp
+    DEPS aarch64-kernel aarch64 block executor fat pools raspberry-pi usb)
+  string(REPEAT "sendkey m\\nsendkey i\\nsendkey l\\nsendkey k\\nsendkey ret\\nsendkey ret\\n" 5
+    guides_note)
+  vtr_qemu_test(NAME kernel_guides_note_qemu IMAGE kernel_guides_note_demo TIMEOUT 60
+    ARGS ${raspi3b} ${stick_file} 64 ${stick_mark} --device usb-hub,port=1
+    --device usb-kbd,port=1.3 --device usb-storage,drive=d0,port=1.4 --monitor
+    --input "\\x01c${guides_note}sendkey b\\nsendkey y\\nsendkey e\\nsendkey ret\\n\\x01c"
+    --input-after "guides: type now"
+    EXPECT "saved" "the note: [milk]+" "guides note demo ok")
   # The image code of dwc2's usage guide: a hub, as a Pi 3B has, with a keyboard and a stick.
   vtr_kernel_image(NAME kernel_guides_usb_demo SOURCES demo/guides_usb_demo.cpp
     ${hal_guides}/dwc2/examples/dwc2_pi.cpp
@@ -395,6 +420,22 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ARGS ${raspi3b} --sd-pattern 4 --device usb-hub,port=1 --device usb-kbd,port=1.3
     --monitor --input "\\x01c${guides_bye}\\x01c" --input-after "the card: QEMU"
     EXPECT "the card: QEMU!, 4 MB" "typed: bye" "guides desk demo ok")
+  # The same guide's network: an address from QEMU's DHCP server, and two web requests to a server
+  # that answers one each (tests/library_server.py), over a USB network adapter (CDC-ECM, the only
+  # one that QEMU has) beside the keyboard whose keys they come from.
+  vtr_kernel_image(NAME kernel_guides_library_demo SOURCES demo/guides_library_demo.cpp
+    ${hal_guides}/raspberry-pi/examples/raspberry_pi_library_pi.cpp
+    DEPS aarch64-kernel aarch64 arena executor http net-config netstack pools raspberry-pi usb)
+  set(guides_book "sendkey 1\\nsendkey 2\\nsendkey ret\\n")
+  set(guides_books "${guides_book}sendkey 1\\nsendkey 3\\nsendkey ret\\nsendkey ret\\n")
+  set(library_server ${CMAKE_CURRENT_LIST_DIR}/tests/library_server.py)
+  vtr_qemu_test(NAME kernel_guides_library_qemu IMAGE kernel_guides_library_demo TIMEOUT 60
+    ARGS ${raspi3b} --device usb-hub,port=1 --device usb-net,netdev=n0,port=1.1
+    --device usb-kbd,port=1.3 --netdev
+    "user,id=n0,guestfwd=tcp:10.0.2.100:80-cmd:${Python3_EXECUTABLE} ${library_server}"
+    --monitor --input "\\x01c${guides_books}\\x01c" --input-after "the desk is open"
+    EXPECT "the desk is open, at 10.0.2.15" "The Odyssey: in the hall, shelf 3"
+    "the server knows nothing of /books/13" "guides library demo ok")
   # The board code of cadence's usage guide, on QEMU's own network of a router and a name server.
   vtr_kernel_image(NAME kernel_guides_cadence_demo SOURCES demo/guides_cadence_demo.cpp
     ${hal_guides}/cadence/examples/cadence_board.cpp

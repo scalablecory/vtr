@@ -7,8 +7,8 @@
 
 namespace vtr::virtio {
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-auto blk_device<T, Dma, QueueDepth>::transfer_ops::finish(blk_device&, slot& s) noexcept
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+auto blk_device<T, Dma, QueueDepth, Watch>::transfer_ops::finish(blk_device&, slot& s) noexcept
     -> result_type {
   if (s.result < 0)
     return {std::unexpected(static_cast<io::error>(-s.result)), std::move(s.buffer)};
@@ -17,18 +17,18 @@ auto blk_device<T, Dma, QueueDepth>::transfer_ops::finish(blk_device&, slot& s) 
   return {static_cast<std::size_t>(s.result), std::move(s.buffer)};
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-auto blk_device<T, Dma, QueueDepth>::flush_ops::finish(blk_device&, slot& s) noexcept
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+auto blk_device<T, Dma, QueueDepth, Watch>::flush_ops::finish(blk_device&, slot& s) noexcept
     -> result_type {
   if (s.result < 0)
     return std::unexpected(static_cast<io::error>(-s.result));
   return {};
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
 std::expected<void, blk_init_error>
-blk_device<T, Dma, QueueDepth>::init(T& t, Dma& dma, std::span<std::byte> mem,
-                                     const blk_config& cfg) noexcept {
+blk_device<T, Dma, QueueDepth, Watch>::init(T& t, Dma& dma, std::span<std::byte> mem,
+                                            const blk_config& cfg) noexcept {
   shutdown(); // of an earlier init's device, which would go on writing to the old buffers
   if (!t.reset())
     return std::unexpected(blk_init_error::reset_timeout);
@@ -86,8 +86,8 @@ blk_device<T, Dma, QueueDepth>::init(T& t, Dma& dma, std::span<std::byte> mem,
   return {};
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-bool blk_device<T, Dma, QueueDepth>::poll() noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+bool blk_device<T, Dma, QueueDepth, Watch>::poll() noexcept {
   if (!running_ || !q_.has_used())
     return false;
   bool any = false;
@@ -99,8 +99,8 @@ bool blk_device<T, Dma, QueueDepth>::poll() noexcept {
   return any;
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-bool blk_device<T, Dma, QueueDepth>::check_device() noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+bool blk_device<T, Dma, QueueDepth, Watch>::check_device() noexcept {
   if (!running_ || !(t_->status() & status::needs_reset))
     return false;
   ++stats_.needs_reset;
@@ -108,16 +108,16 @@ bool blk_device<T, Dma, QueueDepth>::check_device() noexcept {
   return true;
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-void blk_device<T, Dma, QueueDepth>::shutdown() noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+void blk_device<T, Dma, QueueDepth, Watch>::shutdown() noexcept {
   if (t_ == nullptr)
     return;
   stop(io::error::closed);
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
 std::expected<void, blk_init_error>
-blk_device<T, Dma, QueueDepth>::read_geometry(const blk_config& cfg) noexcept {
+blk_device<T, Dma, QueueDepth, Watch>::read_geometry(const blk_config& cfg) noexcept {
   std::uint64_t sectors = 0;
   std::uint32_t bsize = 512, size_max = 0, seg_max = 1;
   bool stable = false;
@@ -158,8 +158,8 @@ blk_device<T, Dma, QueueDepth>::read_geometry(const blk_config& cfg) noexcept {
   return {};
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p) noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+io::result<bool> blk_device<T, Dma, QueueDepth, Watch>::submit(slot& s, const params& p) noexcept {
   s.payload.k = p.k;
   if (!running_)
     return std::unexpected(io::error::closed);
@@ -203,6 +203,8 @@ io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p
   s.payload.triple = t;
   owner_[t] = table_.id_of(s);
   in_use_[t] = true;
+  if constexpr (Watch::watches)
+    watch_.submitted(t, free_count_ + 1 == triples_);
   post(t,
        p.k == kind::flush  ? blk_req::flush
        : p.k == kind::read ? blk_req::in
@@ -211,9 +213,10 @@ io::result<bool> blk_device<T, Dma, QueueDepth>::submit(slot& s, const params& p
   return false;
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-void blk_device<T, Dma, QueueDepth>::post(std::uint16_t t, std::uint32_t type, std::uint64_t sector,
-                                          std::uint32_t bytes, bool device_writes) noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+void blk_device<T, Dma, QueueDepth, Watch>::post(std::uint16_t t, std::uint32_t type,
+                                                 std::uint64_t sector, std::uint32_t bytes,
+                                                 bool device_writes) noexcept {
   std::byte* rec = record(t);
   std::memcpy(rec, &type, 4);
   std::memset(rec + 4, 0, 4);
@@ -238,8 +241,8 @@ void blk_device<T, Dma, QueueDepth>::post(std::uint16_t t, std::uint32_t type, s
   }
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+void blk_device<T, Dma, QueueDepth, Watch>::complete_used(const used_elem& e) noexcept {
   if (e.id % 3 != 0 || e.id / 3 >= triples_ || !in_use_[e.id / 3]) {
     ++stats_.bad_used;
     return;
@@ -287,8 +290,8 @@ void blk_device<T, Dma, QueueDepth>::complete_used(const used_elem& e) noexcept 
     h.resume();
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+void blk_device<T, Dma, QueueDepth, Watch>::stop(io::error e) noexcept {
   if (!stop_device(*t_))
     panic("virtio-blk: the device did not reset; its buffers cannot be released");
   running_ = false;
@@ -320,8 +323,9 @@ void blk_device<T, Dma, QueueDepth>::stop(io::error e) noexcept {
       h.resume();
 }
 
-template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth>
-std::unexpected<blk_init_error> blk_device<T, Dma, QueueDepth>::fail(blk_init_error e) noexcept {
+template <wide_config_transport T, machine::dma_domain Dma, std::size_t QueueDepth, class Watch>
+std::unexpected<blk_init_error>
+blk_device<T, Dma, QueueDepth, Watch>::fail(blk_init_error e) noexcept {
   if (!stop_device(*t_))
     panic("virtio-blk: the device did not reset");
   t_->set_status(status::failed);

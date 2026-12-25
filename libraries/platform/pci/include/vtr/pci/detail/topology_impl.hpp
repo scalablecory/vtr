@@ -145,24 +145,16 @@ unsigned topology_view::restore(C& c, std::size_t i) const noexcept {
   return missing;
 }
 
-namespace detail {
-// The root bus function that bridge i lies behind (i itself on the root bus).
-inline address root_of(const topology_view& found, std::size_t i) noexcept {
-  while (found[i].parent != node::none)
-    i = found[i].parent;
-  return found[i].addr;
-}
-} // namespace detail
-
-template <config_access C>
-subtree_restore<C>::subtree_restore(C& access, const topology_view& found, std::size_t bridge,
-                                    std::uint64_t now_us, reset_timing timing) noexcept
+template <config_access C, class List>
+detail::level_restore<C, List>::level_restore(C& access, const List& found, std::size_t bridge,
+                                              address root, std::uint64_t now_us,
+                                              reset_timing timing) noexcept
     : c_(access), found_(found), bridge_(bridge), timing_(timing),
-      retries_(device<C>(access, detail::root_of(found, bridge))), start_(now_us) {}
+      retries_(device<C>(access, root)), start_(now_us) {}
 
-template <config_access C>
+template <config_access C, class List>
 template <class F>
-bool subtree_restore<C>::each_here(F&& f) const noexcept {
+bool detail::level_restore<C, List>::each_here(F&& f) const noexcept {
   bool any = false;
   for (std::size_t i = bridge_; i < found_.size(); ++i) {
     std::size_t up = i;
@@ -177,8 +169,8 @@ bool subtree_restore<C>::each_here(F&& f) const noexcept {
   return any;
 }
 
-template <config_access C>
-std::optional<std::uint64_t> subtree_restore<C>::poll(std::uint64_t now_us) noexcept {
+template <config_access C, class List>
+std::optional<std::uint64_t> detail::level_restore<C, List>::poll(std::uint64_t now_us) noexcept {
   if (phase_ == phase::ready) {
     bool wait = false;
     if (now_us - start_ < timing_.ready_us)
@@ -188,9 +180,7 @@ std::optional<std::uint64_t> subtree_restore<C>::poll(std::uint64_t now_us) noex
     if (wait)
       return now_us + timing_.poll_us;
     each_here([&](std::size_t i) {
-      if (answers(i))
-        found_.program(c_, i);
-      else
+      if (!answers(i) || !program(i))
         ++missing_;
     });
     ++level_;

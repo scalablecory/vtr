@@ -1,6 +1,11 @@
-6 processors
-interrupts: local APIC at 0xfee00000, I/O APIC at 0xfec00000
-PCI: buses 0 to 255, their registers from 0xb0000000
+FACP: 244 bytes
+APIC: 176 bytes
 HPET: 56 bytes
 SRAT: 336 bytes
-TPM2: 0 bytes
+MCFG: 60 bytes
+WAET: 40 bytes
+node 0: 640 KiB at 0x0, processors 0 1 2 3
+node 0: 130048 KiB at 0x100000, processors 0 1 2 3
+node 1: 131072 KiB at 0x8000000, processors 4 5 6 7
+the first serial port: input 4 of the I/O APIC at 0xfec00000, edge
+PCI: buses 0 to 255, their registers from 0xb0000000

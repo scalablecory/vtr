@@ -1,85 +1,97 @@
-// A disk driver on a board where the disk does not see the processor's cache and counts
-// addresses its own way; the board is a model, so that the driver's mistakes show on a PC.
-#include <algorithm>
-#include <array>
+// A disk driver on a board where the disk does not see the processor's cache, and what becomes of
+// a buffer when the disk does not answer. Disk and board are models, so that the driver's
+// mistakes show on a PC.
 #include <cstddef>
-#include <cstdint>
 #include <cstring>
+#include <expected>
 #include <print>
 #include <span>
 #include <string_view>
-#include <vtr/buffer/lease.hpp>
-#include <vtr/machine/dma_lines.hpp>
+#include <utility>
 #include <vtr/machine/machine.hpp>
+#include <vtr/machine/testing/cached_memory.hpp>
+#include <vtr/machine/transfers.hpp>
+#include <vtr/pools/buffer_pool.hpp>
 
 namespace machine = vtr::machine;
 
 namespace {
-// guide: board
-// 8 KiB of memory at 0x80000000, twice: as the processor sees it through its cache, and as it
-// is in the chips. Only clean and invalidate make the two agree, one line of 64 bytes at a time.
-struct board {
-  alignas(64) static inline std::array<std::byte, 8192> cache, chips;
+using ram = machine::testing::cached_memory<8192>; // the processor sees it through its cache
+constexpr vtr::dma_addr disk_start{0xc000'0000};   // where the disk sees the beginning of it
 
-  static constexpr bool coherent = false;
-  static vtr::phys_addr phys_of(const void* p) noexcept {
-    const auto offset = static_cast<const std::byte*>(p) - cache.data();
-    return vtr::phys_addr{0x8000'0000 + static_cast<std::uint64_t>(offset)};
-  }
-  static void clean(std::span<const std::byte> s) noexcept { copy_lines(s, cache, chips); }
-  static void invalidate(std::span<const std::byte> s) noexcept { copy_lines(s, chips, cache); }
-
-private:
-  static void copy_lines(std::span<const std::byte> s, const auto& from, auto& to) noexcept {
-    const auto start = static_cast<std::size_t>(s.data() - cache.data());
-    for (std::size_t at = start / 64 * 64; at < start + s.size(); at += 64)
-      std::memcpy(&to[at], &from[at], 64);
-  }
-};
-// guide: end
-
-// The disk: it writes a sector to an address of its bus, where the memory is at 0xc0000000.
+// The disk: it reads or writes a sector of memory, now or much later.
 struct disk {
   void read(vtr::dma_addr to) {
-    std::memcpy(&board::chips[to.value - 0xc000'0000], sector.data(), sector.size());
+    target = to;
+    done = false;
+    if (!slow)
+      finish();
   }
-  // The other way: it keeps what it finds in memory there.
+  void finish() { // it writes past the cache, as a real one does
+    if (running)
+      std::memcpy(memory().data(), sector, sizeof sector);
+    done = running;
+  }
   void write(vtr::dma_addr from) {
-    std::memcpy(sector.data(), &board::chips[from.value - 0xc000'0000], sector.size());
+    target = from;
+    std::memcpy(sector, memory().data(), sizeof sector);
+    done = true;
   }
-  std::array<char, 8> sector = {'s', 'e', 'c', 't', 'o', 'r', ' ', '7'};
+  void reset() { running = false, done = false; } // from here on it writes nothing
+
+  std::span<std::byte> memory() const {
+    return ram::seen_by_device(ram::start + (target - disk_start), 512);
+  }
+  char sector[8] = {'s', 'e', 'c', 't', 'o', 'r', ' ', '7'};
+  vtr::dma_addr target{};
+  bool slow = false, running = true, done = false;
 };
 
 // guide: driver
-// Reads a sector into an empty buffer. Null, or why not.
-template <machine::dma_domain Memory>
-const char* read_sector(disk& device, Memory& memory, vtr::lease& buffer) {
-  if (buffer.size() != 0 || buffer.tailroom() < 512)
-    return "not empty, or too small";
-  if (!machine::owns_dma_lines<Memory>(buffer, 0, buffer.tailroom())) // all that map covers
-    return "shares a cache line with other data";
-  const auto direction = machine::dma_direction::from_device;
-  const auto address = memory.map(buffer, direction);
-  if (!address)
-    return "out of the disk's reach";
-  device.read(*address);
-  memory.unmap(buffer, direction);
-  buffer.commit(512);
-  return nullptr;
-}
+template <machine::dma_domain Memory, machine::device_order Order>
+class disk_driver {
+public:
+  disk_driver(disk& device, Memory& memory) : disk_(device), transfers_(memory) {}
+  ~disk_driver() { stop(); } // before the buffers go
 
-// Writes the first sector of the buffer. The device changes nothing there, so it may share lines.
-template <machine::dma_domain Memory>
-bool write_sector(disk& device, Memory& memory, const vtr::lease& buffer) {
-  if (buffer.size() < 512)
-    return false;
-  const auto address = memory.map(buffer, machine::dma_direction::to_device);
-  if (!address)
-    return false;
-  device.write(*address);
-  memory.unmap(buffer, machine::dma_direction::to_device);
-  return true;
-}
+  // Reads a sector into `buffer`, which stays the caller's if the disk cannot have it.
+  std::expected<vtr::lease, const char*> read_sector(vtr::lease& buffer) {
+    if (buffer.tailroom() < 512)
+      return std::unexpected("no buffer, or too small");
+    auto transfer = transfers_.device_writes(buffer);
+    if (!transfer)
+      return std::unexpected(describe(transfer.error()));
+    transfer->give([&](vtr::dma_addr to) { disk_.read(to); });
+    if (!disk_.done) // a real driver waits here, and only so long
+      return std::unexpected("the disk does not answer");
+    return transfer->received(512);
+  }
+
+  // The disk writes nothing after its reset: now the buffers that it had can go back.
+  void stop() {
+    disk_.reset();
+    transfers_.device_stopped();
+  }
+  std::size_t held_back() const { return transfers_.held_back(); }
+
+  // Writes the first sector of `buffer`. Null, or why not.
+  const char* write_sector(vtr::lease buffer) {
+    if (buffer.size() < 512)
+      return "less than a sector";
+    auto transfer = transfers_.device_reads(buffer);
+    if (!transfer)
+      return describe(transfer.error());
+    transfer->give([&](vtr::dma_addr from) { disk_.write(from); });
+    if (!disk_.done)
+      return "the disk does not answer";
+    transfer->finished(); // and the buffer goes back to its pool
+    return nullptr;
+  }
+
+private:
+  disk& disk_;
+  machine::transfers<Memory, Order, 4> transfers_; // at most four at a time
+};
 // guide: end
 
 std::string_view text(std::span<const std::byte> bytes) {
@@ -88,31 +100,33 @@ std::string_view text(std::span<const std::byte> bytes) {
 } // namespace
 
 int main() {
-  std::ranges::fill(board::cache, std::byte{'-'});
-  std::ranges::fill(board::chips, std::byte{'-'});
   disk device;
-
   // guide: use
   // The disk reaches the first 4 KiB of the memory, and calls them 0xc0000000.
-  machine::linear_dma_domain<board> memory(
-      {vtr::phys_addr{0x8000'0000}, vtr::dma_addr{0xc000'0000}, 4096});
+  machine::linear_dma_domain<ram> memory({ram::start, disk_start, 4096});
+  vtr::buffer_pool pool(ram::bytes().first(2048), 512, 2);
+  disk_driver<decltype(memory), ram::order> driver(device, memory);
 
-  const auto try_at = [&](std::size_t offset) {
-    auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(offset, 512));
-    const char* problem = read_sector(device, memory, buffer);
-    std::println("buffer at {}: {}", offset, problem ? problem : text(buffer.bytes()));
+  const auto read_into = [&](const char* what, vtr::lease buffer) {
+    const auto sector = driver.read_sector(buffer);
+    std::println("{}: {}", what, sector ? text(sector->bytes()) : sector.error());
   };
-  try_at(1024);
-  try_at(1032);
-  try_at(4096);
+  read_into("a buffer", pool.try_acquire());
+  read_into("one at 3080", vtr::lease::borrow(ram::bytes().subspan(3080, 512)));
+  read_into("one at 4096", vtr::lease::borrow(ram::bytes().subspan(4096, 512)));
 
-  // The driver that nobody should write: the right address, and no map and unmap.
-  device.read(vtr::dma_addr{0xc000'0000 + 2048});
-  std::println("by hand at 2048: {}", text(std::span(board::cache).subspan(2048)));
+  device.slow = true;
+  read_into("a slow disk", pool.try_acquire());
+  std::println("with the disk: {}; the pool has {} of 2", driver.held_back(), pool.available());
 
-  auto buffer = vtr::lease::borrow(std::span(board::cache).subspan(1024, 512));
-  std::ranges::fill(buffer.append(512), std::byte{'x'});
-  if (write_sector(device, memory, buffer))
-    std::println("on the disk: {}", std::string_view(device.sector));
+  auto other = pool.try_acquire(); // somebody else's work goes on
+  std::memcpy(other.append(512).data(), "my notes", 8);
+  device.finish(); // too late, and into a buffer that nobody else has
+  std::println("the other buffer: {}", text(other.bytes()));
+
+  driver.stop();
+  std::println("after a reset: {}; the pool has {} of 2", driver.held_back(), pool.available());
+  if (driver.write_sector(std::move(other)) == nullptr)
+    std::println("on the disk: {}", std::string_view(device.sector, 8));
   // guide: end
 }

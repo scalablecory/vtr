@@ -4,8 +4,9 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
-- The example for a Raspberry Pi starts the USB part with one call of `raspberry-pi`
-  (decision 0246), and sleeps between interrupts.
+- The guide's examples use `raspberry-pi`'s `pi::network_socket` (decision 0246), on the
+  simulated Pi and for a real one, and sleep between interrupts.
+- The driver compiles for 32-bit targets, which it did not. Nothing else in it changed.
 - The model of the chip is public, for a program's own tests:
   `vtr/lan95xx/testing/sim_lan95xx.hpp`.
 - A usage guide, [USAGE.md](USAGE.md), with examples that are tested; they replace

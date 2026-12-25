@@ -161,6 +161,8 @@ over the register models. The mutation entries are in `sockets_mutations.json`.
 - Two hubs in a row with a device on each: each is told once, with its socket, when it
   comes, goes in part and comes again.
 - What nobody took is offered again when a taker lets go, and when one wishes so.
+- A taker that wishes for a reset has its device gone and back, three times, at the
+  controller's own socket and behind one hub and two, and its neighbours notice nothing.
 - A mute device on a hub, and when its neighbour is told.
 - A hub that stalls, fails, falls silent or loses an answer at each of its requests works
   all the same or is told as failed, once, and the next one in its socket works. (Over

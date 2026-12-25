@@ -33,6 +33,17 @@ TEST_CASE("barrier: a doorbell is ordered by a dma_wmb or dma_mb since the last 
   CHECK(!d.ordered());
 }
 
+TEST_CASE("barrier: dma_order puts a store barrier before the device, a load barrier after") {
+  const b::trace_counts before = b::trace;
+  b::dma_order::before_device();
+  CHECK_EQ(b::trace.wmb, before.wmb + 1);
+  CHECK_EQ(b::trace.rmb, before.rmb);
+  b::dma_order::after_device();
+  CHECK_EQ(b::trace.wmb, before.wmb + 1);
+  CHECK_EQ(b::trace.rmb, before.rmb + 1);
+  CHECK_EQ(b::trace.mb, before.mb);
+}
+
 TEST_CASE("barrier: dma_rmb does not order a doorbell") {
   b::doorbell_check d;
   b::dma_rmb();

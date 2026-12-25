@@ -206,7 +206,9 @@ void host<B, Dma>::shutdown() noexcept {
   r_.template write<reg::gahbcfg>(0);
   r_.template write<reg::gintmsk>(0);
   r_.template write<reg::haintmsk>(0);
-  write_port(0);
+  // The port's power goes, and a 1 in ENA disables it: without that the next start can find it
+  // enabled, as on QEMU, though nobody has reset the device.
+  r_.template write<reg::hprt0>(bits::hprt0_ena);
   ready_ = false;
   q_.deliver();
 }

@@ -10,7 +10,8 @@
 // transmit ring after a transmit error, posts receive buffers and completes the waiting
 // receive. Its interrupt (one level-triggered line for queue 0's receive and transmit
 // causes) needs only `acknowledge()` (which clears the status: by reading it, or by
-// writing it back on a GEM built with a clear-on-write status) and a poll.
+// writing it back on a GEM built with a clear-on-write status) and a poll. exec::on_line
+// does both; a poll alone leaves the line held.
 //
 // Descriptors are the 64-bit-address form (DMA configuration bit 30, needed: init fails
 // with `unsupported` on a GEM built without 64-bit DMA), four words each: the buffer

@@ -212,6 +212,10 @@ Verification names the file. Where a composition's spec holds a library's mutati
 (`examples/contour-wav/*mutations.json`), the library's `tests/README.md` names it.
 - Format a file before writing its entries, and copy each `from` from the file, never
   retype it.
+- An object over two implementations (two chips behind one socket): try each line of the
+  object with the implementation that does not do the same by itself, or its mutant lives.
+- Before you explain a survivor, print the input that should reach its line: the test may
+  never pass it.
 - A mutant on a defensive line no test can reach stays with `"expect": "survives"` and
   its reason in `why`; `--spec` passes on it and fails once something kills it.
 - `--append-to SPEC` writes killed mutations into a spec: one given by `--from`, `--to`
@@ -288,7 +292,12 @@ Search this list before writing a fake, a run loop or an RNG:
 - Simulated devices: `vtr/pci/testing/sim_config.hpp`, `vtr/rp1/testing/rp1_model.hpp`
   (an RP1 block's model attaches to it), `vtr/sd/testing/sim_card.hpp`,
   `vtr/usb/testing/sim_host.hpp`, `hal/virtio/tests/sim_device.hpp`.
-- Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`).
+- Seeded random numbers: `random::seeded_source` (`vtr/random/entropy.hpp`). Never a
+  `std::` distribution (`std::normal_distribution`): each standard library gives other
+  numbers for the same seed, so make them from the engine's bits. The bound of a
+  statistical check comes from a run at least ten times as long as the test's.
+- Code that writes a name or a record over several slots of a medium has a case in which
+  it spans two sectors.
 - A fake or model that a second component needs moves to `include/vtr/<name>/testing/`
   before the second use; a test never includes another component's `tests/` (ratcheted:
   `check_deps.py`).
