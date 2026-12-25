@@ -27,7 +27,8 @@ the lead's messages are lost with it. This file stays.
   minutes for a loop while developing, 20 for the whole end of a batch. A run that would
   take longer is cut or split, not waited for. Independent parts run at the same time.
 - **More changes between tests.** Build all items of the brief against fast, targeted
-  tests, a new mutation entry beside the test that kills it; reruns of older entries,
+  tests, a new mutation entry run beside the test that kills it (seconds; until then the
+  commit does not say that a case is covered); reruns of older entries,
   footprints and repeats run once, at the end. So does the gate: one call that names all
   components, since each call repeats the deps step (100 s and more). With more than four,
   gate each group as it is finished with `--only lint,tests,release`, and in the closing
@@ -49,6 +50,8 @@ the lead's messages are lost with it. This file stays.
 - **Early checks:** `check.py gate NAME --only lint` after a component's first code
   commit. In the commit that changes a public template: its `_frames` test, and
   `freestanding_link_probe` on a 32-bit and a 64-bit preset.
+- **What will stop somebody else's gate or build** goes to the lead by message when you
+  find it, not in the report.
 - **When you wait for the lead** and nothing of yours runs, do what is left that needs no
   answer; then report once, with what you wait for. Not a report before and one after.
 - **A component that windows-clang builds** runs its tests there at its first build, and

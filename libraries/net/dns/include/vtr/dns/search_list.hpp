@@ -60,9 +60,13 @@ public:
     return dots == 0 ? search_order::written_first : search_order::as_written;
   }
   // `host` with suffix number `at`; c_str() is null when that is too long for a name, or there
-  // is no such suffix.
+  // is no such suffix. Nor is `local` put behind a name with a dot: any computer of the local
+  // network could be www.example.com.local (RFC 6762 21, a MUST NOT).
   [[nodiscard]] host_text complete(std::string_view host, std::size_t at) const noexcept {
-    return {host, at < count_ ? suffixes_[at].view() : std::string_view{}};
+    std::string_view suffix = at < count_ ? suffixes_[at].view() : std::string_view{};
+    if (host.contains('.') && detail::same_letters(suffix, "local"))
+      suffix = {};
+    return {host, suffix};
   }
   // Whether `host`, a name under .local, is under a suffix, by whole labels, in any capitals and
   // with or without a dot at its end: then it belongs to the domain that the machine is set up
