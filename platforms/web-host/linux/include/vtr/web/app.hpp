@@ -183,8 +183,10 @@ struct realtime_clock {
 };
 } // namespace linux_host
 
-// What an application's handler names to fetch from another web server (fetch.hpp).
-using fetcher = basic_fetcher<linux_host::connector_type, exec::executor>;
+// What an application's handler names to fetch from another web server (fetch.hpp), with
+// the event log's hook whether or not the set has the event log: a handler names the type
+// before the options are seen.
+using fetcher = basic_fetcher<linux_host::connector_type, exec::executor, fetch_hook>;
 // The name a handler takes with web::ipv6 on the hosts whose IPv6 fetcher is a type of its
 // own (sim, UEFI); here the one fetcher is dual-stack, so both names are one type.
 using fetcher6 = fetcher;

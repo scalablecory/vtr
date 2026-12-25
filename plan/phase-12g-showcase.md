@@ -1920,9 +1920,17 @@ line), each part's absence still proven by a footprint gate.
       - [ ] A body route's handler gets cause 0 (the pulled path sets no cause_source).
       - [ ] The TLS handshake and the connection's lookup are not under a request (the
             handshake precedes it); the fetch's connect is a step, not an operation.
-      - [ ] Every `web::basic_fetcher` carries a `fetch_hook` (four words) and tests it once
-            per get even without the event log; hello_web grew +20,968 symbol bytes
-            (kvm-x86_64; +18,878 on qemu-aarch64), its EFI file 1,701,888 -> 1,720,832.
+      - [x] A `web::basic_fetcher` without a hook carries none: its third parameter is the
+            hook, `no_fetch_hook` by default (no field, no test per get; `web_fetch_test`'s
+            size assertion), `fetch_hook` for the event log's reports.
+        - [ ] A host's `web::fetcher` and `fetcher6` still carry `fetch_hook` (four words, a
+              test per get) without the event log: a handler names the type before
+              `web::run` sees the options, and the UEFI host compiles `fetcher_for` for one
+              type. It could close by having the composition choose the alias: an image's
+              options are known when it is built, so a host built with no event log could
+              alias the hookless type, the handler still spelling `web::fetcher&`. (Before:
+              hello_web grew +20,968 symbol bytes with part 1, kvm-x86_64; +18,878 on
+              qemu-aarch64; its EFI file 1,701,888 -> 1,720,832; hello_web binds no fetcher.)
       - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
@@ -1930,11 +1938,22 @@ line), each part's absence still proven by a footprint gate.
             `--step_` branch): `mdns6_test`'s "a probe whose send fails is not told to the
             observer" holds the pool's spare buffer for the first round; the mutant
             telling the observer there is killed (`libraries/net/mdns/tests/mutations.json`).
-      - [ ] In the twin, 10 concurrent plain requests did not all complete within 120 s
-            (the async log's worker, 2026-12-24; not investigated). A showcase of
-            concurrency needs many requests at once to finish: find whether the twin's
-            fixture, the server's connection limit or a stall is the cause, and add a
-            twin case that runs N concurrent requests to completion with a bound.
+      - [x] In the twin, 10 and 24 concurrent plain requests (24: the plain port's share of
+            the default limit) are served together and complete within 100 ms
+            (`hello_web_twin`'s "plain requests at once, up to the plain port's limit").
+            The cause was the fixture: the simulated host's server pools were fixed at 8
+            buffers (an image's grow by pages), so the ninth connection got the no-buffer
+            503, and the twin's `get` left a reply it could not read as code 0, which the
+            wait took for "not yet"; the client's pool of 32 then held 16 gets. The pools
+            now grow over `environment::conn_pages` and `resp_pages`, which a test limits
+            (the limits twin's dry-pool case does), the client's pool is 64, and `get`
+            ends every reply with a code (negative for its own failures).
+        - [ ] A burst of SYNs to a server the client has no neighbour entry for waits for
+              ARP, and the client's queue drops those past it, so they come a second later
+              with the SYN's retransmission (24 at once from a cold cache: 16 together, 8
+              at 1 s). The case warms the cache first; the native stack's neighbour queue
+              and its fixed `accept_backlog` of 8 (netstack's, a compile-time ceiling) are
+              netstack's to revisit.
     - [ ] (j3) The display: a waterfall of the last seconds, a lane per subsystem, each
           operation a bar from start to finish that grows while it waits; below it zones
           (web, network, time; full-width bands) of evolving lines, each with an
