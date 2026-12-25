@@ -187,13 +187,13 @@ constexpr std::string_view style =
     "</style>";
 
 // Whose code the frame at return address `pc` is, by the source's `origin_at`.
-frame_origin origin(page_symbols symbols, std::uintptr_t pc) noexcept {
+frame_origin origin(const page_symbols& symbols, std::uintptr_t pc) noexcept {
   return symbols.origin_at == nullptr ? frame_origin::unclassed : symbols.origin_at(pc);
 }
 
 // Whether the source classes any of the record's frames: only then does the page mark
 // them. An awaited frame is looked up at its destroy function's start + 1, as for its name.
-bool classed(const throw_trace::record& trace, page_symbols symbols) noexcept {
+bool classed(const throw_trace::record& trace, const page_symbols& symbols) noexcept {
   for (std::uint8_t i = 0; i < trace.count; ++i) {
     if (origin(symbols, trace.frames[i]) != frame_origin::unclassed)
       return true;
@@ -211,7 +211,7 @@ bool classed(const throw_trace::record& trace, page_symbols symbols) noexcept {
 // application's frames have a "*"; in HTML they stand out, and two or more of the
 // platform's in a row are folded under a line saying how many.
 void write_frames(page& p, std::span<const std::uintptr_t> frames, std::size_t first, bool awaited,
-                  page_symbols symbols, bool marked) noexcept {
+                  const page_symbols& symbols, bool marked) noexcept {
   char name[line_room];
   char digits[24];
   const auto platform = [&](std::size_t i) {
@@ -250,13 +250,24 @@ void write_frames(page& p, std::span<const std::uintptr_t> frames, std::size_t f
       p.text(fn);
       if (strong)
         p.raw("</b>");
-      if (!awaited) {
-        p.raw("+");
-        p.raw(number(offset, 16, digits));
-      }
     }
+    // The name is written: its room is free for the place.
+    const std::string_view place =
+        mine && symbols.place_at != nullptr
+            ? symbols.place_at(frames[i] + awaited, std::span<char>(name))
+            : std::string_view();
     if (awaited)
       p.raw(" (awaited)");
+    else if (!fn.empty() && place.empty()) {
+      p.raw("+");
+      p.raw(number(offset, 16, digits));
+    }
+    if (!place.empty()) {
+      p.raw(awaited ? ", begins at " : " at "); // where it waits is not known
+      p.raw(p.html ? "<b>" : "");
+      p.text(place);
+      p.raw(p.html ? "</b>" : "");
+    }
     p.end();
     if (i + 1 == fold_end) {
       p.raw("</details>\n");
@@ -300,7 +311,7 @@ std::uint8_t shared_tail(const std::uintptr_t* inner, std::uint8_t inner_count,
 // the exception this one caused, printed before it), the outer frames both share are one
 // line saying how many.
 void write_trace(page& p, const throw_trace::record* trace, const throw_trace::record* above,
-                 page_symbols symbols, bool marked) noexcept {
+                 const page_symbols& symbols, bool marked) noexcept {
   if (trace == nullptr) {
     p.line("trace: none (never thrown, or its record overwritten)");
     return;
@@ -327,7 +338,7 @@ void write_trace(page& p, const throw_trace::record* trace, const throw_trace::r
 
 // The line naming the program's build, for a source that has one; before every frame, since
 // tools/symbolize/symbolize.py reads the page from the top.
-void write_image(page& p, page_symbols symbols) noexcept {
+void write_image(page& p, const page_symbols& symbols) noexcept {
   if (symbols.image == nullptr)
     return;
   char image[line_room];
@@ -338,7 +349,7 @@ void write_image(page& p, page_symbols symbols) noexcept {
 // was given, not the runtime's nest type), its code and domain (a vtr::failure), its
 // what(), which HTML shows large under the type; in text the image line after the first's
 // (HTML has it under the request).
-void write_exception(page& p, const std::exception& thrown, page_symbols symbols,
+void write_exception(page& p, const std::exception& thrown, const page_symbols& symbols,
                      bool first) noexcept {
   const std::type_info& type = throw_trace::made_around(thrown);
   std::string_view name = kind_name(type);
@@ -373,7 +384,7 @@ void write_exception(page& p, const std::exception& thrown, page_symbols symbols
 } // namespace
 
 void write_error_page(const http::request_head& head, const std::exception* thrown,
-                      http::response& rs, page_symbols symbols) noexcept {
+                      http::response& rs, const page_symbols& symbols) noexcept {
   page out{rs, wants_html(head)};
   rs.status = 500;
   // The exception, then each cause inward (std::throw_with_nested's nest), up to max_causes.

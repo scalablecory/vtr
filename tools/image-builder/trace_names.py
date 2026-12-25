@@ -79,6 +79,7 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
 import argparse
+import bisect
 import json
 import os
 import re
@@ -364,16 +365,60 @@ def return_addresses(path):
             for m in CALL.finditer(text)]
 
 
-def lines(path, base):
-    """The line table of the ELF at `path`, its offsets from the address `base`."""
-    returns = return_addresses(path)
+def symbolized(path, addresses):
+    """What the debug information of the ELF at `path` says of each address: a list of the
+    functions inlined there, innermost first, and the function that holds it last."""
     needs(SYMBOLIZER)
     found = subprocess.run([SYMBOLIZER, '--obj=' + path, '--output-style=JSON', '--no-demangle'],
-                           input=''.join('%#x\n' % (a - 1) for a in returns), text=True,
+                           input=''.join('%#x\n' % a for a in addresses), text=True,
                            capture_output=True, check=True, env=offline_env()).stdout
+    return [json.loads(line).get('Symbol') or [] for line in found.splitlines()]
+
+
+def application_places(path, application, functions):
+    """[(return address, [place])] of the calls in the functions at the addresses
+    `application` of the ELF at `path`, each where it stands in the function itself (not
+    where in a function inlined there): the error page names the function that a frame
+    returns to, and the line has to be one of that function's.
+
+    An awaited coroutine has no call that it returns to, only its destroy function (or the
+    cleanup function that stands in for it), which `symbols` looks up at the byte after its
+    start: that byte gets a row with the line where the coroutine begins. No call returns
+    there, since none is one byte long."""
+    spans = sorted((a, a + functions[a][0]) for a in application)
+    starts = [s for s, _ in spans]
+
+    def held(at):
+        i = bisect.bisect_left(starts, at) - 1
+        return i >= 0 and at <= spans[i][1]
+    returns = [a for a in return_addresses(path) if held(a)]
+    out = [(a, chain[-1:]) for a, chain in
+           zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)]
+    # Clang's cleanup function has no beginning of its own: another clone's is the same.
+    # Of GCC's coroutines the symbolizer knows no file (declaring_files), so where it knows
+    # none of any clone, the function's first line is taken.
+    begins = {}
+    held_by = [(a, chain[-1]) for a, chain in
+               zip(starts, symbolized(path, starts), strict=True) if chain]
+    for a, s in sorted(held_by, key=lambda row: not row[1]['StartFileName']):
+        begins.setdefault(coroutine_base(functions[a][1]),
+                          {'FileName': s['StartFileName'] or s['FileName'],
+                           'Line': s['StartLine'] or s['Line']})
+    for a in starts:
+        name = functions[a][1]
+        if name.endswith(('.destroy', '.cleanup')) and coroutine_base(name) in begins:
+            out.append((a + 1, [begins[coroutine_base(name)]]))
+    return out
+
+
+def lines(path, base, places=None):
+    """The line table of the ELF at `path`, its offsets from the address `base`: every call's
+    place, or only those of `places` (application_places)."""
+    if places is None:
+        returns = return_addresses(path)
+        places = zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)
     calls, inlined, functions, files = [], {}, {}, {}
-    for at, line in zip(returns, found.splitlines(), strict=True):
-        chain = json.loads(line).get('Symbol') or []  # innermost first, the function itself last
+    for at, chain in places:
         if not chain or any(not s['FileName'] or not s['Line'] for s in chain):
             continue
 
@@ -536,10 +581,23 @@ def appended(data, path=None, sources=(), root=None, with_lines=False):
     the table's size (u32) and MAGIC. `with_lines`: the line table of the same ELF at
     `path` behind the names, within that size."""
     elf = without_appended(data)
-    names = table(elf, path, sources, root, base=load_base(elf))
-    if with_lines:
-        names = followed(names, lines(path, load_base(elf)))
+    names = tables(elf, path, sources, root, load_base(elf), with_lines)
     return elf + names + FOOTER.pack(len(names), MAGIC)
+
+
+def tables(elf, path, sources, root, base, with_lines):
+    """The name table (`table`) and the line table behind it: every call's place
+    `with_lines`, else, when `sources` class the functions, the places in the application's
+    functions alone (a few hundred bytes), which web's error page shows. No line table when
+    it would be empty."""
+    names = table(elf, path, sources, root, base)
+    if with_lines:
+        return followed(names, lines(path, base))
+    if not sources:
+        return names
+    functions, _, _, _ = symbols(elf)
+    places = application_places(path, classes(path, functions, sources, root), functions)
+    return followed(names, lines(path, base, places)) if places else names
 
 
 def followed(names, line_table):

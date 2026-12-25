@@ -671,7 +671,8 @@ class Appended(unittest.TestCase):
         size, magic = struct.unpack_from('<I4s', after, len(after) - 8)
         self.assertEqual((magic, len(before) + size + 8), (b'VTRN', len(after)))
         application = []
-        funcs, _ = decode(after[len(before):len(before) + size], application)
+        names, = struct.unpack_from('<I', after, len(before) + 8)  # the lines follow them
+        funcs, _ = decode(after[len(before):len(before) + names], application)
         functions, _, _, _ = trace_names.symbols(before)
         address = next(a for a, (z, m) in functions.items() if m == '_Z4minei')
         by_name = {n: s for s, _, n in funcs}

@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/throw_trace/lines.hpp>
 #include <vtr/throw_trace/names.hpp>
 #include <vtr/web/errors.hpp>
 
@@ -60,6 +61,16 @@ struct image_symbols {
     return table->application_at(static_cast<std::uint32_t>(pc - base - 1))
                ? web::frame_origin::application
                : web::frame_origin::platform;
+  }
+  // The file and line of the call that returns to `pc` ("hello.cpp:104"), into `out`, from
+  // the line table behind the names, which has those of the application's functions.
+  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+    const auto names = throw_trace::name_table::open_at(__trace_names);
+    const auto base = reinterpret_cast<std::uintptr_t>(__image_start);
+    if (!names || !names->lines_follow() || pc <= base || pc - base > 0xffffffffU)
+      return {};
+    const auto lines = throw_trace::line_table::open_at(__trace_names + names->size_bytes());
+    return lines ? lines->place_at(static_cast<std::uint32_t>(pc - base), out) : std::string_view();
   }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.

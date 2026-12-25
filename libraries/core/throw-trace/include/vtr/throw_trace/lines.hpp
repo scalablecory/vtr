@@ -51,6 +51,10 @@ public:
   // to its size); empty when there is none.
   [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
+  // Where the call that returns to `offset` stands in the function that holds it, not in one
+  // inlined there: "hello.cpp:104", into `out`. Empty when the table has no such call or
+  // `out` is too short for all of it.
+  [[nodiscard]] std::string_view place_at(std::uint32_t offset, std::span<char> out) const noexcept;
 
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
   [[nodiscard]] std::uint32_t calls() const noexcept { return calls_; }

@@ -55,7 +55,10 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
 // which the page marks: application frames with a `*` (shaded in HTML); in HTML the
-// platform's are muted, and two or more of them in a row folded.
+// platform's are muted, and two or more of them in a row folded; and `place_at(pc, out)`,
+// the file and line of the call that returns to `pc` ("hello.cpp:104"), or empty, which the
+// page shows after the name of an application's frame. For an awaited coroutine the page
+// asks with the byte after its destroy function's start: the line where the coroutine begins.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
@@ -94,6 +97,8 @@ struct page_symbols {
   std::string_view (*image)(std::span<char>) noexcept = nullptr;
   // The source's `origin_at`, or null when it has none.
   frame_origin (*origin_at)(std::uintptr_t) noexcept = nullptr;
+  // The source's `place_at`, or null when it has none.
+  std::string_view (*place_at)(std::uintptr_t, std::span<char>) noexcept = nullptr;
 };
 // `S::image`, or null.
 template <class S>
@@ -115,9 +120,20 @@ constexpr auto origin_of() noexcept -> frame_origin (*)(std::uintptr_t) noexcept
   else
     return nullptr;
 }
+// `S::place_at`, or null.
+template <class S>
+constexpr auto place_of() noexcept
+    -> std::string_view (*)(std::uintptr_t, std::span<char>) noexcept {
+  if constexpr (requires(std::uintptr_t pc, std::span<char> out) {
+                  { S::place_at(pc, out) } noexcept -> std::same_as<std::string_view>;
+                })
+    return &S::place_at;
+  else
+    return nullptr;
+}
 // The default page (src/error_page.cpp): writes it into `rs`.
 void write_error_page(const http::request_head& head, const std::exception* thrown,
-                      http::response& rs, page_symbols symbols) noexcept;
+                      http::response& rs, const page_symbols& symbols) noexcept;
 } // namespace detail
 
 // The default error handler: the standard 500 page (the header comment). Its body is
@@ -130,9 +146,12 @@ template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {
-    detail::write_error_page(head, thrown, rs,
-                             {&Symbols::function_at, &Symbols::type_name,
-                              detail::image_of<Symbols>(), detail::origin_of<Symbols>()});
+    static constexpr detail::page_symbols symbols{.function_at = &Symbols::function_at,
+                                                  .type_name = &Symbols::type_name,
+                                                  .image = detail::image_of<Symbols>(),
+                                                  .origin_at = detail::origin_of<Symbols>(),
+                                                  .place_at = detail::place_of<Symbols>()};
+    detail::write_error_page(head, thrown, rs, symbols);
   }
 };
 
