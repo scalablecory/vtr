@@ -198,14 +198,19 @@ written out and before the mutation entries: that finds the faults of the calls 
 are cheap to change. Every example, new or existing, goes to the second reader before the
 prose around it is written, asked what it does over a real transport with partial reads
 and writes (an in-memory test shows neither), what ends each wait, and what an input
-longer than the example's does. An error table is written from the code paths that
-produce each error (a mapping in another component included), never from the header
-comments, and each row names its file:line (the `status =` or `++stats`). A library
-defect a reader finds goes, unticked with its probe, to the phase of the milestone the
-component is on the path of, not to 12m; ask the lead when unsure. The tests "Testing your program" names come from `check.py list NAME`. Before
-the readers see a server example, it runs under `ulimit -n 64` with many clients, and with
-its peer absent: both must end, not hang or spin. The newcomer sees the page alone and
-cannot find a sentence that is clear and wrong. The second reads it against the code:
+longer than the example's does. An error table is written from the code paths that produce
+each error (a mapping in another component included), never from the header comments, and
+each row names its file:line (the `status =` or `++stats`). A library defect a reader
+finds goes, unticked with its probe, to the phase of the milestone the component is on the
+path of, not to 12m, in the same commit as the README hazard that names it (a hazard that
+is a defect, not a design choice, is always such an item); ask the lead when unsure. The
+reader against the code gets a list to follow: every `try_acquire`, every `(void)` and
+every unchecked value in every example, and what reaches each. `usage.py numbers` runs
+again after each reader's corrections. The tests "Testing your program" names come from
+`check.py list NAME`. Before the readers see a server example, it runs under
+`ulimit -n 64` with many clients, and with its peer absent: both must end, not hang or
+spin. The newcomer sees the page alone and cannot find a sentence that is clear and wrong.
+The second reads it against the code:
 
 > Read `<path>/USAGE.md` against the code: find each sentence that is false, or true of the
 > example and false of a reader's program. "Then X happens": follow it to its end, through
