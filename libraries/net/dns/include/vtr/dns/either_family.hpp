@@ -111,8 +111,8 @@ private:
 // A result as it is, or an IPv4 datagram's with its addresses mapped.
 struct as_ipv6 {
   template <class R>
-  R operator()(R&& result) const noexcept {
-    return std::move(result);
+  R operator()(R result) const noexcept {
+    return result;
   }
   io::completion<io::datagram_info<io::ipv6_endpoint>>
   operator()(io::completion<io::datagram_info<io::ipv4_endpoint>>&& got) const noexcept {

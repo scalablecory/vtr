@@ -119,6 +119,50 @@ struct stream_fixture {
   }
 };
 
+// `one` is refused an IPv6 address, sends to `other` over IPv4, and gives up a receive.
+task<void> exchange(auto& one, auto& other) {
+  const io::ipv6_address here = io::ipv6_address::mapped(first_address);
+  fixed_buffer_pool<64, 4> buffers;
+  lease out = buffers.try_acquire();
+  out.append(3);
+  const auto refused = co_await one.send_to(std::move(out), {io::ipv6_address::loopback(), 9});
+  REQUIRE(!refused.status);
+  CHECK(refused.status.error() == io::error::network_unreachable);
+  CHECK_EQ(refused.buffer.bytes().size(), 3u);
+  out = buffers.try_acquire();
+  out.append(5);
+  const io::ipv6_endpoint to(here, other.local_endpoint().port());
+  const auto sent = co_await one.send_to(std::move(out), to);
+  REQUIRE(sent.status);
+  CHECK_EQ(*sent.status, 5u);
+  const auto got = co_await other.receive_from(buffers.try_acquire());
+  REQUIRE(got.status);
+  CHECK_EQ(got.status->size, 5u);
+  CHECK(got.status->source == io::ipv6_endpoint(here, one.local_endpoint().port()));
+  CHECK(got.status->destination == here);
+  CHECK(!got.status->truncated);
+  io::cancel_source stop;
+  stop.request_cancel();
+  const auto canceled = co_await one.receive_from(buffers.try_acquire(), stop.token());
+  REQUIRE(!canceled.status);
+  CHECK(canceled.status.error() == io::error::canceled);
+}
+
+// The peer of a connection whose write side ends, or that is closed, reads the end.
+task<void> ends(stream_fixture& fixture, bool close) {
+  auto made = co_await fixture.src.connect(fixture.listener_endpoint(), {});
+  auto peer = co_await fixture.listening.accept();
+  REQUIRE(made && peer);
+  if (close)
+    made->close();
+  else
+    made->shutdown_write();
+  io::cancel_source late;
+  exec::executor::deadline limit(fixture.loop, late, fixture.loop.now() + seconds(5));
+  const auto end = co_await peer->read(fixture.buffer(), late.token());
+  CHECK(end.status && *end.status == 0);
+}
+
 } // namespace
 
 TEST_CASE(
@@ -206,34 +250,7 @@ TEST_CASE("dns either family: an IPv4 socket speaks of mapped addresses, and doe
   auto other = sockets.open();
   REQUIRE(one && other);
   CHECK(one->local_endpoint().is_v4());
-  const io::ipv6_address here = io::ipv6_address::mapped(first_address);
-  auto exchange = [&]() -> task<void> {
-    fixed_buffer_pool<64, 4> buffers;
-    lease out = buffers.try_acquire();
-    out.append(3);
-    const auto refused = co_await one->send_to(std::move(out), {io::ipv6_address::loopback(), 9});
-    REQUIRE(!refused.status);
-    CHECK(refused.status.error() == io::error::network_unreachable);
-    CHECK_EQ(refused.buffer.bytes().size(), 3u);
-    out = buffers.try_acquire();
-    out.append(5);
-    const io::ipv6_endpoint to(here, other->local_endpoint().port());
-    const auto sent = co_await one->send_to(std::move(out), to);
-    REQUIRE(sent.status);
-    CHECK_EQ(*sent.status, 5u);
-    const auto got = co_await other->receive_from(buffers.try_acquire());
-    REQUIRE(got.status);
-    CHECK_EQ(got.status->size, 5u);
-    CHECK(got.status->source == io::ipv6_endpoint(here, one->local_endpoint().port()));
-    CHECK(got.status->destination == here);
-    CHECK(!got.status->truncated);
-    io::cancel_source stop;
-    stop.request_cancel();
-    const auto canceled = co_await one->receive_from(buffers.try_acquire(), stop.token());
-    REQUIRE(!canceled.status);
-    CHECK(canceled.status.error() == io::error::canceled);
-  };
-  exec::run(loop, exchange(), ring);
+  exec::run(loop, exchange(*one, *other), ring);
 }
 
 TEST_CASE("dns either family: shutdown_write or close is the stream's own, and the peer reads the "
@@ -242,20 +259,7 @@ TEST_CASE("dns either family: shutdown_write or close is the stream's own, and t
        {io::ipv6_address::loopback(), io::ipv6_address::mapped(first_address)})
     for (const bool close : {false, true}) {
       stream_fixture fixture(to);
-      auto ends = [&]() -> task<void> {
-        auto made = co_await fixture.src.connect(fixture.listener_endpoint(), {});
-        auto peer = co_await fixture.listening.accept();
-        REQUIRE(made && peer);
-        if (close)
-          made->close();
-        else
-          made->shutdown_write();
-        io::cancel_source late;
-        exec::executor::deadline limit(fixture.loop, late, fixture.loop.now() + seconds(5));
-        const auto end = co_await peer->read(fixture.buffer(), late.token());
-        CHECK(end.status && *end.status == 0);
-      };
-      fixture.run(ends());
+      fixture.run(ends(fixture, close));
     }
 }
 
