@@ -25,7 +25,8 @@
 // bit, or a register that does not parse; timed_out for a card that stays busy; closed
 // before init() succeeded; no_buffer_space while another request runs (the queue depth is
 // one; the running request is not disturbed, an init() refused so included); unsupported
-// for a card that cannot run at 3.3 V or answers like an MMC card. After a data command
+// for a card that answers and cannot run at 3.3 V; not_connected from init() when nothing
+// answers: the slot is empty, or holds an MMC card, which is silent too. After a data command
 // that failed or was canceled, CMD12 and CMD13 bring the card back to the transfer state
 // (best effort; counted).
 //

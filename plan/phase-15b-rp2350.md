@@ -23,8 +23,8 @@ moved word for word, and the every-board items became one item each per target.
         Cortex-M33 cores (decision 0038) and the Hazard3 RISC-V cores (decision 0041).
         Verify the assumptions in `hal/riscv/README.md` (Xh3irq, the SIO's `mtime`).
   - [ ] The faces of the RP2350's buses, pins and timer that decision 0243 adds (its items
-        13 and 14), once they are built: a register read over I²C, a command over SPI and
-        a button, on the part.
+        13 and 14), on the part: `rp2350_house_pico2.cpp` (a register read over I²C and a
+        button), and a command over SPI.
   - [ ] A Si5340 that loses its power and gets it back: that its sticky SYSINCAL flag is
         up afterwards, which decision 0243's item 11 takes from the reference manual. On
         the GPSDO HAT (phase 13e), or any board with the chip.

@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A greeting from C++</title>
+<label>Your name <input id="name" value="Ada" maxlength="40"></label>
+<p id="said" role="status"></p>
+<script type="module">
+import { Module } from "./module.js";
+
+const greeter = await Module.load("./wasm_greeting.wasm");
+const name = document.getElementById("name"), said = document.getElementById("said");
+name.oninput = () => { said.textContent = greeter.ask("greet", name.value); };
+name.oninput();
+</script>
+</html>

@@ -19,6 +19,8 @@ vtr_test(NAME bcm2835_pcm_test SOURCES tests/bcm2835_pcm_test.cpp
 vtr_test(NAME bcm2835_firmware_test SOURCES tests/firmware_test.cpp DEPS bcm2835 regs)
 # Phase 13f: the buses (decision 0088's contracts over register models) and DMA.
 vtr_test(NAME bcm2835_bsc_test SOURCES tests/bsc_test.cpp DEPS bcm2835 regs i2c coro pools)
+vtr_test(NAME bcm2835_bsc_lines_test SOURCES tests/bcm2835_bsc_lines_test.cpp
+  DEPS bcm2835 regs i2c coro pools)
 vtr_test(NAME bcm2835_spi_test SOURCES tests/spi0_test.cpp DEPS bcm2835 regs spi coro pools)
 vtr_test(NAME bcm2835_aux_spi_test SOURCES tests/aux_spi_test.cpp DEPS bcm2835 regs spi coro pools)
 vtr_test(NAME bcm2835_dma_test SOURCES tests/dma_test.cpp DEPS bcm2835 regs machine coro pools)

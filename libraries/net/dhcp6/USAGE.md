@@ -12,6 +12,10 @@ in an image that boots by itself or in a Linux process on a TAP device. And if t
 is your own, and its machines make their own addresses and get by with a name server over
 IPv4, leave it out. It asks only, it is not a server; for IPv4 there is `dhcp`.
 
+**You probably want [`net-config`](../net-config/USAGE.md#ipv6-and-which-name-servers-to-ask),**
+which has this client inside: one object that a program can ask to wait until the address
+may be used, and why there is none. This page is about the client itself.
+
 It believes whoever answers: DHCPv6 has no passwords here, so anyone on the same cable can
 give your machine an address and a name server of their choice. Let TLS tell you whom you
 talk to.
@@ -679,26 +683,16 @@ not let that server answer real machines: it keeps no list of them.
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 The client does what the router says and comes through each of the troubles above without
-help. What is missing is between it and your program, which learns of an address by
-looking for it.
+help. By itself it leaves your program to look for the address. On the native stack
+[`net-config`](../net-config/USAGE.md) waits for it and says why there is none, has a hook
+that ends by itself, and a server and a router for tests, so this list is of what remains.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `(void)co_await loop.sleep_for(vtr::time::milliseconds(250), stop); // there is no event for it`
-  breaks 4: `bind` comes before the address may be used, and nothing comes when it may.
-  Wanted: `co_await client.wait_for_address(vtr::time::seconds(15))`.
-- `class trouble_log {` breaks 4: the client knows best what it met last and when it
-  asked, and leaves you to compare counters. Wanted:
-  `dhcp6::describe(client.last_trouble())`.
-- `machine_->set_router_flags_hook(nullptr, nullptr); // report_router_flags set it`
-  breaks 2: whoever forgets this line leaves the stack a pointer to a client that is gone.
-  Wanted: `vtr::net::router_flags_report flags(machine, client);`, which ends by itself.
 - `auto socket = vtr::net::legacy::udp6_bind(machine, dhcp6::client_port);` breaks 1: the
   socket of a client that needs just this one, on just this port, from a namespace called
   `legacy`. Wanted:
   `dhcp6::client client(machine, loop, host, buffers, {.seed = secret});`.
-- `struct small_server6 {` breaks 4: a test needs a server and a router, and has to write
-  their messages byte by byte. Wanted: `dhcp6::testing::server`.
 - "stored leases across restarts" breaks 4: after a power cut the machine asks for any
   address, and takes the one that the server picks. Wanted: `dhcp`'s `lease_store`.
 - Held by the release check: `vtr/dhcp6/dhcp6.hpp other_config`.

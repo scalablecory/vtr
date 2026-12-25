@@ -61,6 +61,16 @@ goodbye arrives once. An asker on another port gets one message, with TC when an
 missing. The longest TXT that is taken, to the byte, by the MTU and by the buffer; a small
 MTU and small buffers; and one part of a probe or an announcement that is not sent.
 
+## mdns_browse_test and mdns_heard_test
+
+`tests/mdns_browse_test.cpp` drives `browse_table` as a driver does, waking only when
+`next_due` says so, and fails when it is woken for nothing. It reads what the table asks
+from its messages, and gives it a printer's: whole, in parts, backwards, with a goodbye,
+moved, silent, cut at each byte. Strangers fill the places, from one address and from many.
+
+`tests/mdns_heard_test.cpp` puts the table behind a responder's observer, on one socket of
+the native stack, beside a second responder and a host that sends from another port.
+
 ## Compositions and interop
 
 The web-app twin (`m1_sim`) browses `_http._tcp` after each resolve through its faults.
@@ -71,8 +81,10 @@ against both the native stack and io_uring sockets.
 ## Fuzzing
 
 `mdns_responder_fuzz` drives the responder itself (it traps if `run()` does not end or a
-buffer is not returned); the codec's fuzz target (`dns_message_fuzz`) is in the `dns`
-library.
+buffer is not returned); `mdns_browse_fuzz` drives a `browse_table` through messages and
+time (it traps on more places than allowed, a place that is not returned, a wakeup without
+progress, and a question that cannot be read back); the codec's fuzz target
+(`dns_message_fuzz`) is in the `dns` library.
 
 ## Mutations not in mutations.json
 

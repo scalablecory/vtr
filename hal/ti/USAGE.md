@@ -93,16 +93,6 @@ using registers = vtr::regs::mmio_bus<>;
 
 constexpr std::uint32_t clock_hz = 150'000'000;
 
-// The delay a driver asks for: a timer that counts the 150 MHz clock.
-struct timer_delay {
-  rp::timer<registers>* timer;
-  void wait_us(std::uint32_t us) noexcept {
-    const auto end = timer->count() + std::uint64_t{us} * (clock_hz / 1'000'000);
-    while (timer->count() < end) {
-    }
-  }
-};
-
 // Sets the board up once, then shows a temperature every second. The TMP117 is at address
 // 0x48, with SDA on GPIO 2 and SCL on GPIO 3. Returns false when the board does not start.
 bool thermometer(void (*show)(std::optional<double>)) {
@@ -118,7 +108,7 @@ bool thermometer(void (*show)(std::optional<double>)) {
 
   rp::timer<registers> timer{registers(rp::base::timer0)};
   timer.set_source(rp::timer<registers>::source::clk_sys);
-  timer_delay delay{&timer};
+  rp::timer_clock delay(timer, clock_hz); // the pauses that a driver asks for
 
   rp::gpio<registers> pins(
       {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
@@ -364,6 +354,12 @@ three parts, each at its address, all on one clock.
 Time is simulated as well. A half-second conversion takes no time to test, and
 `clock.now_us()` says how long your program would have waited, without the time on the
 bus.
+
+Your own task can use the model without this library's driver. Put
+[`i2c::immediate`](../../libraries/platform/i2c/include/vtr/i2c/immediate.hpp) over the
+simulated controller, with the rate of the bus, and
+`co_await i2c::read_register<2>(sensor, 0x00)` reads the temperature.
+[`ti_tasks_test.cpp`](tests/ti_tasks_test.cpp) does it.
 
 What the model shows is that your program is right about the data sheet. It says nothing
 about pull-up resistors, noise or a sensor warmed by its neighbour.

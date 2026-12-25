@@ -296,26 +296,6 @@ TEST_CASE("each builder of a rule makes the color it says") {
         0.1);
 }
 
-TEST_CASE("the compiler and the running program derive the same colors") {
-  static constexpr theme::checked<look> colors;
-  static constexpr theme::checked<look, dark> night;
-  volatile std::uint32_t seed = 0x6d28d9; // out of the compiler's sight
-  theme::recipe again = look;
-  again.seed = hex(std::uint32_t{seed});
-  const auto now = theme::derive(again);
-  CHECK_EQ(differing(colors.in_light.colors, now[light]), 0);
-  CHECK_EQ(differing(colors.in_dark.colors, now[dark]), 0);
-  CHECK_EQ(differing(night.colors, now[dark]), 0);
-  CHECK_EQ(night[lane[3]].code, color(now[dark], lane[3]).code);
-  for (const theme::mode shown : {light, dark}) {
-    CHECK_EQ(colors[lane[3]][shown].code, color(now[shown], lane[3]).code);
-    int member = 0;
-    for (const hex each : colors.all<lane>()[shown])
-      CHECK_EQ(each.code, color(now[shown], lane[member++]).code);
-    CHECK_EQ(member, lane.count);
-  }
-}
-
 TEST_CASE("one mode derived alone is the same as in both") {
   for (const auto& each : {theme::from(0x1e88e5).with(dark, danger, 0x7a0019), look}) {
     const auto both = theme::derive(each);

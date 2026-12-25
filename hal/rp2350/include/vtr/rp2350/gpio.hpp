@@ -110,6 +110,8 @@ public:
     B io, pads, sio;
   };
   explicit gpio(buses b) noexcept : io_(b.io), pads_(b.pads), sio_(b.sio) {}
+  // The three blocks' buses, for what this class has no call for.
+  [[nodiscard]] buses blocks() noexcept { return {io_.bus(), pads_.bus(), sio_.bus()}; }
 
   // The pin's pad, then its function, then the isolation latch opened (9.7). False for a
   // pin past 47.

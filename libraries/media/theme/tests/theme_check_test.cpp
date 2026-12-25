@@ -383,6 +383,73 @@ TEST_CASE("a step that nobody sees is a remark, of the library's buttons and of 
   CHECK(still.second == badge);
 }
 
+TEST_CASE("a brand that only a color-blind reader takes for danger has a remark") {
+  // A dark green: nobody else would mix it up.
+  const auto green = theme::from(0x466713);
+  const auto colors = theme::derive(green, light);
+  const hex fill = colors.find(accent).value_or(hex(0)), red = colors.find(danger).value_or(hex(0));
+  CHECK(theme::difference(fill, red) > 0.1);
+  const auto said = theme::remarks(green, colors);
+  REQUIRE(count(said, kind::alike) == 1);
+  for (const theme::finding& each : said)
+    if (each.what == kind::alike) {
+      CHECK(each.first == accent);
+      CHECK(each.second == danger);
+      CHECK(each.who != theme::vision::normal);
+      CHECK_EQ(each.got, theme::least_difference(fill, red));
+      CHECK(says(each, "look alike to deutan vision"));
+    }
+  CHECK_EQ(count(remarked(green.exempt(accent, danger)), kind::alike), 0);
+  CHECK_EQ(count(remarked(theme::from(0x1e88e5)), kind::alike), 0);
+}
+
+TEST_CASE("a set with more colors than there is room for is refused, and one that fits is not") {
+  const theme::few_roles others{danger, success, warning, info, accent, second, brand, partner};
+  const auto with = [&](int size, const theme::rule& how) {
+    return theme::from(0x103b3a)
+        .contrast(theme::level::high)
+        .add(track, theme::mix(surface, text, 0.1).carries(text))
+        .add(theme::role_set{"many", size}, how.clear_of(others).readable_on(track));
+  };
+  // Eight that keep clear of eight, as text at the high level, and twice as many.
+  for (const int size : {8, 16})
+    for (const auto& how : {theme::categories(), theme::distinct()})
+      CHECK(found(with(size, how)).ok());
+  // Three times as many fit when they come nearer to the hues they avoid, and take some hues
+  // twice, at two lightnesses.
+  CHECK(found(with(24, theme::distinct())).ok());
+  for (const auto& how : {theme::categories(), theme::distinct()}) {
+    const auto look = with(60, how);
+    const auto full = only(found(look));
+    CHECK(full.what == kind::crowded);
+    CHECK(full.got < full.needed);
+    CHECK(full.first.name == "many" && full.second.name == "many");
+    CHECK(says(full, "are one color: there is no room for so many; ask for fewer"));
+    CHECK(found(look.exempt(theme::role{"many"}, theme::role{"many"})).ok());
+  }
+}
+
+TEST_CASE("six lanes of a display keep clear of the statuses, for a color-blind reader too") {
+  // What a display drew by hand had two lanes 0.0125 apart, and one that was its warning.
+  for (const unsigned seed : {0x6d28d9, 0x3b82f6, 0x0f766e, 0x1e88e5})
+    for (const theme::mode now : {light, dark}) {
+      const auto look = theme::from(hex(seed))
+                            .add(track, theme::mix(surface, text, 0.08).carries(text_soft))
+                            .add(lane, theme::distinct()
+                                           .clear_of({success, warning, danger})
+                                           .readable_on(track, theme::for_marks));
+      const auto colors = theme::derive(look, now);
+      CHECK(theme::check(look, colors).ok());
+      const auto lanes = colors.all(lane);
+      for (std::size_t i = 0; i < lanes.size(); ++i) {
+        for (std::size_t k = 0; k < i; ++k)
+          CHECK(theme::least_difference(lanes[i], lanes[k]) >= 0.04);
+        for (const theme::role& status : {success, warning, danger})
+          CHECK(theme::difference(lanes[i], colors.find(status).value_or(lanes[i])) >= 0.05);
+      }
+    }
+}
+
 TEST_CASE("info is checked against the other status colors") {
   const auto same = found(plain.with(success, 0x1c8742).with(info, 0x00825a));
   CHECK(count(same, kind::apart) >= 1);
@@ -590,7 +657,7 @@ TEST_CASE("a role that keeps clear of a color is checked against it, whatever it
 TEST_CASE("what the library chose for a set is a remark; what the program gave is a finding") {
   // Text at the high level on a background of the program's own leaves a set little room. With
   // the first brand, four of one lightness are closer than they should be; with the second,
-  // eight come too near to one of the eight colors they keep clear of.
+  // eight of three.
   const auto crowded = [](hex brand_color) {
     return theme::from(brand_color)
         .contrast(theme::level::high)
@@ -609,17 +676,32 @@ TEST_CASE("what the library chose for a set is a remark; what the program gave i
   CHECK(theme::check(close, fours).ok());
   CHECK_EQ(count(theme::remarks(close, fours), kind::alike), 1);
 
-  const theme::few_roles others{danger, success, warning, info, accent, second, brand, partner};
-  const auto beside =
-      crowded(0x103b3a).add(eight, theme::distinct().clear_of(others).readable_on(track));
-  const auto eights = theme::derive(beside, light);
-  double clear = 1;
+  const auto many =
+      crowded(0x81df0c).add(eight, theme::distinct().clear_of(danger).readable_on(track));
+  const auto eights = theme::derive(many, light);
+  least = 1;
   for (const hex one : eights.all(eight))
-    for (const theme::role& other : others)
-      clear = std::fmin(clear, theme::difference(one, eights.find(other).value_or(one)));
-  CHECK(clear < 0.05);
-  CHECK(theme::check(beside, eights).ok());
-  CHECK_EQ(count(theme::remarks(beside, eights), kind::alike), 1);
+    for (const hex other : eights.all(eight))
+      if (one != other)
+        least = std::fmin(least, theme::least_difference(one, other));
+  CHECK(least < 0.02);
+  CHECK(theme::check(many, eights).ok());
+  CHECK_EQ(count(theme::remarks(many, eights), kind::alike), 1);
+  // One color that is to keep from every hue there is ends on the one it keeps clear of.
+  const theme::role_set lone{"lone", 1};
+  const auto alone = [&](const theme::rule& how) {
+    return plain.add(lone, how.readable_on(surface, theme::for_marks));
+  };
+  const auto usual =
+      theme::derive(alone(theme::categories({.first_hue = 200})), light).find(lone[0]);
+  REQUIRE(usual.has_value());
+  const auto cornered =
+      alone(theme::categories({.first_hue = 200, .clear_of = 400}).clear_of(second))
+          .with(second, *usual);
+  const auto ends = theme::derive(cornered, light);
+  CHECK(ends.find(lone[0]) == usual);
+  CHECK(theme::check(cornered, ends).ok());
+  CHECK(count(theme::remarks(cornered, ends), kind::alike) > 0);
   // A color given for a member is held against the others, and only it.
   const auto look = plain.add(lane, theme::distinct().readable_on(surface, theme::for_marks));
   const auto twin = theme::derive(look, light).find(lane[1]);

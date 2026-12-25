@@ -55,6 +55,9 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `aux_spi.hpp`: the auxiliary SPI masters SPI1 and SPI2 (decision 0088's SPI controller).
 - `spi0.hpp`: the SPI0 block (decision 0088's SPI controller).
 - `bsc.hpp`: the BSC I2C masters BSC0 to BSC2 (decision 0088's I2C controller).
+- `bsc_lines.hpp`: `bus_lines`, the two wires of a BSC as the GPIO block sees them, for a
+  controller that looks at them (decision 0243).
+- `bsc_regs.hpp`: the BSC's registers and its clock divider.
 - `gpio.hpp`: the GPIO block's 54 pins (decision 0088's GPIO concepts).
 - `pins.hpp`: the pins each bus block reaches and their alternative functions.
 - `dma.hpp`: the DMA engine's legacy channels 0 to 14, as transfers that own their leases.
@@ -66,9 +69,9 @@ Every header is in `include/vtr/bcm2835/`; each driver is over a `regs` bus.
 - `pcm_format.hpp`: a stream's format as the PCM block's mode and channel positions.
 - `sdhost.hpp`: the SDHOST controller (decision 0080's SD host controller), its registers
   and its counters. Not in the umbrella header, which would bring in `vtr/sd`.
-- `detail/gpio_impl.hpp`, `detail/dma_impl.hpp`, `detail/pl011_dma_impl.hpp`,
-  `detail/pwm_impl.hpp`, `detail/pcm_impl.hpp` and `detail/sdhost_impl.hpp`: the bodies of
-  those headers' functions.
+- `detail/gpio_impl.hpp`, `detail/bsc_impl.hpp`, `detail/dma_impl.hpp`,
+  `detail/pl011_dma_impl.hpp`, `detail/pwm_impl.hpp`, `detail/pcm_impl.hpp` and
+  `detail/sdhost_impl.hpp`: the bodies of those headers' functions.
 - `include/vtr/bcm2835/testing/`: the register models, for this library's tests, for a
   program's own and for a board's twin:
   - `testing/models.hpp`: the interrupt controllers, system timer, mini UART, mailbox, RNG
@@ -265,6 +268,13 @@ block is reset (`limits`, `resets` in its counters), which takes 40 ms of the ne
   (`unsupported`, `machine::owns_dma_lines`), because a CPU write to those bytes would put
   old data over what the engine wrote. A pool's buffers are whole lines when their size is
   a multiple of 64; a borrowed or offset lease may not be.
+- **A BSC without its lines reads zeros from a short.** The block does not compare what it
+  sends with the wire: with SDA held low every address is acknowledged and every byte is 0.
+  Give `bsc` a `bus_lines` as its last argument, and it looks at both wires before each
+  START and after each STOP; one that stays low for a clock's time is `bus_stuck`. A short
+  that comes and goes within a transaction is not seen. To verify on hardware: that both
+  wires are high again at most one clock after DONE. QEMU's pins show only what the program
+  drives, so on QEMU the lines are left out.
 - **A late `poll()` ends a write-then-read as `late`.** The BSC's repeated START is
   queued in the last written byte's time on the wire, so while such a transaction runs
   `poll()` must come at least once a byte: every 90 µs at 100 kHz, every 22 µs at 400 kHz

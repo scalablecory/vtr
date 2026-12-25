@@ -1,6 +1,6 @@
 # rp2350
 
-Status: experimental (0.1.1). Decisions 0025, 0038, 0098.
+Status: experimental (0.1.1). Decisions 0025, 0038, 0098, 0243.
 
 Names: target `vtr::rp2350`, include `<vtr/rp2350/...>`, namespace `vtr::rp2350`.
 
@@ -16,8 +16,11 @@ over the real addresses (`rp2350_target_probe`). The composition root is item F3
 
 Examples: `examples/rp2350_tank.cpp` (a strip of lights by a PIO program, on the PIO
 model), `examples/rp2350_tank_pico2.cpp` (the same for a Pico 2, compiled only),
-`examples/rp2350_gate.cpp` (a servo's pulses, and what `load` refuses) and
-`examples/rp2350_example.cpp` (the TCXO to OCXO switch over the clock model).
+`examples/rp2350_gate.cpp` (a servo's pulses, and what `load` refuses),
+`examples/rp2350_house.cpp` (two tasks, a thermometer and a button with a lamp, on the
+models of the timer, the pins and the I2C block), `examples/rp2350_house_pico2.cpp` (the
+same for a Pico 2, compiled only) and `examples/rp2350_example.cpp` (the TCXO to OCXO
+switch over the clock model).
 
 Untrusted input: none (registers of the chip's own peripherals; no external data).
 Footprint gate: `rp2350_footprint`.
@@ -47,6 +50,10 @@ Footprint gate: `rp2350_footprint`.
   set, then the function, then opens the isolation latch, so the pin never shows a state
   in between; `output(pin, level)` sets the level before the output enable and the
   function, so an output that starts high never pulses low.
+- `vtr/rp2350/gpio_bank.hpp`: `gpio_bank<B>`, the pins as the `gpio` library's concepts
+  have them: taken once, waited for by their edges or a level, over `gpio`'s registers.
+- `vtr/rp2350/timer_clock.hpp`: `timer_clock<B>`, a timer as a `time::clock` and as the
+  delay that `i2c_master` takes.
 - `vtr/rp2350/pio_asm.hpp`: a constexpr encoder for PIO programs (11.4), replacing
   pioasm: labels, `.wrap_target`/`.wrap`, delay and side-set (optional, pindirs), every
   instruction; a mistake makes `program::ok()` false (and `static_assert` stops the
@@ -77,7 +84,8 @@ Footprint gate: `rp2350_footprint`.
   FIFOs) before releasing the chip select, so no queued frame goes out later.
   `gpio_chip_selects` are active-low SIO chip selects that start deselected.
   `spi_slave<B>` is SPI0 as the Pi's device: `put` replies, `get` what it sent,
-  `take_overrun`.
+  `take_overrun`. The bodies are in `detail/spi_impl.hpp`. `clock_hz` and `chip_selects`
+  tell `spi::immediate` what it can bind.
 - `vtr/rp2350/i2c.hpp`: I2C0/I2C1, DW_apb_i2c (12.2), master with 7-bit addresses
   (the HAT's three TMP117s and the Si5340 on I2C1). The register map, `i2c_timing_for`
   and the `i2c_lines` concept are `hal/designware`'s (`vtr/designware/i2c_bus.hpp`,
@@ -134,7 +142,9 @@ Footprint gate: `rp2350_footprint`.
 Nothing here allocates. The drivers hold their bus handles and a few words of state (the
 clock plan, the PIO instruction memory's map); they own no memory and nothing outlives
 them. A `pio::block` does not know what another `pio::block` over the same PIO loaded: one
-owner per block.
+owner per block. In the same way a `gpio_bank` knows only the pins that it gave out: one
+bank in a program. A pin that is destroyed drives nothing and keeps its pull, and who
+waits for it ends `disarmed`; the bank outlives its pins.
 
 ## Limits and frames
 Every register poll (a reset's RESET_DONE, the glitchless muxes' SELECTED, a generator's
@@ -146,7 +156,9 @@ transaction gives up after `max_polls` reads without progress; its abort and its
 are bounded the same way, and the bus recovery waits at most twenty half periods for SCL
 at each step and clocks at most nine pulses. A DMA abort and an error clear poll at most
 `max_polls` times; a running DMA channel and an SPI exchange are polled by the caller,
-whose deadline ends them (`abort`, `abort_exchange`).
+whose deadline ends them (`abort`, `abort_exchange`). `gpio_bank::poll()` reads one
+register for each eight pins of which one is waited for, and none otherwise. Under
+`i2c::immediate` and `spi::immediate` a transaction holds the core until it is done.
 
 ## Known hazards
 - XIN changes while the ROSC runs the chip: `switch_reference`'s `change_xin` runs with
@@ -155,7 +167,9 @@ whose deadline ends them (`abort`, `abort_exchange`).
   caller quiesces them first.
 - RP2350-E9 (erratum): a pad's input with the pull-down enabled can latch high; `input`
   and `release` default to the pull-down. The HAT's inputs are driven or pulled up
-  externally; a floating input is not supported.
+  externally; a floating input is not supported. `gpio_bank::take_input` keeps the pin's
+  pull, which is down after a reset, unless it is given one: take a button with
+  `gpio::pull::up`.
 - The edge capture's count is 32 bits of two-cycle units: it wraps every 2^33 clk_sys
   cycles (57 s at 150 MHz). `resolve` is right while captures are read within that time
   of their edge.
@@ -178,7 +192,9 @@ whose deadline ends them (`abort`, `abort_exchange`).
 - Clocks: the ROSC's frequency control, the LPOSC, clk_hstx, the frequency counter, the
   resus, dormant and sleep; clock dividers other than 1; GPIN inputs.
 - GPIO: the QSPI bank, the processor 1 and dormant-wake interrupt sets, overrides other
-  than the defaults.
+  than the defaults. In `gpio_bank`: `pin_mux` and `pad_control` (they are `gpio`'s).
+- An object for a board: a program names the addresses, the reset bits and the clocks
+  itself.
 
 ## Verification
 Nothing has run on the chip (QEMU has no RP2350): each block is tested against a register
@@ -193,6 +209,8 @@ model in `vtr/rp2350/testing/` written from the datasheet, behind a bus with the
   counted, timeouts, NAKs, arbitration, bus recovery, the receiver switch's pin order.
 - `rp2350_dma_test`: chaining, bus errors, aborts with RP2350-E5, SPI exchanges by DMA,
   the edge-capture ring.
+- `rp2350_tasks_test`: `gpio_bank` through the `gpio` contract suite, `timer_clock`, and
+  the two masters under `i2c::immediate` and `spi::immediate`.
 - `rp2350_target_probe` compiles every block for the Cortex-M33 over the real addresses.
 The models and cases are in `tests/README.md`; the mutation specs in `tests/mutations.json`.
 

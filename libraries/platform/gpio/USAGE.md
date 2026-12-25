@@ -198,8 +198,9 @@ guides: gpio: the lamp follows
 The driver's edges are tested against a model of its registers, not on a real Pi. A pin of
 a Pi can have edges or `wait_level`, not both at once, and the bank for levels is
 `pi::gpio_bank<registers, true, true>`. The pins of a Pi 5 are in
-[hal/rp1](../../../hal/rp1/README.md). There is no bank for the pins that Linux gives a
-program (`/dev/gpiochip0`).
+[hal/rp1](../../../hal/rp1/README.md), and those of a Raspberry Pi Pico 2 in
+[rp2350's guide](../../../hal/rp2350/USAGE.md#two-tasks-at-once). There is no bank for the
+pins that Linux gives a program (`/dev/gpiochip0`).
 
 ## When it goes wrong
 

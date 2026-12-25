@@ -147,7 +147,11 @@ bool responder<Socket, Timers, Observer, Frames, MaxServices>::service_rival_win
       const int c = std::memcmp(a.data(), b.data(), std::min(a.size, b.size));
       return c != 0 ? c < 0 : a.size < b.size;
     };
+    // GCC 15 for riscv32 sees std::sort's step for more than 16 items, which four never take.
+#pragma GCC diagnostic push
+#pragma GCC diagnostic ignored "-Warray-bounds"
     std::sort(theirs.begin(), theirs.begin() + static_cast<std::ptrdiff_t>(n), less);
+#pragma GCC diagnostic pop
     std::array<item, 2> own{}; // TXT (16) sorts before SRV (33)
     const auto t = txt_of(*svc_.s[s].def);
     own[0].type = dns::type_txt;

@@ -93,13 +93,32 @@ inline void memory_device::program_page(std::uint64_t offset,
   std::ranges::copy(data, media_.begin() + static_cast<std::ptrdiff_t>(offset));
 }
 
+inline std::byte memory_device::settled(std::uint64_t offset) const noexcept {
+  const random::key start{config_.seed, starts_};
+  const std::uint64_t unit = offset / config_.program_unit, at = offset % config_.program_unit;
+  const std::uint64_t choice[2] = {unit, 0}, noise[2] = {unit, at / 8 + 1};
+  switch (random::siphash24_words(start, choice) % 3) {
+  case 0:
+    return media_[static_cast<std::size_t>(offset)];
+  case 1:
+    return std::byte{0xff};
+  default:
+    return static_cast<std::byte>(random::siphash24_words(start, noise) >> (8 * (at % 8)));
+  }
+}
+
 inline void memory_device::copy_out(std::uint64_t offset, std::span<std::byte> out) noexcept {
   while (!out.empty()) {
     const std::size_t into_unit = static_cast<std::size_t>(offset % config_.program_unit);
-    const std::size_t n = std::min(out.size(), config_.program_unit - into_unit);
+    const std::size_t n = std::min<std::size_t>(out.size(), config_.program_unit - into_unit);
     const std::span<std::byte> part = out.first(n);
     std::ranges::copy(media_.subspan(static_cast<std::size_t>(offset), n), part.begin());
-    if (state_of(offset) == unit_state::unspecified) {
+    if (state_of(offset) != unit_state::unspecified) {
+      // it reads as it was programmed or erased
+    } else if (config_.unspecified == unspecified_reads::settle_at_start) {
+      for (std::size_t i = 0; i < n; ++i)
+        part[i] = settled(offset + i);
+    } else {
       std::byte choice{};
       (void)noise_.fill({&choice, 1}); // a seeded source does not fail
       if (std::to_integer<unsigned>(choice) % 3 == 1)

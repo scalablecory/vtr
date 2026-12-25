@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::set_ipv6_events` (decision 0248), which tells one taker when an IPv6
+  address becomes usable, proves to be another host's, or goes, and which name servers a
+  router advertises and for how long (RFC 8106 5.1). A stack with IPv6 has two pointers
+  more; one without it has nothing.
+  Usage guide unchanged: a program meets it through `net::any_address6`.
+
 - Added: `udp_socket::send_from`, `send_to` with an explicit IPv4 source: the interface's
   own address, or 0.0.0.0 to the limited broadcast (RFC 1122 3.2.1.3), for a DHCP client
   whose messages with ciaddr 0 leave from 0.0.0.0 whatever the interface holds (RFC 2131

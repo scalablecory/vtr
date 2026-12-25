@@ -330,6 +330,128 @@ For a servo or a dimmer alone, PWM does the same with less, and the Pico SDK has
 library has no driver for the chip's PWM. The other steps (`in`, `push`, `wait`, `irq`)
 are in `vtr/rp2350/pio_asm.hpp`.
 
+## Two tasks at once
+
+A thermometer is read once a second, and a button switches a lamp in between. Each is a
+task of its own, and neither has to know of the other:
+
+<!-- example: examples/rp2350_house.hpp#tasks -->
+```cpp
+namespace house {
+
+// Shows the temperature, or what went wrong, once a second until `stop`. The sensor, a TMP117,
+// has it in register 0, in steps of 1/128 of a degree.
+vtr::task<void> watch_room(vtr::io::timer_service auto& time, vtr::i2c::chip auto& sensor,
+                           void (*show)(vtr::i2c::result<double>), vtr::io::cancel_token stop) {
+  for (;;) {
+    const auto bytes = co_await vtr::i2c::read_register<2>(sensor, 0x00);
+    if (bytes)
+      show(vtr::from_be<std::int16_t>(*bytes) / 128.0);
+    else
+      show(std::unexpected(bytes.error()));
+    const auto slept = co_await time.sleep_until(time.now() + vtr::time::seconds(1), stop);
+    if (!slept)
+      co_return;
+  }
+}
+
+// Mirrored in libraries/platform/gpio/examples/gpio_lamp.hpp: change both.
+vtr::task<vtr::gpio::error> lamp_switch(vtr::io::timer_service auto& time,
+                                        vtr::gpio::edge_input auto& pin,
+                                        vtr::gpio::digital_output auto& lamp,
+                                        vtr::io::cancel_token stop) {
+  vtr::gpio::button button(pin, time);
+  for (bool on = true;; on = !on) {
+    if (const auto press = co_await button.pressed(stop); !press)
+      co_return press.error();
+    lamp.write(on);
+  }
+}
+
+// Both at once.
+vtr::task<void> live(auto& time, auto& sensor, auto& button, auto& lamp,
+                     void (*show)(vtr::i2c::result<double>), vtr::io::cancel_token stop = {}) {
+  co_await vtr::when_all(watch_room(time, sensor, show, stop),
+                         lamp_switch(time, button, lamp, stop));
+}
+
+} // namespace house
+```
+
+Nothing in it names the chip. `rp2350_house.cpp` runs it on the models; the button is held
+down twice, and later somebody unplugs the thermometer:
+
+<!-- output: examples/rp2350_house.out -->
+```text
+         21.50 C
+ 120 ms: the lamp is on
+         21.50 C
+1220 ms: the lamp is off
+         nobody answers at this address: check the wiring and the address pins
+```
+
+On a Pico 2 the same tasks get the real pins. The button is between GPIO 4 and ground, the
+lamp on GPIO 17, the thermometer's data and clock on GPIO 2 and 3:
+
+<!-- example: examples/rp2350_house_pico2.cpp#board -->
+```cpp
+namespace rp = vtr::rp2350;
+using registers = vtr::regs::mmio_bus<>;
+
+constexpr std::uint32_t clock_hz = 150'000'000;
+
+// Returns false when the board does not start, and otherwise not at all.
+bool live_on_pico2(void (*show)(vtr::i2c::result<double>)) {
+  const registers resets(rp::base::resets);
+  rp::clocks<registers> clocks({registers(rp::base::clocks), registers(rp::base::xosc),
+                                registers(rp::base::pll_sys), registers(rp::base::pll_usb),
+                                resets});
+  if (!clocks.start(rp::plan_12mhz) || // from the board's 12 MHz crystal
+      !rp::resets<registers>(resets).release(
+          rp::reset_bit(rp::block_reset::io_bank0) | rp::reset_bit(rp::block_reset::pads_bank0) |
+          rp::reset_bit(rp::block_reset::timer0) | rp::reset_bit(rp::block_reset::i2c1)))
+    return false;
+
+  rp::timer<registers> timer{registers(rp::base::timer0)};
+  timer.set_source(rp::timer<registers>::source::clk_sys);
+  rp::timer_clock clock(timer, clock_hz);
+  vtr::exec::executor time{vtr::time::clock_ref(clock)};
+
+  rp::gpio<registers> gpio(
+      {registers(rp::base::io_bank0), registers(rp::base::pads_bank0), registers(rp::base::sio)});
+  rp::gpio_bank pins(gpio); // pins that are taken once, and that a task can wait for
+  auto button = pins.take_input<4>(vtr::gpio::pull::up);
+  auto lamp = pins.take_output<17>(false);
+
+  rp::i2c_master controller(registers(rp::base::i2c1), resets, rp::block_reset::i2c1,
+                            rp::gpio_i2c_lines(gpio, 2, 3), clock, clock_hz, 400'000);
+  if (!controller.open())
+    return false;
+  vtr::fixed_buffer_pool<16, 2> buffers; // of a fixed size; before the bus
+  vtr::i2c::immediate bus(controller);   // a call is done when it returns
+  auto sensor = vtr::i2c::chip_at(bus, buffers, 0x48, 400'000);
+  if (!button || !lamp || !sensor)
+    return false;
+
+  vtr::exec::run(time, house::live(time, *sensor, *button, *lamp, show), pins, bus);
+  return true;
+}
+```
+
+Every task needs a little memory while it runs, and there is no `malloc` here. **Your
+start-up hands it over,** before anything else runs, with
+`vtr::alloc::install_system_pages(memory);` from `vtr/allocators/pages.hpp`. For these two
+tasks 32 KB is enough: `alignas(16 * 1024) std::byte memory[32 * 1024];`. We ran them with
+that on another Cortex-M33, in QEMU, on simulated pins and a simulated bus. With too
+little, the program stops with a panic.
+
+- **Reading the thermometer holds everything up** for 0.12 ms: the driver waits for its
+  bus. A button does not notice. A long transfer to a display would.
+- **Use `pull::up` for a button.** With the pull-down an input of this chip can stay high
+  after the button is released (its erratum E9).
+- **The loop does not sleep.** It asks the pins, the bus and the clock again and again, so
+  the processor is always awake.
+
 ## When it goes wrong
 
 `describe` says each of these errors in words.
@@ -357,9 +479,8 @@ All of it has run on models only.
 | DMA | `dma.hpp` | moves data between memory and a part of the chip, without the processor |
 | ready PIO programs | `pio_programs.hpp` | `edge_capture` says when a wire went high, to two ticks; `pps_divider` makes a slow, exact pulse |
 
-`gpio` of this library is not the one that the guide of
-[`gpio`](../../libraries/platform/gpio/USAGE.md) describes, and the I²C driver waits for
-its bus: neither works with `co_await`.
+None of these works with `co_await` by itself. [For tasks](#two-tasks-at-once) there are
+`gpio_bank`, `timer_clock` and the two `immediate`s.
 
 There is no driver for the analog inputs, PWM, USB, the second processor or the wireless
 chip of a Pico 2 W.

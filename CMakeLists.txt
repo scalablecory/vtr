@@ -9,6 +9,18 @@ vtr_registry_list(VTR_PORTABLE_COMPONENTS components portable)
 vtr_registry_list(VTR_DRIVER_COMPONENTS components driver)
 vtr_registry_list(VTR_HOSTED_COMPONENTS components hosted)
 vtr_registry_list(VTR_NATIVE_COMPONENTS components native)
+
+if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
+  # Modules for a browser and the libraries they carry (decision 0238): the list is what is
+  # built and tested there, nothing else is claimed.
+  vtr_registry_list(VTR_WASM_COMPONENTS components wasm)
+  foreach(c IN LISTS VTR_WASM_COMPONENTS)
+    vtr_require(${c})
+  endforeach()
+  add_subdirectory(tests/wasm)
+  return()
+endif()
+
 # The platform a freestanding build composes (one architecture per build tree): x86_64,
 # aarch64, or the constrained profiles (no firmware, no heap, no networking): arm (Cortex-M)
 # and riscv32 (the RP2350's Hazard3 cores, on QEMU virt).
@@ -76,7 +88,7 @@ if(VTR_FREESTANDING)
     tests/freestanding/log_probe.cpp)
   target_link_libraries(vtr_freestanding_probe PRIVATE vtr_sync vtr_executor vtr_buffer vtr_pools vtr_time vtr_coro
     vtr_async_io vtr_adc vtr_gpio vtr_i2c vtr_pwm vtr_spi vtr_allocators vtr_http3 vtr_quic vtr_block vtr_fat
-    vtr_exfat vtr_x509_crypto vtr_log vtr_warnings vtr_profile)
+    vtr_exfat vtr_flash vtr_kept vtr_x509_crypto vtr_log vtr_warnings vtr_profile)
 
   # Every compiled portable library and driver, linked in whole against the platform
   # runtime, so a missing runtime symbol fails here (tests/freestanding/link_probe.cpp).
@@ -384,6 +396,7 @@ if(VTR_BUILD_EXAMPLES AND NOT VTR_FREESTANDING)
 endif()
 if(NOT VTR_FREESTANDING)
   add_subdirectory(tests/consumer)
+  add_subdirectory(tests/wasm)
 endif()
 vtr_test(NAME contour_model_test SOURCES tests/audio-model/contour_model_test.cpp DEPS contour wav audio-meter audio-transition)
 if(TARGET contour_model_test)

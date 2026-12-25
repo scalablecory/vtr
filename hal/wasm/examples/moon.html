@@ -1,0 +1,21 @@
+<!DOCTYPE html>
+<html lang="en">
+<meta charset="utf-8">
+<title>A moon from C++</title>
+<label>Days since new moon <input id="day" type="range" max="29" value="11"></label>
+<canvas id="sky" width="128" height="128" role="img" aria-label="The moon"></canvas>
+<script type="module">
+import { Module } from "./module.js";
+
+const moon = await Module.load("./wasm_moon.wasm");
+const day = document.getElementById("day");
+const sky = document.getElementById("sky").getContext("2d");
+day.oninput = () => {
+  const angle = (day.value / 29) * 2 * Math.PI;
+  const at = moon.call("draw_moon", Math.sin(angle), -Math.cos(angle));
+  sky.putImageData(new ImageData(moon.bytes(at, 128 * 128 * 4), 128), 0, 0);
+};
+day.oninput();
+document.body.dataset.ready = "";
+</script>
+</html>

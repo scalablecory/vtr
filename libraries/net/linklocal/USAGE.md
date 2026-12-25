@@ -12,8 +12,10 @@ addresses.
 
 **It is a stand-in, not a replacement for `dhcp`.** Such an address works on one cable or
 in one house, with no router and no way out. So most machines want both: a server's
-address when there is one, and this one while there is none.
-[The class below](#beside-dhcp) does that, and it is probably what you came for.
+address when there is one, and this one while there is none. That is
+[`net::any_address`](../net-config/USAGE.md#an-address-with-no-server-around), one object
+with both in it, and it is probably what you came for. This page is for a machine that
+never meets a server, and for who builds such an object himself.
 
 It is for IPv4. With IPv6 a stack gives itself such an address without help, if it was
 built with it (`vtr::net::stack_protocols::ipv6`, off unless you turn it on).
@@ -110,250 +112,35 @@ address already.
 - **The seed** is for the next address when the first is taken. Take it from the
   machine's entropy, so that nobody can tell in advance which one that is.
 
-Link `vtr::linklocal` and `vtr::netstack`, for the next section also `vtr::dhcp`, and for
-the workshop of this page `vtr::simulation`.
+Link `vtr::linklocal` and `vtr::netstack`, and for the workshop of this page
+`vtr::simulation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
-## Beside dhcp
+## Show the address
 
-A machine waits ten seconds for a server, then helps itself, and changes to a server's
-address as soon as it gets one. The whole program is
-[`linklocal_dhcp.cpp`](examples/linklocal_dhcp.cpp):
+No person can guess 169.254.195.236. (A program can: it follows from the number of the
+network card.) Show it, or let the machine have a name: [`mdns`](../mdns/USAGE.md) works
+with such an address too. The agent tells its host of each address, so derive from the
+adapter:
 
-<!-- example: examples/linklocal_dhcp.cpp#use -->
+<!-- example: examples/linklocal_neighbors.cpp#tell -->
 ```cpp
-any_address address(w.machine, w.card, w.loop, vtr::random::key{1, 2}, vtr::random::key{3, 4});
-io::cancel_source display_off;
-io::linked_cancel_source stop(display_off.token()); // whoever stops the display stops both
-co_await vtr::exec::when_all(display_off, address.run(stop.token()),
-                             report(address, w.loop, display_off.token()),
-                             router_comes_and_goes(w, stop.source(), display_off));
-```
-
-<!-- output: examples/linklocal_dhcp.out -->
-```text
-    16 s: 169.254.195.236, our own
-    60 s: (the router is plugged in)
-    67 s: 10.0.0.50
-  3600 s: (it is pulled out)
-  3960 s: 0.0.0.0 (none)
-  3975 s: 169.254.195.236, our own
-  7200 s: (the program stops its network)
-  7200 s: 0.0.0.0 (none)
-```
-
-`any_address` is yours to copy, from [`any_address.hpp`](examples/any_address.hpp). This
-is what you call:
-
-<!-- example: examples/any_address.hpp#any -->
-```cpp
-// Gets the machine an address and keeps one: a server's, or its own while there is no server.
-class any_address {
-public:
-  // Waits `patience` for a server before it takes an address of its own. The two secrets come
-  // from the machine's entropy, each by itself. `machine`, `card` and `loop` must outlive this.
-  // Throws what udp_bind throws when the client's port is taken.
-  template <class Card>
-  any_address(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
-              vtr::random::key secret, vtr::random::key other_secret,
-              vtr::time::duration patience = vtr::time::seconds(10))
-      : machine_(&machine), loop_(&loop), patience_(patience), changed_(loop), lease_news_(loop),
-        socket_(machine.udp_bind(vtr::dhcp::client_port)),
-        dhcp_side_(machine, changed_, lease_news_),
-        client_(socket_, loop, dhcp_side_, machine.mac(), buffers_, {.seed = secret}),
-        own_side_(machine, changed_),
-        agent_(loop, own_side_, {.seed = other_secret, .mac = machine.mac()}) {
-    vtr::net::attach_device<&vtr::linklocal::broadcast_link_local_arp>(machine, card);
-    machine.set_address_lost_hook(
-        [](void* self) noexcept { static_cast<any_address*>(self)->lost(); }, this);
-  }
-  any_address(const any_address&) = delete;
-  any_address& operator=(const any_address&) = delete;
-  ~any_address() {
-    machine_->set_address_lost_hook(nullptr, nullptr);
-    own_side_.unbind(); // both are gone already after a run that has ended in good order
-    if (dhcp_side_.leased())
-      dhcp_side_.unbind();
-  }
-
-  // Until `stop`, and then up to 7 s more: a server's address that is still being checked is
-  // given back to the server first. May run again after it has ended.
-  vtr::task<void> run(vtr::io::cancel_token stop) {
-    vtr::io::linked_cancel_source both(stop); // or when one of the two ends by an exception
-    co_await vtr::exec::when_all(both.source(), client_.run(both.token()), stand_in(both.token()));
-  }
-
-  // The cable is in again, and maybe in another network: lets go of a server's address, which
-  // is of no use there, and asks as at the start. Open connections end.
-  void cable_in() noexcept { client_.start_over(); }
-
-  // Until the address may have changed or is gone, also because `run` ends; or until `stop`.
-  // For one caller at a time, who tells the others.
-  vtr::task<void> wait_for_change(vtr::io::cancel_token stop) {
-    (void)co_await changed_.wait(stop);
-    changed_.reset();
-  }
-  // 0.0.0.0 while there is none.
-  [[nodiscard]] vtr::io::ipv4_address address() const noexcept {
-    return machine_->interface().address;
-  }
-  // Is it a server's, with a router and the world behind it?
-  [[nodiscard]] bool from_server() const noexcept { return dhcp_side_.leased(); }
-```
-
-And this is how a display follows it:
-
-<!-- example: examples/linklocal_dhcp.cpp#report -->
-```cpp
-// Tells of each new address. A display would draw it, and a name service would be told.
-vtr::task<void> report(any_address& address, vtr::exec::executor& loop, io::cancel_token stop) {
-  io::ipv4_address shown;
-  while (!stop.requested()) {
-    if (address.address() != shown) {
-      shown = address.address();
-      char text[16] = {};
-      io::format(shown, text);
-      std::printf("%6.0f s: %s%s\n", static_cast<double>(loop.now().ns) * 1e-9, text,
-                  shown.is_any()          ? " (none)"
-                  : address.from_server() ? ""
-                                          : ", our own");
-    }
-    co_await address.wait_for_change(stop);
-  }
-}
-```
-
-- **The change ends connections.** Whoever is connected to the old address has to connect
-  anew, and a program that shows or announces the address has to be told. Do it where
-  `report` prints.
-- **A new server is found within about a minute**, here after seven seconds: the client
-  asks less and less often while nobody answers.
-- **A server that is gone is missed late.** The machine keeps the server's address until
-  the loan ends, here for six minutes after the router was pulled out, and waits ten
-  seconds more. That is right: a router that restarts must not cost the address.
-- **After a server's address has come, a laptop with a 169.254 address gets no answer from
-  the machine any more**, for the answers go to the router. In a real house the laptop has
-  an address from the same server then.
-- **No person can guess 169.254.195.236.** (A program can: it follows from the number of
-  the network card.) Show it, or let the machine have a name:
-  [`mdns`](../mdns/USAGE.md) works with such an address too. Call its `address_changed()`
-  where `report` prints; only one task may wait for the change.
-
-**Tell it when the cable is in again.** A machine that comes from a house keeps the
-address from there until the loan ends, often after a day, and here after ten minutes. So
-long the laptop on its cable gets no answer. The class does not see the cable. Your card's
-driver does: call `cable_in()` from there. Without a driver that can tell, switch the
-machine off and on. [`linklocal_moved.cpp`](examples/linklocal_moved.cpp) carries a
-machine from a house to a workshop, both ways:
-
-<!-- output: examples/linklocal_moved.out -->
-```text
-nobody tells it
-    60 s: in the house: a server's address
-    93 s: on the laptop's cable: 10.0.0.50, and the laptop does not reach it
-   693 s: ten minutes later: 169.254.195.236, and the laptop reaches it
-with cable_in()
-    60 s: in the house: a server's address
-    90 s: on the laptop's cable: 169.254.195.236, and the laptop reaches it
-   690 s: ten minutes later: 169.254.195.236, and the laptop reaches it
-```
-
-If you write your own class, three things in it are easy to miss. The first two are in the
-sides that it shows to the stack:
-
-<!-- example: examples/any_address.hpp#sides -->
-```cpp
-// The DHCP client's host. The stack asks "does anybody have this address?" for one of the two
-// at a time, so they share it. While the machine has no lease, the server answers to all, for
-// the machine may have an address that the server does not know.
-class dhcp_side : public vtr::net::dhcp_host_adapter {
-public:
-  dhcp_side(vtr::net::stack& machine, vtr::sync::event& changed, vtr::sync::event& news)
-      : dhcp_host_adapter(machine), series_(machine), changed_(&changed), news_(&news) {}
-  void bind(const vtr::dhcp::lease_info& lease) noexcept {
-    dhcp_host_adapter::bind(lease);
-    now_leased(true);
-  }
-  void unbind() noexcept {
-    dhcp_host_adapter::unbind();
-    now_leased(false);
-  }
-  void probe(vtr::io::ipv4_address address) noexcept { series_.probe(address); }
-  void probe_done() noexcept { series_.done(); }
-  [[nodiscard]] bool conflict() const noexcept { return series_.conflict(); }
-  [[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }
-  [[nodiscard]] bool leased() const noexcept { return leased_; }
-
-private:
-  void now_leased(bool leased) noexcept {
-    leased_ = leased;
-    changed_->set(); // for the program
-    news_->set();    // for stand_in
-  }
-
-  vtr::net::probe_series series_;
-  vtr::sync::event* changed_;
-  vtr::sync::event* news_;
-  bool leased_ = false;
-};
-struct own_side : vtr::net::link_local_host_adapter {
-  own_side(vtr::net::stack& machine, vtr::sync::event& changed) noexcept
-      : link_local_host_adapter(machine), changed_(&changed) {}
-  void bind(vtr::io::ipv4_address address) noexcept {
+// Gives each address to the stack, and tells of it.
+struct telling_host : vtr::net::link_local_host_adapter {
+  explicit telling_host(workshop& w) : link_local_host_adapter(w.machine), shop(&w) {}
+  void bind(io::ipv4_address address) noexcept {
     link_local_host_adapter::bind(address);
-    changed_->set();
+    char text[16] = {};
+    io::format(address, text);
+    std::printf("%6.1f s: %s\n", shop->seconds(), text);
   }
-  void unbind() noexcept {
-    link_local_host_adapter::unbind();
-    changed_->set();
-  }
-  vtr::sync::event* changed_;
+  workshop* shop;
 };
-
-// Another machine has taken the address: whose was it?
-void lost() noexcept {
-  if (dhcp_side_.leased())
-    client_.address_lost();
-  else
-    agent_.lost();
-  changed_.set();
-}
 ```
 
-- The stack can ask only for one address at a time whether anybody has it. With
-  `probe_series` the agent and the client take turns. With the plain
-  `net::dhcp_host_adapter`, each may take the answer to the other's question for its own.
-- `broadcast_replies` has the server answer to everybody. Otherwise it may send its answer
-  to an address that the machine does not have.
-- The agent has to stop when a server's address comes, and to start again when that is
-  gone:
-
-<!-- example: examples/any_address.hpp#stand_in -->
-```cpp
-// Has an address of our own whenever there has been no lease for `patience_`.
-vtr::task<void> stand_in(vtr::io::cancel_token stop) {
-  while (!stop.requested()) {
-    lease_news_.reset();
-    if (dhcp_side_.leased()) {
-      (void)co_await lease_news_.wait(stop);
-      continue;
-    }
-    vtr::io::linked_cancel_source enough(stop);
-    vtr::exec::executor::deadline timer(*loop_, enough.source(), loop_->now() + patience_);
-    (void)co_await lease_news_.wait(enough.token());
-    if (lease_news_.is_set() || stop.requested())
-      continue;
-    vtr::io::linked_cancel_source leased(stop);
-    co_await vtr::exec::when_all(leased.source(), agent_.run(leased.token()),
-                                 cancel_at_news(leased.source()));
-  }
-}
-vtr::task<void> cancel_at_news(vtr::io::cancel_source& agent_run) {
-  (void)co_await lease_news_.wait(agent_run.token());
-  agent_run.request_cancel();
-}
-```
+`unbind()` is called in the same way when the address is gone. It comes from inside the
+agent, so do little there: set an event, and let a task do the drawing.
 
 ## When it goes wrong
 
@@ -410,13 +197,12 @@ frames sent: 5 in the first minute
   optimized one.
 - **It sends five small messages**, three questions and two announcements. After that it
   sleeps until something happens, and wakes nobody.
-- **`any_address` costs what the DHCP client costs**, and this comes on top. See
-  [its guide](../dhcp/USAGE.md#know-what-it-costs).
+- **`net::any_address`** has the agent and a DHCP client inside:
+  [what that costs](../net-config/USAGE.md#know-what-it-costs).
 
 ## Testing your program
 
-Copy [`workshop.hpp`](examples/workshop.hpp) into your tests. `w.router = true` plugs in
-the router, whose server gives 10.0.0.50 for ten minutes, and `false` pulls it out.
+Copy [`workshop.hpp`](examples/workshop.hpp) into your tests.
 `w.net.add_host(30, {address, 0, {}})` adds a neighbor that has had an address for long
 and does not speak of it; `w.net.add_host(30, false).net.configure({address, 0, {}})` adds
 one that takes it now and says so.
@@ -427,20 +213,15 @@ jumps to where something happens, and with the same seeds every run is the same.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-The agent does its one thing well, and needs little for it. But nearly every machine wants
-it beside `dhcp`, and to join the two takes a class with things in it that nobody would
-guess.
+The agent does its one thing well, and needs little for it. For a machine that also asks a
+server, `net::any_address` does the rest. By itself the agent leaves two lines to you that
+nobody would guess.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `class any_address {` breaks 4: the usual case has no type of its own. Wanted:
-  `net::any_address address(machine, card, loop, secret);`, with `address.wait()`.
-- `[[nodiscard]] bool broadcast_replies() const noexcept { return !leased_; }` breaks 2:
-  who leaves it out has a machine that gets an address from some servers and not from
-  others. Wanted: the client finds out itself that the stack has an address of ours.
 - `vtr::net::attach_device<&linklocal::broadcast_link_local_arp>(machine, card);` breaks
   2: nothing reminds you of it, and nothing tells when it is missing. Wanted: the host
   adapter does it.
 - `machine.set_address_lost_hook(nullptr, nullptr);` breaks 2: whoever forgets this line
-  leaves the stack a pointer to an agent that is gone. Wanted:
-  `vtr::net::address_loss_report lost(machine, own_address);`, which ends by itself.
+  leaves the stack a pointer to an agent that is gone. Wanted: the host adapter sets it and
+  takes it back. (`vtr::net::address_loss_report` of `net-config` does, if you link that.)

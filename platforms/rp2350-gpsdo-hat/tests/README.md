@@ -2,9 +2,7 @@
 
 The evidence behind the Verification summary in `../README.md`. The mutations are in
 `mutations.json` (`tools/mutate.py --spec platforms/rp2350-gpsdo-hat/tests/mutations.json`);
-each names the case it fails. The whole twin test takes about 7 minutes on
-linux-gcc, past `tools/mutate.py`'s default timeout, so a mutation without its filter
-does not finish.
+each names the case it fails. The whole twin test takes 7 seconds on linux-gcc.
 
 ## gpsdo_hat_byte_ring_test
 
@@ -26,6 +24,11 @@ are L8's, from the model's figures:
 - a 300 ns receiver time jump: quarantined, followed without a phase step;
 - a stuck then an empty converter: 600 PPS refused, 66 600 windows discarded, held over,
   recovered;
+- a converter that lost its settings, each of the two in turn: started again at that
+  second's end, RSTIDX released again, every edge measured in the next second;
+- a converter without edges, then one that does not answer: the first is left alone, the
+  second counted once a second, and the next PPS is used when it is back;
+- a result that waited in a FIFO from before the common index 0: dropped;
 - an OCXO frequency step of 1e-10: worst excursion 21.6 ns (bound 103 ns);
 - a DAC write cut short on the bus: rewritten the next second.
 

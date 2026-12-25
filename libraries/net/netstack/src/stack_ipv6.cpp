@@ -115,6 +115,23 @@ void stack::set_router_flags_hook(void (*fn)(void* ctx) noexcept, void* ctx) noe
   s.flags_ctx = ctx;
 }
 
+bool stack::set_ipv6_events(const ipv6_events* events, void* ctx) noexcept {
+  if (!hooks_->v6_tables)
+    return false;
+  auto& s = *v6v().s;
+  if (events != nullptr && s.events != nullptr)
+    return false;
+  s.events = events;
+  s.events_ctx = ctx;
+  return true;
+}
+
+void stack::v6_addresses_changed() noexcept {
+  const auto& s = *v6v().s;
+  if (s.events != nullptr)
+    s.events->addresses_changed(s.events_ctx);
+}
+
 io::ipv6_address stack::ipv6_link_local() noexcept {
   if (!hooks_->v6_tables)
     return {};
@@ -243,16 +260,20 @@ void stack::v6_dad_failed(v6::address_slot& a) noexcept {
   // DAD_Counter, after a random delay of up to IDGEN_DELAY, at most IDGEN_RETRIES times
   // (then the duplicate stays, unused, until its valid lifetime ends). The new address
   // takes the slot; with no room for its group the duplicate stays instead.
-  if (!a.stable || a.dad_counter >= v6::idgen_retries)
+  if (!a.stable || a.dad_counter >= v6::idgen_retries) {
+    v6_addresses_changed();
     return;
+  }
   const v6::address_slot old = a;
   a = {};
   io::ipv6_address prefix = old.address;
   for (int i = 8; i < 16; ++i)
     prefix.bytes[i] = 0;
   if (!v6_add_stable(prefix, static_cast<std::uint8_t>(old.dad_counter + 1), old.autoconfigured,
-                     old.preferred_until, old.valid_until, true))
+                     old.preferred_until, old.valid_until, true)) {
     a = old;
+    v6_addresses_changed();
+  }
 }
 
 void stack::v6_randomize_reachable() noexcept {
@@ -351,6 +372,7 @@ void stack::v6_remove_address(v6::address_slot& a) noexcept {
   // using it end (they could only time out: nothing reaches them at it any more).
   if (hooks_->v6_tcp_address_removed)
     hooks_->v6_tcp_address_removed(*this, gone);
+  v6_addresses_changed();
 }
 
 // --- input ------------------------------------------------------------------------------------
@@ -719,6 +741,7 @@ void stack::v6_service(time::instant now) noexcept {
         a.state =
             now >= a.preferred_until ? v6::address_state::deprecated : v6::address_state::preferred;
         a.dad_at = time::instant::max();
+        v6_addresses_changed();
         if (a.address.is_link_local() && !s.rs_left && s.rs_at == time::instant::max()) {
           // RFC 4861 6.3.7: solicit routers once the link-local address is usable, after a
           // random delay of up to MAX_RTR_SOLICITATION_DELAY; at least once, even when an

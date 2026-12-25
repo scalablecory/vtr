@@ -215,7 +215,8 @@ class Presets(unittest.TestCase):
              'kvm-x86_64': {'x': 'platforms/pc', 'y': 'examples/demo'},
              'qemu-aarch64': {'y': 'examples/demo', 'z': 'platforms/twin2'},
              'qemu-aarch64-kernel': {'z': 'platforms/twin/tests'},
-             'windows-clang': {'w': 'hal/windows/w'}}
+             'windows-clang': {'w': 'hal/windows/w'},
+             'wasm': {'p': 'hal/wasm', 'q': 'examples/page'}}
 
     def presets(self, cdir, asked=None, tests=None):
         gate.testing_presets.cache_clear()
@@ -232,6 +233,10 @@ class Presets(unittest.TestCase):
         self.assertEqual(self.presets('libraries/a/b'), 'linux-gcc,linux-clang,linux-asan')
         self.assertEqual(self.presets('platforms/pc'), 'kvm-x86_64')
         self.assertEqual(self.said, '')
+
+    def test_what_runs_in_a_browser_is_tested_in_one(self):
+        self.assertEqual(self.presets('hal/wasm'), 'linux-gcc,linux-clang,linux-asan,wasm')
+        self.assertEqual(self.presets('examples/page'), 'wasm')
 
     def test_else_those_that_have_one_and_a_line_says_so(self):
         # On the images' presets alone: a platform's host tests are not its gate's.

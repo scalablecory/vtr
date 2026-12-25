@@ -383,6 +383,78 @@ TEST_CASE("twin: a stuck or empty converter is refused, held over and recovered"
   CHECK(r->fw.core().loop().current_mode() == gpsdo::mode::lock);
 }
 
+// A converter whose supply alone went away comes back measuring nothing, and says nothing. It
+// costs the second in which it happened, and no more: the firmware asks, and starts it again.
+TEST_CASE("twin: a converter that lost its settings is started again at that second's end") {
+  auto r = power_on(38);
+  for (int s = 0; s < 60; ++s)
+    r->step();
+  const auto& n = r->fw.core().counters();
+  for (unsigned i = 0; i < 2; ++i) {
+    r->b.tdc_model[i].power_on();
+    CHECK(!r->b.tdc_model[i].measuring);
+    r->step();
+    CHECK_EQ(r->fw.counters().converter_restarts, i + 1u);
+    CHECK(r->b.tdc_model[i].measuring);
+    CHECK(r->fw.up());
+    // Both count their reference periods from the release of RSTIDX: it is released again.
+    CHECK_EQ(r->b.rstidx_releases, i + 2u);
+    const std::uint64_t edges = n.edges, unpaired = r->fw.counters().unpaired;
+    r->step();
+    CHECK(n.edges - edges > 100); // the TCXO's 100, the PPS and the read-backs
+    CHECK_EQ(r->fw.counters().unpaired, unpaired);
+  }
+  CHECK_EQ(r->b.tdc_model[0].early + r->b.tdc_model[1].early, 0u);
+}
+
+TEST_CASE("twin: a converter that does not answer is counted, and goes on when it does") {
+  auto r = power_on(39);
+  for (int s = 0; s < 10; ++s)
+    r->step();
+  // Silent for want of edges first: it has its settings, and is left alone.
+  r->hat.set_converter_fault(1, clocksim::converter_fault::empty);
+  for (int s = 0; s < 5; ++s)
+    r->step();
+  CHECK_EQ(r->fw.counters().converter_absent + r->fw.counters().converter_restarts, 0u);
+  r->b.tdc_model[0].absent = true;
+  for (int s = 0; s < 5; ++s)
+    r->step();
+  CHECK_EQ(r->fw.counters().converter_absent, 5u);
+  CHECK_EQ(r->fw.counters().converter_restarts, 0u);
+  r->b.tdc_model[0].absent = false;
+  r->hat.set_converter_fault(1, clocksim::converter_fault::none);
+  const std::uint64_t used = r->fw.core().counters().pps_used;
+  r->step();
+  CHECK_EQ(r->fw.core().counters().pps_used, used + 1);
+  CHECK_EQ(r->fw.counters().converter_absent, 5u);
+  CHECK_EQ(r->b.rstidx_releases, 1u); // the other one kept its index 0 all the time
+}
+
+// The converter that started first measures while the other is not there: its results count
+// from an index 0 of its own, and one of them waits when both get theirs.
+TEST_CASE("twin: a result from before the common index 0 reaches no measurement") {
+  const hat_params p = hardware();
+  twin::board b;
+  b.tdc_model[0].absent = true;
+  firmware<twin::board> fw(b, unit_config(p));
+  CHECK(!fw.start());
+  CHECK(!fw.running());
+  const input in = input_at(2, 1);
+  REQUIRE(b.tdc_model[1].stop(0, 1000, 50'000));
+  b.add_window(in, {15'000, 15});
+  fw.service_converters(); // the run loop does so all the time
+  REQUIRE(b.tdc_model[1].stop(0, 2000, 50'000));
+  b.add_window(in, {30'000, 15});
+  b.tdc_model[0].absent = false;
+  b.delay.advance(1000);
+  CHECK(fw.start());
+  CHECK_EQ(b.rstidx_releases, 1u);
+  b.add_window(in, {45'000, 15}); // the next edge's, whose result is still to come
+  fw.service_converters();
+  CHECK_EQ(fw.counters().unpaired, 2u);
+  CHECK_EQ(fw.core().counters().edges + fw.core().counters().refused, 0u);
+}
+
 // The OCXO's frequency jumps by 1e-10: the loop removes it with a phase excursion below
 // dy T (a type-2 loop of time constant T) and stays or returns to lock.
 TEST_CASE("twin: an OCXO frequency step is pulled back within dy T") {

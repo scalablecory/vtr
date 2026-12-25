@@ -32,6 +32,14 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 - 1600 themes over the cube of brand colors, each harmony, and sets of two to eight that
   keep clear of one status color and of four, without a finding.
 
+## theme_checked_test
+
+A program of its own, since a mutant of a rule can keep its themes from compiling.
+
+- A usual theme in both modes and in one alone, by the compiler and as the program runs;
+  a role, a member and a whole set read from it.
+- The same of twelve colors that keep clear of eight.
+
 ## theme_check_test
 
 - Each kind of finding from a recipe that breaks one thing, and its line of text;
@@ -44,7 +52,10 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
   the remark for a color that says nothing of what it is for, and none after `carries`,
   `readable_on` or `decorative`.
 - What the library chose is no finding: sets of each kind at both levels and both
-  contrasts, over brand colors, and a moved accent with at least 3 of contrast.
+  contrasts, over brand colors, and a moved accent with at least 3 of contrast. The
+  exception: sixty members, of which two are one color, against twenty-four, which fit.
+  One color with no hue left ends on the color it was to keep clear of, with a remark.
+- Six lanes of a display beside three statuses, for four brands in both modes.
 - `repair`: past a nearer shade that breaks another pair, and refused when every shade
   does.
 
@@ -54,13 +65,13 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
   bytes to one too few, each a heap block of exactly that size; the compiler's text and
   the program's.
 
-## theme_refused_0 to theme_refused_12
+## theme_refused_0 to theme_refused_13
 
-`theme_refused.cpp` compiled with `VTR_CASE` 0 to 12. 0 compiles, with a fingerprint, with
-and without an override, and with `no_remarks` where there is no remark. 1 to 11 are an
-unreadable override, an override against a rule of the program's own, a role the theme
-lacks, a member past the end of a set, seeds that changed, a color of seven digits, a
-fault in the mode that the program does not read, a style sheet of an unknown role, one
-mode read without an object, a remark under `no_remarks`, and a rule that names a role
-that was never added. 12 compiles: a theme that asks for much, with clang held to 950,000
-steps in one constant expression where its limit is 1,048,576.
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 13. 13 is a set of 80 colors, refused. 0
+compiles, with a fingerprint, with and without an override, and with `no_remarks` where
+there is no remark. 1 to 11 are an unreadable override, an override against a rule of the
+program's own, a role the theme lacks, a member past the end of a set, seeds that changed,
+a color of seven digits, a fault in the mode that the program does not read, a style sheet
+of an unknown role, one mode read without an object, a remark under `no_remarks`, and a
+rule that names a role that was never added. 12 compiles: a theme that asks for much, with
+clang held to 950,000 steps in one constant expression where its limit is 1,048,576.

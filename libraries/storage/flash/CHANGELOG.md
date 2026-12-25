@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0
 
+- New: `memory_config::unspecified`. With `unspecified_reads::settle_at_start` a half written
+  unit keeps its value until the next `power_on()`, as a real cell may, and takes another one
+  then. A program that reads twice to see whether its data are sound passes with the default
+  and fails with this.
 - A usage guide, `USAGE.md`: a thermostat's settings and a lift's log that survive a power
   cut, and the test of it. They take blank erase units and their own, and refuse a chip that
   holds something else. Its examples replace `flash_example`.

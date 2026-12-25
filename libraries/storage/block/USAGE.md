@@ -9,9 +9,10 @@ file, a card or a drive, since all of them are the same `io::block_device`.
 
 This is for code that writes to a disk itself, in blocks, with no file system. If your
 program writes files, `fsync` and `rename` are what you need (and an `fsync` of the
-directory), or a database such as SQLite. This library cannot test them. You could write
-such a disk yourself, as an array and a list of writes. This one also tears blocks, and
-passes the same tests as our real drives.
+directory), or a database such as SQLite. This library cannot test them. If one value is
+all that you keep, [kept](../kept/USAGE.md) does it in a line. You could write such a disk
+yourself, as an array and a list of writes. This one also tears blocks, and passes the
+same tests as our real drives.
 
 ## A first program
 

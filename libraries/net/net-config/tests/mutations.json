@@ -1,0 +1,354 @@
+[
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "  changed.set();\n  changed.reset();",
+  "to": "  changed.reset();",
+  "test": "net_config_test",
+  "filter": "any number of tasks wait",
+  "why": "a change wakes who waits"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "      if (!(state == seen))\n        co_return state;",
+  "to": "      bool same = state == seen;\n      if constexpr (requires { state.address; })\n        same = state.address == seen.address;\n      if (!same)\n        co_return state;",
+  "test": "net_config_test",
+  "filter": "a change between two waits",
+  "why": "a change of any part is told"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "      ++self_->ends_;",
+  "to": "      self_->ends_ += 0;",
+  "test": "net_config_test",
+  "filter": "the end of run() ends every wait",
+  "why": "the end of a run is seen by the waits"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "      ++self_->ends_;\n      wake_all(self_->changed_);",
+  "to": "      ++self_->ends_;",
+  "test": "net_config_test",
+  "filter": "the end of run() ends every wait",
+  "why": "the end of a run wakes the waits"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "return before.over || ends_ != before.ends;",
+  "to": "return ends_ != before.ends;",
+  "test": "net_config_test",
+  "filter": "the end of run() ends every wait",
+  "why": "a wait after the end of a run does not last for ever"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/run_waits.hpp",
+  "from": "return {ends_, ends_ != 0 && !running_};",
+  "to": "return {ends_, ends_ != 0};",
+  "test": "net_config_test",
+  "filter": "a wait begun in a second run()",
+  "why": "a second run may be waited in"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "    before_ = counted;\n    asked_in_ = now;",
+  "to": "    asked_in_ = now;",
+  "test": "net_config_test",
+  "filter": "an old refusal gives way",
+  "why": "each question is judged by what was counted since the one before"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "    asked_in_ = now;",
+  "to": "    asked_in_ = State{};\n    (void)now;",
+  "test": "net_config_test",
+  "filter": "the trouble is what became of the last question",
+  "why": "an unconfirmed offer is told from silence by the state of the question"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "    if (!found || (!answer_was_due &&",
+  "to": "    if (!found || (false && !answer_was_due &&",
+  "test": "net_config_test",
+  "filter": "an address that another machine has is said to be taken",
+  "why": "the pause after a DECLINE is no silence"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "    before_ = counted;\n    trouble_ = address_trouble::pending;",
+  "to": "    before_ = counted;",
+  "test": "net_config_test",
+  "filter": "the trouble of the old network",
+  "why": "another network makes what was known no matter"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "  void gone(const Stats& counted) noexcept { take(Judge(before_, counted, asked_in_), false); }",
+  "to": "  void gone(const Stats& counted) noexcept { (void)counted; }",
+  "test": "net_config_test",
+  "filter": "with both, the server's address is told",
+  "why": "the reason is there as soon as the address has gone"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/question_log.hpp",
+  "from": "    if (run == nullptr)\n      asker_->out_of_pages();",
+  "to": "    if (run == nullptr && false)\n      asker_->out_of_pages();",
+  "test": "net_config_test",
+  "filter": "a machine without memory for a message",
+  "why": "a refused page is told"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
+  "from": "    if (!leased_ || machine_->interface().address != lease.address) {",
+  "to": "    if (!leased_) {",
+  "test": "net_config_test",
+  "filter": "an address that the program takes",
+  "why": "an address that the stack has lost is not told, though the client does not know yet"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
+  "from": "    declined_ = counted.declines;",
+  "to": "    declined_ = 0;",
+  "test": "net_config_test",
+  "filter": "a server that falls silent after a DECLINE",
+  "why": "only the message of the DECLINE itself needs no answer"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
+  "from": "    if (!lease.dns.is_any())\n",
+  "to": "",
+  "test": "net_config_test",
+  "filter": "a lease without a name server",
+  "why": "0.0.0.0 is no name server"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/dhcp_part.hpp",
+  "from": "if (size == 63 ||",
+  "to": "if (size == 62 ||",
+  "test": "net_config_test",
+  "filter": "the host name is copied",
+  "why": "63 characters are allowed"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/leased_address.hpp",
+  "from": "return detail::valid_host_name(hostname); }",
+  "to": "return detail::valid_host_name(hostname) || true; }",
+  "test": "net_config_test",
+  "filter": "the host name is copied",
+  "why": "a name that is not allowed is refused"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/reports.hpp",
+  "from": "  ~address_loss_report() { machine_->set_address_lost_hook(nullptr, nullptr); }",
+  "to": "  ~address_loss_report() { (void)machine_; }",
+  "test": "net_config_test",
+  "filter": "an address object that has gone",
+  "preset": "linux-asan",
+  "why": "the hook goes with the object"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/leased_address.hpp",
+  "from": "      client_.start_over();",
+  "to": "      (void)0;",
+  "test": "net_config_test",
+  "filter": "in another network the address goes at once and is asked",
+  "why": "cable_in() asks anew"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "broadcast_replies() const noexcept { return !leased_; }",
+  "to": "broadcast_replies() const noexcept { return leased_ && false; }",
+  "test": "net_config_test",
+  "filter": "asks the server to answer to all",
+  "why": "an answer reaches a machine that has an address of its own"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "    attach_device<&linklocal::broadcast_link_local_arp>(machine, card);",
+  "to": "    (void)card;",
+  "test": "net_config_test",
+  "filter": "ARP answers from an address of the machine's own",
+  "why": "ARP packets of a link-local address go to all"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "      if (self->client_.leased()) {",
+  "to": "      if (true || self->client_.leased()) {",
+  "test": "net_config_test",
+  "filter": "an address of the machine's own that another takes",
+  "why": "the loss is told to the one whose address it was"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "      if (self->client_.leased()) {",
+  "to": "      if (false && self->client_.leased()) {",
+  "test": "net_config_test",
+  "filter": "a server's address that another takes",
+  "why": "the loss of a lease is told to the DHCP client"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "                                             this->loop().now() + patience_);",
+  "to": "                                             this->loop().now() + patience_ * 0);",
+  "test": "net_config_test",
+  "filter": "a machine alone gives itself",
+  "why": "a server gets its time"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "      if (client_.leased()) {\n        (void)co_await",
+  "to": "      if (client_.leased() && client_.leases() == 0) {\n        (void)co_await",
+  "test": "net_config_test",
+  "filter": "a server's address takes the place",
+  "why": "while there is a lease no address of the machine's own is tried"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "    agent_run.request_cancel();",
+  "to": "    (void)agent_run;",
+  "test": "net_config_test",
+  "filter": "a server's address takes the place",
+  "why": "the agent ends when a lease comes, and begins again after it"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address.hpp",
+  "from": "patience >= time::duration::zero();",
+  "to": "(patience >= time::duration::zero() || true);",
+  "test": "net_config_test",
+  "filter": "a negative one is refused",
+  "why": "a negative patience is refused"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "    return release_limit >= time::duration::zero();",
+  "to": "    return release_limit >= time::duration::zero() || true;",
+  "test": "net_config_test",
+  "filter": "refuses a negative limit",
+  "why": "a negative limit is refused"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "    if (!each.usable() || now.from_server)",
+  "to": "    if (now.from_server)",
+  "test": "net_config_test",
+  "filter": "an address that is still being checked",
+  "why": "an address is told only when it may be used"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "    if (leased || now.address.is_any() || (deprecated && !old)) {",
+  "to": "    if (now.address.is_any() || (deprecated && !old)) {",
+  "test": "net_config_test",
+  "filter": "with both, the server's address is told",
+  "why": "the server's address comes before one's own"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "  if (now.from_server)\n    now.trouble = address_trouble::none;",
+  "to": "  if (false)\n    now.trouble = address_trouble::none;",
+  "test": "net_config_test",
+  "filter": "a DHCPv6 server's address is told once",
+  "why": "nothing is wrong while a server's address is there"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "                  now != dhcp6::state::returning && now != dhcp6::state::information);",
+  "to": "                  true);",
+  "test": "net_config_test",
+  "filter": "an IPv6 address that a neighbor has",
+  "why": "the pause after a Decline is no silence"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "      if (!machine_->set_ipv6_events(&tell, &self))",
+  "to": "      if (!machine_->set_ipv6_events(&tell, &self) && false)",
+  "test": "net_config_test",
+  "filter": "any_address6 refuses a stack without IPv6",
+  "why": "somebody else's hook is not taken over in silence"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "    log_.start(client_.stats());\n    forget_servers();\n",
+  "to": "    log_.start(client_.stats());\n",
+  "test": "net_config_test",
+  "filter": "in another network the IPv6 address",
+  "why": "the name servers of the old network are forgotten"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/any_address6.hpp",
+  "from": "      self->client_.mode_changed();",
+  "to": "      (void)0;",
+  "test": "net_config_test",
+  "filter": "a DHCPv6 server's address is told once",
+  "why": "the client begins when a router says so"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/router_servers.hpp",
+  "from": "        place = std::ranges::min_element(places_, {}, &entry::until);",
+  "to": "        place = places_.begin();",
+  "test": "net_config_test",
+  "filter": "a router's name server is kept until",
+  "why": "the one whose time is over first makes room (RFC 8106 6.2)"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/router_servers.hpp",
+  "from": "        seconds == 0xffffffffu ? time::instant::max() : loop_->now() + time::seconds(seconds);",
+  "to": "        loop_->now() + time::seconds(seconds == 0xffffffffu ? 1000 : seconds);",
+  "test": "net_config_test",
+  "filter": "a router's name server is kept until",
+  "why": "0xffffffff is for ever"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/router_servers.hpp",
+  "from": "      loop_->arm(*this, next);",
+  "to": "      (void)0;",
+  "test": "net_config_test",
+  "filter": "a router's name servers come after",
+  "why": "who waits is told when a name server's time is over"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/router_servers.hpp",
+  "from": "seconds == 0 ? servers.size() : std::min(servers.size(), places_.size());",
+  "to": "servers.size();",
+  "test": "net_config_test",
+  "filter": "of more name servers than there is room for",
+  "why": "a router's first servers are its best"
+ },
+ {
+  "file": "libraries/net/net-config/include/vtr/net_config/detail/router_servers.hpp",
+  "from": "  ~router_servers() { loop_->disarm(*this); }",
+  "to": "  ~router_servers() { (void)loop_; }",
+  "test": "net_config_test",
+  "filter": "of a gone object fires no more",
+  "preset": "linux-asan",
+  "why": "the timer goes with the object"
+ },
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "  if (now == mdns::state::waiting_address)\n    return mdns::trouble::no_address;", "to": "", "test": "net_config_test", "filter": "gets its name once it has an address", "why": "a name waits for an address, and says so"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "  return conflicts ? mdns::trouble::taken : mdns::trouble::checking;", "to": "  return conflicts && false ? mdns::trouble::taken : mdns::trouble::checking;", "test": "net_config_test", "filter": "another machine has the name", "why": "why the machine is not called as it was told to"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "    if (now != mdns::state::probing)\n      conflicts_seen_", "to": "    if (now != mdns::state::probing && false)\n      conflicts_seen_", "test": "net_config_test", "filter": "another machine has the name", "why": "an old conflict is not told at the next check"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "    last_ = failures != failures_seen_ && last_", "to": "    last_ = failures != failures_seen_ && false && last_", "test": "net_config_test", "filter": "messages that the network stack refuses", "why": "a send that fails is told"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "    last_ = detail::unsent::no_buffer;", "to": "    last_ = detail::unsent::no;", "test": "net_config_test", "filter": "a name without memory for its messages", "why": "a lack of memory is told"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "      last_ = detail::unsent::no;\n      co_await", "to": "      co_await", "test": "net_config_test", "filter": "with memory again and no address", "why": "and is over when the messages have a buffer again"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "    while (!stop.requested()) {\n      last_", "to": "    for (int once = 0; once < 1 && !stop.requested(); ++once) {\n      last_", "test": "net_config_test", "filter": "a name without memory for its messages", "why": "the responder's run ends without a buffer, and is run again"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "std::span<const mdns::service>(services).first(given)", "to": "std::span<const mdns::service>(services).first(given * 0)", "test": "net_config_test", "filter": "that is not allowed is refused with its reason", "why": "each text is checked, so that the program learns which is wrong"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "      vtr::raise<vtr::invalid_argument>(service_text);", "to": "      vtr::raise<vtr::invalid_argument>(service_type);", "test": "net_config_test", "filter": "that is not allowed is refused with its reason", "why": "the code says which text is wrong"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "                    .hostname = keep(config.hostname),", "to": "                    .hostname = (keep(config.hostname), config.hostname),", "test": "net_config_test", "filter": "is offered with the name, and copied", "why": "the host name is copied"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "      if (from.port() == mdns::port)\n        names", "to": "      if (from.port() != 0)\n        names", "test": "net_config_test", "filter": "another's question counts for a browser only", "why": "RFC 6762 6.7: the answers to another port do not come to the group"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/machine_name.hpp", "from": "      names->tell_address();", "to": "      (void)names;", "test": "net_config_test", "filter": "a browser asks from its machine's first address on", "why": "the browsers ask as soon as there is an address, and anew at another"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "    machine_->leave_group(mdns::group);", "to": "    (void)machine_;", "test": "net_config_test", "filter": "one machine_name on a stack", "why": "the group goes back"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "    if (equal(end, local))", "to": "    if (equal(end, local) || true)", "test": "net_config_test", "filter": "a name that is none under .local is refused", "why": "a name of the wide world is not asked for here (RFC 6762 3)"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "          pause = std::min(pause * 2, time::seconds(3600));", "to": "          pause = std::min(pause * 1, time::seconds(3600));", "test": "net_config_test", "filter": "find asks ever more seldom", "why": "whoever is not there is asked for more seldom each time (RFC 6762 5.2)"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "          !question.empty() && !machine_->interface().address.is_any()) {", "to": "          !question.empty()) {", "test": "net_config_test", "filter": "find on a machine without an address", "why": "nothing leaves from 0.0.0.0, and the first question goes out within a second of an address"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "        if (from.port() != mdns::port || !machine_->interface().on_link(from.address()))", "to": "        if (from.port() != mdns::port)", "test": "net_config_test", "filter": "find believes nobody from another network", "why": "RFC 6762 11"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "        if (from.port() != mdns::port || !machine_->interface().on_link(from.address()))", "to": "        if (!machine_->interface().on_link(from.address()))", "test": "net_config_test", "filter": "find takes an answer from port 5353 alone", "why": "RFC 6762 6"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "  if (first_ == nullptr || !machine_->interface().on_link(from))", "to": "  if (first_ == nullptr)", "test": "net_config_test", "filter": "a browser believes nobody from another network", "why": "RFC 6762 11"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/detail/mdns_port.hpp", "from": "    *at = next_;", "to": "    (void)next_;", "test": "net_config_test", "filter": "a type that is none is refused", "preset": "linux-asan", "why": "a browser that has gone hears nothing more"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "        table_.ask_anew(loop().now());", "to": "        (void)0;", "test": "net_config_test", "filter": "a browser asks from its machine's first address on", "why": "in another network the pauses begin anew"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "        while (table_.next_question(now) <= now) {", "to": "        while (table_.next_question(loop().now()) <= now) {", "test": "net_config_test", "filter": "whose clock moves on at each look", "why": "a question that is due is asked, though the clock moves on meanwhile"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "          wake = now + time::seconds(1);", "to": "          wake = now + time::milliseconds(100);", "test": "net_config_test", "filter": "a browser without memory tries once a second", "why": "a lack of memory is no spin"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "        wake = std::min(wake, news);", "to": "        wake = std::min(wake, time::instant::max());", "test": "net_config_test", "filter": "whose machine has lost its power", "why": "who waits is told when a service's time is over, and not at the next question"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "        detail::wake_all(changed()); // the time came", "to": "        (void)0; // the time came", "test": "net_config_test", "filter": "whose machine has lost its power", "why": "next() looks when a service's time is over"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "    detail::wake_all(browser.changed());", "to": "    (void)browser.changed();", "test": "net_config_test", "filter": "two browsers of one name", "why": "next() looks when a message has come"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "      if (ended_since(before))", "to": "      if (ended_since(before) && false)", "test": "net_config_test", "filter": "next ends with its limit, its token or the run", "why": "next() does not wait for a run that has ended"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "        tell_address();", "to": "        (void)0;", "test": "net_config_test", "filter": "a lone browser needs no name", "why": "the browser asks once the machine has an address"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "      if (got.status->destination == mdns::group && from.port()", "to": "      if (from.port()", "test": "net_config_test", "filter": "another's question counts for a browser only", "why": "a question to this machine alone is not heard by the others"},
+ {"file": "libraries/net/net-config/include/vtr/net_config/service_browser.hpp", "from": "from.port() == mdns::port)", "to": "from.port() != 0)", "test": "net_config_test", "filter": "another's question counts for a browser only", "why": "RFC 6762 6.7: the answers to another port do not come to the group"}
+]

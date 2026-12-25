@@ -20,7 +20,10 @@
 //   end_second()          after the receiver's report of the second's PPS: the second's
 //                         samples through the loop, the codes to the DACs, the outputs'
 //                         controller, the host's messages; windows left unpaired are
-//                         discarded, so a lost result costs one second's pairing at most
+//                         discarded, so a lost result costs one second's pairing at most. A
+//                         converter that gave no result in the whole second is asked for its
+//                         settings: one that lost its supply alone has none, and is started
+//                         again at once, with a new reference index 0 for both
 //
 // The board (concept hat_board): its SPI devices (`tdc1`, `tdc2`, `dac_coarse`,
 // `dac_fine`, of type `B::spi`), its I2C devices (`sensor[3]`: the TMP117s at 0x48 by the
@@ -35,6 +38,7 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include <vtr/gpsdo_hat/config.hpp>
 #include <vtr/gpsdo_hat/host.hpp>
@@ -79,11 +83,13 @@ concept hat_board =
 inline constexpr hatproto::version_triple firmware_version{0, 1, 0};
 
 struct firmware_counters {
-  std::uint64_t unpaired = 0;      // converter results with no window
+  std::uint64_t unpaired = 0;      // converter results with no window, or from before index 0
   std::uint64_t drain_errors = 0;  // drains that a bus error or a MISO held low ended
   std::uint64_t dac_errors = 0;    // DAC writes a bus error ended (retried next second)
   std::uint64_t sensor_errors = 0; // temperature reads that failed
   std::uint64_t start_attempts = 0;
+  std::uint64_t converter_restarts = 0; // converters found without their settings
+  std::uint64_t converter_absent = 0;   // seconds in which a silent one did not answer either
 };
 
 template <hat_board Board, outputs_controller Outputs = no_outputs>
@@ -121,6 +127,8 @@ public:
       // Both converters count reference periods from the same RSTIDX release.
       c_.converter.coarse_at_zero = b_->release_rstidx();
       meas_.set_coarse_at_zero(c_.converter.coarse_at_zero);
+      service_converters(); // what the FIFOs still hold counts from another index 0: dropped
+      b_->clear_windows();
       indexed_ = true;
     }
     for (unsigned i = 0; i < 3; ++i)
@@ -149,9 +157,10 @@ public:
       if (!d.started() || !b_->tdc_interrupt(t))
         continue;
       const auto r = d.drain([this, t](unsigned ch, gpsdo::tdc_raw raw) {
+        heard_[t - 1] = true;
         const input in = input_at(t, ch);
         const auto w = b_->window(in);
-        if (!w) {
+        if (!w || !indexed_) {
           ++n_.unpaired;
           return;
         }
@@ -215,6 +224,7 @@ public:
     host_.second(
         r, rx_.state(), o, st, [this](std::string_view s) { b_->host_text(s); },
         [this](std::span<const std::byte> f) { b_->host_frame(f); });
+    ask_silent_converters();
     return r;
   }
 
@@ -226,6 +236,25 @@ public:
   [[nodiscard]] Outputs& outputs() noexcept { return outputs_; }
 
 private:
+  // A converter without its settings measures nothing, and so does one without edges: only
+  // the first is started again. The other converter goes on, but its index 0 is a new one.
+  void ask_silent_converters() noexcept {
+    bool lost = false;
+    for (unsigned i = 0; i < 2; ++i) {
+      if (std::exchange(heard_[i], false) || !tdc_[i].started())
+        continue;
+      const auto there = tdc_[i].check();
+      if (there)
+        continue;
+      const bool restarted = there.error() == serial_bus::device_error::restarted;
+      ++(restarted ? n_.converter_restarts : n_.converter_absent);
+      lost = lost || restarted;
+    }
+    if (lost) {
+      indexed_ = false;
+      start();
+    }
+  }
   // Both codes every second, changed or not: the DAC8830 cannot be read back, so a latch
   // a cut-short word or a glitch left wrong is rewritten within a second.
   void write_dacs(const servo::two_dac_codes& codes) noexcept {
@@ -249,6 +278,7 @@ private:
   host_link host_;
   firmware_counters n_{};
   std::array<bool, 3> sensor_up_{};
+  std::array<bool, 2> heard_{}; // the converter gave a result since the last second's end
   bool ocxo_on_ = false, indexed_ = false, hello_sent_ = false;
 };
 

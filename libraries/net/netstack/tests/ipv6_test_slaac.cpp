@@ -455,3 +455,121 @@ TEST_CASE("netstack-ipv6: a deprecated address is not chosen as a source while a
   REQUIRE(t.h.net.remove_ipv6_address(pref));
   CHECK(t.h.net.ipv6_source_for(remote) == dep);
 }
+
+// --- who is told of the addresses and of routers' name servers -------------------------------
+
+namespace {
+struct told {
+  int changes = 0;
+  int servers = 0;
+  io::ipv6_address router{}, first{}, last{};
+  std::size_t count = 0;
+  std::uint32_t seconds = 0;
+};
+constexpr net::ipv6_events tell{
+    .addresses_changed = [](void* ctx) noexcept { ++static_cast<told*>(ctx)->changes; },
+    .name_servers =
+        [](void* ctx, const io::ipv6_address& router, std::span<const io::ipv6_address> servers,
+           std::uint32_t seconds) noexcept {
+          auto& t = *static_cast<told*>(ctx);
+          ++t.servers;
+          t.router = router;
+          t.first = servers.front();
+          t.last = servers.back();
+          t.count = servers.size();
+          t.seconds = seconds;
+        }};
+// The advertisement `m` with a Recursive DNS Server option (RFC 8106 5.1).
+std::vector<std::byte> with_servers(std::vector<std::byte> m, std::uint32_t lifetime,
+                                    const std::vector<io::ipv6_address>& servers) {
+  std::byte head[8]{std::byte{nd::option::rdns_servers},
+                    std::byte{static_cast<std::uint8_t>(1 + 2 * servers.size())}};
+  store_be32(head + 4, lifetime);
+  m.insert(m.end(), head, head + 8);
+  for (const auto& s : servers) {
+    std::byte raw[16];
+    v6::write_address(raw, s);
+    m.insert(m.end(), raw, raw + 16);
+  }
+  return m;
+}
+} // namespace
+
+TEST_CASE("netstack-ipv6: a taker is told when an address becomes usable, is another host's, "
+          "and goes") {
+  lab t;
+  told heard;
+  REQUIRE(t.h.net.set_ipv6_events(&tell, &heard));
+  REQUIRE(t.link_local_up());
+  CHECK_EQ(heard.changes, 1);
+  // Not while it is only tentative; once when it may be used.
+  advertise(t, peer_ll, ra_msg({prefix_opt{}}));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(heard.changes, 1);
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  CHECK_EQ(heard.changes, 2);
+  // Another node holds it.
+  const auto a = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x101);
+  const instant now = t.n.w.now();
+  REQUIRE(t.h.net.set_ipv6_address(a, 128, now + seconds(30), now + seconds(60)));
+  advertise(t, peer_ll, na_msg(a, false, true));
+  advance(t.n, milliseconds(10));
+  REQUIRE(slot_of(t.h, a) != nullptr);
+  REQUIRE(slot_of(t.h, a)->state == net::v6::address_state::duplicate);
+  CHECK_EQ(heard.changes, 3);
+  // Taken away by hand, and at the end of its lifetime.
+  CHECK(t.h.net.remove_ipv6_address(a));
+  CHECK_EQ(heard.changes, 4);
+  const auto b = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x102);
+  const instant then = t.n.w.now();
+  REQUIRE(t.h.net.set_ipv6_address(b, 128, then + seconds(5), then + seconds(10)));
+  advance(t.n, seconds(3));
+  CHECK_EQ(heard.changes, 5);
+  advance(t.n, seconds(8));
+  CHECK(slot_of(t.h, b) == nullptr);
+  CHECK_EQ(heard.changes, 6);
+  CHECK_EQ(heard.servers, 0); // no advertisement named one
+}
+
+TEST_CASE("netstack-ipv6: one taker is told at a time, and none after it ends") {
+  lab t;
+  told first, second;
+  REQUIRE(t.h.net.set_ipv6_events(&tell, &first));
+  CHECK(!t.h.net.set_ipv6_events(&tell, &second));
+  REQUIRE(t.link_local_up());
+  CHECK_EQ(first.changes, 1);
+  CHECK_EQ(second.changes, 0);
+  REQUIRE(t.h.net.set_ipv6_events(nullptr, nullptr));
+  advertise(t, peer_ll, with_servers(ra_msg({prefix_opt{}}), 600, {peer_ll}));
+  REQUIRE(t.n.run_until([&] { return preferred(t.h, false); }, seconds(3)));
+  CHECK_EQ(first.changes, 1);
+  CHECK_EQ(first.servers, 0);
+  CHECK(t.h.net.set_ipv6_events(&tell, &second)); // the place is free again
+  CHECK(t.h.net.set_ipv6_events(nullptr, nullptr));
+}
+
+TEST_CASE("netstack-ipv6: a taker is told of a router's name servers and for how long "
+          "(RFC 8106 5.1)") {
+  lab t;
+  told heard;
+  REQUIRE(t.h.net.set_ipv6_events(&tell, &heard));
+  REQUIRE(t.link_local_up());
+  const auto one = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x53);
+  const auto two = io::ipv6_address::from_groups(0x2001, 0xdb8, 1, 0, 0, 0, 0, 0x54);
+  advertise(t, peer_ll, with_servers(ra_msg({}), 600, {one, two}));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(heard.servers, 1);
+  CHECK(heard.router == peer_ll);
+  CHECK_EQ(heard.count, 2u);
+  CHECK(heard.first == one);
+  CHECK(heard.last == two);
+  CHECK_EQ(heard.seconds, 600u);
+  // A lifetime of 0 takes one back, and is told too; an advertisement without any is not.
+  advertise(t, peer_ll, with_servers(ra_msg({}), 0, {one}));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(heard.servers, 2);
+  CHECK_EQ(heard.seconds, 0u);
+  advertise(t, peer_ll, ra_msg({}));
+  advance(t.n, milliseconds(10));
+  CHECK_EQ(heard.servers, 2);
+}
