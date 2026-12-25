@@ -95,7 +95,7 @@ one that takes its offer back: coffee only: a server refuses the address that it
 `exec::when_all` ends both when one of them ends by an exception. `now()` has the address,
 or none (`is_any()`) and the `trouble`, for which `describe` has the words. The seed makes
 the messages' numbers hard to guess: take it from the machine's entropy, and never a
-constant outside a test. Link `vtr::net-config`, and `vtr::simulation` for the test.
+constant outside a test. Link `vtr::net-config`, and `vtr::net-config-testing` for the test.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

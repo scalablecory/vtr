@@ -13,9 +13,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `machine_name`; `lone_service_browser` does without one.
 - `address_loss_report` and `router_flags_report`: the stack's hooks as objects, for a
   program that runs `dhcp::client` or `dhcp6::client` itself.
-- `testing/office.hpp`: a network in the program, with a DHCP server, a DHCPv6 server and an
-  IPv6 router of good or bad manners, and neighbors with names that can be switched off or
-  lose their power.
 - Known hazards: "An address is no proof of a cable", "Whoever answers is believed", "Two
   reports alone on one stack", "`any_address` attaches the card anew", "The trouble is that of
   the last question", "One name on a stack", "The machine tells everybody about itself".

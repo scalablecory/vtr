@@ -10,8 +10,7 @@
 //   const bool ended = office.run_to_the_end();
 //
 // One cable with a machine that has no address yet, a DHCP server and a DHCPv6 server on 10.0.0.1,
-// and a router's advertisements. Neighbors with names come with add_neighbor. It needs the
-// `simulation` component, which the test links. Not for images.
+// and a router's advertisements. Neighbors with names come with add_neighbor. Not for images.
 #pragma once
 
 #include <cstddef>

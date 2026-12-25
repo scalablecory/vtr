@@ -20,6 +20,7 @@ cites the decision records behind it.
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
 | [`net-config`](net-config/README.md) | For a machine on `netstack`: its address, its name under `.local` and the services around it, an object for each, with the reason when there is none |
+| [`net-config-testing`](net-config-testing/README.md) | A network in the program with servers, a router and neighbors, for tests of what uses `net-config`; hosted only |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
 | [`uri`](uri/README.md) | URI references (RFC 3986): parsing, decoding, normalization, resolution |
 | [`http`](http/README.md) | HTTP/1.1 client and server, usable alone on any byte stream |

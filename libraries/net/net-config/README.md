@@ -21,12 +21,13 @@ addresses. [USAGE.md](USAGE.md) shows it in use.
   conflict, one enumeration of why there is none, and `find` for a neighbor's address.
 - `service_browser`: which services of one type come, move and go, on the port of a
   `machine_name`; `lone_service_browser` is for a machine without one.
-- A network with servers of good or bad manners and neighbors, in the program, for tests.
+- `net-config-testing`, beside it, is a network in the program for tests, with servers of
+  good or bad manners and neighbors.
 
 API: `vtr/net_config/leased_address.hpp`, `vtr/net_config/any_address.hpp`,
 `vtr/net_config/any_address6.hpp`, `vtr/net_config/address_state.hpp`,
 `vtr/net_config/reports.hpp`, `vtr/net_config/machine_name.hpp`,
-`vtr/net_config/service_browser.hpp`, and for tests `vtr/net_config/testing/office.hpp`.
+`vtr/net_config/service_browser.hpp`.
 
 Untrusted input: none (`dhcp`, `dhcp6`, `mdns` and the stack parse; this reads their results).
 Footprint gate: `net_config_footprint` (a program with one object links none of the others).
@@ -54,9 +55,6 @@ Compliance matrices (`research/protocols/compliance/`): `rfc3442.md`, `rfc5227.m
 - `include/vtr/net_config/detail/dhcp_part.hpp`: the DHCP client with its port and buffers.
 - `include/vtr/net_config/detail/router_servers.hpp`: the routers' name servers, each for its
   time.
-- `include/vtr/net_config/testing/office.hpp`: `office`, a network in the program.
-- `include/vtr/net_config/testing/servers.hpp`: its DHCP server and DHCPv6 server.
-- `include/vtr/net_config/testing/neighbor.hpp`: its neighbors with names.
 
 ## Ownership, cancellation, allocation
 An address object owns its socket, its buffers and the client. The stack, the loop and the

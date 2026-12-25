@@ -5,7 +5,7 @@
 - Phase: 12m (batch 5)
 - Governs: `libraries/io/async-io/`, `libraries/net/dhcp/`, `libraries/net/dhcp6/`,
   `libraries/net/dns/`, `libraries/net/linklocal/`, `libraries/net/mdns/`,
-  `libraries/net/net-config/`, `libraries/net/netstack/`
+  `libraries/net/net-config/`, `libraries/net/net-config-testing/`, `libraries/net/netstack/`
 
 ## Context
 
@@ -283,7 +283,8 @@ are read (RFC 6762 6, 11).
 `small_office`, `small_office6`, `small_house`, `workshop` and `test_network` that they
 have now: a machine with its card, a laptop, a DHCP server and a DHCPv6 server with good
 or bad manners, a router, and neighbors with names that can be switched off or unplugged.
-Not for images, and no other header includes it.
+It is in a component of its own, `net-config-testing`, because it needs `simulation`, which
+no image may link.
 
 ### What waits for the Linux lead
 
