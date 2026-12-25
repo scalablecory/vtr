@@ -47,7 +47,8 @@ struct finding {
   double got = 0, needed = 0;
   vision who = vision::normal;
   bool has_suggestion = false;
-  hex suggestion{};              // for `first`: the nearest shade that satisfies this one check
+  hex suggestion{};              // the nearest shade of `first` that satisfies this one check
+  bool for_second = false;       // or of `second`, the one of the two that the program gave
   std::uint32_t fingerprint = 0; // changed: the one the seeds have now
 };
 
@@ -195,8 +196,12 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     detail::name(out, found.first, found.first_color).add(" on ");
     detail::name(out, found.second, found.second_color).add(": contrast ");
     out.add_decimal(found.got).add(", needs ").add_decimal(found.needed, 1);
-    if (found.has_suggestion)
-      out.add("; ").add(found.suggestion.css()).add(" has it");
+    if (!found.has_suggestion)
+      break;
+    out.add("; ");
+    if (found.for_second)
+      out.add_role(found.second).add(" ");
+    out.add(found.suggestion.css()).add(" has it");
     break;
   case kind::apart:
     detail::name(out, found.first, found.first_color).add(" and ");
@@ -215,6 +220,8 @@ constexpr void describe_remark(line& out, const finding& found) noexcept {
     detail::name(out, found.second, found.second_color);
     out.add(" breaks the order of lightness after ");
     detail::name(out, found.first, found.first_color);
+    out.add("; change one, or .exempt(").add_role(found.first).add(", ");
+    out.add_role(found.second).add(")");
     break;
   case kind::outside:
     out.add_role(found.first).add(": sRGB does not have this color; the nearest is ");

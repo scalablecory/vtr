@@ -135,6 +135,56 @@ TEST_CASE("hover turns the other way where the text on it would lose its contras
   CHECK(theme::contrast(color(night, on_accent), color(night, accent_hover)) >= 4.5);
 }
 
+TEST_CASE("under the pointer and pressed a button goes the same way, and stays a color") {
+  // A yellow, a pale pink, a pure green, a white and an almost black one; two middling ones.
+  for (const unsigned seed :
+       {0xffeb3b, 0xf8bbd0, 0x00ff00, 0xffffff, 0x1a1020, 0xe11d2e, 0x6d28d9, 0x0d9488})
+    for (const theme::mode now : {light, dark}) {
+      const auto colors = theme::derive(theme::from(hex(seed)), now);
+      const double rest = lightness(color(colors, accent)),
+                   hover = lightness(color(colors, accent_hover)),
+                   pressed = lightness(color(colors, accent_active));
+      CHECK((hover - rest) * (pressed - hover) > 0);
+      CHECK((pressed < 0.94 || rest > pressed));
+    }
+}
+
+TEST_CASE("the surfaces that were not given follow the one that was") {
+  const auto with = [&](theme::mode now, const theme::role& who, unsigned value) {
+    return theme::derive(look.with(now, who, value), now);
+  };
+  const auto usual = theme::derive(look, light);
+  // A white page has white cards and menus, and a white card lies on the usual page.
+  const auto white = with(light, ground, 0xffffff);
+  CHECK_EQ(color(white, surface).code, 0xffffffu);
+  CHECK_EQ(color(white, raised).code, 0xffffffu);
+  CHECK(theme::contrast(color(white, border), hex(0xffffff)) > 1.2);
+  CHECK_EQ(color(with(light, surface, 0xffffff), ground).code, color(usual, ground).code);
+  CHECK_EQ(color(with(light, surface, 0xffffff), raised).code, 0xffffffu);
+  // A dark page that is lighter than usual lifts what lies on it, a step each, in its own hue.
+  const auto night = with(dark, ground, 0x282a36);
+  const double page = lightness(hex(0x282a36));
+  CHECK(std::fabs(lightness(color(night, surface)) - page - 0.04) < 0.005);
+  CHECK(std::fabs(lightness(color(night, raised)) - page - 0.085) < 0.005);
+  CHECK(hue_off(color(night, surface), hex(0x282a36)) < 8);
+  // A black one leaves them where they are, with the brand's hue.
+  const auto plain = theme::derive(look, dark), black = with(dark, ground, 0x000000);
+  CHECK_EQ(color(black, surface).code, color(plain, surface).code);
+  CHECK_EQ(color(black, raised).code, color(plain, raised).code);
+  // From above: the page stays below a card that is darker than usual.
+  const auto low = with(dark, surface, 0x101010);
+  CHECK(lightness(color(low, ground)) < lightness(hex(0x101010)));
+  // Between two it lies between them, and three given ones are as they were given.
+  const auto two =
+      theme::derive(look.with(dark, ground, 0x404040).with(dark, raised, 0x484848), dark);
+  CHECK(lightness(color(two, surface)) > lightness(hex(0x404040)));
+  CHECK(lightness(color(two, surface)) < lightness(hex(0x484848)));
+  // On a page with little room for text of either kind, all three are one color.
+  CHECK_EQ(color(with(dark, ground, 0x6b7280), raised).code, 0x6b7280u);
+  // The text goes to the other end where only that is readable.
+  CHECK(lightness(color(with(light, ground, 0x111827), text)) > 0.6);
+}
+
 TEST_CASE("the red of a failure turns away from a red brand") {
   const hex near_red = 0xd3202b;
   const double usual = theme::tone_of(derived(0x1e88e5, danger))[2];
@@ -343,7 +393,7 @@ TEST_CASE("the colors of one brand are the ones this version of the library give
   // kinds of brand.
   CHECK_EQ(theme::fingerprint(theme::from(0x6d28d9)), 0x7d9e8796u);
   CHECK_EQ(theme::fingerprint(theme::from(0x808080)), 3851963523u);
-  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 3709505283u);
+  CHECK_EQ(theme::fingerprint(theme::from(0xffd1dc).contrast(theme::level::high)), 4171520363u);
 }
 
 TEST_CASE("the fingerprint is that of the seeds, whatever a recipe adds or overrides") {

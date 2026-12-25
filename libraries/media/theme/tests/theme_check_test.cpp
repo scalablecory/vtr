@@ -101,14 +101,70 @@ TEST_CASE("status colors that color blindness brings together are reported with 
   }
 }
 
-TEST_CASE("surfaces out of order are reported") {
-  const auto wrong = only(found(plain.with(light, surface, 0xf0eff4)));
+TEST_CASE("two given surfaces out of order are reported, with both and the ways out") {
+  const auto dim = plain.with(light, ground, 0xffffff).with(light, surface, 0xf0f0f0);
+  const auto wrong = only(found(dim));
   CHECK(wrong.what == kind::order);
-  CHECK(says(wrong, "breaks the order of lightness"));
-  // Two of one lightness are no order either.
-  const auto flat = plain.with(light, surface, 0xffffff);
-  CHECK_EQ(count(found(flat), kind::order), 1);
-  CHECK(found(flat.exempt(surface, raised)).ok());
+  CHECK_EQ(theme::describe(wrong).view(),
+           "surface #f0f0f0 breaks the order of lightness after ground #ffffff; change one, or "
+           ".exempt(ground, surface)");
+  CHECK(found(dim.exempt(surface, ground)).ok());
+  CHECK_EQ(count(found(dim.with(light, raised, 0xe0e0e0)), kind::order), 3);
+  // A page and a card of one color are told apart by the card's border.
+  CHECK(found(plain.with(light, ground, 0xffffff).with(light, surface, 0xffffff)).ok());
+  // Of one that was given nobody can say that it is out of order.
+  for (const theme::role& one : {ground, surface, raised})
+    CHECK(found(plain.with(light, one, 0xe0e0e0)).ok());
+}
+
+TEST_CASE("a page, a card or a menu of any color that text can be read on is a theme") {
+  // The backgrounds of editors and style sheets, then what nobody should choose.
+  for (const unsigned page :
+       {0xffffff, 0xfdf6e3, 0xfaf4ed, 0xf0f0f0, 0xe5e7eb, 0x000000, 0x0d1117, 0x111827, 0x121212,
+        0x1e1e1e, 0x1e1e2e, 0x1e293b, 0x282a36, 0x2e3440, 0x808080, 0x2563eb, 0xef4444, 0x6b7280})
+    for (const unsigned seed : {0x6d28d9, 0x1e88e5, 0xe11d2e, 0xffeb3b, 0x2b1700, 0x808080})
+      for (const theme::mode now : {light, dark})
+        for (const theme::role& one : {ground, surface, raised}) {
+          const auto all = found(theme::from(hex(seed)).with(now, one, page), now);
+          if (!all.ok())
+            std::printf("  %06x on %.*s %06x: %s\n", seed, static_cast<int>(one.name.size()),
+                        one.name.data(), page, theme::describe(all.items[0]).data());
+          CHECK(all.ok());
+        }
+}
+
+TEST_CASE("a status color of the program's own has the others make room") {
+  // Tailwind's and Dracula's greens, reds, yellows and blues.
+  const struct {
+    theme::role who;
+    unsigned color;
+  } given[] = {{success, 0x22c55e}, {success, 0x50fa7b}, {warning, 0xfacc15}, {warning, 0xf59e0b},
+               {danger, 0xef4444},  {danger, 0xff5555},  {info, 0x3b82f6},    {info, 0x8be9fd}};
+  for (const auto& each : given)
+    for (const unsigned seed : {0x6d28d9, 0x1e88e5, 0xe11d2e, 0xffeb3b, 0x808080})
+      CHECK(found(theme::from(hex(seed)).with(dark, each.who, each.color), dark).ok());
+  CHECK(found(plain.with(success, 0x22c55e)).ok());
+  CHECK(found(plain.with(danger, 0xff5555)).ok());
+}
+
+TEST_CASE("a finding names a color that the program gave, and offers a shade of that one") {
+  // The hover of a white button is lost on a white page as well, which says nothing more.
+  const auto lost = found(plain.with(accent, 0xffffff));
+  CHECK_EQ(lost.count, 3);
+  for (const theme::finding& each : lost)
+    CHECK(each.first == accent);
+  // The text for a tint keeps its contrast on the page when the tint leaves it none.
+  const auto tinted = only(found(plain.with(accent_tint, 0x000000)));
+  CHECK(tinted.first == accent_text);
+  CHECK(tinted.second == accent_tint);
+  CHECK(tinted.for_second);
+  CHECK(theme::contrast(tinted.first_color, tinted.suggestion) >= 4.5);
+  CHECK(says(tinted, "; accent-tint #cecece has it"));
+  CHECK(found(plain.with(accent_tint, tinted.suggestion)).ok());
+  // The step from a black button is as faint on a dark page as the button, which a remark says.
+  const auto faint = plain.with(dark, accent, 0x000000);
+  CHECK(found(faint, dark).ok());
+  CHECK_EQ(count(remarked(faint, dark), kind::blends), 1);
 }
 
 TEST_CASE("a color that sRGB does not have is refused, with the nearest it has") {
@@ -323,7 +379,7 @@ TEST_CASE("a step that nobody sees is a remark, of the library's buttons and of 
 }
 
 TEST_CASE("info is checked against the other status colors") {
-  const auto same = found(plain.with(info, 0x00825a));
+  const auto same = found(plain.with(success, 0x1c8742).with(info, 0x00825a));
   CHECK(count(same, kind::apart) >= 1);
   CHECK(same.items[same.count - 1].first == info || same.items[0].first == info);
 }

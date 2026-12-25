@@ -5,6 +5,7 @@
 
 #include <vtr/theme/core_rules.hpp>
 #include <vtr/theme/detail/category_search.hpp>
+#include <vtr/theme/detail/surfaces.hpp>
 #include <vtr/theme/finding.hpp>
 #include <vtr/theme/harmony.hpp>
 #include <vtr/theme/palette.hpp>
@@ -63,10 +64,36 @@ public:
     constexpr int all = static_cast<int>(sizeof core_requirements / sizeof core_requirements[0]);
     for (int i = all * part / core_parts; i < all * (part + 1) / core_parts; ++i)
       examine(core_requirements[i]);
+    if (part + 1 == core_parts && recipe_.replacements.count > 0)
+      keep_causes();
     return out_;
   }
 
 private:
+  // For a recipe with overrides, leaves out findings between two colors of the library's own,
+  // which nobody could act on:
+  // - when another finding names a color that was given, which is the cause;
+  // - a fill that is lost: the step from a black button on a dark page is as faint as the
+  //   button, of which there is a remark.
+  // A text without contrast stays, should it stand alone.
+  constexpr void keep_causes() noexcept {
+    const auto pair = [](const finding& each) {
+      return each.what == kind::contrast || each.what == kind::unseen || each.what == kind::apart;
+    };
+    const auto named = [&](const finding& each) {
+      return recipe_.replacement_of(each.first, colors_.shown) != nullptr ||
+             recipe_.replacement_of(each.second, colors_.shown) != nullptr;
+    };
+    bool cause = false;
+    for (const finding& each : out_)
+      cause = cause || (pair(each) && named(each));
+    int kept = 0;
+    for (const finding& each : out_)
+      if (!pair(each) || named(each) || (!cause && each.what != kind::unseen))
+        out_.items[kept++] = each;
+    out_.count = kept;
+  }
+
   using kind = finding::kind;
 
   // A span of the palette: one role, or the members of a set.
@@ -104,6 +131,28 @@ private:
       (void)locate(each.first);
       (void)locate(each.second);
     }
+    examine_surfaces();
+  }
+
+  // A page, a card on it and a menu above that: each lighter than what it lies on, in both
+  // modes, or the same. Only of two that the program gave, since the third follows them.
+  constexpr void examine_surfaces() noexcept {
+    for (int front = 1; front < surface_count; ++front)
+      for (int back = 0; back < front; ++back) {
+        const int here = colors_.index(surface_roles[front]);
+        const int behind = colors_.index(surface_roles[back]);
+        if (here < 0 || behind < 0 || !given(here) || !given(behind) || exempt(here, behind))
+          continue;
+        if (tone_of(colors_.value[here])[0] < tone_of(colors_.value[behind])[0])
+          disordered(behind, here);
+      }
+  }
+  constexpr void disordered(int before, int at) noexcept {
+    out_.add({.what = kind::order,
+              .first = colors_.who[before],
+              .second = colors_.who[at],
+              .first_color = colors_.value[before],
+              .second_color = colors_.value[at]});
   }
 
   constexpr void examine_replacement(int which) noexcept {
@@ -300,8 +349,11 @@ private:
                   .second_color = second,
                   .got = got,
                   .needed = needed};
-    found.suggestion = readable(first, second, needed);
-    found.has_suggestion = contrast(found.suggestion, second) >= needed;
+    // For the color that the program gave: the other would follow it.
+    found.for_second = given(b) && !given(a);
+    const hex changed = found.for_second ? second : first, kept = found.for_second ? first : second;
+    found.suggestion = readable(changed, kept, needed);
+    found.has_suggestion = contrast(found.suggestion, kept) >= needed;
     out_.add(found);
   }
 
@@ -348,11 +400,7 @@ private:
         const double rise = tone_of(colors_.value[at])[0] - tone_of(colors_.value[before])[0];
         const int now = rise > 0 ? 1 : (rise < 0 ? -1 : 0);
         if ((now == 0 || now == -way) && !exempt(before, at))
-          out_.add({.what = kind::order,
-                    .first = colors_.who[before],
-                    .second = name,
-                    .first_color = colors_.value[before],
-                    .second_color = colors_.value[at]});
+          disordered(before, at);
         if (way == 0)
           way = now;
       }

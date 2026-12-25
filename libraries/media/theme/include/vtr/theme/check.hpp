@@ -7,10 +7,10 @@
 //   // text-soft #8a8f98 on raised #ffffff: contrast 3.24, needs 4.5; #6f747c has it
 //
 // What is checked:
-// - the library's requirements on its own roles (core_requirements in core_rules.hpp): text
-//   on the three surfaces, on its button and on its own tint, outlines, the focus ring, the
-//   surfaces in order, that no fill is lost on a surface, and that success, warning, danger
-//   and info can be told apart with normal, protan, deutan and tritan vision (simulated);
+// - the library's requirements on its own roles (core_requirements in core_rules.hpp): text on the
+//   three surfaces, on its button and on its own tint, outlines, the focus ring, the order of
+//   surfaces that the program gave, that no fill is lost on a surface, and that success, warning,
+//   danger and info can be told apart with normal, protan, deutan and tritan vision (simulated);
 // - what the recipe's rules promise of the colors their roles ended up with (rule.hpp); how far
 //   the colors of a set are from each other only where the program gave a color or a distance,
 //   for a theme never fails for what the library chose;

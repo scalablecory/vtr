@@ -1999,6 +1999,17 @@ line), each part's absence still proven by a footprint gate.
                 program's own colors and requirements. So a set that comes out closer
                 than it aims at is a remark (alternative: a refusal, which left the
                 program nothing to correct).
+              - Any one of the three surfaces can be given, in any color that black or
+                white text is readable on, and the other two follow it; so do the other
+                statuses when one is given. Only two surfaces that are both given can be
+                out of order (alternative: three fixed lightnesses, which refused a white
+                page and most editors' greys for colors that nobody gave).
+              - A finding names a color that was given and offers a shade of it; between
+                two of the library's own it is left out beside its cause.
+              - Under the pointer and pressed a button goes the same way: the one that
+                has room for the whole step, so a pale brand darkens in the dark theme
+                too (alternative: each step for itself, where a yellow went to cream and
+                then to gold).
               - What is no fault is a remark: a brand near the red of `danger`, a brand
                 or override with less than 3 of contrast on a surface, more than four
                 categories of one lightness, a set near a status color it was not told

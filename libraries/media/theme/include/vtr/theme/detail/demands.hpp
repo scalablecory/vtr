@@ -57,6 +57,11 @@ public:
     return nearest(false);
   }
 
+  // Whether a color has all that is asked: `met` gives the best there is.
+  [[nodiscard]] constexpr bool holds(hex value) noexcept {
+    return is_seen(value) && is_apart(value);
+  }
+
 private:
   constexpr hex nearest(bool as_mark) noexcept {
     return nearest_shade(start_, ends_.roomier_end(),
