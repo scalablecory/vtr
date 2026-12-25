@@ -20,12 +20,23 @@ constexpr double pi = 3.14159265358979323846;
 struct room {
   double more, hue, reach;
 };
-// Pure blue, where the limit nearly jumps, then the greens and the reds of the screen.
-constexpr room rooms[] = {{6, 264, 28}, {1, 142, 18}, {1, 29, 16}};
-constexpr double most_change = 1;   // of the chroma, across the whole width
-constexpr int across = 5, down = 2; // how far the smoothing reaches, in samples
+// Pure blue, where the limit nearly jumps: 2.8 times the room of the others.
+constexpr room rooms[] = {{1.8, 264, 26}};
+constexpr double most_change = 1.9; // of the chroma, as if it went on across the whole width
+constexpr int across = 3;           // how far the smoothing reaches, in samples
 
 double less(double a, double b) noexcept { return a < b ? a : b; }
+
+// Where the limit is smoothed, and how much of that is taken: beside pure blue all, and at the
+// green of the screen, where the slope turns sharply, half. Every other crease of the limit is
+// left as it is: to round it off would take the brightest yellow, pink and cyan away.
+double smoothed_part(double hue) noexcept {
+  const auto within = [&](double from, double to, double fade) {
+    const double out = hue < from ? from - hue : hue > to ? hue - to : 0;
+    return out >= fade ? 0 : (1 + fmath::cos(pi * out / fade)) / 2;
+  };
+  return within(255, 272, 10) + within(142, 142, 8) / 2;
+}
 
 // The room taken by the hues from 0 to `hue`: each room is half of 1 + cos, whose sum is known.
 double room_up_to(double hue) noexcept {
@@ -70,25 +81,25 @@ double most_of(double lightness, double hue) noexcept {
   return inside;
 }
 
-// Bounds the values of a line so that it has no crease: the least within `reach` of each, then
-// a mean over the same reach. Each value that the mean takes is at most the one in its middle,
-// so the result is, too. `at` gives the index of a value beyond an end.
-template <int Count, class At>
-void smooth(double (&line)[Count], int reach, At at) noexcept {
-  double least[Count];
-  for (int i = 0; i < Count; ++i) {
-    least[i] = line[i];
-    for (int k = -reach; k <= reach; ++k)
-      least[i] = less(least[i], line[at(i + k)]);
+// The values of a row, a circle, without a crease: the least within `across` of each, then a
+// mean over the same reach. Each value that the mean takes is at most the one in its middle, so
+// the result is, too.
+void smooth(const double (&row)[color_field::wide], double (&out)[color_field::wide]) noexcept {
+  constexpr int wide = color_field::wide;
+  double least[wide];
+  for (int x = 0; x < wide; ++x) {
+    least[x] = row[x];
+    for (int k = -across; k <= across; ++k)
+      least[x] = less(least[x], row[(x + k + wide) % wide]);
   }
-  for (int i = 0; i < Count; ++i) {
+  for (int x = 0; x < wide; ++x) {
     double sum = 0, weights = 0;
-    for (int k = -reach; k <= reach; ++k) {
-      const double weight = 1 + fmath::cos(pi * k / (reach + 1));
-      sum += weight * least[at(i + k)];
+    for (int k = -across; k <= across; ++k) {
+      const double weight = 1 + fmath::cos(pi * k / (across + 1));
+      sum += weight * least[(x + k + wide) % wide];
       weights += weight;
     }
-    line[i] = sum / weights;
+    out[x] = sum / weights;
   }
 }
 } // namespace
@@ -122,50 +133,50 @@ void color_field::fill(screen on) noexcept {
   if (filled_[which])
     return;
   filled_[which] = true;
-  double hues[wide];
-  for (int x = 0; x < wide; ++x)
+  double hues[wide], part[wide];
+  for (int x = 0; x < wide; ++x) {
     hues[x] = hue_at((x + 0.5) / wide);
+    part[x] = smoothed_part(hues[x]);
+  }
   constexpr double step = most_change / wide;
-  auto& all = edge_[which];
   for (int y = 0; y < high; ++y) {
-    double row[wide];
+    double most[wide], row[wide], soft[wide];
     for (int x = 0; x < wide; ++x)
-      row[x] = limit(on, lightness_at((y + 0.5) / high), hues[x]);
+      most[x] = row[x] = limit(on, lightness_at((y + 0.5) / high), hues[x]);
     if (on == screen::srgb)
       for (int x = 0; x < wide; ++x)
-        srgb_limit_[y][x] = static_cast<float>(row[x]);
+        srgb_limit_[y][x] = static_cast<float>(most[x]);
     // No steeper than the step, seen from either side; twice around, since the hues are a circle.
     for (int x = 1; x < 2 * wide; ++x)
       row[x % wide] = less(row[x % wide], row[(x - 1) % wide] + step);
     for (int x = 2 * wide; x > 0; --x)
       row[(x - 1) % wide] = less(row[(x - 1) % wide], row[x % wide] + step);
-    smooth(row, across, [](int x) { return (x + wide) % wide; });
-    for (int x = 0; x < wide; ++x)
-      all[y][x] = static_cast<float>(row[x]);
-  }
-  for (int x = 0; x < wide; ++x) {
-    double column[high];
-    for (int y = 0; y < high; ++y)
-      column[y] = static_cast<double>(all[y][x]);
-    smooth(column, down, [](int y) { return y < 0 ? 0 : y >= high ? high - 1 : y; });
-    for (int y = 0; y < high; ++y)
-      all[y][x] = static_cast<float>(column[y]);
+    smooth(row, soft);
+    for (int x = 0; x < wide; ++x) {
+      soft_[which][y][x] = static_cast<float>(soft[x]);
+      edge_[which][y][x] = static_cast<float>(most[x] + part[x] * (soft[x] - most[x]));
+    }
   }
 }
 
 double color_field::edge(screen on, double lightness, double hue) noexcept {
+  constexpr double least = 1e-4; // where the screen has black or white alone; it is divided by
+  const double part = smoothed_part(hue), most = limit(on, lightness, hue);
+  if (part <= 0 || most < least)
+    return most < least ? least : most;
   fill(on);
   double y = (top - lightness) / (top - bottom) * high - 0.5;
   y = y < 0 ? 0 : y > high - 1 ? high - 1 : y;
   const double x = place_of(hue) * wide - 0.5 + wide; // not below 0
   const int row = y >= high - 1 ? high - 2 : static_cast<int>(y), column = static_cast<int>(x);
   const double lower = y - row, right = x - column;
-  const auto& all = edge_[static_cast<int>(on)];
+  const auto& all = soft_[static_cast<int>(on)];
   const auto between = [&](int at) {
     return static_cast<double>(all[at][column % wide]) * (1 - right) +
            static_cast<double>(all[at][(column + 1) % wide]) * right;
   };
-  return between(row) * (1 - lower) + between(row + 1) * lower;
+  const double soft = between(row) * (1 - lower) + between(row + 1) * lower;
+  return most + part * (less(soft, most) - most);
 }
 
 theme::tone color_field::color_at(screen on, const spot& at) noexcept {

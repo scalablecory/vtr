@@ -9,7 +9,7 @@ undone: #seed=6d28d9&made=7d9e8796
 done again: true
 drawn for 20 moves: 1
 the address while dragging: true
-dragged: hue 255, true
+dragged: hue 236, true
 the field while the strength moves, and at rest: 100, 300
 triad: true
 remark: One thing to look at

@@ -42,59 +42,71 @@ std::vector<lab> drawn(color_field& field, screen on, double strength) {
   return out;
 }
 
-struct roughness {
-  double step = 0, bend = 0; // the largest first and second differences along a row
+// The largest differences from a column to the next along any row: a jump.
+struct jumps {
+  double blue = 0, elsewhere = 0, near_white = 0; // the last in the first eight rows
 };
-roughness roughest(const std::vector<lab>& pixels) {
-  roughness out;
+jumps largest(const std::vector<lab>& pixels) {
+  jumps out;
   for (int y = 0; y < high; ++y)
     for (int x = 0; x < wide; ++x) {
-      const auto at = [&](int column) { return pixels[y * wide + (column + wide) % wide]; };
-      const lab before = at(x - 1), here = at(x), after = at(x + 1);
-      out.step = std::max(out.step, apart(here, after));
-      lab middle{};
-      for (int i = 0; i < 3; ++i)
-        middle[i] = (before[i] + after[i]) / 2;
-      out.bend = std::max(out.bend, 2 * apart(here, middle));
+      const double hue = color_field::hue_at((x + 0.5) / wide);
+      double& most = hue > 235 && hue < 290 ? out.blue : y < 8 ? out.near_white : out.elsewhere;
+      most = std::max(most, apart(pixels[y * wide + x], pixels[y * wide + (x + 1) % wide]));
     }
   return out;
 }
 } // namespace
 
 // A column is 1.4 px of the page at its widest. sRGB's own limit has a step of 0.05 beside pure
-// blue, which a person saw as an edge.
-TEST_CASE("field: no row has an edge, on either screen and at any strength") {
+// blue, which a person saw as an edge. Beside yellow, in a row or two, its limit falls fast, too;
+// there the field is as bright as the screen, and nobody has seen an edge.
+TEST_CASE("field: no row jumps in the blues, or anywhere, on either screen") {
   const auto field = std::make_unique<color_field>();
   for (const screen on : {screen::srgb, screen::p3})
     for (const double strength : {1.0, 0.75, 0.5, 0.25}) {
-      const roughness found = roughest(drawn(*field, on, strength));
-      CHECK(found.step < 0.014);
-      CHECK(found.bend < 0.012); // 0.007 of it is the rounding to 8 bits
+      const jumps found = largest(drawn(*field, on, strength));
+      CHECK(found.blue < 0.012);
+      CHECK(found.elsewhere < 0.022);
+      CHECK(found.near_white < 0.045);
     }
 }
 
-TEST_CASE("field: it is as vivid as the screen, blue too") {
+TEST_CASE("field: each hue is as strong as the screen has it, but beside blue and at green") {
   const auto field = std::make_unique<color_field>();
-  for (const screen on : {screen::srgb, screen::p3}) {
-    double sum = 0, most = 0, bluest = 0;
-    int places = 0;
-    for (int y = 0; y < high; ++y)
-      for (int x = 0; x < wide; x += 5) {
+  for (const screen on : {screen::srgb, screen::p3})
+    for (int hue = 0; hue < 360; ++hue) {
+      double strongest = 0, most = 0;
+      for (int y = 0; y < high; ++y) {
         const double lightness = color_field::lightness_at((y + 0.5) / high);
-        const double hue = color_field::hue_at((x + 0.5) / wide);
         const double limit = color_field::limit(on, lightness, hue);
         const double edge = field->edge(on, lightness, hue);
-        CHECK(edge <= limit + 0.002); // between two samples it is a straight line
-        sum += edge / limit;
-        ++places;
-        if (hue > 255 && hue < 275) {
-          most = std::max(most, limit);
-          bluest = std::max(bluest, edge);
-        }
+        CHECK(edge <= limit + 1e-9);
+        strongest = std::max(strongest, edge);
+        most = std::max(most, limit);
       }
-    CHECK(sum / places > 0.84);
-    CHECK(bluest > 0.9 * most);
+      const bool blue = hue >= 261 && hue <= 269, green = hue >= 136 && hue <= 148;
+      CHECK(strongest > (blue ? 0.8 : green ? 0.92 : 0.945) * most);
+    }
+}
+
+TEST_CASE("field: the brightest colors of sRGB are in it at their place, to the bit") {
+  const auto field = std::make_unique<color_field>();
+  for (const std::uint32_t code :
+       {0xffff00u, 0xff00ffu, 0x00ffffu, 0xff0000u, 0xff0080u, 0x8000ffu}) {
+    const theme::tone tone = theme::tone_of(theme::hex(code));
+    CHECK_EQ(color_field::nearest(field->color_at(screen::srgb, {tone[2], tone[0], 1})).code, code);
   }
+}
+
+TEST_CASE("field: no hue has more than three times the room of another") {
+  double least = 1, most = 0;
+  for (int hue = 0; hue < 360; ++hue) {
+    const double room = color_field::place_of(hue + 1) - color_field::place_of(hue);
+    least = std::min(least, room);
+    most = std::max(most, room);
+  }
+  CHECK(most <= 3 * least);
 }
 
 TEST_CASE("field: a place and its hue lead to each other, and the hues only rise") {
@@ -172,9 +184,9 @@ TEST_CASE("field: the line where sRGB ends has sRGB on one side of it alone") {
     for (int x = 0; x < wide; x += 3) {
       const double hue = color_field::hue_at((x + 0.5) / wide);
       const double lightness = color_field::lightness_at((y + 0.5) / high);
-      const double chroma = field->color_at(screen::p3, {hue, lightness, 1})[1];
+      const double chroma = field->color_at(screen::p3, {hue, lightness, 0.85})[1];
       const double limit = color_field::limit(screen::srgb, lightness, hue);
-      const double inside = field->inside_srgb(1, x, y);
+      const double inside = field->inside_srgb(0.85, x, y);
       CHECK(std::abs(inside - (limit - chroma)) < 0.003);
       ++(inside < 0 ? out : in);
       CHECK(field->inside_srgb(0.5, x, y) > 0);

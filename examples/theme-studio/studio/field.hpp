@@ -1,12 +1,12 @@
 // The field of colors that a person drags through: the hue runs from left to right, the lightness
 // from the top down, and each place has a strong chroma, or a part of it.
 //
-// How strong depends on the screen. The strongest that sRGB or Display P3 has at a hue and a
-// lightness is no picture to look at: at the hue of pure blue it nearly jumps, and it has creases
-// at red and at green. So the field shows a chroma of its own, its edge: never more than the
-// screen's limit, and without a line anywhere. The hue axis has more room where the limit is
-// steep, so that blue is still blue there. What lies between the edge and the limit is chosen by
-// the strength (`pull`), which goes on to the limit itself.
+// How strong depends on the screen. The strongest chroma that sRGB has at a lightness nearly
+// jumps at the hue of pure blue, and that is seen as an edge in the field. So the field has an
+// edge of its own, never more than the screen's limit: beside pure blue it climbs over some
+// degrees, which have more room on the hue axis, and elsewhere it is the limit, so that every
+// other hue is as bright as the screen has it. What lies between the edge and the limit is
+// chosen by the strength (`pull`), which goes on to the limit itself.
 #pragma once
 
 #include <cstddef>
@@ -66,7 +66,8 @@ public:
 private:
   void fill(screen on) noexcept;
 
-  float edge_[2][high][wide]{};
+  float edge_[2][high][wide]{}; // for each screen, at each sample
+  float soft_[2][high][wide]{}; // the smoothed limit, of which the edge takes a part (edge())
   float srgb_limit_[high][wide]{};
   bool filled_[2]{};
 };

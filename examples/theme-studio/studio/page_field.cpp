@@ -121,7 +121,7 @@ double beyond_at(int which, double strength, double hue, double lightness) {
   constexpr int wide = studio::color_field::wide, high = studio::color_field::high;
   constexpr int half = 34, room = 16; // of the word, and of the text at the bottom
   const double knob_x = place_of(hue) * wide, knob_y = height_of(lightness) * high;
-  double most = 0.004; // less is not worth a word
+  double most = 0.002; // as srgb_line
   int at[2] = {-1, -1};
   for (int y = 12; y < high - room - 8; y += 4)
     for (int x = half; x < wide - half; x += 4) {
@@ -145,18 +145,27 @@ VTR_WASM_EXPORT(srgb_line) unsigned srgb_line(unsigned, double strength) {
   if (shown_on == studio::screen::srgb)
     return answer(out);
   // Marching squares: in each square of samples, a line between the sides that it crosses.
-  constexpr int step = 3;
+  constexpr int step = 2, wide = studio::color_field::wide, high = studio::color_field::high;
   const double drawn = strength < 1 ? strength : 1;
   const auto add_point = [&](double x, double y) {
-    out.add_decimal(x + 0.5, 1).add(" ").add_decimal(y + 0.5, 1);
+    out.add_decimal(x, 1).add(" ").add_decimal(y, 1);
   };
-  // Not in the first rows: near white the two screens differ by less than an eye sees.
-  for (int y = 2 * step; y + step < studio::color_field::high; y += step)
-    for (int x = 0; x + step < studio::color_field::wide; x += step) {
+  // None around a scrap of a few pixels that differ by less than an eye sees.
+  double least = 0;
+  for (int y = 0; y < high; y += step)
+    for (int x = 0; x < wide; x += step)
+      if (const double inside = field.inside_srgb(drawn, x, y); inside < least)
+        least = inside;
+  if (least > -0.002)
+    return answer(out);
+  // To the borders of the field: the hues are a circle, and the last row stands for the border.
+  for (int y = 0; y < high; y += step)
+    for (int x = 0; x < wide; x += step) {
       const int corner[4][2] = {{x, y}, {x + step, y}, {x + step, y + step}, {x, y + step}};
       double inside[4];
       for (int i = 0; i < 4; ++i)
-        inside[i] = field.inside_srgb(drawn, corner[i][0], corner[i][1]);
+        inside[i] = field.inside_srgb(drawn, corner[i][0] % wide,
+                                      corner[i][1] < high ? corner[i][1] : high - 1);
       int found = 0;
       for (int i = 0; i < 4; ++i) {
         const int next = (i + 1) % 4;

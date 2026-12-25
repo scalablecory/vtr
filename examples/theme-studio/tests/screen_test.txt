@@ -1,12 +1,12 @@
 the page asked for the screen: true
 blue from the address: #0000ff, rgb(0, 0, 255)
-at first: display-p3, a line: true, a word: true, a mark: false
+at first: display-p3, a line: true, a word: true, a mark: false, a word for it: false
 typed: #16a34a, rgb(22, 163, 74), true
 beyond: true, said: true, Beyond sRGB: the theme holds HELD, the nearest, true
-on another screen: srgb, a line: false, a word: false, a mark: false
+on another screen: srgb, a line: false, a word: false, a mark: false, a word for it: false
 the color stays: true, true, true
 the strongest is sRGB's: true
-and back: display-p3, a line: true, a word: true, a mark: true
+and back: display-p3, a line: true, a word: true, a mark: true, a word for it: true
 blue typed: #0000ff, true
 blue by the sliders: true
 a key, and one with Shift: 265.1, 265

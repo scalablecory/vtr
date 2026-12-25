@@ -177,8 +177,10 @@ function placeKnob() {
     $(id).style.setProperty("--at", shown);
   });
   const end = module.call("srgb_end", spot.hue, spot.lightness);
-  $("ends").classList.toggle("go-on", end < 0.995);
-  $("ends").style.setProperty("--srgb", end);
+  $("srgb-end").hidden = end >= 0.995;
+  $("srgb-end").style.setProperty("--srgb", end);
+  $("strength").setAttribute("aria-valuetext", `${Math.round(values[2])} percent` +
+    ($("srgb-end").hidden ? "" : `, sRGB ends at ${Math.round(end * 100)}`));
 }
 
 // The field depends on the strength and the screen alone.

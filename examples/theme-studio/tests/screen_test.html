@@ -38,7 +38,8 @@ const set = async (what, value) => {
 const space = () => find("#canvas").getContext("2d").getContextAttributes().colorSpace;
 const knob = () => page.getComputedStyle(find("#knob")).backgroundColor;
 const seen = () => `${space()}, a line: ${find("#srgb-line path").getAttribute("d") !== ""}, ` +
-  `a word: ${!find("#srgb-word").hidden}, a mark: ${find("#ends").classList.contains("go-on")}`;
+  `a word: ${!find("#srgb-word").hidden}, a mark: ${!find("#srgb-end").hidden}, ` +
+  `a word for it: ${/^\d+ percent, sRGB ends at \d+$/.test(find("#strength").getAttribute("aria-valuetext"))}`;
 
 say("the page asked for the screen", screen !== null);
 say("blue from the address", `${find("#hex").value}, ${knob()}`);

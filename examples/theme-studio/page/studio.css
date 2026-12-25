@@ -76,7 +76,9 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 /* The strength where sRGB ends, on a screen that goes on. The thumb's middle stops 11 px from
    either end. */
 .ends { display: flex; flex: 1; position: relative }
-.ends.go-on::after { content: ""; position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
+.srgb-end { position: absolute; top: 2px; bottom: 2px; left: calc(11px + (100% - 22px) * var(--srgb)); width: 2px; margin-left: -1px; background: #fff; box-shadow: 0 0 0 1px #000a; pointer-events: none }
+.srgb-end small { display: none; position: absolute; top: 24px; right: -11px; z-index: 2; white-space: nowrap; padding: 0 7px; border-radius: 8px; background: #000d; color: #fff; font: 11px/18px system-ui, sans-serif }
+.ends:hover small, .ends:focus-within small { display: block }
 /* It has its room always, so that the page does not jump when a part is chosen. */
 .role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-height: 34px; margin-bottom: 9px }
 .role-row .quiet { padding: 4px 11px }
