@@ -58,6 +58,7 @@ changed there: true
 done: the field in sight: false, the part moved by 0, the row: false
 wide again: the row is over the previews: shown
 copied, nothing moves: true
+another color chosen, the chips stay: true, chosen: true
 the bar of the page: fits: true, then does not: true, as wide: true, a bar that takes room: true
 with a fault and a row of colors too long for its place: there: true, true, nothing moves: true
 on a telephone: the buttons stay: true

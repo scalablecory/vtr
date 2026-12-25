@@ -54,7 +54,8 @@ fieldset { border: 0; margin: 0; padding: 0; min-width: 0 }
 .chip:first-child { position: sticky; left: 0; z-index: 1; box-shadow: 0 0 0 7px var(--ground) } /* the way back is always there */
 .chip button { background: none; border: 0; border-radius: 20px; padding: 5px 14px 5px 6px; display: flex; align-items: center; gap: 8px; font-size: 14px }
 .chip i, .harmonies i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px #8886; flex: none }
-.chip [aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent-text); font-weight: 650 }
+/* A ring, and not bold: that is wider, and the colors after it would move. */
+.chip [aria-pressed=true] { box-shadow: 0 0 0 2px var(--accent-text) }
 .chip .off { padding: 0 11px 0 3px; color: var(--text-soft); font-size: 17px }
 .chip small { color: var(--text-soft); font-size: 12.5px; font-weight: 400 }
 
@@ -105,7 +106,7 @@ input[type=range]::-moz-range-thumb { width: 16px; height: 16px; border-radius: 
 .shades { display: flex; flex-wrap: wrap; gap: 6px }
 .shades button { display: flex; align-items: center; gap: 7px; background: none; border: 1px solid var(--border); border-radius: 8px; padding: 4px 11px 4px 6px; font-size: 14px }
 .shades i { width: 18px; height: 18px; border-radius: 5px; box-shadow: inset 0 0 0 1px #8886 }
-.shades [aria-pressed=true] { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text); font-weight: 650 }
+.shades [aria-pressed=true] { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text) }
 
 .recipe { display: grid; gap: 7px; margin-top: 10px }
 .harmonies { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px }

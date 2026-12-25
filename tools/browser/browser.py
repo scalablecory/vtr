@@ -107,7 +107,7 @@ class Tools:
         return True
 
 
-def command(browser, inside, url, shot, size, screen=None, tools=None):
+def command(browser, inside, url, shot, size, screen=None, tools=None, looks=()):
     """The command line that opens URL, with its files in INSIDE, the folder's name to the
     browser. With TOOLS its debugging port is open to this machine and to URL's site alone."""
     slash = '\\' if browser == 'edge' else '/'
@@ -117,7 +117,10 @@ def command(browser, inside, url, shot, size, screen=None, tools=None):
              '--window-size=%d,%d' % size]
     if screen:
         argv.append('--force-color-profile=' + SCREENS[screen])
-    if shot:  # a page that is tested has them, with the room that they take
+    for name, number in (('dark', 0), ('light', 1)):
+        if name in looks:
+            argv.append('--blink-settings=preferredColorScheme=%d' % number)
+    if shot and 'bars' not in looks:  # a tested page has them, with the room that they take
         argv.append('--hide-scrollbars')
     if tools:
         site = '/'.join(url.split('/')[:3])
@@ -127,16 +130,19 @@ def command(browser, inside, url, shot, size, screen=None, tools=None):
     return [*argv, url]
 
 
-def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None, tools=None):
+def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None, tools=None,
+          looks=()):
     """Opens URL and returns True when the page has loaded, or False after TIMEOUT seconds, with
     the browser ended. With SHOT, a path, writes a picture of the page there. SCREEN, a key of
     SCREENS, is what the browser takes its screen for. With TOOLS, a Tools, the visit ends as
-    that says, and there is no picture."""
+    that says, and there is no picture. LOOKS has any of 'light' or 'dark', what the person
+    asked their system for, and 'bars', scroll bars in a picture."""
     with run_folder(browser) as folder:
         inside = said_by(['wslpath', '-w', folder]) if browser == 'edge' else folder
         if tools:
             tools.folder = folder
-        run = subprocess.Popen(command(browser, inside, url, shot, size, screen, tools),
+        run = subprocess.Popen(command(browser, inside, url, shot, size, screen, tools,
+                                       looks),
                                cwd=folder, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL)
         try:
