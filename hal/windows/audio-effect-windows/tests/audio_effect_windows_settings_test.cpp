@@ -319,6 +319,30 @@ TEST_CASE("engine: a missing DLL, one without an effect, and another effect's id
   CHECK(got.is);
 }
 
+TEST_CASE("engine: a DLL with a manifest inside is refused, and vtr_audio_effect makes none") {
+  const auto resources = [](const char* dll) { // of the finished file, without running it
+    const HMODULE file = LoadLibraryExA(dll, nullptr, LOAD_LIBRARY_AS_DATAFILE);
+    REQUIRE(file != nullptr);
+    unsigned kinds = 0;
+    EnumResourceTypesA(
+        file,
+        [](HMODULE, LPSTR, LONG_PTR to) -> BOOL {
+          ++*reinterpret_cast<unsigned*>(to);
+          return TRUE;
+        },
+        reinterpret_cast<LONG_PTR>(&kinds));
+    FreeLibrary(file);
+    return kinds;
+  };
+  CHECK_EQ(resources("night.dll"), 0u);
+  CHECK_EQ(resources("night_with_manifest.dll"), 1u);
+  const auto got = failure_of(engine_error::manifest, [] {
+    const fx::testing::engine engine("night_with_manifest.dll", night::about.id);
+  });
+  CHECK(got.what == kind::invalid_argument);
+  CHECK(got.is);
+}
+
 TEST_CASE("engine: another thread may turn while blocks are processed, without the watch") {
   fx::testing::engine engine("night.dll", night::about.id);
   engine.watch(false);

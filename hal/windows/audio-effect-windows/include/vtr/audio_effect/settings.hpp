@@ -1,15 +1,15 @@
 // The knobs of an effect on one output, for a program that turns them (decision 0254 items 11
 // to 13):
 //
-//   audio_effect::settings<night> settings(store);
+//   audio_effect::settings<night> settings(audio_effect::default_output());
 //   night now = settings.load();
 //   now.hold = 18;
 //   settings.save(now);          // heard at once, if the output plays
 //   settings.set_strength(0.5);
 //   settings.turn_off();         // and on again, it is as strong as it was
 //
-// Windows 11 keeps them for each output, over a restart and an update of Windows. `store` is
-// the interface IAudioSystemEffectsPropertyStore of the output for this effect.
+// Windows 11 keeps them for each output, over a restart and an update of Windows. A test gives
+// the interface IAudioSystemEffectsPropertyStore of its own in place of an output.
 //
 // **Tried only against the store of `testing::engine`**, not against one of Windows.
 #pragma once
@@ -17,6 +17,7 @@
 #include <span>
 #include <vtr/audio_effect/host.hpp>
 #include <vtr/audio_effect/knobs.hpp>
+#include <vtr/audio_effect/output.hpp>
 #include <vtr/audio_effect/settings_error.hpp>
 
 struct IAudioSystemEffectsPropertyStore; // Windows': mmdeviceapi.h
@@ -28,6 +29,8 @@ class stored_settings {
 public:
   stored_settings(IAudioSystemEffectsPropertyStore& store, const std::array<std::uint8_t, 16>& id,
                   std::span<const host::dial> dials) noexcept;
+  stored_settings(const output& of, const std::array<std::uint8_t, 16>& id,
+                  std::span<const host::dial> dials); // output.cpp
   ~stored_settings();
   stored_settings(const stored_settings&) = delete;
   stored_settings& operator=(const stored_settings&) = delete;
@@ -55,6 +58,11 @@ class settings {
 public:
   explicit settings(IAudioSystemEffectsPropertyStore& store) noexcept
       : stored_(store, host::id_of<Effect>(), host::dials_of<Effect>) {}
+  // Of an output of this computer. Throws: `state_conflict` (`output_error::not_installed`,
+  // `gone`; `settings_error::no_right`), `io_failure` (`settings_error::store`,
+  // `output_error::untold`), `std::bad_alloc`.
+  explicit settings(const output& of)
+      : stored_(of, host::id_of<Effect>(), host::dials_of<Effect>) {}
 
   [[nodiscard]] Effect load() const { return all().knobs; }
   void save(const Effect& to) {

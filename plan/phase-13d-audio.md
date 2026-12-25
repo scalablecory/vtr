@@ -236,15 +236,16 @@ the owner.
             takes an effect pack that is not Microsoft's, whether a pack may hold an EFX,
             and which signature the engine asks for. The record has the experiment as a
             list of steps, and what we do in each outcome.
-- [ ] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
+- [x] The adapter, in our own process: `audio-effect` (an effect with knobs, without an
       operating system) and `audio-effect-windows` (the object, the DLL's CMake call),
       with Contour's DLL in `examples/contour-windows`. `IAudioProcessingObject`,
       `IAudioProcessingObjectConfiguration`, `IAudioProcessingObjectRT`,
       `IAudioSystemEffects3` and `IAudioProcessingObjectNotifications`, with the class
       factory. What holds:
       - The real-time call takes no lock, allocates nothing, waits for nothing and touches
-        no pageable memory, code included. The chain's storage is taken when the format is
-        locked. `contour` allocates nothing already.
+        no pageable memory: the chain, the object and the DLL are locked while a format is,
+        and where Windows refuses that, the log says so. The chain's storage is taken when
+        the format is locked. `contour` allocates nothing already.
       - No exception leaves a COM method: a failure is an `HRESULT`, and an audio thread
         that cannot go on passes the sound through unchanged. Windows turns effects off for
         an output after ten failures, so a refusal is told apart from a fault.
@@ -254,10 +255,11 @@ the owner.
         the vendor's effects off too (decision 0254 item 7).
       - Silent buffers, the delay that the chain adds (none for `contour` alone), and the
         end of a tail are reported as the engine expects.
-      - [ ] What the adversarial review of 2026-12-25 found (`AEW-01` to `09` and `12` to
-            `16` in `plan/reviews/2026-12-25-audio-effect-windows.md`), before the virtual
-            machine: until then the first statement above is not met (the effect's object is
-            on the unlocked heap), and the DLL has a manifest, with which Windows refuses it.
+      - [x] What the adversarial review of 2026-12-25 found
+            (`plan/reviews/2026-12-25-audio-effect-windows.md`): AEW-01 to AEW-09 and AEW-13
+            to AEW-15 fixed, each with a test. AEW-12 (`Reset` keeps the tail) stays, with
+            its reason under the README's hazards. Of AEW-16, off needs no memory for a
+            chain any more, and the rest are hazards there too.
       - [ ] Windows' own engine has not called it yet. What it asks beyond Microsoft's
             reference is not known.
       - [ ] An effect that began with a setting that it cannot have stays off until the
@@ -270,18 +272,23 @@ the owner.
       a command-line program that sets them comes first.
       - [x] The knobs, the strength, on and off, from the store's interface to the audio
             thread, and `settings<Effect>` for a program, against a store of the test's.
-      - [ ] `default_output()`, which gives a program the store of a real output, and
-            whether a program without administrator rights may write there.
-      - [ ] The command-line program.
+      - [x] `default_output()`, `outputs()` and `installed()`: the outputs of a computer,
+            read only, for `settings`.
+      - [ ] The store of a real output has not been opened: it needs the installed effect.
+            With it, whether a program without administrator rights may write there.
+      - [x] The command-line program, `contour.exe`: `status`, the knobs, strength, on and
+            off, for an output by its name. It installs nothing.
+      - [ ] `contour install` and `contour remove` (decision 0254 items 17 and 18), after
+            the experiment on the virtual machine.
       - [ ] The limiter: decided by a recording of Windows' own (decision 0254 item 10).
-- [ ] Tests that need no installed driver: `testing::engine`, which loads the DLL
+- [x] Tests that need no installed driver: `testing::engine`, which loads the DLL
       and calls it as the audio engine does (formats asked and refused, lock, blocks of
       every size, silence, settings changed between blocks, unlock, release in any order),
-      with a trap for every call to Windows on the audio call, and its output equal to the
-      bit to the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
-      - [ ] The trap sees the calls that the DLL imports, and not one through an interface
-            of the engine; two buffers, invalid blocks and time stamps are not watched
-            (`AEW-10`, `AEW-11`).
+      with a trap for calls to Windows on the audio call, and its output equal to the bit to
+      the same chain run by `audio`. The cost of a 10 ms block as a benchmark.
+      - [x] The trap sees the calls that the DLL imports and those through an object of the
+            engine's, for two buffers, invalid blocks and time stamps too (`AEW-10`,
+            `AEW-11`). What it cannot see is in the README.
       - [ ] `audio_effect_bench` and `audio_effect_windows_bench` on a quiet machine:
             their numbers in the READMEs, with those of Contour's block.
 - [ ] The installed test on a Windows 11 virtual machine with a sound device, before any
@@ -289,7 +296,8 @@ the owner.
       the output as it was. The removal is written and tested before the installation.
 - [ ] A usage guide: a listener's program in one page, and "your own effect" in another.
       - [x] "Your own effect": the guides of `audio-effect` and `audio-effect-windows`.
-      - [ ] The listener's, with the program that installs.
+      - [x] The listener's as a draft, in the README of `examples/contour-windows`.
+      - [ ] The listener's, true: with the program that installs, and tried in Windows.
 
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights, and is only for after the virtual machine); Microsoft's signature,

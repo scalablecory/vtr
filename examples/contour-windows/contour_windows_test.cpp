@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
+#include <utility>
 #include <vector>
 #include <vtr/audio/chain.hpp>
 #include <vtr/audio_effect/settings.hpp>
@@ -91,6 +93,46 @@ TEST_CASE("contour: every corner of the knobs is taken, at each rate of a sound 
         }
     CHECK_EQ(through.log().size(), lines); // a refusal would be there
   }
+}
+
+TEST_CASE("contour: after 10 ms of rubbish it is below full scale again in a tenth of a second") {
+  // The loudest samples that still count, without and with those that do not.
+  constexpr float whole = std::numeric_limits<float>::max(),
+                  none = std::numeric_limits<float>::quiet_NaN();
+  for (const bool hold : {false, true})
+    for (const auto& [even, odd] :
+         {std::pair{64.0F, 64.0F}, std::pair{64.0F, -64.0F}, std::pair{64.0F, 1e10F},
+          std::pair{-whole, 64.0F}, std::pair{none, 64.0F}}) {
+      engine hit = contour(), steady = contour();
+      for (engine* each : {&hit, &steady}) {
+        settings<contour_effect>(each->store()).save({.bass = 5.5, .treble = 6.4, .hold = hold});
+        each->start({.rate = 48000, .channels = 2});
+      }
+      std::vector<float> bits(960);
+      for (std::size_t i = 0; i < bits.size(); ++i)
+        bits[i] = i / 2 % 2 == 0 ? even : odd;
+      hit.process(bits);
+      std::vector<float> nothing(960);
+      steady.process(nothing);
+      std::size_t loud = 0, other = 0; // frames until it is below full scale, and as undisturbed
+      for (std::size_t block = 0; block < 200; ++block) {
+        std::vector<float> a(960);
+        for (std::size_t i = 0; i < a.size(); ++i)
+          a[i] = 0.1F * std::sin(0.05F * static_cast<float>(block * 480 + i / 2));
+        auto b = a;
+        hit.process(a);
+        steady.process(b);
+        for (std::size_t i = 0; i < a.size(); ++i) {
+          if (std::fabs(a[i]) > 1)
+            loud = block * 480 + i / 2 + 1;
+          if (std::fabs(a[i] - b[i]) > 0.01F)
+            other = block * 480 + i / 2 + 1;
+        }
+      }
+      CHECK(loud > 0); // so the block did reach the filters
+      CHECK(loud < 4800);
+      CHECK(other < (hold ? 72000u : 28800u)); // what holds the bass back lets go slowly
+    }
 }
 
 TEST_CASE("contour: the bass channel of 5.1 is treated as the others are") {
