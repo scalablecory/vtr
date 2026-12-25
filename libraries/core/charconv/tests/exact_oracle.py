@@ -6,7 +6,8 @@ random texts and the overflow edge; format_double's round trip and shortness (as
 significant digits as Python's repr, dtoa's shortest, and as near); format_fixed's
 digits, ties to even.
 
-    exact_oracle.py PROBE   (PROBE: charconv_exact_probe.cpp built against charconv)
+    exact_oracle.py [EMULATOR...] PROBE
+        PROBE: charconv_exact_probe.cpp built against charconv; EMULATOR: what runs it
 
 Prints a count line per conversion and exits 1 on any mismatch. The ctest test
 `charconv_exact_oracle` runs it.
@@ -28,7 +29,7 @@ bits_value = exact.bits_value
 
 
 def run(probe, lines):
-    out = subprocess.run([probe], input="\n".join(lines) + "\n", capture_output=True,
+    out = subprocess.run(probe, input="\n".join(lines) + "\n", capture_output=True,
                          text=True, check=True).stdout.splitlines()
     assert len(out) == len(lines), (len(out), len(lines))
     return out
@@ -151,7 +152,7 @@ def check_fixed(probe, rng):
 
 
 def main():
-    probe = sys.argv[1]
+    probe = sys.argv[1:]
     rng = random.Random(20261215)
     bad = check_reads(probe, rng) + check_formats(probe, rng) + check_fixed(probe, rng)
     return 1 if bad else 0
