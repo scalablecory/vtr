@@ -182,6 +182,9 @@ say("a telephone, no part chosen", `the field in sight: ${inSight("#field")}, as
 await choose(lastPart);
 await settled();
 say("a part chosen at the top", `in sight: ${["#field", "#strength", "#hex", "#where", "#part-done", lastPart].every(inSight)}, below what stays: ${placeOf(lastPart).top >= placeOf("#mover").bottom}`);
+const small = placeOf("#hue").width < 2 || page.getComputedStyle(find("#hue").parentElement).position === "absolute";
+find("#hue").focus();
+say("the hue for a screen reader", `out of sight: ${small}, with the focus: ${page.document.activeElement.id}, in sight: ${inSight("#hue") && page.getComputedStyle(find("#hue").parentElement).position !== "absolute"}`);
 await type("#hex", "#0369a1");
 say("changed there", await has(".with(theme::dark, second, 0x0369a1)"));
 find(lastPart).scrollIntoView({ block: "center" });

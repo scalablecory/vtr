@@ -238,7 +238,10 @@ aside { grid-area: aside; min-width: 0 }
   .recipe { margin: 0 }
   .mover .role-row { margin: 9px 0 0 }
   .mover.stays { position: sticky; top: 0; z-index: 3; margin: 0 -24px; padding: 10px 24px; background: var(--ground); border-bottom: 1px solid var(--border); box-shadow: 0 8px 18px -8px #0006 }
-  .stays .chips, .stays .in-field { display: none }
+  .stays .chips { display: none }
+  /* A screen reader moves a slider in one direction, so the field alone is not enough for it:
+     these two are there, and in sight while they have the focus. */
+  .stays .in-field:not(:focus-within) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%) }
   .stays canvas { height: 104px }
   .stays .shades { flex: 1 0 100%; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: -2px; padding: 2px }
   .stays .shades button { flex: none }

@@ -37,6 +37,7 @@ a note lends its eyes: true, 2, Now, green-blind
 and takes them back: true, 0
 a telephone, no part chosen: the field in sight: false, as wide as the window: true
 a part chosen at the top: in sight: true, below what stays: true
+the hue for a screen reader: out of sight: true, with the focus: hue, in sight: true
 changed there: true
 done: the field in sight: false, the part moved by 0, the row: false
 wide again: the row is over the previews: shown
