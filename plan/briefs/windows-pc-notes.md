@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
+  hand-written `switch` over the path's characters". The matcher goes by path segment: a
+  trie with one function for each node, which compares its literal children one after the
+  other. The website says it that way; the showcase's sentence is yours to change.
 - **What a program says when it fails** (decision 0257, landed but for item 9):
   `vtr::throw_trace::print(e)` gives files, lines, causes and tasks on Linux, on Windows and
   in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`

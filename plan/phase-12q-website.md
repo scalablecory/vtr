@@ -152,4 +152,18 @@ Claude's reading:
   riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
   the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
 
-**Reached when** both parts' items are done and the owner has what they need to turn it on.
+## Part 3: what the owner asked for next (2026-12-25)
+
+- [ ] The routes: "the github pages site --- lets show the routes in another section, noting
+  how they decompose into an efficient trie at compile time". A section of the first page:
+  hello-web's routes and the compiler's own trie of them.
+- [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
+  .wav file and it outputs a .wav with contour applied. all client-side with wasm."
+  Claude's reading: the file never leaves the browser; the result is what
+  `examples/contour-wav` writes for the same settings; a whole album's file works without
+  a copy of it in memory; the knobs are Contour's own.
+- [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
+  pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
+  handler throws, and not only its picture here; the text version for `curl` stays.
+
+**Reached when** the parts' items are done and the owner has what they need to turn it on.
