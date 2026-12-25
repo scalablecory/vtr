@@ -21,7 +21,8 @@ use `measure`.
 | uProf's own counters (`assess`, `cpi`) | Refused, elevated too: it looks whether the Windows feature `VirtualMachinePlatform`, which WSL2 needs, is on |
 
 Do not turn WSL2 off, change boot settings, or patch uProf to get more: those are the
-owner's to decide.
+owner's to decide. "What the hypervisor takes away", below, has the reasons and the ways
+round.
 
 1. Run `doctor`. It says whether the counter runner is installed. Never run an
    `AMDuProfCLI.exe` subcommand with `-h` from WSL: it waits for a key. Its help is in the
@@ -74,7 +75,38 @@ counts, those of one iteration (`/op`) and their ratios.
 - `--counter NAME`, up to six times, counts others: `wpr.exe -pmcsources` lists the names.
   They are Windows' names, and which event of the processor each one is, is not
   documented: `DcacheMisses` need not be what a uProf or `perf` table calls that.
-- To find which function misses, count two benchmarks that differ in it.
+- To find which function misses, count two benchmarks that differ in it, or sample the
+  Linux build (below).
+
+## What the hypervisor takes away
+
+The program profiled is an ordinary Windows process on the host, not in WSL2 and not in a
+VM. It is limited all the same: with WSL2 or Hyper-V on, the hypervisor starts below
+Windows, which is then its root partition. `wsl --shutdown` changes nothing, since the
+hypervisor stays until a restart without it.
+
+| Of the processor (Zen 3) | Windows host | WSL2 (Linux builds) |
+|---|---|---|
+| Core counters, whole program | `--counters`: Windows' generic names | Any AMD event by its code, through `perf_event_open` |
+| Core counter samples, so counts by function | None came | Work: 1684 samples of 1.68e9 instructions at one per million |
+| IBS: samples of single instructions, with load latency and the cache that answered | uProf lists "No" | No `ibs` device |
+| L3 and data fabric counters | uProf lists "No" | Not tried |
+
+Ways to more, the cheapest first:
+
+1. **Count or sample the Linux build in WSL2.** A raw event (type 4) has the event in bits
+   0 to 7 and its unit mask in bits 8 to 15: `0x4843` is PMCx043, fills of the data cache,
+   from memory only. PMCx076, 0C0, 0C3, 029 and 043 counted there on 2026-12-24. No tool of
+   the tree does this yet, and code that only Windows runs is out of its reach.
+2. **Give Windows AMD's own events for `--counters`.** Microsoft documents extra counters
+   under a key for each processor model in the registry ("Recording Hardware Performance
+   (PMU) Events", Windows Performance Toolkit). Not tried here; it changes the machine's
+   registry, so ask the owner. It would name events exactly, and still not give functions.
+3. **WSL2 and Hyper-V off for a session,** which the owner decides: a restart each way, and
+   no WSL or VM meanwhile. It should bring all of it back. uProf looks at the feature
+   `VirtualMachinePlatform` and not at the hypervisor, so stopping only the hypervisor at
+   boot may not satisfy it. Not tried.
+4. **Linux started on the bare machine,** for Linux builds: `perf` with IBS. Not tried.
 
 ## The runner
 
