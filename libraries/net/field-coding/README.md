@@ -11,8 +11,8 @@ depends only on `core`, allocates nothing and knows no table or field section: t
 its callers'. [USAGE.md](USAGE.md) shows it in use.
 
 - `writer`: integers and texts one after another into a span that nothing leaves, all or
-  nothing, with the size that a second try needs. `read_text`: a text read into the
-  caller's room, whole or refused.
+  nothing, with the size that a second try needs. `read_integer` and `read_text`: the same
+  read one after another, a text into the caller's room, whole or refused.
 - Prefix integers with a 1- to 8-bit prefix, at HPACK's width (32 bits, at most five
   continuation octets) and QPACK's (62 bits, at most nine), refusing longer ones.
 - The Huffman code both ways: encoding constexpr (for field sections prepared at compile
@@ -21,10 +21,11 @@ its callers'. [USAGE.md](USAGE.md) shows it in use.
   or 3 in QPACK), coded when Huffman is no longer, optionally lowercased on the way out;
   the bits above H are the caller's, ORed in after.
 
-API: `vtr/field_coding/writer.hpp` (`writer`, `string_options`, `read_text`,
-`text_error`), and what it is over: `vtr/field_coding/integer.hpp` (`encode_integer`,
-`decode_integer`, `integer_size`), `vtr/field_coding/huffman.hpp` (`huffman_encode`,
-`huffman_decode`, `encode_string`, `read_string`, `decode_string`).
+API: `vtr/field_coding/writer.hpp` (`writer`, `string_options`, `read_integer`,
+`read_text`, `text_error`, `describe`), and what it is over:
+`vtr/field_coding/integer.hpp` (`encode_integer`, `decode_integer`, `integer_size`),
+`vtr/field_coding/huffman.hpp` (`huffman_encode`, `huffman_decode`, `encode_string`,
+`read_string`, `decode_string`).
 
 ```cpp
 std::byte room[64];
@@ -55,8 +56,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc7541.md`, `rfc9204.m
 - `include/vtr/field_coding/huffman.hpp`: the Huffman table, `lower`, `equal_lower`, the
   Huffman encoder, string literals (`string_size`, `encode_string`, `string_ref`,
   `read_string`, `decode_string`).
-- `include/vtr/field_coding/writer.hpp`: `writer`, `string_options`, `read_text`,
-  `text_error`.
+- `include/vtr/field_coding/writer.hpp`: `writer`, `string_options`, `read_integer`,
+  `read_text`, `text_error`, `describe`.
 - `src/huffman.cpp`: the Huffman decoder: a 512-byte table for the codes of up to 8 bits,
   a search by length for the rest.
 
@@ -74,8 +75,9 @@ Nothing throws, and every function is `noexcept`. A malformed input is a value,
 sends as often as it likes (decision 0096 item 4.3), and its callers map it to their own
 protocol's error. `read_text`'s is `text_error`: `broken`, or `too_long` for a whole text
 that is longer than the room. A `writer` that was given more than fits keeps that until
-the end (`fits()`). A prefix, bits or a value that a `writer` cannot write are the
-program's mistake and panic; the encoders below it do not look. There is no conversion
+the end (`fits()`). A prefix, bits or a value that a `writer` cannot write, and a prefix
+that `read_integer` or `read_text` cannot read, are the program's mistake and panic; the
+calls below them do not look. There is no conversion
 boundary.
 
 ## Limits and frames
@@ -89,8 +91,9 @@ coroutines.
 - The encoders write to a pointer and check no room: `integer_size` and `string_size`,
   with the same prefix and flags, say how much they need. `writer` checks.
 - An integer's prefix is the caller's to keep at 1 to 8 bits, with the bits of `high`
-  above it: neither is checked, and a wrong one gives a wrong value, not an error. (A
-  literal's prefix is checked when it compiles.)
+  above it: `encode_integer`, `integer_size` and `decode_integer` check neither, and a
+  wrong one gives a wrong value, not an error. `writer` and `read_integer` check. (The
+  prefix of `encode_string` and `read_string` is checked when it compiles.)
 - `encode_integer` writes a 64-bit value past 2^62 - 1, which `decode_integer` refuses.
 - `read_string` returns a view into its input, which has to stay until `decode_string`; it
   reads the length at the 32-bit width, for QPACK too.
@@ -111,13 +114,14 @@ coroutines.
   after 0 to 13 short codes against a bit-by-bit decoder (`fuzz/huffman_reference.hpp`),
   outputs too short by any amount, literals with the H bit above 7-, 5- and 3-bit
   prefixes.
-- `field_coding_writer_test` (7 cases): the RFC's octets through `writer`, also while
+- `field_coding_writer_test` (9 cases): the RFC's octets through `writer`, also while
   compiling; every size of span, one octet short included; no hole after a miss; panics;
-  and `read_text` on texts that are whole, broken and too long.
+  `read_text` on texts that are whole, broken and too long; and `read_integer` at both
+  widths, cut, too large and past the end.
 - `field_coding_huffman_fuzz`: Huffman decoding agrees with the bit-by-bit decoder (inputs
   of up to 256 octets) and re-encodes to the same octets, integers at both widths
   re-encode to what they decode, the wider width reads what the narrower does, and
-  `writer` and `read_text` agree with the calls below them.
+  `writer`, `read_integer` and `read_text` agree with the calls below them.
 - `http2_hpack_test` and the hpack-test-case corpus exercise them through HPACK.
 - The guide's examples, `field_coding_first_runs` and `field_coding_write_runs`: octets of
   RFC 7541's C.4.1, C.4.3 and C.6.1 read and written.

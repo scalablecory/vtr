@@ -105,6 +105,15 @@ struct texts {
                    json::at_most(2, json::or_default(&texts::list)));
 };
 
+// A struct that says nothing itself.
+struct range {
+  int low = 0;
+  int high = 9;
+};
+constexpr auto json_fields(json::type_t<range>) {
+  return json::members(json::or_default(&range::low, &range::high));
+}
+
 // As a program makes them: the memory is in the member's initializer.
 std::pmr::memory_resource* lines_memory = std::pmr::null_memory_resource();
 struct kept_lines {
@@ -267,6 +276,14 @@ TEST_CASE("json-containers: members takes each member as one, whatever it is mad
            R"({"three":[1,2,3],"name":"n","inside":{"path":"/p","skip":[]},"view":"","after":4})");
 }
 
+TEST_CASE("json-containers: a struct is described by all its members from outside, too") {
+  const auto got = json::read<range>(R"({"low":-3})");
+  REQUIRE(got.has_value());
+  CHECK_EQ(got->low, -3);
+  CHECK_EQ(got->high, 9);
+  CHECK(json::to_text(*got) == R"({"low":-3,"high":9})");
+}
+
 TEST_CASE("json-containers: which types are read, written and own what they hold") {
   CHECK(json::readable<std::vector<folder>>);
   CHECK(json::readable<std::map<std::string, std::vector<double>>>);
@@ -285,7 +302,14 @@ TEST_CASE("json-containers: which types are read, written and own what they hold
   CHECK(!json::owning<mixed>);
   CHECK(!json::owning<std::vector<std::optional<std::string_view>>>);
   CHECK(json::reads_without_throw<std::span<const int>>);
+  CHECK(json::reads_without_throw<range>);
   CHECK(!json::reads_without_throw<std::optional<std::string>>);
+  // The text of a loop has to stay, whether it is const or not.
+  using numbers = json::each<int>;
+  CHECK(!std::is_constructible_v<numbers, std::string>);
+  CHECK(!std::is_constructible_v<numbers, const std::string>);
+  CHECK(std::is_constructible_v<numbers, const std::string&>);
+  CHECK(std::is_constructible_v<numbers, std::string&>);
   CHECK_EQ(json::depth<settings>, 4u); // folders, a folder, skip
   CHECK_EQ((json::depth<std::map<std::string, std::vector<int>>>), 2u);
 }

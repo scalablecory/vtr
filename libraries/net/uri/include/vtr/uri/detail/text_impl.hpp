@@ -70,8 +70,7 @@ inline std::optional<std::string> resolve_same_origin(std::string_view home,
   return whole && stays_on(home, *whole) ? normalize(*whole) : std::nullopt;
 }
 
-inline std::string with_query(std::string_view address,
-                              std::initializer_list<parameter> parameters) {
+inline std::string with_query(std::string_view address, std::span<const parameter> parameters) {
   const auto parts = parse(address);
   if (!parts)
     detail::raise_no_address();
@@ -100,8 +99,7 @@ inline std::string with_query(std::string_view address,
   return out;
 }
 
-inline std::string with_path(std::string_view address,
-                             std::initializer_list<std::string_view> names) {
+inline std::string with_path(std::string_view address, std::span<const std::string_view> names) {
   const auto parts = parse(address);
   if (!parts)
     detail::raise_no_address();
@@ -110,7 +108,7 @@ inline std::string with_path(std::string_view address,
   bool divided = parts->path.ends_with('/') || (parts->path.empty() && !parts->has_authority);
   for (const std::string_view name : names) {
     if (name.empty() || name == "." || name == "..")
-      detail::raise_no_address();
+      vtr::raise<vtr::invalid_argument>(vtr::errc::invalid_argument);
     if (!divided)
       out += '/';
     detail::append_encoded(out, name);
@@ -141,7 +139,7 @@ inline std::string shown_before(std::string_view link, std::size_t offset) {
     const std::size_t slashes = link.find("//");
     const std::size_t delim = link.find_first_of(":/?#");
     const bool has_authority = slashes != std::string_view::npos && slashes < at &&
-                               (delim == slashes || (delim + 1 == slashes && link[delim] == ':'));
+                               (slashes == 0 || (delim + 1 == slashes && link[delim] == ':'));
     out = link.substr(0, has_authority ? slashes + 2 : 0);
     if (offset < out.size()) {
       out.resize(offset);

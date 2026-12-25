@@ -10,6 +10,7 @@
 
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vtr/core/failure.hpp>
@@ -51,14 +52,23 @@ struct parameter {
 // Throws: `malformed_data` (`malformed`) when `address` is no address. For one that a stranger
 // wrote, ask `parse` first.
 [[nodiscard]] std::string with_query(std::string_view address,
-                                     std::initializer_list<parameter> parameters);
+                                     std::span<const parameter> parameters);
+[[nodiscard]] inline std::string with_query(std::string_view address,
+                                            std::initializer_list<parameter> parameters) {
+  return with_query(address, std::span(parameters.begin(), parameters.size()));
+}
 
 // `address` with `names` behind its path, each one step of it: a "/" in a name is "%2F". The
 // query and the "#place" stay.
-// Throws: `malformed_data` (`malformed`) when `address` is no address, and for a name that is
-// empty, "." or "..": a browser takes "%2E%2E" as a step up too, so no address can hold it.
+// Throws: `malformed_data` (`malformed`) when `address` is no address; `invalid_argument`
+// (`invalid_argument`) for a name that is empty, "." or "..": a browser takes "%2E%2E" as a
+// step up too, so no address can hold it.
 [[nodiscard]] std::string with_path(std::string_view address,
-                                    std::initializer_list<std::string_view> names);
+                                    std::span<const std::string_view> names);
+[[nodiscard]] inline std::string with_path(std::string_view address,
+                                           std::initializer_list<std::string_view> names) {
+  return with_path(address, std::span(names.begin(), names.size()));
+}
 
 // The parameters of a query, or of a body that a browser's form sent, with their values
 // decoded: a '+' is a space.

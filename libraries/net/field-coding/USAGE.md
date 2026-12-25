@@ -52,17 +52,16 @@ bool print_headers(std::span<const std::byte> in) {
     const bool whole = (first & 0x80) != 0; // 1xxxxxxx: the number of a name and a value
     if (!whole && (first & 0x40) == 0)      // 01xxxxxx: the number of a name, then a value
       return false;
-    const auto number = fc::decode_integer(in.subspan(at), whole ? 7 : 6);
-    if (!number || number->value == 0 || number->value > std::size(known))
+    const auto number = fc::read_integer(in, at, whole ? 7 : 6); // moves `at` behind it
+    if (!number || *number == 0 || *number > std::size(known))
       return false;
-    at += number->used;
-    const header& found = known[number->value - 1];
+    const header& found = known[*number - 1];
     if (whole) {
       std::println("{} = {}", found.name, found.value);
       continue;
     }
     char room[256];
-    const auto value = fc::read_text(in, at, room); // moves `at` behind it
+    const auto value = fc::read_text(in, at, room);
     if (!value)
       return false;
     if (std::ranges::any_of(*value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))
@@ -101,22 +100,24 @@ broken
 Four headers in 17 bytes: three are only a number each, and one is a number and a text.
 
 - **A number begins in the last bits of a byte.** The bits before them say what it belongs
-  to, and are yours to look at. `decode_integer(bytes, 7)` takes the last 7 bits, and more
-  bytes when the number is too large for them. `value` is the number, and `used` how many
-  bytes it took.
+  to, and are yours to look at. `read_integer(in, at, 7)` takes the last 7 bits, and more
+  bytes when the number is too large for them, and moves `at`, a `std::size_t`, behind it.
 - **A text is its length, its bytes, and one bit that says whether they are packed.**
-  `read_text` puts it unpacked into `room` and moves `at`, a `std::size_t`, behind it. The
-  result is a view into `room`: use it before you read the next text into that.
-- **When there is no text for you, there is an error, and never half of it.**
-  `text_error::too_long` is a good text that is longer than `room`; `at` is behind it, so
-  you can leave it out and go on. After `text_error::broken` nothing that follows can be
-  read. `fc::describe` has a text for both.
+  `read_text` puts it unpacked into `room` and moves `at`, too. The result is a view into
+  `room`: use it before you read the next text into that.
+- **When there is no text for you, there is an error,** and what is then in `room` is of
+  no use. `text_error::too_long` is a good text that is longer than `room`; `at` is behind
+  it, so you can leave it out and go on. After `text_error::broken`, or any error of a
+  number, nothing that follows can be read. `fc::describe(number.error())` says why in
+  words, for both.
 
 Bytes that end between two headers are not broken, only fewer headers, as you see. The
 frame around them says how long they have to be.
 
-A program like this one cannot read what any peer sends: it leaves out 54 of the 61 known
-headers, and the table that grows with the connection.
+A program like this one cannot read what any peer sends. It leaves out 54 of the 61 known
+headers, names that are sent as a text, headers that are not to be kept (`0000xxxx` and
+`0001xxxx`, as the next section writes them), the table that grows with the connection,
+and changes of its size (`001xxxxx`).
 
 Link `vtr::field-coding`. `<vtr/field_coding/writer.hpp>` has all that this page uses.
 
@@ -179,10 +180,11 @@ std::span<const std::byte> write_named_h3(std::span<std::byte> room, std::string
 ```
 
 The bit above the prefix is the text's own and says whether it is packed, so `.bits` are
-the ones above that. To read such a text, `fc::read_text<3>(in, at, room)`. The numbers of
-the known names are others than in HTTP/2, and begin at 0. A block of headers in HTTP/3
-begins with two bytes more, which are both zero as long as you do not use the table of the
-connection.
+the ones above that. To read such a text, `fc::read_text(in, at, room, 3)`. The numbers of
+the known names are others than in HTTP/2, and begin at 0; the bits in front of them are
+in [section 4.5 of RFC 9204](https://www.rfc-editor.org/rfc/rfc9204#section-4.5). A block
+of headers in HTTP/3 begins with two bytes more, which are both zero as long as you do not
+use the table of the connection.
 
 ## Make a header while compiling
 
@@ -242,37 +244,41 @@ From its third byte on, the first line is the date in appendix C.6.1 of RFC 7541
 two texts of `custom-key` are those of C.4.3, so this was not only checked against itself.
 Reading is `constexpr` for numbers, and not for texts.
 
-**In a codec where each byte of the program counts,** there are the calls that `writer` is
-made of: `integer_size` and `string_size` for the sizes, `encode_integer` and
+**In a codec where each byte of the program counts,** there are smaller calls beside
+`writer`: `integer_size` and `string_size` for the sizes, `encode_integer` and
 `encode_string` to write. **These write to a pointer and do not check the room,** so the
-sum of the sizes is compared with it first. `read_string` and `decode_string` are the two
-halves of `read_text`; the second gives the whole length also when that is more than the
-room holds. A program with a number and two texts in it was 1.6 to 1.9 KB smaller with
-them, on x86-64 (`-Os`).
+sum of the sizes is compared with it first. `encode_string` leaves the bits in front of a
+text at zero: OR yours into its first byte afterwards. `read_string` finds a text and
+leaves it where it is, and `decode_string` unpacks it, and gives the whole length also
+when that is more than the room holds. A program with a number and two texts in it was 1
+to 2 KB smaller with them, on x86-64 (`-Os`).
 
 ## When it goes wrong
 
-Whatever the bytes are, reading ends. A number gives a `std::expected` with one of three
-errors, which `read_string` has too:
+Whatever the bytes are, reading ends, and never outside of them. A text is `broken` or
+`too_long`, as above. `read_integer`, and the two calls below, say more:
 
-| `field_coding::error` | It means |
-|---|---|
-| `truncated` | the bytes end inside a number or a text |
-| `integer_overflow` | a number too large, or one with more than 5 bytes after the first (9 for 64 bits) |
-| `huffman` | the packed text does not end as it has to, or holds the sign for "end" |
+| `field_coding::error` | From | It means |
+|---|---|---|
+| `truncated` | `read_integer`, `read_string` | the bytes end inside a number or a text, or before it |
+| `integer_overflow` | the same two | a number too large, or one with more than 5 bytes after the first (9 for 64 bits) |
+| `huffman` | `decode_string` | the packed text does not end as it has to, or holds the sign for "end" |
 
-After an error from `read_string`, do not use `at` again.
+After an error from `read_string`, do not use `at` again; `read_integer` leaves it.
 
-**A `writer` ends the program,** as a failed `assert` does, for what can only be a mistake
-in it: a number that is negative or over 2^62 - 1, a prefix outside 1 to 8, or 1 to 7 for
-a text, and bits that lie in the prefix. So check a number that a peer chose before you
-write it. `decode_integer` does not look: a prefix of 0 or 9 gives nonsense.
+**A mistake that only the program can make ends it,** also in a release build: a prefix
+outside 1 to 8, or 1 to 7 for a text; for a `writer` also a number that is negative or
+over 2^62 - 1, and `bits` that are not above the prefix, and for a text not above the bit
+that says whether it is packed. So check a number that a peer chose before you write it.
+The calls under these do not look: with `decode_integer`, a prefix of 0 or 9 gives
+nonsense.
 
-Two things that nobody checks for you:
+Two things to know:
 
-- **Numbers are 32 bits wide, or 64.** `decode_integer` gives a `std::uint32_t`, enough
-  for HTTP/2. HTTP/3 has numbers up to 2^62 - 1, for which there is
-  `decode_integer<std::uint64_t>`; the length of a text is 32 bits there, too.
+- **Numbers are 32 bits wide, or 64.** `read_integer` gives a `std::uint32_t`, enough for
+  HTTP/2, and `integer_overflow` for a larger one. HTTP/3 has numbers up to 2^62 - 1, for
+  which there is `read_integer<std::uint64_t>`; the length of a text is 32 bits there,
+  too.
 - **What the text holds.** A text of n bytes unpacks to up to 1.6 times n characters, and
   those may be any, a line break or a zero byte included. That is why the first program
   looks at them before it prints.
@@ -283,12 +289,13 @@ These are functions from bytes to a value, so a test needs no network. Appendix 
 7541 has whole requests and answers as bytes, with what they mean, and appendix B of RFC
 9204 has shorter pieces for HTTP/3. Then give your reader every beginning of a good
 request, and a good request with each byte changed. It may say no, or give fewer headers,
-others or even the same ones; it must not read past the end, nor run on. AddressSanitizer
-sees the first.
+more, others or even the same ones; it must not read past the end, nor run on. Copy each
+beginning into a `std::vector` of just that size: then AddressSanitizer sees the first,
+which it does not in a part of a longer array.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
 Both codecs of vtr stand on it, and its unpacking was compared with a second, slower one
 that goes bit by bit. It is experimental. Unpacking the 70 characters of a browser's name

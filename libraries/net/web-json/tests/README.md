@@ -13,13 +13,15 @@ The summary is in the component's [README](../README.md#verification).
   and with none, the system synchronized as the clock is (from a step, not past the
   holdover, not on the RTC's time), compared as whole texts (names, units, order, absent
   members); a status too large for the response or holding a NaN is 500.
-- `web_json_containers_test` (10 cases): a body's strings and lists kept after the
+- `web_json_containers_test` (11 cases): a body's strings and lists kept after the
   request; `json::at_most`; each kind of list as a result; a span's elements in the
   request's arena; a full heap answered with 503 and the next request served; `check()`'s
   422 with its pointer, a problem that is not UTF-8, and what `check()` throws; which
-  types are read without a throw; an answer past the room that `ask` has.
+  types are read without a throw; an answer past the room that `ask` has, and the host,
+  type and `Location` of an `ask`.
 - `web_json_refused_*`: a body on a GET route, two bodies on one handler, a `check()` that
-  is not `const`, and `ask` of a coroutine handler do not compile.
+  is not `const`, of another type, or of a member alone, and `ask` of a coroutine handler
+  do not compile.
 - `web_json_fuzz`: any body through a router (201, a 400 problem that reads back, or 413)
   and through `json::read`, an accepted value rewritten and reread to the same text; and a
   body with containers, a span and a `check()` (200, 400 or 422).

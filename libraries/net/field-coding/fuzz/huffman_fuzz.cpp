@@ -100,6 +100,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   if (v32 && (!v64 || v64->value != v32->value))
     __builtin_trap(); // the wider width reads all the narrower one does
 
+  // read_integer agrees with it and moves by what it took.
+  std::size_t behind = 1;
+  const auto same = fc::read_integer(in, behind, prefix);
+  if (same.has_value() != v32.has_value() || behind != (v32 ? 1 + v32->used : 1) ||
+      (v32 && *same != v32->value))
+    __builtin_trap();
+
   // A string literal at each prefix QPACK and HPACK use.
   std::size_t at = 0;
   const auto lit = prefix == 3   ? fc::read_string<3>(rest, at)

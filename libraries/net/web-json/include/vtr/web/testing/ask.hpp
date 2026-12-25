@@ -27,6 +27,13 @@ struct answer {
   int status = 0;
   std::string body;
   std::string content_type;
+  std::string location; // where the new one is, after `web::created(value, location)`
+};
+
+// What `ask` says of the request beside its method, target and body.
+struct ask_options {
+  std::string_view host = "localhost";                // as web::host sees it
+  std::string_view content_type = "application/json"; // "" for none
 };
 
 namespace ask_detail {
@@ -41,11 +48,12 @@ inline constexpr bool answers_later<router<Table, State...>> =
 // from a server that has no further buffer.
 inline constexpr std::uint32_t most_answer = 64 * 1024;
 
-// What `app` answers to a request with this body, which is said to be JSON. `target` is a path,
-// with its query. Throws what the handler throws, which a server would answer with a 500.
+// What `app` answers to a request with this body, which is said to be JSON unless `how` says
+// otherwise. `target` is a path, with its query. Throws what the handler throws, which a server
+// would answer with a 500.
 template <class App>
 [[nodiscard]] answer ask(App& app, std::string_view method, std::string_view target,
-                         std::string_view body = {}) {
+                         std::string_view body = {}, const ask_options& how = {}) {
   static_assert(!ask_detail::answers_later<App>,
                 "web::testing::ask: a handler of this table is a coroutine, whose answer needs an "
                 "executor to come; ask it through a server");
@@ -57,20 +65,24 @@ template <class App>
   std::vector<std::byte> sent(body.size());
   if (!body.empty())
     std::memcpy(sent.data(), body.data(), body.size());
-  const http::field type{"Content-Type", "application/json"};
+  const http::field type{"Content-Type", how.content_type};
   http::request_head head{};
   head.method = method;
   head.target = target;
-  head.host = "localhost";
+  head.host = how.host;
   head.fields = &type;
-  head.field_count = 1;
+  head.field_count = how.content_type.empty() ? 0 : 1;
   const http::request request(head, sent, nullptr, arena);
   lease buffer = buffers.try_acquire(http::response::header_room);
   http::response response(buffer);
   app(request, response);
   const auto bytes = buffer.bytes();
+  std::string_view location;
+  for (const http::field& added : response.added())
+    if (added.name == "Location") // as web::created writes it
+      location = added.value;
   return {response.status, std::string(reinterpret_cast<const char*>(bytes.data()), bytes.size()),
-          std::string(response.content_type)};
+          std::string(response.content_type), std::string(location)};
 }
 
 } // namespace vtr::web::testing

@@ -60,10 +60,11 @@ std::size_t link_header(std::string_view link, vtr::alloc::arena& memory, std::s
   header.integer(0, 4);
   header.string("location", {.lowercase = true});
   header.string(kept ? *kept : home);
-  std::size_t at = 1;
+  std::size_t at = 0;
   char room[16];
+  const auto number = fc::read_integer<std::uint64_t>(header.written(), at, 4);
   const auto back = fc::read_text(header.written(), at, room);
-  return header.needed() + (name ? name->size() : 0) + (back ? back->size() : 0);
+  return header.needed() + (number ? 1 : 0) + (name ? name->size() : 0) + (back ? back->size() : 0);
 }
 } // namespace
 

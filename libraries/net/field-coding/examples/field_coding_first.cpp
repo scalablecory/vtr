@@ -27,17 +27,16 @@ bool print_headers(std::span<const std::byte> in) {
     const bool whole = (first & 0x80) != 0; // 1xxxxxxx: the number of a name and a value
     if (!whole && (first & 0x40) == 0)      // 01xxxxxx: the number of a name, then a value
       return false;
-    const auto number = fc::decode_integer(in.subspan(at), whole ? 7 : 6);
-    if (!number || number->value == 0 || number->value > std::size(known))
+    const auto number = fc::read_integer(in, at, whole ? 7 : 6); // moves `at` behind it
+    if (!number || *number == 0 || *number > std::size(known))
       return false;
-    at += number->used;
-    const header& found = known[number->value - 1];
+    const header& found = known[*number - 1];
     if (whole) {
       std::println("{} = {}", found.name, found.value);
       continue;
     }
     char room[256];
-    const auto value = fc::read_text(in, at, room); // moves `at` behind it
+    const auto value = fc::read_text(in, at, room);
     if (!value)
       return false;
     if (std::ranges::any_of(*value, [](unsigned char c) { return c < 0x20 || c == 0x7f; }))

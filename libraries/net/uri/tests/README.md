@@ -17,7 +17,7 @@ The summary is in the component's [README](../README.md#verification).
   is not "no".
 - `uri_browser_test`: the same table given to `new URL()` in a browser without a window;
   skipped where there is none (Microsoft Edge 159 agreed with every row on 2026-12-25).
-- `uri_text_test` (10 cases): encoding for a path, a query and a form; `with_query` and
+- `uri_text_test` (11 cases): encoding for a path, a query and a form; `with_query` and
   `with_path` with names that hold delimiters, are there already or cannot be in a path;
   the string calls against the arena's; the place of each kind of mistake, and what
   `explain` says, with a name and password never in it.

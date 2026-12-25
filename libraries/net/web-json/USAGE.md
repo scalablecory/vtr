@@ -143,7 +143,9 @@ address of the machine,** so everybody in the network can set your heating.
 
 ## Say what a room is
 
-The API is a file of its own, because the [tests](#testing-your-program) use it, too:
+The API is a file of its own, because the [tests](#testing-your-program) use it, too. It
+includes `<vtr/web/json.hpp>`, `<vtr/web/routes.hpp>` and `<vtr/json/memory.hpp>`, and
+says `namespace json = vtr::json;` and `namespace web = vtr::web;`:
 
 <!-- example: examples/house.hpp#wish -->
 ```cpp
@@ -185,8 +187,10 @@ struct room {
   One that is missing is a 400. So is a name of more than 20 bytes, and an `é` has two.
 - **JSON knows types, not sense.** That 95 degrees is no wish for a room is for `check()`
   to say. You cannot forget to ask it: each function with a `wish` gets one that has
-  passed. It has to return a `std::optional<web::problem>` and be `const`. The two texts
-  in a `problem` are read after `check()` has returned, so use literals.
+  passed. It has to return a `std::optional<web::problem>` and be `const`. **When a body
+  holds a `wish`, or a list of them, give the body a `check()` that asks theirs;** without
+  one it does not compile. The two texts in a `problem` are read after `check()` has
+  returned, so use literals.
 
 And this is what the rooms can do:
 
@@ -234,15 +238,17 @@ using house_api = web::routes<web::get<"/rooms", all_rooms>, web::get<"/rooms/{i
 ```
 
 - **A parameter that is such a struct is read from the body.** A function can have one,
-  for POST, PUT and PATCH. `house&` is your own object, and `id` comes from the `{id}` in
-  the path. Where they stand among the parameters does not matter. With two `{...}` in a
-  path, the first goes to the first parameter that is a number or a `std::string_view`,
-  whatever the names are.
+  for POST, PUT and PATCH. A body that is itself a list, `[...]`, cannot be read: give the
+  list a name, as `readings` below does. `house&` is your own object, and `id` comes from
+  the `{id}` in the path. Where they stand among the parameters does not matter. With two
+  `{...}` in a path, the first goes to the first parameter that is a number or a
+  `std::string_view`, whatever the names are.
 - **What you return is written as JSON:** such a struct, or a `std::vector`, `std::array`
   or `json::bounded` of them as a list. A text goes out as plain text. `web::result` names
   the other answers that a function may give, here `not_found` and `insufficient_storage`;
   one that is missing from the list does not compile. With no list at all,
-  `web::result<room>`, everything is allowed. There are also `bad_request`,
+  `web::result<room>`, every plain status is allowed; `unavailable` has to be listed all
+  the same, and `created` needs its `created_with<room>`. There are also `bad_request`,
   `unauthorized`, `forbidden`, `conflict`, `unprocessable` and `unavailable(seconds)`,
   each with a type that ends in `_t`, in `<vtr/web/results.hpp>`. `web::created`
   answers 201.
@@ -282,12 +288,14 @@ static_assert(json::most_memory<readings>(longest) <= 4096);
   else has sent, and nothing warns you.
 
 **How much memory a list takes is up to the client,** so bound it. A body of 4096 bytes
-can hold 178 readings of 23 bytes, 16 bytes each in memory. `json::most_memory` computes
+can hold 177 readings of 23 bytes, 16 bytes each in memory. `json::most_memory` computes
 the most for any body of that length, and the `static_assert` holds you to it when
 somebody gives the struct another member. A struct in which nothing is required is the bad
 case, as `[{},{},...]` then makes one from 3 bytes ([the
-numbers](../../formats/json/USAGE.md#how-much-a-text-can-take)). When the heap has no
-more, the answer is 503, and the server goes on.
+numbers](../../formats/json/USAGE.md#how-much-a-text-can-take)). When the heap has no more
+for a `std::string` or a `std::vector`, the answer is 503. When the request's own memory
+has no more, for a `std::span` or a text with escapes, it is 413. The server goes on after
+both.
 
 An object like `house` needs no lock: there is one core, and one of these functions runs
 to its end before the next begins. For the same reason nobody else is served while a
@@ -326,12 +334,12 @@ in pieces, such as `/rooms?from=100`, with a parameter
 | 400 | the request is broken, or a number in the path is too large for its type | text |
 | 404 | no such path, `/rooms/seven` and `/rooms/-1` among them, or your `web::not_found()` | text |
 | 405 | the path exists, with another method | text |
-| 413 | the body is larger than its limit | text, which differs with the limit |
+| 413 | the body is larger than its limit, or the request's memory has no room for its spans and texts | text, which differs with the limit |
 | 415 | `Content-Type` is missing or is not JSON, or names another `charset` than UTF-8, or the body is compressed | text |
 | 422 | your `check()` found something | JSON, as for the 400, with your two texts |
 | 422 | your `web::unprocessable()` | text |
 | 500 | your function or `check()` threw; the answer found too few buffers, or holds an infinite number, a NaN, or text that is not UTF-8 | none |
-| 503 | all connections are taken, no buffer is left to begin an answer, or the heap has no room for the body's struct; or your `web::unavailable(seconds)` | none for the first, else text |
+| 503 | all connections are taken, no buffer is left to begin an answer, or the heap has no room for the body's strings and vectors, or for what your `check()` takes of it; or your `web::unavailable(seconds)` | none for the first, else text |
 | 507 | your `web::insufficient_storage()` | text, `Server Error` |
 
 HTTP itself adds a few, such as 408 for a body that comes too slowly and 431 for a head
@@ -354,7 +362,7 @@ which needs curl 7.82; without `-X` it is a POST.
 
 A router is an object that is called with a request, so a test needs no server and no
 port. `ask`, from `<vtr/web/testing/ask.hpp>`, makes the request and gives you the
-answer's `status`, `body` and `content_type`:
+answer's `status`, `body`, `content_type` and `location`:
 
 <!-- example: examples/web_json_check.cpp#checks -->
 ```cpp
@@ -394,9 +402,12 @@ int main() {
 The state is an ordinary object: a test can look at it afterwards, or set what it likes.
 
 `ask` differs from the server in this: an answer of more than 64 KB is a 500, an exception
-comes out of `ask`, `max_body` is not looked at, and the host that it asks for is
-`localhost`. It is for tables of plain functions only. With one coroutine in the table it
-does not compile, as an answer of that comes later, from a server.
+comes out of `ask`, and `max_body` is not looked at. The host that it asks for is
+`localhost`, so with the `web::host<"127.0.0.1">` from above every answer is a 404 until
+you say `ask(app, "GET", "/rooms", "", {.host = "127.0.0.1"})`. In the same place,
+`.content_type = "text/plain"` gets you the 415. It is for tables of plain functions only.
+With one coroutine in the table it does not compile, as an answer of that comes later,
+from a server.
 
 ## Where it stands
 
@@ -416,3 +427,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   that something is wrong, and not that there is room for 8. Wanted:
   `return web::problem{"no room for a ninth", ""};` with a status, answered as what
   `check()` finds is.
+- "Only the body's own `check()` is asked" breaks 4: a body with a list of wishes has to
+  go through them itself. Wanted: that each one's `check()` is asked, and the pointer in
+  the answer says which it was, `/wishes/3/wanted`.

@@ -6,7 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Addresses put together, and links kept on a site (decision 0255): `resolve_same_origin`,
   `same_origin`, `encode`, `find_mistake`, and in `vtr/uri/text.hpp` `with_query`,
-  `with_path`, `form`, `explain` and the arena calls as `std::string`s; `reference::host`,
+  `with_path` (from a list in braces or a `std::span`), `form`, `explain` and the arena
+  calls as `std::string`s; `reference::host`,
   `port` and `userinfo`. `resolve` and `normalize` are as they were. The usage guide is
   written around them. Known hazards (README): "`same_origin` says no for two spellings of
   one host that only a browser knows for one", "`same_origin` does not look at a name and

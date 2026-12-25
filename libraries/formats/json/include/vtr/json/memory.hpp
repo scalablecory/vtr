@@ -128,8 +128,11 @@ constexpr std::size_t by_limits(std::size_t n, std::size_t limit) noexcept {
 
 // The most bytes that reading a T from a text of `text_bytes` bytes asks for, all pieces
 // together, from the containers' own allocators and from the store: whatever the text is,
-// one that is refused included. Not in it: the T itself, the pointer of a refusal, and what
-// an allocator adds to a piece. It is a bound, not a forecast: a usual text takes far less.
+// one that is refused included. Not in it: the T itself, the pointer of a refusal, what an
+// allocator adds to a piece, and what a member's own default value takes, such as a
+// `std::string` with a text of 100 characters: each struct in a list takes that again, and in
+// a text of n bytes there are at most n / 3 of them. It is a bound, not a forecast: a usual
+// text takes far less.
 template <readable T>
 [[nodiscard]] constexpr std::size_t most_memory(std::size_t text_bytes) noexcept {
   return detail::by_limits<T>(text_bytes, no_limit);

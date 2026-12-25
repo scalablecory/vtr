@@ -39,13 +39,14 @@ vtr_example(NAME json_write SOURCES examples/json_write.cpp DEPS json
 # A description with a name the writer cannot write as is, a name twice, or one member
 # under two names does not compile (decision 0110 item 2); cases 0 and 3 (no members) do.
 # Nor does a struct that `members` cannot take, or a type that the one-line `read` cannot
-# (decision 0255), each with a message that says what to do.
+# (decision 0255), each with a message that says what to do; for a member's type (case 13)
+# the compiler's words around it name the struct and the type.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(json_fields_refused_expect "compiles" "printable ASCII" "two members with one name"
     "compiles" "one member under two names" "one member under two names"
     "the struct has a constructor" "the struct has a base" "an array written with brackets"
     "more than 32 members" "a word names a member of another struct"
-    "needs memory that outlives the call" "take a std::map" "a member that no JSON is read into"
+    "needs memory that outlives the call" "take a std::map" "unknown. (Member = )?void ?[*]"
     "a member that is a text, a list or a map")
   foreach(n RANGE 14)
     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23

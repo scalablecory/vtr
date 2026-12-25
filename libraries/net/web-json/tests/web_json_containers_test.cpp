@@ -12,6 +12,7 @@
 #include <string_view>
 #include <vector>
 #include <vtr/testing/testing.hpp>
+#include <vtr/web/predicates.hpp>
 #include <vtr/web/testing/ask.hpp>
 
 namespace json = vtr::json;
@@ -90,11 +91,16 @@ struct named {
   std::optional<web::problem> check() const noexcept { return std::nullopt; }
 };
 
-// check() of another type is the program's own and is not asked.
-struct other_check {
-  int number = 0;
-  static constexpr auto json = json::fields("n", &other_check::number);
-  bool check() const { return false; }
+// A list whose elements have a check(): the body's own asks them.
+struct several {
+  std::vector<quiet> list;
+  static constexpr auto json = json::fields("list", &several::list);
+  std::optional<web::problem> check() const {
+    for (const quiet& one : list)
+      if (one.check())
+        return web::problem{"one is below 0", "/list"};
+    return std::nullopt;
+  }
 };
 
 struct state {
@@ -135,14 +141,15 @@ std::string_view keep(state& s, const kept& in) {
   return in.numbers.size() == 3 ? "three" : "other";
 }
 std::string_view hush(const quiet&) { return "quiet"; }
-std::string_view mine(const other_check&) { return "mine"; }
+std::string_view many(const several&) { return "many"; }
+web::created_with<point> placed() { return web::created(point{1, 2}, "/points/1"); }
 std::string_view fails() { throw std::runtime_error("a handler's"); }
 
 using api =
     web::routes<web::post<"/wishes", add>, web::get<"/wishes", all>, web::get<"/corners", corners>,
                 web::get<"/both", both>, web::get<"/points/{n}", found>, web::post<"/sum", sum>,
-                web::post<"/keep", keep>, web::post<"/quiet", hush>, web::post<"/mine", mine>,
-                web::get<"/fails", fails>>;
+                web::post<"/keep", keep>, web::post<"/quiet", hush>, web::post<"/many", many>,
+                web::post<"/points", placed>, web::get<"/fails", fails>>;
 
 struct fixture {
   state kept;
@@ -223,7 +230,22 @@ TEST_CASE("web json containers: what check() finds is a 422, and no handler sees
   CHECK_EQ(f.kept.called, 0);
   CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":-1})").status, 422);
   CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":1})").body, "quiet");
-  CHECK_EQ(ask(f.app, "POST", "/mine", R"({"n":1})").body, "mine");
+  CHECK_EQ(ask(f.app, "POST", "/many", R"({"list":[{"n":1},{"n":-1}]})").status, 422);
+  CHECK_EQ(ask(f.app, "POST", "/many", R"({"list":[{"n":1}]})").body, "many");
+}
+
+TEST_CASE("web json containers: ask sends the host and the type of body that it is told") {
+  using here = web::routes<web::post<"/", hush, web::host<"127.0.0.1">>>;
+  web::router<here> app;
+  CHECK_EQ(ask(app, "POST", "/", R"({"n":1})").status, 404);
+  CHECK_EQ(ask(app, "POST", "/", R"({"n":1})", {.host = "127.0.0.1"}).status, 200);
+  fixture f;
+  CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":1})", {.content_type = "text/plain"}).status, 415);
+  CHECK_EQ(ask(f.app, "POST", "/quiet", R"({"n":1})", {.content_type = ""}).status, 415);
+  const auto made = ask(f.app, "POST", "/points");
+  CHECK_EQ(made.status, 201);
+  CHECK_EQ(made.location, "/points/1");
+  CHECK(ask(f.app, "POST", "/quiet", R"({"n":1})").location.empty());
 }
 
 TEST_CASE("web json containers: a problem that is no text is its status alone") {

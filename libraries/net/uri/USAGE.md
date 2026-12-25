@@ -66,18 +66,20 @@ no address: a % without two hex digits behind it after https://***@example.com/1
 
 `parse` splits a link into `scheme`, `authority`, `path`, `query` and `fragment`, views
 into your text. `host()`, `port()` and `userinfo()` take the second of these apart;
-`port()` is the usual one, such as 443, when none is written. For the others there is a
-`has_...` beside each, such as `parts->has_query`, because `/find?` with an empty query is
-not `/find`.
+`port()` is a `std::optional`, with the usual one, such as 443, when none is written. For
+the others there is a `has_...` beside each, such as `parts->has_query`, because `/find?`
+with an empty query is not `/find`.
 
 `explain` says what is wrong with an address that `parse` refused, for a person or a log.
 It shows 40 characters of it at most, none that a terminal obeys, and `***` for a name and
-password.
+password, which it knows by the `@` behind them: of `https://ann:12secret/`, where that is
+missing, it shows `https://ann:12`.
 
 Two things need care:
 
 - **`https:/login.example/account` names no server, says the standard; a browser goes to
-  `login.example`.** This program only reports that. For a link that you send on, see
+  `login.example`,** when somebody types it, or clicks it on a page that is not itself
+  `https`. This program only reports that. For a link that you send on, see
   [below](#send-the-user-to-the-login-and-back).
 - **What a person types is mostly not an address.** `localhost:8080` has the scheme
   `localhost`, and `www.example.com` is a path. If you ask a person for a web address,
@@ -102,8 +104,10 @@ std::string link_to_login(std::string_view page) {
 ```
 
 `with_query` sets parameters: those that have the same name go, the others stay. Names and
-values are encoded, so `&`, `%` or a space in them does no harm. `with_path` puts names
-behind a path, and a `/` in one is `%2F`, not a new step:
+values are encoded, so `&`, `%` or a space in them does no harm. For ticked boxes, of
+which only the running program knows how many there are, it takes a
+`std::vector<uri::parameter>`, too, in which a name may stand twice. `with_path` puts
+names behind a path, and a `/` in one is `%2F`, not a new step:
 
 <!-- example: examples/uri_login.cpp#links -->
 ```cpp
@@ -112,8 +116,9 @@ std::println("{}", uri::with_path("https://shop.example/files", {"J\u00fcrgen", 
 std::println("{}", link_to_login(uri::with_query("/find", {{"q", "fish & chips"}})));
 ```
 
-Both throw when the address that you give them is none, and `with_path` also for a name
-that is empty, `.` or `..`. For one part alone there is `uri::encode(text)`.
+Both throw `vtr::malformed_data` when the address that you give them is none, and
+`with_path` throws `vtr::invalid_argument` for a name that is empty, `.` or `..`. For one
+part alone there is `uri::encode(text)`.
 
 On the way back a stranger may have written the link, with an address of their own in
 `next`:
@@ -173,8 +178,8 @@ link together with your address, and gives a whole address on your site, or noth
 what it gives, and never `link` itself, which may mean something else to a browser. It
 says no to:
 
-- another scheme, host or port, `//evil.example` among them, and `https:evil.example`,
-  which is a path here and a site to a browser;
+- another scheme, host or port, `//evil.example` among them, and `http:evil.example`,
+  which has no host here, and to a browser on your `https` page is another site;
 - what is no address, such as `/\evil.example`, which a browser reads as
   `//evil.example`, or one with a tab or a line break in it;
 - a name and password before the host: `//ann:pw@shop.example` is your server, and would
@@ -185,19 +190,23 @@ site there ([how](README.md#verification)). What it cannot know is what your own
 if `/out?to=...` sends people on, it has to ask as well.
 
 `home` is your address, with `https://`. When you got it wrong, `https:/shop.example/`,
-every `next` is refused, as `same_origin(home, home)` is `false` then: check that when the
-server starts.
+every `next` is refused. So check once, when the server starts, that
+`resolve_same_origin(home, "/")` is not empty.
 
 `parse_target` takes what stands after `GET` in a request, and the method, as `*` is for
-`OPTIONS` only, and `example.com:443` names a server only with `CONNECT`. Its `ref` has
-the same parts as the result of `parse`. A single wrong escape anywhere makes the whole
-target a 400.
+`OPTIONS` only, and `example.com:443` is a server with `CONNECT` and otherwise the scheme
+`example.com`. Its `ref` has the same parts as the result of `parse`. A single wrong
+escape anywhere makes the whole target a 400, and so does a `|`, `[`, `]`, `{` or `}` in a
+query, which browsers send as they are: `/find?tag[]=red`, typed or in a link of yours,
+gets no further. A form is no trouble, as a browser escapes all of these in it, nor is a
+link from `with_query`.
 
 `form` reads a query, or the body that a form sent. `text` gives the first value with that
 name, decoded, a `+` as a space. It is nothing when there is no such field: an unticked
 box is not sent at all, and a field that was left empty comes as `page=`, which is an
 empty text. `for (const uri::query_param& p : sent)` goes through all of them, `p.name`
-and `p.value` as they were sent, for `uri::decode(p.value, uri::plus::space)`.
+and `p.value` as they were sent, for `uri::decode(p.value, uri::plus::space)`. A `form` is
+a view, too: the text that it reads has to stay in a variable of yours.
 
 What is decoded may hold anything: quotes, line breaks, `<script>`, bytes that are no
 UTF-8. Escape `user` before you write it into a page or a log. And limit how long a target
@@ -248,9 +257,9 @@ redirect.
 
 Tidied up, the scheme and the host are in small letters. The escapes of letters, digits,
 `-`, `.`, `_` and `~` are gone, and the others in capitals, `%2f` as `%2F`. Unless the
-path is a relative one, `.` and `..` go, too. For `http` and `https`, so do the usual port
-and a missing first `/`. Everything else stays different: `/` and `/index.html`, `/a%40b`
-and `/a@b`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`, `example.com` and
+path is a relative one, `.` and `..` go, too. For `http` and `https`, the usual port goes,
+and an empty path becomes `/`. Everything else stays different: `/` and `/index.html`,
+`/a%40b` and `/a@b`, `?a=1&b=2` and `?b=2&a=1`, `http` and `https`, `example.com` and
 `example.com.`, two ways to write one IPv6 address. So you may see a page twice under two
 names.
 
@@ -329,7 +338,9 @@ a server.
 
 **Without a heap,** `encode`, `decode`, `normalize`, `resolve` and `resolve_same_origin`
 take an [arena](../../core/arena/USAGE.md) as their last argument, and give a
-`std::string_view` into it, or `uri::outcome::no_room`. They are in
+`std::string_view` into it. **When `encode` or `decode` has nothing to change, it is a
+view of the text that you gave,** so both have to stay. Else you get a `uri::outcome`:
+`no_room`, `malformed`, or from `decode` `invalid_escape`. They are in
 `<vtr/uri/percent.hpp>`, `encode.hpp`, `normalize.hpp` and `origin.hpp`, whose comments
 say how much each takes. Then link `vtr::arena`, too.
 
@@ -341,9 +352,11 @@ say how much each takes. Then link `vtr::arena`, too.
 | nothing from `parse_target` | the same, or it is no target for this method: `/index.html#top`, or `http:` without a host |
 | nothing from `resolve` or `normalize` | the text breaks the standard; for `resolve` also a base without a scheme |
 | nothing from `resolve_same_origin` | the link leads elsewhere, or is no address, or your `home` is none |
-| nothing from `form::text` or `decode` | no such field, or a `%` without two hexadecimal digits behind it; what `parse` or `parse_target` gave you has none of these |
-| `vtr::malformed_data` from `with_query` or `with_path` | the address that your program gave is none, or a name for `with_path` cannot stand in a path |
-| `outcome::no_room`, with an arena | it is too small; nothing was written |
+| nothing from `form::text` | no such field, or a `%` in it without two hexadecimal digits behind it, which a query from `parse` or `parse_target` never has |
+| nothing from `decode` | such a `%` |
+| `vtr::malformed_data` from `with_query` or `with_path` | the address that your program gave is none |
+| `vtr::invalid_argument` from `with_path` | a name that is empty, `.` or `..`, which cannot stand in a path |
+| `outcome::no_room`, with an arena | it is too small; give back what `resolve_same_origin` took of it before, with a [mark](../../core/arena/USAGE.md) |
 
 Refused are, among others, a space, a `\`, an `é` that is not written as `%C3%A9`, and
 `[`, `]`, `|` or `{` in a path or a query. Browsers take most of these, so a link that
@@ -360,9 +373,9 @@ Accepted, and perhaps a surprise:
   the host that you checked; do not give the whole text to a second library, which may
   read it differently.
 - **`host()` is as it was written,** `Example.COM` or `ex%61mple.com`. To compare it with
-  a name, `normalize` the whole address first and take the `host()` of the result. A host
-  alone does not work: `normalize("Example.COM")` takes it for a path, and gives it back
-  unchanged.
+  a name, `normalize` the whole address first, keep the result in a variable, and take the
+  `host()` of its parts, which are views into it. A host alone does not work:
+  `normalize("Example.COM")` takes it for a path, and gives it back unchanged.
 - **An IPv6 host comes in its brackets,** and `getaddrinfo` wants it without.
   `uri::parse_authority(parts->authority)` gives its `kind`, `uri::host_kind::ipv6`; the
   others are `ipv4`, `reg_name` for a name, and `ipv_future`, which nobody uses.
@@ -371,10 +384,23 @@ Accepted, and perhaps a surprise:
 ## Testing your program
 
 These are plain functions from a text to a value, so a test is a list of texts. Take the
-outputs above as a start, and add what your program is afraid of: an empty text, `%`,
-`https:evil.example`, `/%2e%2e`, a name of a thousand letters, a parameter that comes
-twice.
+outputs above as a start, and add what your program is afraid of: an empty text, which is
+an address, `%`, `http:evil.example`, `/%2e%2e`, a name of a thousand letters, a parameter
+that comes twice.
 
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `const auto next = uri::resolve_same_origin(home, sent.text("next").value_or(""));`
+  breaks 2: with a `home` that is itself misspelled, every link is refused, and nothing
+  says why. Wanted: `const uri::site home("https://shop.example/");`, which throws when
+  the program starts.
+- "An address built from a `reference`" breaks 4: to exchange the host of a link, a
+  program joins the parts itself, unchecked. Wanted:
+  `uri::with_host(link, "cdn.example")`.
+- `const std::string_view page = link.substr(0, link.find('#')); // without the place in the page`
+  breaks 5: cutting the text by hand is what this library is to spare you. Wanted:
+  `uri::without_fragment(link)`.

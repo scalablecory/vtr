@@ -163,8 +163,9 @@ What throws:
 - a call that fills a container that owns its memory (`read(text)`, `read_at`, `each`,
   `read(text, store)` and `read_next` of such a struct), and `explain`: `std::bad_alloc`
   when the heap is full, and what the container's own allocator or element throws. What
-  the call had built is freed; the text and the store are as they were. For a struct
-  without such a container `read(text, store)` and `read_next` are `noexcept`;
+  the call had built is freed; the text and the store are as they were. What a struct's
+  own default values throw comes out of the same calls. For a struct with neither,
+  `read(text, store)` and `read_next` are `noexcept`;
 - `to_text`: `invalid_argument` (`not_finite`) for a NaN or an infinity, `malformed_data`
   (`invalid_utf8`) for a string that is not UTF-8, `out_of_space` (`overflow`) when there
   is no memory for the text. `write` with a `string_sink` keeps the same three as values.
@@ -229,7 +230,8 @@ conversion boundary.
   `["","",...]` into strings of 32 bytes takes 10.7; `[{},{},...]` into structs of 1,012
   bytes in which nothing is required takes 336. Limit the length of the text, hold
   `json::most_memory<T>` of that length in a `static_assert`, and where it is too much
-  require a member or put `json::at_most` around the list.
+  require a member or put `json::at_most` around the list. `most_memory` does not count
+  what a member's own default value takes, once for each struct in a list.
 - **With `members`, renaming a member of the struct renames it in the JSON**, and a member
   added later is in the JSON at once, one that nobody outside should see included.
   `fields` names what goes out.
@@ -248,12 +250,13 @@ conversion boundary.
   string is well-formed UTF-8.
 - Duplicate member names are not detected by the reader; `read` refuses them for a
   described type (decision 0109 item 8).
-- Described member types other than `fields.hpp`'s list: a compile error, which says what
-  to take. Among them are `char`, `std::unordered_map` (a stranger can choose names that
-  collide; take a `std::map`), `std::variant`, `std::deque`, and a list whose elements are
-  optional (so a `null` in a list is refused).
+- Described member types other than `fields.hpp`'s list: a compile error, which names the
+  struct and the type. Among them are enumerations, `char`, `std::unordered_map` (a
+  stranger can choose names that collide; take a `std::map`), `std::variant`,
+  `std::deque`, and a list whose elements are optional (so a `null` in a list is refused).
 - A document tree: a struct says what the text holds, `basic_reader` takes any other text.
 - A pointer's URI fragment form (RFC 6901 6).
+- A build without exceptions (`-fno-exceptions`).
 
 ## Verification
 

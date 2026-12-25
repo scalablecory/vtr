@@ -150,7 +150,7 @@ TEST_CASE("field-coding read_text: what the writer wrote, one after another") {
   const auto third = fc::read_text(sent, at, room); // and on, behind the long one
   REQUIRE(third.has_value());
   CHECK(third->empty());
-  const auto last = fc::read_text<3>(sent, at, std::span(room).first(4)); // exactly enough
+  const auto last = fc::read_text(sent, at, std::span(room).first(4), 3); // exactly enough
   REQUIRE(last.has_value());
   CHECK_EQ(*last, "last"sv);
   CHECK_EQ(at, sent.size());
@@ -168,7 +168,7 @@ TEST_CASE("field-coding read_text: a broken text leaves the position") {
   std::array<char, 8> room{};
   for (const std::vector<std::byte>& in :
        {std::vector<std::byte>{},
-        {std::byte{0x05}, std::byte{'a'}},
+        {std::byte{0x02}, std::byte{'a'}}, // one byte short
         {std::byte{0x7f}},
         {std::byte{0x81}, std::byte{0x00}}}) { // the last: padding that is not all ones
     std::size_t at = 0;
@@ -179,4 +179,66 @@ TEST_CASE("field-coding read_text: a broken text leaves the position") {
   }
   CHECK(std::string_view(fc::describe(fc::text_error::broken)) !=
         fc::describe(fc::text_error::too_long));
+  // A position at the end, and one behind it, which only a mistake of the program gives.
+  std::size_t behind = 3;
+  CHECK(!fc::read_text(std::array<std::byte, 2>{}, behind, room).has_value());
+  CHECK_EQ(behind, 3u);
+}
+
+TEST_CASE("field-coding read_integer: numbers one after another, and why not") {
+  constexpr auto sum = [] { // while compiling, too
+    std::array<std::byte, 16> room{};
+    fc::writer out(room);
+    out.integer(1337, 5, 0xe0);
+    out.integer(2, 7, 0x80);
+    std::size_t at = 0;
+    const auto first = fc::read_integer(out.written(), at, 5);
+    const auto second = fc::read_integer(out.written(), at, 7);
+    return first && second && at == 4 ? *first * 10 + *second : 0;
+  }();
+  CHECK_EQ(sum, 13372u);
+
+  std::array<std::byte, 16> room{};
+  fc::writer out(room);
+  out.integer(1, 8);
+  out.integer(std::uint64_t{1} << 40, 6);
+  const auto sent = out.written();
+  std::size_t at = 1;
+  const auto wide = fc::read_integer(sent, at, 6); // more than 32 bits
+  REQUIRE(!wide.has_value());
+  CHECK(wide.error() == fc::error::integer_overflow);
+  CHECK_EQ(at, 1u);
+  const auto all = fc::read_integer<std::uint64_t>(sent, at, 6);
+  REQUIRE(all.has_value());
+  CHECK_EQ(*all, std::uint64_t{1} << 40);
+  CHECK_EQ(at, sent.size());
+  const auto none = fc::read_integer(sent, at, 6); // the end
+  REQUIRE(!none.has_value());
+  CHECK(none.error() == fc::error::truncated);
+  std::size_t behind = sent.size() + 1;
+  CHECK(!fc::read_integer(sent, behind, 6).has_value());
+  std::size_t cut = 1;
+  const auto part = fc::read_integer<std::uint64_t>(sent.first(3), cut, 6);
+  REQUIRE(!part.has_value());
+  CHECK(part.error() == fc::error::truncated);
+  CHECK_EQ(cut, 1u);
+
+  const std::string_view texts[] = {fc::describe(fc::error::truncated),
+                                    fc::describe(fc::error::integer_overflow),
+                                    fc::describe(fc::error::huffman)};
+  CHECK(texts[0] != texts[1]);
+  CHECK(texts[1] != texts[2]);
+  CHECK(texts[0] != texts[2]);
+}
+
+TEST_CASE("field-coding reading: a prefix that no byte has panics") {
+  using vtr::testing::panics;
+  static constexpr std::array<std::byte, 4> in{};
+  static std::array<char, 4> room{};
+  static std::size_t at = 0;
+  CHECK(panics([] { (void)fc::read_integer(in, at, 0); }));
+  CHECK(panics([] { (void)fc::read_integer(in, at, 9); }));
+  CHECK(!panics([] { (void)fc::read_integer(in, at, 8); }));
+  CHECK(panics([] { (void)fc::read_text(in, at, room, 0); }));
+  CHECK(panics([] { (void)fc::read_text(in, at, room, 8); }));
 }

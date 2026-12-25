@@ -3,6 +3,7 @@
 #include <array>
 #include <string>
 #include <string_view>
+#include <vector>
 #include <vtr/arena/arena.hpp>
 #include <vtr/arena/testing/room.hpp>
 #include <vtr/testing/testing.hpp>
@@ -106,9 +107,26 @@ TEST_CASE("uri-text: with_path keeps one name one step") {
   CHECK_EQ(uri::with_path("https://a/x?q#p", {"b"}), "https://a/x/b?q#p"sv);
   CHECK_EQ(uri::with_path("", {"a:b"}), "a%3Ab"sv); // no scheme by accident
   CHECK_EQ(uri::with_path("/a", {"..."}), "/a/..."sv);
-  for (const std::string_view name : {"", ".", ".."})
-    CHECK(refuses([name] { (void)add_path("https://a/", {name}); }));
+  for (const std::string_view name : {"", ".", ".."}) {
+    bool refused = false; // as another kind than an address that is none
+    try {
+      (void)add_path("https://a/", {name});
+    } catch (const vtr::invalid_argument& e) {
+      refused = e.is(vtr::errc::invalid_argument);
+    }
+    CHECK(refused);
+  }
   CHECK(refuses([] { (void)add_path("https://a b/", {"c"}); }));
+}
+
+TEST_CASE("uri-text: parameters and names that only the running program knows") {
+  std::vector<uri::parameter> ticked;
+  CHECK_EQ(uri::with_query("/find?tag=old&x=1", ticked), "/find?tag=old&x=1"sv);
+  for (const std::string_view tag : {"red", "a&b"})
+    ticked.push_back({"tag", tag});
+  CHECK_EQ(uri::with_query("/find?tag=old&x=1", ticked), "/find?x=1&tag=red&tag=a%26b"sv);
+  const std::vector<std::string_view> steps = {"a", "b/c"};
+  CHECK_EQ(uri::with_path("/x", steps), "/x/a/b%2Fc"sv);
 }
 
 TEST_CASE("uri-text: the string forms agree with the arena's") {
@@ -213,6 +231,7 @@ TEST_CASE("uri-text: explain repeats no name and no password") {
                                       "https:// ann:s3cret@example.com/",
                                       "https://ann:p@s3cret@example.com/",
                                       "https:/ann:s3cret@example.com/a b",
+                                      "s3cret//ann@example.com/ y", // "//" starts nothing here
                                       "https://ann:s3cret@example.com/a@b c"}) {
     CHECK(!uri::parse(link));
     const std::string text = uri::explain(link);

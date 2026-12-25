@@ -6,7 +6,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # type a handler result and parameter. An adapter of its own, so that a router without it
 # links no JSON code (web never depends on json). <vtr/web/time_json.hpp>: web's NTP clock
 # and its status as described types (decision 0108 amendment A2).
-vtr_library(NAME web-json KIND portable DEPS web json SOURCES src/json.cpp src/time_json.cpp)
+vtr_library(NAME web-json KIND portable DEPS web json
+  SOURCES src/json.cpp src/checked.cpp src/time_json.cpp)
 vtr_test(NAME web_json_test SOURCES tests/web_json_test.cpp DEPS web-json)
 vtr_test(NAME web_json_containers_test SOURCES tests/web_json_containers_test.cpp DEPS web-json)
 vtr_test(NAME web_json_time_test SOURCES tests/web_json_time_test.cpp DEPS web-json)
@@ -29,8 +30,9 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   endforeach()
   set(web_json_refused_expect "compiles" "for a POST, PUT or PATCH route"
     "reads the request body into one parameter" "check\\(\\) has to be const"
-    "is a coroutine, whose answer needs an")
-  foreach(n RANGE 4)
+    "is a coroutine, whose answer needs an" "check\\(\\) has to be const, take nothing"
+    "give the body one that asks it")
+  foreach(n RANGE 6)
     add_test(NAME web_json_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23 -fsyntax-only
       -DVTR_CASE=${n} ${web_json_refused_includes}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_json_refused.cpp)

@@ -16,7 +16,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `std::span<const T>` as a member that is read, its elements in the store; `to_float`;
   `basic_writer::single`; `writer_options::indent`. What the calls that were there read,
   refuse and write is as it was. `read(text, store)` is `noexcept` for every struct that
-  has no container with memory of its own, and only for those.
+  has no container with memory of its own and no default value that may throw, and only
+  for those: before, such a default value ended the program. `json_fields` may return
+  `members()`, too.
 - `basic_writer::value` of a floating type of more than 64 bits but `long double`
   (`__float128`, `std::float128_t`) does not compile: it was rounded to a `double`.
 - Numbers near the ends of a double's range are read and written as fast as others (see

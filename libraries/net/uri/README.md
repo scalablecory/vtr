@@ -95,14 +95,15 @@ allocates, and nothing suspends.
 
 Only `text.hpp` throws: `std::bad_alloc` from each call when the heap is full, and
 `malformed_data` (`malformed`) from `with_query` and `with_path` for an address that is
-none, or a name that no path can hold ("", "." and ".."): that is the program's own
-address, not the stranger's. Every other function is `noexcept`, and what a stranger wrote
-is always answered with a value. A text that does not match the grammar is `std::nullopt`
-(the parsers) or `outcome::malformed`; an invalid escape is `outcome::invalid_escape`:
-both are input a peer sends as often as it likes (decision 0096 item 4.3). An arena whose
-memory refuses the result is `outcome::no_room`, with nothing written: the arena is the
-caller's, over the caller's memory, so the caller decides what it means (a server's 500).
-There is no conversion boundary.
+none, which is the program's own, not the stranger's; and `invalid_argument` from
+`with_path` for a name that no path can hold ("", "." and ".."). Every other function is
+`noexcept`, and what a stranger wrote is always answered with a value. A text that does
+not match the grammar is `std::nullopt` (the parsers) or `outcome::malformed`; an invalid
+escape is `outcome::invalid_escape`: both are input a peer sends as often as it likes
+(decision 0096 item 4.3). An arena whose memory refuses the result is `outcome::no_room`,
+with nothing written, but that `resolve_same_origin` may have taken the first of its two
+pieces: rewind. The arena is the caller's, over the caller's memory, so the caller decides
+what it means (a server's 500). There is no conversion boundary.
 
 ## Limits and frames
 
@@ -128,8 +129,8 @@ address, and cuts there. No coroutines.
   segment "%2E%2E".
 - A browser finds a host where RFC 3986 has none: `parse` takes "https:/a.example" and
   "https:a.example" as a path (`parse_target` refuses both), and a browser goes to
-  a.example. For a redirect take `resolve_same_origin`, and send what it returns, never
-  the link that it was asked about.
+  a.example, unless the page that has the link is itself an https one. For a redirect take
+  `resolve_same_origin`, and send what it returns, never the link that it was asked about.
 - `same_origin` says no for two spellings of one host that only a browser knows for one
   ("127.1" and "127.0.0.1", "[::1]" and "[0:0:0:0:0:0:0:1]"). Its yes holds for a browser
   too.

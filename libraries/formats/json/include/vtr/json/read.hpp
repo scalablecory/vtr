@@ -18,6 +18,7 @@
 #include <iterator>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -81,11 +82,26 @@ private:
   std::size_t missing_at_ = 0; // where the value would be: the last container on the way
 };
 
+// The compiler's message names this call, and with it the struct and its member's type.
+template <class Struct, class Member>
+consteval void check_member() {
+  if constexpr (described<Member>)
+    std::apply(
+        [](const auto&... f) {
+          (check_member<Member, typename std::remove_cvref_t<decltype(f)>::member_type>(), ...);
+        },
+        description_of<Member>().items);
+  else
+    static_assert(readable<Member>, "json::read: no JSON is read into this member's type");
+}
+
 template <class T>
 consteval void check_one_call() {
   static_assert(!anywhere<hashes, T>(),
                 "json::read: a std::unordered_map finds its names by a hash that a stranger can "
                 "make collide; take a std::map");
+  if constexpr (!anywhere<hashes, T>() && !readable<T>)
+    check_member<T, T>();
   static_assert(anywhere<hashes, T>() || readable<T>,
                 "json::read: the type has a member that no JSON is read into; json/fields.hpp "
                 "lists what can be");
@@ -133,7 +149,7 @@ public:
   }
   // A text that ends with this line: the loop would read what is gone.
   template <class S>
-    requires(!std::is_lvalue_reference_v<S> && detail::growing_text<S>)
+    requires(!std::is_lvalue_reference_v<S> && detail::growing_text<std::remove_const_t<S>>)
   explicit each(S&& text, std::string_view pointer = "") = delete;
   each(const each&) = delete;
   each& operator=(const each&) = delete;

@@ -4,10 +4,10 @@ Somebody typed `80800` as the port, or `"8080"` with quotes, or `prot`. All thre
 perfectly good JSON. Here you write the struct, and get it filled, with every value in the
 range of its type, or the line and the member that are wrong, ready to print.
 
-One header serves a program with a heap, with `std::string` and `std::vector`. The same
-structs also work [without one](#without-a-heap): then all that a text can take is the
-memory that you gave, whoever wrote it, and it runs on a board without an operating
-system. That is what this library has over others.
+One header serves a program with a heap, with `std::string` and `std::vector`. With
+`std::string_view` and `std::span` in their place, [it needs none](#without-a-heap): then
+all that a text can take is the memory that you gave, whoever wrote it, and it runs on a
+board without an operating system. That is what this library has over others.
 
 **When you have an ordinary computer and speed is what counts, look at
 [glaze](https://github.com/stephenberry/glaze) first.** It reads into structs too, also
@@ -18,7 +18,9 @@ What you do not get here:
   value of a file, take [nlohmann/json](https://github.com/nlohmann/json) (its
   `ordered_json` keeps the order of the members).
 - The whole text has to be in memory, and comments are refused.
-- A struct cannot hold an enumeration, a `std::unordered_map` or itself.
+- A struct cannot hold an enumeration, a `std::unordered_map` or itself. For a `"level":
+  "debug"`, take a `std::string` and compare it.
+- It needs C++23 and exceptions: with `-fno-exceptions` it does not compile.
 - The highest speed: a `json::reader` goes through some 300 MB of ordinary records a
   second on a laptop of 2014 ([measured](README.md#benchmarks)). For gigabytes, take
   [simdjson](https://github.com/simdjson/simdjson).
@@ -86,8 +88,8 @@ own member has to be called `json`, like the namespace here; C++ keeps the two a
 
 - **Every member has to be in the text,** unless you say otherwise with
   `json::or_default(&settings::workers)`: then it may be absent, and keeps the `4` that
-  stands in the struct. A `std::optional` may be absent too, and is empty then, even if
-  you gave it a value.
+  stands in the struct. One `or_default` takes several members. A `std::optional` may be
+  absent too, and is empty then, even if you gave it a value.
 - **`json::refuse_unknown` is what catches `prot`.** Without it, members that the struct
   does not have are skipped. That is what you want for answers from a service that may
   grow.
@@ -95,7 +97,8 @@ own member has to be called `json`, like the namespace here; C++ keeps the two a
   in the JSON, too. In a program's own file that is fine. For what strangers read, or when
   the names have to differ, list them:
   `json::fields("host", &settings::host, "port", &settings::port)`. What you leave out of
-  the list is not touched, and `or_default` and `refuse_unknown` work there as well.
+  the list is not touched. `or_default` stands there around its member, behind the name,
+  `"workers", json::or_default(&settings::workers)`, and `refuse_unknown` at the end.
 - **Text from strangers:** limit its length before you read it
   ([how much memory it takes](#how-much-a-text-can-take)).
 
@@ -200,9 +203,11 @@ make it slow.
 **A longest length** belongs beside the names:
 `json::members(json::at_most(20, &wish::name))`. Those are elements of a list, or bytes of
 a text, and an `é` has two. What is longer is refused as `array or string too long`, never
-cut.
+cut. A member that may be absent, too, has both words:
+`json::or_default(json::at_most(20, &wish::name))`.
 
-A member of any other type does not compile, `char` and `long double` among them. A struct
+A member of any other type does not compile, `char` and `long double` among them; the
+compiler's message has `check_member`, with the struct and the type behind it. A struct
 has to stand outside of any function. For `members` it may have no base class,
 constructor, private member or C array, and at most 32 members; otherwise the compiler
 says that you should write `json::fields`. A struct that you cannot change is described by
@@ -211,8 +216,8 @@ which returns the same `json::members()` or `json::fields(...)`.
 
 `explain` gives the line and the column, what is wrong, the member's name, counting lists
 from 0, and the line itself with a mark. You get the first mistake only. A missing comma
-is noticed at what comes next, and a missing member at the beginning of the object that
-has not got it. Of a long line only 72 characters around the mistake are shown, and what
+is noticed at what comes next, and a missing member at the `}` of the object that has not
+got it. Of a long line only 72 characters around the mistake are shown, and what
 could speak to a terminal is a `?`, so the text may come from anybody. The parts are in
 the `json::mistake`, if your program wants them: `code`, `offset`, `line`, `column` and
 `pointer`.
@@ -220,7 +225,8 @@ the `json::mistake`, if your program wants them: `code`, `offset`, `line`, `colu
 `to_text(mine)`, without `json::indented`, writes it all on one line. An empty
 `std::optional` is left out. It throws when your struct holds what JSON has not: a NaN, an
 infinity (`vtr::invalid_argument`), or a text that is not UTF-8 (`vtr::malformed_data`).
-What `read` gave you never does. A `float` or a `double` gets the fewest digits that read
+What came out of a text never does, only what your program put in, a default value of
+yours included. A `float` or a `double` gets the fewest digits that read
 back as the same one, so 100000.0 becomes `1e+05`, which a whole number member refuses.
 
 **To save a file, write to a new one beside it and rename that,** so that a full disk or a
@@ -287,9 +293,11 @@ the good answer, a list with a text in it, and one that was cut off.
 
 - **The name of a value is a path,** a JSON Pointer: `/now/temperature`, `/hours/0/at` for
   the first of a list, `""` for all of it. A `/` in a name is written `~1`, a `~` as `~0`.
-  A value that is not there is `missing_member`.
+  A value that is not there is `missing_member`, at the beginning of the object that has
+  not got it.
 - **`read_at` checks the whole text,** also behind the value. So half an answer is never
-  believed, as you see. To take two values, read a struct with both; `sky` and all that
+  believed, as you see, unless the answer is nothing but a number: `80`, cut from `8080`,
+  is good JSON. To take two values, read a struct with both; `sky` and all that
   the struct does not have is skipped.
 - **`each` reads as you go, so you may have used some elements before it finds a
   mistake.** The mistake is the last round. A loop that has seen none has seen a whole,
@@ -508,9 +516,11 @@ example with `json::error::too_long`. What a user meets most:
 | `not_finite` | `number is not finite` | writing a NaN or an infinity, which JSON does not have |
 
 A failed `read` gives you no half-filled struct, and all of the text is checked, also what
-is skipped. An absent `std::optional` and one that is `null` look the same afterwards.
-**When the heap is full, the containers throw `std::bad_alloc`,** as they do in your own
-code, and `to_text` throws `vtr::out_of_space`.
+is skipped. An absent `std::optional` and one that is `null` look the same afterwards,
+unless you gave it `or_default`: then only `null` empties it. `to_text` leaves an empty
+one out, so when that is read again, it has the default. **When the heap is full, the
+containers throw `std::bad_alloc`,** as they do in your own code, and `to_text` throws
+`vtr::out_of_space`.
 
 When you call the writer in an order that gives no JSON, for example `value` in an object
 without `key` before it, the program ends as it does for a failed `assert`: that is a
@@ -532,7 +542,9 @@ text built to take the most:
 The last is the one to look out for: 64 KB become 21 MB. One member that has to be there
 mends most of it, `at_most` all of it. `json::most_memory<settings>(64 * 1024)` computes
 the bound for your struct, for a `static_assert` beside the longest length that you allow.
-There is no limit that you did not set.
+**It cannot count what your own default values take:** a member `std::string note =
+long_text;` takes that memory again for each struct in a list. There is no limit that you
+did not set.
 
 What the numbers are hardly matters for the time: 64 KB of `8e307` took 0.3 ms to read (a
 Ryzen 9 5950X with other work on it), and 64 KB of numbers with twenty digits, built to be
@@ -561,3 +573,11 @@ and its `pointer`.
 ## Where it stands
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- "Among them are enumerations" breaks 4: a `"level": "debug"` is in many settings files,
+  and you have to compare the text yourself. Wanted:
+  `json::names("debug", level::debug, "error", level::error)` beside the type.
+- `std::byte room[1700];` breaks 1: the size is worked out by hand, although
+  `json::most_memory` knows it. Wanted: `json::room<plan, 512> memory;`.

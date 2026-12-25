@@ -12,8 +12,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   problem whose text is not UTF-8 is its status alone. A type without containers and
   without a `check()` is read and answered as it was. The usage guide shows all of it.
   Known hazards (README): "A small body can fill much memory", "A `std::string_view` or
-  `std::span` member of a parameter dangles after the request", "A `check()` that returns
-  another type than `std::optional<web::problem>` is not asked".
+  `std::span` member of a parameter dangles after the request", "Only the body's own
+  `check()` is asked". A type with a `check` of another form, or a member's alone, is no
+  body: it does not compile.
 - A usage guide, `USAGE.md`, with a server and its tests, `web_json_first` and
   `web_json_check`, in place of `web_json_example`. Known hazards (README): "A returned
   `std::span<const T>` is read after the handler has returned", "A long result holds all

@@ -3,6 +3,7 @@
 // not be written.
 #include <cstddef>
 #include <string_view>
+#include <vtr/web/detail/json_problem.hpp>
 #include <vtr/web/json.hpp>
 
 namespace vtr::web::json_detail {
@@ -121,50 +122,8 @@ void write_coded(http::response& rs) noexcept {
   (void)rs.write("Unsupported Media Type\n"); // a buffer too small for it leaves the body empty
 }
 
-namespace {
-// The problem's body; `pointer` is null when it is not known.
-void write_as_problem(http::response& rs, std::uint16_t status, std::string_view title,
-                      std::string_view detail, const std::string_view* pointer) noexcept {
-  rs.clear_body();
-  rs.status = status;
-  response_writer<1> out{response_sink{&rs}}; // the results' writer: one in the program
-  out.begin_object();
-  out.key("title");
-  out.value(title);
-  out.key("status");
-  out.value(status);
-  out.key("detail");
-  out.value(detail);
-  if (pointer != nullptr) {
-    out.key("pointer");
-    out.value(*pointer);
-  }
-  out.end_object();
-  if (out.complete()) {
-    rs.content_type = "application/problem+json";
-    return;
-  }
-  // RFC 9457's body does not fit, or a check()'s text is not UTF-8: the status, with its phrase.
-  rs.clear_body();
-  (void)rs.write(title);
-  (void)rs.write("\n");
-}
-} // namespace
-
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept {
-  const std::string_view pointer = failure.pointer;
-  write_as_problem(rs, 400, "Bad Request", vtr::json::describe(failure.code),
-                   failure.pointer_lost ? nullptr : &pointer);
-}
-
-void write_unprocessable(http::response& rs, const problem& wrong) noexcept {
-  write_as_problem(rs, 422, "Unprocessable Content", wrong.detail, &wrong.pointer);
-}
-
-void write_no_memory(http::response& rs) noexcept {
-  rs.clear_body();
-  rs.status = 503;
-  (void)rs.write("Service Unavailable\n"); // a buffer too small for it leaves the body empty
+  write_as_problem<400>(rs, "Bad Request\n", failure);
 }
 
 void write_too_large(http::response& rs) noexcept {

@@ -261,6 +261,12 @@ struct fragile {
   int number = 0;
   static constexpr auto json = json::fields("n", &fragile::number);
 };
+// No container, and a default value that throws.
+struct numbered {
+  static int next() { throw 7; }
+  int number = next();
+  static constexpr auto json = json::members();
+};
 struct fragiles {
   std::vector<fragile> list;
   static constexpr auto json = json::members();
@@ -286,4 +292,16 @@ TEST_CASE("json-memory: an element whose constructor or move throws leaves nothi
   }
   CHECK(throws >= 3);
   CHECK(!noexcept(json::read<fragiles>(text)));
+}
+
+TEST_CASE("json-memory: a default value that throws reaches the caller, not std::terminate") {
+  REQUIRE(!json::reads_without_throw<numbered>); // else the process ends here
+  std::expected<numbered, json::mistake> (*volatile read)(std::string_view) = json::read<numbered>;
+  int caught = 0;
+  try {
+    (void)read(R"({"number":1})");
+  } catch (int seven) {
+    caught = seven;
+  }
+  CHECK_EQ(caught, 7);
 }

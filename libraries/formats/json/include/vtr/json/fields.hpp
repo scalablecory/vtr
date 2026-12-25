@@ -171,14 +171,17 @@ struct is_out_array<std::array<T, N>> : std::true_type {};
 template <class T>
 concept integer_member = number<T>;
 
+// A description: what `fields(...)` or `members(...)` returns.
+template <class L>
+concept description = is_field_list<L>::value || all_members<L>;
+
 template <class T>
 concept has_json_member =
-    requires { T::json; } && (is_field_list<std::remove_cvref_t<decltype(T::json)>>::value ||
-                              all_members<std::remove_cvref_t<decltype(T::json)>>);
+    requires { T::json; } && description<std::remove_cvref_t<decltype(T::json)>>;
 template <class T>
 concept has_json_function = requires {
   { json_fields(type_t<T>{}) };
-  requires is_field_list<decltype(json_fields(type_t<T>{}))>::value;
+  requires description<decltype(json_fields(type_t<T>{}))>;
 };
 
 // A name the writer can write and the reader match as they are: not empty, printable
@@ -241,21 +244,23 @@ constexpr auto& member_of(const F& f, T& object) noexcept {
 } // namespace detail
 
 // A described type: it has a `json` static member holding a `fields(...)` or a
-// `members(...)`, or a `json_fields(type_t<T>)` in its namespace.
+// `members(...)`, or a `json_fields(type_t<T>)` in its namespace that returns one of the two.
 template <class T>
 concept described = detail::has_json_member<T> || detail::has_json_function<T>;
 
 // T's description: its member's, else its function's.
 template <described T>
 consteval auto description_of() {
-  if constexpr (detail::has_json_member<T>) {
-    if constexpr (detail::all_members<std::remove_cvref_t<decltype(T::json)>>)
-      return T::json.template for_type<T>();
-    else
+  constexpr auto list = [] {
+    if constexpr (detail::has_json_member<T>)
       return T::json;
-  } else {
-    return json_fields(type_t<T>{});
-  }
+    else
+      return json_fields(type_t<T>{});
+  }();
+  if constexpr (detail::all_members<std::remove_cvref_t<decltype(list)>>)
+    return list.template for_type<T>();
+  else
+    return list;
 }
 
 // The list for a type: name, member pointer, name, member pointer, ..., and optionally

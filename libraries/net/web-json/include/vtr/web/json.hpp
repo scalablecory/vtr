@@ -27,15 +27,16 @@
 //     has a `charset` other than `utf-8`; and when Content-Encoding names a coding other
 //     than `identity` (RFC 9110 8.4, 15.5.16: no coding is decoded here), answered with
 //     `Accept-Encoding: identity`;
-//   - 413 when the arena cannot hold the decoded strings (a body over the server's
-//     `max_body` is the server's own 413; one over the route's `web::json_limit<N>`, or
+//   - 413 when the arena cannot hold the decoded strings or a span's elements (a body over the
+//     server's `max_body` is the server's own 413; one over the route's `web::json_limit<N>`, or
 //     one the arena cannot hold, the router's);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
 //     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
 //   - 422 when the type has a `std::optional<web::problem> check() const` and it finds one: a
 //     problem as for the 400, with the check's `detail` and `pointer`. So no handler sees a
-//     value that its type does not allow;
+//     value that its type does not allow. A member's check() is asked by the body's own, and
+//     a body that has none beside it, or one of another form, does not compile;
 //   - 503 when a container of the type (`std::vector`, `std::string`, ...) got no memory from
 //     the heap. A body can make a container take more bytes than it has itself:
 //     `json::most_memory<T>(limit)` says how many, and `json::at_most` limits a member.
@@ -53,6 +54,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
+#include <tuple>
+#include <type_traits>
 #include <utility>
 #include <vtr/http/server.hpp>
 #include <vtr/json/bind.hpp>
@@ -103,19 +106,46 @@ void write_unprocessable(http::response& rs, const problem& wrong) noexcept;
 // Answers 503 with its reason phrase: the heap had no room for a container of the body.
 void write_no_memory(http::response& rs) noexcept;
 
-// A type whose own check() is asked before the handler is (the header comment). One that is
-// there and could not be called on a const value would be passed over in silence, so it does
-// not compile.
+// A check() that can be asked.
+template <class T>
+concept asks = requires(const T& value) {
+  { value.check() } -> std::same_as<std::optional<problem>>;
+};
+
+// One member of this name that can be reached, of whatever form.
+template <class T>
+concept names_check = requires { &T::check; };
+
+// Whether a type inside of T, a member's or a list's element, has a check() that can be asked.
+template <class T>
+consteval bool asks_inside() {
+  if constexpr (vtr::json::described<T>)
+    return std::apply(
+        [](const auto&... f) {
+          return ((asks<typename std::remove_cvref_t<decltype(f)>::member_type> ||
+                   asks_inside<typename std::remove_cvref_t<decltype(f)>::member_type>()) ||
+                  ... || false);
+        },
+        vtr::json::description_of<T>().items);
+  else if constexpr (requires { typename T::mapped_type; })
+    return asks<typename T::mapped_type> || asks_inside<typename T::mapped_type>();
+  else if constexpr (requires { typename T::value_type; })
+    return asks<typename T::value_type> || asks_inside<typename T::value_type>();
+  else
+    return false;
+}
+
+// A type whose own check() is asked before the handler is (the header comment). A check() of
+// another form, or one of a member, would be passed over in silence, so neither compiles.
 template <class T>
 constexpr bool has_check() noexcept {
-  constexpr bool on_const = requires(const T& value) {
-    { value.check() } -> std::same_as<std::optional<problem>>;
-  };
-  constexpr bool on_any = requires(T& value) {
-    { value.check() } -> std::same_as<std::optional<problem>>;
-  };
-  static_assert(on_const || !on_any, "web: check() has to be const, or it would not be asked");
-  return on_const;
+  static_assert(asks<T> || !names_check<T>,
+                "web: a body's check() has to be const, take nothing and return "
+                "std::optional<web::problem>, or it would not be asked");
+  static_assert(asks<T> || !asks_inside<T>(),
+                "web: only the body's own check() is asked, and a member of this one has a "
+                "check(): give the body one that asks it");
+  return asks<T>;
 }
 template <class T>
 concept checked = has_check<T>();

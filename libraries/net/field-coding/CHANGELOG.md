@@ -4,9 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `writer` and `read_text`, in `vtr/field_coding/writer.hpp` (decision 0255): integers and
-  texts written one after another into a span that nothing leaves, and a text read into
-  one. The calls below them are as they were. The usage guide is written around the two.
+- `writer`, `read_integer` and `read_text`, in `vtr/field_coding/writer.hpp` (decision
+  0255): integers and texts written one after another into a span that nothing leaves, and
+  read one after another; `describe` for both kinds of error. The calls below them are as
+  they were. The usage guide is written around the three.
 - A usage guide, `USAGE.md`, with two programs that a test runs, `field_coding_first` and
   `field_coding_write`, which replace `field_coding_example`. The README's sample no
   longer overwrites the octets that its literal is a view into. Known hazards (README),

@@ -141,6 +141,13 @@ struct borrows {
   template <class M>
   static constexpr bool of = std::same_as<M, std::string_view> || is_view_array<M>::value;
 };
+// A struct that the program's own code makes or moves, a default value from a function that may
+// throw for one: read makes one of each and moves it.
+struct throws {
+  template <class M>
+  static constexpr bool of = described<M> && !(std::is_nothrow_default_constructible_v<M> &&
+                                               std::is_nothrow_move_constructible_v<M>);
+};
 struct hashes {
   template <class M>
   static constexpr bool of = hashed_map<M>;
@@ -216,13 +223,16 @@ constexpr const char* describe(const read_failure& failure) noexcept {
 template <class T>
 using read_result = std::expected<T, read_failure>;
 
-// Whether reading a `T` cannot throw: it has no container that takes memory by itself.
+// Whether reading a `T` cannot throw: it has no container that takes memory by itself, and no
+// struct whose own code may throw when one is made or moved.
 template <class T>
-inline constexpr bool reads_without_throw = !detail::anywhere<detail::grows, T>();
+inline constexpr bool reads_without_throw =
+    !detail::anywhere<detail::grows, T>() && !detail::anywhere<detail::throws, T>();
 
 // Reads `text` (one whole JSON text) as a `T`: the header comment says how. `text` and
 // `store`'s memory must outlive the value (its `std::string_view` and `std::span` members
-// borrow them). Throws: what a container of `T` that takes its own memory throws.
+// borrow them). Throws: what a container of `T` that takes its own memory throws, and what
+// making a struct of `T` with its default values does.
 template <readable T, string_store S>
 [[nodiscard]] read_result<T> read(std::string_view text, S& store) noexcept(reads_without_throw<T>);
 

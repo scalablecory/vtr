@@ -76,8 +76,10 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.m
   the one writer type every result and the problem use.
 - `include/vtr/web/testing/ask.hpp`: `ask`, a request to a router without a network.
 - `include/vtr/web/time_json.hpp`: the NTP clock's reading and status as JSON.
-- `src/json.cpp`: the media type check, the problems of the 400 and the 422, and the 413,
-  500 and 503.
+- `include/vtr/web/detail/json_problem.hpp`: the body of a problem.
+- `src/json.cpp`: the media type check, the 400 problem, the 413, 415 and 500.
+- `src/checked.cpp`: the 422 problem and the 503, which only a type with a `check()` or a
+  container links.
 - `src/time_json.cpp`: the reading, and the status written member by member.
 
 ## Ownership, cancellation, allocation
@@ -99,8 +101,9 @@ item 4): 415, 413, 400 and 422 are answered before the handler is called, and co
 the router's stats (`unsupported_media`, `bad_request`, and `refused` for the 413 and the
 422). A heap that is full while a body's containers are filled is a 503, also `refused`:
 `body_parameter::read` catches the `std::bad_alloc`, the one conversion boundary here, and
-only for a type that can throw one. What the type's own functions throw, `check()` too,
-goes on to where a handler's exception goes. A result that cannot be written (no buffer
+only for a type that can throw one, from its `check()` too. What else the type's own
+functions throw, and any exception of a `check()` whose type has no container, goes on to
+where a handler's exception goes. A result that cannot be written (no buffer
 left, not finite, not UTF-8) is answered 500 with no body, not thrown: the handler has
 returned by then.
 
@@ -136,8 +139,10 @@ returned by then.
   a member that is required, or `json::at_most` around the list, lowers it.
 - A `std::string_view` or `std::span` member of a parameter dangles after the request, and
   nothing refuses to keep one: take a `std::string` or a `std::vector` for what stays.
-- A `check()` that returns another type than `std::optional<web::problem>` is not asked,
-  and nothing says so.
+- Only the body's own `check()` is asked. A body that has none does not compile when a
+  member's type has one; a body that has its own must ask its members' itself, and nothing
+  says so when it forgets one. A private or overloaded `check` that is not of the right
+  form is not asked, and nothing says that either.
 - A returned `std::span<const T>` is read after the handler has returned: it must point
   into the application's state or the request's arena, not into a local variable.
 - A long result holds all of its buffers until it is sent, and all clients share the pool:
@@ -150,6 +155,8 @@ returned by then.
 - Content codings (gzip, br, ...) on a request body: 415, nothing is decoded.
 - Content negotiation: a JSON result is JSON whatever Accept says, unless the route has an
   `accepts` predicate.
+- A body that is a list itself (`[...]`): a compile error; give the list a name in a
+  struct.
 - `ask` of a route table with a coroutine handler: a compile error.
 - A body parameter on a coroutine handler by reference (a compile error: by value only),
   on GET, HEAD, DELETE or OPTIONS routes, or two on one handler (compile errors,

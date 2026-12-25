@@ -295,9 +295,11 @@ From their documentation, read on 2026-12-25. Only the ideas are taken.
   escaped or not, every browser takes `..` as a step up (the WHATWG standard counts
   `%2e%2e` as one), so such a name cannot be written into an address.
 
-  Items 13 and 14 throw `vtr::malformed_data` when the address is none, and item 14 for
-  such a name. The address is mostly a constant of the program. For one from a stranger,
-  `parse` is the question to ask first, and the guide does.
+  Items 13 and 14 throw `vtr::malformed_data` when the address is none, and item 14
+  `vtr::invalid_argument` for such a name. The address is mostly a constant of the
+  program. For one from a stranger, `parse` is the question to ask first, and the guide
+  does. Both take a span of parameters or names, too, for those that only the running
+  program knows.
 - **15. `same_origin(a, b)`** follows RFC 6454, sections 4 and 5, over addresses as RFC
   3986 reads them: scheme, host and port are the same, in any capitals, with an escaped
   letter as the letter, and the usual port as if it were written. A name and password are
@@ -376,9 +378,11 @@ its advice to look at the address that one connects to.
 - **21. `read_text(in, at, room)`** is `read_string` and `decode_string` in one: the
   `std::string_view` in `room`, or `text_error::broken` or `text_error::too_long`, with a
   `describe`. A text that is too long can no longer be read past the end of `room`.
+  `read_integer(in, at, prefix)` does the same for a number, so a loop has one position
+  that both move, and `describe` has words for its errors, too. Both take the prefix as
+  `writer` does, and panic for one that no byte has.
 - **22. Nothing of `hpack` and `qpack` changes.** `integer.hpp` and `huffman.hpp` are not
-  edited, so what those two compile stays the same to the byte. `insn.py` of both and
-  `footprint.py diff` of `hello_web`, before and after, are to show it.
+  edited, so what those two compile stays the same to the byte (Evidence).
 
 ### `web-json`
 
@@ -392,14 +396,15 @@ its advice to look at the address that one connects to.
   returns `std::optional<web::problem>`. `web-json` calls it before the handler. A problem
   is answered with 422 and the body of RFC 9457, in the same form as today's 400, and the
   handler is not called. So 95 degrees cannot reach any handler, and no handler has to
-  remember to ask. A struct without a `check()` of exactly that type is read as today; one
-  whose `check()` has that type and is not `const` does not compile, because it would be
-  passed over in silence. What a `check()` throws goes where a handler's exception goes.
+  remember to ask. A `check` of another form does not compile, and neither does a body
+  without one that has a member with one: both would be passed over in silence. The body's
+  own asks its members'. What a `check()` throws goes where a handler's exception goes.
 - **25. Lists that own their elements are results:** `json::bounded<room, 8>`,
   `std::vector<room>`. A `std::span` stays for what the program keeps, without a copy.
 - **26. `web::testing::ask(app, "PUT", "/rooms/0", json)`,** in
-  `<vtr/web/testing/ask.hpp>`: `status`, `body` and `content_type`. An answer may have 64
-  KB. A table with a coroutine in it does not compile, with a message, where the guide's
+  `<vtr/web/testing/ask.hpp>`: `status`, `body`, `content_type` and `location`. A fifth
+  argument, `ask_options`, sets the host and the `Content-Type`. An answer may have 64 KB.
+  A table with a coroutine in it does not compile, with a message, where the guide's
   function gives a 200 without a body today.
 
 ## Where it allocates, and what it says when it cannot
@@ -418,11 +423,11 @@ its advice to look at the address that one connects to.
 
 When the heap has no more, a container throws `std::bad_alloc`, as in the program's own
 code, and these calls let it through (decision 0096); only `web-json` answers it.
-`read(text, arena)` is `noexcept` today and stays so for every type that is taken today;
-for one with a container of item 4 it is not.
+`read(text, arena)` is `noexcept` today and stays so, but for a type with a container of
+item 4 and for one whose own default value may throw, which ended the program.
 
-**What it costs a program that does not use it: nothing,** to be shown by `footprint.py
-diff` of `hello_web` on `kvm-x86_64` and `qemu-aarch64` (Evidence).
+**What it costs a program that does not use it: nothing,** as `footprint.py diff` of
+`hello_web` shows (Evidence).
 
 **What it costs one that does:** the bytes that one use adds to a program for Linux with
 strings and vectors already in it, `-Os`, unused functions removed, all of the library
@@ -492,7 +497,12 @@ below the call included. The struct is one of four members with a list of struct
   the guide says so.
 - **`field-coding`:** a constant header without counting its size twice. `needed()` does
   it in a lambda.
-- **`web-json`:** what is in the questions.
+- **`web-json`:** what is in the questions; a member's own `check()` asked by the library,
+  with the pointer to it; a list as the whole body.
+- **What the second readers wished for** (2026-12-25), each in its guide's "Where it
+  stands": `json::room<plan, 512>`, memory of the size that `most_memory` says; a
+  `uri::site` for `home`, checked once at the start; `uri::with_host` and
+  `uri::without_fragment`.
 
 **Questions to the Linux lead,** whose files these are:
 
@@ -548,5 +558,12 @@ with other work (load 6 to 9), so the times only indicate:
   standards had it, `\\evil.example`; `resolve_same_origin` refuses it all the same.
   `uri_browser_test` keeps the table and is skipped where there is no browser;
   `uri_origin_test` holds the library to the same file.
+- **`hello_web`,** which reads and writes JSON with `web-json` and uses none of the new
+  calls, against `be16c33d3`: on `kvm-x86_64` its code is 48 bytes smaller, on
+  `qemu-aarch64` the same, and its constants 16 bytes larger on both. The one function
+  that differs is `write_problem`, which writes the 400. The 422 and the 503 have a source
+  file of their own, or the 400 would have cost 608 bytes more. `integer.hpp`,
+  `huffman.hpp`, `hpack` and `qpack` are not edited at all, so there is nothing to count
+  with `insn.py`.
 - **The fuzzer** found one mistake of the build: `each` could go down one level less than
   `read_at` of the whole list.

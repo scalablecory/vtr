@@ -1,7 +1,7 @@
-// Integers and texts written one after another into a span that nothing leaves, and a text
-// read into one (RFC 7541 5, RFC 9204 4.1; decision 0255 items 19 to 21). `writer` is over
-// integer.hpp's and huffman.hpp's calls, which need the sizes added up first; a program that
-// has done so calls those.
+// Integers and texts written one after another into a span that nothing leaves, and read one
+// after another out of one (RFC 7541 5, RFC 9204 4.1; decision 0255 items 19 to 21). All of it
+// is over integer.hpp's and huffman.hpp's calls. To write with those, a program adds the sizes
+// up first.
 //
 //   fc::writer out(room);
 //   out.integer(0, 4);                          // HTTP/2: the name follows as a text
@@ -113,22 +113,54 @@ enum class text_error : std::uint8_t {
                                      : "not a whole text";
 }
 
-// Reads the string literal at `in[out_at]`, whose length begins in the low `Prefix` bits, into
-// `room`, and moves `out_at` behind it. The result is in `room`, as `writer::string` was given
-// it, and any byte may be in it: it comes from the other side. text_error::too_long moves
-// `out_at` too, so that the next text can be read; text_error::broken leaves it, and what is
-// in `room` after either is of no use.
-template <int Prefix = 7>
-[[nodiscard]] std::expected<std::string_view, text_error>
-read_text(std::span<const std::byte> in, std::size_t& out_at, std::span<char> room) noexcept {
+// A static English description of what the calls of integer.hpp and huffman.hpp answer.
+[[nodiscard]] constexpr const char* describe(error why) noexcept {
+  switch (why) {
+  case error::truncated:
+    return "the bytes end inside a number or a text";
+  case error::integer_overflow:
+    return "a number that is too large or too long";
+  case error::huffman:
+    break;
+  }
+  return "a text whose Huffman code is wrong";
+}
+
+// Reads the integer at `in[out_at]`, which begins in the low `prefix` bits (1 to 8), and moves
+// `out_at` behind it; the bits above the prefix are the caller's to look at. An error leaves
+// `out_at`: `truncated`, also when `out_at` is the end of `in`, or `integer_overflow` past the
+// limits of `U`: std::uint32_t for HTTP/2, std::uint64_t for HTTP/3. Panics for another prefix.
+template <integer_width U = std::uint32_t>
+[[nodiscard]] constexpr std::expected<U, error>
+read_integer(std::span<const std::byte> in, std::size_t& out_at, int prefix) noexcept {
+  VTR_ASSERT(prefix >= 1 && prefix <= 8);
+  if (out_at >= in.size())
+    return std::unexpected(error::truncated);
+  const auto number = decode_integer<U>(in.subspan(out_at), prefix);
+  if (!number)
+    return std::unexpected(number.error());
+  out_at += number->used;
+  return number->value;
+}
+
+// Reads the string literal at `in[out_at]`, whose length begins in the low `prefix` bits (1 to
+// 7, and it panics for another), into `room`, and moves `out_at` behind it. The result is in
+// `room`, as `writer::string` was given it, and any byte may be in it: it comes from the other
+// side. text_error::too_long moves `out_at` too, so that the next text can be read;
+// text_error::broken leaves it, and what is in `room` after either is of no use.
+[[nodiscard]] inline std::expected<std::string_view, text_error>
+read_text(std::span<const std::byte> in, std::size_t& out_at, std::span<char> room,
+          int prefix = 7) noexcept {
+  VTR_ASSERT(prefix >= 1 && prefix <= 7);
   std::size_t at = out_at;
-  const auto literal = read_string<Prefix>(in, at);
-  if (!literal)
+  const auto length = read_integer(in, at, prefix);
+  if (!length || *length > in.size() - at)
     return std::unexpected(text_error::broken);
-  const auto size = decode_string(*literal, room);
+  const bool packed = (std::to_integer<unsigned>(in[out_at]) & (1u << prefix)) != 0;
+  const auto size = decode_string({in.subspan(at, *length), packed}, room);
   if (!size)
     return std::unexpected(text_error::broken);
-  out_at = at;
+  out_at = at + *length;
   if (*size > room.size())
     return std::unexpected(text_error::too_long);
   return std::string_view(room.data(), *size);

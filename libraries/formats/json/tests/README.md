@@ -19,8 +19,8 @@ The summary is in the component's [README](../README.md#verification).
   member's value: the object's pointer), a full store, the names and members a description
   accepts, an empty type, and a read beside namespace-scope functions named like the
   walk's locals (GCC 14.2 crashed).
-- `json_containers_test` (9 cases): strings, lists and maps read and written, also with an
-  allocator of their own; `or_default` for an absent member and not for a `null`;
+- `json_containers_test` (10 cases): strings, lists and maps read and written, also with
+  an allocator of their own; `or_default` for an absent member and not for a `null`;
   `at_most` at its last length and one past it; a refusal inside a container; `members`
   with 0 to 32 members of every kind; which types are read, written and own what they
   hold.
@@ -28,7 +28,7 @@ The summary is in the component's [README](../README.md#verification).
   that turn the reading direction, long lines, empty ones), `read_at` with every form of
   pointer and a text that is broken before and behind the value, `each`, `to_text`,
   `find`, `more`, `read_next`, and a list in the store, also a store that is full.
-- `json_memory_test` (7 cases): every byte that `operator new` and the store are asked
+- `json_memory_test` (8 cases): every byte that `operator new` and the store are asked
   for, against `most_memory`, for the texts that take most and for ones that are refused;
   one piece for a list; the heap full at each point in turn, and an element that throws,
   with nothing lost.
