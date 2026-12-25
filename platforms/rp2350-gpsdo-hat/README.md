@@ -111,6 +111,15 @@ either budget. The footprint gate checks that the image holds the composition an
 chip's drivers, and nothing of the twin, the simulated buses, another machine, a heap or a
 static constructor.
 
+Doubles are software: libgcc's for ARMv6-M, and an integer root for `fmath::sqrt`. The
+chip's double-precision coprocessor is not used, and no compiler flag would use it:
+compilers do not emit its instructions (`design/hardware/gpsdo-hat-research/f1-rp2350.md`,
+section 3, from the datasheet's 3.6.2). A program calls it itself: 6 cycles for an
+addition, 17 for a multiplication, 51 for a division and 49 for a root, subnormal numbers
+taken as zero. `-mfpu=fpv5-d16` would emit instructions that this core does not have. At
+one update a second the clocks need about a hundredth of a core without it
+(`libraries/time/gpsdo/README.md`, "Benchmarks").
+
 ## Not supported
 
 - Running on the chip, or on QEMU: the RP2350 has no QEMU model; item F5 runs the board

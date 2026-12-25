@@ -1701,12 +1701,16 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
         1,352 ns on the i7-4810MQ (2026-12-16): `fmath::sqrt` was an integer root until
         2026-12-23. The sources of 2026-12-16 take 518 ns on the 5950X, and 114 ns with
         today's `fmath`; "ensemble update" 1,027 and 395 ns. No subnormal number is in it.
-      - [ ] `gpsdo_bench`'s "discipline update" ramps its phase and does not follow the
-        steering, so the loop goes round lock, holdover and recovery instead of the locked
-        second that the name says. Close the loop as "clock, one second" does, and measure.
-      - [ ] What a second of `gpsdo::clock` costs a microcontroller is not measured. With
-        doubles in software its roots are the integer ones, 4 of 5 parts of the old
-        discipline update on the 5950X.
+      - [x] `gpsdo_bench`'s "discipline update" closes its loop and checks that it keeps the
+        lock. Before, its phase ramped and the loop went round lock, holdover and recovery.
+        - [ ] Its number from a quiet machine, for the README's table.
+      - [x] What a second costs a Cortex-M33 with its doubles in software, counted by QEMU
+        (`cm_gpsdo_second`): 163,000 instructions for `gpsdo::clock` and 1,843,000 for an
+        `ensemble_clock<3>`, 0.11% and 1.2% of 150 million. The integer roots are 28% and 7%
+        of them. The RP2350's double-precision coprocessor is not used, and at this share
+        it is not worth a library of its own.
+      - [x] `ensemble_clock<3>` took 21 KiB of stack when its clock locked, and overflowed the
+        16 KiB of a microcontroller. It takes 9.3 KiB.
       - [ ] "receiver time-jump detection from receiver messages" breaks 4: wanted
         `clock_reading::jumped`, once a receiver in the tree reports it.
       - Held by the release check: `vtr/gpsdo/capture.hpp converter_config`,
