@@ -141,12 +141,16 @@ def lookup(elf, addresses):
     return out
 
 
-def shorten(path):
-    """`path` from the checkout's root when it is under it."""
-    root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+def shorten(path, root=os.path.dirname(os.path.dirname(os.path.dirname(
+        os.path.abspath(__file__))))):
+    """`path` from the checkout's root when that has the file. Checkouts share compiled files
+    (ccache without the directory in its key), so the path can name another checkout: the
+    longest end of it that is a file of this one counts, but for a worktree inside it."""
     real = os.path.normpath(path)
-    if real.startswith(root + os.sep):
-        return real[len(root) + 1:]
+    parts = real.split(os.sep)
+    for i in range(1, len(parts) - 1):
+        if parts[i] != '.claude' and os.path.isfile(os.path.join(root, *parts[i:])):
+            return os.sep.join(parts[i:])
     return real
 
 

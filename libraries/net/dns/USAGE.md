@@ -351,7 +351,7 @@ asked again:    found, frames: 1 of 1360 bytes together, other allocations: 0
 from the cache: found, frames: 1 of 1360 bytes together, other allocations: 0
 buffers at once: 1 of 2048 bytes
 the resolver: 3120 bytes, without a cache 600
-a connect:      made, frames: 3, at most 5168 bytes at once, from elsewhere: 2
+a connect:      made, frames: 3, at most 5184 bytes at once, from elsewhere: 2
 buffers at once: 2 of 2048 bytes
 ```
 
