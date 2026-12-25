@@ -134,8 +134,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   rethrows that exception (later ones are released unseen, `vtr::when_all`'s rule). A
   task that returns requests nothing. `vtr::when_all`, which sees no source, lets the
   others run on.
-- `co_await exec::callback(...)` throws what `done.fail` was given, what `begin` throws, and
-  `out_of_space` when `coro`'s table of callbacks cannot grow. A stop is the value
+- `co_await exec::callback(...)` throws what `done.fail` was given, what `begin` throws,
+  and `out_of_space` when `coro`'s table of callbacks cannot grow. A stop is the value
   `canceled`.
 - Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
   cores: an executor resumes its tasks only on its own core.
@@ -207,6 +207,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
 - More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
 - Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
 - Preemption: a task runs until it awaits.
+- Waiting for a signal, such as Ctrl-C: it has to come through the machine, and no machine
+  of vtr brings it yet.
 
 ## Verification
 

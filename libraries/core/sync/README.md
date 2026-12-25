@@ -48,10 +48,10 @@ has filled since, it is destroyed and `lost()` counts it. A channel owns queued 
 destroying it destroys them. Nothing allocates: a channel's slots are inline.
 
 A primitive may be destroyed once it has let its waiters go, before they run: `set()` and
-then destroying an event is safe. A unit or value handed to a waiter stays the waiter's; if
-that waiter is then destroyed before it runs, what it was handed goes with it. A task that
-was handed a mutex or a turn of a semaphore which is gone when it runs gets an empty guard
-or turn, which is `false`. The executor must outlive them all.
+then destroying an event is safe. A unit or value handed to a waiter stays the waiter's;
+if that waiter is then destroyed before it runs, what it was handed goes with it. A task
+that was handed a mutex or a turn of a semaphore which is gone when it runs gets an empty
+guard or turn, which is `false`. The executor must outlive them all.
 
 Every wait takes an `io::cancel_token`. A canceled semaphore wait acquires nothing, and a
 canceled `take` or `lock` gives a turn or guard that is `false`. What comes first counts:
@@ -106,17 +106,18 @@ bytes for `acquire`, 96 for `take`, 104 for `lock`, and for a `channel<int, 2>` 
   mutex, wait forever; nothing reports it. Take mutexes in one order.
 - **A lock without a name ends at once.** `co_await m.lock();` drops its guard in the same
   statement, and `co_await s.take();` its turn. GCC and Clang warn (`sync_dropped_1` to
-  `_3`). They do not about `auto&& mine = co_await m.lock();`, whose reference dangles: the
-  guard lies in the awaiter, which is what makes GCC warn about the other.
-- **A semaphore must outlive the units taken from it.** A turn that ends, or a `release()`,
-  after the semaphore was destroyed writes to freed memory; nothing notices.
+  `_3`). They do not about `auto&& mine = co_await m.lock();`, whose reference dangles:
+  the guard lies in the awaiter, which is what makes GCC warn about the other.
+- **A semaphore must outlive the units taken from it.** A turn that ends, or a
+  `release()`, after the semaphore was destroyed writes to freed memory; nothing notices.
 
 ## Not supported
 
 - Awaiting across cores (the rings are polled and drained by their consumer; an awaitable
   cross-core channel is not provided), and synchronization with interrupt handlers
   (interrupts hand off through `exec::interrupt_source`).
-- Reader-writer locks, condition variables, unbounded channels.
+- Reader-writer locks, condition variables, channels that are unbounded or whose size is
+  known only at run time.
 
 ## Verification
 

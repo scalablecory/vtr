@@ -11,12 +11,12 @@ using namespace vtr;
 
 // guide: printer
 struct printer {
-  sync::mutex free;
+  sync::mutex one_at_a_time;
   std::string paper; // what came out
 };
 
 task<void> print(exec::executor& ex, printer& p, std::string document, time::duration page) {
-  const auto mine = co_await p.free.lock();
+  const auto mine = co_await p.one_at_a_time.lock();
   for (const char letter : document) {
     co_await ex.sleep_for(page); // other tasks run here
     p.paper += letter;

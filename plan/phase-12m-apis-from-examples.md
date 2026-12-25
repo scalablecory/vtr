@@ -394,6 +394,9 @@ Each batch of 12l appends its components' items under its own heading below.
       `.ns`.
       - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
         `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
+      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
+        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
+        (against it: it hides that the clock has to live longer).
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -529,6 +532,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: a task that returns nothing has a place in the results, and needs a name.
         Wanted the results of those that have one (against it: the place of a result would
         no longer be that of its task).
+      - "Waiting for a signal, such as Ctrl-C" breaks 4: wanted
+        `co_await exec::interrupted(ex)`, beside the service in a `when_any` (found by the
+        second reader, 2026-12-25).
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation

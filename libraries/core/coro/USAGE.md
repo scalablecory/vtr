@@ -79,8 +79,10 @@ hears of what the page throws. Link `vtr::coro`.
 `ask` is the part to adapt to your own callbacks. `vtr::callback<int>` calls what you give
 it with a `done`, and the coroutine goes on when somebody calls `done(answer)`:
 
-- `done` is eight bytes, may be copied freely, and fits in any callback. Leave out the
-  `<int>` for an event without a value: `co_await vtr::callback([&](auto done) { ... })`.
+- `done` is eight bytes, may be copied freely, and fits in a `std::function` or a lambda.
+  A C library that gives you back only a `void*` needs an object of yours that it points
+  to: keep the `done` in that. Leave out the `<int>` for an event without a value:
+  `co_await vtr::callback([&](auto done) { ... })`.
 - Only the first call counts. A second one does nothing, and neither does one that comes
   when the coroutine is no longer there.
 - Call it on the thread that runs the coroutine. From another thread, or an interrupt,
@@ -169,13 +171,13 @@ buffer_outside    192 bytes, 2 allocations
   without optimization makes frames several times larger, so measure the build you ship.
 - **How many are there?** The page takes six: its own, those of `price` and `stock`, one
   more for each task given to `when_all`, and one for `vtr::start`. Clang puts those of
-  `price` and `stock` inside the page's own, which is why it needs four and why that one is
-  larger.
-- **What does a callback cost?** No allocation: `one_question` waits for one and takes two,
-  its own frame and the start's. The wait lies in the frame. `done` is a number in a table
-  that has room for 32 waits at once on each thread; with more, the table grows from the
-  default pool. (The example's event loop allocates for its `std::multimap`, which is not
-  counted.)
+  `price` and `stock` inside the page's own, which is why it needs four and why that one
+  is larger.
+- **What does a callback cost?** No allocation: `one_question` waits for one and takes
+  two, its own frame and the start's. The wait lies in the frame. `done` is a number in a
+  table that has room for 32 waits at once on each thread; with more, the table grows from
+  the default pool. (The example's event loop allocates for its `std::multimap`, which is
+  not counted.)
 - **Where do the frames come from?** From `vtr::alloc::default_pool`, a pool for each
   thread that reuses freed blocks and asks the system for more in large chunks. Beside the
   frames, a task allocates nothing unless something throws.
@@ -236,8 +238,8 @@ next is asked for. `order` passes `frames` on to what it calls: a coroutine call
 it takes the default pool. The slots have to outlive the frames in them; if they do not,
 the program ends there.
 
-The cramped order found no room for its own frame. That throws `vtr::out_of_space` from the
-call `order(...)`, and a refusal of the start's frame throws the same, so one `catch`
+The cramped order found no room for its own frame. That throws `vtr::out_of_space` from
+the call `order(...)`, and a refusal of the start's frame throws the same, so one `catch`
 hears of both. A price that finds no room throws inside the order, which goes to the
 handler. To choose the number of bytes, run the program with large slots and print
 `frames.largest()`.
@@ -248,8 +250,9 @@ Any object with an `allocate` and a `deallocate` that are `noexcept` will do in 
 
 ## When it goes wrong
 
-A coroutine throws, and the one that waits for it catches, as if it were a call. A callback
-has nobody to throw to, so it gives `done` the bad news, and the `co_await` throws it:
+A coroutine throws, and the one that waits for it catches, as if it were a call. A
+callback has nobody to throw to, so it gives `done` the bad news, and the `co_await`
+throws it:
 
 <!-- example: examples/event_loop.hpp#failing -->
 ```cpp
@@ -266,7 +269,8 @@ inline auto ask(event_loop& loop, int milliseconds, int answer) {
 }
 ```
 
-`done.fail` takes one of the kinds in `<vtr/core/failure.hpp>` or an exception of your own.
+`done.fail` takes one of the kinds in `<vtr/core/failure.hpp>`, or for an exception of
+your own a `std::exception_ptr`: `done.fail(std::make_exception_ptr(my_error()))`.
 
 <!-- example: examples/coro_errors.cpp#catch -->
 ```cpp
@@ -296,11 +300,12 @@ loop.run();
 ```
 
 `report` takes a `const std::exception&`; a handler may take a `std::exception_ptr`
-instead. Without a handler the program ends, and says which type of exception it was. So it
-does when the handler itself throws.
+instead. Without a handler the program ends, and says which type of exception it was. So
+it does when the handler itself throws, and when a handler that wants a `std::exception`
+would have to take something else, such as a thrown `int`.
 
-**The answer never comes.** The coroutine waits for ever and keeps its frame. To be able to
-give it up, start it in two steps and destroy it. What the callback's function returned
+**The answer never comes.** The coroutine waits for ever and keeps its frame. To be able
+to give it up, start it in two steps and destroy it. What the callback's function returned
 then runs, which is the place to tell the source that nobody listens any more:
 
 <!-- example: examples/coro_errors.cpp#forgotten -->
@@ -337,9 +342,9 @@ Destroying it frees the frames of the coroutines it was waiting for too, those i
 frame is gone. A `done` that is called later is harmless, but memory of the coroutine that
 you lent to the source is not: take it back in that returned function. A coroutine in the
 middle of reading or writing one of vtr's streams must not be destroyed: that ends the
-program. So it is better to see that each question gets an answer, a failure at the latest.
-With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call, and
-listens to a cancel token.
+program. So it is better to see that each question gets an answer, a failure at the
+latest. With `vtr::executor` a time limit does it: `vtr::exec::callback` is the same call,
+and listens to a cancel token.
 
 One mistake no message will tell you about: a coroutine that takes a reference to
 something that is gone when it goes on. Pass by value what its caller does not keep, and
@@ -407,8 +412,8 @@ and the memory each take one call.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());` breaks 1: to
-  give up a task takes a raw handle, which dangles once the task has ended. Wanted: a
+- `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());` breaks 1:
+  to give up a task takes a raw handle, which dangles once the task has ended. Wanted: a
   start that returns an owner, `auto page = vtr::start_owned(forgotten_page());`, which
   gives the task up when it goes.
 - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`

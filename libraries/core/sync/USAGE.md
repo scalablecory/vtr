@@ -56,11 +56,14 @@ int main() {
 
 A semaphore holds a number, here 2. `take` takes one or waits until there is one. It goes
 back when `turn` ends, also when an exception leaves the task, and the one who has waited
-longest gets it. A waiting task costs no memory of its own: its place in the queue lies in
-its coroutine.
+longest gets it. A wait allocates nothing: its place in the queue lies in the coroutine
+that waits, and takes about a hundred bytes there (the
+[README](README.md#limits-and-frames) has them all).
 
 **Give the turn a name.** `co_await site.take();` alone takes and gives back in the same
-statement and holds nobody up. GCC and Clang warn about it.
+statement and holds nobody up. GCC and Clang warn about such a line. They do not warn
+about `auto&& turn = co_await site.take();`, whose `turn` is gone at the semicolon: write
+`auto`.
 
 `exec` and `task` are from [`vtr::executor`](../../io/executor/USAGE.md): `exec::run`
 runs the program, and `with_scope` starts some tasks and waits for all. `world` gives this
@@ -143,12 +146,12 @@ printer until the document is done:
 <!-- example: examples/printer.hpp#printer -->
 ```cpp
 struct printer {
-  sync::mutex free;
+  sync::mutex one_at_a_time;
   std::string paper; // what came out
 };
 
 task<void> print(exec::executor& ex, printer& p, std::string document, time::duration page) {
-  const auto mine = co_await p.free.lock();
+  const auto mine = co_await p.one_at_a_time.lock();
   for (const char letter : document) {
     co_await ex.sleep_for(page); // other tasks run here
     p.paper += letter;
@@ -294,7 +297,7 @@ The one who hung up took nothing, and the next in the queue is not held up.
 
 | | It says no with | When |
 |---|---|---|
-| `take`, `lock` | a turn or a guard that is `false` | called off |
+| `take`, `lock` | a turn or a guard that is `false` | called off, or the semaphore or mutex was destroyed before the task went on |
 | `wait` | `io::error::canceled` | called off |
 | `send` | `io::error::canceled`, `io::error::closed` | called off, or the channel was closed first. The value is lost |
 | `receive` | an empty `optional` | called off, or closed and empty. `token.requested()` tells which |
@@ -307,10 +310,12 @@ change any more. A token that was called off before you came does not stop a `ta
 
 A semaphore can also be counted by hand: `co_await site.acquire()`, `site.try_acquire()`
 and `site.release()`, for a place that one task takes and another gives back. Then each
-way out has to release, an exception too.
+way out has to release, an exception too, and an `acquire` with a token has to be asked
+whether it got its place: one that was called off has nothing to release, and GCC does not
+warn when you drop its answer.
 
-- **Two tasks wait for each other.** Nothing reports it. Take two mutexes in the same
-  order everywhere.
+- **Two tasks wait for each other.** Nothing reports it while the rest of the program goes
+  on, or while a socket is waited for. Take two mutexes in the same order everywhere.
 - **It is destroyed while someone waits.** The program ends with
   `vtr panic: assertion failed: list_.empty()`, and for a mutex that somebody holds with
   `a sync::mutex was destroyed while it was locked`. Once the waiting tasks were let go,
@@ -368,9 +373,9 @@ with the lock 1000 of 1000, without it 39
 ```
 
 A few come out right without the lock too, which is why one try is no test. A test in
-which tasks wait for each other ends with `nothing can happen any more in the simulated
-world`. The world cannot say which tasks those are: look for the guard or turn that is held
-too long.
+which tasks wait for each other ends with
+`nothing can happen any more in the simulated world`. The world cannot say which tasks
+those are: look for the guard or turn that is held too long.
 
 ## Where it stands
 

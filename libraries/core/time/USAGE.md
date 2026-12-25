@@ -73,10 +73,11 @@ give it a name to keep it. `c_str()` is for `printf`, `view()` a `std::string_vi
 does not fit is cut, never rounded up.
 
 All of them take whole numbers. `0.5_s`, `seconds(0.5)` and `1_s * 0.5` do not compile:
-write `500_ms`, or `1_s / 2`.
+write `500_ms`, or `1_s / 2`. The number comes second: `1_s * 3`, not `3 * 1_s`.
 
 A clock is any type with `instant now() noexcept`, and `clock_ref` lets one function take
-them all. `system_clock`, for Linux and Windows, is in `<vtr/time/system_clock.hpp>`. Its
+them all. `system_clock`, for Linux and Windows, is in `<vtr/time/system_clock.hpp>`. It
+is what the standard library calls its `steady_clock`, not its `system_clock`. Its
 `sleep_until` stops the whole thread. If you wait for more than one thing at a time, let
 [`vtr::executor`](../../io/executor/USAGE.md) do it.
 
@@ -124,6 +125,8 @@ int main() {
 after 4 min: eggs
 after 26 min 30 s: soup
 ```
+
+A `timer_node` brings one member, `when`, the moment it is due.
 
 `first()` shows the pot that is done first and leaves it in, and is `nullptr` when the
 stove is empty. `pop_expired(now)` takes out one pot whose time is `now` or earlier, or
@@ -235,11 +238,11 @@ int main() {
 after 54001 counts
 ```
 
-The scale is a little too small and never too large, so exactly 2.5 ms read as 2,499,999
+The scale is exact or a little too small, never too large, so 2.5 ms read as 2,499,999
 ns, and the text cuts that to 2.499. At 54 MHz the clock loses less than half a
 millisecond in a year by it. `deadline_tick`, which takes nanoseconds, allows for this: an
-alarm set to its count does not ring before the clock says that the time has come (tried
-at random times in the first ten years of running, from 1 Hz to 5 GHz). It may be one
+alarm set to its count does not ring before the clock says that the time has come (a test
+tries it from 24 MHz to 5.2 GHz, for more than a year of running). It may be one
 count later than it had to be, and a few on a fast counter: three at 2.8 GHz.
 
 ## When it goes wrong
@@ -329,6 +332,8 @@ these lists. Lengths read as they are said, and print the same way.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: a timer that
-  repeats needs a calculation, and the obvious one makes up for every missed turn. Wanted:
-  `due.repeat(light, light.every, now)`, which leaves them out.
+- `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: a timer
+  that repeats needs a calculation, and the obvious one makes up for every missed turn.
+  Wanted: `due.repeat(light, light.every, now)`, which leaves them out.
+- `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: the clock is wrapped by
+  hand. Wanted: `const egg_timer egg(clock, 30_ms);`.

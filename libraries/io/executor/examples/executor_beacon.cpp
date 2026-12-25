@@ -20,8 +20,9 @@ task<void> send_position(exec::executor& ex, io::cancel_token stop) {
 
 // guide: beacon
 task<void> beacon(exec::executor& ex, io::cancel_token stop) {
-  while (!stop.requested()) {
-    time::duration pause = 9_s;
+  time::duration pause;
+  do {
+    pause = 9_s;
     try {
       co_await send_position(ex, stop);
       std::printf("%2d s: position sent\n", seconds(ex));
@@ -29,8 +30,7 @@ task<void> beacon(exec::executor& ex, io::cancel_token stop) {
       std::printf("%2d s: no position: %s\n", seconds(ex), e.what());
       pause = 4_s; // sooner than usual
     }
-    (void)co_await ex.sleep_for(pause, stop);
-  }
+  } while (co_await ex.sleep_for(pause, stop)); // until the wait is cut short
   std::printf("%2d s: the beacon is off\n", seconds(ex));
 }
 // guide: end

@@ -72,8 +72,8 @@ Link `vtr::executor`. This guide uses:
 
 | Header | for |
 |---|---|
-| `<vtr/exec/this_machine.hpp>` | `run(launch)`, on Linux and Windows |
-| `<vtr/exec/launch.hpp>` | `run(machine, launch)`, on a machine that you name |
+| `<vtr/exec/this_machine.hpp>` | `run(launch)`, and `run(m, launch)` with a ring or a port, on Linux and Windows |
+| `<vtr/exec/launch.hpp>` | `run(machine, launch)`, on a machine with a clock of its own: a board, a simulated world |
 | `<vtr/io/within.hpp>` | a time limit |
 | `<vtr/exec/when_any.hpp>` | `when_any` and `first_answer` |
 | `<vtr/exec/when_all.hpp>` | all of several, and a failure stops the others |
@@ -122,6 +122,10 @@ task<std::optional<lease>> ask(machine& m, io::ipv4_endpoint shop, io::cancel_to
   co_return std::move(got.buffer);
 }
 ```
+
+`said` and `empty` take a buffer from a pool, the one with the letters in it and the other
+to read into. A `lease` is such a buffer: it goes to the socket and comes back in the
+result.
 
 Each step takes `stop`, a token through which somebody can call the question off. A step
 that was called off says so in its result, and `ask` then has no answer. What went wrong
@@ -202,7 +206,7 @@ A time limit asks, it does not force. It reaches the waits that were given the t
 no others, and **`within` goes on only when the call has ended**: one that ignores its
 token takes as long as it likes. Such a sleep ends at once and says so: an `if` around it
 is true when it slept to its end. So pass the token on to all that you call, and look at
-the answer. When a turn and the limit come at the same moment, the limit wins. A task that
+the answer. When a call ends at the very moment of its limit, either may win. A task that
 computes for long between its waits notices a limit late; what to do is
 [further down](#when-it-goes-wrong).
 
@@ -333,13 +337,15 @@ task<void> flight(exec::executor& ex) {
 ```
 
 A service should not end because its radio does. The beacon catches every `failure`, which
-is all that vtr throws, and waits before it tries again:
+all of vtr's own exceptions are, and waits before it tries again. If a step of yours can
+throw something else, such as `std::bad_alloc`, catch `std::exception`:
 
 <!-- example: examples/executor_beacon.cpp#beacon -->
 ```cpp
 task<void> beacon(exec::executor& ex, io::cancel_token stop) {
-  while (!stop.requested()) {
-    time::duration pause = 9_s;
+  time::duration pause;
+  do {
+    pause = 9_s;
     try {
       co_await send_position(ex, stop);
       std::printf("%2d s: position sent\n", seconds(ex));
@@ -347,8 +353,7 @@ task<void> beacon(exec::executor& ex, io::cancel_token stop) {
       std::printf("%2d s: no position: %s\n", seconds(ex), e.what());
       pause = 4_s; // sooner than usual
     }
-    (void)co_await ex.sleep_for(pause, stop);
-  }
+  } while (co_await ex.sleep_for(pause, stop)); // until the wait is cut short
   std::printf("%2d s: the beacon is off\n", seconds(ex));
 }
 ```
@@ -372,7 +377,8 @@ in.
 
 There is also `ex.spawn(task)`, which starts a task that nobody waits for. It is right for
 one that ends by itself and catches what it throws. `run` waits for it before it returns,
-so a loop that nobody stops keeps the program running.
+so a loop that nobody stops keeps the program running. `spawn` does not throw when there
+is no memory: it returns `false`, and the task never began. So look at what it returns.
 
 ## Know what it allocates
 
@@ -430,8 +436,10 @@ the executor itself:   176 bytes
   compiler adds, as above. The guide of
   [`coro`](../../core/coro/USAGE.md#know-what-it-allocates) shows how to measure one and
   how to put frames into memory of your own.
-- **How long does a switch take?** From one ready task to the next, 11 nanoseconds,
-  measured on a Core i7-4810MQ of 2.8 GHz with Clang 20.
+- **How long does a switch take?** From one ready task to the next, about 11 nanoseconds,
+  measured on a Core i7-4810MQ of 2.8 GHz with Clang 20. When nobody else is ready, a
+  `yield` also looks at the clock and the sockets, and is 146 instructions in place
+  of 64.
 
 There is no limit on how many tasks can sleep, other than the memory for them.
 
@@ -526,7 +534,7 @@ What else can happen, by what you see:
 - **The program ends when you destroy a task.** A coroutine in the middle of reading or
   writing a stream must not be destroyed. Ask it to stop, and wait until it has.
 - **A `vtr::out_of_space`.** There was no memory for a task. It is thrown where the task
-  was to start, and what was to start has not.
+  was to start, and what was to start has not. Only `ex.spawn` says it with a `false`.
 - **A task does not notice what another thread did.** An executor, its tasks, sources and
   tokens belong to one thread, and no other may call them, not even `request_cancel()`.
   What comes from outside, such as a key or a signal, has to come through the machine: a
@@ -578,10 +586,11 @@ the time of each long step, so that you can stop there with a debugger. What a t
 before its first wait is not counted. Begin a task with `co_await ex.yield()` to have all
 of it counted.
 
-A `yield` lets each task that is ready have one step, and then the executor looks at the
-clock and the sockets. So a timer is late by one step of everybody who computes: with
-steps of 5 ms, one such task delays a sleep of 1 ms to 9 ms, and ten delay it to 99. Many
-of them at once need shorter steps. A wait whose time is already past does not step aside
+A `yield` lets the tasks that are ready have one step each, 64 at most, and then the
+executor looks at the clock and the sockets. A task that wakes then goes behind those that
+are ready. So a timer can be late by two steps of everybody who computes: with steps of
+5 ms, a sleep of 1 ms takes 9 ms beside one such task, and 99 beside ten. Many of them at
+once need shorter steps. A wait whose time is already past does not step aside
 at all, so `sleep_for(1_ns)` is no cure.
 
 ## Testing your program
@@ -615,14 +624,14 @@ void check(const valve_case& c) {
 <!-- example: examples/executor_valve_test.cpp#cases -->
 ```cpp
 check({"opens in four turns", 4, never, true, 4_s});
-check({"needs one too many", 5, never, false, 5_s}); // at five seconds sharp, the limit wins
+check({"needs six turns", 6, never, false, 5_s}); // five would end with the limit: a toss-up
 check({"stopped after two", 3, 2_s, false, 2_s});
 ```
 
 <!-- output: examples/executor_valve_test.out -->
 ```text
 opens in four turns    ok
-needs one too many     ok
+needs six turns        ok
 stopped after two      ok
 ```
 
@@ -651,5 +660,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `const auto [counted, percent] = co_await when_all(count_down(ex), fill_tank(ex));`
   breaks 2: a task that returns nothing has a place in the results too, and needs a name.
   Wanted: the results of those that have one.
+- "Waiting for a signal, such as Ctrl-C" breaks 4: a server cannot be asked to end by the
+  person in front of it. Wanted: `co_await exec::interrupted(ex)`, beside the service in a
+  `when_any`.
 - Held by the release check: `vtr/exec/event_loop.hpp loop_config`.
 - Held by the release check: `tests/timer_owner_test.cpp`.
