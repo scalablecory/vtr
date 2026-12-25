@@ -14,7 +14,11 @@ in use.
   `parse_gpt_entry` over byte spans, and `read_table<MaxPartitions = 16>(device,
   scratch)`, a coroutine returning a `table` (kind none, mbr or gpt; the partitions;
   `dropped`; `primary_ok` and `backup_ok` for GPT; the disk GUID or MBR signature);
-  `describe(error)`, a text for each error.
+  `describe(error)`, a text for each error, with `domain_of` and `to_errc` for a caller that
+  throws one.
+- `vtr/partition/identify.hpp`: `identify(device, scratch)`, what a disk seems to hold (a
+  table, the rest of one, a FAT, exFAT or NTFS volume, nothing known, something else), with
+  a text for each. For a message to a person, not for a decision to format.
 - `vtr/partition/crc32.hpp`: the CRC-32 GPT uses (IEEE 802.3, reflected).
 - `vtr/partition/build.hpp`: `build_gpt` and `build_mbr` write a table into an image (for
   tests, examples and image tools; not needed to read).
@@ -32,6 +36,7 @@ Header-only.
   contracts.
 - `include/vtr/partition/detail/partition_impl.hpp`: the bodies of the parsers and of
   `read_table` with its readers.
+- `include/vtr/partition/identify.hpp`: `contents`, its texts, and `identify`.
 - `include/vtr/partition/crc32.hpp`: the CRC-32 GPT uses, which is `core`'s.
 - `include/vtr/partition/build.hpp`: `build_gpt` and `build_mbr`.
 
@@ -66,13 +71,18 @@ it back cleared; the table is returned by value (`MaxPartitions` entries). Reads
 awaited one at a time; there is no cancellation (destroying the coroutine while a read
 is in flight abandons the read, and the device releases the lease's buffer, decision
 0011). No allocation; coroutine frames: `read_table`'s and one child per GPT header read,
-from the default pool.
+from the default pool. `identify` is the same with one frame; it reads up to 68 blocks, as
+many at once as the lease and the device take.
 
 ## Known hazards
 
 - **No table found does not mean an empty disk.** `kind::none` is also the answer for a
   file system without a table, and for a disk with a whole GPT of which only block 0 was
-  erased. Never format a disk because of it.
+  erased. Never format a disk because of it. `identify` tells these apart, but its
+  `nothing_known` is no permission either: it reads 68 blocks of the disk.
+- **`identify` believes a boot sector.** What it calls a FAT, exFAT or NTFS volume may be the
+  boot sector alone. A disk with another file system can be a `lost_table` when a GPT was on
+  it before: many formatters leave its second copy.
 - **The second copy of a GPT may be lost without a word.** On a disk that was copied to a
   larger one it is no longer in the last block. `backup_ok` is true as long as the first
   copy, which says where it is, can be read. After that there is an error, or the table
@@ -100,11 +110,14 @@ addressing (LBA fields only), GPT revisions 2 and later.
   primary, every header field and entry rule refused when wrong, MBR primary and logical
   partitions, EBR chains outside their partition or looping refused, FAT and exFAT boot
   sectors read as unpartitioned, a failing device, copies that differ, what the builders
-  refuse and clear, and interop with sgdisk and sfdisk (a skip without the tools).
+  refuse and clear, and interop with sgdisk and sfdisk (a skip without the tools). For
+  `identify`: each kind, a bit in and beside every place that it reads, disks of 1 to 2070
+  blocks, and a failed read.
 - `whose_disk_test` (`tests/interoperability/whose_disk.cpp`): a table, a FAT volume and an
   exFAT volume, each written over each other, whole and cut at every write; at most one
   owner is found.
-- `partition_fuzz`: random disks; every partition returned lies inside the disk.
+- `partition_fuzz`: random disks; every partition returned lies inside the disk, and
+  `identify` and `read_table` agree on whether there is a table.
 - Per-test evidence: `tests/README.md`; mutation specs, each killed by the test it names:
   `tests/mutations.json`.
 

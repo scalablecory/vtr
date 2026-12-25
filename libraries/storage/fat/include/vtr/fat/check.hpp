@@ -234,7 +234,7 @@ struct checker {
     const bool directory = (std::to_integer<unsigned>(entry[11]) & attr::directory) != 0;
     return {.first = first_cluster(entry),
             .size = directory ? 0 : load_le32(entry + 28),
-            .parent = in.root ? 0u : in.first,
+            .parent = in.root || !directory ? 0u : in.first, // a file may be in any
             .directory = directory};
   }
   // Whether the chain and, of a directory, its "." and ".." are what the entry says.

@@ -28,7 +28,7 @@ PLACE = Path(__file__).resolve().parents[1] / "include/vtr/kept/detail/place.hpp
 
 # A copy is (rank, value); a mark is (copy, rank); a cell is EMPTY, ("sure", what), ("weak",
 # frozenset of what) or USED, a mark that says nothing. Views show ONES or NOISE for a cell
-# that is no copy.
+# that is no copy: NOISE also for one whose read fails, which place.hpp treats as a broken mark.
 EMPTY, USED = ("empty",), ("used",)
 ONES, NOISE = "ones", "noise"
 LATER = 1000  # a value after every one that a state has

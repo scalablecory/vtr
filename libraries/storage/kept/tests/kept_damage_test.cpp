@@ -1,6 +1,8 @@
 // kept: places that overlap, copies that are broken in one byte, and a device that misreads.
+// Copies that cannot be read at all are in kept_unreadable_test.cpp.
 #include "fixture.hpp"
 
+#include <array>
 #include <coroutine>
 #include <vtr/testing/testing.hpp>
 
@@ -68,9 +70,34 @@ TEST_CASE("kept: two places that overlap are found out before one writes over th
   auto two = kept::value<settings>(c.dev, {.name = "two", .at = 2});
   check(c, one, two);
   disk d;
-  auto low = kept::value<settings>(d.dev, {.at = 5, .name = "one"});
-  auto high = kept::value<settings>(d.dev, {.at = 13, .name = "two"});
+  auto low = kept::value<settings>(d.dev, {.at = 8, .name = "one"});
+  auto high = kept::value<settings>(d.dev, {.at = 24, .name = "two"});
   check(d, low, high);
+}
+
+TEST_CASE("kept: on blocks a neighbour's copies where our marks are are not written over") {
+  for (const bool saved : {false, true}) // with a value in force, and right after claim()
+    for (const auto [ours, theirs] : {std::array{8u, 16u}, std::array{16u, 8u}}) {
+      disk d;
+      auto one = kept::value<settings>(d.dev, {.at = ours, .name = "one"});
+      auto two = kept::value<settings>(d.dev, {.at = theirs, .name = "two"});
+      CHECK(d.run(one.claim()).kind == thrown::none);
+      if (saved)
+        CHECK(d.run(one.save({.celsius = 1})).kind == thrown::none);
+      CHECK(d.run(two.claim()).kind == thrown::none);
+      CHECK(d.run(two.save({.celsius = 2})).kind == thrown::none);
+      const auto before = d.all();
+      const auto refused = d.run(one.save({.celsius = 3}));
+      CHECK(refused.kind == thrown::state_conflict);
+      CHECK(refused.why == kept::error::foreign);
+      CHECK(d.all() == before);
+      CHECK_EQ(d.run(two.load_or({})).value.celsius, 2);
+      // A person may still say that the place is ours, and then every save works.
+      CHECK(d.run(one.claim()).kind == thrown::none);
+      for (int i = 4; i < 7; ++i)
+        CHECK(d.run(one.save({.celsius = i})).kind == thrown::none);
+      CHECK_EQ(d.run(one.load_or({})).value.celsius, 6);
+    }
 }
 
 TEST_CASE("kept: a broken copy does not pass for one of a later format") {
@@ -83,7 +110,7 @@ TEST_CASE("kept: a broken copy does not pass for one of a later format") {
     for (const std::size_t at : {std::size_t{0}, fixture::area}) {
       const auto area = std::span(medium.bytes).subspan(fixture::first + at, fixture::area);
       const std::vector<std::byte> good(area.begin(), area.end());
-      area[7] = std::byte{2};
+      area[7] = std::byte{3};
       const auto found = medium.run(kept.load_or({})); // the other copy
       CHECK(found.kind == thrown::none);
       CHECK(found.value.celsius == 30 || found.value.celsius == 31);
@@ -95,37 +122,13 @@ TEST_CASE("kept: a broken copy does not pass for one of a later format") {
   });
 }
 
-TEST_CASE("kept: claim() takes a place that cannot be read") {
-  disk d;
-  {
-    auto kept = d.place<settings>();
-    CHECK(d.run(kept.claim()).kind == thrown::none);
-    CHECK(d.run(kept.save({.celsius = 30})).kind == thrown::none);
-  }
-  for (const std::uint64_t block : {5u, 13u}) {
-    d.dev.fail_reads(block, 1);
-    auto kept = d.place<settings>();
-    CHECK(d.run(kept.load()).kind == thrown::io_failure);
-    CHECK(d.run(kept.claim()).kind == thrown::none);
-    d.dev.fail_reads(0, 0); // the write has cured it
-    const auto found = d.run(kept.load());
-    CHECK(found.kind == thrown::none);
-    CHECK(!found.value.has_value());
-    CHECK(d.run(kept.save({.celsius = 31})).kind == thrown::none);
-  }
-}
-
-TEST_CASE("kept: a copy that was read wrong is not written over the good one") {
+TEST_CASE("kept: a value that was read wrong the second time is a failure, not the value") {
   disk d;
   auto before = d.place<settings>();
   CHECK(d.run(before.claim()).kind == thrown::none);
   CHECK(d.run(before.save({.celsius = 30})).kind == thrown::none);
-  misreader wrong{.disk = &d.dev, .wrong = 2}; // both copies are looked at; this confirms one
-  auto kept = kept::value<settings>(wrong, {.at = 5, .name = "test"});
-  const auto bytes = d.all();
-  CHECK(d.run(kept.save({.celsius = 30})).kind == thrown::io_failure);
-  CHECK(d.all() == bytes);
+  misreader wrong{.disk = &d.dev, .wrong = 2}; // both copies are looked at; this one is given
+  auto kept = kept::value<settings>(wrong, {.at = disk::one, .name = "test"});
+  CHECK(d.run(kept.load_or({})).kind == thrown::io_failure);
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 30);
-  CHECK(d.run(kept.save({.celsius = 31})).kind == thrown::none);
-  CHECK_EQ(d.run(kept.load_or({})).value.celsius, 31);
 }

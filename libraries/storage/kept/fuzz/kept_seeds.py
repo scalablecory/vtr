@@ -16,12 +16,18 @@ PAGE = 256  # a copy and each mark start one
 def copy(rank, value, empty=False, version=1):
     rest = struct.pack("<IQII", len(value), rank, version, int(empty))
     rest += b"fuzz".ljust(32, b"\0") + value
-    return b"vtrkept\1" + struct.pack("<I", zlib.crc32(b"\1" + rest)) + rest
+    return b"vtrkept\2" + struct.pack("<I", zlib.crc32(b"\2" + rest)) + rest
 
 
 def mark(of, rank):
     rest = struct.pack("<IQQ", struct.unpack_from("<I", of, 8)[0], rank, 0)
-    return b"vtrmark\1" + struct.pack("<I", zlib.crc32(rest)) + rest
+    return b"vtrmark\2" + struct.pack("<I", zlib.crc32(rest)) + rest
+
+
+def on_blocks(*areas):
+    """For each area its copy and what is where its mark is: the last 72 bytes of a half."""
+    halves = [head.ljust(PAGE, b"\0") + behind.ljust(72, b"\0") for head, behind in areas]
+    return b"".join(halves)
 
 
 def flash_copy(rank, value, marks, **more):
@@ -35,8 +41,14 @@ def both(first, second, fill):
 
 
 def seeds():
-    yield "blocks_two_copies", 0, both(copy(3, VALUE), copy(6, OTHER), b"\0")
-    yield "blocks_claimed", 0, both(copy(3, b"", True), copy(6, b"", True), b"\0")
+    older, newer = copy(3, VALUE), copy(6, OTHER)
+    empty = copy(3, b"", True), copy(6, b"", True)
+    yield "blocks_two_copies", 0, on_blocks((older, mark(older, 3)), (newer, mark(newer, 6)))
+    yield "blocks_no_mark", 0, on_blocks((older, mark(older, 3)), (newer, mark(older, 3)))
+    yield "blocks_claimed", 0, on_blocks((empty[0], mark(empty[0], 3)), (empty[1], b""))
+    yield "blocks_neighbour", 0, on_blocks((older, mark(older, 3)), (b"", newer))
+    first_format = b"vtrkept\1" + struct.pack("<I", zlib.crc32(b"\1" + older[12:])) + older[12:]
+    yield "blocks_first_format", 0, both(first_format, b"", b"\0")
     yield "blocks_older_version", VERSION_2 | LOAD_OLDER, both(copy(3, VALUE[:4]), b"", b"\0")
     yield "blocks_last_rank", PUT_RIGHT, both(copy(1 << 62, VALUE), b"", b"\0")
     yield "flash_two_copies", IN_FLASH, both(

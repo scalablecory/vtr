@@ -4,9 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- New: `vtr/partition/identify.hpp`, what a disk seems to hold when `read_table` finds no
+  table, with a text for each answer. Hazard named: "`identify` believes a boot sector".
+- New: `domain_of` and `to_errc`, for a caller that throws an `error`.
 - `vtr/partition/crc32.hpp` takes its functions from `vtr/core/crc32.hpp`, under the names
   that they had.
-- Usage guide unchanged: no name or result is another one.
 - New: `table::copies_differ`, for two sound GPT copies with other partitions.
 - `build_gpt` returns false, with nothing written, for partitions that the reader refuses
   or does not see: outside the usable range, reversed, overlapping, or with a type of zeros.

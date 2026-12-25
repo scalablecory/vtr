@@ -46,7 +46,7 @@ task<void> load_n(auto& kept, exec::executor& ex, std::uint64_t n) {
 template <class Work>
 void on_blocks(Work work) {
   rig r;
-  std::vector<std::byte> media(16 * 512);
+  std::vector<std::byte> media(32 * 512);
   block::memory_device<> disk({.volatile_cache = false}, media, {}, {});
   auto kept = kept::value<settings>(disk, {.at = 0, .name = "bench"});
   exec::run(r.ex, work(kept, r.ex), disk);
