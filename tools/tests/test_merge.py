@@ -429,6 +429,15 @@ class Tests(Fixture):
         self.assertEqual(self.plan({'board-7': 'libraries/core/arena'}), (
             [('linux-clang', '--component-set board-7', 2)], []))
 
+    def test_a_header_set_runs_the_tests_of_the_component_that_covers_it(self):
+        sets = {'h-set': ('platforms/h', 'arena')}
+        with mock.patch.object(merge_tests.registry, 'header_set', side_effect=sets.get), \
+                mock.patch.object(merge_tests.registry, 'header_sets', return_value=list(sets)):
+            want = [('linux-clang', '--like arena --component-set arena', 3)]
+            self.assertEqual(self.plan({'h-set': 'platforms/h'}), (want, []))
+            self.assertEqual(self.plan({'h-set': 'platforms/h',
+                                        'arena': 'libraries/core/arena'}), (want, []))
+
     def test_one_without_a_test_anywhere_is_said_and_no_failure(self):
         self.assertEqual(self.plan({'y': 'libraries/core/y'}),
                          ([], ['[note] y: no test on linux-clang, windows-clang']))

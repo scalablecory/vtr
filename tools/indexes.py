@@ -169,9 +169,10 @@ def defined_ids(text, prefixes):
 
 # After an id: more numbers of the same stem. A bare number must end a list
 # (`X-5, 7, 10)`), so "P9R-3, 10 tests" cites only P9R-3.
-CONTINUE = re.compile(r'\s*(,|\band\b|\bor\b|\bto\b|\.\.|–)\s*'
+# Each may stand in backticks, as an id does in a report.
+CONTINUE = re.compile(r'`?\s*(,|\band\b|\bor\b|\bto\b|\.\.|–)\s*`?'
                       r'(?:(?:([A-Z][A-Z0-9]*-[A-Z]*)|-)(\d+)\b'
-                      r'|(\d+)(?=[,;:.)\]]|\s+(?:and|or|to)\b|\s*$|\s+\())')
+                      r'|(\d+)(?=[`,;:.)\]]|\s+(?:and|or|to)\b|\s*$|\s+\())')
 
 
 FIXED = re.compile(r'\s+fixed\b')

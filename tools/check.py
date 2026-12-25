@@ -59,7 +59,7 @@ A whole tree is built only when asked for: `build` without a target needs `--all
 `--full` is given; a build of over 300 steps is said before it starts.
 `test -p A,B` (or `-p no-os`, the five presets without an operating system) prints a line
 per preset, all output for one that fails, and leaves out with a `[skip]` line the tests a
-preset does not register; a TEST that none registers fails.
+preset does not register; a TEST that none registers fails. `build -p A,B` builds on each.
 Several tests run at a time, as in the tiers: `-j N`, else as many as $CTEST_PARALLEL_LEVEL or
 $CMAKE_BUILD_PARALLEL_LEVEL says, else 8. Each has a ctest, a log and a time limit of its own;
 their lines come in the order asked for. A test with a RESOURCE_LOCK or a fixture, or labelled
@@ -569,6 +569,19 @@ def library_target(name):
 
 
 def cmd_build(args):
+    """`build`, on each preset of `-p A,B` in turn, whatever came of the one before."""
+    presets = presets_named(args.preset)
+    if not presets:
+        print('[FAIL] -p names no preset')
+        return DID_NOT_RUN
+    if len(presets) > 1 and (getattr(args, 'at', None) or getattr(args, 'out', None)):
+        print('[FAIL] --at puts one preset\'s files in DIR; give one preset')
+        return DID_NOT_RUN
+    return worst([build_on(argparse.Namespace(**{**vars(args), 'preset': p}))
+                  for p in presets])
+
+
+def build_on(args):
     # Targets as `check.py test` takes tests: separated by commas, by spaces, or both.
     targets = [t for arg in args.targets for t in arg.split(',') if t]
     # --lib COMPONENT[,...]: its library's target, without looking it up in build.ninja
@@ -845,11 +858,16 @@ NO_OS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
          'qemu-riscv32')
 
 
-def cmd_test(args):
+def presets_named(text):
+    """The presets of `-p A,B`."""
     presets = []
-    for name in args.preset.split(','):
+    for name in text.split(','):
         presets += NO_OS if name == 'no-os' else [name] if name else []
-    presets = list(dict.fromkeys(presets))
+    return list(dict.fromkeys(presets))
+
+
+def cmd_test(args):
+    presets = presets_named(args.preset)
     for option in ('load', 'before'):
         if getattr(args, option, None) and not getattr(args, 'repeat', None):
             print('[FAIL] --%s goes with --repeat N' % option)

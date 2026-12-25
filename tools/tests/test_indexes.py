@@ -30,6 +30,11 @@ class IdForms(unittest.TestCase):
         self.assertEqual(cited('X-1 to X-3;'), ['X-1', 'X-2', 'X-3'])
         self.assertEqual(cited('X-1..3)'), ['X-1', 'X-2', 'X-3'])
 
+    def test_a_range_of_ids_in_backticks(self):
+        for text in ('`X-1` to `X-3`', '`X-1`..`X-3`', '`X-1` to `3`', '`X-1 to 3`', '`X-1`–`X-3`'):
+            self.assertEqual(cited('(%s)' % text), ['X-1', 'X-2', 'X-3'], text)
+        self.assertEqual(cited('`X-5`, 10 tests, `X-7`'), ['X-5', 'X-7'])
+
     def test_lists(self):
         self.assertEqual(cited('X-7, -8 done'), ['X-7', 'X-8'])
         self.assertEqual(cited('(X-5, 7, 10)'), ['X-10', 'X-5', 'X-7'])

@@ -20,6 +20,7 @@ class Alone(unittest.TestCase):
         self.prechecks = self.put('prechecks', return_value=[])
         self.put('Memory', return_value=None)
         self.put('file_ids', return_value={})
+        self.put('windows_note', return_value=None)
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()
         self.addCleanup(one.stop)

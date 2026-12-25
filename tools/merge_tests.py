@@ -50,6 +50,10 @@ def plan_tests(root, components, words, presets, every=False):
     commands, notes = [], []
     dirs = {p: cmake_tests.test_dirs(p, root) for p in presets}
     left_out = merge_cost.labelled(root)
+    # A header set has no test: those of the component that covers it are its.
+    covered = {n: registry.header_set(n) for n in components}
+    components = {**{n: d for n, d in components.items() if not covered[n]},
+                  **{c[1]: components_of(root).get(c[1], c[1]) for c in covered.values() if c}}
     met, runs = set(), {}  # {(preset, component): (options, tests)}
     for name, directory in components.items():
         found = {p: tests_of(p, dirs[p], name, directory, notes) for p in presets}

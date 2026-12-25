@@ -2672,8 +2672,9 @@ Done:
   line for each distinct error, within a time limit. A scratch script did so for headers
   that most of the tree includes, 939 sources on linux-clang, and found the one caller
   that broke. (12m a-program-is-its-tasks, 2026-12-25.)
-- [ ] **N69.** `usage.py status` names a README's missing Files section also before the guide
-  is done. (12m a-program-is-its-tasks self-review, 2026-12-25.)
+- [x] **N69.** `usage.py status` names a README's missing Files section also before the guide
+  is done: its `release` step did already, once a component has more than three files, and a
+  test holds it now. (12m a-program-is-its-tasks self-review, 2026-12-25.)
 - [ ] **N74.** From the 12m data-in-and-out self-review (2026-12-25). Done: `commit_checks.py`
   reads the added lines (`git diff --check`) and runs `tools/boards.py check` when a
   component changed: a stale board page stopped a gate after 93 s, and a blank line at a
@@ -2681,31 +2682,32 @@ Done:
   machine as `[SKIP]` with its reason, and ends with 4 where nothing failed.
   `mutate.py --since` selects no old entry when a `CMakeLists.txt` only gains tests or
   targets, the `if` and `foreach` around them included (it took all 283 of a component, 114
-  of them as "build"). Left: `sessions/stats.py --waits FILE`: each wait of over a minute,
-  and the command it was for. `check.py gate` says, on a machine with the windows-clang
-  toolchain, when a component that preset builds has not passed there at this code.
+  of them as "build"). `check.py gate` names, on a machine with the windows-clang
+  toolchain, the components with tests there that have not passed at this code, with the
+  command, and `gate --only tests` is remembered as the whole gate's tests are. Left:
+  `sessions/stats.py --waits FILE`: each wait of over a minute, and the command it was for.
 - [ ] **N73.** From the second self-reviews of 13d's audio effect and 12m's a-program-is-its-tasks
-  (2026-12-25): `check.py build -p A,B` takes a list, as `footprint.py` does (the lead's
-  round lost a step to it too); `tools/sweep.py HEADER`, a syntax check of every source
-  that includes a header, on each preset; `probe.py --same-code`, whether two versions of a
-  probe give the same machine code, and `probe.py --sizeof TYPE`; `indexes.py` counts
-  ranges of finding ids in backticks.
+  (2026-12-25). Done: `check.py build -p A,B` builds on each preset (the lead's round lost a
+  step to it too), and `indexes.py` counts ranges of finding ids in backticks. Left:
+  `tools/sweep.py HEADER`, a syntax check of every source that includes a header, on each
+  preset; `probe.py --same-code`, whether two versions of a probe give the same machine
+  code, and `probe.py --sizeof TYPE`.
 - [ ] **N72.** From the 12m numbers-and-text self-review (2026-12-25). Done: `commit_checks.py`
-  runs check-deps for C++ and CMake files, and names a changed `.cpp` that nothing builds.
-  Left: `tools/footprint/call_cost.py FILE`, the bytes that each call of a list
-  adds with both compilers at `-Os`, for decision records; `usage.py status` without a name
-  says that a name gives the reasons for a FAIL; `tools/README.md` shows
-  `check.py test --component-set A,B`, the changed components on a preset that has them.
+  runs check-deps for C++ and CMake files, and names a changed `.cpp` that nothing builds;
+  `usage.py status` without a name says that a name gives the reasons for a FAIL;
+  `tools/README.md` shows `check.py test --component-set A,B`, the changed components on a
+  preset that has them. Left: `tools/footprint/call_cost.py FILE`, the bytes that each call
+  of a list adds with both compilers at `-Os`, for decision records.
 - [ ] **N71.** Every public header compiled first and alone, `-fsyntax-only`, as a check:
   49 s for 938 headers with ten jobs, less for the changed ones, so it fits a gate.
   `consumer_every_library` includes them one after another, which hides what an earlier one
   brings, and runs only when a change selects it: `devicetree/board.hpp` did not compile for
   a program that included it first, for hours, and `hyperv/testing/blank_disk.hpp` lacked an
   include. (The Windows PC's lead, 2026-12-25.)
-- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25):
-  `decisions.py governs --write NNNN...` for the named records only (it rewrites 55 others
-  today); `probe.py --preset windows-clang` that also runs the program; and `merge.py tests`
-  finds the hello-web tests for a change to `platforms/web-host` alone, where it finds none.
+- [ ] **N70.** From the 13d audio-effect self-review and the tools batch (2026-12-25). Done:
+  `decisions.py governs --write NNNN...` rewrites the named records only, and `merge.py
+  tests` runs hello-web's tests for a change to `platforms/web-host` alone. Left: `probe.py
+  --preset windows-clang` that also runs the program.
 
 Done:
 
