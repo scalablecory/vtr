@@ -22,6 +22,7 @@ atomics or locks, except the interrupt handoff.
   simulator (decision 0252);
 - structured concurrency: scopes, joins and races of tasks that return results, each with
   the token that stops them;
+- a wait for whatever calls back, which a token stops too;
 - the interrupt-safe completion handoff from handlers to tasks.
 
 Header-only and portable: hosted, freestanding (compiled in the native probe) and
@@ -49,6 +50,8 @@ Footprint gate: `executor_footprint`
   cancel source.
 - `include/vtr/exec/when_any.hpp`: the races `when_any` and `first_answer`, with the
   winner's result; and the older `when_any` over a cancel source.
+- `include/vtr/exec/callback.hpp`: `callback`, a wait for something that calls back, which
+  a token stops.
 - `include/vtr/exec/scope.hpp`: `task_scope`, the older scope, for one that is a member.
 - `include/vtr/exec/detail/calls.hpp`: what the joins and races ask of a call, and how
   they start several.
@@ -131,6 +134,9 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   rethrows that exception (later ones are released unseen, `vtr::when_all`'s rule). A
   task that returns requests nothing. `vtr::when_all`, which sees no source, lets the
   others run on.
+- `co_await exec::callback(...)` throws what `done.fail` was given, what `begin` throws,
+  and `out_of_space` when `coro`'s table of callbacks cannot grow. A stop is the value
+  `canceled`.
 - Sleeps, interrupt waits and cancellation return values; nothing here is thrown across
   cores: an executor resumes its tasks only on its own core.
 
@@ -151,7 +157,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
   own plus two per entry (the entry's wrapper and `vtr::when_all`'s), besides the entries'
   own frames. Awaited at once under an optimizing Clang, the entry's wrapper and the
   entry's own frame are elided, and so is `exec::when_all`'s frame: one per entry remains
-  (`coro`'s README, "Limits and frames"). Sleeping, yielding and deadlines take none.
+  (`coro`'s README, "Limits and frames"). Sleeping, yielding, deadlines and callbacks take
+  none.
 
 ## Known hazards
 
@@ -200,6 +207,8 @@ has an answer. A frame that is refused is such a failure: `out_of_space`. Beside
 - More than one core (phase 7, decision 0016): no work stealing, no cross-core wakeups.
 - Priorities or deadlines in scheduling: the ready queue is FIFO, with a budget per pass.
 - Preemption: a task runs until it awaits.
+- Waiting for a signal, such as Ctrl-C: it has to come through the machine, and no machine
+  of vtr brings it yet.
 
 ## Verification
 

@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `co_await vtr::callback<int>([&](auto done) { shop.ask(done); })` waits for anything that
+  calls back, without an awaiter of the program's own and without an allocation (decision
+  0252). `done.fail(...)` is thrown from the await; a second or a late call does nothing.
+  Known hazard (README): A `done` belongs to the thread that awaits.
+- `vtr::start(task, handler)` starts a task that nobody waits for: what it throws goes to
+  the handler, and a refused frame is thrown, as the task's own is.
+  `start(std::allocator_arg, frames, ...)` takes the frame around the task from `frames`.
+  `start_detached` stays for what starts tasks itself.
+- `vtr::fixed_frames<3, 512>`: memory of a fixed size for coroutines, with `largest()` to
+  choose it by.
+- The guide's programs use the three. The awaiter, the hook and the slots that a program
+  had to write itself are gone from them.
 - `co_await when_all(price(shop), in_stock(shop))` gives what the tasks returned, a
   `std::tuple` in their order, with `vtr::nothing` for one that returns none (decision
   0252). They no longer write into variables of the caller's. When none returns anything

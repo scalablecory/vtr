@@ -5,11 +5,12 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # One source: the system's clock (system_clock.hpp), out of line because <chrono> and
 # <thread> are heavy. An image has no such clock, and there the library is its headers.
 if(VTR_FREESTANDING)
-  vtr_library(NAME time KIND portable HEADER_ONLY DEPS core)
+  vtr_library(NAME time KIND portable HEADER_ONLY DEPS core charconv)
 else()
-  vtr_library(NAME time KIND portable DEPS core SOURCES src/system_clock.cpp)
+  vtr_library(NAME time KIND portable DEPS core charconv SOURCES src/system_clock.cpp)
 endif()
 vtr_test(NAME time_test SOURCES tests/time_test.cpp DEPS time)
+vtr_test(NAME time_queue_test SOURCES tests/time_queue_test.cpp DEPS time)
 vtr_test(NAME time_system_clock_test SOURCES tests/time_system_clock_test.cpp DEPS time)
 # A literal that is no whole number of its unit, or is too long, does not compile
 # (tests/time_literals_refused.cpp); case 0 compiles.

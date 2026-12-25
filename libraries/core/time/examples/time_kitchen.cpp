@@ -1,6 +1,7 @@
 // Many pots on one stove, and one list of when each is done.
 #include <cstdio>
-#include <vtr/time/timer_heap.hpp>
+#include <vtr/time/text.hpp>
+#include <vtr/time/timer_queue.hpp>
 
 using namespace vtr;
 
@@ -16,22 +17,18 @@ int main() {
   pot eggs("eggs", noon + 4_min);
   pot soup("soup", noon + 25_min);
 
-  time::timer_heap stove;
+  time::timer_queue<pot> stove;
   stove.insert(rice);
   stove.insert(eggs);
   stove.insert(soup);
 
-  stove.erase(rice); // somebody took it off early
+  stove.erase(rice);                  // somebody took it off early
+  stove.move(soup, soup.when + 90_s); // the soup needs longer
 
-  stove.erase(soup); // the soup needs longer: out, change it, and in again
-  soup.when += 5_min;
-  stove.insert(soup);
-
-  while (!stove.empty()) {
-    const time::instant now = stove.next(); // here a real kitchen sleeps until then
-    while (time::timer_node* done = stove.pop_expired(now))
-      std::printf("%2d min: %s\n", static_cast<int>((now - noon).ns / time::minutes(1).ns),
-                  static_cast<pot*>(done)->what);
+  while (const pot* next = stove.first()) {
+    const time::instant now = next->when; // here a real kitchen sleeps until then
+    while (const pot* done = stove.pop_expired(now))
+      std::printf("after %s: %s\n", time::text(now - noon).c_str(), done->what);
   }
 }
 // guide: end

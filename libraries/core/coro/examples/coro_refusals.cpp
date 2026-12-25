@@ -4,7 +4,7 @@
 
 #include <cstdio>
 #include <memory>
-#include <vtr/coro/detached.hpp>
+#include <vtr/coro/start.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/testing/counting_frames.hpp>
 
@@ -12,7 +12,7 @@ namespace {
 
 vtr::task<int> price(std::allocator_arg_t, auto& frames [[maybe_unused]], event_loop& loop,
                      int cents) {
-  co_return co_await question{loop, 10, cents};
+  co_return co_await ask(loop, 10, cents);
 }
 
 // guide: order
@@ -33,10 +33,10 @@ bool refuse(std::size_t nth, int& unheard, int& left) {
   vtr::testing::counting_frames frames{.refuse_after = nth, .refusals = 1};
   int total = 0;
   try {
-    vtr::start_detached(order(std::allocator_arg, frames, loop, total));
+    vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop, total));
     loop.run();
   } catch (const vtr::out_of_space&) {
-    total = -1; // the order's own frame
+    total = -1; // the order's own frame, or the one that starts it
   }
   unheard += frames.refused != 0 && total != -1;
   left += frames.in_use() != 0;

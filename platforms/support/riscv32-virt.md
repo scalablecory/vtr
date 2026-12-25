@@ -2,7 +2,7 @@
 
 # RISC-V RV32 (QEMU virt): support
 
-**Hardware: 6 emulated, 1 modeled, 3 not needed.** Libraries: 5 emulated, 6 host-tested.
+**Hardware: 6 emulated, 1 modeled, 3 not needed.** Libraries: 5 emulated, 7 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The constrained profile on RV32 with the instruction set of the RP2350's Hazard3 cores, no firmware, no MMU and no network. The board exists only in QEMU; the RP2350 is the chip it stands for, with another timer and interrupt controller. Emulator: QEMU's riscv32 `virt`. It is the board itself, not a stand-in.
@@ -33,4 +33,4 @@ What `rv_constrained_demo` links, by the build files.
 | **emulated** | [`allocators`](../../libraries/core/allocators/README.md) | `rv_constrained_qemu`, `rv_frames_qemu` |
 | **emulated** | [`coro`](../../libraries/core/coro/README.md), [`executor`](../../libraries/io/executor/README.md) | `coro_exceptions_qemu`, `rv_constrained_qemu` |
 | **emulated** | [`cxxabi`](../../libraries/core/cxxabi/README.md), [`unwind`](../../libraries/core/unwind/README.md) | `unwind_frames_qemu` |
-| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`core`](../../libraries/core/core/README.md), [`machine`](../../libraries/platform/machine/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md) | its own tests |
+| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`charconv`](../../libraries/core/charconv/README.md), [`core`](../../libraries/core/core/README.md), [`machine`](../../libraries/platform/machine/README.md), [`regs`](../../libraries/platform/regs/README.md), [`time`](../../libraries/core/time/README.md) | its own tests |

@@ -29,9 +29,13 @@
 #include <vtr/buffer/chain.hpp>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/buffer/shared.hpp>
+#include <vtr/coro/callback.hpp>
 #include <vtr/coro/detached.hpp>
+#include <vtr/coro/fixed_frames.hpp>
+#include <vtr/coro/start.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/when_all.hpp>
+#include <vtr/exec/callback.hpp>
 #include <vtr/exec/event_loop.hpp>
 #include <vtr/exec/interrupt.hpp>
 #include <vtr/exec/launch.hpp>
@@ -50,7 +54,9 @@
 #include <vtr/pools/object_pool.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/sync/sync.hpp>
+#include <vtr/time/text.hpp>
 #include <vtr/time/timer_heap.hpp>
+#include <vtr/time/timer_queue.hpp>
 
 #if __STDC_HOSTED__
 #error "probe must be compiled freestanding"
@@ -74,6 +80,18 @@ vtr::task<void> notes(vtr::exec::executor& ex, vtr::io::cancel_token stop, int& 
   const bool seen = co_await looks(ex, stop);
   count += seen ? 1 : 0;
 }
+// Turns, a lock and an answer of a full channel.
+vtr::task<int> agrees(vtr::exec::executor& ex) {
+  vtr::sync::semaphore places(ex, 1);
+  vtr::sync::mutex door(ex);
+  vtr::sync::channel<int, 1> belt(ex);
+  const auto turn = co_await places.take();
+  const auto lock = [&](vtr::io::cancel_token stop) { return door.lock(stop); };
+  const auto inside = co_await vtr::io::within(ex, vtr::time::seconds(1), lock);
+  const bool sent = bool(co_await belt.send(1));
+  const bool full = belt.try_send(2) == vtr::sync::send_outcome::full;
+  co_return int(bool(turn)) + int(bool(inside)) + int(sent) + int(full);
+}
 vtr::task<int> program(vtr::exec::executor& ex) {
   const auto look = [&](vtr::io::cancel_token stop) { return looks(ex, stop); };
   const auto [here, there] = co_await vtr::exec::when_all(look, look);
@@ -86,7 +104,19 @@ vtr::task<int> program(vtr::exec::executor& ex) {
       scope.start(notes(ex, scope.token(), noted));
   });
   const auto [one, two] = co_await vtr::when_all(child(), child());
-  co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two;
+  const int agreed = co_await agrees(ex);
+  co_return here + there + int(first.index) + int(answer.index) + in_time + noted + one + two +
+      agreed;
+}
+// A board's own source of events, awaited by a task whose frames lie in memory of its own.
+vtr::task<void> hears(std::allocator_arg_t, auto& /*frames*/, vtr::exec::executor& ex,
+                      vtr::callback_done<int>& bell, int& heard) {
+  heard += co_await vtr::callback<int>([&](auto done) { bell = done; });
+  const auto rung = co_await vtr::exec::callback<int>(ex, {}, [&](auto done) {
+    bell = done;
+    return [&]() noexcept { heard = -1; };
+  });
+  heard += rung.value_or(0);
 }
 struct board {
   vtr::time::instant at{};
@@ -135,6 +165,28 @@ extern "C" bool vtr_freestanding_limit(vtr::exec::executor& ex) {
   static bool rested = false;
   vtr::start_detached(rests(ex, &rested));
   return rested;
+}
+
+extern "C" int vtr_freestanding_callback(vtr::exec::executor& ex) {
+  static vtr::fixed_frames<2, 1024> frames;
+  static vtr::callback_done<int> bell{{}};
+  static int heard = 0;
+  vtr::start(std::allocator_arg, frames, hears(std::allocator_arg, frames, ex, bell, heard),
+             [](const std::exception&) { heard = -2; });
+  bell(1);
+  bell(2);
+  return heard;
+}
+
+extern "C" int vtr_freestanding_queue(std::int64_t at) {
+  struct alarm : vtr::time::timer_node {};
+  alarm bell;
+  vtr::time::timer_queue<alarm> due;
+  due.insert(bell);
+  due.move(bell, vtr::time::instant{at});
+  const vtr::time::text when(due.first()->when.since_epoch());
+  due.erase(bell);
+  return when.c_str()[0];
 }
 
 extern "C" int vtr_freestanding_program() {

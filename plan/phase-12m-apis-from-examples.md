@@ -108,24 +108,35 @@ Each batch of 12l appends its components' items under its own heading below.
 
 ### Batch 1, core
 
-- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): results from things awaited
-      together, a callback awaited in one line, and frames in memory the program names.
-      Target example: examples/coro_target.cpp (new): the product page with
-      `const auto [cents, stock] = co_await vtr::when_all(...)`, its two shops asked
-      through `vtr::callback`, and every frame, the start's too, in a
-      `vtr::fixed_frames` the program declares.
-      - `bool await_ready() { return false; }` breaks 1: wanted
-        `co_await vtr::callback([&](auto done) { loop.call_after(30, done); });`.
-      - `} catch (const vtr::out_of_space& e) { // no room for the frame of the order itself`
-        breaks 2: wanted one way in which a start says that it found no memory.
-      - `if (!vtr::start_detached(order(std::allocator_arg, frames, loop)))` breaks 3:
-        wanted `vtr::start_detached(std::allocator_arg, frames, std::move(task))`.
-      - `class frame_slots {` breaks 4: wanted `vtr::fixed_frames<2, 512> frames;`.
+- [ ] `coro` ([guide](../libraries/core/coro/USAGE.md)): a started task that its owner can
+      give up, and the memory of the frames named once. Target example:
+      examples/coro_errors.cpp. The earlier target is what the guide's own programs do now:
+      `coro_example.cpp`, `coro_memory.cpp` and this one.
+      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
+        breaks 1: wanted a start that returns an owner,
+        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
+        goes.
+      - `vtr::start(std::allocator_arg, frames, order(std::allocator_arg, frames, loop), off);`
+        breaks 1: wanted the memory named once, at the start. (Against it: a coroutine
+        takes its frame before `start` is called.)
+      - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
+        task throws goes to the one handler.
+      - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
+      - Holds 4: a callback takes no allocation, and all frames may lie in memory of the
+        program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
-      - `on_failure = [](detached_hook*, std::exception_ptr failure) noexcept {` breaks 1:
-        wanted
-        `vtr::start_detached(show_page(loop), [](std::exception_ptr failure) { ... });`.
+  - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
+        back, takes a failure through `done.fail`, and drops a late or second call
+        (decision 0252 item 14).
+    - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
+          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          (Clang, optimized).
+  - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
+        around it from memory that the program names, and one way to hear of a refusal
+        (decision 0252 item 13).
+  - [x] `vtr::fixed_frames<3, 512>`: frames in memory of a fixed size (decision 0252 item
+        15).
   - [x] `const auto [cents, pieces] = co_await vtr::when_all(price(loop), stock(loop));`: the
         results of the tasks, and `when_all(std::allocator_arg, frames, ...)` for memory of
         the program's own (decision 0252 items 5 and 7).
@@ -258,15 +269,11 @@ Each batch of 12l appends its components' items under its own heading below.
         `atomic_count` gives a reference up with one `acq_rel` operation, where it had a
         fence that TSan does not model. x86-64 has the same instructions; AArch64 has
         `ldaddal` for `ldaddl` and no `dmb ishld` for the last (clang-20, `-O2`).
-- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): what was taken goes back by
-      itself, and a task can await what another thread sends. Target example:
-      examples/sync_target.cpp (new): the downloads with a turn that ends by itself, and
-      the sound thread's levels awaited by a task.
-      - `site.release();` breaks 1: wanted `const auto turn = co_await site.acquire();`.
-      - `co_await out.send(page{number});` breaks 2: wanted the same line, and a warning
-        when the answer is not used (`[[nodiscard]]` on the awaited result).
-      - `const auto connected = co_await line.acquire(hung_up);` breaks 3: wanted
-        `co_await line.lock(hung_up)`, for a mutex.
+- [ ] `sync` ([guide](../libraries/core/sync/USAGE.md)): a task can await what another
+      thread sends. Target example: examples/sync_levels.cpp: the sound thread's levels
+      awaited by a task.
+      - `if (!co_await out.send(page{number})) // nobody saves any more` breaks 2: wanted
+        the value back that was not sent, as `try_send` leaves it.
       - `display_sleeps.prepare_sleep();` breaks 1: wanted `levels.wait(bell)`.
       - "an awaitable cross-core channel is not provided" breaks 4: wanted a `channel`
         between two executors.
@@ -285,13 +292,14 @@ Each batch of 12l appends its components' items under its own heading below.
         `prepare_sleep()`'s five lines go. Decision 0252 item 17 is its design, as
         proposed, and a prototype ran there. Also to settle: an executor over `uring` or
         `iocp`, whose doorbells have to be joined to it, and more than one sender.
-  - [ ] `co_await m.lock();` without a name unlocks in the same statement (two tasks that
-        print their letter three times gave `ababab`). `mutex::guard` is `[[nodiscard]]`,
-        so clang-20 warns; GCC 14 does not, and needs another way, such as a lock that is
-        not an awaiter of a droppable value.
-  - [ ] `channel::try_send` is `false` both when full and when closed, and destroys the
-        value either way, so a loop that tries until it is `true` never ends on a closed
-        channel. Wanted: an answer with three values, and the value left with the caller.
+  - [x] `const auto turn = co_await site.take(stop);` gives its unit back by itself, and
+        `mutex::lock(stop)` can be called off; a time limit goes around either (decision
+        0252 item 16).
+  - [x] `co_await m.lock();` without a name, which unlocks in the same statement, is a
+        warning with GCC as with Clang, and so is a dropped `take` or `send` (item 19 of
+        the decision; `sync_dropped_1` to `_3`).
+  - [x] `channel::try_send` answers `sent`, `full` or `closed`, and leaves the value with
+        the caller unless it was sent (item 20 of the decision).
 - [ ] `log` ([guide](../libraries/core/log/USAGE.md)): set up in one line, nothing lost at
       the end, a value read by its name and type. Target example: examples/log_target.cpp
       (new): the greenhouse with a logger that writes its last lines itself, and a
@@ -381,19 +389,21 @@ Each batch of 12l appends its components' items under its own heading below.
         values of the tests that hold one. In the tree nothing is affected: `netstack`
         derives a key for each purpose, and the others use theirs in one way. Until
         then the guide and the README say that a key has one use.
-- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): minutes that can be written and
-      printed, a list that knows what it holds, and the system's clock ready made. Target
-      example: examples/time_target.cpp (new): the kitchen with `noon + 12_min`, a
-      `time::timer_heap<pot>`, and no `.ns`.
-      - `static_cast<long long>((clock.now() - start).count_us()));` breaks 1: wanted
-        `time::text(took)`, which says `2.500 ms`.
-      - `static_cast<pot*>(done)->what);` breaks 3: wanted `time::timer_heap<pot>`, with a
-        `first()` that shows the next pot and leaves it in (a newcomer searched for it).
+- [ ] `time` ([guide](../libraries/core/time/USAGE.md)): a timer that repeats without a
+      calculation of its own. Target example: examples/time_blink.cpp: the lamp, with no
+      `.ns`.
+      - `const std::int64_t over = (now - light.when).ns / light.every.ns;` breaks 2: wanted
+        `due.repeat(light, light.every, now)`, which leaves out the turns that were missed.
+      - `const egg_timer egg(time::clock_ref(clock), 30_ms);` breaks 1: wanted
+        `const egg_timer egg(clock, 30_ms);`, a `clock_ref` that a clock converts to
+        (against it: it hides that the clock has to live longer).
       - Holds 2: any clock, and nodes that live wherever the program keeps them.
       - Holds 4: the system's clock is there for Linux and Windows.
       - Holds 5: no example reaches inside the library or works around a defect.
   - [x] `minutes()`, `hours()` and the literals `12_min`, `250_ms`, and
         `time::system_clock` (decision 0252 item 18).
+  - [x] `time::text(took)` says `2.500 ms`, and `time::timer_queue<pot>` gives a `pot`, with
+        `first()` and `move` (decision 0252 item 18).
   - [x] A `timer_node` is neither copied nor moved (decision 0252 item 21; the copy of an
         armed one copied its links, found with this guide, 2026-12-24).
   - [x] A floating value makes and scales no duration: `seconds(0.5)`, `milliseconds(1.9)`
@@ -522,6 +532,9 @@ Each batch of 12l appends its components' items under its own heading below.
         breaks 2: a task that returns nothing has a place in the results, and needs a name.
         Wanted the results of those that have one (against it: the place of a result would
         no longer be that of its task).
+      - "Waiting for a signal, such as Ctrl-C" breaks 4: wanted
+        `co_await exec::interrupted(ex)`, beside the service in a `when_any` (found by the
+        second reader, 2026-12-25).
       - Holds 3: the same tasks run on Linux, on Windows, in an image and in a test; only
         the machine under them changes.
       - Holds 4: time limits, races, scopes and services on one thread, with no allocation

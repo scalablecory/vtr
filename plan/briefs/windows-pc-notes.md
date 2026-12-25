@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The second half of decision 0252:** `vtr::callback` (await something that calls back),
+  `vtr::start`, `vtr::fixed_frames`; `semaphore::take(stop)` and `mutex::lock(stop)`, both
+  usable with `io::within`; `time::text` and `time::timer_queue<T>`. Two breaks in `sync`,
+  without a caller outside it: `channel::try_send` answers `sent`, `full` or `closed` in place
+  of a `bool`, and a dropped `co_await channel.send(v)` or `co_await m.lock()` is a warning.
+  `time` depends on `charconv` now, for a new header only.
 - **An effect in Windows' audio path** (decision 0254, asked for by the owner on
   2026-12-25; phase 13d, section 6): the new libraries `audio-effect` and
   `audio-effect-windows`, and Contour as a DLL in `examples/contour-windows`. Windows itself
