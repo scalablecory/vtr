@@ -113,13 +113,15 @@ its response. `abandon` resets a request with H3_REQUEST_CANCELLED.
 ### Errors
 
 Nothing throws; every function is `noexcept`. Every failure is a peer's input or an
-exhaustion (decision 0096 item 4.3, decision 0124), and a value: a connection error
-closes the QUIC connection with its code (`close_code`, and an `event_kind::closed`); a
-stream error resets the stream with RESET_STREAM and STOP_SENDING. A refused heap is: the
-tables, a connection error (H3_INTERNAL_ERROR); a stream's record, the request rejected
+exhaustion (decision 0096 item 4.3, decision 0124), and a value: a connection error closes
+the QUIC connection with its code (`close_code`, and an `event_kind::closed`); a stream
+error resets the stream with RESET_STREAM and STOP_SENDING. A refused heap is: the tables,
+a connection error (H3_INTERNAL_ERROR); a stream's record, the request rejected
 (H3_REQUEST_REJECTED); a section, scratch or arena, a 503; a response's buffers, `respond`
 false and the stream reset with H3_INTERNAL_ERROR, the connection and QPACK's state
-untouched. `respond` is false, too, for a stream with no request offered.
+untouched (`respond_data` false alone: the caller releases, and `server` then resets the
+stream with H3_REQUEST_CANCELLED). `respond` is false, too, for a stream with no request
+offered.
 
 `server` is `http`'s handler boundary (decision 0096 item 19): a handler's exception is
 caught, reported to its `on_failure`, and answered by its `failure_response` (else a
@@ -153,6 +155,11 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
   heap then refuses the 503's output too, the stream is reset but the request's record and
   arena stay until the QUIC connection ends (`server::refuse` releases nothing after a
   failed `respond`). A defect, open in phase 11 under the HTTP/3 item.
+- **A streaming handler's invalid status goes out as set.** A streaming handler that sets
+  a status outside 200 to 599 and writes nothing has that status sent (0 as a head without
+  `:status`, 100 as the final head), not a 500; one that writes first has its stream reset
+  (H3_REQUEST_CANCELLED). `invalid_status` counts only the buffered and awaited kinds. A
+  defect, open in phase 11 under the HTTP/3 item.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.

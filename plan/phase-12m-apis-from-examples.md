@@ -928,6 +928,12 @@ Each batch of 12l appends its components' items under its own heading below.
       - `struct bench {` breaks 1: wanted `http3::testing::ask(handler, requests)`.
       - "It is not a client and does not push" breaks 4: wanted `http3::client`, its
         bodies read in pieces.
+      - `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4:
+        wanted `serve`'s stop to send GOAWAY, drain the requests begun within a bound and
+        close each connection.
+      - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))`
+        breaks 4 a second time: wanted a bound on a response's whole time and a limit of
+        connections per address in `server_config`.
       - Holds 3: the handler kinds, the limits, the heap and `server_connection` for a
         loop of one's own are a type or a field away, and the handler is `http`'s.
 - [ ] `web` ([guide](../libraries/net/web/USAGE.md)): `web::serve<site>(state, at)` in the

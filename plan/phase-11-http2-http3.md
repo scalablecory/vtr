@@ -347,6 +347,20 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         refusing each take in turn" does for `server_connection`), checking the session's
         records after the stream's end. Fix to check: release the request after a failed
         respond in `refuse` when no run owns it.
+  - [ ] `http3::server` sends a streaming handler's status outside 200 to 599 when the
+        handler writes nothing, where `http` and `http2` answer 500 and count
+        `invalid_status` (found by the usage guide's second reader, 2026-12-25; a README
+        hazard). `response_stream::end()` (`detail/server_stream.hpp`) calls `send_head`
+        without `valid_status()`, and `encode_head` (`src/response.cpp`) checks nothing:
+        a status of 0 is taken as a trailer section (a HEADERS frame without `:status`),
+        and 100 goes out as the final head with FIN. A handler that writes first only
+        fails the write (`head()` checks), and its stream is reset with
+        H3_REQUEST_CANCELLED, not answered 500. Probe (the guide's bench with a streaming
+        handler that sets the status from the path and writes nothing): `/42` was
+        received complete with status 42, `/0` was reset, the requests after `/100` never
+        ended, and `invalid_status` stayed 0. Fix to check: answer 500 and count
+        `invalid_status` in `end()` and `head()` as `http2`'s `server_stream.hpp` does,
+        with a case in `http3_server_test`.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

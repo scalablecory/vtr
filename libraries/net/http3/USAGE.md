@@ -13,11 +13,11 @@ takes them.
 **On an ordinary computer, look elsewhere first.** nginx, Caddy or a proxy in front of a
 program speak HTTP/3 to browsers with years of outside use, and ngtcp2 with nghttp3 (what
 the curl below is built on), quiche, lsquic and MsQuic are the libraries to build one on.
-None was compared here. This library is a server only (no client, no server push), and a
-browser finds HTTP/3 by an `Alt-Svc` header from an HTTPS server over TCP, which this
-library does not serve: `platforms/web-host`'s `web::h3` option serves both. Take it where
-those cannot go: the same server in an image with no operating system, one core, its
-memory from a heap you give it, and one handler for all three versions of HTTP.
+None was compared here. This library is a server only (no client but a test one, no server
+push), and a browser finds HTTP/3 by an `Alt-Svc` header from an HTTPS server over TCP,
+which this library does not serve: `platforms/web-host`'s `web::h3` option serves both.
+Take it where those cannot go: the same server in an image with no operating system, one
+core, its memory from a heap you give it, and one handler for all three versions of HTTP.
 
 ## A first program
 
@@ -211,6 +211,11 @@ int main(int argc, char** argv) {
 
 The handler is `http2`'s guide's, unchanged: `http`'s streaming kind, its `Body` and `Out`
 each server's own types, so the log is written a row at a time as the client takes it.
+`station.hpp` includes `<vtr/http/server.hpp>` (the request's head, the handler kinds) and
+`<vtr/coro/task.hpp>` (`vtr::task`); `out.write` is awaited and gives `bool`,
+`out.status`, `out.content_type` and `out.add_field` are the response's head, which goes
+with the first write or the end. `http`'s guide shows the other kinds of handler, a plain
+function or an awaited one, which this server runs too.
 
 <!-- example: examples/station.hpp#station -->
 ```cpp
@@ -308,21 +313,31 @@ at all: curl refuses the handshake (exit 60) before a request is sent.
 What it costs. The four connection slots are held from the start, each 367,856 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
 its packets in flight), the connection, and the TLS session of its handshake. A fifth
-client, while all four are taken, is sent a Retry and then refused (CONNECTION_REFUSED);
-curl tries again until a slot is free or its tries run out (when ten asked at once for the
-long log, eight were served and two gave up). A client that vanishes holds its slot until
-QUIC's idle timeout (30 s). Each request takes from `memory`'s heap a record and an arena
-with its head, and each response its queue, which a streaming write lets grow to
-`write_window` (32 KiB) before it waits. Each request runs as a task whose frame comes
-from the default frame pool: 1744 bytes with Clang 20, the handler's and its writes'
-frames inside it; 800 bytes with GCC 14, beside the handler's own and a frame of 272 bytes
-for each `out.write`, taken and given back. `answers` lends a buffer only to a buffered or
-awaited handler, or to the answer of a streaming one that threw. Each `out.write` is a
-DATA frame of its own: each of the log's rows, of seven to twelve octets, carries a frame
-header of two. How fast it serves has not been measured yet, beside `http2` or alone.
+client, while all four are taken, is sent a Retry; coming back with its token, it takes
+the slot of a handshake not yet validated if there is one, else it is refused
+(CONNECTION_REFUSED) and curl ends at once (exit 56). When ten asked at once for the long
+log, eight were served (four after the first four ended) and two were refused. A client
+that vanishes holds its slot for at most QUIC's idle timeout (30 s, or the client's if
+shorter), one that vanishes in its handshake for `handshake_timeout` (10 s). Each
+connection takes from `memory`'s heap a session record and, at its handshake, QPACK's
+tables and records in one block; each request two records (the connection's and the
+server's) and an arena with its head, and a 4096-octet piece buffer from it when the
+handler reads a body; each response its queue, which a streaming write fills with the
+whole write, then waits while it is over `write_window` (32 KiB): one write of a megabyte
+is a megabyte on the heap. A streaming request runs as a task whose frame comes from the
+default frame pool: 1744 bytes with Clang 20, the handler's and its writes' frames inside
+it; 800 bytes with GCC 14, beside the handler's own and frames of 120 and 272 bytes for
+each `out.write`, taken and given back. A buffered handler runs no task. `answers` lends a
+buffer only to a buffered or awaited handler, or to the answer of a streaming one that
+threw. Each `out.write` is a DATA frame of its own: each of the log's rows, of seven to
+twelve octets, carries a frame header of two. How fast it serves has not been measured
+yet, beside `http2` or alone.
 
-Link `vtr::http3` and `vtr::http`, and for the program as it stands `vtr::uring`,
-`vtr::executor`, `vtr::pools`, `vtr::random-linux` and `vtr::x509`.
+Link `vtr::http3` (which brings `quic`, `qpack`, TLS and its cryptography) and
+`vtr::http`, and for the program as it stands `vtr::uring` (the sockets), `vtr::executor`,
+`vtr::pools`, `vtr::random-linux` (`getrandom`) and `vtr::x509` (the PEM reader). It
+listens on the loopback address; `vtr::io::ipv4_address::any()` in its place serves every
+interface.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -445,7 +460,8 @@ request still held comes as `event_kind::reset`, and is released the same way. I
 program the connection is one that a `quic::endpoint` accepted: one `server_connection`
 for each, made before its handshake completes or at once after, destroyed at its `closed`
 event, and the loop runs QUIC's timers as the harness does here. This program links
-`vtr::http3` alone (quic's harness is part of `vtr::quic`).
+`vtr::http3` and nothing else: what it needs of `quic`, its in-memory harness included,
+comes with it.
 
 ## When it goes wrong
 
@@ -455,27 +471,34 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 
 | What the client did, or what ran out | What it gets | Counted in | Where |
 |---|---|---|---|
-| sent a field section whose decoded size is over `max_field_section_size` (16384) | 431 | `protocol_answers` | `src/request.cpp:171` |
+| sent a field section whose decoded size is over `max_field_section_size` (16384), or one over four times it | 431 (a streaming request's trailers: the stream is reset, H3_EXCESSIVE_LOAD) | `protocol_answers` | `src/request.cpp:229`, `:171` |
 | sent a gathered body over `max_body` (1 MiB) | 413 | `protocol_answers` | `src/request.cpp:425` |
 | sent a pulled body over `max_body` to a handler that reads it | 413, if no response has begun | `oversized_bodies` | `detail/server_stream.hpp:50` |
 | sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | `detail/server_stream.hpp:71` |
 | took nothing for `write_timeout` (10 s) while a streaming write waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:206` |
 | broke a rule of RFC 9114 4.2 or 4.3.1 in a request, or a Content-Length | the stream is reset (H3_MESSAGE_ERROR) | `protocol_answers` | `src/response.cpp:72` |
-| broke the protocol on a control or QPACK stream | the connection closes with its H3 or QPACK code | | `connection.hpp`, header comment |
-| asked when the heap refused a request's record or section | 503 | `refused_requests`, `protocol_answers` | `detail/server_impl.hpp:382`, `src/request.cpp:164` |
-| asked a buffered or awaited handler when `answers` was empty | 503 | `no_response_buffer` | `detail/server_impl.hpp:393` |
+| broke the framing or QPACK on any stream, a request's included (RFC 9114 7.1, RFC 9204) | the connection closes with its H3 or QPACK code | | `src/request.cpp:130`, `:137`, `:194`, `:200`, `:449` |
+| asked when the heap refused the server's run record, or a section, its scratch, head, trailers or body | 503 | `refused_requests`, `protocol_answers` | `detail/server_impl.hpp:382`, `src/request.cpp:164`, `:189`, `:239`, `:402`, `:434` |
+| asked when the heap refused the connection's stream record | the stream is reset (H3_REQUEST_REJECTED) | the connection's `memory_refusals` | `src/connection.cpp:175` |
+| sent a body to a handler that reads it when the arena refused its piece buffer | 503 | | `detail/server_stream.hpp:36` |
+| asked a buffered or awaited handler when `answers` was empty | 503 | `no_response_buffer` | `detail/server_impl.hpp:462`, `:393` |
+| was answered by a streaming write the heap refused to queue | the stream is reset (H3_REQUEST_CANCELLED) | the connection's `memory_refusals` | `src/response.cpp:262` |
 | asked when no frame was left for the handler's task | 503 | `no_frame` | `detail/server_impl.hpp:400` |
 | connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `detail/server_impl.hpp:201` |
-| met a handler that set a status outside 200 to 599, or more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_impl.hpp:532`, `:599` |
-| met a handler that threw | 500 (or its `failure_response`) before the head; after it, the stream is reset | `handler_failures` | `detail/server_impl.hpp:617` |
-| reset its stream, or the connection ended | the handler's stop is requested, its answer dropped | `peer_resets` | `detail/server_impl.hpp:320` |
+| met a buffered or awaited handler that set a status outside 200 to 599, or any handler that set more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_impl.hpp:532`, `:599` |
+| met a streaming handler that set a status outside 200 to 599 | written: the stream is reset (H3_REQUEST_CANCELLED); not written: the status goes out as set (a defect) | `protocol_answers`, or nothing | `detail/server_stream.hpp:253`, `:261` |
+| met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `detail/server_impl.hpp:617`, `detail/server_stream.hpp:360` |
+| reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `detail/server_impl.hpp:320` |
+| ended the connection | every handler's stop is requested | | `detail/server_impl.hpp:272` |
 
 A request answered without its body read (the station's 405 to a POST) is refused the rest
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the
 stream. A handler that writes after its client has gone gets false from `write`, and
-returns. One case is a defect: a 503 at a request's start that the heap refuses to send
-(the three 503 rows of the server's own) leaves the request's record held until the
-connection ends; it is a README hazard, open in the plan.
+returns. Two cases are defects, README hazards open in the plan: a 503 at a request's
+start that the heap refuses to send (the first three 503 rows) leaves the request's record
+held until the connection ends; and a streaming handler's status outside 200 to 599, with
+nothing written, goes to the client as set (`out.status = 42` arrives as 42), where
+`http` and `http2` answer 500.
 
 ## Testing your program
 
@@ -484,10 +507,36 @@ server on simulated datagrams that lose one in twenty and reorder the rest from 
 seed, on virtual time, QUIC's handshake from its test double
 (`vtr/quic/testing/fake_tls.hpp`), and this library's test client
 (`vtr/http3/testing/client.hpp`), which sends every request at once and gathers each
-answer whole. The bench:
+answer whole. The whole test, in three parts; the bench first:
 
 <!-- example: examples/http3_test.cpp#bench -->
 ```cpp
+#include "station.hpp"
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
+#include <memory>
+#include <print>
+#include <string>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http3/server.hpp>
+#include <vtr/http3/testing/client.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/quic/testing/fake_tls.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/sim/devices.hpp>
+#include <vtr/sim/world.hpp>
+
+namespace {
+
+namespace quic = vtr::quic;
+namespace http3 = vtr::http3;
+using socket_t = vtr::sim::legacy::datagram_socket;
+using storage = quic::connection_storage<16, 8192, 4096, 64>;
+
 // A simulated network that loses 5 % of the datagrams and delays the rest by 5 to 25 ms,
 // its clock, the memory, and both ends' QUIC connections with the handshake's double.
 struct bench {
@@ -541,10 +590,18 @@ struct bench {
 };
 ```
 
-The client's side, and the test:
+The two sides, each a task of its own: the server until `stop`, the client until its
+connection closes, which the test client does once every answer is in (or QUIC's idle
+timeout, 30 s of virtual time, if one never comes):
 
 <!-- example: examples/http3_test.cpp#ask -->
 ```cpp
+// The server's side, a task of its own until `stop`.
+vtr::task<void> serve(http3::server<socket_t, vtr::exec::executor, station>& server,
+                      quic::endpoint& endpoint, vtr::io::cancel_token stop) {
+  co_await server.serve(endpoint, stop);
+}
+
 // The client's side: a QUIC connection driven by its own driver, the test client its
 // application, which sends every request at once and reads each answer whole.
 vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
@@ -560,63 +617,77 @@ vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
 }
 ```
 
+And the test, which asks five things, checks each answer, and exits 1 on a wrong one:
+
 <!-- example: examples/http3_test.cpp#test -->
 ```cpp
-quic::endpoint endpoint(
-    quic::endpoint_config{.connection = sim.config(), .tls = {&sim, &bench::make}}, sim.slots);
-const vtr::io::ipv4_endpoint server_address{vtr::io::ipv4_address::from_octets(10, 0, 0, 1), 443};
-auto server_socket = socket_t::bind(sim.network, server_address);
-auto client_socket =
-    socket_t::bind(sim.network, {vtr::io::ipv4_address::from_octets(10, 0, 0, 2), 50000});
-if (!server_socket || !client_socket)
-  return 1;
-station handler;
-const http3::server_config config;
-http3::server_stats stats;
-quic::driver_stats driver_stats;
-http3::server<socket_t, vtr::exec::executor, station> server(
-    *server_socket, sim.executor, sim.datagrams, sim.answers, handler, sim.memory, config, stats,
-    driver_stats);
-if (!sim.executor.spawn(serve(server, endpoint, sim.stop.token())))
-  return 1; // no memory for the task's frame
+int main() {
+  bench sim; // on the stack: the connections' storage is on the heap
+  quic::endpoint endpoint(
+      quic::endpoint_config{.connection = sim.config(), .tls = {&sim, &bench::make}}, sim.slots);
+  const vtr::io::ipv4_endpoint server_address{vtr::io::ipv4_address::from_octets(10, 0, 0, 1), 443};
+  auto server_socket = socket_t::bind(sim.network, server_address);
+  auto client_socket =
+      socket_t::bind(sim.network, {vtr::io::ipv4_address::from_octets(10, 0, 0, 2), 50000});
+  if (!server_socket || !client_socket)
+    return 1;
+  station handler;
+  const http3::server_config config;
+  http3::server_stats stats;
+  quic::driver_stats driver_stats;
+  http3::server<socket_t, vtr::exec::executor, station> server(
+      *server_socket, sim.executor, sim.datagrams, sim.answers, handler, sim.memory, config, stats,
+      driver_stats);
+  if (!sim.executor.spawn(serve(server, endpoint, sim.stop.token())))
+    return 1; // no memory for the task's frame
 
-// What to ask, and the status each answer must have.
-struct expected {
-  const char* method;
-  const char* path;
-  std::uint16_t status;
-};
-constexpr expected asked[] = {{"GET", "/reading", 200},
-                              {"GET", "/log?rows=3", 200},
-                              {"GET", "/log?rows=100000", 200},
-                              {"GET", "/weather", 404},
-                              {"POST", "/reading", 405}};
-http3::testing::client client;
-for (const expected& e : asked) {
-  http3::testing::exchange x;
-  x.method = e.method;
-  x.path = e.path;
-  x.authority = "station.local";
-  client.requests.push_back(std::move(x));
-}
-bool done = false;
-if (!sim.executor.spawn(ask(sim, *client_socket, server_address, client, done)) ||
-    !sim.run_until([&] { return done; })) {
-  std::println("the client did not end");
-  return 1;
-}
-std::string log; // what /log?rows=100000 must be, row by row
-for (std::uint64_t row = 0; row < 100000; ++row)
-  log += std::format("{},{}.{}\n", row, 15 + row % 10, row % 7);
-int wrong = 0;
-for (std::size_t i = 0; i < std::size(asked); ++i) {
-  const http3::testing::exchange& x = client.requests[i];
-  const bool right = x.done && !x.reset && x.status == asked[i].status &&
-                     (x.path != "/log?rows=100000" || x.response_body == log);
-  wrong += right ? 0 : 1;
-  std::println("{} {}: {}, {} bytes, first: \"{}\"{}", x.method, x.path, x.status,
-               x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')),
-               right ? "" : " (wrong)");
+  // What to ask, and the status each answer must have.
+  struct expected {
+    const char* method;
+    const char* path;
+    std::uint16_t status;
+  };
+  constexpr expected asked[] = {{"GET", "/reading", 200},
+                                {"GET", "/log?rows=3", 200},
+                                {"GET", "/log?rows=100000", 200},
+                                {"GET", "/weather", 404},
+                                {"POST", "/reading", 405}};
+  http3::testing::client client;
+  for (const expected& e : asked) {
+    http3::testing::exchange x;
+    x.method = e.method;
+    x.path = e.path;
+    x.authority = "station.local";
+    client.requests.push_back(std::move(x));
+  }
+  bool done = false;
+  if (!sim.executor.spawn(ask(sim, *client_socket, server_address, client, done)) ||
+      !sim.run_until([&] { return done; })) {
+    std::println("the client did not end");
+    return 1;
+  }
+  std::string log; // what /log?rows=100000 must be, row by row
+  for (std::uint64_t row = 0; row < 100000; ++row)
+    log += std::format("{},{}.{}\n", row, 15 + row % 10, row % 7);
+  int wrong = 0;
+  for (std::size_t i = 0; i < std::size(asked); ++i) {
+    const http3::testing::exchange& x = client.requests[i];
+    const bool right = x.done && !x.reset && x.status == asked[i].status &&
+                       (x.path != "/log?rows=100000" || x.response_body == log);
+    wrong += right ? 0 : 1;
+    std::println("{} {}: {}, {} bytes, first: \"{}\"{}", x.method, x.path, x.status,
+                 x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')),
+                 right ? "" : " (wrong)");
+  }
+  sim.stop.request_cancel(); // the server ends, then its connection's tasks
+  if (!sim.run_until([&] { return sim.executor.stats().live_tasks == 0; })) {
+    std::println("the server did not end");
+    return 1;
+  }
+  std::println("server: {} requests, {} responses; datagrams lost and sent again: {}",
+               stats.requests, stats.responses,
+               sim.server_connection.statistics().lost_packets > 0 ? "some" : "none");
+  return wrong == 0 ? 0 : 1;
 }
 ```
 
@@ -630,10 +701,11 @@ POST /reading: 405, 0 bytes, first: ""
 server: 5 requests, 5 responses; datagrams lost and sent again: some
 ```
 
-The same seed gives the same losses on every run, so `http3_test_runs` compares the output
-line for line. The test links `vtr::http3`, `vtr::http`, `vtr::executor`, `vtr::pools`,
-`vtr::simulation` and `vtr::random`. The library's own tests drive a connection frame by
-frame (`tests/README.md`).
+The same seed gives the same losses on every run, so the output is the same each time (the
+tree's ctest case `http3_test_runs` compares it line for line). The test links
+`vtr::http3`, `vtr::http`, `vtr::executor`, `vtr::pools`, `vtr::simulation` and
+`vtr::random`. The library's own tests drive a connection frame by frame
+(`tests/README.md`).
 
 ## Where it stands
 
@@ -677,3 +749,13 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "It is not a client and does not push" breaks 4: a program cannot ask another HTTP/3
   server; the test client is hosted and gathers bodies whole. Wanted: `http3::client`,
   its bodies read in pieces.
+- `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4: a stop
+  ends the server's loop without a GOAWAY, a drain or a CONNECTION_CLOSE
+  (`server_connection::shutdown` is never called), so its clients hear nothing until their
+  idle timeout; a server cannot be restarted gracefully. Wanted: `serve`'s stop sends
+  GOAWAY, lets the requests begun end within a bound, then closes each connection.
+- `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))` breaks
+  4 a second time: `write_timeout` is armed again at each wait, so a client that takes a
+  little every few seconds holds its request, its task and its slot for as long as it
+  likes, and one address can hold every slot. Wanted: a bound on a response's whole time
+  and a limit of connections per address in `server_config`.

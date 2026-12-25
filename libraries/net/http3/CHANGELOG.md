@@ -14,6 +14,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `tests/README.md`.
 - Known hazard named: a refused 503 that cannot be sent holds its request (its record and
   arena until the connection ends), found by the guide's reader; open in phase 11.
+- Known hazard named: a streaming handler's invalid status goes out as set (no 500, not
+  counted in `invalid_status`), found by the guide's second reader; open in phase 11.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

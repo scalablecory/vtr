@@ -1,6 +1,7 @@
 // A test of station.hpp's handler over HTTP/3 without a network, TLS or a real clock: the
 // HTTP/3 server on simulated datagrams that lose and reorder from a fixed seed, on virtual
 // time, QUIC's handshake from its test double, asked by this library's test client.
+// guide: bench
 #include "station.hpp"
 #include <algorithm>
 #include <array>
@@ -27,7 +28,6 @@ namespace http3 = vtr::http3;
 using socket_t = vtr::sim::legacy::datagram_socket;
 using storage = quic::connection_storage<16, 8192, 4096, 64>;
 
-// guide: bench
 // A simulated network that loses 5 % of the datagrams and delays the rest by 5 to 25 ms,
 // its clock, the memory, and both ends' QUIC connections with the handshake's double.
 struct bench {
@@ -81,12 +81,13 @@ struct bench {
 };
 // guide: end
 
+// guide: ask
+// The server's side, a task of its own until `stop`.
 vtr::task<void> serve(http3::server<socket_t, vtr::exec::executor, station>& server,
                       quic::endpoint& endpoint, vtr::io::cancel_token stop) {
   co_await server.serve(endpoint, stop);
 }
 
-// guide: ask
 // The client's side: a QUIC connection driven by its own driver, the test client its
 // application, which sends every request at once and reads each answer whole.
 vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
@@ -104,9 +105,9 @@ vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
 
 } // namespace
 
+// guide: test
 int main() {
-  bench sim;
-  // guide: test
+  bench sim; // on the stack: the connections' storage is on the heap
   quic::endpoint endpoint(
       quic::endpoint_config{.connection = sim.config(), .tls = {&sim, &bench::make}}, sim.slots);
   const vtr::io::ipv4_endpoint server_address{vtr::io::ipv4_address::from_octets(10, 0, 0, 1), 443};
@@ -163,8 +164,7 @@ int main() {
                  x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')),
                  right ? "" : " (wrong)");
   }
-  // guide: end
-  sim.stop.request_cancel();
+  sim.stop.request_cancel(); // the server ends, then its connection's tasks
   if (!sim.run_until([&] { return sim.executor.stats().live_tasks == 0; })) {
     std::println("the server did not end");
     return 1;
@@ -174,3 +174,4 @@ int main() {
                sim.server_connection.statistics().lost_packets > 0 ? "some" : "none");
   return wrong == 0 ? 0 : 1;
 }
+// guide: end
