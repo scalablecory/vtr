@@ -2739,10 +2739,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its answer,
-  and `run --again PART` one part of the experiment; the loud bass without an effect is a
-  step of it. (From the self-review of 13d's Windows experiment, 2026-12-25; built with the
-  installer.)
+- [x] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its
+  answer, `run --again PART` does one part of the experiment again, and `run --only PART`
+  does it alone; the loud bass without an effect is a step of it. (From the self-review of
+  13d's Windows experiment, 2026-12-25; built with the installer.)
 - [ ] **N80.** `tools/known_skips.json` has a group for skips that a preset's emulator
   causes on any machine (qemu's user mode: three entries stand under this PC's name).
   (From the self-review of tools batch 14, 2026-12-25.)
