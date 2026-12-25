@@ -1,3 +1,4 @@
+#include "colors.hpp"
 #include <hello_web/dashboard.hpp>
 #include <hello_web/dashboard_js.hpp>
 #include <hello_web/log_js.hpp>
@@ -16,7 +17,9 @@
 #include <vtr/web/ntp.hpp>
 #include <vtr/web/script.hpp>
 #include <vtr/web/stability.hpp>
+#include <vtr/web/style.hpp>
 #include <vtr/web/time_json.hpp>
+#include <vtr/web/zoned_display.hpp>
 
 namespace web = vtr::web;
 
@@ -37,6 +40,10 @@ std::string_view hello() {
 
 web::html dashboard() {
   return {hello_web::dashboard};
+}
+
+web::style theme() {
+  return {hello_web::theme_css};
 }
 
 web::script dashboard_panel() {
@@ -105,6 +112,7 @@ struct oops : std::exception {
 using api = web::routes<
   web::get<"/", hello, web::accepts<"text/plain">>,
   web::get<"/", dashboard, web::accepts<"text/html">>,
+  web::get<"/theme.css", theme>,
   web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
   web::post<"/items", add>,
@@ -136,6 +144,7 @@ int vtr::platform::app_main() noexcept {
     web::link_local{},
     web::error_page{},
     web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
-    web::live_log{}
+    web::live_log{},
+    web::zoned_display{hello_web::display_look}
   );
 }

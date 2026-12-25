@@ -67,13 +67,26 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
   bytes to one too few, each a heap block of exactly that size; the compiler's text and
   the program's.
 
-## theme_refused_0 to theme_refused_13
+## theme_unrounded_test
 
-`theme_refused.cpp` compiled with `VTR_CASE` 0 to 13. 13 is a set of 80 colors, refused. 0
-compiles, with a fingerprint, with and without an override, and with `no_remarks` where
-there is no remark. 1 to 11 are an unreadable override, an override against a rule of the
-program's own, a role the theme lacks, a member past the end of a set, seeds that changed,
-a color of seven digits, a fault in the mode that the program does not read, a style sheet
-of an unknown role, one mode read without an object, a remark under `no_remarks`, and a
-rule that names a role that was never added. 12 compiles: a theme that asks for much, with
-clang held to 950,000 steps in one constant expression where its limit is 1,048,576.
+- `shade`: every 101st color of 24 bits comes back from its decimals (all 16,777,216 did
+  once, by hand); how the decimals are written and rounded.
+- 72 recipes in both modes (given colors, a partner, sets, high contrast): each color
+  rounds to that of the plain theme, more than 7 in 10 are finer than its hex, and no
+  contrast that the hex has is missed. The same count before anything goes back to its hex
+  is not zero, so there is something to miss.
+- A text that needs one digit more; a theme with faults; a report that overflowed.
+- The compiler's sheet and the program's; one mode alone; a choice of roles.
+
+## theme_refused_0 to theme_refused_15
+
+`theme_refused.cpp` compiled with `VTR_CASE` 0 to 15. 14 is 12 with `unrounded`, and
+compiles; 15 is 1 with `unrounded`, refused for the same reason. 13 is a set of 80 colors,
+refused. 0 compiles, with a fingerprint, with and without an override, and with
+`no_remarks` where there is no remark. 1 to 11 are an unreadable override, an override
+against a rule of the program's own, a role the theme lacks, a member past the end of a
+set, seeds that changed, a color of seven digits, a fault in the mode that the program
+does not read, a style sheet of an unknown role, one mode read without an object, a remark
+under `no_remarks`, and a rule that names a role that was never added. 12 compiles: a
+theme that asks for much, with clang held to 950,000 steps in one constant expression
+where its limit is 1,048,576.

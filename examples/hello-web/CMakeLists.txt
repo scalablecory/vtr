@@ -74,7 +74,9 @@ static_assert(dashboard_js.size() <= 3584, \"dashboard.js: at most 3,584 bytes (
 # when DHCP gives none, on UEFI and in the twin.
 # stability: hello.cpp passes web::stability (decision 0116 item 6), the clock's ADEV, MDEV
 # and TDEV at /stability.
-vtr_app(NAME hello_web SOURCES hello.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability TRACES EVENT_LOG DISPLAY LINK_LOCAL)
+# canvas and theme: hello.cpp passes web::zoned_display, the display drawn as zones, in the
+# colours of the one theme colors.cpp checks, which /theme.css serves to the dashboard.
+vtr_app(NAME hello_web SOURCES hello.cpp colors.cpp DEPS tls tls-stream crypto x509 random telemetry http2 http3 mdns dhcp6 web-json stability canvas theme TRACES EVENT_LOG DISPLAY LINK_LOCAL)
 
 if(TARGET hello_web_sim)
   # The twin: hello.cpp on the simulated host, with DNS, an upstream and link faults;
