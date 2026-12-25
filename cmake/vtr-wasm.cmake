@@ -27,13 +27,15 @@ function(vtr_wasm_module)
 endfunction()
 
 # vtr_browser_test(NAME name PAGE dir/page.html MODULES target... [FILES file...]
-#   [EXPECT file] [SCREEN srgb|p3]): opens the page in a headless browser and passes when it
-# reports success (tools/browser/run_page.py), and with EXPECT when what it reports is the
-# file's text. SCREEN is what the browser takes its screen for. At the page's address are the
-# files of its directory, each module as /<target>.wasm, each of FILES by its name, and
-# /module.js. Skipped where there is no browser.
+#   [EXPECT file] [SCREEN srgb|p3] [WIDE]): opens the page in a headless browser and passes when
+# it reports success (tools/browser/run_page.py), and with EXPECT when what it reports is the
+# file's text. SCREEN is what the browser takes its screen for. WIDE makes a second test,
+# <name>_wide, of the same page and text at the address ?wide: the page asks `letters` of
+# tools/browser/page.js for wide letters. At the page's address are the files of its directory,
+# each module as /<target>.wasm, each of FILES by its name, and /module.js. Skipped where there
+# is no browser.
 function(vtr_browser_test)
-  cmake_parse_arguments(A "" "NAME;PAGE;EXPECT;SCREEN" "MODULES;FILES" ${ARGN})
+  cmake_parse_arguments(A "WIDE" "NAME;PAGE;EXPECT;SCREEN" "MODULES;FILES" ${ARGN})
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
@@ -54,10 +56,22 @@ function(vtr_browser_test)
   if(A_SCREEN)
     list(APPEND options --screen ${A_SCREEN})
   endif()
-  add_test(NAME ${A_NAME} COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/browser/run_page.py
-    ${options} ${page})
-  set_tests_properties(${A_NAME} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
-  foreach(m IN LISTS A_MODULES)
-    _vtr_build_target(${A_NAME} ${m})
+  set(queries "none")
+  if(A_WIDE)
+    list(APPEND queries "?wide")
+  endif()
+  foreach(query IN LISTS queries)
+    set(name ${A_NAME})
+    set(address ${page})
+    if(query STREQUAL "?wide")
+      string(APPEND name _wide)
+      string(APPEND address ${query})
+    endif()
+    add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/browser/run_page.py
+      ${options} ${address})
+    set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120)
+    foreach(m IN LISTS A_MODULES)
+      _vtr_build_target(${name} ${m})
+    endforeach()
   endforeach()
 endfunction()

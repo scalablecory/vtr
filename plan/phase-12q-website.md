@@ -95,8 +95,11 @@ Claude's reading:
   GitHub Pages, its actions pinned by commit, started by hand until the owner says
   otherwise. `.github/workflows/website.yml` is written, and the lines for the owner are in
   `examples/website/README.md`, "Publish it".
-  - [ ] It has never run. Not known before it does: whether its packages install, whether
-    the tests pass with the runner's Chrome and fonts, and whether Pages takes the folder.
+  - [x] The pages hold with a runner's fonts. Its first run (2026-12-25) installed, built
+    and started Chrome, and failed: with the wide letters of Linux the studio's rows and
+    buttons wrapped and moved. They no longer do, both page tests run with wide letters
+    too, and a run that fails leaves its logs and pictures of the pages.
+  - [ ] No run has passed yet, and none has shown whether Pages takes the folder.
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
