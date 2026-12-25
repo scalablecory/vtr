@@ -68,7 +68,8 @@ class Gate(gate_fakes.Alone):
             status = gate.cmd_gate(args)
         return status, out.getvalue().splitlines()
 
-    TCP = ['build p1', 'tests p1', 'build p2', 'tests p2', 'release tcp',
+    # Its release check, as the 32-bit probes, is precheck's.
+    TCP = ['build p1', 'tests p1', 'build p2', 'tests p2',
            'standalone configure tcp', 'standalone build tcp', 'standalone tests tcp']
     LEFT = [p for p in gate.PROBE_PRESETS if p not in gate.PROBE_32_BIT]  # by precheck
     PROBES = ['build ' + p for p in LEFT]
@@ -84,7 +85,7 @@ class Gate(gate_fakes.Alone):
         self.assertEqual((status, self.ran), (1, ['lint']))
         self.assertEqual(out[-3:], [
             'gate tcp: lint failed (shared by all)',
-            'gate tcp: NOT RUN: deps, tests p1 tcp, tests p2 tcp, release tcp, standalone tcp, '
+            'gate tcp: NOT RUN: deps, tests p1 tcp, tests p2 tcp, standalone tcp, '
             + ', '.join('link probe ' + p for p in self.LEFT)
             + ' (--keep-going runs every step, whatever fails)',
             'gate tcp: FAILED at lint; fix it and run the gate again'])
@@ -96,11 +97,11 @@ class Gate(gate_fakes.Alone):
         self.assertIn('NOT RUN: lint, deps, tests p1 tcp', out[-2])
         self.assertEqual(out[-1], 'gate tcp: FAILED at precheck (docs, link probe qemu-riscv32); '
                                   'fix it and run the gate again')
-        # With --keep-going the rest runs, all five probes too, and the gate fails.
+        # With --keep-going the rest runs, nothing precheck ran runs again, and the gate fails.
         status, out = self.run_gate(keep_going=True)
         self.assertEqual((status, out[-1]), (1, 'gate tcp: FAILED'))
         self.assertIn('gate tcp: precheck failed (shared by all)', out)
-        self.assertEqual(self.ran[-5:], ['build ' + p for p in gate.PROBE_PRESETS])
+        self.assertEqual(self.ran, ['lint', 'deps'] + self.TCP + self.PROBES)
 
     def test_only_some_steps_run_no_precheck(self):
         self.run_gate(only='lint')
@@ -118,16 +119,19 @@ class Gate(gate_fakes.Alone):
             self.assertEqual(status, 1)
             self.assertNotIn('tests p1', self.ran)
             self.assertNotIn('build p2', self.ran)
-            self.assertNotIn('release tcp', self.ran)
-            self.assertIn('NOT RUN: tests p2 tcp, release tcp, standalone tcp, link', out[-2])
+            self.assertIn('NOT RUN: tests p2 tcp, standalone tcp, link', out[-2])
             self.assertEqual(out[-1], 'gate tcp: FAILED at its first failed build (p1 tcp); '
                                       'fix it and run the gate again')
 
     def test_a_failed_test_or_release_check_stops_nothing(self):
-        status, out = self.run_gate('tests p1', 'release tcp', 'standalone tests tcp')
+        status, out = self.run_gate('tests p1', 'standalone tests tcp')
         self.assertEqual((status, self.ran), (1, ['lint', 'deps'] + self.TCP + self.PROBES))
         self.assertEqual(out[-1], 'gate tcp: FAILED')
         self.assertNotIn('NOT RUN', '\n'.join(out))
+        # Named by --only, the release check is a step of the component's own.
+        status, out = self.run_gate('release tcp', only='release,standalone')
+        self.assertEqual((status, self.ran), (1, ['release tcp'] + self.TCP[4:]))
+        self.assertEqual(out[-1], 'gate tcp: FAILED')
 
     def test_a_failed_standalone_build_and_a_failed_probe_stop_it(self):
         for step in ('configure', 'build'):

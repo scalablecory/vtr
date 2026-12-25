@@ -238,6 +238,15 @@ class Remembered(Repository):
         self.keep(memory, standalone=('build/p', ['a_test'], []))
         self.assertEqual(list(memory.unchanged()), ['a'])
 
+    def test_a_standalone_build_has_no_target_of_the_component_s_directory(self):
+        self.write('build/s/build.ninja', NINJA.replace('ROOT', self.root).replace(
+            'vtr/a/all', 'all_of_it'))
+        self.write('build/s/CTestTestfile.cmake', '')
+        self.run_('ninja', '-C', 'build/s', 'a_test')
+        memory = self.memory(why='a file changed')
+        self.keep(memory, standalone=('build/s', ['a_test'], []))
+        self.assertEqual(list(memory.unchanged()), ['a'])
+
     def test_a_pass_without_the_interop_runner_s_cases_does_not_stand_for_them(self):
         self.keep(self.memory())
         self.assertEqual(self.memory(interop=None).unchanged(), {})

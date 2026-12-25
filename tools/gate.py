@@ -321,13 +321,17 @@ def cmd_gate(args):
     memory = Memory({n: own[n] for n in names if not left_out[n]}, dirs, force_standalone) \
         if whole else None
     again = getattr(args, 'again', False)
-    # Their release check is not left out: precheck runs it for every component.
     same = memory.unchanged() if memory and not again else {}
+    # What the checks of precheck do for all components needs no step of its own.
+    done = PROBE_32_BIT if whole else ()
+
+    def plan(n):
+        return [step_name(kind, preset, n) for kind, preset in own[n]
+                if not (whole and kind == 'release')]
     progress = gate_progress.Progress(
         ['precheck'] * whole + [s for s in ('lint', 'deps') if s in steps] +
-        [step_name(kind, preset, n) for n in names if n not in same
-         for kind, preset in own[n]] +
-        ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None],
+        [s for n in names if n not in same for s in plan(n)] +
+        ['link probe ' + p for p in PROBE_PRESETS if probe_skip is None and p not in done],
         getattr(args, 'keep_going', False))
     for n in names:
         for kind in ('release', 'standalone'):
@@ -350,7 +354,6 @@ def cmd_gate(args):
         if branch not in ('main', 'HEAD', ''):
             base = main_name()
     ids = file_ids() if 'lint' in steps and not args.no_fix else {}
-    probed = ()
     if whole:
         # What fails most gates and needs no test comes before clang-tidy's minutes.
         progress.start('precheck')
@@ -358,10 +361,6 @@ def cmd_gate(args):
         pre_ok = not bad
         if bad:
             progress.stop('precheck (%s)' % ', '.join(bad))
-        elif probe_skip is None:
-            probed = PROBE_32_BIT
-            for preset in probed:
-                progress.leave_out('link probe ' + preset)
     if 'lint' in steps and not progress.stopped:
         progress.start('lint')
         lint = argparse.Namespace(files=[], all=False, base=base, fix=not args.no_fix,
@@ -373,8 +372,7 @@ def cmd_gate(args):
     if rewritten and memory:
         # What is as it was must be so after the formatter too.
         now = {n: when for n, when in memory.unchanged().items() if n in same}
-        progress.add([step_name(kind, preset, n) for n in same if n not in now
-                      for kind, preset in own[n]])
+        progress.add([s for n in same if n not in now for s in plan(n)])
         same = now
     # Then the tree-wide document, spec and dependency checks, which take seconds: a gate
     # that fails there fails whatever the builds say, so it stops before them (a stale
@@ -404,7 +402,8 @@ def cmd_gate(args):
             print('[skip] tests %s: %s' % (n, left_out[n]))
         progress.built = {}
         verdicts.append((n, gate_component(
-            n, dirs[n], args.presets, own_steps[n], force_standalone, failed[n],
+            n, dirs[n], args.presets, own_steps[n] - ({'release'} if whole else set()),
+            force_standalone, failed[n],
             getattr(args, 'slowest', 0) or 0, progress=progress)))
         if memory:
             memory.keep(n, progress.built)
@@ -416,7 +415,7 @@ def cmd_gate(args):
     for preset in PROBE_PRESETS if probe_skip is None else ():
         if progress.stopped:
             break
-        if preset in probed:
+        if preset in done:
             continue
         progress.start('link probe ' + preset)
         if not check.build(preset, ['freestanding_link_probe']):
@@ -539,7 +538,9 @@ class Memory:
             return
         for step, (build, targets, tests) in built.items():
             try:
-                steps[step] = tree.of_build(build, targets, tests, 'vtr/%s/all' % name)
+                # A standalone build's targets are all of the component's, its examples too.
+                steps[step] = tree.of_build(build, targets, tests, None if step ==
+                                            'standalone' else 'vtr/%s/all' % name)
             except (proven.Unreadable, ValueError, KeyError):
                 pass  # what it was built from cannot be told, so it runs again
         gate_record.record(tree, name, self.dirs[name], steps, self.start)

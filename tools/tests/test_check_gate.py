@@ -439,6 +439,8 @@ class Changed(gate_fakes.Alone):
     def owner(self, path):
         return next((o for d, o in self.OWNERS.items() if path.startswith(d)), None)
 
+    OWN = set(gate.GATE_STEPS) - {'release'}  # that one is precheck's
+
     def run_gate(self, files, needs=(), **kw):
         """(status, output, {component: its steps}, whether the probe was built)."""
         args = argparse.Namespace(component=None, changed=True, presets=None, base=None,
@@ -464,7 +466,7 @@ class Changed(gate_fakes.Alone):
     def test_the_components_with_a_changed_file_are_gated(self):
         result, out, ran, probe = self.run_gate({'libraries/net/tcp/src/a.cpp', 'PLAN.md'})
         self.assertEqual(result, 0, out)
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN})
         self.assertTrue(probe)
         self.assertEqual((self.lint, self.deps), (1, 1))
         self.assertIn('what the change reaches passed (for an open batch: a finished item '
@@ -474,8 +476,7 @@ class Changed(gate_fakes.Alone):
     def test_a_component_with_changed_documents_only_runs_no_test(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md',
                                             'libraries/net/ip/tests/a_test.cpp'})
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS) - {'tests'},
-                               'ip': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN - {'tests'}, 'ip': self.OWN})
         self.assertFalse(probe)
         self.assertIn('[skip] tests tcp: only its documents or mutation specs changed', out)
         self.assertIn('[skip] freestanding link probe: only documents and tests/', out)
@@ -505,7 +506,7 @@ class Changed(gate_fakes.Alone):
     def test_a_gate_by_name_leaves_nothing_out(self):
         _, out, ran, probe = self.run_gate({'libraries/net/tcp/README.md'}, component='tcp',
                                            changed=False)
-        self.assertEqual(ran, {'tcp': set(gate.GATE_STEPS)})
+        self.assertEqual(ran, {'tcp': self.OWN})
         self.assertTrue(probe)
         self.assertIn('all steps passed', out)
 

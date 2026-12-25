@@ -251,8 +251,8 @@ class GateSeveral(gate_fakes.Alone):
         result, labels, lint, build, out = self.run_gate('core,tcp,m1')
         lint.assert_called_once()
         self.assertEqual(labels.count('deps'), 1)
-        self.assertEqual([l for l in labels if l.startswith('release')],
-                         ['release core', 'release tcp', 'release m1'])
+        # The release check of each is precheck's, once for all.
+        self.assertEqual([l for l in labels if l.startswith('release')], [])
         self.assertIn('standalone configure tcp', labels)
         probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
         # One per freestanding preset that precheck left, not one per component.
