@@ -24,6 +24,7 @@ namespace color = vtr::color;
 namespace theme = vtr::theme;
 
 constinit vtr::wasm::text_buffer<65536> shared;
+constinit theme::vision eyes = theme::vision::normal;
 
 namespace {
 // Not constinit: a recipe's constructor is more than Clang takes in a constant initializer.
@@ -42,12 +43,6 @@ std::uint32_t fingerprint() noexcept {
   if (made == 0)
     made = theme::fingerprint(now.look);
   return made;
-}
-
-// Whose eyes the previews are shown through.
-theme::vision eyes = theme::vision::normal;
-theme::hex seen(theme::hex value) noexcept {
-  return eyes == theme::vision::normal ? value : theme::seen_by(value, eyes);
 }
 
 // A design from outside: 1 when it gives the theme that was sent, 2 when its seeds give other
@@ -132,16 +127,18 @@ VTR_WASM_EXPORT(refresh) void refresh(int shown) {
 
 // The design as it was last refreshed.
 //
-// Shows the previews, and the pictures of the notes, as somebody sees them: 0 most people, 1 a
-// red-blind person, 2 a green-blind one, 3 a blue-blind one. What the theme is stays.
+// Shows every color of the page as somebody sees it: 0 most people, 1 a red-blind person, 2 a
+// green-blind one, 3 a blue-blind one. What the theme is stays, and so do the codes of colors.
 VTR_WASM_EXPORT(look_through) void look_through(int whose) {
   eyes = static_cast<theme::vision>(whose & 3);
 }
-// The colors as properties of a style: of form 0 or 1, through those eyes, and 2 or 3 the same
+// A color to look at, for the true one.
+VTR_WASM_EXPORT(shown) unsigned shown(unsigned code) { return seen(theme::hex(code)).code; }
+// The colors as properties of a style, through those eyes: of form 0 or 1, and 2 or 3 the same
 // of the seeds alone, whose text can always be read.
 VTR_WASM_EXPORT(style) unsigned style(unsigned, int which) {
   theme::palette from = (which < 2 ? colors : untouched)[mode_of(which & 1)];
-  if (which < 2 && eyes != theme::vision::normal)
+  if (eyes != theme::vision::normal)
     for (int i = 0; i < from.count; ++i)
       from.value[i] = seen(from.value[i]);
   return static_cast<unsigned>(theme::write_css_properties({shared.data(), shared.size()}, from));

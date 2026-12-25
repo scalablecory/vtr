@@ -14,6 +14,7 @@
 
 #include "../studio/field.hpp"
 #include "../studio/outline.hpp"
+#include "../studio/view.hpp"
 
 namespace {
 namespace color = vtr::color;
@@ -29,9 +30,10 @@ double apart(const lab& a, const lab& b) {
 }
 
 // The pixels as Oklab.
-std::vector<lab> drawn(color_field& field, screen on, double strength) {
+std::vector<lab> drawn(color_field& field, screen on, double strength,
+                       theme::vision who = theme::vision::normal) {
   std::vector<std::uint8_t> pixels(wide * high * 4);
-  field.draw(on, strength, 1, pixels);
+  field.draw(on, strength, 1, pixels, who);
   std::vector<lab> out;
   const auto add = [&]<class Space>(Space, std::size_t at) {
     const color::color<Space, double> read{pixels[at] / 255.0, pixels[at + 1] / 255.0,
@@ -72,6 +74,51 @@ TEST_CASE("field: no row jumps in the blues, or anywhere, on either screen") {
       CHECK(found.elsewhere < 0.022);
       CHECK(found.near_white < 0.045);
     }
+}
+
+// How sharply the colors turn along a row, from four columns before to four after, where the
+// field itself turns little: from yellow to blue. A clip of what the simulation puts beyond the
+// screen turns by 0.039 to 0.054 there, which is seen as an edge.
+TEST_CASE("field: no edge appears in it through the eyes of a color-blind person") {
+  const auto field = std::make_unique<color_field>();
+  for (const screen on : {screen::srgb, screen::p3})
+    for (const auto who : {theme::vision::protan, theme::vision::deutan, theme::vision::tritan}) {
+      const std::vector<lab> pixels = drawn(*field, on, 1, who);
+      const jumps found = largest(pixels);
+      CHECK(found.blue < 0.013); // blue to red within 40 degrees, for one who sees no blue
+      CHECK(found.elsewhere < 0.022);
+      double sharpest = 0;
+      for (int y = 8; y < high; ++y)
+        for (int x = wide / 4; x < wide * 3 / 4; ++x) {
+          const lab &before = pixels[y * wide + x - 4], &at = pixels[y * wide + x],
+                    &after = pixels[y * wide + x + 4];
+          sharpest = std::max(sharpest, std::hypot(before[0] - 2 * at[0] + after[0],
+                                                   before[1] - 2 * at[1] + after[1],
+                                                   before[2] - 2 * at[2] + after[2]));
+        }
+      CHECK(sharpest < 0.036);
+    }
+}
+
+TEST_CASE("view: grays stay, colors that the screen has nearly do, and none gets brighter") {
+  const auto light = [](theme::hex of) { return color::luminance(of.as<color::srgb>()); };
+  for (const auto who : {theme::vision::protan, theme::vision::deutan, theme::vision::tritan}) {
+    double most = 0;
+    for (std::uint32_t code = 0; code < 0x1000000; code += 4099) {
+      const theme::hex value(code);
+      const theme::hex seen = color::encode<color::b8g8r8x8>(
+          studio::seen_on<color::srgb>(value.as<color::srgb>(), who));
+      const auto exact =
+          color::simulate(color::convert<color::srgb::parent>(value.as<color::srgb>()), who);
+      most = std::max(most, std::abs(light(seen) - color::luminance(exact)));
+    }
+    CHECK(most < 0.01);
+    for (const std::uint32_t gray : {0x000000u, 0x404040u, 0x808080u, 0xffffffu}) {
+      const theme::hex seen = color::encode<color::b8g8r8x8>(
+          studio::seen_on<color::srgb>(theme::hex(gray).as<color::srgb>(), who));
+      CHECK(std::abs(static_cast<int>(seen.code & 255) - static_cast<int>(gray & 255)) <= 1);
+    }
+  }
 }
 
 TEST_CASE("field: each hue is as strong as the screen has it, but beside blue and at green") {

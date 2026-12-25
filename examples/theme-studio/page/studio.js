@@ -8,11 +8,18 @@ const $ = (id) => document.getElementById(id);
 const css = (code) => "#" + code.toString(16).padStart(6, "0");
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
 const within = (value) => Math.min(1, Math.max(0, value));
+// Shows a color in the background of `at`, through the eyes that the page is shown through. It
+// keeps the true one, for when they change.
+const paint = (at, code) => {
+  at.dataset.color = code;
+  at.style.background = css(module.call("shown", code));
+};
 const patch = (code) => {
   const out = make("i");
-  out.style.background = typeof code === "number" ? css(code) : code;
+  paint(out, code);
   return out;
 };
+const codeOf = (text) => parseInt(text.slice(-6), 16);
 const formNames = ["light", "dark", "both"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
@@ -34,7 +41,7 @@ let shownColor = -1;  // the color that the knob stands for
 let fieldDrawn = "";    // the strength and the step that the field was drawn with
 let moving = false;     // a slider is being dragged
 let view = "form", output = "cpp", members = 5;
-// Whose eyes the previews are shown through, as look_through counts them: the one that was
+// Whose eyes the page is shown through, as look_through counts them: the one that was
 // chosen, and the one that an open note is about, or 0.
 let eyes = 0, lentEyes = 0;
 let groups = [];   // the notes, those that say one thing of one role in one form together
@@ -162,7 +169,7 @@ function placeKnob() {
   placeWord(outside);
   $("outside").hidden = !outside;
   if (outside) $("outside").textContent = `Beyond sRGB: the theme holds ${css(code)}, the nearest`;
-  const shown = outside ? module.ask("paint", "", ...spotNow()) : css(code);
+  const shown = outside ? module.ask("paint", "", ...spotNow()) : css(module.call("shown", code));
   const knob = $("knob");
   knob.style.left = module.call("place_of", spot.hue) * 100 + "%";
   knob.style.top = module.call("height_of", spot.lightness) * 100 + "%";
@@ -190,7 +197,7 @@ function placeKnob() {
 // The field depends on the strength and the screen alone.
 function drawField() {
   const strength = Math.min(1, spot.strength), step = moving ? coarse : 1;
-  const key = `${space} ${strength} ${step}`;
+  const key = `${space} ${strength} ${step} ${lentEyes || eyes}`;
   if (fieldDrawn === key) return;
   fieldDrawn = key;
   const [wide, high] = [module.call("field_width"), module.call("field_height")];
@@ -267,7 +274,7 @@ function drawChips(given) {
     $("chips").scrollLeft = chosen.offsetLeft - ($("chips").clientWidth - chosen.offsetWidth) / 2;
   });
   chips.forEach(({ who }, i) => {
-    $("chips").children[i].querySelector("i").style.background = css(colorOf(who));
+    paint($("chips").children[i].querySelector("i"), colorOf(who));
   });
 }
 
@@ -304,8 +311,7 @@ function drawRole() {
     return button;
   }));
   roles.forEach((role, i) => {
-    $("shades").children[i].querySelector("i").style.background =
-      css(module.tell("color_of", role, formOf(target)));
+    paint($("shades").children[i].querySelector("i"), module.tell("color_of", role, formOf(target)));
   });
   const inForms = target.form === 2 ? [0, 1] : [target.form];
   $("take-back").disabled = !inForms.some((form) => module.tell("is_given", target.role, form));
@@ -317,7 +323,8 @@ function drawRecipe() {
   document.querySelectorAll("#harmony i").forEach((each, i) => {
     const none = i === ownHarmony && which !== ownHarmony;
     each.classList.toggle("none", none);
-    each.style.background = none ? "" : css(module.call("partner", i));
+    if (none) each.style.background = "";
+    else paint(each, module.call("partner", i));
   });
   $("about-harmony").textContent = harmonyWords[which];
   choose("contrast", module.call("high_contrast"));
@@ -332,14 +339,24 @@ function partsOf(form) {
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
   ?? partsOf(form).find((each) => each.dataset.roles.split(" ").includes(role));
 
+// From here on every color of the page is as those people see it, and the page says so where a
+// person is, with the way back. What was painted before is painted again.
+function takeEyes() {
+  const through = lentEyes || eyes;
+  if ($("eyes-on").dataset.through === String(through)) return;
+  $("eyes-on").dataset.through = through;
+  module.call("look_through", through);
+  $("eyes").value = through;
+  $("eyes-row").classList.toggle("other", through !== 0);
+  $("eyes-on").hidden = through === 0;
+  $("eyes-words").textContent = through ? `This page as ${$("eyes").selectedOptions[0].text} see it` : "";
+  for (const each of document.querySelectorAll("[data-color]")) paint(each, Number(each.dataset.color));
+}
+
 // ", green-blind" after the name of a picture that is not what most people see.
 const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.split(" ")[0]}` : "");
 
 function drawPreviews() {
-  const through = lentEyes || eyes;
-  module.call("look_through", through);
-  $("eyes").value = through;
-  $("eyes-row").classList.toggle("other", through !== 0);
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
     form.querySelector(".top small").textContent = seenBy();
@@ -453,7 +470,7 @@ function openNote(group, from) {
   const buttons = ways.map(([text, color, ...colors], i) => {
     const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
     button.onpointerenter = button.onfocus = () => preview(colors);
-    if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(color));
+    if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(codeOf(color)));
     button.onclick = () => {
       say.hidePopover();
       change(() => module.call("take_way", i));
@@ -505,7 +522,7 @@ function drawOutput() {
     const words = make("span");
     // A small patch before each color; the pieces between are text.
     for (const piece of code.split(/((?:0x|#)[0-9a-f]{6}\b)/)) {
-      if (/^(0x|#)[0-9a-f]{6}$/.test(piece)) words.append(patch(piece.replace("0x", "#")));
+      if (/^(0x|#)[0-9a-f]{6}$/.test(piece)) words.append(patch(codeOf(piece)));
       words.append(piece);
     }
     const out = make("div", { class: "line" }, words);
@@ -554,6 +571,7 @@ async function copy() {
 function draw() {
   frame = 0;
   module.call("refresh", view === "chart" ? members : 0);
+  takeEyes();
   const dark = pageForm();
   document.documentElement.style.cssText =
     `${module.ask("style", "", 2 + dark)};color-scheme:${formNames[dark]}`;
@@ -711,7 +729,12 @@ function listen() {
     eyes = Number($("eyes").value);
     drawNow();
   };
-  $("say").onbeforetoggle = (event) => {
+  $("eyes-back").onclick = () => {
+    eyes = lentEyes = 0;
+    drawNow();
+    $("eyes").focus({ preventScroll: true });
+  };
+  $("say").onbeforetoggle =(event) => {
     if (event.newState !== "closed" || lentEyes === 0) return;
     lentEyes = 0;
     later();

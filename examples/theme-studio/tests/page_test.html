@@ -150,22 +150,38 @@ const sheet = await snippet();
 say("sheet", `${sheet.includes("--accent: #")}, ${sheet.includes("--series-2: #")}, ${(sheet.match(/\{/g) ?? []).length === (sheet.match(/\}/g) ?? []).length}`);
 await choose("#tab-cpp");
 
-// The previews as a green-blind person sees them: by the switch, and while a note is open that
-// is about one. The theme stays what it is.
+// The page as a green-blind person sees it: by the switch, and while a note is open that is
+// about one. The theme stays what it is, and so does all that is said of it.
+const styleOf = (selector) => page.getComputedStyle(find(selector));
+const looks = () => ({
+  form: lightCard(),
+  field: find("#canvas").getContext("2d").getImageData(12, 40, 1, 1).data.join(),
+  track: styleOf("#hue").getPropertyValue("--track"),
+  knob: styleOf("#knob").backgroundColor,
+  chip: styleOf("#chips i").backgroundColor,
+  partner: styleOf("#harmony i").backgroundColor,
+  snippet: styleOf("#output i").backgroundColor,
+  button: styleOf("#copy").backgroundColor,
+});
+const changed = (from, to) => Object.keys(from).filter((each) => from[each] !== to[each]).join(" ") || "none";
 await go("#seed=dc2626&series=8");
 const lightCard = () => [...'012'].map((i) => page.getComputedStyle(find('[data-form="0"]')).getPropertyValue(`--series-${i}`)).join(" ");
-const usual = lightCard(), theirs = await snippet();
+await choose("#chips button");
+const usual = looks(), theirs = await snippet();
 await type("#eyes", "2");
-const greenBlind = lightCard();
-say("seen by others", `${greenBlind !== usual}, ${find('[data-form="1"] .top b').textContent}, the theme stays: ${theirs === await snippet()}, the page too: ${find("#chips i").style.background}`);
-await type("#eyes", "0");
-say("seen by most again", `${lightCard() === usual}, ${find('[data-form="1"] .top b').textContent}`);
+const greenBlind = looks();
+say("seen by others", changed(usual, greenBlind));
+say("what stays", `the theme: ${theirs === await snippet()}, ${find("#hex").value}, ${find("#knob").getAttribute("aria-valuetext").slice(0, 7)}`);
+say("the page says so", `${!find("#eyes-on").hidden}, ${find("#eyes-words").textContent}, ${find('[data-form="1"] .top').innerText.split("\n")[0]}`);
+const middle = find("#field").getBoundingClientRect();
+await choose("#eyes-back");
+say("the way back", `${changed(usual, looks())}, ${find("#eyes-on").hidden}, ${find("#eyes").value}, ${find("#field").getBoundingClientRect().top === middle.top}`);
 const about = [...page.document.querySelectorAll("#notes button")].find((each) => each.textContent.includes("green-blind"));
 about.click();
-say("a note lends its eyes", `${lightCard() === greenBlind}, ${find("#eyes").value}, ${find("#say figcaption").textContent}`);
+say("a note lends its eyes", `${changed(greenBlind, looks())}, ${find("#eyes").value}, ${find("#say figcaption").textContent}`);
 find("#say").hidePopover();
 await drawn();
-say("and takes them back", `${lightCard() === usual}, ${find("#eyes").value}`);
+say("and takes them back", `${changed(usual, looks())}, ${find("#eyes").value}`);
 
 // On a telephone the field stays while a part is changed, and the part does not go under it.
 await go("#seed=6d28d9");

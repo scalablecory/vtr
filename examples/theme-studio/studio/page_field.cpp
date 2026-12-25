@@ -20,13 +20,16 @@ studio::screen shown_on = studio::screen::srgb;
 bool is_srgb(const theme::tone& wanted) noexcept {
   return studio::color_field::shows(studio::screen::srgb, wanted);
 }
-// The color as this screen shows it.
+// The color as this screen shows it, through `eyes`. Through others than most people's, one that
+// sRGB has is written as a P3 color too, which the clip of the simulation may have made it.
 void add_color(page_text& out, const theme::tone& wanted) noexcept {
-  if (shown_on == studio::screen::srgb || is_srgb(wanted)) {
-    out.add(studio::color_field::nearest(wanted).css());
+  const bool usual = eyes == theme::vision::normal;
+  if (shown_on == studio::screen::srgb || (usual && is_srgb(wanted))) {
+    const theme::hex nearest = studio::color_field::nearest(wanted);
+    out.add(seen(nearest).css());
     return;
   }
-  const auto shown = color::convert<color::display_p3>(wanted);
+  const auto shown = studio::seen_on<color::display_p3>(wanted, eyes);
   out.add("color(display-p3");
   for (const double part : shown.c)
     out.add(" ").add_decimal(part < 0 ? 0 : part > 1 ? 1 : part, 4);
@@ -44,7 +47,7 @@ VTR_WASM_EXPORT(field_height) int field_height() { return studio::color_field::h
 // The field's pixels, in the screen's space: each one, or of each `step` in a row and of each
 // `step` rows one, while the strength moves. A strength beyond the field's edge draws the edge.
 VTR_WASM_EXPORT(draw_field) const std::uint8_t* draw_field(double strength, int step) {
-  field.draw(shown_on, strength < 1 ? strength : 1, step, pixels);
+  field.draw(shown_on, strength < 1 ? strength : 1, step, pixels, eyes);
   return pixels;
 }
 

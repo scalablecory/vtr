@@ -117,6 +117,12 @@ aside { grid-area: aside; min-width: 0 }
 .eyes { color: var(--text-soft); font-size: 14px }
 .eyes.other { color: var(--text); font-weight: 650 } /* the previews are not what most people see */
 .eyes.other select { border-color: var(--accent-text); box-shadow: 0 0 0 1px var(--accent-text) }
+/* Always in sight while the page is shown through other eyes, and over nothing for good: the
+   page ends below it. */
+.eyes-on { position: fixed; left: 50%; bottom: 12px; translate: -50% 0; z-index: 4; display: flex; align-items: center; gap: 14px; width: max-content; max-width: calc(100vw - 24px); padding: 8px 9px 8px 17px; border-radius: 14px; background: var(--raised); border: 2px solid var(--accent-text); box-shadow: 0 10px 34px #0006; font-size: 14px; line-height: 1.35 }
+.eyes-on small { color: var(--text-soft); font-size: 12.5px }
+.eyes-on button { flex: none }
+main:has(.eyes-on:not([hidden])) { padding-bottom: 96px }
 .series select, .eyes select { background: var(--surface); border: 1px solid var(--outline); border-radius: 8px; padding: 4px 6px }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px }
 

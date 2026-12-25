@@ -7,10 +7,11 @@
 #include <vtr/core/panic.hpp>
 #include <vtr/fmath/fmath.hpp>
 
+#include "view.hpp"
+
 namespace studio {
 
 namespace {
-namespace color = vtr::color;
 namespace fmath = vtr::fmath;
 
 constexpr double pi = 3.14159265358979323846;
@@ -198,7 +199,8 @@ double color_field::pull(screen on, double lightness, double hue, double part) n
   return part * limit(on, lightness, hue) / edge(on, lightness, hue);
 }
 
-void color_field::draw(screen on, double strength, int step, std::span<std::uint8_t> out) noexcept {
+void color_field::draw(screen on, double strength, int step, std::span<std::uint8_t> out,
+                       theme::vision who) noexcept {
   VTR_ASSERT(step > 0 && wide % step == 0 && high % step == 0);
   VTR_ASSERT(out.size() >= static_cast<std::size_t>(wide / step * (high / step) * 4));
   fill(on);
@@ -208,6 +210,11 @@ void color_field::draw(screen on, double strength, int step, std::span<std::uint
     hue_cos[x] = fmath::cos(angle);
     hue_sin[x] = fmath::sin(angle);
   }
+  const auto code_in = [&]<class Space>(Space, const color::color<color::oklab, float>& wanted) {
+    if (who == theme::vision::normal)
+      return color::encode<color::b8g8r8x8>(color::convert<Space>(wanted));
+    return color::encode<color::b8g8r8x8>(seen_on<Space>(wanted, who));
+  };
   std::size_t at = 0;
   for (int y = step / 2; y < high; y += step)
     for (int x = step / 2; x < wide; x += step) {
@@ -215,10 +222,8 @@ void color_field::draw(screen on, double strength, int step, std::span<std::uint
       const color::color<color::oklab, float> wanted{
           static_cast<float>(lightness_at((y + 0.5) / high)),
           static_cast<float>(chroma * hue_cos[x]), static_cast<float>(chroma * hue_sin[x])};
-      const std::uint32_t code =
-          on == screen::srgb
-              ? color::encode<color::b8g8r8x8>(color::convert<color::srgb>(wanted))
-              : color::encode<color::b8g8r8x8>(color::convert<color::display_p3>(wanted));
+      const std::uint32_t code = on == screen::srgb ? code_in(color::srgb{}, wanted)
+                                                    : code_in(color::display_p3{}, wanted);
       out[at++] = static_cast<std::uint8_t>(code >> 16);
       out[at++] = static_cast<std::uint8_t>(code >> 8);
       out[at++] = static_cast<std::uint8_t>(code);

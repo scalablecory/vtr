@@ -37,6 +37,8 @@ code run natively.
 - `studio/design.hpp`: the choices of a person, and the changes to them.
 - `studio/field.hpp`: the field of colors, for a screen of sRGB and one of Display P3: how
   strong it is at each place, without the jump that sRGB has beside pure blue.
+- `studio/outline.hpp`: the line in it where sRGB ends.
+- `studio/view.hpp`: a color of the page as a color-blind person sees it.
 - `studio/link.hpp`: a design as the last part of an address, and back.
 - `studio/snippet.hpp`: a design as C++, each line with the part that it writes.
 - `studio/notes.hpp`: the library's findings and remarks as sentences, and the ways out.
@@ -67,7 +69,10 @@ content security policy allows its own files only.
 - The brightness of an HDR screen is not used: every color stays at or below the white of
   a page, on any screen.
 - The view for the color blind is of a person who has no cones of one kind, the strongest
-  form. It is a view: the theme, the snippet and the address stay as they are.
+  form. Every color of the page is seen through it; the theme, the snippet, the codes and
+  the address stay as they are. What it puts beyond the screen comes a little grayer
+  (`studio/view.hpp`), so a strong color differs there from the one that the library
+  measures its findings with (`theme::seen_by`).
 - Not there yet (`plan/phase-12o-theme-studio.md`): a theme with colors of Display P3, a
   snippet pasted back, hello-web's display, a guide on the page, and a check with a screen
   reader.
@@ -76,9 +81,10 @@ content security policy allows its own files only.
 
 - `studio_core_test` (15 cases): links read back and refused, colors given and taken back,
   the notes, their ways out and pictures.
-- `studio_field_test` (10 cases): on both screens, a bound on the difference of
-  neighboring columns in every row; how strong the field is at each hue; that a color
-  comes back from the knob to the bit, and that the sliders reach pure blue.
+- `studio_field_test` (14 cases): on both screens, a bound on the difference of
+  neighboring columns in every row, through the eyes of the color blind too; how strong
+  the field is at each hue; that a color comes back from the knob to the bit, and that the
+  sliders reach pure blue; the outline of sRGB.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.

@@ -17,6 +17,7 @@
 
 namespace studio {
 
+namespace color = vtr::color;
 namespace theme = vtr::theme;
 
 // What the screen can show.
@@ -56,8 +57,10 @@ public:
   [[nodiscard]] double pull(screen on, double lightness, double hue, double part) noexcept;
 
   // The pixels at a strength of 0 to 1, red, green, blue and 255, in sRGB or in Display P3: one
-  // of each `step` in a row, and of each `step` rows one. `out` has room for them.
-  void draw(screen on, double strength, int step, std::span<std::uint8_t> out) noexcept;
+  // of each `step` in a row, and of each `step` rows one, as `who` sees them. `out` has room for
+  // them.
+  void draw(screen on, double strength, int step, std::span<std::uint8_t> out,
+            theme::vision who = theme::vision::normal) noexcept;
 
   // How far the field at that strength is inside sRGB at a sample of a P3 field: below 0 it shows
   // what sRGB does not have.
