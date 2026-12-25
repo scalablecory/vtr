@@ -10,6 +10,7 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
   hazard: a BSC without its lines reads zeros from a short.
 - `testing::firmware_model` answers the question for the network address
   (`network_address`).
+  Usage guide unchanged: no example of it asks for the address.
 - The BSC's registers are in `bsc_regs.hpp`, which `bsc.hpp` includes.
 - `describe` for `mailbox_error`, `property_error`, `firmware_refusal`, `firmware_error`,
   `fb_error`, `fb_failure`, `clock_error`, `thermal_error` and `dma_error`: each error in
