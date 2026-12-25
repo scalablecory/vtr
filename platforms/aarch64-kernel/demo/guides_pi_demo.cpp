@@ -11,13 +11,22 @@
 #include <array>
 #include <cstdint>
 #include <optional>
-#include <spi_who.hpp> // libraries/platform/spi/examples
 #include <vtr/gpio/gpio.hpp>
 #include <vtr/i2c/i2c.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/spi/spi.hpp>
+
+// What who_is_on_pi returns, mirrored from libraries/platform/spi/examples/spi_who.hpp: change
+// both. The test sees a difference in the three numbers printed.
+namespace who {
+struct identity {
+  unsigned maker = 0;
+  unsigned kind = 0;
+  unsigned size = 0;
+};
+} // namespace who
 
 // The guides' functions.
 bool tell_health_of_pi();

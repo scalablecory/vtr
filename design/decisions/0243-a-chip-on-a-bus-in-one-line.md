@@ -277,15 +277,37 @@ transaction, and item 8's 20 ms when a real button bounces for longer.
 
 ## Evidence
 
-Nothing is built and nothing measured yet. The numbers go here:
+Items 1 to 12 are built; 13, 14 and 15 are not. Everything ran on simulated buses, and the
+Pi 3's programs on QEMU's raspi3b too.
 
-- the size of each waiting object and of the two frames, on 64 and 32 bits, with both
-  compilers;
-- flash and RAM of a Cortex-M33 image (qemu-cortex-m) that reads a register over a
-  simulated bus, written with today's calls and with these;
-- the GPSDO board's firmware, and `hello_minimal` and `hello_web` on kvm-x86_64 and
-  qemu-aarch64, which must stay the same;
-- the instructions of a register read, today's and this one's;
-- the contract suites of `i2c`, `spi` and `gpio` on the RP2350's new faces, and what of
-  them a bus that is done at once cannot pass;
-- the time of a DCO step on the model, against the count above.
+What waits in the caller's frame, in bytes, over the simulated controllers:
+
+| | 64 bits, Clang 20 | 32 bits, GCC (Arm and RISC-V) |
+|---|---|---|
+| `i2c` transfer, as before | 144 | 100 |
+| `read_register<2>` | 152 | 104 |
+| `spi` transfer, as before | 168 | 124 |
+| `command<3>` | 176 | 128 |
+| `within` around `read_register<2>` | 272 | 176 |
+| `adc` read, as before | 112 | 64 |
+| `read_volts` | 120 | 68 |
+| `measure`, 8 samples | 136 | 76 |
+| frame of `when_ready` around `read_register<2>` | 240 | 248 |
+| frame of `button.pressed()` | 288 | 224 |
+
+A program that reads one register once over the simulated bus, as an object file (code and
+constants, then data): on qemu-cortex-m 13,962 + 316 bytes with the calls from before and
+13,679 + 332 with these; on qemu-riscv32 17,104 + 320 and 16,646 + 336; on kvm-x86_64
+26,639 + 672 and 26,854 + 720. Zeroed data is the same.
+
+One register read of two bytes takes 943 instructions with the calls from before and 1117
+with `read_register` (Clang 20), 1600 and 1929 (GCC 14), by `tools/perf/insn.py` on
+`i2c_bench`. The difference is the copy out of the buffer and the bookkeeping around it. A
+byte on the wire at 400 kHz takes 22 us.
+
+`hello_minimal` and `hello_web` are the same on kvm-x86_64 and qemu-aarch64, symbol by
+symbol. The GPSDO board's firmware has 32 bytes more code, 44 in `drain` for item 12 and 16
+fewer in `start`.
+
+Not measured: a DCO step's time on a model. The 0.6 ms above is a count of clocks. The
+contract suites on the RP2350's new faces come with items 13 and 14.

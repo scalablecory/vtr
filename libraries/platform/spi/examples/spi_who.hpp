@@ -9,6 +9,7 @@
 namespace who {
 namespace spi = vtr::spi;
 
+// `identity` is mirrored in platforms/aarch64-kernel/demo/guides_pi_demo.cpp: change both.
 // guide: who
 struct identity {
   unsigned maker = 0; // 0xef is Winbond, 0 is nobody

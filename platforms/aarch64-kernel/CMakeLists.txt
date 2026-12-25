@@ -358,7 +358,6 @@ if(VTR_FREESTANDING AND VTR_FREESTANDING_PROFILE STREQUAL "aarch64-kernel")
     ${guides}/gpio/examples/gpio_pi.cpp ${guides}/usb/examples/usb_pi.cpp
     ${CMAKE_CURRENT_SOURCE_DIR}/../../hal/bcm2835/examples/bcm2835_mast_pi.cpp
     DEPS aarch64-kernel aarch64 bcm2835 dwc2 executor gpio i2c pools spi usb)
-  target_include_directories(kernel_guides_pi_demo PRIVATE ${guides}/spi/examples)
   string(REPEAT "sendkey v\\nsendkey t\\nsendkey r\\n" 20 guides_typed)
   vtr_qemu_test(NAME kernel_guides_raspi3b_qemu IMAGE kernel_guides_pi_demo TIMEOUT 60
     ARGS ${raspi3b} --device at24c-eeprom,bus=i2c-bus.1,address=0x50,rom-size=256

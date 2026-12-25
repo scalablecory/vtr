@@ -1824,9 +1824,7 @@ and is not changed, so nothing that is new here is used by an image yet.
       - `return done.transform_error(sb::to_device_error);` breaks 1: wanted
         `return done;`.
       - [x] Its two error types have a text for each value.
-      - `sb::result<void> write(std::size_t address, std::span<const std::uint8_t> data) {`
-        breaks 2: wanted a compiler warning when a result is dropped, for the library's own
-        transfers too.
+      - [x] A transfer whose result is dropped is a compiler warning.
       - `std::ranges::copy(data.first(count), out.begin() + 2);` breaks 4: wanted
         `bus_.write(address_bytes, data)`, one transaction from two spans.
       - `for (int ms = 0;; ++ms) {` breaks 4: wanted
@@ -1853,6 +1851,13 @@ and is not changed, so nothing that is new here is used by an image yet.
       simulated controllers of `i2c`, `spi`, `i2s`, `pwm` and `adc`, needs no source that
       can sleep, and panics when a simulation can go no further. The guides of those five
       and of `gpio` are written with it.
+- [ ] Shared: the same lines on a Pico 2, and a stuck wire on a Pi 3 (decision 0243, items
+      13 to 15).
+      - [ ] `i2c::immediate` and `spi::immediate`: a synchronous bus as an asynchronous one.
+      - [ ] `rp2350::gpio_bank` and `rp2350::timer_clock`: its pins waited for, and its
+            timer as a clock; with them a program for a Pico 2 that does what the guides do.
+      - [ ] `bcm2835::bsc` looks at its two lines before a START and after a STOP, and
+            answers `bus_stuck`. Without that a Pi 3 whose SDA is held low reads zeros.
 - [x] `i2c` ([guide](../libraries/platform/i2c/USAGE.md)): a register is read in one line,
       `co_await i2c::read_register<2>(chip, 0x00)`, and written in one (decision 0243;
       `vtr/i2c/chip.hpp`). `chip_at` binds a chip to the bus and to a pool that has its
@@ -1863,6 +1868,8 @@ and is not changed, so nothing that is new here is used by an image yet.
             breaks 5: wanted the wrong order refused by the compiler.
       - [ ] `{.core_hz = core_hz, .restart_may_become_stop_start = true});` breaks 3:
             wanted the field in the chip's own configuration, not for the whole bus.
+      - [ ] `read_register` costs 174 instructions more than the same `transfer` (943 to
+            1117, Clang 20; 1600 to 1929, GCC 14: `i2c_bench` under `tools/perf/insn.py`).
       - [x] Its errors have a text each.
       - Held by the release check: `vtr/i2c/i2c.hpp device_config`.
       - Holds 3: one task runs on the simulated bus and on three families of controllers.

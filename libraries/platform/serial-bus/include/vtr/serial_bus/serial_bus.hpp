@@ -146,7 +146,8 @@ template <spi_controller C>
 class spi_device {
 public:
   constexpr spi_device(C& c, spi_config cfg) noexcept : c_(&c), cfg_(cfg) {}
-  bus_result<void> transfer(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> transfer(std::span<const std::uint8_t> w,
+                                          std::span<std::uint8_t> r) noexcept {
     return c_->transfer(cfg_, w, r);
   }
   [[nodiscard]] constexpr const spi_config& config() const noexcept { return cfg_; }
@@ -181,13 +182,16 @@ class i2c_device {
 public:
   // `address` is the 7-bit address (0x08 to 0x77; the reserved ones are the caller's).
   constexpr i2c_device(C& c, std::uint8_t address) noexcept : c_(&c), addr_(address) {}
-  bus_result<void> write_read(std::span<const std::uint8_t> w, std::span<std::uint8_t> r) noexcept {
+  [[nodiscard]] bus_result<void> write_read(std::span<const std::uint8_t> w,
+                                            std::span<std::uint8_t> r) noexcept {
     return c_->write_read(addr_, w, r);
   }
-  bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
+  [[nodiscard]] bus_result<void> write(std::span<const std::uint8_t> w) noexcept {
     return c_->write_read(addr_, w, {});
   }
-  bus_result<void> read(std::span<std::uint8_t> r) noexcept { return c_->write_read(addr_, {}, r); }
+  [[nodiscard]] bus_result<void> read(std::span<std::uint8_t> r) noexcept {
+    return c_->write_read(addr_, {}, r);
+  }
   [[nodiscard]] constexpr std::uint8_t address() const noexcept { return addr_; }
 
 private:

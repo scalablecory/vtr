@@ -97,5 +97,6 @@ pool until its transaction has ended.
 
 ## Benchmarks
 See `i2c_bench`: the per-transaction cost of the machinery through the simulated
-controller. First numbers: not yet taken on a quiet machine (load 30 to 35 from other
-sessions when the library landed, 2026-12-13).
+controller. In instructions (`tools/perf/insn.py`, which the machine's load does not
+change): a register of two bytes 943 with Clang 20 and 1600 with GCC 14, and with
+`read_register` 1117 and 1929. Times: not yet taken on a quiet machine.
