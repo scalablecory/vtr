@@ -46,12 +46,15 @@ publishes it, how and when. What a page may load is settled: decision 0238 item 
   places on the recorded screen that a line of the program lights up come from the picture
   itself, read by the reader of the image's own tests
   (`tools/test-runner/screen_text.py`). What is written by hand, a sentence for each line
-  of `app_main`, is in `lines.toml`. Whatever is missing on either side ends the run.
+  of `app_main`, is in `lines.toml`. The libraries come from the index of the guides and
+  the guides, the boards from their support pages (`lists.py`), so a new one needs no
+  edit. Whatever is missing on either side ends the run.
 - **3. The colors are a vtr theme**, from one color, checked by the compiler. A visitor can
   give the page another one, which the studio's module works out in the browser.
 - **4. The site is one folder**, made by the target `website` of the preset `wasm`. The
-  studio is in it as its own target makes it, with nothing changed. Every address in the
-  folder is relative, but for those of the page and its picture that a link shows elsewhere.
+  studio is in it as its own target makes it, and only a link back is added. Every address
+  in the folder is relative, but for those of the page and its picture that a link shows
+  elsewhere.
 - **5. Published by a workflow** (`.github/workflows/website.yml`), started by hand, from
   `main` alone, after the site's tests passed there. Its actions are pinned by commit. The
   job that builds can read the repository and nothing more; the job that publishes runs no

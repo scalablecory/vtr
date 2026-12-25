@@ -34,7 +34,7 @@ The first page is 797 KB as the files are, 731 of them the recording, which star
 has come; until then its last frame stands there, and all else is 66 KB. The picture of an
 error page (58 KB) and the studio's module for the slider (508 KB, 104 when compressed)
 come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
-compressed, as GitHub sends it.
+compressed.
 
 ## What is read from the tree
 
