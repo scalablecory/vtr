@@ -81,7 +81,9 @@ TEST_CASE("fat: a miss in a cache of dirty FAT sectors writes the free count bef
     fs f(d);
     REQUIRE(f.mount());
     REQUIRE(f.put("/first.bin", first));
-    REQUIRE(f.put("/big.bin", big)); // the entries of FAT sectors 1 to 4, all of them
+    // The entries of FAT sectors 1 to 4, all of them. A name without long parts, which would
+    // leave the directory's sector dirty when it is removed.
+    REQUIRE(f.put("/BIG.BIN", big));
     REQUIRE(f.unmount());
   }
   const auto count_on_disk = [&] { return load_le32(d.media.data() + 512 + 488); };
@@ -89,7 +91,7 @@ TEST_CASE("fat: a miss in a cache of dirty FAT sectors writes the free count bef
   {
     fs<small_vol> f(d);
     REQUIRE(f.mount());
-    REQUIRE(f.remove("/big.bin"));
+    REQUIRE(f.remove("/BIG.BIN"));
     CHECK_EQ(f.vol.stats().metadata_evictions, 0u); // the four sectors wait in the cache
     CHECK_EQ(count_on_disk(), before);
     REQUIRE(f.stat("/first.bin"));                  // the root directory is not there

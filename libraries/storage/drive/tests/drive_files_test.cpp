@@ -197,6 +197,58 @@ TEST_CASE("load() reads by one rule: the file with bytes, else a whole one besid
   }
 }
 
+TEST_CASE("a file beside a name that has no room in the memory is not read for its checksum") {
+  const std::string long_text(200'000, 'l');
+  card one = with_files({{beside(settings, long_text), long_text}});
+  rig r(one);
+  std::array<char, 3> three;
+  CHECK(run(r.in, r.on.load(settings, three)).is(drive_error::too_long));
+  CHECK(r.in.reads < 50); // the file has 391 blocks
+
+  card two =
+      with_files({{beside(settings, long_text), long_text}, {beside(settings, "new"), "new"}});
+  rig s(two);
+  CHECK(text_of(*run(s.in, s.on.load(settings, three)).value) == "new");
+}
+
+TEST_CASE("more files beside a name than keep() can leave are corrupt, and a keep() removes some") {
+  std::vector<std::string> names;
+  for (int i = 0; i < 9; ++i)
+    names.push_back(beside(settings, std::to_string(i)));
+  const auto with = [&](std::size_t count) {
+    card one = with_files({});
+    fat_kit::volume v(one);
+    REQUIRE(v.mount());
+    for (std::size_t i = 0; i < count; ++i)
+      v.put(names[i], "");
+    REQUIRE(v.unmount());
+    return card(v.bytes);
+  };
+  card eight = with(8), nine = with(9);
+  CHECK(loaded<fat_kit>(eight, settings) == "(none)");
+  rig r(nine);
+  std::array<char, 3> three;
+  CHECK(run(r.in, r.on.load(settings, three)).is(fat::error::corrupt));
+  CHECK(run(r.in, r.on.keep(settings, "22")).is(fat::error::corrupt));
+  REQUIRE(run(r.in, r.on.keep(settings, "22")).ok());
+  CHECK(loaded<fat_kit>(nine, settings) == "22");
+  CHECK_EQ(names_on(nine).size(), names_on(eight).size() - 8 + 1);
+}
+
+TEST_CASE("a directory with the name of the file beside is said, and it and the old file stay") {
+  for (const std::string_view text : {"", "22"}) {
+    card one(prepared<fat_kit>());
+    rig r(one);
+    const std::string in_the_way = beside(settings, text);
+    REQUIRE(run(r.in, r.on.open()).ok());
+    REQUIRE(run(r.in, r.on.volume().mkdir(in_the_way)).value->has_value());
+    CHECK(run(r.in, r.on.keep(settings, text)).is(fat::error::is_dir));
+    CHECK(run(r.in, r.on.volume().stat(in_the_way)).value->has_value());
+    REQUIRE(run(r.in, r.on.close()).ok());
+    CHECK(loaded<fat_kit>(one, settings) == "20 degrees\n");
+  }
+}
+
 TEST_CASE("append() goes on with the bytes that a cut keep() left beside the file's name") {
   const std::string whole = beside(settings, "new");
   const struct {

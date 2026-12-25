@@ -11,6 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Changed: `remove()` deletes a file's short entry first, with a sync of its own, and the
   parts of its long name after it. A power cut that tore the sector could delete the long
   name and leave the file under its short one (`STATIO~1.TXT`).
+- Fixed: a FAT32 directory whose chain is a loop was read as often as the volume has
+  clusters. A directory now ends at its 65536 entries (`max_dir_entries`): `corrupt` when
+  the chain goes on, and `no_space` for one entry more.
+- Fixed: a writable mount that asks for a repair for the root's broken chain wrote the
+  dirty mark all the same. It writes nothing now, and `repair()` writes the mark.
 - Fixed: `format.hpp` did not compile for 32-bit targets under `-Werror=conversion`.
 - New: `volume::rename(from, to)`, for a file also into another directory. A power cut leaves
   the old name, the new one or both, and a repair then one file with the bytes and perhaps

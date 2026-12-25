@@ -28,8 +28,8 @@
 //
 // Memory: while it is open, from alloc::pages: the file system's sectors and a page. A repair
 // takes its bitmap for as long as it runs. Without the memory a call throws, and has written
-// nothing. The memory goes back at the end, except to a device that shut down: it may write to
-// its last buffers still (`closed`; usb/host.hpp), so this object keeps them for good.
+// nothing. The memory goes back at the end, except after a device shut down: it may write to its
+// last buffers still (`closed`; usb/host.hpp), so they are never used again, nor given back.
 //
 // The bodies are in detail/open_impl.hpp and detail/files_impl.hpp.
 #pragma once
@@ -103,7 +103,8 @@ public:
   // first look: a medium that is there costs no request. Then it takes the volume on the whole
   // device, or the only partition that holds one; the start-up partition of a PC is not counted.
   // A volume on which a write was broken off is repaired if it is this program's
-  // (options::ours); else it throws needs_repair, and nothing was written.
+  // (options::ours); else it throws needs_repair, and nothing was written. A card on which the
+  // first use of all was broken off can be left so: marked, and without the file.
   task<void> open(open_options how = {});
 
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
@@ -130,8 +131,9 @@ public:
 
   // **Erases** the volume that open() would take, and makes a new, empty one there. When there is
   // none, the whole device is erased with all that is on it, partitions too; but not when two or
-  // more partitions fit, or none has the name in options::partition. For a person who has said
-  // that the card may be erased. It leaves the options::ours file on the new volume, empty.
+  // more partitions fit, or none has the name in options::partition. A table that cannot be read
+  // counts as none: nobody knows its partitions. For a person who has said that the card may be
+  // erased. It leaves the options::ours file on the new volume, empty.
   task<void> erase_and_format(typename System::format_options how = {});
 
   // --- files ---
@@ -213,7 +215,10 @@ private:
   static constexpr std::size_t work_bytes = 4096; // after the volume's sectors:
   static constexpr std::size_t name_bytes = 1024; // the path of a file beside, then a buffer
   static constexpr std::size_t suffix_bytes = 13; // ".1A2B3C4D.new"
-  static constexpr std::size_t page_bytes = 4096; // where alloc::pages' memory begins
+  // Files beside one name: keep() leaves one or two, whatever cuts it. More are `corrupt`, since
+  // each costs a look through the directory, and a stranger's may be full of them.
+  static constexpr unsigned most_beside = 8;
+  static constexpr std::size_t page_bytes = 4096;         // where alloc::pages' memory begins
   static constexpr std::uint32_t most_at_once = 1u << 30; // of bytes in one lease
 
   // open_impl.hpp

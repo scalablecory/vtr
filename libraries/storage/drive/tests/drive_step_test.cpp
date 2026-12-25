@@ -65,6 +65,25 @@ const std::vector<std::byte>& prepared(bool marked) {
 
 } // namespace
 
+// Another's card, which was pulled out of a camera, opened to be read.
+TEST_CASE("a refused frame does not make a drive write that was opened for reading") {
+  for (const call& each : calls)
+    for (std::size_t frame = 1;; ++frame) {
+      card one(prepared(true));
+      slot in;
+      in.put(one);
+      fat_drive on(in, {.ours = "/another.txt"});
+      REQUIRE(run(in, on.open({.read_only = true})).ok());
+      bool refused = false;
+      (void)run(in, refused_at(on, each, frame, refuse_nth::every_later, refused));
+      if (!refused)
+        break;
+      CHECK(run(in, load(on)).ok());
+      CHECK(run(in, on.close()).ok());
+      CHECK_EQ(in.changes(), 0u);
+    }
+}
+
 TEST_CASE("a refused frame leaves the files as they were or changed, and the next call works") {
   for (const call& each : calls)
     for (const bool open : {false, true})

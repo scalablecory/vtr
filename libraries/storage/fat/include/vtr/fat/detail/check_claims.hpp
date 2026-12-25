@@ -23,8 +23,7 @@ task<result<std::uint32_t>> checker<V, Job>::fat_next(std::uint32_t cluster) {
 template <class V, check_job Job>
 task<result<bool>> checker<V, Job>::proves(const claim& what) {
   const layout& geo = v.l_;
-  // A directory has at most 65536 entries.
-  const std::uint64_t bytes = what.directory ? 65536u * 32 : what.size;
+  const std::uint64_t bytes = what.directory ? max_dir_entries * 32 : what.size;
   const std::uint64_t most = (bytes + geo.cluster_bytes - 1) / geo.cluster_bytes;
   std::uint32_t cluster = what.first;
   for (std::uint64_t n = 1;; ++n) {

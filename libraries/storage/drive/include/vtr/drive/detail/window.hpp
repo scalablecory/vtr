@@ -36,6 +36,8 @@ class window {
       if constexpr (requires { done.status; }) {
         if (!done.status)
           of->failed(done.status.error());
+        else
+          of->answered_ = true;
       } else if (!done) {
         of->failed(done.error());
       }
@@ -72,8 +74,13 @@ public:
   [[nodiscard]] std::optional<errc> failure() const noexcept { return failure_; }
   void forget_failure() noexcept { failure_.reset(); }
   // A request ended with `closed`: the device shut down, perhaps without a sign that it lets go
-  // of its last buffers (usb/host.hpp). Stays so.
+  // of its last buffers (usb/host.hpp). So until new_memory().
   [[nodiscard]] bool may_hold_memory() const noexcept { return shut_down_; }
+  // May hold memory, and has moved bytes there: a device that only goes on saying `closed` has
+  // not, and does not cost new memory each time that it is asked.
+  [[nodiscard]] bool used_memory() const noexcept { return shut_down_ && answered_; }
+  // The next requests get memory that the device has not seen.
+  void new_memory() noexcept { shut_down_ = answered_ = false; }
 
   // --- an io::block_device ---
   // The shape that take_all() saw: a medium that goes away can leave the device without one.
@@ -115,7 +122,8 @@ private:
   std::uint64_t first_ = 0;
   std::optional<errc> failure_;
   bool all_ = false;
-  bool shut_down_ = false;
+  bool shut_down_ = false; // a request ended with `closed`, since new_memory()
+  bool answered_ = false;  // a read or a write succeeded, since new_memory()
 };
 
 } // namespace vtr::drive::detail

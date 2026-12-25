@@ -176,6 +176,8 @@ auto basic_drive<D, System>::write(typename System::file& file, std::uint64_t at
 template <io::block_device D, class System>
 auto basic_drive<D, System>::append_to(std::string_view path, std::span<const std::byte> bytes)
     -> task<cause> {
+  if (volume_.read_only())
+    co_return volume_error::read_only; // and settle(), which mounts for writing, has no reason
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
@@ -229,6 +231,8 @@ auto basic_drive<D, System>::append_once(std::string_view path, std::span<const 
 template <io::block_device D, class System>
 auto basic_drive<D, System>::keep_as(std::string_view path, std::span<const std::byte> bytes)
     -> task<cause> {
+  if (volume_.read_only())
+    co_return volume_error::read_only; // as in append_to()
   cause failed = co_await sync_first();
   if (failed)
     co_return failed;
@@ -258,6 +262,8 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
     auto file = co_await open_file(beside, {.create = true, .truncate = true});
     if (!file)
       co_return file.error();
+    if (file->is_dir()) // somebody's, and it stays
+      co_return volume_error::is_dir;
     failed = co_await write(*file, 0, bytes);
   }
   if (!failed) {
@@ -281,7 +287,7 @@ auto basic_drive<D, System>::replace(std::string_view path, std::span<const std:
 // use; without, a whole one beside it is the file, and gets its name.
 template <io::block_device D, class System>
 auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<cause> {
-  for (;;) {
+  for (unsigned number = 0;; ++number) {
     const auto size = co_await size_of(path);
     if (!size)
       co_return size.error();
@@ -291,6 +297,8 @@ auto basic_drive<D, System>::tidy(std::string_view path, bool& there) -> task<ca
       co_return found.error();
     if (!*found)
       co_return cause{};
+    if (number == most_beside)
+      co_return volume_error::corrupt;
     const std::string_view beside = name_beside(path, **found);
     if (beside.empty())
       co_return volume_error::invalid_name;
@@ -348,18 +356,31 @@ auto basic_drive<D, System>::load_from(std::string_view path, std::span<std::byt
     co_return std::unexpected(size.error());
   std::string_view from = path;
   if (size->value_or(0) == 0) {
+    bool longer = false; // one beside it has no room in `memory`
     for (unsigned number = 0;; ++number) {
       const auto found = co_await find_beside(path, number);
       if (!found)
         co_return std::unexpected(found.error());
       if (!*found) {
+        if (longer)
+          co_return std::unexpected(cause(error::too_long));
         if (!*size)
           co_return std::optional<std::size_t>{};
         co_return std::optional<std::size_t>(0); // an empty file is one
       }
+      if (number == most_beside)
+        co_return std::unexpected(cause(volume_error::corrupt));
       from = name_beside(path, **found);
       if (from.empty())
         continue;
+      // Not read for its checksum: `memory` is the limit on what a stranger's file may cost.
+      const auto length = co_await size_of(from);
+      if (!length)
+        co_return std::unexpected(length.error());
+      if (length->value_or(0) > memory.size()) {
+        longer = true;
+        continue;
+      }
       const auto whole = co_await is_whole(from, **found);
       if (!whole)
         co_return std::unexpected(whole.error());

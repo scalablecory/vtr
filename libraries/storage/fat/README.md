@@ -212,6 +212,9 @@ on a directory of a few thousand slots.
   when formatting).
 - Files up to 4 GiB - 1 bytes (`too_large`); names up to 255 UTF-16 units; paths of any
   length (no `.` or `..` components: `invalid_name`).
+- A directory has at most 65536 entries, as the specification says. One more is
+  `no_space`. What stands behind them on a damaged or foreign volume is not read
+  (`corrupt`), but `check` and `repair` read it.
 - Long names compare case-insensitively for ASCII letters only.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
@@ -275,7 +278,8 @@ on a directory of a few thousand slots.
   to the other file's cluster. Repair the volume before another system writes to it.
 - **A dirty volume is read-only until repaired** (guarantee 6): a composition that
   mounts for writing checks `needs_repair()` and runs `fat::repair()`. A FAT32 volume
-  whose root chain runs into a free cluster (damage, not a power cut) needs it too.
+  whose root chain runs into a free cluster (damage, not a power cut) needs it too. Until
+  the repair such a mount writes nothing, not even the mark.
 - **Two sound entries that claim one cluster differently stop a repair** (`corrupt`,
   point 8). Every file stays readable and no write is taken until a repair with
   `shared_clusters::copy` or `empty`. One of the two files then holds the other's bytes:
@@ -315,6 +319,7 @@ names with bytes above 0x7F are shown as stored), the volume label after formatt
 - `fat_test`: every operation on each FAT type, each kind of damage found and repaired,
   the order of writes, and interop both ways with `mkfs.fat`, mtools and `fsck.fat -n` (a
   skip without them). `fat_cache_test`: a cache full of dirty sectors.
+- `fat_directory_test` (2 cases): a directory's limit, met by a loop and by a full one.
 - `fat_crash_test`: a power cut at every write of a workload (every second on FAT32), with
   lost, torn and reordered writes. `fat_run_test`: data in runs of sectors, and a cut at
   each write of one.

@@ -26,7 +26,8 @@ at default speed; `sd::high_speed_card`, a type of its own, raises it to 50 MHz.
 - `sd::testing::sim_card` and `sim_host`: a card model with faults and a host that runs
   it, for the library's tests and the controllers'.
 
-Entry points: `sd::card(host, timers)`, `init(cancel)`, `geometry()`, `read_blocks`,
+Entry points: `sd::card(host, timers)`, `init(cancel)` (also as `find_medium(cancel)`, the
+name under which a `fat::drive` looks for a card), `geometry()`, `read_blocks`,
 `write_blocks`, `flush`, `exchanged()`, `info()`, `stats()`; `sd::high_speed_card`, the
 same with `high_speed()` and `speed_stats()`; for controllers, the `sd::host_controller`
 and `sd::high_speed_host` concepts, `sd::request` and `sd::submit`.

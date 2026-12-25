@@ -153,8 +153,8 @@ auto basic_drive<D, System>::end(call& now, cause so_far) -> task<cause> {
   if (ends_mount(so_far)) {
     drop();
   } else if (now.opened && open_) {
-    // What the call had to do is done and safe. If the volume cannot be unmounted, the next call
-    // meets the same device, and repairs; to throw here would have the program do it twice.
+    // What the call had to do is done and safe: to throw when the volume cannot be unmounted
+    // would have the program do it twice. The next call finds the volume marked.
     (void)co_await volume_.unmount();
     drop();
   }
@@ -220,11 +220,13 @@ bool basic_drive<D, System>::says_other_contents(cause c) noexcept {
 template <io::block_device D, class System>
 bool basic_drive<D, System>::take_memory(std::uint32_t block_size) {
   const std::size_t wanted = System::memory(block_size) + work_bytes;
-  if (memory_.bytes().size() < wanted) {
-    if (window_.may_hold_memory())
-      memory_.leak();
-    memory_ = detail::page_memory(wanted);
+  // What a device that shut down may write to still is not used again, for this device or the next.
+  if (window_.used_memory() || (window_.may_hold_memory() && memory_.bytes().size() < wanted)) {
+    memory_.leak();
+    window_.new_memory();
   }
+  if (memory_.bytes().size() < wanted)
+    memory_ = detail::page_memory(wanted);
   return !memory_.bytes().empty();
 }
 
@@ -305,8 +307,6 @@ auto basic_drive<D, System>::find_volume() -> task<cause> {
     co_return found.error();
   if (found->k == partition::kind::none)
     co_return how_.partition.empty() ? cause{} : cause(error::no_such_partition);
-  if (found->k == partition::kind::gpt && !found->primary_ok)
-    co_return error::first_copy_damaged;
 
   const partition::partition_info* chosen = nullptr;
   for (const partition::partition_info& part : found->partitions()) {
@@ -328,6 +328,9 @@ auto basic_drive<D, System>::find_volume() -> task<cause> {
   }
   if (found->dropped != 0 && (chosen != nullptr || how_.partition.empty()))
     co_return error::which_partition; // one that was not looked at could be meant too
+  // After the choice, so that erase_and_format() knows of two that fit.
+  if (found->k == partition::kind::gpt && !found->primary_ok)
+    co_return error::first_copy_damaged;
   if (chosen == nullptr)
     co_return how_.partition.empty() ? error::other_partitions : error::no_such_partition;
   window_.take(chosen->first, chosen->count);

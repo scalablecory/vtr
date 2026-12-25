@@ -431,6 +431,28 @@ TEST_CASE("erase_and_format() erases the volume that is meant and leaves its nei
   CHECK_EQ(v.faults(), 0u);
 }
 
+TEST_CASE("erase_and_format() erases nothing when two fit, also behind a damaged first table") {
+  const part parts[] = {{pt::type_guid::basic_data, "one", true},
+                        {pt::type_guid::basic_data, "two", true}};
+  auto bytes = divided<fat_kit>(parts).bytes();
+  for (const bool damaged : {false, true}) {
+    if (damaged)
+      bytes[512 + 60] ^= std::byte{1}; // in the first header
+    card one(bytes);
+    rig r(&one);
+    CHECK(run(r.in, r.on.erase_and_format()).is(drive_error::which_partition));
+    CHECK(one.bytes() == bytes);
+  }
+  const part alone[] = {{pt::type_guid::basic_data, "one", true}};
+  bytes = divided<fat_kit>(alone).bytes();
+  bytes[512 + 60] ^= std::byte{1};
+  card one(bytes);
+  rig r(&one);
+  REQUIRE(run(r.in, r.on.erase_and_format()).ok());
+  fat_kit::volume v(one); // on the whole disk
+  CHECK(v.mount(true));
+}
+
 TEST_CASE("erase_and_format() on an open drive leaves it open, and without `ours` nothing on it") {
   card one = made<fat_kit>();
   rig r(&one, {});

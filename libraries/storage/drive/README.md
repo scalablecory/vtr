@@ -76,9 +76,10 @@ frames.
   the file, whatever is on it.
 - After a throw of `append()` the file has what it had, and perhaps some or all of the new
   bytes; of `keep()`, the old contents or the new. After a failure of the device the drive
-  is closed, whoever opened it. The next call works as if nothing had been.
-- A failure to unmount after a call whose work is safe is not thrown. The next call finds
-  the volume marked, and repairs it.
+  is closed, whoever opened it. The next call opens it again, finds the volume marked, and
+  repairs it when the `.ours` file is there ("Known hazards" has the case that it is not).
+- A failure to unmount after a call whose work is safe is not thrown: the program would do
+  it twice. The next call finds the volume marked, as above.
 
 ## Limits and frames
 
@@ -86,6 +87,8 @@ frames.
   repaired, and the change is made once more.
 - The path of a file for `keep()` has at most 1011 bytes, and its name at most 242
   characters of UTF-16, since the file beside it has 13 more.
+- More than eight files beside one name are `corrupt`: `keep()` leaves one or two. A
+  `keep()` or `append()` that says so has removed eight.
 - A table with more partitions than `partition::table<>` holds is `which_partition`.
 - On an open drive over FAT an `append()` is two writes and two flushes, if the file does
   not grow into a new cluster, and a `keep()` 11 flushes. Opening and closing takes three
@@ -98,6 +101,13 @@ frames.
 
 - **A second program with a file of the same name.** The name in `.ours` is all that tells
   whose a card is. Take one that no other program gives a file.
+- **A first use that is broken off can ask for `repair()`.** The volume is marked before
+  the `.ours` file is on it. A pull, a cut, a failed unmount or a refused frame between
+  the two leaves a card that looks like a stranger's: every later write says
+  `needs_repair`, until a person says `repair()`. A card that `erase_and_format()` made
+  has the file from the start.
+- **`erase_and_format()` on a damaged table** erases the whole disk, partitions too, when
+  neither copy can be read, or the second one names no two that fit.
 - **A cut can cost lines that were safe.** On a card that leaves a sector half old and
   half new, the size of a file that `append()` was changing can come out too small, and
   the repair cuts the file there. `last_repair()` counts it in `tails`. `keep()` never
@@ -113,7 +123,8 @@ frames.
 - **A handle of `volume()` can end during a call.** After a failed flush the volume is
   mounted again. An old `file` then gives `invalid_argument`, and reaches no other file.
 - **A device that shut down with a request in flight** may still write to its buffer. The
-  drive then never gives that memory back (8 KB at blocks of 512 bytes).
+  drive never uses that memory again, nor gives it back: 8 KB at blocks of 512 bytes, for
+  each time that the device shuts down, and once more while it stays shut.
 
 ## Not supported
 
@@ -127,16 +138,18 @@ that a drive makes by itself.
 
 All over FAT, on `block::memory_device` in a slot that can be emptied and counts requests.
 
-- `drive_test` (31 cases): which volume is taken, and what is said when none is; when a
+- `drive_test` (32 cases): which volume is taken, and what is said when none is; when a
   volume is repaired; a card that is exchanged, or pulled at any request; `holds`, the
   memory, and the codes.
-- `drive_files_test` (18 cases): the three calls; their writes and flushes counted; a
-  write or flush that fails; a full card; 800 power cuts in each of two shapes of a torn
-  sector, and a second cut in the next try. The file is the old one or the new one, and no
-  line of an earlier call is missing. (The files are under 256 bytes, whose size is one
-  byte and cannot be torn, so this does not show the hazard above.)
-- `drive_step_test` (1 case): each call broken off at each of its frames.
-- `drive_refused_test` (3 cases): no pages, and none kept.
+- `drive_files_test` (21 cases): the three calls; their writes and flushes counted; what a
+  stranger's disk can put beside a name; a write or flush that fails; a full card; 800
+  power cuts in each of two shapes of a torn sector, and a second cut in the next try. The
+  file is the old one or the new one, and no line of an earlier call is missing. (The
+  files are under 256 bytes, whose size is one byte and cannot be torn, so this does not
+  show the hazard above.)
+- `drive_step_test` (2 cases): each call broken off at each of its frames, also on a drive
+  that only reads.
+- `drive_refused_test` (4 cases): no pages, and none kept but a shut-down device's.
 - `drive_fuzz`: any disk. What only reads writes nothing, and what `keep` and `append`
   returned for is there. `drive_frames`: the limits of the frames.
 - Mutation specs: `tests/mutations.json`.

@@ -270,6 +270,8 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
     }
     if (st != step::ok)
       return st;
+    if (before.index >= max_dir_entries)
+      return step::corrupt; // a chain that is a loop would be read as often as the volume is long
     const std::byte* sec = fast(p.lba, kind::dir, access::read);
     if (sec == nullptr) {
       c = before;
@@ -515,8 +517,9 @@ volume<D, CacheSectors>::create_entry(const file& dir, std::string_view name,
       break; // the directory's last slot is taken
     if (st == step::corrupt)
       co_return std::unexpected(error::corrupt);
-    if (st == step::end)
-      co_return std::unexpected(error::no_space); // a full fixed root
+    // A full fixed root, or a chain with all that a directory may have.
+    if (st == step::end || (st == step::eoc && c.index >= max_dir_entries))
+      co_return std::unexpected(error::no_space);
     if (st == step::eoc) {
       auto a = co_await allocate(c.cluster, true);
       if (!a)

@@ -261,7 +261,8 @@ Read on 2026-12-24; nothing is copied.
     different from the card of a stranger that was pulled out of a camera, so the drive
     does not guess. It keeps the case rare: `erase_and_format()` leaves the `.ours` file
     on the new volume, empty and safe, so a card that the program made is always known.
-    Only a card from a shop, pulled in the first moments, asks for `repair()`.
+    Only a card from a shop asks for `repair()`, when its first use of all was broken off:
+    by a pull, or because the volume could not be unmounted.
 - **11. Nobody's disk is formatted by a retry.** `erase_and_format()` is the only call
   that does it, and its name says so. It takes the volume that `open` would take, and
   leaves the other partitions; when none holds this file system it erases the whole disk,
@@ -277,11 +278,16 @@ Read on 2026-12-24; nothing is copied.
   - `nothing_known` is a disk with only zeros, or only ones, in all of these. Its text is
     "nothing known is on this disk": most of it was not read, so no text calls it blank or
     advises to format it. A second GPT without the first is a damaged table.
+  - A table with a damaged first copy is still asked for two that fit, and they are not
+    erased. One that cannot be read at all counts as none, since nobody knows what it had.
 - **12. `append(path, bytes)`** makes the file if there is none, and returns when the
   bytes are safe. **`keep(path, bytes)`** replaces a file whole. **`load(path, memory)`**
   gives the bytes, or nothing for no such file. The caller's memory is the limit on what a
   stranger's file may cost; a longer file is an error, and is not cut. The caller holds
   the bytes until the call returns, so the drive needs no memory for them.
+  - The limit holds for the files beside a name too (item 14): a longer one is not read
+    for its checksum, and more than eight of them are damage (`corrupt`). A stranger's
+    directory could else be full of them, each 4 GB long.
   - **`holds(path)`** says whether a disk has a file, for "take the stick that has this
     one" (decision 0246). It belongs here and not in the program: a file that a cut left
     beside its name counts too (item 14), and only the drive tells a stranger's disk, for
@@ -299,7 +305,8 @@ Read on 2026-12-24; nothing is copied.
   cut.
   - **A call that runs out of memory in the middle** can leave clusters that no file has.
     An open drive remembers it, and mounts and repairs before the next call or at
-    `close()`, so it never leaves them behind a mark that says clean.
+    `close()`, so it never leaves them behind a mark that says clean. A drive that was
+    opened for reading refuses the change before anything of that begins.
   - **When only the unmounting fails**, after a call whose bytes are safe, the call
     returns. A throw would have the program write them twice. The next call finds the
     mark.
@@ -359,10 +366,11 @@ Read on 2026-12-24; nothing is copied.
   for reading a file whose checksum it needs, `exfat`'s table of letters (8 KB), and
   during a repair its bitmap, which goes by the volume's clusters: 488 KB for a card of 32
   GB as `format` makes it. A device that shut down (`closed`) may still write to its last
-  buffer, so the memory of such a drive is not given back. Pages start where every device
-  wants its buffers. There is no size to choose. A program that has to choose takes
-  `fat::volume` with its own spans, as today: that type does not change, and a machine too
-  small for the bitmap learns it as `out_of_space` with the volume still readable.
+  buffer, so the memory of such a drive is not given back, and the next mount takes other
+  memory. Pages start where every device wants its buffers. There is no size to choose. A
+  program that has to choose takes `fat::volume` with its own spans, as today: that type
+  does not change, and a machine too small for the bitmap learns it as `out_of_space` with
+  the volume still readable.
 - **19. `kept` takes one buffer for each call**, straight from `alloc::pages`, and whoever
   has the lease last gives it back: the call, or the device at the end of a request whose
   task is gone. No pool is needed, which this record had, and no object that outlives the

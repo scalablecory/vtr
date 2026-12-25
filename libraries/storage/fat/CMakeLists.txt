@@ -7,6 +7,7 @@ vtr_library(NAME fat KIND portable HEADER_ONLY
   DEPS core buffer coro async-io block charconv partition drive)
 vtr_test(NAME fat_test SOURCES tests/fat_test.cpp DEPS fat block pools)
 vtr_test(NAME fat_cache_test SOURCES tests/fat_cache_test.cpp DEPS fat block)
+vtr_test(NAME fat_directory_test SOURCES tests/fat_directory_test.cpp DEPS fat block)
 vtr_test(NAME fat_run_test SOURCES tests/fat_run_test.cpp DEPS fat block)
 # The crash sweeps (every write of a workload, several fault draws, repair and writes after
 # each cut): most of the component's test time, so a test of their own.

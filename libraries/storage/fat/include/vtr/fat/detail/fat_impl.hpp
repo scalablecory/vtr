@@ -182,8 +182,9 @@ task<result<void>> volume<D, CacheSectors>::mount(D& dev, std::span<std::byte> c
       c = n;
     }
   }
-  // The last step: a mount that fails before it leaves the volume clean.
-  if (!ro_ && !was_dirty_) {
+  // The last step: a mount that fails before it leaves the volume clean. One that needs a repair
+  // takes no writes until repair(), which marks it.
+  if (!ro_ && !needs_repair_) {
     if (auto r = co_await set_dirty_flag(true); !r)
       co_return r;
     set_dirty_flag_ = marked_dirty_ = true;

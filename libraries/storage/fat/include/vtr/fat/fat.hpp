@@ -119,6 +119,9 @@ constexpr fat_type type_for(std::uint32_t clusters) noexcept {
 constexpr result<layout> parse_boot_sector(std::span<const std::byte> s, std::uint32_t block_size,
                                            std::uint64_t device_blocks) noexcept;
 
+// A directory's limit (spec section 6): 2 MB. A longer one is read up to here, then `corrupt`.
+inline constexpr std::uint32_t max_dir_entries = 65536;
+
 // Where a 32-byte directory slot is.
 struct slot_pos {
   std::uint64_t lba = 0;

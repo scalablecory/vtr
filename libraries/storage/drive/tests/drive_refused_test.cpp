@@ -134,3 +134,31 @@ TEST_CASE("a device that shut down may write to its last buffer: that memory is 
   }
   CHECK_EQ(all - left(), 2u); // for good
 }
+
+TEST_CASE(
+    "memory that a shut-down device may write to is not used again, and costs no more later") {
+  card one = marked_with_ours<fat_kit>();
+  const auto left = [] { return all_pages().count(); };
+  slot in;
+  in.put(one);
+  fat::drive on(in, {.ours = ours});
+  REQUIRE(run(in, on.append(ours, "two\n")).ok());
+  const std::size_t all = left();
+  REQUIRE(run(in, on.open()).ok());
+  in.fail_at = 1;
+  in.fail_count = 1000;
+  in.code = io::error::closed;
+  CHECK(!run(in, on.append(ours, "three\n")).ok());
+  CHECK_EQ(all - left(), 2u);
+  // The device stays shut: the next call takes other memory, and those after it the same.
+  for (int i = 0; i < 5; ++i) {
+    CHECK(run(in, on.append(ours, "three\n")).is(drive::error::no_medium));
+    CHECK_EQ(all - left(), 4u);
+  }
+  // It works again, and the first call that ends without `closed` gives back what it took.
+  in.fail_at = 0;
+  for (int i = 0; i < 3; ++i) {
+    REQUIRE(run(in, on.append(ours, "three\n")).ok());
+    CHECK_EQ(all - left(), 4u);
+  }
+}
