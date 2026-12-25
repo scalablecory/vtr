@@ -402,8 +402,8 @@ parts of the same area, each closed as a batch.
         Its sceptical pass found the check that a storm breaks, a shop that remembered one
         order, and that an allocator which refuses in the middle of a run changes nothing.
         Cut: "Every network test runs on it".
-  - [ ] `async-io`, the last of the batch, waits for the branches that change it
-        (`plan/claims.md`).
+  - [ ] `async-io`, the last of the batch: left to the Linux lead, not the PC's
+        (`plan/claims.md`, "Free to take").
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
@@ -436,6 +436,9 @@ parts of the same area, each closed as a batch.
         lines" and "the calculations are exact".
 - [ ] Batch 3, the web stack: `http`, `web`, `web-json`, `json`, `uri`, `http2`, `http3`,
       `qpack`, `field-coding`, `quic`.
+  - [ ] `http`, `web`, `http2`, `http3`, `qpack` and `quic`: left to the Linux lead, not the
+        PC's (`plan/claims.md`, "Free to take"). What `web-json`'s readers found in `web`
+        is in that item below.
   - [x] `json`: an informed demo. Today: glaze, nlohmann/json, simdjson, from what they
         document; none was installed, so no speeds were compared. Four readers. Two fresh
         agents' programs (a backup tool's settings, a shop's export) compiled at once and
@@ -522,12 +525,14 @@ parts of the same area, each closed as a batch.
         did not start it again after, and that the bus could hand out the answer to the
         question before; all corrected. No PHY on a board has been tried, and the page
         says so. The intent review of these five: serves, no findings.
-  - [ ] `netstack` waits for the work under way there. To look at when it is written: on a
+  - [ ] `netstack`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to
+        take"). To look at when it is written: on a
         /31 link it takes its peer for the broadcast address (four comparisons with
         `subnet_broadcast()`), and its IPv4 reassembly frees a slot on an overlap, so a
         later piece of the same packet starts a new one, which its IPv6 half no longer
         does (RFC 5722).
 - [ ] Batch 5, the network services: `dhcp`, `dhcp6`, `dns`, `mdns`, `linklocal`, `ntp`.
+  - [ ] `ntp`: left to the Linux lead, not the PC's (`plan/claims.md`, "Free to take").
   - [x] `dns`, the pilot of the protocol kind: an informed demo. Three readers. A fresh
         agent wrote a lookup of both address families and a choice among three servers
         with its test; it broke what the guide said of lifetimes. The intent review:
@@ -567,6 +572,8 @@ parts of the same area, each closed as a batch.
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
+  - [ ] `tls` and `tls-stream`: left to the Linux lead, not the PC's (`plan/claims.md`,
+        "Free to take").
   - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
         never filled in, verified a signature that needs no key for 83 of 400 messages.
         `verify` refuses every public key of small order now (decision 0045, amendment of
@@ -756,8 +763,8 @@ parts of the same area, each closed as a batch.
       - `theme` came with its guide in phase 12g's (j6a) (2026-12-24): an informed demo.
 - [ ] Batch 13a, the Linux backends: `hal/linux`. Seven of the eight have their guide, all
       informed demos, each tried by a fresh reader.
-  - [ ] `uring`: left, because its datagram path is on the Linux lead's claim. It has the
-        full form, and is the last of the batch.
+  - [ ] `uring`, the last of the batch: left to the Linux lead, not the PC's
+        (`plan/claims.md`, "Free to take"). It has the full form.
   - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
         and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
         program shows, so the guide opens with them. A fresh agent wrote a server that loads

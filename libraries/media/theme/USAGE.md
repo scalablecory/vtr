@@ -216,6 +216,36 @@ write `theme::distinct()` instead of `theme::categories()`: up to three lightnes
 farther apart when there are several colors to keep clear of. Beside the four statuses
 that is enough for up to six colors; beyond that add a label, a dash or a marker.
 
+## Write the style sheet in `oklch()`
+
+The sheet above has colors of 24 bits, the ones that your program has too. The theme was
+worked out finer than that. `unrounded` keeps what it had, for a page with gradients or a
+screen of 10 bits a channel:
+
+<!-- example: examples/theme_oklch.cpp#sheet -->
+```cpp
+constexpr theme::unrounded<look> exact;
+constexpr auto sheet = theme::css_sheet<exact, ground, surface, text, accent, on_accent>;
+```
+
+<!-- output: examples/theme_oklch.out -->
+```text
+:root{color-scheme:light dark;--ground:oklch(0.972 0.006 292.581);--surface:oklch(0.988 0.003 292.581);--text:oklch(0.21 0.025 292.581);--accent:oklch(0.49067 0.24123 292.581);--on-accent:oklch(1 0 0);}
+@media(prefers-color-scheme:dark){:root{--ground:oklch(0.165 0.014 292.581);--surface:oklch(0.205 0.016 292.581);--text:oklch(0.955 0.006 292.581);--accent:oklch(0.49067 0.24123 292.581);--on-accent:oklch(1 0 0);}}
+```
+
+It is the same theme: each color, rounded to 24 bits, is the one of `checked<look>`, and a
+color that you gave is the one you gave. Do not expect to see a difference on a plain
+screen. The contrasts are checked again for these numbers, just as they are written.
+
+Lightness and chroma have five digits and the hue three. That is enough to get each of the
+16.7 million colors of 24 bits back, and what is cut off is less than a third of a step on
+a screen of 12 bits a channel. Zeros at the end are left out.
+
+A browser from before 2023 does not know `oklch()` and drops such a color. The program
+takes about twice as long to compile. While it runs, `derive_unrounded(look)` gives both
+modes, for `write_css`.
+
 ## Write to a terminal
 
 A terminal takes your color as it is, or has 256 colors, or 16 that its user chose. The

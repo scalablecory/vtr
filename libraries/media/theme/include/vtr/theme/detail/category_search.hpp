@@ -174,8 +174,9 @@ public:
   }
 
   // The color of a candidate in a look.
-  [[nodiscard]] constexpr hex color_of(int look, int candidate) const noexcept {
-    return fitted(value_[look][candidate]);
+  template <class Color = hex>
+  [[nodiscard]] constexpr Color color_of(int look, int candidate) const noexcept {
+    return Color::fitted(value_[look][candidate]);
   }
 
   // How many attempts are worth their time: fewer for a large set, each of whose attempts takes

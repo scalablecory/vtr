@@ -65,7 +65,8 @@ public:
   }
 
   // Puts the colors of a set in the theme.
-  constexpr void take(const addition& set, const both_sets& placed) noexcept {
+  template <class Placed>
+  constexpr void take(const addition& set, const basic_both_sets<Placed>& placed) noexcept {
     for (int i = 0; i < set.who.count && !out_.dropped; ++i)
       put(set.set ? set.who[i] : role{set.who.name},
           Color(placed.value[static_cast<int>(out_.shown)][i]));

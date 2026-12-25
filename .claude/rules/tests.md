@@ -47,7 +47,15 @@ to 4). This file is how tests are written here.
 - A predicate over addresses or ranges is tested at the last value inside and the first
   outside, both placed by the test. Code that accepts a range (packet or block sizes) is
   also run at the smallest accepted value, not only the usual ones.
-- A test that injects a fault also checks something only the fault can cause.
+- A test that injects a fault also checks something only the fault can cause. A test that
+  something does not happen has a twin in the same fixture in which it does.
+- A call with modes has a table of modes against faults before its cases. A state that
+  recovers by itself is checked at every step, not only at the end.
+- A deadline is tested by asking for it, not only by what wakes up.
+- A test that uses today's clock names the date on which it stops being valid. Windows'
+  `gmtime_s` ends the program after the year 3000.
+- What shows that start-up code ran is `volatile` (the compiler may run a constructor
+  itself), with a mutant that leaves the start-up call out.
 - Code that handles a secret: list each named local that holds or derives from one; each
   gets a stack search (`vtr/testing/own_stack.hpp`) and a mutant of its own. Search after
   the smallest function holding it as well as after the whole operation (later frames
@@ -236,7 +244,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   spec per background job, smallest first, QEMU-oracle entries last (`--match`). Run
   `--estimate` first. A batch closes with `--since main --skip-proven`, which runs what
   the batch can affect and is not proven at this code; add `--all-inputs` when it
-  changed a library that other components' tests are built from.
+  changed a library that other components' tests are built from. When that selects more
+  than the tier holds, a batch closes with the entries whose code or killing test changed
+  in behaviour since they were proven.
 - **A test meant to cross a threshold asserts that its input crosses it** (a head past
   the headroom, more fields than the inline table, a body past the buffer): a check
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
@@ -328,7 +338,8 @@ accesses outside an object.
 rather than shrink the measured size. Numbers are taken by the `measure` skill.
 
 Before asking for a quiet window, read the measured loop's disassembly: two cases that
-should differ and measure the same are a sign the compiler folded the work away.
+should differ and measure the same are a sign the compiler folded the work away, and one
+below 0.3 ns for each operation counts as empty until its loop has been read.
 
 A contract suite for a memory provider also runs over one whose chunk is larger than its
 page, and on linux-asan at its first build. A tool test never depends on an outside
