@@ -23,7 +23,9 @@ MISTAKES = {  # and glibc's answers
 def answer(heap, mistake):
     ran = subprocess.run(sys.argv[1:] + [heap, mistake], capture_output=True, text=True,
                          timeout=20)
-    said = re.sub(r'^vtr panic: gheap: | \(\S+:\d+\)$', '', ran.stderr.strip())
+    # On an emulated machine (qemu-aarch64) the emulator has a last line of its own.
+    said = re.sub(r'\nqemu: uncaught target signal [^\n]*\n$', '', ran.stderr)
+    said = re.sub(r'^vtr panic: gheap: | \(\S+:\d+\)$', '', said.strip())
     if bool(said) != (ran.returncode != 0):
         sys.exit('%s, %s: status %d and %r' % (heap, mistake, ran.returncode, said))
     return said or NOTHING

@@ -76,7 +76,9 @@ The process's address space and `RLIMIT_AS`. No coroutines, no frames.
   segment returned, and none of its huge pages split, in 30,000 steps of a steady load;
   free pages returned above a memory target; the one-second delay; threads that come and
   go; children forked while four threads allocate; the reserved-pool heap on whatever pool
-  there is. **Not run: a pool with pages in it**, which needs `nr_hugepages` set.
+  there is. The three cases that need what `smaps` counts skip where it says nothing of a
+  mapping of the test's own (qemu's user mode). **Not run: a pool with pages in it**,
+  which needs `nr_hugepages` set.
 - The heap itself is tested in `libraries/core/gheap`. Mutations: `tests/mutations.json`.
 
 ## Benchmarks
