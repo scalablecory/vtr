@@ -239,7 +239,8 @@ private:
   //
   // How far the colors of a set are from each other, and from those it keeps clear of, is the
   // library's own choice: that is a finding only where the program gave one of the colors, or
-  // the distance. Of the rest there is a remark.
+  // the distance. Of the rest there is a remark, unless two are one color to the eye: that is
+  // not the set that was asked for.
   constexpr void examine_rule(const addition& each) noexcept {
     const rule& how = each.how;
     const int at = colors_.index(each.set ? each.who[0] : role{each.who.name});
@@ -247,11 +248,15 @@ private:
       return;
     const int count = each.set ? each.who.count : 1;
     const bool categories = how.how == rule::kind::categories;
-    if (categories)
-      examine_within({at, count < colors_.count - at ? count : colors_.count - at},
-                     how.options.least_between(count),
+    if (categories) {
+      const place set{at, count < colors_.count - at ? count : colors_.count - at};
+      const int before = out_.count + out_.more;
+      examine_within(set, how.options.least_between(count),
                      how.options.for_everyone(count) ? sights::kinds : 1,
                      how.options.least_apart < 0);
+      if (out_.count + out_.more == before)
+        examine_crowded(set);
+    }
     const int kinds = clear_kinds(how.options, count, avoided_by(how, colors_));
     for (int here = at; here < at + count && here < colors_.count; ++here) {
       const int member = colors_.who[here].member;
@@ -334,6 +339,28 @@ private:
       for (int k = 0; k < i; ++k)
         if (!only_given || chosen[i] || chosen[k])
           examine_apart(set.first + i, seen[i], set.first + k, seen[k], needed, kinds);
+    }
+  }
+
+  // The first two members of a set that are one color to the eye.
+  constexpr void examine_crowded(const place& set) noexcept {
+    color::color<color::oklab, double> seen[palette::most]{};
+    for (int i = 0; i < set.count; ++i) {
+      seen[i] = colors_.value[set.first + i].as<color::oklab>();
+      for (int k = 0; k < i; ++k) {
+        const double x = seen[i].c[0] - seen[k].c[0], y = seen[i].c[1] - seen[k].c[1],
+                     z = seen[i].c[2] - seen[k].c[2], squared = x * x + y * y + z * z;
+        if (squared >= one_color * one_color || exempt(set.first + i, set.first + k))
+          continue;
+        out_.add({.what = kind::crowded,
+                  .first = colors_.who[set.first + i],
+                  .second = colors_.who[set.first + k],
+                  .first_color = colors_.value[set.first + i],
+                  .second_color = colors_.value[set.first + k],
+                  .got = fmath::sqrt(squared),
+                  .needed = one_color});
+        return;
+      }
     }
   }
 

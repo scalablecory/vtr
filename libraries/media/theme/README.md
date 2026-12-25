@@ -58,9 +58,10 @@ can be any color that black or white text is readable on; `success`, `warning`, 
 and `info` each keep apart from those of the four that are given. Between two surfaces
 that are both given, the one in front must not be the darker one.
 
-What the library chooses is never an error: a finding is about a color or a requirement
-that the program gave, names it, and offers a shade of that color. What the library could
-not reach is a remark.
+A finding is about a color or a requirement that the program gave, names it, and offers a
+shade of that color. What the library chose and could not make better is a remark, with one
+exception: a set in which two members are one color is refused, since that is not the set
+that was asked for.
 
 A set aims at 0.03 in Oklab between each two, to every vision (simulated) for `distinct`
 and for up to four `categories`, to normal vision for more; and at 0.05 from what
@@ -69,9 +70,11 @@ since four statuses leave no four colors beside them that a color-blind reader c
 apart. A remark names the worst pair that is nearer. The least in 6000 themes, on
 `surface`: 0.028 for eight `distinct` colors and 0.014 for eight `categories`. About 0.02
 can just be seen. The more is asked, the less room is left: at the high level, as text on
-a darker background, eight `distinct` colors came to 0.011, and when they also had to keep
-clear of eight colors, two of them could be the same. An override of a member, or a
-`least_apart` that the program wrote, is checked as an error.
+a darker background, eight `distinct` colors came to 0.0099. Below 0.005, to normal
+vision, two members are one color, and the theme is refused; no set of up to 24 came to
+that in 600 themes of each kind; one of 40 beside eight colors can, and any above 72 does.
+An override of a member, or a `least_apart` that the program wrote, is checked as an
+error.
 
 Examples: `examples/theme_first.cpp` (a style sheet), `examples/theme_picture.cpp` (the
 picture in the guide), `examples/theme_brand.cpp` (overrides), `examples/theme_lanes.cpp`
@@ -169,15 +172,15 @@ only); gradients and shadows; a third seed (add it as a role); a focus ring in t
 
 ## Verification
 `theme_pieces_test` (26 cases) checks the parts that need no theme: harmonies, ramps, the
-nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (35 cases) checks
+nearest readable shade, inks, sets, terminal colors. `theme_derive_test` (36 cases) checks
 derivation: overrides, additions, harmonies, levels, that run time gives the colors of
 compile time, that a member of a set keeps its hue between modes, the exact colors of one
 brand, and 1600 themes across the cube of brand colors without a finding.
-`theme_check_test` (46 cases) checks each kind of finding and remark, its text,
+`theme_check_test` (49 cases) checks each kind of finding and remark, its text,
 exemptions, limits, `repair`, that sets the library chose are never findings, and that
 eighteen page colors, from white to a middling grey, each give a theme.
 `theme_css_test` (6 cases) checks the style sheet, short buffers included.
-`theme_refused_0` to `theme_refused_12` compile `tests/theme_refused.cpp` and check that
+`theme_refused_0` to `theme_refused_13` compile `tests/theme_refused.cpp` and check that
 each bad theme is refused with its message, and that a demanding one stays a tenth below
 clang's limit on one constant expression.
 `theme_only_constants_footprint` checks that a program keeps the colors it reads and
