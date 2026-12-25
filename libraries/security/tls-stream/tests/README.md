@@ -54,6 +54,16 @@ its code and detail, and the description (`what()`).
 in the simulator (with loss, duplication and reordering), curl against the server and the
 client against `openssl s_server`.
 
+## The guide's examples
+
+`tls_first_runs` (`examples/tls_first.cpp`, driven by `examples/tls_peers.py` in a network
+namespace of its own): a client over io_uring TCP against Python's `ssl` (OpenSSL 3.0.13
+here) with an authority and certificates `openssl` makes for each run. It connects and
+reads to close_notify; refuses the wrong name (`bad_certificate`) and a stranger's
+authority (`unknown_ca`); refuses a plain-text server (`unexpected_message`); reports a
+server that hangs up after the handshake as cut off (`connection_reset`), and a closed port
+as refused. About a second. `tls_stream_example_runs` checks the simulated pair's output.
+
 ## Mutations not in mutations.json
 
 14 run with `tools/mutate.py` before the conversion, 13 killed by `tls_stream_test`: the

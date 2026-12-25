@@ -33,7 +33,7 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
                    out.begin() + static_cast<std::ptrdiff_t>(st.written));
     rest = rest.subspan(st.consumed);
     if (st.what == tls::event::failed) {
-      std::printf("%s failed: alert %d%s\n", who, static_cast<int>(st.error),
+      std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),
                   st.from_peer ? " (from the peer)" : "");
       return false;
     }

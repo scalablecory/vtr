@@ -1210,6 +1210,57 @@ and is not changed, so nothing that is new here is used by an image yet.
       - Holds 3: a program links only the algorithms that it names.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: the name of `tests/verifier_test.cpp`.
+- [ ] `tls` ([guide](../libraries/security/tls/USAGE.md)): the loop around `receive` as one
+      call, the room a step needs as a type, and alerts with sentences. Target example:
+      examples/tls_target.cpp (new): the first program's two sides in memory, in half
+      its lines.
+      - `bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {` breaks
+        1: wanted `tls::pump(connection, in, out, on_event)`.
+      - `bytes out(2 * tls::max_record + 4096);` breaks 1: wanted `tls::step_room<P>`.
+      - `std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),` breaks 2:
+        wanted `tls::describe(alert, from_peer)`.
+      - `std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},`
+        breaks 1: wanted `tls::testing::alert_record`.
+      - "TLS 1.2 and earlier" breaks 4: wanted client certificates; TLS 1.2 only where a
+        decision record says so.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: the provider names every algorithm linked; no step allocates or waits.
+      - Holds 5: no example reaches inside the library or works around a defect of it.
+      - Held by the release check: `vtr/tls/client.hpp client_config`,
+        `vtr/tls/server.hpp server_config`.
+      - Held by the release check: the names of `tests/connection_test.cpp`,
+        `tests/fuzz_seed_test.cpp`, `tests/handshake_test.cpp`, `tests/interop_peer.cpp`,
+        `tests/key_schedule_test.cpp`, `tests/peer_test.cpp`, `tests/quic_test.cpp`,
+        `tests/record_test.cpp`, `tests/ticket_test.cpp`, `tests/trace_test.cpp`.
+- [ ] `tls-stream` ([guide](../libraries/security/tls-stream/USAGE.md)): a client from a
+      name and the system's authorities in three lines, one object whose end is one await,
+      and strings written as strings. Target example: examples/tls_target.cpp (new): the
+      first program's line and answer, with the platform's generator, clock and
+      authorities, and its buffers from one type.
+      - `struct wall_clock {` breaks 1: wanted `tls::system_clock`.
+      - `auto random = vtr::crypto::hmac_drbg::instantiate({.entropy = vtr::random::entropy_ref(entropy)});`
+        breaks 1: wanted `tls::client_config::from_system(trust, name)`.
+      - `std::ifstream file(argv[4]);` breaks 1: wanted `x509::read_pem_file(path)`
+        (`x509::system_anchors()` exists for the system's list).
+      - `struct connection_buffers {` breaks 1: wanted `tls::stream_buffers::storage<>`.
+      - `auto stream = tls_stream.handle();` breaks 1: a dropped handle closes, and the end
+        is three steps. Wanted: one object, whose graceful end is one `co_await`.
+      - `vtr::exec::executor::deadline limit(loop, give_up, loop.now() + time_limit);`
+        breaks 2: no wait has a limit unless given a token. Wanted: a time limit in the
+        stream's configuration.
+      - `std::printf("connected: TLS 1.3, cipher suite 0x%04x\n", client.cipher_suite());`
+        breaks 2: wanted `tls::suite_name`.
+      - `out.set_region(0, sizeof line - 1);` breaks 1: wanted
+        `io::write_all(stream, "hello from vtr\n")` (async-io's).
+      - "TLS 1.2 and earlier, and client certificates" breaks 4: wanted client
+        certificates; TLS 1.2 only where a decision record says so.
+      - `auto key = signer::from_private(example::leaf_key()); // the P-256 key's 32 bytes`
+        breaks 1: wanted a PEM key reader.
+      - "Not independently reviewed" breaks 4: as for `crypto`.
+      - Holds 3: every buffer is the caller's, sized before the first connection.
+      - Holds 5: no example reaches inside the library or works around a defect of it;
+        `tls_first` runs against OpenSSL servers with credentials made for each run.
+      - Held by the release check: `tests/stream_test.cpp`.
 
 ### Batch 7, storage
 

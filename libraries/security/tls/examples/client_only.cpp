@@ -35,11 +35,20 @@ int main() {
   if (!n)
     return 1;
   std::printf("client: ClientHello, %zu bytes\n", *n);
+  // guide: refused
+  // The server's answer: an alert record (21), fatal (2), handshake_failure (40): it shares
+  // no suite, group or scheme with this client.
   std::byte alert[] = {std::byte{21}, std::byte{3}, std::byte{3}, std::byte{0},
                        std::byte{2},  std::byte{2}, std::byte{40}};
   const tls::step st = client.receive(alert, out);
-  std::printf("client: %s, alert %d\n", st.from_peer ? "the server refused" : "failed",
-              static_cast<int>(st.error));
+  if (st.what == tls::event::failed)
+    std::printf("client: %s, %s\n", st.from_peer ? "the server refused" : "we refused",
+                tls::alert_name(st.error));
+  // Every call from now on fails the same and writes nothing: close the transport.
+  const tls::step again = client.receive(alert, out);
+  std::printf("again: %s, %zu bytes written\n", again.what == tls::event::failed ? "failed" : "?",
+              again.written);
+  // guide: end
   return st.what == tls::event::failed && st.from_peer && st.error == tls::alert::handshake_failure
              ? 0
              : 1;

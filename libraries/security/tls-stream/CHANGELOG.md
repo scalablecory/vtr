@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, with its tested examples: a client over io_uring TCP against
+  OpenSSL servers that answer, have the wrong name or authority, speak no TLS, hang up or
+  are not there (`examples/tls_first.cpp`, `tls_peers.py`), and the simulated pair's
+  server and test (`stream_example.cpp`, whose output is checked now). Graded an informed
+  demo. The README has its `Names:` line and the common headings. Known hazards, from the
+  guide's readers: "A dropped handle closes the connection." and "No wait has a limit of
+  its own."
+
 - Experimental, not reviewed for production use (decisions 0045, 0047 amendment 2). TLS
   1.3 over any `io::byte_stream`, itself a byte stream: `stream_state` (the transport,
   the connection, three caller buffers) and `stream` handles; the handshake under the

@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- A usage guide, `USAGE.md`, over the examples, whose output is checked now: both sides in
+  memory (`handshake.cpp`), the record layer alone (`records.cpp`) and a refusal
+  (`client_only.cpp`, which now also shows that a failed connection fails again and
+  writes nothing). The examples print an alert by its name (`alert_name`), not its
+  number. Graded an informed demo. The README has its `Names:` line and the common
+  headings.
+
 - QUIC mode: a KeyUpdate is unexpected_message (CRYPTO_ERROR 0x010a, RFC 9001 6) at every
   level, also when it follows the message that moves TLS to the next level or arrives at
   a level TLS has left, where other bytes stay PROTOCOL_VIOLATION (4.1.3);

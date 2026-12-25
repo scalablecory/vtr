@@ -607,8 +607,26 @@ parts of the same area, each closed as a batch.
         the agent with `dhcp`, as most machines need. Found: a `dhcp` client that ran a
         second time asked nobody (fixed, phase 12h).
 - [ ] Batch 6, security: `crypto`, `tls`, `tls-stream`, `x509`, `x509-crypto`.
-  - [ ] `tls` and `tls-stream`: left to the Linux lead, not the PC's (`plan/claims.md`,
-        "Free to take").
+  - [x] `tls-stream`: an informed demo. Today: OpenSSL; `openssl s_client
+        -verify_hostname`, asked for the wrong name, printed the mismatch, then sent the
+        line and exited with success. The first program is a client over io_uring TCP
+        against OpenSSL servers (Python's `ssl`, credentials made by `openssl` each run)
+        that answer, have the wrong name or authority, speak no TLS, hang up, are not
+        there or say nothing; the simulated pair is the server and the test. Two readers.
+        The newcomer's fetch was not compiled; it had to invent a handshake deadline,
+        which the first program shows now. The sceptic's sixteen findings: an expired
+        certificate is `certificate_expired`, not `bad_certificate` (the table has every
+        alert a client meets now); a read canceled by a deadline was taken for
+        close_notify; no wait had a limit; the client never sent its own close_notify;
+        static buffers would be shared by two connections; a dropped handle closes the
+        connection; `x509::system_anchors()` exists, which a friction had asked for. Two
+        README hazards.
+  - [x] `tls`: an informed demo. Today: BearSSL, whose engine also moves buffers the
+        caller gives, or Mbed TLS; both have TLS 1.2 and outside reviews. The guide is
+        over the existing examples, their output checked now: both sides in memory, the
+        record layer alone, and a refusal; a program that wants a stream is sent to
+        `tls-stream`.
+    - [ ] The guide's two readers (a newcomer and a sceptic) have not read it yet.
   - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
         never filled in, verified a signature that needs no key for 83 of 400 messages.
         `verify` refuses every public key of small order now (decision 0045, amendment of

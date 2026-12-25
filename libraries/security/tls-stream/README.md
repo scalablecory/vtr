@@ -2,14 +2,15 @@
 
 Status: experimental (0.1.0).
 
+Names: target `vtr::tls-stream`, include `<vtr/tls_stream/...>`, namespace `vtr::tls`.
+
 TLS 1.3 over any converted `io::byte_stream` (decision 0096: its failures throw), as a
 converted `io::byte_stream`: the `tls` library's client or server (sans-I/O) driven over a
 transport (uring TCP, native-stack TCP, a simulated stream), so a protocol written
 against the stream concept runs over TLS unchanged. HTTPS is the `http` library over it
 (`examples/https`), through `io::legacy_stream` until http converts. Not reviewed for
 production use (decision 0045). Decision 0047 amendment 2 records the design.
-
-## API
+[USAGE.md](USAGE.md) shows it in use.
 
 `vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options and
 what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport and
@@ -25,8 +26,11 @@ transport's) when the transport has it.
 - A connection that fails with an alert throws the alert's kind, the alert as its detail.
 - `abort()` aborts the transport (a TCP reset): no close_notify, no alert.
 
-Example: `examples/stream_example.cpp` (a client and a server over a simulated stream
-pair: handshake, a line each way, close_notify each way with the last record).
+Examples, the guide's: `examples/tls_first.cpp` (a client over io_uring TCP against
+OpenSSL servers that answer, have the wrong name or authority, speak no TLS, hang up or
+are not there, driven by `tls_peers.py`), `stream_example.cpp` (a client and a server
+over a simulated stream pair: handshake, a line each way, close_notify each way with the
+last record).
 Composition: `examples/https` (HTTPS on io_uring and its simulated twin on the native
 stack; curl and OpenSSL interop).
 
@@ -110,9 +114,12 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   server aborts a response whose handler threw after its head (decision 0096 item 19),
   through `io::legacy_stream<tls::stream<...>>`, which keeps `abort()`.
 
-## Limits
+## Limits and frames
 
 - One read and one write in flight at a time (the byte_stream contract).
+- Frames, measured with `tools/frames/frames.py list` on `tls_first` (GCC 14, the debug
+  build, over uring TCP): the pump 368 bytes, a read 240, the handshake 176, a wait for
+  the pump 128. Not held by a test.
 - `out` must hold the largest flight the connection writes in one step (the server's
   first: its chain plus about 400 bytes; `2 * max_record` holds a 16 KiB chain); a read
   keeps `reserve` (128) bytes of it for what it must answer.
@@ -126,13 +133,20 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
   buffers must outlive the transport's completion as the async-io rules require.
 - **close() without a shutdown ends like an abort**: the peer sees the transport end
   without close_notify. The HTTP server shuts down first unless it aborts.
+- **A dropped handle closes the connection.** `stream`'s destructor and move-assignment
+  call `close()` on the state, so a handle passed by value to a function that returns
+  ends the connection, without close_notify. Pass it by reference, or keep one handle.
+- **No wait has a limit of its own.** The handshake and each read wait as long as the
+  peer makes them unless their token is canceled: a peer that accepts TCP and sends
+  nothing holds the connection until the caller's deadline, or for ever without one.
 - **Not independently reviewed** (decision 0045).
 
 ## Not supported
 
 Owned and gather writes (`write_owned`, `write_gather`: the stream copies into `plain`,
 and `io::send_owned`/`io::write_all_gather` fall back to `write`); 0-RTT; a lazy handshake
-inside the first read or write (the composition runs `handshake()` and bounds it).
+inside the first read or write (the composition runs `handshake()` and bounds it). From
+`tls`: TLS 1.2 and earlier, and client certificates.
 
 ## Verification
 
