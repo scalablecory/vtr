@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 #include <vtr/block/memory_device.hpp>
+#include <vtr/core/crc32.hpp>
+#include <vtr/core/endian.hpp>
 #include <vtr/exec/run.hpp>
 #include <vtr/flash/memory_device.hpp>
 #include <vtr/io/testing/thrown.hpp>
@@ -19,6 +21,18 @@
 namespace kept_tests {
 
 using vtr::io::testing::thrown;
+
+// Gives the copy at the start of `area` the checksum that its bytes should have, by the
+// README's table. False, and nothing done, when it says a size that the area does not have.
+inline bool put_right(std::span<std::byte> area) {
+  const std::uint32_t size = vtr::load_le32(area.data() + 12);
+  if (size > area.size() - 64)
+    return false;
+  const std::uint32_t format = vtr::crc32_update(vtr::crc32_init, area.subspan(7, 1));
+  vtr::store_le32(area.data() + 8,
+                  vtr::crc32_final(vtr::crc32_update(format, area.subspan(12, 52 + size))));
+  return true;
+}
 
 // `kind` and `why` say what was thrown; `why` only for an error of kept's own.
 template <class T>

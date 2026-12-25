@@ -45,7 +45,9 @@ Header-only.
 ### On the medium
 
 This is the whole format, number 1. Media hold it, so it does not change; another format
-would have another number, which this one answers with `other_version`. All numbers are
+would have another number, which this one answers with `other_version`. Each format keeps
+bytes 0 to 15, those of the name, and the rule for the checksum, so that a broken copy of
+one does not pass for another one. All numbers are
 little-endian. A place has two areas: on blocks `room` bytes each, rounded up to whole
 blocks, from block `at` on; in flash one erase unit each, from unit `at` on. Each area
 begins with a copy:
@@ -54,7 +56,7 @@ begins with a copy:
 |---|---|
 | 0 to 6 | `vtrkept` in ASCII |
 | 7 | the format, 1 |
-| 8 to 11 | CRC-32 (that of zlib) of bytes 12 to 63 and of the value |
+| 8 to 11 | CRC-32 (that of zlib) of byte 7, then of bytes 12 to 63, then of the value |
 | 12 to 15 | the size of the value, in bytes; 0 for a place that was claimed |
 | 16 to 23 | the rank, 1 to 2^62; the higher one is in force |
 | 24 to 27 | the version |
@@ -91,6 +93,10 @@ copy have its rank and 2, and 2 more.
   start ones, noise or anything that was written to it since the last whole erase, and
   keeps that until the next start. No real chip has been cut yet. A save that returns
   starts the count again.
+- **A cut leaves something that can be read**, in both. A disk or a flash with error
+  correction may answer a read of a half written sector or page with a failure instead.
+  Then each call throws `io_failure` until `claim()`, which empties the place. The older
+  copy is there, and is not used: the one that cannot be read may be the newer one.
 - `tests/kept_search.py` tries every order of cuts in that model. With two in a row, and
   with three, it ends by itself: no number of starts loses a value. For three that takes
   98 s (16,770 states, `--starts 30`), so ctest runs five starts of it.
@@ -111,16 +117,17 @@ would, and its memory comes back when the device lets go of it.
 
 ### Errors
 - All: `invalid_argument` (`no_room`); `out_of_space` (`no_buffer_space`) without memory;
-  `state_conflict` (`foreign`, `other_version`); `malformed_data` (`damaged`) when neither
-  copy is whole; and what the device throws. What the device returns as a value
-  (`canceled`, `no_buffer_space`) is thrown here too. `claim()` throws none of the three
-  about the content.
+  `state_conflict` (`foreign`, `other_version`); `malformed_data` (`damaged`) when both
+  copies are there and neither is whole; and what the device throws. What the device
+  returns as a value (`canceled`, `no_buffer_space`) is thrown here too. `claim()` throws
+  none of the three about the content, and takes a failed read for an empty place.
 - `save()` in flash throws `io_failure` when the chip said that it had written, and
   reading shows otherwise.
 - Values: no value for a place that was never saved to.
 - After a throw nothing was written for `no_room`, `foreign`, `other_version` and
-  `damaged`. After another one the old value is in force or the new one, and the same call
-  can be made again.
+  `damaged`, and the same call fails again. After another one the old value is in force or
+  the new one, and the same call can be made again. In flash each such failure of a save
+  counts as a broken one.
 
 ## Limits and frames
 
@@ -146,6 +153,13 @@ would, and its memory comes back when the device lets go of it.
 - **The very first save is not protected.** When the power goes in it, or in a `claim()`,
   the place can read as somebody else's: nothing on the medium tells it from that. It
   takes another `claim()`, so save once where the device is made.
+- **One damaged copy says nothing.** `load()` then gives the value of the other one, which
+  is older, or none when there was only one.
+- **Two places that overlap.** A neighbour's whole copy in one of the two areas is
+  `foreign`. In flash a neighbour whose second unit is still blank is not seen, and one of
+  the two is refused later. Data without a `kept` head beside a copy of ours pass for a
+  save that was cut, and are written over. Two objects for one place write over each
+  other.
 - **A smaller `page` than the chip's.** On a chip whose cut damages the whole page, one
   cut can then lose the value. Leave it at 256 when in doubt.
 - **`page`, `room` and `at` can never change.** They say where the bytes are.
@@ -159,15 +173,15 @@ would, and its memory comes back when the device lets go of it.
 ## Not supported
 
 Many keys, a log, wear levelling over more than two units, a value larger than a flash
-erase unit, a type with pointers, and flash with error correction, where a half written
-page fails to be read: such a failure reaches the caller, and the older copy is not looked
-for.
+erase unit, a type with pointers, and a medium on which a half written copy cannot be read
+("What a broken save leaves").
 
 ## Verification
 
-- `kept_test` (28 cases): whose a place is, with `claim()`; versions and sizes; damage; a
-  device that fails or lies; the largest value; pieces; that nothing else is touched. Its
-  format cases hold the bytes above, with checksums from zlib.
+- `kept_test` (32 cases): whose a place is, with `claim()`; places that overlap; versions
+  and sizes; damage; a device that fails, lies or misreads; the largest value; pieces;
+  that nothing else is touched. Its format cases hold the bytes above, with checksums from
+  zlib.
 - `kept_power_test`: the sweeps of "What a broken save leaves", in flash with program
   units of 1, 16 and 256 bytes, on `memory_device` with cells that settle at a start.
 - `kept_search_two`, `kept_search_three`, `kept_search_skip_same`: the search; the last

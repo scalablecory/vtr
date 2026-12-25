@@ -9,7 +9,9 @@ If your chip's maker or your system gives you a store for settings, such as NVS 
 and Zephyr, use that: it has met more power cuts than this one, and holds many keys. On a
 card that a person puts into a PC, a file is better, which they can read. On a system with
 files, write a new file and rename it. Take this library when you have a chip or a disk
-and nothing on it.
+and nothing on it. Two copies in turn, each with a number and a checksum, are quickly
+written by hand; ours of that kind lost everything in 126 of 4800 tries with two power
+cuts, on a model of a chip.
 
 ## A first program
 
@@ -57,7 +59,7 @@ int main() {
   vtr::flash::memory_device chip(loop, cells, states);
 
   vtr::exec::run(loop, thermostat(chip, 19), world);
-  chip.cut_at(4); // while it writes the new settings
+  chip.cut_at(4); // in the middle of the next save
   vtr::exec::run(loop, thermostat(chip, 21), world);
   chip.power_on();
   vtr::exec::run(loop, thermostat(chip, 22), world);
@@ -84,16 +86,18 @@ not saved: something else is kept in this place: nothing was changed
 `value` says what is kept, where, and under which name. It touches nothing yet. `load_or`
 gives what is there, or its argument on a chip where nothing was saved. When `save`
 returns, the new settings are on the chip and stay there. When it throws, the old ones are
-there or the new ones, and you may call it again.
+there or the new ones. Load and save as often as you like through one `kept`, one call at
+a time: a second one during the first panics.
 
 **The name is what makes the place yours.** It is written beside the settings, at most 32
-bytes. Pick one that only your program has, and another one for each value. Flash that
-reads as a new chip does is taken by the first save. Anything else is refused and left
-alone, as in the last line.
+bytes. Pick one that only your program has, and another one for each value. When its place
+in flash reads as on a new chip, the first save takes it. Without that name anything else
+is refused and left alone, as in the last line.
 
-The value takes the first two erase units of the chip. If your board starts from this
-chip, its program is probably there: `.at = 30` takes units 30 and 31. The place can never
-move, or the settings are lost to the program.
+The value takes the first two erase units of the chip. A second value needs two of its
+own, so `.at = 2` and not 1. If your board starts from this chip, its program is probably
+there: `.at = 510` takes the last two of a chip with 512, behind the largest program that
+you will ever have. The place can never move, or the settings are lost to the program.
 
 A settings type is a plain struct with a default for each member: no pointers, no
 `std::string`. The compiler refuses one with unused bytes in it and says what to do.
@@ -113,7 +117,7 @@ has to say once that the place may be used, and `claim` is the call for it:
 ```cpp
 // Keeps a game's best score in a file or a disk image, on its blocks 100 to 115:
 //   kept_score game.img --new     makes these blocks the game's, whatever is on them
-//   kept_score game.img 700       saves a score, and shows the one before
+//   kept_score game.img 700       shows the best score, and saves this one if it is better
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -143,8 +147,9 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
       co_return 2;
     }
     const score before = co_await best.load_or(score{});
-    co_await best.save(now);
-    std::printf("the score was %u\n", before.points);
+    if (now.points > before.points)
+      co_await best.save(now);
+    std::printf("the best score was %u\n", before.points);
     co_return 0;
   } catch (const vtr::failure& e) {
     std::printf("not saved: %s\n", e.what());
@@ -178,11 +183,13 @@ changed by that: False
 $ kept_score game.img --new
 ready for a score
 $ kept_score game.img 700
-the score was 0
+the best score was 0
 $ kept_score game.img 900
-the score was 700
+the best score was 700
+$ kept_score game.img 300
+the best score was 900
 $ kept_score game.img 1200
-the score was 900
+the best score was 900
 $ kept_score small.img 5
 not saved: this place does not fit on the device, or the device is not open
 $ kept_score nowhere.img 5
@@ -202,8 +209,8 @@ Call `claim` where a person has asked for it, as `--new` does here, and never be
 ## Add a setting in the next version
 
 The struct gets a new member, and the chips out there hold the old one. Give the new
-struct a new version, keep the old struct in the program, and read it when the new one is
-not there:
+struct a new version, `{.name = "thermostat", .version = 2}`; without that it is 1. Keep
+the old struct in the program, and read it when the new one is not there:
 
 <!-- example: examples/kept_versions.cpp#part -->
 ```cpp
@@ -233,8 +240,9 @@ version 1: what is kept here is of another version of the program, or its type w
 version 2 found 19 degrees, night from 23
 ```
 
-A program that has read the older settings may write over them. One that has not is
-refused, so an older program that is put back does not wipe the newer one's settings.
+A program that has read the older settings may write over them, by the same `kept` that
+read them. One that has not is refused, so an older program that is put back does not wipe
+the newer one's settings.
 
 **Change the version by hand whenever the struct changes.** If you forget it and the size
 has changed, you get the same refusal. But when two members of one size change places, or
@@ -249,32 +257,42 @@ tells them apart, as in the example above:
   program's data, a wrong `.at`, or a disk that nobody has claimed. Ask a person before
   you `claim`.
 - **`what is kept here is of another version of the program, or its type was changed: ...`**
-  (`other_version`). Read it with `load_as`.
+  (`other_version`). When it is an older one that you know, read it with `load_as`.
 - **`what was kept here is damaged, and cannot be read any more`** (`damaged`). `claim`
   starts anew, with nothing saved.
 - **`this place does not fit on the device, or the device is not open`** (`no_room`). Open
-  the chip or the card first, if its driver has an `open`.
+  the chip or the card first, if its driver has an `open`. Or the value is too large for
+  the place.
 
-The device's own failures come as it throws them, `not connected` or `I/O failure`. A
-result such as `canceled`, which the device returns, is thrown here too, so there is
-nothing that a program can overlook.
+These four come again when you try again. The device's own failures come as it throws
+them, `not connected` or `I/O failure`, and `out_of_space` when there is no memory for the
+call. A result such as `canceled`, which the device returns, is thrown here too. After one
+of these a second try can help. Do not try for ever: in flash each save that fails counts
+as broken, and wears the chip.
+
+Some disks and chips answer a read of what a power cut left half written with a failure.
+Then every call says `I/O failure`, and only `claim` helps, which empties the place.
 
 What no error tells you:
 
-- **In flash, four broken saves in a row can lose the settings.** A cut during a save, and
-  during the two after it, loses nothing: we tried every order of them, on a model of the
-  cells. No real chip has been cut yet. A save that returns starts the count again. On
-  blocks we broke up to three in a row, and lost nothing either.
+- **In flash, four broken saves in a row can lose the settings.** Three do not: after a
+  cut during a save, and during the two after it, the settings are there. We tried every
+  order of those, on a model of the cells. No real chip has been cut yet. A save that
+  returns starts the count again. On blocks we broke up to three in a row, and lost
+  nothing either.
 - **A save that was cut may have worked.** The next start can find the new settings,
   though the program never heard of it, or the old ones. It can even find the new ones
-  once and the old ones after another cut.
+  once and the old ones at the start after that. For a temperature that is no harm. Where
+  a number must never come twice, save the next one, and use it when `save` has returned.
 - **The very first save has nothing to fall back on.** If the power goes in it, the next
-  start may find a place that looks like somebody else's. So save once where the device is
-  made.
+  start may find a place that looks like somebody else's, and it takes a `claim` to go on.
+  So save once where the device is made.
 - **Some chips damage the whole page of 256 bytes that they were writing.** This library
   counts on it. If your chip lives inside a microcontroller and its erase units are
-  smaller than 4096 bytes, nothing fits; `.page = 32` makes room, if the data sheet says
-  that a cut damages only what was being written.
+  smaller than 4096 bytes, nothing fits. `.page = 32`, beside `.name`, makes room, if the
+  data sheet says that a cut damages only what was being written.
+- **The medium can lose a copy.** There are two, of the last two saves. If the newer one
+  goes bad, `load` gives the older one, and if there was only one, nothing.
 - **What you load is as good as the medium.** The checksum finds accidents, and nobody who
   writes to the card on purpose. Check that a number is in its range before you turn a
   motor by it.
@@ -282,14 +300,14 @@ What no error tells you:
 ## What it costs
 
 A save in flash erases one of the two units, and a unit wears out. Look in the chip's data
-sheet for how many erases it stands. If it is 100,000, the two last for more than 20 years
-with a save every hour, and for 139 days with one every minute. Saving the value that is
-there already costs nothing, but for the first save after a start, which always writes. So
-a sensor that wakes, saves and sleeps should compare first with what it loaded, and save
-only what is new.
+sheet for how many erases it stands. If it is 100,000, the two last for 200,000 saves:
+more than 20 years with one every hour, and 139 days with one every minute. Saving the
+value that is there already costs nothing, but for the first save after a start, which
+always writes. So a sensor that wakes, saves and sleeps should compare first with what it
+loaded, and save only what is new.
 
-In flash with erase units of 4096 bytes a value has at most 1728 bytes, and on
-blocks 4032.
+In flash with erase units of 4096 bytes a value has at most 1728 bytes, or 3744 with
+`.page = 32`. On blocks it has at most 4032, or more with a larger `.room`.
 
 Each call takes 4096 bytes from the page heap, or what a larger value needs, and gives
 them back when it ends. A `save` in the first program has a coroutine frame of 3432 bytes
@@ -298,12 +316,15 @@ come on top. Nothing is held between two calls.
 
 ## Testing your program
 
-The chip in the first program is for that. `chip.cut_at(n)` cuts the power in the middle
-of a save, for `n` from 0 on, `chip.power_on()` starts again, and
-`.unspecified = vtr::flash::unspecified_reads::settle_at_start` in its options makes half
-written cells as treacherous as we know how to. For blocks there is
-`vtr::block::memory_device`, whose power can go at each write. Make a new `value` after
-each start, as your program would.
+The chip in the first program is for that. `chip.cut_at(n)` cuts the power after `n` more
+steps. Each page written and each unit erased is two, for a cut while it runs and one
+right after it, and a read is none. Try each `n` from 0 on until `chip.powered()` is still
+true after the save; `chip.power_on()` starts again. With
+`{.damage = vtr::flash::cut_damage::whole_page, .unspecified =
+vtr::flash::unspecified_reads::settle_at_start}` as the last argument of the chip, a cut
+does the worst that we know of. For blocks
+there is `vtr::block::memory_device`, whose power can go at each write. Make a new `value`
+after each start, as your program would.
 
 Neither chip nor disk forgets, so run your test on a used one as well.
 

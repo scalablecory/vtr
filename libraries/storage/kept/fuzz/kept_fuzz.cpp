@@ -21,13 +21,11 @@ void require(bool holds) {
     __builtin_trap();
 }
 
-// The checksum of the copy at `at`, and of the marks where a copy of its size has them.
-void put_right(std::span<std::byte> area) {
-  const std::uint32_t size = load_le32(area.data() + 12);
-  if (size > area.size() - 64)
+// The copy's checksum, and those of the marks where a copy of its size has them.
+void put_all_right(std::span<std::byte> area) {
+  if (!put_right(area))
     return;
-  const std::uint32_t check = crc32(area.subspan(12, 52 + size));
-  store_le32(area.data() + 8, check);
+  const std::uint32_t check = load_le32(area.data() + 8), size = load_le32(area.data() + 12);
   for (std::size_t at = (64 + size + 255) / 256 * 256; at + 32 <= area.size(); at += 256) {
     if (area[at] != std::byte{'v'})
       break;
@@ -45,7 +43,7 @@ void one_input(Medium& medium, std::uint8_t how, std::span<const std::byte> inpu
   medium.put(area, input.subspan(half, std::min(input.size() - half, area)));
   if (how & 2)
     for (const std::size_t at : {Medium::first, Medium::first + area})
-      put_right(std::span(medium.bytes).subspan(at, area));
+      put_all_right(std::span(medium.bytes).subspan(at, area));
 
   auto kept = medium.template place<value_type>("fuzz", how & 4 ? 2 : 1);
   const auto before = medium.all();

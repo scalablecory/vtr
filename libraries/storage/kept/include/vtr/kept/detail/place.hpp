@@ -199,11 +199,14 @@ task<void> place<Medium>::look(unsigned area, std::span<const std::byte> wanted,
   const std::uint64_t first = head_bytes + wanted.size();
   co_await read(area, 0, first, memory);
   const read_head found = parse_head(memory.bytes(), name_);
-  out.whose = found.whose;
-  if (!found.it || !holds(found.it->size))
+  if (found.whose == owner::stranger)
     co_return;
-  out.it = *found.it;
-  const std::uint64_t all = std::uint64_t{head_bytes} + out.it.size;
+  // What a copy that is not whole says of its owner: our name is ours, another one is nobody's.
+  out.whose = found.whose == owner::other ? owner::stranger : owner::us;
+  const std::uint64_t all = std::uint64_t{head_bytes} + found.it.size;
+  if (found.whose == owner::us ? !found.sound || !holds(found.it.size) : all > medium_.area_bytes())
+    co_return;
+  out.it = found.it;
   const std::size_t here = static_cast<std::size_t>(std::min<std::uint64_t>(all, memory.size()));
   std::uint32_t check = start_check(memory.bytes().first(here));
   out.same = out.it.size == wanted.size() &&
@@ -216,6 +219,9 @@ task<void> place<Medium>::look(unsigned area, std::span<const std::byte> wanted,
     at += piece;
   }
   if (crc32_final(check) != out.it.check)
+    co_return;
+  out.whose = found.whose;
+  if (out.whose != owner::us)
     co_return;
   if constexpr (Medium::is_flash)
     co_await look_at_marks(area, memory, out);
@@ -251,7 +257,8 @@ template <class Medium>
 int place<Medium>::usable(const view& seen) {
   if (seen.any(owner::newer))
     vtr::raise<vtr::state_conflict>(error::other_version);
-  if (!seen.any(owner::us) && !seen.blank)
+  // Another program's whole copy beside one of ours: its place overlaps this one.
+  if (seen.any(owner::other) || (!seen.any(owner::us) && !seen.blank))
     vtr::raise<vtr::state_conflict>(error::foreign);
   const int now = seen.in_force();
   // One broken copy alone is a first save that did not end. Two mean that there was a value.
@@ -279,11 +286,14 @@ task<void> place<Medium>::confirm(unsigned area, lease& memory, sight& copy) {
       ++copy.last_mark;
     }
   } else {
-    const std::uint64_t all = behind(copy.it.size);
-    for (std::uint64_t at = 0; at < all; at += memory.capacity()) {
-      co_await read(area, at, std::min<std::uint64_t>(all - at, memory.capacity()), memory);
-      co_await medium_.write(area, at, memory);
-    }
+    const std::size_t all = static_cast<std::size_t>(behind(copy.it.size));
+    if (all > memory.capacity()) // an older version's value can be longer
+      memory = take_pages(static_cast<std::size_t>(round_up(all, alloc::page_bytes)));
+    co_await read(area, 0, all, memory);
+    // What is written over the only good copy is looked at once more.
+    if (crc32_final(start_check(memory.bytes().first(head_bytes + copy.it.size))) != copy.it.check)
+      vtr::raise<vtr::io_failure>(errc::io_failure);
+    co_await medium_.write(area, 0, memory);
     co_await medium_.flush();
   }
 }
@@ -380,7 +390,17 @@ task<void> place<Medium>::claim(std::uint32_t version) {
   const turn mine(taken_);
   lease memory = memory_for(0);
   const copy_id sound = std::exchange(sound_, copy_id{});
-  view seen = co_await look_at_both({}, memory);
+  view seen;
+  bool readable = false;
+  try {
+    seen = co_await look_at_both({}, memory);
+    readable = true;
+  } catch (const vtr::io_failure&) {
+    // Taken for nothing: both areas are written, which cures a sector that cannot be read. A
+    // device that is gone fails there again.
+  }
+  if (!readable)
+    memory = memory_for(0); // the device kept the other one
   int now = seen.in_force();
   if (now >= 0 && seen.area[static_cast<unsigned>(now)].rank > last_rank_to_save_over)
     now = -1; // both areas are written, and the count starts again

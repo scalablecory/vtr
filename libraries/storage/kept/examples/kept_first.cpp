@@ -37,7 +37,7 @@ int main() {
   vtr::flash::memory_device chip(loop, cells, states);
 
   vtr::exec::run(loop, thermostat(chip, 19), world);
-  chip.cut_at(4); // while it writes the new settings
+  chip.cut_at(4); // in the middle of the next save
   vtr::exec::run(loop, thermostat(chip, 21), world);
   chip.power_on();
   vtr::exec::run(loop, thermostat(chip, 22), world);

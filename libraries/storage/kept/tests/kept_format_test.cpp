@@ -26,25 +26,25 @@ std::vector<std::byte> bytes_of(std::string_view hex) {
 }
 
 // {19, 22}, saved as version 7 of "thermostat" with rank 3.
-constexpr std::string_view copy_3 = "76 74 72 6b 65 70 74 01 e9 bb 1d cc 08 00 00 00 "
+constexpr std::string_view copy_3 = "76 74 72 6b 65 70 74 01 e8 0a 1f 69 08 00 00 00 "
                                     "03 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 "
                                     "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
                                     "13 00 00 00 16 00 00 00 ";
-constexpr std::string_view mark_3 = "76 74 72 6d 61 72 6b 01 66 29 ae 30 e9 bb 1d cc "
+constexpr std::string_view mark_3 = "76 74 72 6d 61 72 6b 01 2b 79 a9 48 e8 0a 1f 69 "
                                     "03 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
-constexpr std::string_view mark_5 = "76 74 72 6d 61 72 6b 01 82 40 3f 63 e9 bb 1d cc "
+constexpr std::string_view mark_5 = "76 74 72 6d 61 72 6b 01 cf 10 38 1b e8 0a 1f 69 "
                                     "05 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
-constexpr std::string_view mark_7 = "76 74 72 6d 61 72 6b 01 e1 65 9f e4 e9 bb 1d cc "
+constexpr std::string_view mark_7 = "76 74 72 6d 61 72 6b 01 ac 35 98 9c e8 0a 1f 69 "
                                     "07 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
 // The same with rank 6.
-constexpr std::string_view copy_6 = "76 74 72 6b 65 70 74 01 62 e7 dc a7 08 00 00 00 "
+constexpr std::string_view copy_6 = "76 74 72 6b 65 70 74 01 63 56 de 02 08 00 00 00 "
                                     "06 00 00 00 00 00 00 00 07 00 00 00 00 00 00 00 "
                                     "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                     "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 "
                                     "13 00 00 00 16 00 00 00 ";
 // Claimed, rank 3.
-constexpr std::string_view claimed_3 = "76 74 72 6b 65 70 74 01 d3 73 ea d6 00 00 00 00 "
+constexpr std::string_view claimed_3 = "76 74 72 6b 65 70 74 01 2c bb b6 7d 00 00 00 00 "
                                        "03 00 00 00 00 00 00 00 07 00 00 00 01 00 00 00 "
                                        "74 68 65 72 6d 6f 73 74 61 74 00 00 00 00 00 00 "
                                        "00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 ";
@@ -143,7 +143,8 @@ namespace {
 // Whether a place on blocks that holds only these bytes, under our name, has a value in force.
 // Each one that it refuses reads as a first save that did not end.
 bool sound(std::vector<std::byte> copy) {
-  store_le32(copy.data() + 8, crc32(std::span(copy).subspan(12)));
+  copy.resize(4096); // a size that is wrong and in the area gets its checksum too
+  put_right(copy);
   disk d;
   d.put(0, copy);
   auto kept = d.place<settings>("thermostat", 7);
@@ -180,7 +181,7 @@ TEST_CASE("kept: a head whose checksum is right and whose fields make no sense i
 TEST_CASE("kept: a rank that nothing can follow is damage to a save, and claim() starts anew") {
   std::vector<std::byte> last = bytes_of(copy_3);
   store_le64(last.data() + 16, (std::uint64_t{1} << 62) - 6);
-  store_le32(last.data() + 8, crc32(std::span(last).subspan(12)));
+  CHECK(put_right(last));
   disk d;
   d.put(disk::area, last);
   auto kept = d.place<settings>("thermostat", 7);
@@ -195,7 +196,7 @@ TEST_CASE("kept: a rank that nothing can follow is damage to a save, and claim()
   CHECK_EQ(d.run(kept.load_or({})).value.celsius, 1);
 
   store_le64(last.data() + 16, (std::uint64_t{1} << 62) - 7); // one below it is saved over
-  store_le32(last.data() + 8, crc32(std::span(last).subspan(12)));
+  CHECK(put_right(last));
   disk e;
   e.put(disk::area, last);
   auto below = e.place<settings>("thermostat", 7);

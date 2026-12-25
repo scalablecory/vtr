@@ -5,6 +5,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # One value that a program keeps on blocks or in raw flash (decision 0245). Header-only.
 vtr_library(NAME kept KIND portable HEADER_ONLY DEPS core allocators buffer coro async-io flash)
 vtr_test(NAME kept_test SOURCES tests/kept_test.cpp tests/kept_format_test.cpp
+    tests/kept_damage_test.cpp
   DEPS kept block flash simulation)
 vtr_test(NAME kept_power_test SOURCES tests/kept_power_test.cpp DEPS kept block flash simulation)
 vtr_test(NAME kept_refused_test SOURCES tests/kept_refused_test.cpp

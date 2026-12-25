@@ -25,6 +25,7 @@ with tempfile.TemporaryDirectory() as folder:
     play('game.img', '--new')
     play('game.img', '700')
     play('game.img', '900')
+    play('game.img', '300')
     play('game.img', '1200')
     play('small.img', '5')
     play('nowhere.img', '5')

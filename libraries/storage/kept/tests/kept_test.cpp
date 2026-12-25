@@ -253,17 +253,19 @@ TEST_CASE("kept: a copy in a later format is refused, not taken for a stranger's
     auto kept = medium.template place<settings>();
     CHECK(medium.run(kept.claim()).kind == thrown::none);
     CHECK(medium.run(kept.save({.celsius = 30})).kind == thrown::none);
+    const auto make = [&](std::size_t area, std::byte format) {
+      const auto copy = std::span(medium.bytes).subspan(fixture::first + area, fixture::area);
+      copy[7] = format;
+      CHECK(put_right(copy));
+    };
     for (const std::size_t area : {std::size_t{0}, fixture::area}) {
-      auto& last = medium.bytes[fixture::first + area + 7];
-      if (medium.bytes[fixture::first + area] != std::byte{'v'})
-        continue;
-      last = std::byte{2};
+      make(area, std::byte{2});
       CHECK(medium.run(kept.load()).why == kept::error::other_version);
       CHECK(medium.run(kept.save({.celsius = 1})).why == kept::error::other_version);
-      last = std::byte{1};
+      make(area, std::byte{1});
     }
     for (const std::size_t area : {std::size_t{0}, fixture::area})
-      medium.bytes[fixture::first + area + 7] = std::byte{2};
+      make(area, std::byte{2});
     CHECK(medium.run(kept.claim()).kind == thrown::none);
     CHECK(medium.run(kept.save({.celsius = 1})).kind == thrown::none);
     CHECK_EQ(medium.run(kept.load_or({})).value.celsius, 1);

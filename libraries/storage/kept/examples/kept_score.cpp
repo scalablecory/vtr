@@ -1,6 +1,6 @@
 // Keeps a game's best score in a file or a disk image, on its blocks 100 to 115:
 //   kept_score game.img --new     makes these blocks the game's, whatever is on them
-//   kept_score game.img 700       saves a score, and shows the one before
+//   kept_score game.img 700       shows the best score, and saves this one if it is better
 #include <charconv>
 #include <cstdint>
 #include <cstdio>
@@ -30,8 +30,9 @@ vtr::task<int> play(vtr::io::block_device auto& disk, std::string_view what) {
       co_return 2;
     }
     const score before = co_await best.load_or(score{});
-    co_await best.save(now);
-    std::printf("the score was %u\n", before.points);
+    if (now.points > before.points)
+      co_await best.save(now);
+    std::printf("the best score was %u\n", before.points);
     co_return 0;
   } catch (const vtr::failure& e) {
     std::printf("not saved: %s\n", e.what());

@@ -1141,6 +1141,9 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - "Many keys, a log" breaks 4: wanted `kept::log<entry> box(chip, {.name = "rides"});`.
       - [ ] The promise in flash rests on a model of half written cells. Cut the power of a real
             chip (a phase with hardware).
+      - [ ] A medium that answers a read of a half written copy with a failure stops `load()`
+            and `save()` until `claim()`, which loses the good copy beside it. Using that copy
+            would hide that a newer one may be lost: decide which, for disks first.
       - [ ] The guides of `flash` and `block` still teach a store of their own (`settings.hpp`,
             `scores.hpp`), which decision 0245 wants gone, and point to `kept` meanwhile. Their
             first programs need another task: the log, and a power cut in a reader's own code.

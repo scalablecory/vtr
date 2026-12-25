@@ -16,7 +16,7 @@ PAGE = 256  # a copy and each mark start one
 def copy(rank, value, empty=False, version=1):
     rest = struct.pack("<IQII", len(value), rank, version, int(empty))
     rest += b"fuzz".ljust(32, b"\0") + value
-    return b"vtrkept\1" + struct.pack("<I", zlib.crc32(rest)) + rest
+    return b"vtrkept\1" + struct.pack("<I", zlib.crc32(b"\1" + rest)) + rest
 
 
 def mark(of, rank):

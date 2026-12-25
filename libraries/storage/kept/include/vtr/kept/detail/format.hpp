@@ -37,45 +37,50 @@ inline constexpr std::uint64_t highest_rank = std::uint64_t{1} << 62;
 
 // What a head says about a copy.
 struct head {
-  std::uint32_t check = 0; // CRC-32 of the head behind it and of the value
+  std::uint32_t check = 0; // CRC-32 of the format's number, the head behind it and the value
   std::uint32_t size = 0;  // of the value, in bytes
   std::uint64_t rank = 0;  // the copy with the higher one is in force
   std::uint32_t version = 0;
   bool empty = false; // claimed, and nothing was saved yet
 };
 
-// Whose bytes stand where a copy may be. `newer`: this program's, in a later format.
-enum class owner : std::uint8_t { stranger, newer, us };
+// Whose bytes stand where a copy may be. `other`: a program's with another name. `newer`: this
+// program's, in a later format.
+enum class owner : std::uint8_t { stranger, other, newer, us };
 
 struct read_head {
   owner whose = owner::stranger;
-  std::optional<head> it; // with `us`, unless its fields make no sense; not yet checked
+  bool sound = false; // with `us`: the fields make sense
+  head it;            // `check` and `size` in each format, the others with `us`
 };
 
-// `bytes`: at least head_bytes. The caller compares `check` with check_of() once it has the
-// value.
+// `bytes`: at least head_bytes. What it says holds once the caller has compared `check` with
+// the bytes: a write that was cut can leave any head behind.
 constexpr read_head parse_head(std::span<const std::byte> bytes, const name_field& name) noexcept {
   const std::byte* p = bytes.data();
-  if (!std::ranges::equal(bytes.first(7), std::span(head_signature).first(7)) ||
-      !std::ranges::equal(bytes.subspan(32, name_bytes), name))
+  if (!std::ranges::equal(bytes.first(7), std::span(head_signature).first(7)))
     return {};
-  if (bytes[7] != head_signature[7])
-    return {.whose = owner::newer, .it = {}};
-  const head found{.check = load_le32(p + 8),
-                   .size = load_le32(p + 12),
-                   .rank = load_le64(p + 16),
-                   .version = load_le32(p + 24),
-                   .empty = load_le32(p + 28) == 1};
-  if (found.rank == 0 || found.rank > highest_rank || load_le32(p + 28) > 1 ||
-      found.empty != (found.size == 0))
-    return {.whose = owner::us, .it = {}};
-  return {.whose = owner::us, .it = found};
+  read_head found{.whose = owner::us,
+                  .sound = false,
+                  .it = {.check = load_le32(p + 8),
+                         .size = load_le32(p + 12),
+                         .rank = load_le64(p + 16),
+                         .version = load_le32(p + 24),
+                         .empty = load_le32(p + 28) == 1}};
+  if (!std::ranges::equal(bytes.subspan(32, name_bytes), name))
+    found.whose = owner::other;
+  else if (bytes[7] != head_signature[7])
+    found.whose = owner::newer;
+  found.sound = found.it.rank != 0 && found.it.rank <= highest_rank && load_le32(p + 28) <= 1 &&
+                found.it.empty == (found.it.size == 0);
+  return found;
 }
 
 // The CRC-32 of a copy, from its first piece (the head and what follows it); further pieces of
-// the value go through crc32_update, and the last result through crc32_final.
+// the value go through crc32_update, and the last result through crc32_final. The format's
+// number is in it, so that a broken copy does not pass for one of a later format.
 constexpr std::uint32_t start_check(std::span<const std::byte> first) noexcept {
-  return crc32_update(crc32_init, first.subspan(12));
+  return crc32_update(crc32_update(crc32_init, first.subspan(7, 1)), first.subspan(12));
 }
 
 // Writes the head for `value` at the start of `out`, and the value behind it; the head's check

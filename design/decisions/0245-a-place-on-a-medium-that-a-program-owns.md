@@ -92,6 +92,9 @@ Read on 2026-12-24; nothing is copied.
   - on flash alone, both units all ones, as on a new chip. A block of zeros is no such
     sign: files have many.
 
+  A place with a whole copy of another name beside one of its own is `foreign` as well: two
+  places overlap there, and the next save would erase the neighbour's.
+
   What a power cut leaves of the very first save, or of a `claim()`, may be `foreign` too,
   since nothing on the medium tells it from somebody else's data. It takes another
   `claim()`, so a device that nobody can reach later gets its first save where it is made.
@@ -138,7 +141,9 @@ Read on 2026-12-24; nothing is copied.
 - **4. What `load()` gives**: the newest complete copy; nothing for a place that was
   claimed, or a chip that is blank, and never saved. A value whose save did not return may
   be seen, and the one before it again after a second cut. A copy that cannot be read is a
-  failure, not an old value: it may be the newest.
+  failure, not an old value: it may be the newest. Only `claim()` goes on then. It is an
+  open question for disks that answer a half written sector with a failure, since the good
+  copy beside it is lost by that.
 - **5. A changed `T` is a new version.** `load()` of another version fails with
   `other_version`, and so does `save()`. `load_as<Old>(version)` reads it, and what has
   been read may then be replaced. Without that rule a program that was put back to an
