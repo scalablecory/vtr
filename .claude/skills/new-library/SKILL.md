@@ -107,6 +107,9 @@ tools/check.py gate <name> --only standalone      # builds the library on its ow
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks
 ```
 Run early, with the first tests, not first at the gate:
+- `tools/check.py gate <name> --only release` on the skeleton, before the tests. The first
+  program built with a new header is its example, and a new public template gets a line in
+  a freestanding probe (`tests/freestanding/`) in the same commit;
 - `check_release.py --only <name>` as soon as the README is written: it names what the
   release step will refuse (every library needs a `vtr_benchmark` and a `vtr_example`);
 - `tools/check.py gate <name> --only standalone`: it has no build type, so it compiles at
