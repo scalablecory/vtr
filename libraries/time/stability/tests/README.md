@@ -9,17 +9,19 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
 and `left_alone` equals `holdover`, on records without a hole; with 48 holes in 3000
 readings (39 in 1500) they equal their definitions, written straight into the test. How
 often the range held the true deviation, which is known for these three kinds of noise, in
-1000 records each (linux-gcc):
+20,000 records each (linux-gcc, once; 0.3 points either way are chance):
 
 | | 400 readings: over 1, 10, 100 | 5000 readings: over 1, 10, 100 |
 |---|---|---|
-| each reading jitters | 94.0%, 97.4%, 100% | 94.4%, 95.6%, 98.0% |
-| the rate jitters | 94.4%, 95.5%, 99.3% | 95.8%, 93.9%, 95.7% |
-| the rate walks | 96.6%, 95.3%, 96.8% | 97.4%, 93.7%, 94.9% |
+| each reading jitters | 94.5%, 97.9%, 100% | 95.2%, 95.4%, 97.8% |
+| the rate jitters | 95.2%, 96.5%, 99.1% | 95.1%, 95.0%, 96.1% |
+| the rate walks | 96.1%, 95.2%, 96.8% | 96.4%, 95.0%, 94.8% |
 
-1.4 points either way are the chance of 1000 records. Two standard deviations are taken
-off the exponent that is found: without that, the range over 100 of 5000 readings held
-92.0% for a rate that jitters.
+So the first cell is half a point under 19 in 20: a jitter over the shortest span, from
+400 readings. The test counts 1000 records, where 1.4 points are chance, and wants 93%. It
+makes its own normal numbers, so that every platform counts the same records. Two standard
+deviations are taken off the exponent that is found: without that, the range over 100 of
+5000 readings held 92.0% for a rate that jitters, of 1000.
 
 ## stability_test
 

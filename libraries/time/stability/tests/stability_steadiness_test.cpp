@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <random>
 #include <vector>
@@ -165,15 +166,28 @@ double truly(noise kind, double m) { // over m seconds, of 1 ns each second
   }
 }
 
+// Normal numbers by Box and Muller: std::normal_distribution gives others in each library.
+class normal_numbers {
+public:
+  explicit normal_numbers(unsigned seed) : bits_(seed) {}
+  double operator()() {
+    const double far = std::sqrt(-2 * std::log(uniform()));
+    return far * std::cos(2 * std::numbers::pi * uniform());
+  }
+
+private:
+  double uniform() { return (static_cast<double>(bits_()) + 0.5) * 0x1p-32; }
+  std::mt19937 bits_;
+};
+
 std::array<double, 3> share_inside(noise kind, int records, int length, double offset) {
-  std::mt19937 bits(static_cast<unsigned>(kind) + 1);
-  std::normal_distribution<double> normal;
+  normal_numbers normal(static_cast<unsigned>(kind) + 1);
   std::array<int, 3> inside{};
   for (int r = 0; r < records; ++r) {
     stability::steadiness<100> clock(each_second);
     double phase = 0, rate = 0;
     for (int i = 0; i < length; ++i) {
-      const double w = normal(bits) * 1e-9;
+      const double w = normal() * 1e-9;
       double off = w;
       if (kind == noise::steps)
         off = phase += w;
