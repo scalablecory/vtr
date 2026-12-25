@@ -203,6 +203,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
   tree in each defect batch. I60 asks the same of a fuzz corpus. (From the fat-create
   self-review, 2026-12-24.) `probe.py --at REV FILE` does it for a scratch program: five
   such builds by hand in `exfat-defects`, and asked for by `usb-frames` as well.
+- [ ] **A67.** `mutate.py --build-only N OUT` leaves the program built from entry N's mutant,
+  to look for an input that tells it from the original: done three times by hand. (From the
+  theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **A66.** `mutate.py` says when a mutant died only by its test's timeout: "killed" hides
   that the test has no bound of its own. `kernel_bcm_demo` waits so, and costs 175 s at each
   run of its mutant: give it a bound. (From the 12m setup-again self-review, 2026-12-24.)
@@ -637,6 +640,10 @@ Done:
 - [ ] **C65.** `check.py gate`'s last line tells a run whose only failures are skips (a tool
   that this machine lacks, `exfatprogs` on the PC) from one with a real failure. It still
   fails. (From the exfat-defects self-review, 2026-12-24.)
+- [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
+  not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
+  tests and said ok, since a test's command named its file inside one word
+  (`--mount /x.wasm=PATH`). (From the theme and WebAssembly self-review, 2026-12-24.)
 - [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
   (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
   2026-12-24.)

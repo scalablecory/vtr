@@ -65,7 +65,11 @@ Since a596484f9:
   fetched and merged once more directly before the closing gate; a decision record's promises
   are read against the diff before its Evidence is written; an old mutation entry is run
   again when its function or its killing test changed in behaviour, not for a comment. For
-  `tests.md`: a test that uses today's clock names the date on which it ends.
+  `tests.md`: a test that uses today's clock names the date on which it ends; what shows that
+  start-up code ran is `volatile`, since the compiler may run a constructor itself, and has a
+  mutant without the start-up call; a benchmark below 0.3 ns for each operation counts as
+  empty until its loop has been read. For `new-library`: `gate NAME --only release` on the
+  skeleton, before the tests.
 - **The buses in one line for each thing** (decision 0243): `i2c::chip_at`,
   `read_register<2>`, `spi::command`, `gpio::button`, `pwm::pulse`, `adc::read_volts`, and
   `vtr/core/bytes.hpp` for numbers in bytes of either order. `serial-bus` transfers are
