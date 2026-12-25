@@ -1,6 +1,6 @@
 # 0248: An address, a name and the neighbors in a line each
 
-- Status: proposed
+- Status: auto-accepted (implemented before the owner could accept it, 2026-12-24)
 - Date: 2026-12-24
 - Phase: 12m (batch 5)
 - Governs: `hal/linux/dns-linux/`, `libraries/io/async-io/`, `libraries/net/dhcp/`,

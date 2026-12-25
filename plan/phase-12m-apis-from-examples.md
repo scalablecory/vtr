@@ -2415,6 +2415,7 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - "It needs a kernel with IPv6" breaks 4: wanted IPv4 sockets where there are none for
         IPv6, as in some containers.
       - [ ] Not tested: a kernel without IPv6.
+      - [ ] Numbers from a quiet machine: `dns_linux_bench`.
       - Holds 1: a line to make, and one for a lookup.
       - Holds 2: each outcome has a text, and a file that cannot be read an exception that
         names it.
