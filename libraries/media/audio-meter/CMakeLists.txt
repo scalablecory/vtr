@@ -6,6 +6,9 @@ vtr_library(NAME audio-meter KIND portable HEADER_ONLY
 vtr_test(NAME audio_meter_test SOURCES tests/test.cpp DEPS audio-meter)
 vtr_test(NAME audio_meter_loudness_test SOURCES tests/audio_meter_loudness_test.cpp
   DEPS audio-meter)
+if(CMAKE_CROSSCOMPILING_EMULATOR AND TARGET audio_meter_loudness_test) # within the minute
+  target_compile_definitions(audio_meter_loudness_test PRIVATE AUDIO_METER_TESTS_EMULATED)
+endif()
 vtr_test(NAME audio_meter_peak_test SOURCES tests/audio_meter_peak_test.cpp DEPS audio-meter)
 vtr_fuzz(NAME audio_meter_fuzz SOURCES fuzz/audio_meter_fuzz.cpp DEPS audio-meter
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)

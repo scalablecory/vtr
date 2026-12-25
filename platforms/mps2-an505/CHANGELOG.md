@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## 0.1.0 (unreleased)
 
+- `cm_gpsdo_second` with `cm_gpsdo_second_qemu`: the instructions and the stack of a second
+  of `gpsdo`'s clocks.
 - `platform::interrupt_source`, `cortex_m`'s, whose `wait` opens its line (decision 0237);
   the demos no longer call `enable_line`.
 - `cm_setup_twice_qemu` and `cm_setup_lines_qemu`: what `cortex_m::setup` refuses.

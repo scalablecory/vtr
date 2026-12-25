@@ -14,6 +14,8 @@
 #include <vtr/gpsdo/ensemble.hpp>
 #include <vtr/gpsdo/ensemble_clock.hpp>
 
+#include "locked_board.hpp"
+
 using namespace vtr::gpsdo;
 
 namespace {
@@ -72,18 +74,46 @@ BENCHMARK("gpsdo: code-density add (one uncorrelated edge)", n) {
     vtr::bench::do_not_optimize(c.add(static_cast<std::uint32_t>((i * 7919u) % 100'000u)));
 }
 
-BENCHMARK("gpsdo: discipline update (one PPS second)", n) {
-  discipline_config c;
-  c.ocxo = {0.0, 1e-24, 1e-30, 1e-44};
-  c.measurement_variance = 9e-18;
-  discipline d(c);
-  double phase = 0;
-  for (std::uint64_t i = 0; i < n; ++i) {
-    const auto out = d.update(phase_sample{true, static_cast<std::int64_t>(i), phase});
-    d.applied(out.request);
-    phase += 1e-12;
-    vtr::bench::do_not_optimize(out);
+namespace {
+// A loop that has the lock: the oscillator takes each steering at once, and every pulse is
+// off by up to 4 ns.
+class locked_loop {
+public:
+  locked_loop() {
+    for (int i = 0; i < 4000; ++i)
+      second();
+    VTR_ASSERT(locked());
   }
+  discipline_output second() {
+    phase_ += frequency_;
+    ++second_;
+    const double off = static_cast<double>(second_ * 7 % 5 - 2) * 2e-9;
+    const auto out = loop_.update(phase_sample{true, second_, phase_ + off});
+    loop_.applied(out.request);
+    frequency_ += out.request;
+    return out;
+  }
+  bool locked() const { return loop_.current_mode() == mode::lock; }
+
+private:
+  static discipline_config config() {
+    discipline_config c;
+    c.ocxo = {0.0, 1e-24, 1e-30, 1e-44};
+    c.measurement_variance = 9e-18;
+    return c;
+  }
+  discipline loop_{config()};
+  double phase_ = 0;
+  double frequency_ = 2e-8; // the oscillator's own, and the steering
+  std::int64_t second_ = 0;
+};
+} // namespace
+
+BENCHMARK("gpsdo: discipline update (one PPS second, locked)", n) {
+  static locked_loop loop;
+  for (std::uint64_t i = 0; i < n; ++i)
+    vtr::bench::do_not_optimize(loop.second());
+  VTR_ASSERT(loop.locked());
 }
 
 BENCHMARK("gpsdo: ensemble update (two measurements)", n) {
@@ -145,45 +175,8 @@ BENCHMARK("gpsdo: characterizer add (7 members, 28 pairs, 8 taus)", n) {
   }
 }
 
-namespace {
 namespace timebase = vtr::timebase;
-
-// A board of which the clock has the lock: the quartz runs as the DAC pulls it, and every
-// pulse is caught a count or two off.
-class locked_board {
-public:
-  locked_board() {
-    for (int i = 0; i < 4000; ++i)
-      clock_.second(next(), [this](std::int64_t code) { dac_ = code; });
-    VTR_ASSERT(clock_.status().mode == mode::lock);
-  }
-  clock_reading next() {
-    const double pull = (static_cast<double>(dac_) - 32767.5) / 32767.5 * 1e-7;
-    counts_ += 240e6 * (1 + pull + 2e-8); // the quartz itself is 20 parts in 10^9 fast
-    ++second_;
-    return {.caught = caught(0), .name = timebase::instant::from_seconds(second_)};
-  }
-  // The count at a member's pulse of this second.
-  std::uint64_t caught(std::int64_t member) const {
-    const std::int64_t off = (second_ * 7 + member * 3) % 5 - 2;
-    return static_cast<std::uint64_t>(static_cast<std::int64_t>(counts_) + off) & 0xffff'ffff;
-  }
-  void run(const clock_reading& seen) {
-    clock_.second(seen, [this](std::int64_t code) { dac_ = code; });
-  }
-  const vtr::gpsdo::clock& own() const { return clock_; }
-
-private:
-  vtr::gpsdo::clock clock_{
-      {.quartz = quartz::ovenized,
-       .receiver = {.jitter = timebase::ns(5)},
-       .timer_hz = 240'000'000,
-       .knob = {.lowest = 0, .highest = 65535, .pull = timebase::per_million(0.1)}}};
-  std::int64_t dac_ = 32768;
-  double counts_ = 0;
-  std::int64_t second_ = 1'000'000;
-};
-} // namespace
+using testing::locked_board;
 
 BENCHMARK("gpsdo: clock, one second", n) {
   static locked_board board;
