@@ -12,6 +12,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (`examples/http3_connection.cpp`, which replaces examples/hello.cpp as the footprint
   gate's program). The per-test evidence moved from the README's Verification to
   `tests/README.md`.
+- Known hazard named: a refused 503 that cannot be sent holds its request (its record and
+  arena until the connection ends), found by the guide's reader; open in phase 11.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

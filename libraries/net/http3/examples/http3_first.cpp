@@ -1,5 +1,6 @@
-// A weather station (station.hpp) served over HTTP/3: QUIC on an io_uring UDP socket, TLS 1.3
-// with the certificate and key you give it, and http's streaming handler on each request.
+// A weather station (station.hpp) served over HTTP/3 on the loopback address: QUIC on an
+// io_uring UDP socket, TLS 1.3 with the certificate and key you give it, and http's
+// streaming handler on each request.
 // Usage: http3_first CHAIN.pem KEY [PORT] (KEY: the P-256 private key's 32 bytes; PORT 0: any
 // free one; 8443 if not given); ends with Ctrl-C. Try:
 //   curl --http3-only --cacert CHAIN.pem https://localhost:8443/reading
@@ -34,7 +35,9 @@ using udp_socket = vtr::uring::legacy::udp_socket;
 // guide: slots
 // What one QUIC connection holds while it lives: 16 streams (a client's 8 requests, its
 // control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
-// data per level, 64 packets in flight; and the TLS session of its handshake.
+// data per level (the certificate chain must fit in it), 64 packets in flight; and the TLS
+// session of its handshake. A slot whose client vanished is free again after QUIC's idle
+// timeout (30 s).
 struct slot {
   quic::connection_storage<16, 8192, 4096, 64> storage;
   quic::connection connection{storage.memory()};

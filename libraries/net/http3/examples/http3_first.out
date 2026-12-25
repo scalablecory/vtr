@@ -16,6 +16,8 @@ GET /log?rows=1000000 and /reading at once, on one connection
 GET /log?rows=many
   404
 POST /reading
-  405 allow: GET
+  405 allow: GET, HEAD
+HEAD /log?rows=1000000
+  3 200 text/csv 0 bytes
 GET /reading, not trusting the authority
   curl exit 60: certificate refused

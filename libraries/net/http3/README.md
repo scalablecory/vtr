@@ -138,11 +138,24 @@ coroutines; `server` has one frame per running awaited or streaming request (the
 handler's own frames beside it) and a session record per QUIC connection, both on the
 heap.
 
+`server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout`
+30 s. Measured on the usage guide's first program (`examples/http3_first.cpp`, with
+`tools/frames/frames.py list` and `sizeof`): a streaming request's task frame is 800 bytes
+with GCC 14 and each `response_stream::write` a frame of 272 bytes from the default frame
+pool; with Clang 20 the task's frame is 1744 bytes, the handler's and its writes' frames
+elided into it. One connection slot of that program (a `connection_storage<16, 8192,
+4096, 64>`, its `quic::connection` and the TLS session) is 367,856 bytes with GCC 14.
+
 ## Known hazards
 
-None known: every input the tests and the fuzz target reach is refused with its code or
-answered, the heap's refusal at each take is a bounded outcome, and nothing waits on
-memory.
+- **A refused 503 that cannot be sent holds its request.** When `server` refuses a request
+  at its start (no memory for its run record, no response buffer, no task frame) and the
+  heap then refuses the 503's output too, the stream is reset but the request's record and
+  arena stay until the QUIC connection ends (`server::refuse` releases nothing after a
+  failed `respond`). A defect, open in phase 11 under the HTTP/3 item.
+
+Every other input the tests and the fuzz target reach is refused with its code or
+answered, and nothing waits on memory.
 
 ## Not supported
 

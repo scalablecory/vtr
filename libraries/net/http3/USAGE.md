@@ -26,8 +26,9 @@ TLS 1.3, from a certificate and key on the command line:
 
 <!-- example: examples/http3_first.cpp -->
 ```cpp
-// A weather station (station.hpp) served over HTTP/3: QUIC on an io_uring UDP socket, TLS 1.3
-// with the certificate and key you give it, and http's streaming handler on each request.
+// A weather station (station.hpp) served over HTTP/3 on the loopback address: QUIC on an
+// io_uring UDP socket, TLS 1.3 with the certificate and key you give it, and http's
+// streaming handler on each request.
 // Usage: http3_first CHAIN.pem KEY [PORT] (KEY: the P-256 private key's 32 bytes; PORT 0: any
 // free one; 8443 if not given); ends with Ctrl-C. Try:
 //   curl --http3-only --cacert CHAIN.pem https://localhost:8443/reading
@@ -61,7 +62,9 @@ using udp_socket = vtr::uring::legacy::udp_socket;
 
 // What one QUIC connection holds while it lives: 16 streams (a client's 8 requests, its
 // control and QPACK streams, our three), 8 KiB each way per stream, 4 KiB of handshake
-// data per level, 64 packets in flight; and the TLS session of its handshake.
+// data per level (the certificate chain must fit in it), 64 packets in flight; and the TLS
+// session of its handshake. A slot whose client vanished is free again after QUIC's idle
+// timeout (30 s).
 struct slot {
   quic::connection_storage<16, 8192, 4096, 64> storage;
   quic::connection connection{storage.memory()};
@@ -229,13 +232,14 @@ struct station {
 
   template <class Body, class Out>
   vtr::task<void> stream(const vtr::http::request_head& request, Body&, Out& out) {
-    if (request.method != "GET") {
+    const bool head = request.method == "HEAD"; // the fields alone: the server drops a body
+    if (!head && request.method != "GET") {
       out.status = 405;
-      (void)out.add_field("allow", "GET"); // false only for a name or value HTTP refuses
+      (void)out.add_field("allow", "GET, HEAD"); // false only for a name or value HTTP refuses
       co_return;
     }
     if (request.target == "/reading") {
-      // False: the client is gone, write_timeout passed, or no response buffer was left.
+      // False: the client reset the stream or went, or no memory was left for the response.
       (void)co_await out.write("21.4 C, 48 %, 1013 hPa\n");
       co_return;
     }
@@ -246,13 +250,16 @@ struct station {
       co_return;
     }
     out.content_type = "text/csv";
+    if (head)
+      co_return;
     for (std::uint64_t row = 0; row < *rows; ++row) {
       char line[48];
       const int n = std::snprintf(
           line, sizeof line, "%llu,%llu.%llu\n", static_cast<unsigned long long>(row),
           static_cast<unsigned long long>(15 + row % 10), static_cast<unsigned long long>(row % 7));
-      // Waits while a full buffer goes out (the stream's window holds it back); false once
-      // the client has reset the stream, gone, or stopped taking for `write_timeout`.
+      // Waits while the server holds more of this response than it lets wait (the client's
+      // flow control holds it back); false once the client has reset the stream or gone,
+      // has taken nothing for `write_timeout`, or no memory was left for the response.
       if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))
         co_return;
     }
@@ -284,7 +291,9 @@ GET /log?rows=1000000 and /reading at once, on one connection
 GET /log?rows=many
   404
 POST /reading
-  405 allow: GET
+  405 allow: GET, HEAD
+HEAD /log?rows=1000000
+  3 200 text/csv 0 bytes
 GET /reading, not trusting the authority
   curl exit 60: certificate refused
 ```
@@ -292,23 +301,25 @@ GET /reading, not trusting the authority
 The log of a hundred thousand rows comes back as written, byte for byte the log that
 `http2`'s guide serves. On one connection the reading, asked together with the log of a
 million rows, ends first: each request is a stream with its own flow control, and a stream
-waits only for its own bytes. A client that does not trust the certificate gets no answer
+waits only for its own bytes. HEAD gets the fields alone, without the handler writing a
+row. A client that does not trust the certificate gets no answer
 at all: curl refuses the handshake (exit 60) before a request is sent.
 
 What it costs. The four connection slots are held from the start, each 367,856 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
 its packets in flight), the connection, and the TLS session of its handshake. A fifth
-client waits while all four are taken: its first packets go unanswered and it sends them
-again, and a client whose tries run out gives up (two of ten did, when ten asked at once
-for the long log). Each request takes from `memory`'s heap a record and an arena with its
-head, and each response its queue, which a streaming write lets grow to `write_window` (32
-KiB) before it waits. Each request's handler is a coroutine whose frame (800 bytes with
-GCC 14) comes from the default frame pool, and each `out.write` a coroutine of its own
-(272 bytes); `answers` lends a buffer only to a buffered or awaited handler, or to the
-answer of a streaming one that threw. Each `out.write` is a DATA frame of its own: the
-log's 12-octet rows each carry a 2-octet frame header. How fast it is has not been
-measured in a quiet window yet: a long log over HTTP/3 took markedly longer than over
-`http2`'s cleartext TCP on a loaded machine.
+client, while all four are taken, is sent a Retry and then refused (CONNECTION_REFUSED);
+curl tries again until a slot is free or its tries run out (when ten asked at once for the
+long log, eight were served and two gave up). A client that vanishes holds its slot until
+QUIC's idle timeout (30 s). Each request takes from `memory`'s heap a record and an arena
+with its head, and each response its queue, which a streaming write lets grow to
+`write_window` (32 KiB) before it waits. Each request runs as a task whose frame comes
+from the default frame pool: 1744 bytes with Clang 20, the handler's and its writes'
+frames inside it; 800 bytes with GCC 14, beside the handler's own and a frame of 272 bytes
+for each `out.write`, taken and given back. `answers` lends a buffer only to a buffered or
+awaited handler, or to the answer of a streaming one that threw. Each `out.write` is a
+DATA frame of its own: each of the log's rows, of seven to twelve octets, carries a frame
+header of two. How fast it serves has not been measured yet, beside `http2` or alone.
 
 Link `vtr::http3` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor`, `vtr::pools`, `vtr::random-linux` and `vtr::x509`.
@@ -332,19 +343,31 @@ const bool finished = link.run_until([&] {
     h3.on_quic_event(e);
   http3::event ev;
   while (h3.poll(ev)) {
+    if (ev.kind == http3::event_kind::reset) { // the client reset a request still ours
+      h3.release(ev.stream);
+      if (count.asked && ev.stream == count.stream)
+        count.done = true;
+      continue;
+    }
     if (ev.kind != http3::event_kind::request)
-      continue; // closed, or a reset of a request already let go
+      continue; // closed: nothing more comes
     const vtr::http::request_head& head = *h3.request_head(ev.stream);
     std::printf("%.*s %.*s\n", static_cast<int>(head.method.size()), head.method.data(),
                 static_cast<int>(head.target.size()), head.target.data());
-    if (head.target == "/count") {
-      count.stream = ev.stream;
-      count.asked = true;
-      continue;
-    }
     const vtr::http::field fields[] = {{"content-type", "text/plain"}};
-    if (!h3.respond(ev.stream, 200, fields, bytes("hello over HTTP/3\n")))
-      std::puts("  not answered: the stream was reset, or no memory");
+    bool answered = false;
+    if (head.target == "/count" && !count.asked) {
+      count.stream = ev.stream;
+      count.asked = answered = true;      // answered in steps, below
+    } else if (head.target == "/count") { // one count at a time
+      answered = h3.respond(ev.stream, 503, fields, bytes("counting already\n"));
+    } else {
+      answered = h3.respond(ev.stream, 200, fields, bytes("hello over HTTP/3\n"));
+    }
+    if (!answered) { // the connection closed, or the heap refused: the request is still ours
+      std::puts("  not answered");
+      h3.release(ev.stream);
+    }
   }
   if (count.asked && !count.done)
     count.step(h3);
@@ -364,7 +387,7 @@ client's flow control lets it, so a client that stops reading stops the writer:
 // turn until `done`.
 struct counting {
   static constexpr int last = 100'000;
-  static constexpr std::size_t room = 16384; // what may wait in the stream's queue
+  static constexpr std::size_t room = 16384; // a piece is queued while less than this waits
   vtr::quic::stream_id stream = 0;
   bool asked = false;     // `stream` holds a request to answer
   int next = -1;          // the next number; -1: the head has not gone
@@ -374,7 +397,7 @@ struct counting {
   void step(http3::server_connection& h3) {
     if (next < 0) {
       const vtr::http::field fields[] = {{"content-type", "text/plain"}};
-      if (!h3.respond_head(stream, 200, fields)) { // the peer reset it, or no memory
+      if (!h3.respond_head(stream, 200, fields)) { // reset, closed, or no memory
         h3.abandon(stream);
         done = true;
         return;
@@ -414,10 +437,15 @@ the most /count left waiting for QUIC: 16986 octets
 requests 2, responses 2
 ```
 
-The queue never held more than its room and the last piece. `respond`, `respond_head` and
+The queue never held more than its room and one piece more. `respond`, `respond_head` and
 `respond_data` copy what they are given; false means that the peer reset the stream, the
-connection closed, or the heap refused, and the request is the caller's to release. This
-program links `vtr::http3` alone (quic's harness is part of `vtr::quic`).
+connection closed, or the heap refused, and the request is still the caller's: it stays,
+with its arena, until `release` or `abandon`, as the loop does. A peer's reset of a
+request still held comes as `event_kind::reset`, and is released the same way. In a real
+program the connection is one that a `quic::endpoint` accepted: one `server_connection`
+for each, made before its handshake completes or at once after, destroyed at its `closed`
+event, and the loop runs QUIC's timers as the harness does here. This program links
+`vtr::http3` alone (quic's harness is part of `vtr::quic`).
 
 ## When it goes wrong
 
@@ -445,7 +473,9 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 A request answered without its body read (the station's 405 to a POST) is refused the rest
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the
 stream. A handler that writes after its client has gone gets false from `write`, and
-returns.
+returns. One case is a defect: a 503 at a request's start that the heap refuses to send
+(the three 503 rows of the server's own) leaves the request's record held until the
+connection ends; it is a README hazard, open in the plan.
 
 ## Testing your program
 
@@ -521,8 +551,10 @@ vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
                     http3::testing::client& client, bool& done) {
   quic::driver_stats stats;
   quic::driver<socket_t, vtr::exec::executor> driver(socket, sim.executor, sim.datagrams, stats);
-  if (sim.client_connection.connect(sim.config(), sim.client_tls, quic::to_path(server),
-                                    sim.executor.now()))
+  if (!sim.client_connection.connect(sim.config(), sim.client_tls, quic::to_path(server),
+                                     sim.executor.now()))
+    std::println("connect refused: the config does not fit the storage");
+  else // until the client closes, once every answer is in, or the idle timeout
     co_await driver.run(sim.client_connection, client, sim.stop.token());
   done = true;
 }
@@ -548,28 +580,44 @@ http3::server<socket_t, vtr::exec::executor, station> server(
 if (!sim.executor.spawn(serve(server, endpoint, sim.stop.token())))
   return 1; // no memory for the task's frame
 
+// What to ask, and the status each answer must have.
+struct expected {
+  const char* method;
+  const char* path;
+  std::uint16_t status;
+};
+constexpr expected asked[] = {{"GET", "/reading", 200},
+                              {"GET", "/log?rows=3", 200},
+                              {"GET", "/log?rows=100000", 200},
+                              {"GET", "/weather", 404},
+                              {"POST", "/reading", 405}};
 http3::testing::client client;
-for (const char* path : {"/reading", "/log?rows=3", "/log?rows=100000", "/weather"}) {
-  http3::testing::exchange get;
-  get.path = path;
-  get.authority = "station.local";
-  client.requests.push_back(std::move(get));
+for (const expected& e : asked) {
+  http3::testing::exchange x;
+  x.method = e.method;
+  x.path = e.path;
+  x.authority = "station.local";
+  client.requests.push_back(std::move(x));
 }
-http3::testing::exchange post;
-post.method = "POST";
-post.path = "/reading";
-post.authority = "station.local";
-post.body = "22 C";
-client.requests.push_back(std::move(post));
 bool done = false;
 if (!sim.executor.spawn(ask(sim, *client_socket, server_address, client, done)) ||
     !sim.run_until([&] { return done; })) {
   std::println("the client did not end");
   return 1;
 }
-for (const http3::testing::exchange& x : client.requests)
-  std::println("{} {}: {}, {} bytes, first: \"{}\"", x.method, x.path, x.status,
-               x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')));
+std::string log; // what /log?rows=100000 must be, row by row
+for (std::uint64_t row = 0; row < 100000; ++row)
+  log += std::format("{},{}.{}\n", row, 15 + row % 10, row % 7);
+int wrong = 0;
+for (std::size_t i = 0; i < std::size(asked); ++i) {
+  const http3::testing::exchange& x = client.requests[i];
+  const bool right = x.done && !x.reset && x.status == asked[i].status &&
+                     (x.path != "/log?rows=100000" || x.response_body == log);
+  wrong += right ? 0 : 1;
+  std::println("{} {}: {}, {} bytes, first: \"{}\"{}", x.method, x.path, x.status,
+               x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')),
+               right ? "" : " (wrong)");
+}
 ```
 
 <!-- output: examples/http3_test.out -->
@@ -616,11 +664,12 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   breaks 2: forgotten, every client is refused at the handshake with nothing that says
   why. Wanted: the HTTP/3 server's endpoint offering "h3" itself.
 - `std::optional<signer> read_key(const char* path) {` breaks 4: no key file as openssl
-  writes it (PEM) can be read; the example reads the key's 32 bytes, which a person makes
-  with a script. Wanted: `tls::read_key_pem(text)` beside `x509::read_pem`.
+  writes it (PEM) can be read; the example reads the key's raw scalar, which a person
+  makes with a script. Wanted: `tls::read_key_pem(text)` beside `x509::read_pem`.
 - `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))` breaks
-  4: each write is a DATA frame and a coroutine of its own, so a handler that writes rows,
-  as HTTP/1.1's and HTTP/2's servers let it, pays a frame header and a frame for each.
+  4: each write is a DATA frame of its own, so a handler that writes rows, as HTTP/1.1's
+  and HTTP/2's servers let it, pays a frame header for each, and with GCC a coroutine
+  frame taken and given back.
   Wanted: writes gathered into DATA frames, as `http2`'s response buffer gathers them.
 - `struct bench {` breaks 1: testing a handler over HTTP/3 takes a page of simulated
   network, QUIC connections and handshake doubles. Wanted: `http3::testing::ask(handler,

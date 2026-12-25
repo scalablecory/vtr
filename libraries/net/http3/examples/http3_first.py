@@ -5,6 +5,7 @@ the certificate's authority.
 
 The curl is one built with HTTP/3 (tools/interop/fetch-curl-h3.sh): $VTR_CURL_H3, else
 ~/.local/opt/curl-8.24.0/bin/curl. Without it, or without openssl, the test is skipped."""
+import json
 import os
 import pathlib
 import re
@@ -110,8 +111,13 @@ try:
         _, out, _ = ask('-X', method, '-w', '  %{response_code} %{header_json}\n',
                         '-o', '/dev/null', base + path)
         status, fields = out.strip().split(' ', 1)
-        allow = ' allow: GET' if '"allow"' in fields else ''
+        allowed = json.loads(fields).get('allow')
+        allow = ' allow: ' + ', '.join(allowed) if allowed else ''
         print(f'  {status}{allow}')
+
+    print('HEAD /log?rows=1000000')
+    _, out, _ = ask('-I', '-o', '/dev/null', '-w', '  ' + asked, base + '/log?rows=1000000')
+    print(out.rstrip())
 
     print('GET /reading, not trusting the authority')
     code, _, err = ask('-o', '/dev/null', base + '/reading', trust=False)

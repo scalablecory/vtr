@@ -1,8 +1,11 @@
 // HTTP/3 driven from a loop of your own, with no executor and no coroutine: a
 // server_connection over one QUIC connection, handed each QUIC event and polled for
 // requests, answering one at once and one in steps as QUIC takes the bytes. QUIC runs here
-// over its test harness's in-memory link, the client is this library's test client; in a
-// real program the connection is one that a quic::endpoint accepted from a socket.
+// over its test harness's in-memory link, the client is this library's test client. In a
+// real program the connection is one that a quic::endpoint accepted from a socket: one
+// server_connection is made for each connection the endpoint accepts (before its handshake
+// completes, or at once after), destroyed at its `closed` event before the endpoint gives
+// the slot to another client, and the loop runs QUIC's timers too, as the harness does.
 #include <algorithm>
 #include <cstdio>
 #include <string_view>
@@ -24,7 +27,7 @@ std::span<const std::byte> bytes(std::string_view text) {
 // turn until `done`.
 struct counting {
   static constexpr int last = 100'000;
-  static constexpr std::size_t room = 16384; // what may wait in the stream's queue
+  static constexpr std::size_t room = 16384; // a piece is queued while less than this waits
   vtr::quic::stream_id stream = 0;
   bool asked = false;     // `stream` holds a request to answer
   int next = -1;          // the next number; -1: the head has not gone
@@ -34,7 +37,7 @@ struct counting {
   void step(http3::server_connection& h3) {
     if (next < 0) {
       const vtr::http::field fields[] = {{"content-type", "text/plain"}};
-      if (!h3.respond_head(stream, 200, fields)) { // the peer reset it, or no memory
+      if (!h3.respond_head(stream, 200, fields)) { // reset, closed, or no memory
         h3.abandon(stream);
         done = true;
         return;
@@ -87,19 +90,31 @@ int main() {
       h3.on_quic_event(e);
     http3::event ev;
     while (h3.poll(ev)) {
+      if (ev.kind == http3::event_kind::reset) { // the client reset a request still ours
+        h3.release(ev.stream);
+        if (count.asked && ev.stream == count.stream)
+          count.done = true;
+        continue;
+      }
       if (ev.kind != http3::event_kind::request)
-        continue; // closed, or a reset of a request already let go
+        continue; // closed: nothing more comes
       const vtr::http::request_head& head = *h3.request_head(ev.stream);
       std::printf("%.*s %.*s\n", static_cast<int>(head.method.size()), head.method.data(),
                   static_cast<int>(head.target.size()), head.target.data());
-      if (head.target == "/count") {
-        count.stream = ev.stream;
-        count.asked = true;
-        continue;
-      }
       const vtr::http::field fields[] = {{"content-type", "text/plain"}};
-      if (!h3.respond(ev.stream, 200, fields, bytes("hello over HTTP/3\n")))
-        std::puts("  not answered: the stream was reset, or no memory");
+      bool answered = false;
+      if (head.target == "/count" && !count.asked) {
+        count.stream = ev.stream;
+        count.asked = answered = true;      // answered in steps, below
+      } else if (head.target == "/count") { // one count at a time
+        answered = h3.respond(ev.stream, 503, fields, bytes("counting already\n"));
+      } else {
+        answered = h3.respond(ev.stream, 200, fields, bytes("hello over HTTP/3\n"));
+      }
+      if (!answered) { // the connection closed, or the heap refused: the request is still ours
+        std::puts("  not answered");
+        h3.release(ev.stream);
+      }
     }
     if (count.asked && !count.done)
       count.step(h3);

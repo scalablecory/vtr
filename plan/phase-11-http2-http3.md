@@ -332,6 +332,21 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
+  - [ ] `http3::server`'s 503 for a request refused at its start keeps the request's
+        record and arena until the connection ends when that 503 cannot be sent (found by
+        the usage guide's reader, 2026-12-25; a README hazard). `server::refuse`
+        (`detail/server_impl.hpp`) does `(void)s.h3.respond(id, status, {}, {})` and
+        releases nothing; `respond` fails when the heap refuses the answer's output, and
+        then `stream_error` keeps a claimed request "gone, until release()"
+        (`src/response.cpp`). `start()` calls `refuse` for a refused run record, an empty
+        response pool and a refused task frame, where no run will release it later, and
+        those 503s are themselves memory refusals, so the second refusal is likely there.
+        Each such record is held until the QUIC connection ends; QUIC frees the stream, so
+        the peer can go on opening requests. Probe: a case of `http3_server_test` with a
+        heap that refuses the run record and then the answer's queue (as "the heap
+        refusing each take in turn" does for `server_connection`), checking the session's
+        records after the stream's end. Fix to check: release the request after a failed
+        respond in `refuse` when no run owns it.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

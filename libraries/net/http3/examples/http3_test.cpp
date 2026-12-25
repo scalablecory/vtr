@@ -5,6 +5,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
+#include <cstdint>
+#include <format>
+#include <iterator>
 #include <memory>
 #include <print>
 #include <string>
@@ -90,8 +93,10 @@ vtr::task<void> ask(bench& sim, socket_t& socket, vtr::io::ipv4_endpoint server,
                     http3::testing::client& client, bool& done) {
   quic::driver_stats stats;
   quic::driver<socket_t, vtr::exec::executor> driver(socket, sim.executor, sim.datagrams, stats);
-  if (sim.client_connection.connect(sim.config(), sim.client_tls, quic::to_path(server),
-                                    sim.executor.now()))
+  if (!sim.client_connection.connect(sim.config(), sim.client_tls, quic::to_path(server),
+                                     sim.executor.now()))
+    std::println("connect refused: the config does not fit the storage");
+  else // until the client closes, once every answer is in, or the idle timeout
     co_await driver.run(sim.client_connection, client, sim.stop.token());
   done = true;
 }
@@ -120,28 +125,44 @@ int main() {
   if (!sim.executor.spawn(serve(server, endpoint, sim.stop.token())))
     return 1; // no memory for the task's frame
 
+  // What to ask, and the status each answer must have.
+  struct expected {
+    const char* method;
+    const char* path;
+    std::uint16_t status;
+  };
+  constexpr expected asked[] = {{"GET", "/reading", 200},
+                                {"GET", "/log?rows=3", 200},
+                                {"GET", "/log?rows=100000", 200},
+                                {"GET", "/weather", 404},
+                                {"POST", "/reading", 405}};
   http3::testing::client client;
-  for (const char* path : {"/reading", "/log?rows=3", "/log?rows=100000", "/weather"}) {
-    http3::testing::exchange get;
-    get.path = path;
-    get.authority = "station.local";
-    client.requests.push_back(std::move(get));
+  for (const expected& e : asked) {
+    http3::testing::exchange x;
+    x.method = e.method;
+    x.path = e.path;
+    x.authority = "station.local";
+    client.requests.push_back(std::move(x));
   }
-  http3::testing::exchange post;
-  post.method = "POST";
-  post.path = "/reading";
-  post.authority = "station.local";
-  post.body = "22 C";
-  client.requests.push_back(std::move(post));
   bool done = false;
   if (!sim.executor.spawn(ask(sim, *client_socket, server_address, client, done)) ||
       !sim.run_until([&] { return done; })) {
     std::println("the client did not end");
     return 1;
   }
-  for (const http3::testing::exchange& x : client.requests)
-    std::println("{} {}: {}, {} bytes, first: \"{}\"", x.method, x.path, x.status,
-                 x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')));
+  std::string log; // what /log?rows=100000 must be, row by row
+  for (std::uint64_t row = 0; row < 100000; ++row)
+    log += std::format("{},{}.{}\n", row, 15 + row % 10, row % 7);
+  int wrong = 0;
+  for (std::size_t i = 0; i < std::size(asked); ++i) {
+    const http3::testing::exchange& x = client.requests[i];
+    const bool right = x.done && !x.reset && x.status == asked[i].status &&
+                       (x.path != "/log?rows=100000" || x.response_body == log);
+    wrong += right ? 0 : 1;
+    std::println("{} {}: {}, {} bytes, first: \"{}\"{}", x.method, x.path, x.status,
+                 x.response_body.size(), x.response_body.substr(0, x.response_body.find('\n')),
+                 right ? "" : " (wrong)");
+  }
   // guide: end
   sim.stop.request_cancel();
   if (!sim.run_until([&] { return sim.executor.stats().live_tasks == 0; })) {
@@ -151,4 +172,5 @@ int main() {
   std::println("server: {} requests, {} responses; datagrams lost and sent again: {}",
                stats.requests, stats.responses,
                sim.server_connection.statistics().lost_packets > 0 ? "some" : "none");
+  return wrong == 0 ? 0 : 1;
 }
