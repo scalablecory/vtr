@@ -23,6 +23,9 @@ vtr_test(NAME quic_handshake_test SOURCES tests/quic_handshake_test.cpp DEPS qui
 # Paths: validation datagrams' sizes, what moves the connection, 9.3.3's check of the
 # previous path, NO_VIABLE_PATH.
 vtr_test(NAME quic_paths_test SOURCES tests/quic_paths_test.cpp DEPS quic)
+# Timing on the virtual clock: ACKs, RTT samples, losses, the PTO, idle and keep-alive,
+# closing.
+vtr_test(NAME quic_timing_test SOURCES tests/quic_timing_test.cpp DEPS quic)
 # QUIC over the TLS library's handshake (tls_adapter.hpp, RFC 9001), with the TLS tests'
 # certificates.
 vtr_test(NAME quic_tls_test SOURCES tests/tls_test.cpp DEPS quic random TIMEOUT 900)
