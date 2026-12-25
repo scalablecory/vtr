@@ -11,10 +11,11 @@
 //   shorter; fixed on a tie; "1e+22", "5e-324", "-0").
 // - `format_fixed`: a given number of fraction digits, correctly rounded (to nearest,
 //   ties to even, from the exact value), as glibc's `printf("%.*f")` writes it.
-// All are exact big-decimal arithmetic in `src/` (decision 0109): freestanding, no
-// tables, a short path for the common cases, and they use stack, not heap (see the
-// README's "Limits and frames"). Each is its own object file, so a program links only
-// what it calls, and one that converts only integers (`integer.hpp`) none of them.
+// All are exact, freestanding and use stack, not heap (see the README's "Limits and
+// frames"). The first two calculate with 128-bit powers of ten, from one table of 840
+// bytes (decisions 0109 and 0253); `format_fixed`, and `to_double` for a few long texts,
+// with an exact decimal. Each is its own object file, so a program links only what it
+// calls, and one that converts only integers (`integer.hpp`) none of them.
 #pragma once
 
 #include <cstddef>

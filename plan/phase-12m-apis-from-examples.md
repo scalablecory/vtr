@@ -669,6 +669,14 @@ Each batch of 12l appends its components' items under its own heading below.
         them against an image's size.
       - Holds 3: the integer half links none of the other. Holds 5: nothing is worked
         around.
+  - [ ] The Linux lead's callers may take the one-number texts (decision 0253 item 3) in
+        place of an array, a length and a `string_view`; none has to: `log`
+        (`log/text.hpp`, `detail/text_impl.hpp`), `json` (`detail/writer_impl.hpp`),
+        `color` (`hex.hpp`), `http` (`detail/request_head.hpp`,
+        `detail/server_response.hpp`, `handler.hpp`), `http2` (`detail/server_answer.hpp`),
+        `mdns` (`detail/responder_impl.hpp`, twice) and `web` (`fetch.hpp`,
+        `src/time_page.cpp`). Compare the image's size with each: a text object has a
+        length and a zero that a bare array has not.
 - [ ] `parse` ([guide](../libraries/core/parse/USAGE.md)): a parser without the library's
       bookkeeping in it. Target example: examples/parse_target.cpp (new): the mail read by
       a `run` that decides one thing and returns. `http`'s request head is its only user in
