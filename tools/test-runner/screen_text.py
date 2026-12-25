@@ -27,8 +27,21 @@ echoes nothing: each log line of the serial console (log's console sink, coloure
 SGR) is the display's line, the SGR colours its cells' palette colours, so the serial log
 itself is the replay. `--status REGEX` reads the status line back from the screendump
 (it shows a clock and counters the serial log has not) and requires it to match.
+
+`--zones LANES:W1:W2...` is for canvas::zoned_sink's screen (decision 0244), which draws
+shapes no replay predicts pixel for pixel: it reads the screendump back instead. The
+layout is computed as zoned_sink's (`zoned_layout`, mirrored from
+libraries/media/canvas/src/zoned_draw.cpp: change both); each row's text is matched cell
+by cell against the font's glyphs (`read_text`), each mark (ring, check, cross, dash,
+"?", dot) by its pixels (`read_mark`), a live row by its tinted background, and each
+lane of the waterfall by its sub-rows' bars and its "+N" badge (`read_waterfall`). It
+prints the status text, the lanes and each zone's rows; `--expect FILE` compares that
+whole with a file.
+An image prints `display: WxH, zoned, scale S, N lanes, zones W1:W2...` on its serial
+console (`zoned_shape` reads it), so the QEMU tests need no layout of their own.
 """
 import argparse
+import collections
 import importlib.util
 from pathlib import Path
 import re
@@ -323,9 +336,227 @@ def check(serial, ppm, font=None, out=print, console=False, status=None):
     return False
 
 
+# The zoned display (libraries/media/canvas, zoned_draw.cpp's lay_out and draw_row): its
+# geometry at scale 1, multiplied by the scale; mirrored there: change both.
+ZONED_SCALE_W, ZONED_SCALE_H = 1280, 720
+ZONE_LINES = 32  # canvas::zone_lines
+ZONED_LINE = re.compile(r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:]+)',
+                        re.MULTILINE)
+
+
+def zoned_shape(serial):
+    """(width, height, scale, lanes, [weights]) from the host's `display:` line of a zoned
+    display, or None."""
+    m = ZONED_LINE.search(serial)
+    if not m:
+        return None
+    return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)),
+            [int(w) for w in m.group(5).split(':')])
+
+
+def zoned_layout(width, height, lanes, weights):
+    """[(left, top, width, rows)] of each zone's body (its rows' column: row r's top is
+    top + r * row height), the scale and the row height, as lay_out computes them."""
+    s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
+    lane_top = 40 * s + 14 * s + 16 * s + 8 * s
+    waterfall_end = lane_top + lanes * 24 * s - 4 * s + 10 * s + s
+    top, bottom, gap = waterfall_end + 12 * s, height - 14 * s, 10 * s
+    space = max(0, bottom - top - (len(weights) - 1) * gap)
+    row_h, y, zones = 21 * s, top, []
+    for i, weight in enumerate(weights):
+        h = bottom - y if i + 1 == len(weights) else space * weight // sum(weights)
+        header_bottom = y + 8 * s + 22 * s
+        body_h = max(0, y + h - 8 * s - header_bottom)
+        rows = min(ZONE_LINES, body_h // row_h)
+        zones.append((20 * s + 8 * s, header_bottom + body_h - rows * row_h,
+                      width - 40 * s - 16 * s, rows))
+        y += h + gap
+    return zones, s, row_h
+
+
+def _pixel(rgb, width, x, y):
+    at = (y * width + x) * 3
+    return rgb[at:at + 3]
+
+
+def _differs(a, b, by=96):
+    return sum(abs(p - q) for p, q in zip(a, b)) > by
+
+
+def read_text(rgb, width, x, y, cells, scale, shapes, paper):
+    """CELLS glyphs from (X, Y): a pixel is the glyph's when it differs from PAPER; a cell no
+    glyph has the shape of reads as U+FFFD. Trailing spaces are dropped."""
+    out = []
+    for c in range(cells):
+        rows = []
+        for gy in range(GLYPH_H):
+            py = y + gy * scale + scale // 2
+            rows.append(''.join(
+                '#' if _differs(_pixel(rgb, width, x + (c * GLYPH_W + gx) * scale + scale // 2,
+                                       py), paper) else '.'
+                for gx in range(GLYPH_W)))
+        out.append(chr(shapes.get(tuple(rows), REPLACEMENT)))
+    return ''.join(out).rstrip(' ')
+
+
+# Where each mark has ink, in its box's fractions (shapes.hpp's check and cross, the ring of
+# radius 5.2 in 14, the event's dot, the dash): the first that fits names the state.
+MARKS = [
+    ('failed', [(0.25, 0.25), (0.75, 0.75), (0.75, 0.25), (0.25, 0.75), (0.5, 0.5)], []),
+    ('done', [(0.21, 0.53), (0.41, 0.71), (0.79, 0.30)], [(0.25, 0.25), (0.75, 0.75)]),
+    ('live', [(0.5, 0.13), (0.87, 0.5), (0.5, 0.87), (0.13, 0.5)], [(0.5, 0.5)]),
+    ('cancelled', [(0.3, 0.5), (0.7, 0.5)], [(0.5, 0.3), (0.5, 0.7)]),
+    ('event', [(0.5, 0.5)], [(0.5, 0.13), (0.13, 0.5), (0.25, 0.25)]),
+]
+
+
+def read_mark(rgb, width, left, top, box, paper):
+    """The state the mark in the box at (LEFT, TOP) shows, or 'unknown' for none of them."""
+    def inked(fx, fy):
+        return _differs(_pixel(rgb, width, left + int(fx * box), top + int(fy * box)), paper,
+                        48)
+    for state, ink, clear in MARKS:
+        if all(inked(*p) for p in ink) and not any(inked(*p) for p in clear):
+            return state
+    return 'unknown'
+
+
+def read_zones(rgb, width, height, lanes, weights, font=None):
+    """What each zone of a zoned display shows: per zone, its shown rows top to bottom as
+    dicts (state, start, category, label, words: the state's text, took: the duration), an
+    empty row as None."""
+    font = font or load_font()
+    shapes = {tuple(rows): cp for cp, rows in font.items()}
+    zones, s, row_h = zoned_layout(width, height, lanes, weights)
+    box, out = 14 * s, []
+    for left, top, w, rows in zones:
+        shown = []
+        for r in range(rows):
+            y0 = top + r * row_h
+            mark_left, mark_top = left + 4 * s, y0 + (row_h - box) // 2
+            paper = _pixel(rgb, width, mark_left + box + 3 * s, y0 + 1)
+            ty = y0 + (row_h - GLYPH_H * s) // 2
+            x = mark_left + box + 10 * s
+            start = read_text(rgb, width, x, ty, 12, s, shapes, paper)
+            x += 12 * GLYPH_W * s + 10 * s
+            category = read_text(rgb, width, x, ty, 5, s, shapes, paper)
+            x += 5 * GLYPH_W * s + 10 * s
+            state_left = left + w - 4 * s - 8 * GLYPH_W * s - 10 * s - 28 * GLYPH_W * s
+            label = read_text(rgb, width, x, ty, (state_left - 10 * s - x) // (GLYPH_W * s), s,
+                              shapes, paper)
+            words = read_text(rgb, width, state_left, ty, 28, s, shapes, paper)
+            if not (start or category or label or words):
+                shown.append(None)
+                continue
+            took_left = left + w - 4 * s - 8 * GLYPH_W * s
+            took = read_text(rgb, width, took_left, ty, 8, s, shapes, paper).strip(' ')
+            mark = read_text(rgb, width, mark_left + (box - GLYPH_W * s) // 2, ty, 1, s, shapes,
+                             paper)
+            # A live line lies on a band of its own (the palette's live_row), unlike the
+            # zone's panel just left of the rows.
+            panel = _pixel(rgb, width, left - 4 * s, y0 + row_h // 2)
+            if mark == '?':
+                state = 'unknown'
+            elif paper != panel:
+                state = 'live'
+            else:
+                state = read_mark(rgb, width, mark_left, mark_top, box, paper)
+            shown.append({'state': state, 'start': start, 'category': category,
+                          'label': label, 'words': words, 'took': took})
+        out.append(shown)
+    return out
+
+
+def read_waterfall(rgb, width, height, lanes, font=None):
+    """What each lane of a zoned display's waterfall shows, as zoned_draw.cpp's
+    draw_waterfall draws it: per lane a dict, `bars` the bars of each sub-row in use top to
+    bottom (a sub-row is a band of the track's rows with ink, a bar a run of ink across it)
+    and `more` the "+N" badge's count (0 without one)."""
+    font = font or load_font()
+    shapes = {tuple(rows): cp for cp, rows in font.items()}
+    s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
+    lane_top, track_left = 40 * s + 14 * s + 16 * s + 8 * s, 20 * s + 54 * s
+    right = width - 20 * s - 64 * s  # the tracks' right end
+    out = []
+    if right <= track_left:
+        return out
+    # The tracks' colour, one for every lane: the commonest along all their middle rows (a
+    # lane a long bar fills is outvoted by the others).
+    track = collections.Counter(
+        bytes(_pixel(rgb, width, x, lane_top + lane * 24 * s + 10 * s))
+        for lane in range(lanes) for x in range(track_left, right)).most_common(1)[0][0]
+    for lane in range(lanes):
+        top = lane_top + lane * 24 * s
+        track_top = top + 3 * s
+        # The badge: its text ends a glyph before the track's end; one to three digits.
+        more, scan_end = 0, right - 2 * s  # the now mark's 2 pixels are not a bar's
+        for cells in range(2, 5):
+            x0 = right - GLYPH_W * s - cells * GLYPH_W * s
+            text = read_text(rgb, width, x0, top + (20 * s - GLYPH_H * s) // 2, cells, s,
+                             shapes, _pixel(rgb, width, x0 - s, top + s))
+            if re.fullmatch(r'\+\d+', text):
+                more, scan_end = int(text[1:]), x0 - 2 * s
+                break
+        bands, runs_in_band = [], 0
+        for y in range(track_top + s, track_top + 13 * s):
+            runs, inked = 0, False
+            for x in range(track_left + 4 * s, scan_end):
+                ink = _differs(_pixel(rgb, width, x, y), track, 48)
+                runs += 1 if ink and not inked else 0
+                inked = ink
+            if runs:
+                runs_in_band = max(runs_in_band, runs)
+            elif runs_in_band:
+                bands.append(runs_in_band)
+                runs_in_band = 0
+        if runs_in_band:
+            bands.append(runs_in_band)
+        out.append({'bars': bands, 'more': more})
+    return out
+
+
+def waterfall_text(lanes):
+    """read_waterfall's lanes, one line each: the bars per sub-row, then "+N"."""
+    return '\n'.join('lane %d: %s%s' % (i, ' '.join(str(b) for b in lane['bars']) or '-',
+                                        ' +%d' % lane['more'] if lane['more'] else '')
+                     for i, lane in enumerate(lanes))
+
+
+def read_status(rgb, width, height, font=None):
+    """The status bar's left text of a zoned display."""
+    font = font or load_font()
+    s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
+    shapes = {tuple(rows): cp for cp, rows in font.items()}
+    paper = _pixel(rgb, width, 4 * s, 2 * s)
+    return read_text(rgb, width, 20 * s, (40 * s - s - GLYPH_H * s) // 2,
+                     (width - 40 * s - 280 * s) // (GLYPH_W * s), s, shapes, paper)
+
+
+def zones_text(zones, names=None):
+    """The rows read_zones found, one line each, as zoned_display's example prints them."""
+    marks = {'live': 'o', 'done': 'v', 'failed': 'x', 'cancelled': '-', 'unknown': '?',
+             'event': '.'}
+    lines = []
+    for i, rows in enumerate(zones):
+        lines.append(names[i] if names else 'zone %d' % i)
+        for row in rows:
+            if row is None:
+                continue
+            words = row['words']
+            if row['state'] == 'live' and words.endswith('\u2026'):
+                words = words[:-1]
+            lines.append('  %s %-6s %s%s' % (marks[row['state']], row['category'], row['label'],
+                                            ': ' + words if words else ''))
+    return '\n'.join(lines)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n\n')[0])
-    ap.add_argument('--serial', required=True, help='the serial log (UTF-8)')
+    ap.add_argument('--serial', help='the serial log (UTF-8)')
+    ap.add_argument('--zones', metavar='LANES:WEIGHT:...',
+                    help="a zoned display's lanes and zone weights: print what it shows")
+    ap.add_argument('--expect', metavar='FILE',
+                    help='with --zones: what it shows must equal FILE, line for line')
     ap.add_argument('--ppm', required=True, help="QEMU's screendump (P6)")
     ap.add_argument('--png', help='also write the screendump as this PNG')
     ap.add_argument('--zoom', type=int, default=1, help='pixels per screen pixel in --png')
@@ -334,6 +565,20 @@ def main(argv=None):
     ap.add_argument('--status', metavar='REGEX',
                     help='the status line, read from the screendump, must match REGEX')
     args = ap.parse_args(argv)
+    if args.zones:
+        lanes, *weights = (int(v) for v in args.zones.split(':'))
+        w, h, rgb = read_ppm(args.ppm)
+        parts = ['status: %s' % read_status(rgb, w, h),
+                 waterfall_text(read_waterfall(rgb, w, h, lanes)),
+                 zones_text(read_zones(rgb, w, h, lanes, weights))]
+        shown = '\n'.join(part for part in parts if part) + '\n'
+        print(shown, end='')
+        if args.expect and Path(args.expect).read_text(encoding='utf-8') != shown:
+            print('screen_text: the zones differ from %s' % args.expect)
+            return 1
+        return 0
+    if not args.serial:
+        ap.error('--serial is required without --zones')
     ok = check(Path(args.serial).read_text(encoding='utf-8', errors='replace'), args.ppm,
                console=args.console, status=re.compile(args.status) if args.status else None)
     if args.png:

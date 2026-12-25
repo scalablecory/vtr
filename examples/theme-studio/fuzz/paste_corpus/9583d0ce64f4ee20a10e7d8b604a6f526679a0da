@@ -1,0 +1,4 @@
+#include <vt//r/theme/c
+constexpr auto look = theme::from(0x6d28d9)
+    .with(theme::dark, accent, 0x)
+ofe

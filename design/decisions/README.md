@@ -180,6 +180,7 @@ record needs only its file; the record holds the full status.
 | [0236](0236-dns-failures-are-remembered.md) | The DNS resolver remembers a failed lookup in its cache, longer each time | auto-accepted |
 | [0237](0237-a-wait-opens-its-interrupt-line.md) | A wait that goes to sleep opens its interrupt line | auto-accepted |
 | [0238](0238-webassembly-in-a-browser.md) | WebAssembly in a browser | proposed |
+| [0239](0239-a-theme-for-the-gamut-of-each-screen.md) | A theme for the gamut of each screen | proposed |
 | [0240](0240-the-network-codecs-have-one-shape.md) | The network codecs have one shape | auto-accepted |
 | [0241](0241-a-volume-after-a-failed-flush.md) | After a failed flush, a volume writes again what it still holds, or says it is lost | auto-accepted |
 | [0242](0242-the-security-libraries-leave-no-dangerous-choice.md) | The security libraries leave no dangerous choice to a program | auto-accepted |
@@ -192,5 +193,5 @@ record needs only its file; the record holds the full status.
 | [0249](0249-the-time-and-how-good-it-is.md) | The time, where I am, and how good the answer is | proposed |
 | [0250](0250-what-machine-this-is-in-the-words-of-the-question.md) | What machine this is, in the words of the question | proposed |
 
-Proposed, waiting on the owner (7): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0249](0249-the-time-and-how-good-it-is.md), [0250](0250-what-machine-this-is-in-the-words-of-the-question.md).
+Proposed, waiting on the owner (8): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0239](0239-a-theme-for-the-gamut-of-each-screen.md), [0244](0244-the-asynchronous-log.md), [0245](0245-a-place-on-a-medium-that-a-program-owns.md), [0246](0246-a-device-that-starts-in-one-call.md), [0249](0249-the-time-and-how-good-it-is.md), [0250](0250-what-machine-this-is-in-the-words-of-the-question.md).
 <!-- end generated -->

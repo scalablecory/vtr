@@ -14,12 +14,12 @@ const lx=p.map(v=>Math.log10(v[0])),ly=p.map(v=>Math.log10(v[1])),
 x0=Math.min(...lx),x1=Math.max(...lx)+.01,y0=Math.floor(Math.min(...ly)),
 y1=Math.ceil(Math.max(...ly))+(Math.min(...ly)==Math.max(...ly)),
 X=v=>L+(Math.log10(v)-x0)/(x1-x0)*(W-L-8),Y=v=>H-B-(Math.log10(v)-y0)/(y1-y0)*(H-B-12);
-let s='';for(let e=y0;e<=y1;e++)s+=`<path d="M${L} ${Y(10**e)}H352" stroke="#e5ebe9"/><text x="2" y="${Y(10**e)+3}">1e${e}</text>`;
+let s='';for(let e=y0;e<=y1;e++)s+=`<path d="M${L} ${Y(10**e)}H352" style="stroke:var(--border)"/><text x="2" y="${Y(10**e)+3}">1e${e}</text>`;
 s+=`<text x="${L}" y="${H-4}">τ ${f(10**x0,0)}–${f(10**x1,0)} s · ${unit}</text>`;
-keys.forEach((k,i)=>{const c=['#17816f','#ba7c45'][i],q=pts.filter(v=>v[k]>0);
-s+=`<polyline fill="none" stroke-width="2" stroke="${c}" points="${q.map(v=>X(v.tau_s)+','+Y(v[k])).join(' ')}"/>`
-+q.map(v=>`<circle r="3" fill="${c}" cx="${X(v.tau_s)}" cy="${Y(v[k])}"/>`).join('')
-+`<text x="${W-65}" y="${14+14*i}" style="fill:${c}">${k}</text>`});
+keys.forEach((k,i)=>{const c=['--accent','--second'][i],q=pts.filter(v=>v[k]>0);
+s+=`<polyline fill="none" stroke-width="2" style="stroke:var(${c})" points="${q.map(v=>X(v.tau_s)+','+Y(v[k])).join(' ')}"/>`
++q.map(v=>`<circle r="3" style="fill:var(${c})" cx="${X(v.tau_s)}" cy="${Y(v[k])}"/>`).join('')
++`<text x="${W-65}" y="${14+14*i}" style="fill:var(${c})">${k}</text>`});
 el.innerHTML=s}
 async function ntp(){try{const n=await get('/ntp'),t=n.time||{},y=n.system||{};
 $('c').textContent=t.time||'no time yet';

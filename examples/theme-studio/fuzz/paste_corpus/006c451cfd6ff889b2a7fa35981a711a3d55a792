@@ -1,0 +1,11 @@
+#include <vtr/theme/checkeace theme = vtr::theme;
+using namespace theme::roles;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from(0x6d28d9)
+    .partner(theme::harmony::triad)
+    .contrast(theme::level::high)
+  .add(series, theme::distinct()
+        .clear_of({success, warning, danger, info})
+        .readable_on(surface, th6me::fopr theme::checked<l‘™k> colors;

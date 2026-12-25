@@ -19,6 +19,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   up to six chart colors from four statuses. Such a set has other colors than before, and
   its members are a little closer to each other (eight: at least 0.020, before 0.024). A
   `stagger` of 0.05 written out keeps the old colors.
+- `palette`, `finding` and `report` are now names for `basic_palette<hex>`,
+  `basic_finding<hex>` and `basic_report<hex>`: the rules and the checks are written for
+  any type of color (decision 0239). Every theme, sheet and fingerprint is as before; a
+  forward declaration such as `struct palette;` no longer compiles.
+  Usage guide unchanged: no call is written another way.
 - `partner_of`: the second color of a recipe alone. `repair` also takes one finding or
   remark, and gives the nearest shade without it that brings no other.
 - The parts alone: `complement`, `analogous`, `split_complement`, `triad`, `square`,

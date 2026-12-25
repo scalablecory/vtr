@@ -54,6 +54,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `audio_sample_fuzz` | bytes of any format in any pieces to samples and back | `audio-sample` |
 | `exfat_repair_fuzz`, `fat_repair_fuzz` | damage to a volume with known files, then a repair: files it did not touch survive | `exfat`, `fat` |
 | `studio_link_fuzz` | the part of an address that holds a theme: refused, or written and read back unchanged | `examples/theme-studio` |
+| `studio_paste_fuzz` | a pasted C++ snippet of the studio: refused with a line and a printable reason, or written and read back unchanged | `examples/theme-studio` |
 
 ## Results
 
@@ -109,6 +110,7 @@ fixed in the same commit that adds the reproducer to the corpus, and the row say
 | `quic_connection_fuzz` | 2026-12-23 | 120 | 4,708 | 1840 / 3438 | 177 | clean (new target, as above) |
 | `crypto_aead_fuzz` | 2026-12-24 | 60 | 217,294 | 284 / 649 | 109 | clean (Ryzen 9 5950X, 1 in parallel; `box` and `from_hex` added; hand-written seeds kept) |
 | `studio_link_fuzz` | 2026-12-24 | 120 | 3,852,358 | 350 / 765 | 149 | clean (new target; Ryzen 9 5950X, 1 in parallel; the 4 hand-written seeds kept) |
+| `studio_paste_fuzz` | 2026-12-24 | 120 | 4,377,592 | 607 / 1617 | 340 | clean (new target; Ryzen 9 5950X, 1 in parallel; the corpus is an earlier run's, with the 2 hand-written seeds) |
 | `x509_pem_fuzz` | 2026-12-24 | 120 | 554,276 | 689 / 2602 | 620 | clean (new target, same machine; hand-written seeds kept) |
 | `mdns_browse_fuzz` | 2026-12-24 | 60 | 1,110,691 | 653 / 3361 | 597 | clean (new target, same machine; hand-written seeds kept) |
 | `dns_hosts_fuzz` | 2026-12-24 | 60 | 931,564 | 322 / 1403 | 499 | clean (new target, same machine; hand-written seeds kept) |

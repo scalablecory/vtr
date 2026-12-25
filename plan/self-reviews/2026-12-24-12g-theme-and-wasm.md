@@ -102,3 +102,33 @@
   loop has been read.
 - skill (`new-library`): `gate NAME --only release` on the skeleton, before the tests.
 - agent: a build time or a cause is reported only after it was measured or looked up.
+
+## 9. Batch 3: the studio, part one
+
+2026-12-24, 12o's page, from 03033ffaf; merged as e78c2c444 (tip e4205b004). The lead's
+notes: a conflict in `PLAN.md` only, no fixes.
+
+- **What worked.** The lead saw pictures of each state before the tests were written, twice,
+  and both times the layout changed: tests of the first one would have been thrown away. One
+  file of snippets that three tests share (the studio writes it, the page copies it, compilers
+  take it or refuse it) found more than the tests of single functions.
+- **The bug that mattered came from writing mutants, not from the tests that passed.** To
+  aim a mutant at `take_back` I listed the orders in which a color can be given and taken
+  back; both, then dark, then back in light left two lines for one role. My first fix read
+  the slots of a list beyond its count. A list with a public array and a count invites that:
+  a loop over `items` compiles. `bounded_list` has `begin()` and `end()`, which stop at it.
+- **Two weak mutants.** One left out `info` for a red brand, whose chart colors do not
+  depend on it; one was caught by a second guard. In both the reason to survive was the
+  input. Choosing it from a list of what each case holds took a minute; I had guessed.
+- **A README line lost by a tool, found late.** `rewrap.py --fix FILE` joined
+  `Footprint gate:` to the line above it, which `check_release.py` reads by line. The first
+  gate found it, so the gate ran twice (4 min 43 s and 3 min 26 s).
+  `--only release` after a README edit takes 10 s.
+- **A test that wrote into the checkout.** `studio_snippet_test` wrote what it found to its
+  working directory, which under `mutate.py` is the root of the tree. It writes to its build
+  directory now.
+- **A file that came by `cp`.** `snippets.txt` is what a test writes, 478 lines, and I copied
+  it in, against "Files through Edit and Write". The rule has no word on generated files.
+- Recommendations: `rewrap.py` leaves a line that begins with a README field's name alone
+  (script); a word in CLAUDE.md on how a generated test file comes into the tree (rule); a
+  test writes only below its build directory (rule, `tests.md`).

@@ -1,0 +1,9 @@
+#include <vtr
+
+constexpr auto look = theme::from(0x6d28d9)
+      .contrast(theme::level::high)
+     .exempt(series, series)
+    .with(theme::dark, accent, 0x8044f2)
+  .exempt(series, danger)
+    .exempt(series, accent)
+ 55rs;

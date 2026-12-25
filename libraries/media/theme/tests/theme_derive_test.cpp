@@ -548,6 +548,75 @@ TEST_CASE("a rule meets every color of a set that it names") {
   }
 }
 
+// The colors of a hex in a type of its own, which no hex becomes unasked.
+struct wrapped {
+  hex inside{};
+
+  wrapped() = default;
+  explicit wrapped(hex value) : inside(value) {}
+
+  static wrapped fitted(theme::tone wanted) { return wrapped(hex::fitted(wanted)); }
+  template <class Space>
+  auto as() const {
+    return inside.as<Space>();
+  }
+  auto css() const { return inside.css(); }
+  friend theme::tone tone_of(const wrapped& value) { return theme::tone_of(value.inside); }
+  friend double luminance(const wrapped& value) { return theme::luminance(value.inside); }
+  template <class Line>
+  friend Line& add_given(Line& out, const wrapped& value) {
+    return out.add_code(value.inside.code);
+  }
+  bool operator==(const wrapped&) const = default;
+};
+
+TEST_CASE("the rules and the checks are the same for another type of color") {
+  const theme::recipe recipes[] = {
+      look.require(theme::apart(accent, danger, 0.3)),
+      theme::from(0xfff9c4)
+          .contrast(theme::level::high)
+          .partner(hex(0xff1744))
+          .with(light, ground, 0xe0f0e0)
+          .with(text_soft, 0x8a8f98)
+          .with(success, 0x204010)
+          .with(track, theme::given_color(vtr::color::color<vtr::color::display_p3>{0, 1, 0}))
+          .add(track, theme::fixed(0x808080).seen_on(ground, 0.1))
+          .add(note, theme::step(accent, on_accent, {-0.1, 0.1}).clear_of(warning))
+          .add(lane, theme::distinct().clear_of(danger))};
+  int found = 0, said = 0;
+  for (const theme::recipe& from : recipes) {
+    const auto plain = theme::derive(from);
+    for (const theme::mode shown : {light, dark}) {
+      using work = theme::detail::derivation<wrapped>;
+      auto other = theme::detail::nothing_yet<wrapped>(from, shown);
+      work way(from, other);
+      auto before = plain; // of a set: the theme up to it
+      for (int part = 0; part < work::parts(from); ++part) {
+        const theme::addition* const set = work::set_of(from, part);
+        if (set == nullptr) {
+          way.run(part);
+          continue;
+        }
+        before.in_light.count = before.in_dark.count = other.count;
+        way.take(*set, theme::detail::place_sets(*set, before.in_light, before.in_dark));
+      }
+      REQUIRE(other.count == plain[shown].count);
+      for (int i = 0; i < other.count; ++i)
+        CHECK_EQ(other.value[i].inside.code, plain[shown].value[i].code);
+      const auto same = [](const auto& one, const auto& another) {
+        REQUIRE(one.count == another.count);
+        for (int i = 0; i < one.count; ++i)
+          CHECK_EQ(theme::describe(one.items[i]).view(), theme::describe(another.items[i]).view());
+        return one.count;
+      };
+      found += same(theme::check(from, other), theme::check(from, plain[shown]));
+      said += same(theme::remarks(from, other), theme::remarks(from, plain[shown]));
+    }
+  }
+  CHECK(found >= 4);
+  CHECK(said >= 4);
+}
+
 TEST_CASE("black and nearly black buttons change under the pointer") {
   for (const std::uint32_t seed : {0x000000u, 0x050505u, 0x0a0014u, 0x100000u}) {
     const auto colors = theme::derive(theme::from(hex(seed)), light);

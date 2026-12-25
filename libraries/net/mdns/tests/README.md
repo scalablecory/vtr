@@ -33,7 +33,8 @@ family's records as additional data, the NSEC bitmap, per-record known answers, 
 rate limits, AAAA and A conflicts in both states, types we do not own, the sorted
 tie-break, goodbyes for a lost family (through the other family only) and at a stop
 (through both), a changed set without a goodbye, and unicast
-sources over both families (link-local answered, off-link ignored).
+sources over both families (link-local answered, off-link ignored). An observer's
+`probe_sent` is told of each probe sent, and not of one whose send found no buffer.
 
 ## mdns_sd_test
 

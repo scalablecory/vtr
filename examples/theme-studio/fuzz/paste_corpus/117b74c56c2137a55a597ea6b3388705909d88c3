@@ -1,0 +1,9 @@
+#include <vts;
+
+constexpr theme::role_set series{"series", 5};
+
+constexpr auto look = theme::from(0x6d2555)
+   .add(series, theme::distinct()        .clear_of({success, warning, danger, info})
+        .readable_on(surface, theme::for_marks))
+.expect(0x1234abcd);
+constexpr theme::checked<look> colors;
