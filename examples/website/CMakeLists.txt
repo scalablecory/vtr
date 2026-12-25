@@ -2,6 +2,8 @@
 # studio, and its tests in a browser; on a host the program that makes its colors, and the test
 # of the script that makes the site.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
+  # The live piece about TCP: two ends of a connection and the wire that a person breaks.
+  vtr_wasm_module(NAME website_wire SOURCES wire/wire.cpp DEPS wasm tcp)
   # In a folder named as GitHub names a project's pages, so that every link is tried below one.
   set(root ${CMAKE_CURRENT_BINARY_DIR}/site)
   add_custom_target(website ALL VERBATIM
