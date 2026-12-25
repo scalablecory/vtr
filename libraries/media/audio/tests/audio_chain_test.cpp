@@ -73,8 +73,11 @@ struct watcher {
     log->uneven += frames.size() % 2;
   }
 };
-struct spoiler { // gives what no effect should
+struct spoiler { // gives what no effect should, in its first block
+  bool done = false;
   void process(std::span<double> frames) noexcept {
+    if (std::exchange(done, true))
+      return;
     frames[0] = std::numeric_limits<double>::infinity();
     frames[1] = -1e200;
   }
@@ -132,6 +135,11 @@ TEST_CASE("audio: a sample that is no number is silence, and is counted") {
   CHECK_EQ(chain.process(sound), 3u);
   CHECK_EQ(silent.process(wanted), 0u);
   CHECK(sound == wanted);
+  // Mixed with the sound as it came, which holds the same sample, it still counts once.
+  chain.set_strength(0.5);
+  sound = {not_a_number, 0.5F};
+  CHECK_EQ(chain.process(sound), 1u);
+  CHECK(std::isfinite(sound[0]));
 }
 
 TEST_CASE("audio: what grows beyond a float is the largest one, and is counted") {
@@ -191,10 +199,12 @@ TEST_CASE("audio: what the program's own effect gives is made finite, and is cou
   audio::chain chain{audio::mono(48000), spoiler{}, audio::high_pass(80_Hz)};
   std::vector<float> sound(64, 0.5F);
   CHECK(chain.process(sound) >= 2);
-  std::vector<float> after(48000);
-  CHECK(chain.process(std::span(after).first(1)) >= 1); // the effect spoils this one too
   for (const float sample : sound)
     REQUIRE(std::isfinite(sample));
+  // The high-pass behind it has kept nothing that lasts.
+  std::vector<float> after(48000);
+  CHECK_EQ(chain.process(after), 0u);
+  CHECK(after.back() == 0);
 }
 
 TEST_CASE("audio: a strength of 0 is the sound as it came, and 1 the effects alone") {
@@ -221,6 +231,13 @@ TEST_CASE("audio: a strength of 0 is the sound as it came, and 1 the effects alo
   on.process(wet);
   for (std::size_t i = 2 * 960; i < sound.size(); ++i)
     REQUIRE(dry[i] == wet[i]);
+  // Nothing at all is left of an effect, however loud it is.
+  audio::chain loud{audio::mono(48000), audio::gain(120_dB), audio::gain(120_dB)};
+  loud.set_strength(0);
+  std::vector<float> steady(1000, 0.25F);
+  loud.process(steady);
+  CHECK(steady[958] > 1);
+  CHECK(steady[960] == 0.25F);
 }
 
 TEST_CASE("audio: a chain is made only of a form that the program wrote") {

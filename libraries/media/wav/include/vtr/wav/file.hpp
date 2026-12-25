@@ -108,7 +108,7 @@ public:
   }
   // The file is whole: closes it and gives it its name.
   std::expected<void, file_error> take_place() {
-    if (file_.close() == nullptr) // the last bytes, for which a full disk has no room
+    if (file_.close() == nullptr) // a disk that failed is often noticed only here
       return std::unexpected(file_error::cannot_write);
     std::error_code failed;
     std::filesystem::rename(part_, place_, failed);

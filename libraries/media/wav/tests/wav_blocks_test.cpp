@@ -18,6 +18,8 @@ constexpr float not_a_number = std::numeric_limits<float>::quiet_NaN();
 constexpr float inf = std::numeric_limits<float>::infinity();
 constexpr std::array formats{pcm8, pcm16, pcm24, pcm32, float32, float64};
 using bytes = std::vector<std::byte>;
+// What a call that was refused for `why` returns; no result with a value is equal to it.
+std::unexpected<problem> refused(problem why) { return std::unexpected(why); }
 
 // A melody whose samples differ, a quarter of full scale at most.
 sound melody(unsigned channels, std::size_t frames, double rate = 8000) {
@@ -137,8 +139,8 @@ TEST_CASE("wav: a block has whole frames only, and after the end none") {
   REQUIRE(in);
   CHECK(in->frames_promised() == 5 && in->rate() == 8000 && in->channels() == 2);
   std::array<float, 7> room;
-  CHECK(in->read(std::span(room).first(1)).error() == problem(file_error::short_block));
-  CHECK(in->read({}).error() == problem(file_error::short_block));
+  CHECK(in->read(std::span(room).first(1)) == refused(file_error::short_block));
+  CHECK(in->read({}) == refused(file_error::short_block));
   const auto first = in->read(room);
   REQUIRE(first);
   CHECK(first->size() == 6 && first->data() == room.data() && in->frames_read() == 3);
@@ -158,7 +160,7 @@ TEST_CASE("wav: a file cut off anywhere gives what is there, and then says so") 
       const auto frames = size < header ? 0 : (size - header) / frame;
       CHECK(got.frames == frames && got.samples.size() == 2 * frames);
       CHECK(std::equal(got.samples.begin(), got.samples.end(), what.samples.begin()));
-      CHECK(from_bytes(cut).error() == problem(error::truncated));
+      CHECK(from_bytes(cut) == refused(error::truncated));
     }
   }
 }
@@ -173,8 +175,8 @@ TEST_CASE("wav: a source that fails ends the sound with its own error, for good"
   REQUIRE(in);
   std::vector<float> room(5000);
   CHECK(in->read(room)->size() == 500);
-  CHECK(in->read(room).error() == problem(file_error::cannot_read));
-  CHECK(in->read(room).error() == problem(file_error::cannot_read));
+  CHECK(in->read(room) == refused(file_error::cannot_read));
+  CHECK(in->read(room) == refused(file_error::cannot_read));
 }
 TEST_CASE("wav: samples that are no numbers are silence, and counted on both ways") {
   auto what = melody(1, 10);
@@ -220,7 +222,7 @@ TEST_CASE("wav: a sink that is full at any moment loses nothing without a word")
     auto out = output<small_sink>::open({room, nullptr}, what.form(), {.format = pcm8});
     CHECK(out.has_value() == (room >= 44));
     if (!out) {
-      CHECK(out.error() == problem(file_error::cannot_write));
+      CHECK(out == refused(file_error::cannot_write));
       continue;
     }
     const auto put = out->write(what.samples);
@@ -228,19 +230,19 @@ TEST_CASE("wav: a sink that is full at any moment loses nothing without a word")
     const auto done = out->finish();
     CHECK(done.has_value() == (room >= 1046));
     if (!done) {
-      CHECK(done.error() == problem(file_error::cannot_write));
+      CHECK(done == refused(file_error::cannot_write));
       CHECK(!out->write(what.samples) && !out->finish()); // there is no way back
     }
   }
   auto stuck = output<small_sink>::open({5000, nullptr, false}, what.form());
   REQUIRE(stuck);
   REQUIRE(stuck->write(what.samples));
-  CHECK(stuck->finish().error() == problem(file_error::cannot_write));
+  CHECK(stuck->finish() == refused(file_error::cannot_write));
 }
 TEST_CASE("wav: a sound that no WAV file can hold is refused") {
   const auto refuses = [](double rate, unsigned channels) {
     const auto made = describe_form({rate, channels}, {});
-    return !made && made.error() == problem(file_error::form);
+    return !made && made == refused(file_error::form);
   };
   for (const double rate :
        {0., -8000., 0.5, 44100.5, 4294967296., double{not_a_number}, double{inf}})
@@ -250,9 +252,9 @@ TEST_CASE("wav: a sound that no WAV file can hold is refused") {
   CHECK(describe_form({48000, 1}, {})->sample_rate == 48000);
   auto odd = melody(2, 5);
   odd.samples.pop_back();
-  CHECK(to_bytes(odd).error() == problem(file_error::partial_frame));
+  CHECK(to_bytes(odd) == refused(file_error::partial_frame));
   odd.rate = 0;
-  CHECK(to_bytes(odd).error() == problem(file_error::form));
+  CHECK(to_bytes(odd) == refused(file_error::form));
 }
 TEST_CASE("wav: a recording stops at 4 GiB, and keeps what came before") {
   const auto what = melody(2, 100);
@@ -265,7 +267,7 @@ TEST_CASE("wav: a recording stops at 4 GiB, and keeps what came before") {
   const auto block = std::make_unique_for_overwrite<float[]>(count);
   const auto put = out->write(std::span(block.get(), count));
   REQUIRE(!put);
-  CHECK(put.error() == problem(error::size_overflow));
+  CHECK(put == refused(error::size_overflow));
   const auto done = out->finish();
   REQUIRE(done);
   CHECK(done->frames == 100 && kept == file_of(what, float64));
@@ -279,7 +281,7 @@ TEST_CASE("wav: a block that ends inside a frame is the program's mistake") {
 TEST_CASE("wav: a header that promises too much asks for no memory") {
   auto file = file_of(melody(1, 10), pcm16);
   set_sizes(file, 0xfffffff0U, 0xfffffff0U - 36);
-  CHECK(from_bytes(file).error() == problem(error::truncated));
+  CHECK(from_bytes(file) == refused(error::truncated));
   auto in = input<bytes_source>::open(bytes_source(file));
   REQUIRE(in);
   CHECK(detail::samples_in(*in, file.size()) <= file.size());
@@ -297,7 +299,7 @@ TEST_CASE("wav: a file without lengths is read to the end of its bytes") {
   set_sizes(file, unknown_size, 20);
   CHECK(from_bytes(file)->samples == what.samples);
   set_sizes(file, 56, unknown_size);
-  CHECK(from_bytes(file).error() == problem(error::chunk_bounds));
+  CHECK(from_bytes(file) == refused(error::chunk_bounds));
 }
 TEST_CASE("wav: the pad byte may be missing at the end, and nowhere else") {
   const auto what = melody(1, 11);
@@ -311,7 +313,18 @@ TEST_CASE("wav: the pad byte may be missing at the end, and nowhere else") {
   set_sizes(file, 36 + 11, 11); // or it does not count it
   CHECK(from_bytes(file)->samples == what.samples);
   set_sizes(file, 36 + 10, 11); // a byte of sound is beyond the end
-  CHECK(from_bytes(file).error() == problem(error::chunk_bounds));
+  CHECK(from_bytes(file) == refused(error::chunk_bounds));
+}
+TEST_CASE("wav: a chunk behind the sound that ends one byte early is cut off") {
+  auto file = file_of(melody(1, 12), pcm8);
+  for (const char one : {'L', 'I', 'S', 'T', '\2', '\0', '\0', '\0', 'x'}) // and one more
+    file.push_back(static_cast<std::byte>(one));
+  set_sizes(file, 36 + 12 + 10, 12);
+  reader r;
+  REQUIRE(r.feed(std::span(file).first(44)));
+  REQUIRE(r.resume_after_data());
+  REQUIRE(r.feed(std::span(file).subspan(44 + 12)));
+  CHECK(r.finish() == std::unexpected(error::truncated));
 }
 TEST_CASE("wav: a problem is what it was made of, in the same words") {
   CHECK_EQ(vtr::testing::error_text_fault(file_error::not_found, file_error::short_block), "");

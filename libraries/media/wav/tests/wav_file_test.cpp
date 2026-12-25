@@ -52,6 +52,8 @@ wav::sound ramp(std::size_t frames, unsigned channels = 1) {
   return made;
 }
 constexpr auto unchanged = [](std::span<float>) {};
+// What a call that was refused for `why` returns; no result with a value is equal to it.
+std::unexpected<problem> refused(problem why) { return std::unexpected(why); }
 } // namespace
 
 TEST_CASE("wav file: a sound that is saved is loaded again") {
@@ -78,27 +80,36 @@ TEST_CASE("wav file: a sound that is saved is loaded again") {
 }
 TEST_CASE("wav file: each thing that is in the way has its own name") {
   const folder here;
-  CHECK(wav::load(here / "none.wav").error() == problem(file_error::not_found));
-  CHECK(wav::open(here / "none.wav").error() == problem(file_error::not_found));
+  CHECK(wav::load(here / "none.wav") == refused(file_error::not_found));
+  CHECK(wav::open(here / "none.wav") == refused(file_error::not_found));
   fs::create_directory(here / "folder.wav");
-  CHECK(wav::load(here / "folder.wav").error() == problem(file_error::cannot_read));
+  CHECK(wav::load(here / "folder.wav") == refused(file_error::cannot_read));
   put(here / "text.wav", "It was a dark and stormy night, and so on.");
-  CHECK(wav::load(here / "text.wav").error() == problem(wav::error::signature));
+  CHECK(wav::load(here / "text.wav") == refused(wav::error::signature));
   put(here / "empty.wav", "");
-  CHECK(wav::load(here / "empty.wav").error() == problem(wav::error::truncated));
-  CHECK(wav::save(here / "no/folder.wav", ramp(3)).error() == problem(file_error::cannot_write));
-  CHECK(wav::create(here / "no/folder.wav", wav::mono(8000)).error() ==
-        problem(file_error::cannot_write));
+  CHECK(wav::load(here / "empty.wav") == refused(wav::error::truncated));
+  CHECK(wav::save(here / "no/folder.wav", ramp(3)) == refused(file_error::cannot_write));
+  CHECK(wav::create(here / "no/folder.wav", wav::mono(8000)) == refused(file_error::cannot_write));
 }
+#if defined(__linux__)
+TEST_CASE("wav file: a file that the user may not read is there") {
+  const folder here;
+  put(here / "a.wav", "secret");
+  fs::permissions(here / "a.wav", fs::perms::none);
+  if (std::ifstream(here / "a.wav").is_open())
+    SKIP("this user may read every file");
+  CHECK(wav::load(here / "a.wav") == refused(file_error::cannot_read));
+}
+#endif
 TEST_CASE("wav file: a sound that cannot be saved touches no file") {
   const folder here;
   put(here / "a.wav", "precious");
   auto odd = ramp(5, 2);
   odd.samples.pop_back();
-  CHECK(wav::save(here / "a.wav", odd).error() == problem(file_error::partial_frame));
+  CHECK(wav::save(here / "a.wav", odd) == refused(file_error::partial_frame));
   odd.rate = 0.5;
-  CHECK(wav::save(here / "a.wav", odd).error() == problem(file_error::form));
-  CHECK(wav::create(here / "a.wav", wav::mono(0)).error() == problem(file_error::form));
+  CHECK(wav::save(here / "a.wav", odd) == refused(file_error::form));
+  CHECK(wav::create(here / "a.wav", wav::mono(0)) == refused(file_error::form));
   CHECK(content(here / "a.wav") == "precious" && here.count() == 1);
 }
 TEST_CASE("wav file: a file cut off is refused whole, given by blocks, and saved with a note") {
@@ -106,11 +117,11 @@ TEST_CASE("wav file: a file cut off is refused whole, given by blocks, and saved
   const auto what = ramp(9000);
   REQUIRE(wav::save(here / "a.wav", what, {.format = wav::pcm16}));
   fs::resize_file(here / "a.wav", 44 + 2 * 5000 + 1);
-  CHECK(wav::load(here / "a.wav").error() == problem(wav::error::truncated));
+  CHECK(wav::load(here / "a.wav") == refused(wav::error::truncated));
 
   auto cut = wav::open(here / "a.wav");
   REQUIRE(cut);
-  CHECK(cut->each_block(unchanged).error() == problem(wav::error::truncated));
+  CHECK(cut->each_block(unchanged) == refused(wav::error::truncated));
   CHECK(cut->frames_read() == 5000);
 
   cut = wav::open(here / "a.wav");
@@ -154,15 +165,17 @@ TEST_CASE("wav file: a file is not written while it is read") {
   const auto before = content(here / "a.wav");
   auto from = wav::open(here / "a.wav");
   REQUIRE(from);
-  CHECK(wav::save(here / "a.wav", *from, {}, unchanged).error() == problem(file_error::same_file));
-  CHECK(wav::save(here / "folder/../a.wav", *from, {}, unchanged).error() !=
-        problem(wav::error::truncated));
+  CHECK(wav::save(here / "a.wav", *from, {}, unchanged) == refused(file_error::same_file));
+  fs::create_directory(here / "folder");
+  CHECK(wav::save(here / "folder/../a.wav", *from, {}, unchanged) ==
+        refused(file_error::same_file));
+  fs::remove(here / "folder");
   CHECK(content(here / "a.wav") == before && here.count() == 1);
   // Nor the part of a recording that a program has left.
   fs::rename(here / "a.wav", here / "b.wav.part");
   auto part = wav::open(here / "b.wav.part");
   REQUIRE(part);
-  CHECK(wav::save(here / "b.wav", *part, {}, unchanged).error() == problem(file_error::same_file));
+  CHECK(wav::save(here / "b.wav", *part, {}, unchanged) == refused(file_error::same_file));
   CHECK(content(here / "b.wav.part") == before);
 }
 TEST_CASE("wav file: what the program's function throws leaves the old file as it was") {
@@ -217,15 +230,14 @@ TEST_CASE("wav file: on a disk that is full the old file is as it was") {
   for (const std::size_t frames : {std::size_t{10}, std::size_t{100000}}) {
     put(here / "a.wav", "precious");
     fs::create_symlink("/dev/full", here / "a.wav.part");
-    CHECK(wav::save(here / "a.wav", ramp(frames)).error() == problem(file_error::cannot_write));
+    CHECK(wav::save(here / "a.wav", ramp(frames)) == refused(file_error::cannot_write));
     CHECK(content(here / "a.wav") == "precious" && here.count() == 1);
   }
   REQUIRE(wav::save(here / "b.wav", ramp(100000)));
   auto from = wav::open(here / "b.wav");
   REQUIRE(from);
   fs::create_symlink("/dev/full", here / "a.wav.part");
-  CHECK(wav::save(here / "a.wav", *from, {}, unchanged).error() ==
-        problem(file_error::cannot_write));
+  CHECK(wav::save(here / "a.wav", *from, {}, unchanged) == refused(file_error::cannot_write));
   CHECK(content(here / "a.wav") == "precious");
 }
 #endif

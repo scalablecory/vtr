@@ -45,11 +45,11 @@ TEST_CASE("leveler: the defaults leave a quiet sound as it is, exactly") {
   CHECK(std::fabs(wall->gain_db(0) + 60 * 0.999) < 1e-12);
 }
 TEST_CASE("leveler: impossible settings are refused") {
-  CHECK(leveler::prepare({.ratio = 0.5}).error() == error::invalid_parameter);
+  CHECK(leveler::prepare({.ratio = 0.5}) == std::unexpected(error::invalid_parameter));
   CHECK(!leveler::prepare({.threshold_db = not_a_number}) && !leveler::prepare({.knee_db = -1}));
   CHECK(!leveler::prepare({.range_db = -1}));
   for (const double bad : {120.5, -120.5, not_a_number, inf})
-    CHECK(leveler::prepare({.makeup_db = bad}).error() == error::invalid_parameter);
+    CHECK(leveler::prepare({.makeup_db = bad}) == std::unexpected(error::invalid_parameter));
   CHECK(leveler::prepare({.makeup_db = 120}) && leveler::prepare({.makeup_db = -120}));
 }
 TEST_CASE("leveler: no call can throw, and nothing owns memory") {

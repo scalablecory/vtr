@@ -125,12 +125,13 @@ TEST_CASE("named: impossible settings are refused by every filter") {
   for (const double hz : {0., -5., 24000., 30000., not_a_number, inf}) {
     for (const single make :
          {single(low_pass), single(high_pass), single(band_pass), single(notch)})
-      CHECK(make(48000, {.hz = hz}).error() == error::invalid_parameter);
+      CHECK(make(48000, {.hz = hz}) == std::unexpected(error::invalid_parameter));
     for (const raising make : {raising(low_shelf), raising(high_shelf), raising(peaking)})
       CHECK(!make(48000, {.hz = hz, .db = 3}));
   }
   for (const double q : {0., -1., not_a_number, inf})
-    CHECK(!low_pass(48000, {.hz = 100, .q = q}) && !low_shelf(48000, {.hz = 100, .q = q}));
+    CHECK(low_pass(48000, {.hz = 100, .q = q}) == std::unexpected(error::invalid_parameter) &&
+          low_shelf(48000, {.hz = 100, .q = q}) == std::unexpected(error::invalid_parameter));
   for (const double db : {120.5, -120.5, not_a_number, inf})
     CHECK(!low_shelf(48000, {.hz = 100, .db = db}) && !high_shelf(48000, {.hz = 100, .db = db}));
   CHECK(low_shelf(48000, {.hz = 100, .db = 120}) && high_shelf(48000, {.hz = 100, .db = -120}));
@@ -138,7 +139,7 @@ TEST_CASE("named: impossible settings are refused by every filter") {
     CHECK(!notch(rate, {.hz = 50}));
 }
 TEST_CASE("bilinear: the pitch that is kept is that of the analog filter, exactly") {
-  // One resonot_a_numberce and a zero, so that size and phase both tell.
+  // One resonance and a zero, so that size and phase both tell.
   const double w = 2 * std::numbers::pi * 9000;
   const std::array<double, 3> b{1, 0.3 / w, 0.1 / (w * w)}, a{1, 0.4 / w, 1 / (w * w)};
   const auto formula = [&](long double hz) {
@@ -156,7 +157,7 @@ TEST_CASE("bilinear: the pitch that is kept is that of the analog filter, exactl
   REQUIRE(first);
   CHECK(std::abs(at(*first, 48000, 9000).response - 1.L / number(1, 1)) < 1e-9L);
   for (const double hz : {0., -1., 24000., not_a_number})
-    CHECK(bilinear(b, a, 48000, keep{hz}).error() == error::invalid_parameter);
+    CHECK(bilinear(b, a, 48000, keep{hz}) == std::unexpected(error::invalid_parameter));
   CHECK(!bilinear(b, a, inf, keep{100}));
 }
 TEST_CASE("response: agrees with the sections as they are defined, down to 1 Hz") {
@@ -193,5 +194,6 @@ TEST_CASE("response: a tone that is taken away, and a rate that is none") {
   REQUIRE(hum);
   CHECK(response_db(*hum, 48000, 50) < -180);
   CHECK(response_db(*hum, 48000, 47000) == response_db(*hum, 48000, 1000));
-  CHECK(std::isnan(response_db(*hum, 0, 50)) && std::isnan(response_db(*hum, not_a_number, 50)));
+  for (const double rate : {0., -48000., not_a_number})
+    CHECK(std::isnan(response_db(*hum, rate, 1000)));
 }

@@ -69,7 +69,8 @@ TEST_CASE("sound: silence of a length has whole frames of every channel") {
   CHECK(two.samples == std::vector<float>(4000));
   CHECK(two.frames() == 2000 && two.seconds() == 0.25);
   CHECK(two.form() == form{8000, 2});
-  CHECK(sound(mono(44100), 0.00006).frames() == 3); // 2.6 of them
+  CHECK(sound(mono(44100), 0.00006).frames() == 3);         // 2.6 of them
+  CHECK(sound(stereo(44100), 0.00006).samples.size() == 6); // and not the 5 nearest samples
   CHECK(sound(mono(48000), -1).samples.empty());
   CHECK(sound(mono(48000), not_a_number).samples.empty());
   sound odd;
@@ -117,12 +118,12 @@ TEST_CASE("decoder: a refused call takes nothing") {
                                  std::byte{7}};
   std::array<float, 2> room{9, 9};
   CHECK(in.samples_of(5) == 2);
-  CHECK(in.feed(bytes, std::span(room).first(1)).error() == error::short_output);
+  CHECK(in.feed(bytes, std::span(room).first(1)) == std::unexpected(error::short_output));
   CHECK(in.pending() == 0 && room == std::array<float, 2>{9, 9});
-  CHECK(in.feed(std::as_bytes(std::span(room).first(1)), room).error() == error::alias);
+  CHECK(in.feed(std::as_bytes(std::span(room).first(1)), room) == std::unexpected(error::alias));
   REQUIRE(in.feed(bytes, room));
   CHECK(room == std::array<float, 2>{.5F, -.5F} && in.pending() == 1);
-  CHECK(decoder(unknown).feed(bytes, room).error() == error::invalid_format);
+  CHECK(decoder(unknown).feed(bytes, room) == std::unexpected(error::invalid_format));
   CHECK(decoder(unknown).samples_of(100) == 0);
 }
 
@@ -234,11 +235,11 @@ TEST_CASE("dither: a refused block uses none of the noise") {
   dither noise, fresh;
   std::array<float, 2> input{.1F, .2F};
   std::array<std::byte, 4> bytes{};
-  CHECK(encode(format::pcm_s16, input, std::span(bytes).first(3), noise).error() ==
-        error::short_output);
-  CHECK(encode(unknown, input, bytes, noise).error() == error::invalid_format);
-  CHECK(encode(format::pcm_s16, input, std::as_writable_bytes(std::span(input)), noise).error() ==
-        error::alias);
+  CHECK(encode(format::pcm_s16, input, std::span(bytes).first(3), noise) ==
+        std::unexpected(error::short_output));
+  CHECK(encode(unknown, input, bytes, noise) == std::unexpected(error::invalid_format));
+  CHECK(encode(format::pcm_s16, input, std::as_writable_bytes(std::span(input)), noise) ==
+        std::unexpected(error::alias));
   CHECK(bytes == std::array<std::byte, 4>{} && !noise.started() && noise.next() == fresh.next());
 }
 TEST_CASE("name: every format has words of its own") {

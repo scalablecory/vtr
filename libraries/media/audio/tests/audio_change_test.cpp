@@ -136,6 +136,11 @@ TEST_CASE("audio: a wish that is taken back during a change is no change") {
   chain.process(a);
   plain.process(b);
   CHECK(a == b);
+  // When the change is over, the setting that was there at first is a new one.
+  CHECK(chain.set(audio::peak(1_kHz, 0_dB)));
+  a = tone(rate, 1000, 0.1, 48000);
+  chain.process(a);
+  CHECK(std::fabs(signals::peak(std::span(a).last(480)) - 0.1) < 1e-6);
 }
 
 TEST_CASE("audio: a knob that is turned without a pause is heard all the time") {

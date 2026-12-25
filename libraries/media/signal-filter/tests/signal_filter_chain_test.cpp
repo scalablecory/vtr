@@ -134,7 +134,7 @@ TEST_CASE("chain: a sound that has died away leaves exact silence") {
   for (int i = 0; i < 20000; ++i)
     last = filter(0);
   CHECK(last == 0);
-  // A resonot_a_numberce as long as a bell's, which would go through every tiny number there is.
+  // A resonance as long as a bell's, which would go through every tiny number there is.
   chain bell(section_coefficients{1, 0, 0, -1.9, 0.99});
   bell(1);
   bool tiny = false;
