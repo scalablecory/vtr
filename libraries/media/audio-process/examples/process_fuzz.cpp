@@ -10,9 +10,8 @@
 #include <span>
 #include <vector>
 #include <vtr/audio_process/cascade.hpp>
-#include <vtr/audio_sample/convert.hpp>
 #include <vtr/filter_design/design.hpp>
-#include <vtr/wav/wav.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace audio = vtr::audio_process;
 
@@ -52,34 +51,22 @@ std::vector<float> guitar() {
   return sound;
 }
 
-bool save(const char* name, std::span<const float> sound) {
-  const vtr::wav::description format{.channels = 1, .sample_rate = rate};
-  const auto header = vtr::wav::header_bytes(format);
-  std::vector<std::byte> bytes(header + sound.size() * format.frame_bytes());
-  if (!vtr::wav::write_header(format, sound.size(), bytes) ||
-      !vtr::audio_sample::encode(format.encoding, sound, std::span(bytes).subspan(header),
-                                 vtr::audio_sample::clipping::hard))
-    return false;
-  std::FILE* file = std::fopen(name, "wb");
-  const bool written = file && std::fwrite(bytes.data(), 1, bytes.size(), file) == bytes.size();
-  return file && std::fclose(file) == 0 && written;
-}
-
 int main() {
   const auto middle = vtr::filter_design::peaking(rate, 700, 0.8, 9);
   if (!middle)
     return 1;
-  std::array<audio::section_state, 1> states;
-  std::array<double, 1> scratch;
   // guide: bind
   audio::basic_cascade<fuzz> box;
+  audio::workspace<1, 1> memory;
   const double mix = 0.85, volume = 0.5; // 15 % of the guitar stays as it was
-  if (!box.bind({&*middle, 1}, 1, {states, scratch}, mix, volume, fuzz{.drive = 8}))
+  if (!box.bind({&*middle, 1}, 1, memory, mix, volume, fuzz{.drive = 8}))
     return 1;
   // guide: end
 
-  auto sound = guitar();
-  if (box.process(sound, sound).why == audio::reason::failed || !save("fuzz.wav", sound))
+  vtr::wav::sound sound; // mono, 48000 samples a second
+  sound.samples = guitar();
+  if (box.process(sound.samples, sound.samples).why == audio::reason::failed ||
+      !vtr::wav::save("fuzz.wav", sound))
     return 1;
   std::puts("fuzz.wav: 3 seconds, three chords");
 

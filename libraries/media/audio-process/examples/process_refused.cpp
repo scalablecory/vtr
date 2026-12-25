@@ -9,10 +9,9 @@ namespace audio = vtr::audio_process;
 
 int main() {
   const std::array half{audio::section_coefficients{0.5, 0, 0, 0, 0}};
-  std::array<audio::section_state, 1> states;
-  std::array<double, 1> scratch;
+  audio::workspace<1, 1> memory;
   audio::cascade effect;
-  if (!effect.bind(half, 1, {states, scratch}))
+  if (!effect.bind(half, 1, memory))
     return 1;
 
   // guide: block

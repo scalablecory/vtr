@@ -19,22 +19,13 @@
 #include <utility>
 #include <vtr/audio/effects.hpp>
 #include <vtr/audio/error.hpp>
+#include <vtr/audio/sections.hpp>
 #include <vtr/filter_design/named.hpp>
 #include <vtr/signal_filter/section.hpp>
 
 namespace vtr::audio::detail {
 inline constexpr double most_rate = 1e7; // samples a second; error.hpp says the number
 inline constexpr std::size_t most_effects = 32;
-inline constexpr double glide_seconds = 0.02; // from one setting to the next
-// A changed filter runs unheard for so many of its slowest time constants, and no longer
-// than so many seconds: then it is within a thousandth of one that always ran (the test
-// "a changed filter is within a thousandth ..." holds it).
-inline constexpr double unheard_times = 7, most_unheard_seconds = 10;
-inline constexpr double nothing = 1e-60; // far below any `float`, and above slow numbers
-
-inline std::uint32_t glide_frames(double rate) noexcept {
-  return static_cast<std::uint32_t>(std::max(1.0, rate * glide_seconds));
-}
 
 // A number on its way to another, in even steps.
 class glide {
@@ -110,20 +101,6 @@ std::expected<sections<Sections>, error> design(const filter<Sections>& how, dou
   }
 }
 
-// How many samples the slowest part of a filter takes to fall to 1/e.
-template <std::size_t Sections>
-double slowest(const sections<Sections>& filter) noexcept {
-  double radius = 0; // of the pole that is farthest out
-  for (const auto& one : filter) {
-    const double under = one.a1 * one.a1 - 4 * one.a2;
-    radius = std::max(radius, under < 0 ? fmath::sqrt(one.a2)
-                                        : (fmath::fabs(one.a1) + fmath::sqrt(under)) / 2);
-  }
-  if (radius >= 1) // so near to it that rounding says 1, as with a q of 1e-9
-    return fmath::inf;
-  return radius > 0 ? -1 / fmath::log(radius) : 0;
-}
-
 template <unsigned Room, std::size_t Sections>
 class running_filter {
 public:
@@ -133,12 +110,10 @@ public:
     if (!made)
       return std::unexpected(made.error());
     rate_ = rate;
-    channels_ = channels;
     asked_ = how;
-    heard_.how = *made;
+    runs_.start(*made, rate, channels);
     return {};
   }
-
   std::expected<void, error> change(const filter<Sections>& how) noexcept {
     if (how == asked_)
       return {};
@@ -146,100 +121,16 @@ public:
     if (!made)
       return std::unexpected(made.error());
     asked_ = how;
-    if (left_ == 0) {
-      begin(*made);
-    } else {
-      waiting_ = !(*made == coming_.how);
-      wish_ = *made;
-    }
+    runs_.change(*made);
     return {};
   }
-
-  void process(std::span<double> frames) noexcept {
-    while (!frames.empty() && left_ > 0) {
-      change_frame(frames.first(channels_));
-      frames = frames.subspan(channels_);
-    }
-    if (!frames.empty())
-      heard_.run(frames, channels_);
-  }
-
-  void settle() noexcept {
-    heard_.settle();
-    if (left_ > 0)
-      coming_.settle();
-  }
+  void process(std::span<double> frames) noexcept { runs_.process(frames); }
+  void settle() noexcept { runs_.settle(); }
 
 private:
-  // A filter and what it remembers of each channel.
-  struct bank {
-    sections<Sections> how{};
-    std::array<std::array<signal_filter::section_state, Room>, Sections> kept{};
-
-    double one(double sample, unsigned channel) noexcept {
-      for (std::size_t i = 0; i < Sections; ++i) {
-        const auto done = signal_filter::evaluate(how[i], kept[i][channel], sample);
-        kept[i][channel] = done.next;
-        sample = done.output;
-      }
-      return sample;
-    }
-    void run(std::span<double> frames, unsigned channels) noexcept {
-      for (std::size_t i = 0; i < Sections; ++i)
-        for (unsigned channel = 0; channel < channels; ++channel) {
-          const auto section = how[i];
-          auto state = kept[i][channel];
-          for (std::size_t at = channel; at < frames.size(); at += channels) {
-            const auto done = signal_filter::evaluate(section, state, frames[at]);
-            state = done.next;
-            frames[at] = done.output;
-          }
-          kept[i][channel] = state;
-        }
-    }
-    void settle() noexcept {
-      for (auto& section : kept)
-        for (auto& state : section) {
-          state.z1 = fmath::fabs(state.z1) < nothing ? 0 : state.z1;
-          state.z2 = fmath::fabs(state.z2) < nothing ? 0 : state.z2;
-        }
-    }
-  };
-
-  void begin(const sections<Sections>& next) noexcept {
-    coming_ = {.how = next};
-    const double unheard = std::min(unheard_times * slowest(next), most_unheard_seconds * rate_);
-    fade_ = glide_frames(rate_);
-    left_ = static_cast<std::uint32_t>(unheard) + 1 + fade_;
-  }
-
-  // One frame while two filters run: only the old one is heard, then less and less of it.
-  void change_frame(std::span<double> frame) noexcept {
-    --left_;
-    const double part =
-        left_ < fade_ ? 1 - static_cast<double>(left_) / static_cast<double>(fade_) : 0;
-    for (unsigned channel = 0; channel < channels_; ++channel) {
-      const double old = heard_.one(frame[channel], channel);
-      const double next = coming_.one(frame[channel], channel);
-      frame[channel] = left_ == 0 ? next : old + part * (next - old);
-    }
-    if (left_ > 0)
-      return;
-    heard_ = coming_;
-    if (waiting_) {
-      waiting_ = false;
-      begin(wish_);
-    }
-  }
-
-  double rate_ = 0;
-  unsigned channels_ = 1;
-  bool waiting_ = false;     // `wish_` is to be begun when the change is over
-  std::uint32_t left_ = 0;   // frames of the change, unheard and faded; 0 is no change
-  std::uint32_t fade_ = 1;   // frames of it that are faded, the last ones
+  double rate_ = 1;
   filter<Sections> asked_{}; // the last setting that was taken
-  bank heard_, coming_;
-  sections<Sections> wish_{};
+  changing_sections<Room, Sections> runs_;
 };
 
 class running_gain {

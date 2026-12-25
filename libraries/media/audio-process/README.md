@@ -22,10 +22,10 @@ of your own behind the filters. It designs no filter and reads no file or device
   conversion (`audio-transition`).
 - A stage with a type `fault_detail` carries its own errors out, by value.
 
-API: `vtr/audio_process/cascade.hpp` (`requirements`, `workspace_view`, `basic_cascade`,
-`cascade`, `no_stage`, `basic_progress`, `reason`, `phase`, `error`, `fault`,
-`binding_fault`; the stage protocol is in its comments), `vtr/audio_process/serial.hpp`
-(`serial_stage`).
+API: `vtr/audio_process/cascade.hpp` (`requirements`, `workspace`, `workspace_view`,
+`basic_cascade`, `cascade`, `no_stage`, `basic_progress`, `reason`, `phase`, `error`,
+`fault`, `binding_fault`; the stage protocol is in its comments),
+`vtr/audio_process/serial.hpp` (`serial_stage`).
 
 Examples: `examples/process_first.cpp` (a guitar through a telephone, as a WAV),
 `examples/process_live.cpp` (blocks of two sizes, in stereo), `examples/process_fuzz.cpp`
@@ -38,7 +38,8 @@ Footprint gate: `audio-process_footprint`.
 ## Ownership, cancellation, allocation
 
 The caller owns the coefficients, a `section_state` for each section and channel, a double
-for each channel, and what a stage borrows; `bind` borrows them until `unbind`, another
+for each channel (a `workspace<Sections, Channels>` is both, where the counts are known; a
+temporary one does not bind), and what a stage borrows; `bind` borrows them until `unbind`, another
 `bind` or the end of the cascade. None may overlap another. Sound is not kept beyond the
 call. The calls are synchronous: nothing allocates or throws, and there is nothing to
 cancel.
@@ -74,7 +75,7 @@ device and file I/O, automatic loudness.
 
 ## Verification
 
-`audio_process_test` (eight cases) covers the static and optional-stage paths, an
+`audio_process_test` (ten cases) covers the static and optional-stage paths, an
 independent gain reference, partition invariance, frame-atomic failure, bypass, alias
 rejection, caller canaries and the pay-for-use layout assertions;
 `contour_dynamics_test` covers the serial-stage composition and its typed faults.

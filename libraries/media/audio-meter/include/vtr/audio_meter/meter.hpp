@@ -5,59 +5,28 @@
 // frame per `process` and reads any channel at any time. Sums are Neumaier-compensated
 // in binary64; values are promoted to double before squaring, so no finite float input
 // can overflow before the count does. A refused frame changes no channel, and errors
-// are not sticky. Sample peak is not true peak; nothing here is loudness (BS.1770).
-// No allocation, no audio retained, no lookahead.
+// are not sticky. Sample peak is not true peak (true_peak.hpp), and RMS is not loudness
+// (loudness.hpp). No allocation, no audio retained, no lookahead.
+//
+// `meter`, at the end, is the same in an object that holds its memory: begin with it.
 #pragma once
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <expected>
 #include <limits>
 #include <span>
+#include <vtr/audio_meter/error.hpp> // IWYU pragma: export
+#include <vtr/audio_sample/layout.hpp>
+#include <vtr/audio_sample/units.hpp>
+#include <vtr/core/failure.hpp>
 #include <vtr/core/memory.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/fmath/fmath.hpp>
 
 namespace vtr::audio_meter {
-// `invalid_channels`: zero channels, or a channel index out of range; `storage`: a
-// short state span; `malformed_frame`: a frame whose size is not the channel count;
-// `invalid_state`: a channel state that fails `valid`; `count_overflow`: a channel has
-// counted 2^64 - 1 samples.
-enum class error {
-  unbound,
-  invalid_channels,
-  size_overflow,
-  storage,
-  alias,
-  malformed_frame,
-  nonfinite_input,
-  invalid_state,
-  count_overflow
-};
-
-// What happened and what to look at, in words for the person who runs the program.
-[[nodiscard]] constexpr const char* describe(error why) noexcept {
-  switch (why) {
-  case error::unbound:
-    return "the meter is not set up yet";
-  case error::invalid_channels:
-    return "a meter needs at least one channel";
-  case error::size_overflow:
-    return "too many channels, or too long a block";
-  case error::storage:
-    return "the memory given for the meter is too small";
-  case error::alias:
-    return "two pieces of memory overlap";
-  case error::malformed_frame:
-    return "a frame has not one sample for each channel";
-  case error::nonfinite_input:
-    return "a sample is infinite, or not a number";
-  case error::invalid_state:
-    return "what the meter remembers of the sound is damaged: reset it";
-  case error::count_overflow:
-    return "the meter has counted as far as it can: reset it";
-  }
-  return "unknown error";
-}
+using audio_sample::form, audio_sample::layout, audio_sample::mono, audio_sample::stereo;
 // A refused frame: the error and the channel it was found on (0 when not per channel).
 struct fault {
   error code;
@@ -82,6 +51,16 @@ struct channel_state {
 struct reading {
   double sample_peak = 0, dc = 0, rms = 0;
   std::uint64_t count = 0, over_unity = 0;
+
+  // The peak and the RMS in decibels, 0 being a sample of 1, and never below -120. A sine
+  // that touches full scale has an RMS of -3 dB.
+  [[nodiscard]] double peak_db() const noexcept { return decibels_of(sample_peak); }
+  [[nodiscard]] double rms_db() const noexcept { return decibels_of(rms); }
+
+private:
+  static double decibels_of(double size) noexcept {
+    return std::max(-120.0, audio_sample::decibels::of(size).value);
+  }
 };
 // The storage for `channels` channels: `invalid_channels` for zero, `size_overflow`
 // when the state array's byte size would overflow.
@@ -127,6 +106,15 @@ inline void accumulate(double x, double& sum, double& correction) noexcept {
   correction += fmath::fabs(sum) >= fmath::fabs(x) ? (sum - next) + x : (x - next) + sum;
   sum = next;
 }
+// What a channel's totals, which are `valid`, say of it.
+inline reading measured(const channel_state& totals) noexcept {
+  if (totals.count == 0)
+    return {};
+  const double n = static_cast<double>(totals.count);
+  return {totals.peak, (totals.sum + totals.sum_correction) / n,
+          fmath::sqrt((totals.squares + totals.squares_correction) / n), totals.count,
+          totals.over_unity};
+}
 // A meter borrows caller state until unbind/destruction; it never stores audio.
 // Processing is one frame, all channels atomically. Errors are nonsticky.
 class processor {
@@ -170,11 +158,7 @@ public:
     const auto& s = state_[channel];
     if (!valid(s))
       return std::unexpected(error::invalid_state);
-    if (!s.count)
-      return reading{};
-    const double n = static_cast<double>(s.count);
-    return reading{s.peak, (s.sum + s.sum_correction) / n,
-                   fmath::sqrt((s.squares + s.squares_correction) / n), s.count, s.over_unity};
+    return measured(s);
   }
   // Adds one interleaved frame (one sample per channel) to every channel, or to none:
   // `unbound`, `malformed_frame`, `alias` (the frame overlaps the processor or its
@@ -209,5 +193,66 @@ public:
     }
     return {};
   }
+};
+
+// The same measurements in an object that holds its memory, takes whole blocks and refuses
+// nothing:
+//
+//   meter level(stereo(48000));
+//   level.process(block);
+//   level.read(0).rms_db();   // of the left channel
+//
+// For the audio thread: nothing allocates, locks or throws after the constructor. The same
+// sound gives the same numbers whatever blocks it comes in.
+template <unsigned Room>
+class meter {
+  static_assert(Room > 0, "a meter needs room for a channel");
+
+public:
+  // Throws: `invalid_argument` with `invalid_rate` for a rate that is not from 1 to
+  // 10,000,000, `invalid_channels` for no channels, or `too_many_channels` for more than
+  // there is room for.
+  explicit meter(layout<Room> like) : form_{like.rate, like.channels} {
+    if (!(like.rate >= 1 && like.rate <= 1e7))
+      raise<invalid_argument>(error::invalid_rate);
+    if (like.channels == 0)
+      raise<invalid_argument>(error::invalid_channels);
+    if (like.channels > Room)
+      raise<invalid_argument>(error::too_many_channels);
+  }
+
+  // Hears a block and returns how many of its samples were no numbers, and silence here.
+  // `block` is whole frames, the channels side by side: anything else is a mistake of the
+  // program, and panics.
+  std::size_t process(std::span<const float> block) noexcept {
+    VTR_ASSERT(block.size() % form_.channels == 0);
+    std::size_t replaced = 0;
+    for (std::size_t i = 0; i < block.size(); ++i) {
+      auto& one = channels_[i % form_.channels];
+      const double sample = static_cast<double>(block[i]);
+      const bool good = fmath::isfinite(sample);
+      const double heard = good ? sample : 0;
+      replaced += good ? 0 : 1;
+      accumulate(heard, one.sum, one.sum_correction);
+      accumulate(heard * heard, one.squares, one.squares_correction);
+      one.peak = std::max(one.peak, fmath::fabs(heard));
+      ++one.count;
+      one.over_unity += fmath::fabs(heard) > 1 ? 1 : 0;
+    }
+    return replaced;
+  }
+  // The measurements of a channel so far, the first being 0. A channel that is not there is
+  // a mistake of the program, and panics.
+  [[nodiscard]] reading read(unsigned channel) const noexcept {
+    VTR_ASSERT(channel < form_.channels);
+    return measured(channels_[channel]);
+  }
+  // Forgets what was heard.
+  void reset() noexcept { channels_.fill({}); }
+  [[nodiscard]] audio_sample::form form() const noexcept { return form_; }
+
+private:
+  std::array<channel_state, Room> channels_{};
+  audio_sample::form form_;
 };
 } // namespace vtr::audio_meter

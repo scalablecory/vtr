@@ -1,5 +1,12 @@
-block 1: flat
-block 2: warm
-block 4: voice
-block 6: soft
-2 times it was too early
+ 0 ms flat     0.0 dB
+ 5 ms warm     0.0 dB  changing
+10 ms voice    0.0 dB  changing
+15 ms soft     0.0 dB  changing
+20 ms          0.1 dB  changing
+25 ms          0.1 dB  changing
+30 ms          0.1 dB  changing
+35 ms         -0.2 dB  changing
+40 ms         -4.1 dB
+45 ms        -12.0 dB
+50 ms        -12.0 dB
+55 ms        -12.0 dB
