@@ -402,12 +402,26 @@ parts of the same area, each closed as a batch.
         Its sceptical pass found the check that a storm breaks, a shop that remembered one
         order, and that an allocator which refuses in the middle of a run changes nothing.
         Cut: "Every network test runs on it".
-  - [ ] `async-io`, the last of the batch: left to the Linux lead, not the PC's
-        (`plan/claims.md`, "Free to take").
-    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
-          took the session); no USAGE.md yet. Found on the way: `io::format` of an address
-          (`address.hpp`) returns a length and writes no terminating NUL, so a caller
-          printing its buffer with `%s` reads past it; `%.*s` is the call.
+  - [x] `async-io`: an informed demo. A greeting written once for any stream: served over
+        io_uring with a task per visitor, with a limit for visitors who say nothing, leave
+        or reset, and tested over `scripted_stream` with the name in pieces and a write cut
+        short. `today:` blocking `recv`/`send`, a thread each and `SO_RCVTIMEO`: the same
+        server and visitors in 70 lines, about as many; the guide says so. A fresh agent
+        wrote a voting server from the guide alone (not compiled): it had to guess the
+        headers, how a stream closes, how `within` finds `timed_out` and `describe`, now
+        all on the page. The sceptic ran a probe: a visitor who sends its name and closes
+        without reading made the linked shutdown throw `state_conflict` (`not_connected`),
+        which both servers let escape into a panic; the first server served one visitor at
+        a time with no limit; an accept failure spun; the error table lacked
+        `invalid_argument`, `write_all`'s `io_failure` value and `not_connected`. All
+        corrected: `welcome` catches `vtr::failure`, each visit is a task, `closed` ends
+        the loop and other refusals pause, `greet` takes `converted_stream`. Cut: "a read
+        allocates nothing" (it takes a slot of the ring's growing table). The README's
+        hazards now name the missing NUL of `io::format`.
+    - [ ] `uring`'s linked `IORING_OP_SHUTDOWN` that fails with `ENOTCONN` after its send
+          (the peer reset first) throws `state_conflict` (`not_connected`) out of a write,
+          where the byte-stream contract says a reset is `connection_failure`
+          (`hal/linux/uring/src/ring.cpp`, `finish_send`; the async-io sceptic's probe).
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh

@@ -5,6 +5,31 @@ scheduler. Decision 0011.
 
 Names: target `vtr::async-io`, include `<vtr/io/...>`, namespace `vtr::io` (decision 0035).
 
+The vocabulary that every I/O backend shares and every protocol is written against:
+streams, listeners, datagram sockets, packet and block devices as concepts, with their
+errors, cancellation and time limits. A protocol written for `io::byte_stream` runs on
+io_uring, on the native stack with no operating system and in the simulator. It has no
+sockets, devices or scheduler of its own. [USAGE.md](USAGE.md) shows it in use.
+
+- The I/O concepts and the write options of decision 0027, each with what throws and what
+  stays a value (decision 0096 item 4).
+- `write_all`, `send_owned` and `write_all_gather` over any stream.
+- `cancel_source` and `cancel_token`; `within`, a limit for any call that takes a token,
+  whose `canceled` at the limit is `timed_out` (decision 0243).
+- `pause_until`, the wait after a failure; `accept_loop` and `accept_gate`, the one accept
+  loop every server runs.
+- MAC, IPv4 and IPv6 addresses and endpoints, with their text forms.
+- Operation tables with generation IDs for completion-based backends.
+- Contract suites in `vtr/io/testing/`, which every implementation's tests run, and
+  test doubles (`scripted_stream`, `failing.hpp`).
+- The `stream` prototype of decision 0054 (owned-lease reads, `reader`, `send_ring`) and
+  adapters between it and `byte_stream`; no library uses it yet.
+
+API: start at `vtr/io/concepts.hpp` (the stream, listener, datagram, packet-device,
+block-device and event-source concepts) and `vtr/io/error.hpp` (`io::error`,
+`outcome<T>`); `vtr/io/stream_util.hpp`, `vtr/io/within.hpp`, `vtr/io/cancel.hpp` and
+`vtr/io/address.hpp` are what a protocol calls.
+
 Untrusted input: none
 Footprint gate: `async-io_footprint`
 
@@ -96,10 +121,12 @@ Every header is in `include/vtr/io/`; the library is header-only.
 - `testing/thrown.hpp`: `thrown`, `kind_of` and `name_of`, a caught failure's kind as a
   value a test records in its handler and checks (or prints) after it.
 
-## Public API
-The headers in `## Files` state each contract; start at `vtr/io/concepts.hpp` (the
-stream, listener, datagram, packet-device, block-device and event-source concepts, and
-the write options of decision 0027) and `vtr/io/error.hpp` (`io::error`, `result<T>`).
+## Ownership, cancellation, allocation
+
+An operation owns the lease passed to it until terminal completion and returns it in the
+completion. Destroying a suspended awaiter abandons the operation; the backend keeps the
+buffer until it is really done with it. Late completions for a freed and reused slot are
+detected by generation and ignored.
 
 - Listeners and datagram sockets name their endpoints as `endpoint_type` (decision
   0026), so the concepts and the contract suites hold for any address family.
@@ -109,24 +136,12 @@ the write options of decision 0027) and `vtr/io/error.hpp` (`io::error`, `result
   the HTTP server's response whose handler threw after its head). Native TCP, io_uring's
   TCP socket and the simulated stream have it; the contract's `abort_resets_peer` and
   `abort_before_read` cases are no-ops for a stream without it.
-- The contract suites in `vtr/io/testing/` are run by every implementation's tests
-  (the table under "Implementations"); the segmentation suite by virtio-net,
-  `uring::segmenting_tap_device` and netstack's test `offload_port`; the socket and
-  stream source suites by `dns_test` (native stack) and `uring_test` (kernel sockets).
 - `testing/scripted_stream.hpp` is a test double, not an implementation of the
   contract.
 - The `stream` prototype (decision 0054, phase 11b): the simulator's `exchange_stream`
   implements it natively and passes `testing/stream_exchange_contract.hpp`; the suite
   also passes on `sim::stream` through `byte_stream_as_stream`, and the byte-stream
   suite on `exchange_stream` through `stream_as_byte_stream` (`simulation_exchange_test`).
-  No library uses it yet.
-- Example: `examples/async_io_example.cpp`.
-
-## Ownership and lifetime
-An operation owns the lease passed to it until terminal completion and returns it in the
-completion. Destroying a suspended awaiter abandons the operation; the backend keeps the
-buffer until it is really done with it. Late completions for a freed and reused slot are
-detected by generation and ignored.
 
 ### Errors
 
@@ -160,18 +175,19 @@ code its kind (item 10), `raise_failures` applies a predicate to a completion, a
 The transition: every implementation is converted, and the contract suites check the
 thrown kinds of each. `byte_stream` still accepts `shutdown_write()` returning
 `io::result<void>`, the form `legacy_stream<S>` gives its unconverted callers;
-`converted_stream` is the concept that refuses it. The simulated devices are converted; `simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form
-for callers not yet converted. `legacy.hpp` is the streams' and datagram sockets'
-conversion boundary until their callers convert (13j's E9): `legacy_stream<S>`,
-`legacy_listener<L>`, `legacy_stream_source<Src>`, `legacy_datagram_socket<S>` and
-`legacy_socket_source<Src>` derive from a converted stream, listener, socket or source and
-catch each thrown `vtr::failure` at `await_resume`, returning its code; a failed
-operation's lease comes back empty (the converted operation released it while throwing),
-and a write after the shutdown reports `closed`. `legacy_open` and `legacy_connect` do the
-same for opening (`legacy_open` of a socket gives its legacy form). A legacy socket's
-`set_ttl`, where `S` has one, returns a refusal's code rather than throwing it. Packet
-devices need no legacy form: `try_transmit` was already `io::outcome<void>`, and
-netstack's `attach_device` and receive loops are their callers' conversion boundary.
+`converted_stream` is the concept that refuses it. The simulated devices are converted;
+`simulation`'s `legacy::stream` and `legacy::datagram_socket` keep the old form for callers
+not yet converted. `legacy.hpp` is the streams' and datagram sockets' conversion boundary
+until their callers convert (13j's E9): `legacy_stream<S>`, `legacy_listener<L>`,
+`legacy_stream_source<Src>`, `legacy_datagram_socket<S>` and `legacy_socket_source<Src>`
+derive from a converted stream, listener, socket or source and catch each thrown
+`vtr::failure` at `await_resume`, returning its code; a failed operation's lease comes back
+empty (the converted operation released it while throwing), and a write after the shutdown
+reports `closed`. `legacy_open` and `legacy_connect` do the same for opening (`legacy_open`
+of a socket gives its legacy form). A legacy socket's `set_ttl`, where `S` has one, returns
+a refusal's code rather than throwing it. Packet devices need no legacy form:
+`try_transmit` was already `io::outcome<void>`, and netstack's `attach_device` and receive
+loops are their callers' conversion boundary.
 
 Block devices are converted (memory, virtio-blk, NVMe, SD, io_uring's `block_file`): a
 device's policy derives from `block_failures`, whose `raise` is `raise_block_failure`, so
@@ -184,16 +200,19 @@ derives from `D` (built in place, `D`'s constructors inherited) and returns a th
 failure's code; a borrowed lease comes back as it went in (its storage, offset and size),
 a pooled one empty. `converted()` gives the converted device, for the contract.
 
-## Cancellation
+### Cancellation
+
 A `cancel_token` request makes the operation finish early with `error::canceled`; callbacks
 only ask the backend to stop, they never resume coroutines. Cancellation is not reclamation.
 `within` cancels at a limit, and ends when the call has ended: a call that ignores its
 token makes it wait.
 
-## Concurrency
+### Concurrency
+
 Single core; no atomics.
 
-## Implementations
+### Implementations
+
 | Interface | Linux | No OS | Simulated |
 |---|---|---|---|
 | Stream | `uring` TCP | native TCP (`netstack`) | `simulation` stream |
@@ -203,15 +222,47 @@ Single core; no atomics.
 | Memory provider | `allocators-hosted` | x86-64 UEFI (platform) | `simulation` faulty provider |
 | Block device | `uring` `block_file` | `virtio` blk | `block` `memory_device` |
 
-## Not supported
+The contract suites in `vtr/io/testing/` are run by every implementation's tests; the
+segmentation suite by virtio-net, `uring::segmenting_tap_device` and netstack's test
+`offload_port`; the socket and stream source suites by `dns_test` (native stack) and
+`uring_test` (kernel sockets).
 
-- Discard (TRIM), write zeroes and zoned block devices.
-- IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
-- Cross-core cancellation or completion: multicore (phase 7) gives each
-  core its own I/O backend and keeps tasks on one core, so an operation is started,
-  canceled and completed on the same core.
+### Timers: arming cannot fail
+
+`timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
+`deadline(service, source, at)` that cancels `source` at `at`. Since decision 0093 a
+service arms every timer it is given (the executor's heap is intrusive, its links in the
+sleeping frame or the deadline object): a sleep always waits until `at` or its token,
+and a deadline always bounds what it guards.
+
+`pause_until(service, at, token)` is the wait after a failure: every retry loop
+(accept, receive, send, acquire, a periodic poll) suspends there on each failure, so a
+failure never turns into a spin on the single core. It ends at `at` or on cancellation
+with no result; the caller checks its token. It is a thin awaiter over the service's
+sleep, with no frame of its own.
+
+The callers of the wait after a failure in `libraries/`, `hal/` and `examples/` (tests
+are not listed). Each wait ends at its instant or its token; what the table records is
+what the loop does next.
+
+| Caller | What the wait paces |
+|---|---|
+| HTTP/1.1 and HTTP/2 servers' accept backoff | a failed accept classed `back_off` (`accept_backoff`), until stop |
+| web-app's HTTPS and bulk accept loops | the same, until stop |
+| mDNS responder | the pool-empty wait (at most 1 s at a time) and the wait after a receive error, until stop |
+| DHCPv4 and DHCPv6 `wait_out` | every wait: after a failure, retransmission, T1/T2, probe, initial delay; until stop. The virtio twin checks at most two renewals across a shortage of timers |
+| DNS resolver `wait_out` | the receive wait of an attempt; a lookup is `attempts` rounds over the servers |
+| NTP client `run`/`run_named`, `full_client` | the poll interval; a canceled token ends the run |
+| NTP client's receive `wait_out` | the receive wait of an attempt |
+| NTP server's and QUIC adapter's `back_off` | socket errors, doubling to 1 s, until stop |
+| SD card's busy poll (CMD13 after a write) and power-up poll (ACMD41) | each poll period, bounded by `write_limit` and the init limit |
+| `ecm_device`, `hid_keyboard`, LAN95xx's reader | the notification or report period after a failed read, until stop |
+| `usb::recovery` supervisor | its check period and `retry_period` after a failure, until stop |
+| LAN95xx PHY and register reset polls | each poll, bounded by the reset limit |
+| `examples/https` and `hq` serve-until polls (20 ms), `examples/https`' sim poll | until done |
 
 ## Limits and frames
+
 - Fixed limits: an `op_table<N>` holds N operations in flight (a device queue's depth); a
   backend refuses the next with `no_buffer_space`. A `growing_op_table` holds as many as
   its page source gives chunks for (up to 2^32 - 1 slots), refusing the next at once when
@@ -228,7 +279,9 @@ Single core; no atomics.
   `cancel_source`; a task that is its call has the frame that a task has. `link_change` is
   a coroutine of one frame. `write_all` and `send_owned` are coroutines of one frame each
   (from the allocator passed as `std::allocator_arg, a`, its type a template argument,
-  else the default pool).
+  else the default pool). Over `uring::tcp_stream`, the guide's `greet` is a frame of 528
+  bytes with GCC 14 and `write_all` one of 640; Clang 20 folds `greet` into its caller (312
+  bytes) and gives `write_all` 328.
 - The `stream` prototype: `stream_ops.hpp`'s awaiters and `reader::fill` take no frame;
   `reader::need` and `reader::until` are a frame each (the default frame allocator);
   `byte_stream_as_stream` drives its writes from one detached frame per run of queued
@@ -255,106 +308,46 @@ Single core; no atomics.
   destruction never throw. An unobserved exception remains stored until the final
   state reference releases it, even after close prevents shared-cache observation.
 
-## Timers: arming cannot fail
-`timer_service` (`vtr/io/timer.hpp`) is `now()`, `sleep_until(at, token)` and a
-`deadline(service, source, at)` that cancels `source` at `at`. Since decision 0093 a
-service arms every timer it is given (the executor's heap is intrusive, its links in the
-sleeping frame or the deadline object): a sleep always waits until `at` or its token,
-and a deadline always bounds what it guards. The concept no longer has `deadline::active()`.
+## Known hazards
 
-`pause_until(service, at, token)` is the wait after a failure: every retry loop
-(accept, receive, send, acquire, a periodic poll) suspends there on each failure, so a
-failure never turns into a spin on the single core. It ends at `at` or on cancellation
-with no result; the caller checks its token. It is a thin awaiter over the service's
-sleep, with no frame of its own. `backoff_until` and the `timer_room_service` concept
-are gone: they existed only to wait for room in a full heap, and `pause_until`'s yield
-when no timer could be armed went with them (decided 2026-12-13, decision 0093; one
-name kept, `pause_until`, since the two are now the same wait).
+- A limit is as good as the call's answer to its token: `within` and a deadline ask, and
+  a call that does not pass its token to each operation runs to its end.
+- An unconverted stream (`legacy_stream`, the simulator's `legacy::stream`) satisfies
+  `byte_stream` and returns every failure as a value: code written for a converted stream
+  that reads each non-`canceled` code as `no_buffer_space` misnames a reset there.
+  `converted_stream` refuses it.
+- A converted stream also throws `state_conflict` (`not_connected`) for a peer that reset
+  before the end of the stream went out (io_uring's linked shutdown): a service loop that
+  catches only `connection_failure` lets it escape. Catch `vtr::failure`.
+- `io::format` of an address returns its length and writes no terminating NUL: print the
+  buffer with `%.*s`, or use `io::text`, whose `c_str()` ends with one.
+- A completion delayed across 2^32 reuses of its slot would match a new operation
+  (above).
 
-Every caller of the wait after a failure in `libraries/`, `hal/` and `examples/`
-(2026-12-13; tests are not listed). Each wait ends at its instant or its token; what
-the table records is what the loop does next.
+## Not supported
 
-| Caller | What the wait paces |
-|---|---|
-| HTTP/1.1 and HTTP/2 servers' accept backoff | a failed accept classed `back_off` (`accept_backoff`), until stop |
-| web-app's HTTPS and bulk accept loops | the same, until stop |
-| mDNS responder | the pool-empty wait (at most 1 s at a time) and the wait after a receive error, until stop |
-| DHCPv4 and DHCPv6 `wait_out` | every wait: after a failure, retransmission, T1/T2, probe, initial delay; until stop. A refused timer once made the wait for T1 return at once (2.3 million renewals in the virtio twin's two minutes of a full heap); the twin now checks at most two renewals across a shortage |
-| DNS resolver `wait_out` | the receive wait of an attempt; a lookup is `attempts` rounds over the servers |
-| NTP client `run`/`run_named`, `full_client` | the poll interval; a canceled token ends the run |
-| NTP client's receive `wait_out` | the receive wait of an attempt |
-| NTP server's and QUIC adapter's `back_off` | socket errors, doubling to 1 s, until stop |
-| SD card's busy poll (CMD13 after a write) and power-up poll (ACMD41) | each poll period, bounded by `write_limit` and the init limit |
-| `ecm_device`, `hid_keyboard`, LAN95xx's reader | the notification or report period after a failed read, until stop |
-| `usb::recovery` supervisor | its check period and `retry_period` after a failure, until stop |
-| LAN95xx PHY and register reset polls | each poll, bounded by the reset limit |
-| `examples/https` and `hq` serve-until polls (20 ms), `examples/https`' sim poll | until done |
+- Discard (TRIM), write zeroes and zoned block devices.
+- IPv6 zones (`fe80::1%eth0`): one interface, so a link-local address needs none.
+- Cross-core cancellation or completion: multicore (phase 7) gives each
+  core its own I/O backend and keeps tasks on one core, so an operation is started,
+  canceled and completed on the same core.
+- A line reader over a `byte_stream`: `reader` works over the `stream` prototype, which a
+  `byte_stream` becomes only through `byte_stream_as_stream` and a buffer source.
 
 ## Verification
 
-- `tests/async_io_test.cpp`: cancel callbacks run once and in order; stale completions
-  rejected by generation; an abandoned slot keeps its buffer until terminal completion; a
-  multishot slot pending across its completions, a late one for a reused slot stale;
-  the slot awaiter inline, deferred, canceled and abandoned; addresses; `pause_until`
-  suspends on the service's sleep, passes its instant and token through and ends on expiry
-  and cancellation alike, with no frame of its own ("pause_until is the service's sleep").
-  `executor_test` runs it on the executor ("pause_until waits out every period").
-  `raise_failure`'s kind for every code, the value codes of each operation,
-  `raise_failures`, and a converted slot awaiter throwing a completion's and a submit's
-  failure with the slot and lease released while canceled and the operation's own values
-  stay values. `tests/async_io_growing_table_test.cpp` (7 cases, in `async_io_test`): the
-  growing table holds nothing until used, grows past a chunk with stable slots, gives a
-  wholly free chunk back keeping one spare, matches no stale id from a given-back chunk,
-  refuses at once when its source gives none, defers give-back during a walk, and returns
-  held leases at destruction. `tests/async_io_accept_gate_test.cpp` (8 cases, in
-  `async_io_test`): the classification of failed accepts; a stop ending the loop
-  uncounted; a peer's abort retried at once; no descriptor free waiting, with no timer,
-  for a connection's end, which wakes every loop of the server, or for a wake token
-  given instead, which a connection's end does not fire; memory and descriptors
-  with none open pausing for the back-off; a stop during a wait. The mutation specs, each
-  killed, are in `tests/mutations.json` (the executor's `tests/mutations.json` holds the
-  `pause_until` one with `executor_test`).
-- `tests/async_io_within_test.cpp` (17 cases, in `async_io_test`): `within` in time, at the
-  limit and in spite of it; the program's token before, after and without the limit; a
-  code in an `expected`, in its error, in a completion and beside a type; a `bool`, an
-  optional and nothing; a task, its exception, a move-only result, `within` inside
-  `within`, and a waiting task destroyed; and `no.hpp`'s rule for each kind of result.
-  `async_io_within_refused_0` to `_3`: a result that cannot say no, or an error without
-  `timed_out`, does not compile and says why.
-- `tests/async_io_link_change_test.cpp` (3 cases, in `async_io_test`): `link_change` tells
-  the next change, ends at its token, and throws for a card that is gone.
-- The contract suites run against every implementation in the table above, in each
-  implementation's own tests. The block contract (`vtr/io/testing/block_contract.hpp`)
-  writes from a lease whose data starts 4 KiB into its storage (`write_offset`), and
-  checks that flushed and FUA writes survive a power cut that loses every unflushed
-  write (`flush_durable`) on fixtures that can cut the power (`lose_unflushed()`: the
-  simulated device; elsewhere the case passes without checking). On a converted fixture
-  a refused request must throw `invalid_argument` with the lease back in its pool and
-  the device serving the next one, and a failed device (`fail_device()`) must throw
-  `io_failure` (`failed_device_throws`). `async_io_legacy_test` covers
-  `legacy_block_device` and `failing_block_device`.
-- The `stream` prototype: `tests/async_io_stream_test.cpp` (over the
-  test-driven `tests/queue_stream.hpp`) covers `stream_ops.hpp` (a write placed at the
-  call, failure kinds against values, a token canceled before the call, local read
-  cancel, close, the abandon panics pending and ended-unresumed), `send_ring` (wrap,
-  `room()` waits and throws) and `reader` (the join policies, `until()` across a seam and
-  at `max`, `need()`, `take()`, append storage retention, prefilled windows, held
-  remainders and cancellation). `tests/async_io_adapters_test.cpp` (27 cases) covers
-  `byte_stream_as_stream` over `testing/scripted_stream.hpp` (order, short writes, a
-  write failed partway or whole, a write taking nothing, cancel, the empty source, the
-  panics, including pending reads dropped before awaiting, and completed unawaited
-  reader-slot reuse) and `stream_as_byte_stream` (leftover, early throws, lent writes,
-  terminal shutdown ownership through close/abort/moves/destruction, native handle
-  retention, synchronous completion, native issue exceptions, consume-once shutdown
-  failure observation, native error/EOF precedence, retained input and postclose results).
-  `tests/async_io_adapter_allocation_test.cpp` (2 cases, separate executable) injects
-  scalar state-allocation refusal, checks retry and counts one stable allocation freed
-  after the final native awaiter, plus two shutdown frames allocated and freed through
-  `default_pool`. Its replacement global allocation functions affect only that executable.
-  Their mutations are in `tests/mutations.json`; three defensive lines keep their
-  mutants (`"expect": "survives"`, the reason in each `why`). The contract suite runs in
-  `simulation_exchange_test`.
+- `async_io_test` (one executable of nine sources): cancellation, op tables and
+  generations, the slot awaiter, addresses, `pause_until`, the kinds of every code, the
+  growing table (7 cases), the accept gate (8 cases), `within` (17 cases), `link_change`
+  (3 cases), the legacy forms, the `stream` prototype and the adapters (27 cases).
+- `async_io_within_refused_0` to `_3`: what `within` cannot limit does not compile.
+- `async_io_adapter_allocation_test` (2 cases): the adapter's state and frames under
+  allocation refusal.
+- The contract suites run against every implementation, in its own tests.
+- The guide's examples: `async_io_first_runs`, `async_io_rude_runs`,
+  `async_io_greet_test_runs`.
+- Per-test detail: `tests/README.md`. Mutations: `tests/mutations.json`, each killed but
+  three defensive lines that keep their mutants with the reason.
 
 ## Benchmarks
 

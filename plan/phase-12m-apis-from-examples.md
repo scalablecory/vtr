@@ -610,6 +610,30 @@ Each batch of 12l appends its components' items under its own heading below.
       - Held by the release check: `vtr/sim/devices.hpp link_config`.
       - Held by the release check: `tests/contracts_test.cpp`.
       - Held by the release check: `tests/lifetime_test.cpp`.
+- [ ] `async-io` ([guide](../libraries/io/async-io/USAGE.md)): a protocol reads a line and
+      writes text over any `byte_stream` in one call each. Target example:
+      examples/async_io_target.cpp (new): the greeting with `read_line` and `write_text`,
+      no cast, no buffer taken by hand and no code mapped to an outcome.
+      - `text = {reinterpret_cast<const char*>(got.bytes().data()), got.size()};` breaks 1:
+        wanted `got.text()`.
+      - `while (!text.contains('\n')) {` breaks 4: wanted
+        `co_await io::read_line(stream, buffers, longest_name, stop)`; `io::reader` reads
+        lines over the `stream` prototype, which a `byte_stream` becomes only through
+        `byte_stream_as_stream` and a buffer source.
+      - `answer.append("hello, ");` breaks 1: wanted
+        `co_await io::write_text(stream, buffers, "hello, ", name, "\n")`.
+      - `co_return ended_by(read.status.error());` breaks 2: wanted a read and a write
+        result whose type holds only its values (`canceled`, `no_buffer_space`, and
+        `write_all`'s `io_failure`).
+      - `co_await io::pause_until(loop, loop.now() + vtr::time::milliseconds(100), {});`
+        breaks 1: wanted `co_await io::accept_each(listener, loop, welcome)`, the accept
+        loop's back-off without `accept_loop`'s policy of five members.
+      - `vtr::uring::tcp_listener::listen(ring, {io::ipv4_address::from_octets(127, 0, 0, 1), 0});`
+        breaks 1: wanted `io::ipv4_address::loopback()`, as IPv6 has.
+      - The empty lease of a `receive_from` (`simulation`'s item above) is this
+        component's to say, for every backend.
+      - Holds 3: the same `greet` runs over io_uring and a scripted stream, unchanged.
+      - Holds 5: no example reaches into `detail/` or works around a defect.
 - [ ] `throw-trace` ([guide](../libraries/core/throw-trace/USAGE.md)): one call prints where
       an exception was thrown. Target example: examples/throw_trace_target.cpp (new): the
       bakery's order with `vtr::throw_trace::print(e);` and no header of its own, each
