@@ -44,7 +44,8 @@ int main() {
   if (st.what == tls::event::failed)
     std::printf("client: %s, %s\n", st.from_peer ? "the server refused" : "we refused",
                 tls::alert_name(st.error));
-  // Every call from now on fails the same and writes nothing: close the transport.
+  // Every receive from now on fails the same and writes nothing (write and close return
+  // internal_error): close the transport.
   const tls::step again = client.receive(alert, out);
   std::printf("again: %s, %zu bytes written\n", again.what == tls::event::failed ? "failed" : "?",
               again.written);

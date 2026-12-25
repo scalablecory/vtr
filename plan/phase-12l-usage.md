@@ -404,6 +404,10 @@ parts of the same area, each closed as a batch.
         Cut: "Every network test runs on it".
   - [ ] `async-io`, the last of the batch: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take").
+    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
+          took the session); no USAGE.md yet. Found on the way: `io::format` of an address
+          (`address.hpp`) returns a length and writes no terminating NUL, so a caller
+          printing its buffer with `%s` reads past it; `%.*s` is the call.
   - [x] `charconv`: an informed demo. Three programs: amounts from a form, a port and a
         clock without floating point, and the shortest text of a `double`. Also run: odd
         inputs (`1.`, `.5`, `+1`, `0x10`, `1e-400`) and arrays that are too small. A fresh
@@ -626,7 +630,16 @@ parts of the same area, each closed as a batch.
         over the existing examples, their output checked now: both sides in memory, the
         record layer alone, and a refusal; a program that wants a stream is sent to
         `tls-stream`.
-    - [ ] The guide's two readers (a newcomer and a sceptic) have not read it yet.
+    - [x] Two readers. The sceptic's sixteen findings: `feed` cleared a record only half
+          arrived, which over TCP fails the connection (it keeps those bytes now); `say`
+          took a partial `write` for a failure (it loops now); the certificate row had
+          three of seven alerts and no word on an RSA-signed chain or an unset clock; a
+          TLS 1.2 server is received `handshake_failure` or `protocol_version`, not sent;
+          no rows for small storage or the server's own alerts; a close_notify during
+          the handshake is `peer_closed`, not `failed`; what must outlive an endpoint;
+          `data` views `in`, decrypted in place; the record layer limits only sealing.
+          The newcomer's: the clock type, the entropy source to link, and the costs
+          beside the example's per-call vectors.
   - [x] Found by a reader of `crypto`'s guide: an Ed25519 public key of 32 zero bytes, one
         never filled in, verified a signature that needs no key for 83 of 400 messages.
         `verify` refuses every public key of small order now (decision 0045, amendment of
@@ -818,6 +831,8 @@ parts of the same area, each closed as a batch.
       informed demos, each tried by a fresh reader.
   - [ ] `uring`, the last of the batch: left to the Linux lead, not the PC's
         (`plan/claims.md`, "Free to take"). It has the full form.
+    - [ ] Not written in the Linux lead's batch of six (ntp, qpack, tls-stream and tls
+          took the session); no USAGE.md yet.
   - [x] The pilot, `gheap-linux`: an informed demo. `today:` `malloc` and `malloc_trim(0)`,
         and with `GLIBC_TUNABLES=glibc.malloc.hugetlb=1` they do most of what the first
         program shows, so the guide opens with them. A fresh agent wrote a server that loads

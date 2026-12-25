@@ -46,7 +46,9 @@ using provider =
 using bytes = std::vector<std::byte>;
 
 // Feeds `in` to an endpoint until it needs more; appends what it writes to `to_peer` and
-// what it reads to `app`. False when it failed.
+// what it reads to `app`. False when it failed: the alert is then in `to_peer`, for the
+// caller to send before it closes the transport. A close_notify before the handshake is
+// done is a failure too (the handshake never completes).
 template <class E>
 bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
   bytes out(2 * tls::max_record + 4096);
@@ -55,7 +57,6 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
     const tls::step st = e.receive(rest, out);
     to_peer.insert(to_peer.end(), out.begin(),
                    out.begin() + static_cast<std::ptrdiff_t>(st.written));
-    rest = rest.subspan(st.consumed);
     if (st.what == tls::event::failed) {
       std::printf("%s failed: %s%s\n", who, tls::alert_name(st.error),
                   st.from_peer ? " (from the peer)" : "");
@@ -65,24 +66,35 @@ bool feed(E& e, bytes& in, bytes& to_peer, bytes& app, const char* who) {
       std::printf("%s: handshake done\n", who);
     if (st.what == tls::event::ticket)
       std::printf("%s: ticket received\n", who);
-    if (st.what == tls::event::peer_closed)
+    if (st.what == tls::event::peer_closed) {
       std::printf("%s: peer sent close_notify\n", who);
-    if (st.what == tls::event::data)
+      if (!e.connected())
+        return false;
+    }
+    if (st.what == tls::event::data) // a view into `in`: use it before dropping bytes
       app.insert(app.end(), st.data.begin(), st.data.end());
+    rest = rest.subspan(st.consumed);
     if (st.consumed == 0 && st.written == 0 && st.what == tls::event::none)
       break;
   }
-  in.clear();
+  // Keeps the bytes of a record not yet whole: the next ones are appended after them.
+  in.erase(in.begin(), in.end() - static_cast<std::ptrdiff_t>(rest.size()));
   return true;
 }
 
+// `write` seals what fits in `out`: send it, and call again with the rest.
 template <class E>
 bool say(E& e, std::string_view text, bytes& to_peer) {
   bytes out(2 * tls::max_record + 4096);
-  auto w = e.write(std::as_bytes(std::span(text.data(), text.size())), out);
-  if (!w || w->consumed != text.size())
-    return false;
-  to_peer.insert(to_peer.end(), out.begin(), out.begin() + static_cast<std::ptrdiff_t>(w->written));
+  auto data = std::as_bytes(std::span(text.data(), text.size()));
+  while (!data.empty()) {
+    auto w = e.write(data, out);
+    if (!w)
+      return false;
+    to_peer.insert(to_peer.end(), out.begin(),
+                   out.begin() + static_cast<std::ptrdiff_t>(w->written));
+    data = data.subspan(w->consumed);
+  }
   return true;
 }
 
@@ -188,27 +200,49 @@ client: peer sent close_notify
 
 What to notice:
 
-- **One record a call.** `receive(in, out)` frames one record of `in`, opens it, and
-  returns a `step`: how many bytes it consumed (drop them), how many it wrote into `out`
-  (send them), and one event. `consumed` 0 with no event means a whole record is not
-  there yet: wait for more bytes. A record of several tickets is read over several calls
-  that consume 0 until the last: pass the same bytes again.
+- **One record a call.** `receive(in, out)` frames one record of `in`, opens it in place
+  (the received bytes are overwritten), and returns a `step`: how many bytes it consumed,
+  how many it wrote into `out` (send them), and one event. `data` is a view into `in`:
+  use it first, then drop the `consumed` bytes. `consumed` 0 with no event means a whole
+  record is not there yet: keep those bytes, append the next ones after them, and call
+  again (`feed` erases only what was consumed). A record of several tickets is read over
+  several calls that consume 0 until the last: pass the same bytes again.
+- **Room for a whole record.** The received bytes need room for `tls::max_record` bytes:
+  a peer sends records of 16 KiB, and a smaller buffer never holds one whole. Each `out`
+  needs `2 * tls::max_record + 4096` bytes.
+- **`write` seals what fits.** It returns how much of the data it took (`consumed`) and
+  how many bytes it wrote; `say` sends those and calls again with the rest.
 - **The provider is the program's choice.** This one has one suite, one group and one
   signature scheme: the binary links no RSA, P-384, Ed25519 or ChaCha20.
   `default_provider` lists everything.
 - **The client checks the server.** `x509_authenticator` validates the chain against the
   anchors you give, for `server_name`, at `clock`'s time; a failure is the alert the
   client sends, in `out`, and then `failed`.
-- **The generator is seeded by you.** Each side has an HMAC-DRBG; here from a fixed seed,
-  so the output is the same every run. A real program seeds it from the platform's entropy
-  (`getrandom`, RDSEED): nothing has a default seed.
+- **The generator is seeded by you.** Each side has an HMAC-DRBG; here from
+  `seeded_source`, a fixed seed for tests only, so the output is the same every run. A
+  real program seeds it from `random::getrandom_source` (`vtr::random-linux`) or the
+  platform's source (`platform::cpu_entropy` on an image): nothing has a default seed.
+- **The endpoint keeps references.** The generator and its entropy source, the
+  authenticator, its anchors and their DER bytes, `server_name`, the ALPN list, the
+  server's chain, key and ticket keys, and the storage must all outlive the client or
+  server: a `server_name` taken from a function's `std::string` dangles.
+- **The clock is yours.** `clock` is a `tls::clock_ref` over anything with a `unix_ms()`;
+  the example's `fixed_clock` (`examples/credentials.hpp`) returns a time inside the test
+  certificates' validity. On a board, an unset clock at 1970 makes every certificate
+  "not yet valid".
 
-What it costs: the caller's buffers (here 16 KiB of storage for a split handshake message
-on the client, `2 * tls::max_record + 4096` bytes for each `out`), nothing else. No step
-allocates, throws or waits. With GCC 14's debug build, this program, both sides, is
-168,025 bytes of code, and the client alone (`examples/client_only.cpp`) 121,235.
+What it costs: the caller's buffers (here 16 KiB of storage on the client for a
+handshake message split across records, which holds the server's Certificate, 4 KiB on
+the server for the ClientHello, `2 * tls::max_record + 4096` bytes for each `out`) and the
+endpoints' own size (transcripts, secrets). The library allocates nothing and waits for
+nothing, and its steps are `noexcept`. The example's
+`feed` and `say` allocate a new `out` every call to stay short; a program keeps one. With
+GCC 14's debug build, measured by hand with `size` (no gate holds these numbers), this
+program, both sides, is 168,025 bytes of code, and the client alone
+(`examples/client_only.cpp`) 121,235.
 
-Link `vtr::tls`; the program also links `vtr::random`.
+Link `vtr::tls` and an entropy source (`vtr::random-linux` for `getrandom_source`); the
+example links `vtr::random` for `seeded_source`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -270,15 +304,23 @@ record of 49 bytes carried 19 bytes: hello, record layer
 KeyUpdate message: 5 bytes, ok 1
 ```
 
-`record_protection<suite>` keeps the sequence number and refuses a record past the key's
-limit; `sealed_size(n, padding)` says how large the record is before it is written.
+`record_protection<suite>` keeps the sequence number. `seal` refuses a record past the
+key's limit and `key_update_due()` says when to change keys, which the caller does
+(`update_key()` on both sides); `open` stops only before the sequence number wraps.
+`sealed_size(n, padding)` says how large the record is before it is written.
 
 ## When it goes wrong
 
 A refusal is a value: a step with `event::failed` and the alert, sent by this side (it is
-in `out`: send it, then close the transport) or with `from_peer` received. Every check
-names its alert in `client.hpp` and `server.hpp`'s file comments. After `failed`, every
-call fails again and writes nothing:
+in `out`: send it, then close the transport) or with `from_peer` received. The checks
+name their alerts in the file comments of `client.hpp` and `server.hpp`, with the record
+layer's in `record.hpp`, the codec's in `handshake.hpp`, the certificate's in
+`authenticate.hpp` (and x509's `to_alert`), and the connection's (idle records, data
+before keys, room in `out`) in `connection.hpp`. After `failed`, every `receive` returns
+the same `failed` and writes nothing; `write`, `update_key` and `close` return
+`internal_error`. A close_notify before `handshake_done` is not a refusal: it comes as
+`peer_closed`, `connected()` stays false and the handshake never completes, so stop and
+treat it as a failure (`tls::stream` reports `connection_reset`):
 
 <!-- example: examples/client_only.cpp#refused -->
 ```cpp
@@ -290,7 +332,8 @@ const tls::step st = client.receive(alert, out);
 if (st.what == tls::event::failed)
   std::printf("client: %s, %s\n", st.from_peer ? "the server refused" : "we refused",
               tls::alert_name(st.error));
-// Every call from now on fails the same and writes nothing: close the transport.
+// Every receive from now on fails the same and writes nothing (write and close return
+// internal_error): close the transport.
 const tls::step again = client.receive(alert, out);
 std::printf("again: %s, %zu bytes written\n", again.what == tls::event::failed ? "failed" : "?",
             again.written);
@@ -305,11 +348,14 @@ again: failed, 0 bytes written
 
 | You see | Because | Do |
 |---|---|---|
-| `bad_certificate`, `unknown_ca`, `certificate_expired`, sent | the server's chain is not for `server_name`, ends at no anchor, or is out of date at `clock` | nothing: the connection is over |
-| `handshake_failure`, received | the peer shares no suite, group or scheme with the provider | add what it has to the provider, if you accept it |
-| `protocol_version`, `unexpected_message`, sent | the peer speaks TLS 1.2 or no TLS | TLS 1.2 is not supported |
+| `bad_certificate`, `unknown_ca`, `certificate_expired`, `unsupported_certificate`, `certificate_unknown`, `decode_error`, `decrypt_error`, sent by the client | the server's chain is not for `server_name`, ends at no anchor, is out of date (or not yet valid) at `clock`, is signed with a scheme the provider lacks (an RSA-signed root with this example's provider), has an unknown key or usage, is longer than `max_chain`, does not parse, or its CertificateVerify does not verify; `require_name` with an empty `server_name` | `auth.last_error()` says why: add the root to the anchors, add RSA schemes to the provider for an RSA-signed chain, set `clock`; a name mismatch or a bad signature ends the connection |
+| `handshake_failure` or `protocol_version`, received | the peer shares no suite, group or scheme with the provider, or speaks only TLS 1.2 | add what it has to the provider, if you accept it; TLS 1.2 is not supported |
+| `unrecognized_name` or `no_application_protocol`, received by the client | the server has no certificate for `server_name`, or none of the ALPN list | another name or ALPN list |
+| `unexpected_message`, sent | the peer did not answer in TLS | nothing: it is not a TLS server |
+| `illegal_parameter`, sent | a handshake message split across records is larger than the storage given to the constructor | larger storage (the client's holds the server's Certificate) |
 | `internal_error`, sent | a step had no room in `out` | a larger `out`: the server's first flight holds its chain |
-| `internal_error` from `write`, `update_key` or `close`, not failed | called before the handshake or after `close` | a defect in the program |
+| `handshake_failure`, `protocol_version`, `missing_extension`, `unrecognized_name`, `no_application_protocol`, `decrypt_error`, sent by the server | the client shares nothing with the provider, offers no TLS 1.3 or a required extension, asks for a name or ALPN the server lacks, or its Finished does not verify | `server.hpp`'s comment names each check |
+| `internal_error` from `write`, `update_key` or `close`, not failed | `write` or `update_key` before the handshake completes; any of the three after `close` or after `failed`; `update_key` with too small an `out` | a defect in the program |
 
 `tls-stream` turns these into exceptions of `vtr/core/failure.hpp`'s kinds, with the alert
 as the detail.
