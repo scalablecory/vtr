@@ -32,17 +32,18 @@ int main(int argc, char** argv) {
   vtr::uring::monotonic_clock clock;
   vtr::exec::executor ex{vtr::time::clock_ref(clock)};
   auto port = static_cast<std::uint16_t>(argc > 1 ? std::atoi(argv[1]) : 0);
-  auto l =
+  auto listener =
       vtr::uring::legacy::listen(ring, {vtr::io::ipv4_address::from_octets(127, 0, 0, 1), port});
-  if (!l)
+  if (!listener)
     return 1;
-  std::printf("%u\n", l->local_endpoint().port());
+  std::printf("%u\n", listener->local_endpoint().port());
   std::fflush(stdout);
   hello h;
   vtr::http::server_config cfg;
   vtr::http::server_stats stats;
   vtr::io::cancel_source stop;
   vtr::exec::run(
-      ex, vtr::http::serve(*l, ex, ex, conn_pool, resp_pool, h, cfg, stats, 48, stop.token()),
+      ex,
+      vtr::http::serve(*listener, ex, ex, conn_pool, resp_pool, h, cfg, stats, 48, stop.token()),
       ring);
 }

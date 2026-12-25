@@ -443,6 +443,12 @@ public:
   [[nodiscard]] bool migrate(std::uint8_t local) noexcept;
   // Starts a key update (RFC 9001 6). False when one is not allowed yet.
   [[nodiscard]] bool update_keys() noexcept;
+  // Sends a PING in the next 1-RTT packet, past the congestion window: a keep-alive (RFC
+  // 9000 10.1.2). The peer's acknowledgement restarts our idle timer and the PING restarts
+  // the peer's, so an application that calls it from its own timer, more often than the
+  // idle period, keeps a quiet connection open. False (and nothing sent) unless the
+  // connection is established.
+  bool ping() noexcept;
 
   [[nodiscard]] conn_state state() const noexcept { return state_; }
   [[nodiscard]] bool handshake_confirmed() const noexcept { return confirmed_; }
@@ -658,9 +664,11 @@ private:
   // (a new host also resets congestion control and the RTT estimate, 9.4).
   void maybe_migrate(std::size_t p, std::uint64_t pn, std::span<const std::byte> dcid,
                      instant now) noexcept;
-  // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline; on an
-  // entropy failure counts a path failure and leaves the path unverified.
+  // Marks path `p` unverified, then challenges it.
   void start_validation(std::size_t p, instant now) noexcept;
+  // Owes a PATH_CHALLENGE on path `p` with fresh random data and arms its deadline,
+  // leaving `verified` as it is; on an entropy failure counts a path failure.
+  void challenge(std::size_t p, instant now) noexcept;
 
   // Streams. Slots come from connection_memory::streams.
   detail::stream_slot* find_stream(stream_id id) noexcept;
@@ -815,12 +823,12 @@ private:
   bool read_phase_ = false, write_phase_ = false; // the key phase bits in use
   std::uint64_t phase_first_pn_ = 0;              // first PN received in the current read phase
   instant prev_read_expiry_ = instant::max();     // prev_read_ is dropped then (3 PTO)
-  bool update_unacked_ = false;                   // we updated and no ACK for the new phase yet
-  std::uint64_t phase_start_pn_ = 0;              // first PN we sent in the current write phase
-  std::uint64_t packets_in_phase_ = 0;            // sent with the current write key (the limit)
-  bool peer_update_unconfirmed_ = false;          // the peer updated; we have not acked it yet
-  std::uint64_t peer_update_pn_ = 0;              // the first packet in the peer's new phase
-  std::uint64_t auth_failures_ = 0;               // packets that failed authentication (the limit)
+  bool update_unacked_ = false;          // a phase began (ours or the peer's): no ACK in it yet
+  std::uint64_t phase_start_pn_ = 0;     // first PN we sent in the current write phase
+  std::uint64_t packets_in_phase_ = 0;   // sent with the current write key (the limit)
+  bool peer_update_unconfirmed_ = false; // the peer updated; we have not acked it yet
+  std::uint64_t peer_update_pn_ = 0;     // the first packet in the peer's new phase
+  std::uint64_t auth_failures_ = 0;      // packets that failed authentication (the limit)
   // Client: first Handshake packet built; discard_initial_after_ then drops Initial once
   // the datagram is sent (4.9.1).
   bool sent_handshake_ = false;

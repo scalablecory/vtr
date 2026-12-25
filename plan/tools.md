@@ -79,6 +79,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A74.** `mutate.py --append-to` takes an earlier verdicts file and skips entries
+  already killed at unchanged code: a batch ran 45 killed entries twice. (QUIC tests,
+  2026-12-25.)
 - [x] **A70.** While `mutate.py` runs in a checkout, or a killed run has left a mutant
   there, `commit_checks.py` checks nothing and refuses (exit 2), naming the run and the
   command that waits for it. A run compares git's ids of its mutants with the index and
@@ -2720,7 +2723,10 @@ Done:
 - [ ] **N23.** `tools/sizes.py TYPE... [-p PRESET]` prints `sizeof` and coroutine frame
   sizes for a README's "Limits and frames", and `probe.py --link-closure` works out what
   an example links: both were found by hand, five rebuilds of one example. (12l usage7,
-  2026-12-25.)
+  2026-12-25; usage8 again: a newcomer's program compiled and could not be linked.)
+- [ ] **N24.** `tools/usage/flood.py CMD --clients 200 --hello BYTES`: the `ulimit -n 64`
+  exhaustion check of a server example in three lines; and `usage.py status` shows the
+  `numbers` count as a warning column, at the first status run. (12l usage8, 2026-12-25.)
 - [ ] **N22.** `check.py precheck` builds `vtr/web-app/all` when a web-host common header
   changed, and `commit_checks.py` notes a changed library with no precheck passed since;
   `gate --only lint` reuses a tidy of the same files at the same tree. (12g alog3: the

@@ -1,0 +1,154 @@
+# web's tests
+
+What each test covers, the evidence behind the README's Verification.
+
+## Unit tests
+
+- `web_test`: matching, precedence and fall-through, capture syntax and conversion,
+  escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
+  catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
+  and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
+  one), HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise,
+  target forms, the Date source (an optional one too), `unavailable`'s 503 and
+  Retry-After rounded up to a power of two (39 cases).
+- `web_heads_test`: which responses use a prepared head (text, declared outcomes,
+  `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
+  not (an unnamed status, a body type's content type, a handler binding the response);
+  the heads `prepared_heads` lists, a handler's 200 first (8 cases).
+- `web_wall_clock_test`: no time with neither a seed nor an adjustment, a step and a slew
+  over the raw clock (a step's offset what it left, not the step), each quality and each
+  change between them (the RTC's to NTP's by a step and by a slew, NTP's past the holdover
+  and back), the service's hooks, the router's Date over it (none from the RTC's time), a
+  seed and its refusals (9 cases).
+- `web_time_page_test`: the time in RFC 3339 form (before 1970, leap days) with its
+  quality, the status page's system lines, columns (a source's own poll and kisses
+  among them), replacements and counters, every source and replacement at their widest
+  within `time_page_max`, a page cut at a line, the handler in the arena, a full arena
+  thrown as `out_of_space`, "synchronized" from the clock once a step set it, the RTC's
+  time and past the holdover (11 cases).
+- `web_created_test`: `web::created`'s 201 with Location (absolute, relative, escaped,
+  every delimiter), none for an empty location, a 500 for each kind of byte no
+  URI-reference holds (CR LF, space, control, raw non-ASCII, a cut or non-hex escape, '"',
+  '<', '\') and for no room, a body type's 500 (5 cases).
+- `web_event_format_test`: the event stream's lines (data split at LF, CR and CRLF, a
+  name and an id, an empty id), a name or id that would start a line refused before a
+  byte is written, a buffer one short, comments and `retry` (7 cases).
+- `web_events_test`: events routes through `http`'s connection: the stream's head and
+  lines, chunked; each send's await ending with no response buffer held; the table's other
+  routes, 405 and 404 as before; a HEAD's head alone; the writer's stop at the client's
+  half-close and reset; a send after the client went false; a name that would start a line
+  refused before a byte, alone and in a batch; a route failing after its first event reset
+  with the table's error handler not called (a route runs only once the head went out); a
+  route naming the request's head given it, before or after its state; only a table with
+  one a mixed handler (12 cases); over HTTP/2 in `web_h2_test`.
+- `web_bind_test`: each binding, query defaults and refusals (control bytes included),
+  `takes_any_bytes`, the arena's rewind (a rejected route's run given back before the
+  request ends, a handler's own mark and rewind), results, response overflow, lambdas,
+  controllers, nested groups, derived tables, a handler's throw and `on_failure`,
+  integer conversion, `binds_state`, `binds_cause` and a `web::cause` from the router's
+  `cause_source` or none (24 cases).
+- `web_pull_test`: a body route makes the router a pulling handler; a body in pieces read
+  whole into the arena (one block for a declared length, grown in place or copied when
+  chunked; copied at every growth, under four times its size), 413 when the arena's memory
+  refuses it, a failed body left to the server, a route without a body answered unread, a
+  body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
+  declared length over it refused before a byte is read, a chunked body as soon as it
+  passes it, a body given whole, exactly the limit taken (12 cases).
+- `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
+  field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
+  its timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
+  `fetch_hook` hearing a get's start with its cause, its connection and its end once (and
+  no step for one that never connects) (16 cases).
+- `web_predicates_test`: each predicate and its refusal, priority over 405,
+  negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
+  Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time
+  case-blind compare against every one-byte change of constants across word boundaries, an
+  IP-literal host, no field loop without field predicates (20 cases).
+- `web_coro_test`: coroutine handlers at the router: lazy start, the frame in the arena,
+  plain routes and refusals ready at once, a memory refusing the frame or its arena apart
+  (500) with the decoded values given back and what the arena held before the route kept,
+  a frame larger than a page in a run of its own, bindings by value, a throw naming its
+  route, a destroyed answer, the stop, a taken arena kept past the frame (13 cases).
+- `web_arena_test`: a taken arena over heap blocks, given back at once, dropped or kept:
+  the frame's arena is given back only after the frame, and a `web::arena&` bound beside
+  the request stays usable after the take (5 cases; freed blocks are overwritten, and ASan
+  on linux-asan).
+
+## Through a server
+
+- `web_serve_test`: coroutine handlers through `http`'s connection: the connection's
+  frames with a 4 KB and an empty handler on both compilers, a throw's 500, a server stop,
+  a dropped or half-closed peer stopping its handler, a request pipelined behind one, an
+  upstream fetch through the `http` client in the state; Date sent only over a wall
+  clock, a served `OPTIONS *` and 501, a prepared head byte for byte the head written
+  without it, a body over a `json_limit` answered 413 with the connection kept, and a
+  declared length over `max_body` the server's 413 and close (13 cases).
+- `web_h2_test`: one table served by `http2`'s server: plain and coroutine routes on one
+  connection at once, a coroutine handler's throw a 500 with the connection kept, the
+  server's stop reaching an awaiting handler, a prepared head decoding to the fields
+  written without it, `web::created`'s Location after the 201 head and its refusals, a
+  body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
+  client sent it all, an events route's stream as DATA beside a plain route (7 cases).
+- `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
+  code, domain, escaped what() and named trace as HTML, plain text by Accept, a
+  std::exception with the trace of its throw, one never thrown (no trace), a non-std
+  throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
+  failure (with the awaited frames its own boundary gives), a handler two awaits above the
+  throw (its coroutines after the machine frames, innermost first, marked awaited), the
+  image line, an application's own handler, a router without one, and frame classes: the
+  application's starred under a legend in text and shaded in HTML, an awaited frame
+  classed by its coroutine, no marks from symbols that cannot class; causes: one wrap (its
+  cause's own trace, the shared frames one line), two wraps outermost first, a cause not
+  derived from std::exception, a nest deeper than the page names, a coroutine's cause (its
+  shared awaited frames one line), a classed page with causes (one legend, spans closed),
+  a nest named by the class it was made around, frames elided only from where two traces
+  meet (not at an earlier recursion frame they share), a nest never thrown classed by its
+  cause; a page with causes past the response buffer arriving whole, and one with no
+  buffer left saying it was left out (27 cases).
+
+## Compile-time refusals
+
+- `web_refused_0` to `web_refused_17`: a valid table compiles, and one table per
+  conflict kind and pattern error fails with its diagnostic, as do two `json_limit`s on
+  one route and one on a route that binds no body.
+- `web_version_refused_0` to `web_version_refused_2`: one table serves every HTTP version
+  (decision 0108 item 13), so a handler naming a version's own request or response type
+  (`http2::response&`) fails with its diagnostic.
+- `web_coro_refused_0` to `web_coro_refused_3`: a coroutine handler that keeps its rules
+  compiles; one without `web::arena&` or the request, or taking a capture or a query by
+  reference, fails with the rule's diagnostic.
+
+## Fuzzing
+
+- `web_match_fuzz`: the router against a reference matcher on 22 routes (an `accepts`
+  group, a HEAD route, a `from_text` capture, a 405 whose `Allow` is a union); its seeds
+  reach negotiation and each refusal. 300 s, 13.1 million runs, clean, on the 17-route
+  table.
+- `web_accept_fuzz`: negotiation through the router (three negotiated groups, one within a
+  Content-Type beside a route of another) against `fuzz/accept_reference.hpp`, a
+  negotiator written apart from `negotiate.cpp`: every Accept value rated as
+  `match_accept` rates it (and `match_accepts`, all at once), and the route, 406, 415, 405
+  or 404 chosen as the reference chooses; 15 seeds. `web_accept_reference_test` checks the
+  reference by hand, and `match_accepts` against it and `match_accept` on 20,000 random
+  values from a fixed seed (9 cases). 300 s on linux-fuzz (ASan and UBSan), 1.0 million
+  runs, clean, 2026-12-15.
+
+## Footprint and benchmark
+
+- `web_footprint`, `web_footprint_unused`, `web_footprint_absent`: the example links
+  nothing outside web's closure, no predicate code when the table has none, none of the
+  awaited path when it has no coroutine route, none of the error page or throw-trace (no
+  wrap of the runtime's throw) when its state has no error handler, and no static
+  initializer of its own; `http`'s example holds nothing of web.
+- `web_bench_smoke` checks the generated and hand-written dispatchers agree on every
+  request.
+
+## The usage guide's examples
+
+`web_first_runs` serves `examples/lamps.hpp` with an events route over io_uring's sockets
+to Python's `http.client` and a raw socket (`examples/web_first.py`); `web_lamps_test_runs`
+asks the same table through `web::testing::ask`. Both compare their output with their
+`.out` file, as `web_example_runs` does for `examples/web_example.cpp`, the program the
+footprint gates measure.
+
+Mutations: `tests/mutations.json`.
