@@ -102,8 +102,10 @@ to 4). This file is how tests are written here.
   `history`).
 - A scenario records what it saw; a `TEST_CASE` checks the observable fields with
   `CHECK_EQ`, so a failure prints the values. A test reads `.error()` only after
-  `REQUIRE(!x)`: on a result holding a value it reads garbage that can equal the
-  expected error.
+  `REQUIRE(!x)`, and an `expected`'s or `optional`'s value only after `REQUIRE(x)`: the
+  wrong one reads garbage that can equal what the test expects on one build and not on
+  another. In a batch of survey or matrix rows, each mutation entry is written with its
+  case: a survivor there is often a missing requirement, not a weak test.
 - A count in output is asserted as a whole line or word, never a substring ("1 item(s)"
   also matches "11 item(s)"). A displayed number's check bounds its value, not only its
   form. A test's expected output is written from the formatter's code, not from memory.

@@ -79,6 +79,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
+- [ ] **A72.** `mutate.py --append-to` takes an earlier verdicts file and skips entries
+  already killed at unchanged code: a batch ran 45 killed entries twice. (QUIC tests,
+  2026-12-25.)
 - [ ] **A70.** First of these. While `mutate.py` holds a mutant, `git add` and `git commit`
   in that checkout stage it, and nothing refuses: `commit_checks.py` and the hook on shell
   commands do, naming the running one. (From the 12m memory-and-the-core self-review,
