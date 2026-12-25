@@ -2447,6 +2447,11 @@ Done:
 - [ ] **K17.** `readme_image.py sources --write` rewrites the showcase's source blocks;
   `measure` without `--build` read a stale build in the main tree at a merge and gave a
   109 KB drift (see K61). (alog4, 2026-12-25.)
+- [ ] **K18.** `screenshots.py --resample FRAMESDIR` rebuilds the GIF from kept frames at
+  new intervals without a boot, printing bytes and frames; the tool removes its
+  `/tmp/vtr-shots-*` directory unless `--keep-frames` (one was 908 MB, 31 were left);
+  `screen_text.py --redact-lan` with `live_net.py`'s ranges; a recorder that keeps the GIF
+  under its cap whatever the run's length. (12g live-net, 2026-12-25.)
 
 - [ ] **K61.** `readme_image.py measure --check` without `--build` refuses an image older
   than HEAD, or says its age: one six hours old gave a drift that no commit had. (From the
