@@ -186,26 +186,27 @@ reading, the mechanism below, decided under the delegation with the lead's direc
   while it goes out; a small answer, sent with its write, ends as it did before.
 - **Linux sockets** end the request when the answer is written, as before: the kernel
   holds its queue.
-- **How it is told, with no poll.** netstack's `tcp_stream::watch_sends` sets a watch
-  (`send_watch`, the watcher's storage) that the stack calls after each change it
-  processes on that connection (a write, an acknowledgment, a retried output), with the
-  stream's marks (written, sent, acknowledged), and once with none when the connection
-  goes. Which bytes are the response's: `http::connection` calls a handler's
-  `response_written()`, when it has one, after each response is written whole (a defaulted
-  hook in decision 0108 item 24's shape: a handler without it compiles nothing), and the
-  end's target is the written mark then. The host (`platforms/web-host/.../delivery.hpp`)
-  sets its connection's watch while it holds such an end and unsets it when it holds none,
-  so an idle server runs nothing. Held ends are records from an `object_pool` over pages;
-  a pool that refuses one ends the request at once, as does a closing connection. HTTP/2
-  has no such hook yet: its requests end when the answer is queued.
-- **Cost where no one watches**: two pointers in the stack (its list of watches, and the
-  walk of them, which the first `watch_sends` sets so that only a program that watches
-  links the walk) and a test per connection change and per write, in every image that
-  links netstack's TCP: hello_minimal +102 symbol bytes on kvm-x86_64, +80 on
-  qemu-aarch64. Zero would need the notification chosen at compile time (open in 12g
-  (j3)).
+- **How it is told, with no poll.** A stream's sent mark (SND.MAX) moves only as the
+  stack hands a segment to its transmit function. netstack's `tcp_stream::send_marks`
+  reads the marks (written, sent, acknowledged), and `stack::swap_transmitter` puts a
+  function in front of the device's and gives back the one it replaced. Which bytes are
+  the response's: `http::connection` calls a handler's `response_written()`, when it has
+  one, after each response is written whole (a defaulted hook in decision 0108 item 24's
+  shape: a handler without it compiles nothing), and the end's target is the written mark
+  then. The host (`platforms/web-host/.../delivery.hpp`) ends it at once when the sent
+  mark is there already; otherwise it puts its tap in front of the stack's transmit
+  function, and each frame passed on reads the waiting connections' marks again, so the
+  end comes with the frame that carries the target's byte. With no end waiting the tap
+  is taken out, so an idle server runs nothing. Held ends are records from an
+  `object_pool` over pages; a pool that refuses one ends the request at once, as does a
+  closing connection. HTTP/2 has no such hook yet: its requests end when the answer is
+  queued.
+- **Cost where no one watches**: none. The marks, `owner()` and `swap_transmitter` are
+  inline or unreferenced; hello_minimal and web_app_uefi measure +0 symbol bytes on
+  kvm-x86_64 and qemu-aarch64. A program with the event log pays a frame's extra call
+  and a read of each waiting connection's marks while an end waits.
 - **The acknowledgment** is not shown: the owner calls it useful, but the end is already
-  out when it comes, and a console line cannot change once written. The watch reports it
+  out when it comes, and a console line cannot change once written. The marks report it
   (`acknowledged`); a later record or a sink could show it (12g (j3) keeps it open).
 - **Connections.** A server connection is an operation in category `net` from its accept
   to its close ("HTTP connection from {peer}", "closed after {n} requests"), the parent of
@@ -219,7 +220,9 @@ reading, the mechanism below, decided under the delegation with the lead's direc
   (the first write after the answer, or until no write is pending: a head written before
   its body ends the request at the head); a `write_option` that completes a write when it
   is sent (every caller's write path changes for one observer); a callback field in each
-  connection slot (a pointer per connection where one per stack does).
+  connection slot (a pointer per connection where one per stack does); a list of watches
+  the stack calls after each connection change (built, then replaced: +102 bytes on
+  kvm-x86_64 in every program with netstack's TCP, against the owner's pay-for-use rule).
 
 ## Evidence
 

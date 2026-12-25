@@ -105,18 +105,20 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
 }
 
 namespace {
-// The records of the request for `path` on a link of 40 ms each way: its start, its
-// "sending" step (null without one) and its end.
+// The records of the last of `times` requests for `path`, one after another on one host, on
+// a link of 40 ms each way: its start, its "sending" step (null without one) and its end.
 struct sent_request {
   hello_twin::logged_op request, sending, answered;
   bool waited = false;
 };
 constexpr duration one_way = milliseconds(40);
-sent_request request_over_slow_link(std::string path) {
+sent_request request_over_slow_link(std::string path, int times = 1) {
   twin t(1, sim::link_config{.latency = one_way});
-  const auto got = t.request(path);
-  CHECK_EQ(got.code, 200);
-  (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  for (int i = 0; i < times; ++i) {
+    const auto got = t.request(path);
+    CHECK_EQ(got.code, 200);
+    (void)t.sim.run_until([] { return false; }, milliseconds(400));
+  }
   (void)t.logged();
   const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
   const std::string start = "I http > 10.0.0.4 GET " + path + " HTTP/1.1";
@@ -126,6 +128,8 @@ sent_request request_over_slow_link(std::string path) {
   for (const hello_twin::logged_op& op : ops) {
     if (op.what == log::kind::start && op.line.starts_with(start)) {
       id = op.id;
+      out = sent_request{};
+      ended = false;
       out.request = op;
     } else if (id != 0 && op.id == id && op.what == log::kind::progress) {
       out.sending = op;
@@ -164,6 +168,16 @@ TEST_CASE("hello-web events twin: a response larger than the congestion window s
   // (320 ms on this seed); an end held to the connection's close would come a round trip
   // later, when the client has it all and its FIN is back.
   CHECK(large.answered.elapsed < one_way * 9);
+}
+
+TEST_CASE("hello-web events twin: a second response that waits for the window on the same "
+          "host ends when sent too") {
+  // The first wait's end takes the tap off the stack; the second puts it on again.
+  const sent_request second = request_over_slow_link("/big", 2);
+  REQUIRE(second.waited);
+  CHECK(second.answered.line.starts_with("I http 10.0.0.4 GET /big HTTP/1.1 200 "));
+  CHECK(second.answered.elapsed >= one_way + one_way);
+  CHECK(second.answered.elapsed < one_way * 9);
 }
 
 TEST_CASE("hello-web events twin: the event log's ring drops nothing while fetching requests "

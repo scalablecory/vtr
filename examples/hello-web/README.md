@@ -418,10 +418,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 32 cases include a
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 33 cases include a
   request's end when its response's last byte is sent (at once for the greeting, after
-  round trips with a "sending" step for `/big`), its parent connection, the
-  mDNS address lines (every address advertised named after a gain, a loss and a mixed
+  round trips with a "sending" step for `/big`, twice on one host), its parent connection,
+  the mDNS address lines (every address advertised named after a gain, a loss and a mixed
   change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
   63-byte hostname; no address left), the application's fetcher type selected only when a
   route binds it; an awaited answer and an awaited throw each logged once, an events route

@@ -490,8 +490,8 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `deliveries`: a connection's operation, and request ends held until their responses'
-  last bytes are sent (decision 0244 A1).
+  `transmit_tap`, `deliveries`: a connection's operation, and request ends held until
+  the frames carrying their responses' last bytes are sent (decision 0244 A1).
 - `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
   `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,

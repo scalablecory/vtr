@@ -118,35 +118,16 @@ public:
   // Sequence marks (modulo 2^32) of the bytes written, sent and acknowledged: those written so
   // far are handed to the device once `sent` reaches this `written`, and acknowledged once
   // `acknowledged` does, by serial comparison (an event log's request ends when its response
-  // is on its way). Empty on a closed stream.
+  // is on its way). `sent` moves only as the stack hands a segment to its transmit function
+  // (stack::swap_transmitter observes it). Empty on a closed stream.
   struct marks {
     std::uint32_t written = 0;
     std::uint32_t sent = 0;
     std::uint32_t acknowledged = 0;
   };
   [[nodiscard]] std::optional<marks> send_marks() const noexcept;
-  // A watch on this stream's send marks: while set (watch_sends), the stack calls `changed`
-  // with the marks after each change to the connection it processes (a write, an
-  // acknowledgment, a timer), and once with none when the connection is gone, after which
-  // the watch is no longer set. `changed` runs inside the stack's processing, on its core: it
-  // may unwatch any watch and read any stream, but not write or close one. The watch must
-  // outlive its setting; a stream has at most one. An unwatched stack pays one test per
-  // change.
-  struct send_watch {
-    void (*changed)(send_watch& watch, std::optional<marks> now) noexcept = nullptr;
-    void* context = nullptr; // the watcher's, untouched by the stack
-
-  private:
-    friend class stack;
-    friend class tcp_stream;
-    send_watch* next_ = nullptr; // the stack's list of watches
-    detail::handle_id id_{};     // the stream's connection
-    bool set_ = false;
-  };
-  // Sets `watch` (its `changed` given) on this stream; a closed stream calls it at once with
-  // no marks. Unwatching a watch not set does nothing.
-  void watch_sends(send_watch& watch) noexcept;
-  void unwatch_sends(send_watch& watch) noexcept;
+  // The stack this stream's connection is on (null for a default-constructed stream).
+  [[nodiscard]] stack* owner() const noexcept { return s_; }
 
 private:
   friend class stack;
@@ -438,9 +419,7 @@ public:
   [[nodiscard]] std::optional<tcp_stream::marks> send_marks() const noexcept {
     return s_.send_marks();
   }
-  using send_watch = tcp_stream::send_watch;
-  void watch_sends(send_watch& watch) noexcept { s_.watch_sends(watch); }
-  void unwatch_sends(send_watch& watch) noexcept { s_.unwatch_sends(watch); }
+  [[nodiscard]] stack* owner() const noexcept { return s_.owner(); }
   // The same connection as a tcp_stream (IPv4 endpoints, any() for an IPv6 one).
   [[nodiscard]] const tcp_stream& v4() const noexcept { return s_; }
 
@@ -521,6 +500,21 @@ public:
   static constexpr std::size_t table_align = 64;
 
   void attach(transmit_fn fn, void* ctx, io::packet_capabilities caps) noexcept;
+  // The transmit function and its context, as attach() set them.
+  struct transmitter {
+    transmit_fn fn = nullptr;
+    void* ctx = nullptr;
+  };
+  // Puts `next` where attach() put the device's function, keeping the capabilities, and
+  // returns the one it replaces: a wrapper that observes each frame the stack sends (a TCP
+  // stream's sent mark has moved when it is called) and passes it on to that one. Call on the
+  // stack's core, after attach().
+  transmitter swap_transmitter(transmitter next) noexcept {
+    const transmitter was{transmit_, transmit_ctx_};
+    transmit_ = next.fn;
+    transmit_ctx_ = next.ctx;
+    return was;
+  }
   // TCP segmentation offload (TSO): with a device that has it (tso_max_frame, and transmit
   // checksum offload, which it needs), TCP data goes in frames from `large` (each at least
   // a full frame; up to tso_max_frame bytes of it used) holding several segments' worth,
@@ -1146,9 +1140,6 @@ private:
   conn_slot* conn(detail::handle_id id) noexcept;
   void flush_conn(conn_slot& c) noexcept;
   void after_change(conn_slot& c) noexcept;
-  // Calls the send watches set on `c` (after_change's first step once any was set, through
-  // notify_sends_).
-  void notify_send_watches(conn_slot& c) noexcept;
   // Writes `l` (copied, or lent if `owned`) with room for it; returns the bytes taken.
   std::size_t write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_option o,
                         bool gather = false) noexcept;
@@ -1368,10 +1359,6 @@ private:
   void (*lost_hook_)(void*) noexcept = nullptr;
   void* lost_ctx_ = nullptr;
   intrusive_list<wait_node, wake_hook> wake_list_;
-  tcp_stream::send_watch* send_watches_ = nullptr; // set by watch_sends, newest first
-  // notify_send_watches, set by the first watch_sends: a program that sets no watch links
-  // no walk of them, only this test.
-  void (*notify_sends_)(stack& s, conn_slot& c) noexcept = nullptr;
   tcp_pools tcp_pools_; // the connections' buffers (alloc_conn leases, release_conn returns)
   time::instant next_deadline_ = time::instant::max();
   // While set, TCP output waits for this retry instead of taking segments it may not be

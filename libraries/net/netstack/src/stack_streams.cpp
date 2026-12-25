@@ -171,32 +171,6 @@ std::optional<tcp_stream::marks> tcp_stream::send_marks() const noexcept {
                .acknowledged = c->c.acknowledged_mark()};
 }
 
-void tcp_stream::watch_sends(send_watch& watch) noexcept {
-  if (watch.set_)
-    return;
-  if (s_ == nullptr || s_->conn(id_) == nullptr) {
-    watch.changed(watch, std::nullopt);
-    return;
-  }
-  watch.id_ = id_;
-  watch.set_ = true;
-  watch.next_ = s_->send_watches_;
-  s_->send_watches_ = &watch;
-  s_->notify_sends_ = [](stack& s, stack::conn_slot& c) noexcept { s.notify_send_watches(c); };
-}
-
-void tcp_stream::unwatch_sends(send_watch& watch) noexcept {
-  if (!watch.set_ || s_ == nullptr)
-    return;
-  for (send_watch** link = &s_->send_watches_; *link != nullptr; link = &(*link)->next_)
-    if (*link == &watch) {
-      *link = watch.next_;
-      break;
-    }
-  watch.set_ = false;
-  watch.next_ = nullptr;
-}
-
 io::ipv4_endpoint tcp_stream::peer_endpoint() const noexcept {
   auto* c = s_ ? s_->conn(id_) : nullptr;
   return c ? c->remote : io::ipv4_endpoint{};
@@ -322,8 +296,6 @@ std::size_t stack::write_now(conn_slot& c, vtr::lease& l, bool owned, io::write_
   else if (whole && o == io::write_option::flush_and_shutdown_write)
     k.shutdown_write(); // before the output: the FIN can ride on the last segment
   flush_conn(c);
-  if (send_watches_ != nullptr) [[unlikely]] // a write with room completes with no after_change
-    notify_sends_(*this, c);
   return n;
 }
 

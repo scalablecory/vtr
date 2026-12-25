@@ -2038,36 +2038,38 @@ line), each part's absence still proven by a footprint gate.
               The owner (2026-12-24): "on native stack, that'll be weird for the request
               times to include the ACK. i think it's useful info but the higher-value
               option is actually going to be (for HTTP at least) the moment the bytes are
-              queued up to be put on wire." Claude's reading: netstack's
-              `tcp_stream::watch_sends` (a watch the stack calls after each change to the
-              connection, no poll) tells the host when SND.MAX reaches the written mark
-              taken when `http::connection` calls the handler's `response_written()` (a
-              defaulted hook); a response that waits for the window adds a "sending
-              {status}" step; Linux sockets end at the write. Cost where nothing watches:
-              hello_minimal +102 symbol bytes on kvm-x86_64, +80 on qemu-aarch64 (the
-              stack's list head and walk pointer, a test per change and per write; the
-              walk links only with `watch_sends`). A connection (category `net`, accept to
-              close, "closed after {n} requests") is the parent of its handshake and its
-              requests, so the display's concurrency comes from the connections, which is
-              honest. Tests: netstack_test's "send watch" cases and "watching a closed
-              stream"; hello_web_events_twin's "a request ends when its response's last
-              byte is sent ..." and "a response larger than the congestion window says it
-              is sending ...", the request's parent its connection.
-          - [ ] The acknowledgment is not shown, though the owner called it useful: the end
-                is out before it comes, and a console line cannot change once written. The
-                watch reports it (`marks::acknowledged`); a later record ("acked +150 ms")
-                or a structured sink could show it.
+              queued up to be put on wire." Claude's reading: the request ends when the
+              stream's SND.MAX (`tcp_stream::send_marks`) reaches the written mark taken
+              when `http::connection` calls the handler's `response_written()` (a
+              defaulted hook); if it is not there yet, the host's tap in front of the
+              stack's transmit function (`stack::swap_transmitter`, no poll) reads the
+              marks again at each frame until it is, and comes out when nothing waits. A
+              response that waits adds a "sending {status}" step; Linux sockets end at the
+              write. hello_minimal and web_app_uefi +0 on kvm-x86_64 and qemu-aarch64. A
+              connection (category `net`, accept to close, "closed after {n} requests") is
+              the parent of its handshake and its requests, so the display's concurrency
+              comes from the connections, which is honest. Tests: netstack_test's "a
+              stream's marks ..." and "a transmit function put in front ...";
+              hello_web_events_twin's "a request ends when its response's last byte is
+              sent ...", "a response larger than the congestion window ..." and "a second
+              response that waits ..."; hello_web_h3_twin's "on port 80 a request is its
+              connection's ...".
+          - [ ] The acknowledgment is not shown, though the owner called it useful: the
+                end is out before it comes, and a console line cannot change once written.
+                The marks report it (`marks::acknowledged`); a later record ("acked +150
+                ms") or a structured sink could show it.
           - [ ] A request's other steps (reading its body, its handler waiting, streaming
                 its response) are not records: no hook in the logged handler sees them. A
                 held stream's line shows "…" for its whole life.
           - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
           - [ ] HTTP/2 requests end when the answer is queued: http2's server has no
-                `response_written` hook yet, and its connection's bytes interleave streams.
-          - [ ] Over TLS the written mark is the TCP stream's when http::connection tells:
-                a record TLS still holds then is not counted, so such an end can come early.
-          - [ ] Strict pay-for-use: a program with netstack's TCP and no event log pays the
-                watch list and its test (the numbers above); zero would need the stack's
-                notification chosen at compile time.
+                `response_written` hook yet, and its connection's bytes interleave
+                streams.
+          - [ ] Over TLS the written mark is the TCP stream's when http::connection
+                tells: a record TLS still holds then is not counted, so such an end can
+                come early.
+          - [ ] The tap serves one stack at a time: a connection on a second stack while
+                the tap is on the first ends its request at the answer.
         - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
               live lines; the next frames agree. The sink counts the boot's order right
               (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
