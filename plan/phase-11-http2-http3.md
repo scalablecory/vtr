@@ -46,6 +46,11 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `http2_window_test` cases, twelve mutations; survey row 68 covered. The README
           names what is left: "A slow reader of a response is bounded per window update
           only", as HTTP/1.1's per-buffer bound.
+  - [ ] `http2` lags its sibling `http3` (found by the HTTP/3 batch, 2026-12-25): it
+        compares a request's TE with `trailers` exactly, where a transfer coding's name is
+        case-insensitive (RFC 9110 10.1.4), so `TE: Trailers` is refused; and it checks
+        neither `:scheme` nor `:authority` against RFC 3986 syntax as `http3` now does
+        (`detail/fields.hpp` there). Bring both to `http3`'s checks, with cases.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
@@ -565,9 +570,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
     - [x] Matrix rows the surveys contradicted: `rfc9114.md` (the matrix) row 10 now cites
           cases that send CR, NUL, a leading SP and a trailing HTAB, and SP and HTAB
           inside a value served; row 15, CONNECT (above).
-    - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
-          and the error files; the qpack-02, -03 and -06 directories are not run.
-      - [ ] They cannot be run as qpack-05 is: qpack-06 is a symbolic link to qpack-05 in
+    - [x] Closed without the change: `qpack_qifs_test` runs qifs's qpack-05 encodings
+          (`netbsd.qif`, six encoders) and the error files, which are the corpus's whole
+          RFC 9204 content; the qpack-02, -03 and -06 directories stay unrun (the lead,
+          2026-12-25). A test decoder with the drafts' static tables would test a decoder
+          the library does not ship, not RFC 9204; the alternative, that decoder in the
+          test, buys no evidence about the wire.
+      - [x] They cannot be run as qpack-05 is: qpack-06 is a symbolic link to qpack-05 in
             the corpus (revision da52cd93), and qpack-02 and -03 are encodings of earlier
             drafts whose static table differs from RFC 9204 Appendix A. Decoded as
             RFC 9204, all 122 qpack-02 files and 84 of 117 qpack-03 files fail, the first
@@ -575,8 +584,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             QIF has `:method: GET`, HPACK's index 2; `content-length` where it has
             `:path`). Running them
             needs the drafts' static tables in the test, not the library (no deviation on
-            the wire); the lead decides whether that is worth having or the item closes
-            without the change.
+            the wire).
     - [x] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158), which cited `quic_h3spec`
           from h3spec's case list, each have a unit case of their own (reserved bits of
           each header form, empty Initial and Handshake packets, out-of-range parameters
