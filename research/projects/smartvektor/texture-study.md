@@ -18,7 +18,8 @@
 The owner (2026-12-26): "how to make an even cooller bass boost? the analog ZO2 had a
 certain noise to it that added texture to things and it'd be interesting to try to add
 that in as another knob." "Noise" is a word for something heard. What it was has not been
-established, here either. Nobody has listened to the trial effects yet, so nothing below
+established, here either. Sections 1 to 7 were written before anybody had listened, and
+section 8 after the owner had heard the first round. So nothing in the first seven
 says that one of them sounds good.
 
 ## 1. The evidence on noise and distortion
@@ -263,5 +264,75 @@ their own; Contour would only choose them.
 - Phase 13d section 5 has the open items for after the listening.
 - The loopback kit of that section gets the four measurements of section 1. If the unit's
   own texture can be recorded, it is a better guide than any of these guesses.
+- The second round (section 8) is what the owner hears next.
 - Decision 0260 item 9 stands: Contour is no emulation, and a texture knob would not make
   it one.
+
+## 8. The second round
+
+The owner on the first round (2026-12-26): "i liked the 'warm' option a little. grain was
+interesting but too much". They said nothing of pushed, punch or together, nor at which
+knob they listened.
+
+**Why grain may have been too much.** The measurements show three things that stand out.
+Which of them the owner meant is not known.
+
+- *Its level.* At full it was louder than the music itself in 42 to 44 % of all moments of
+  23 ms on *Represent the Game*, in each octave from 300 Hz to 4.8 kHz. On *Coven Of
+  Witches* it was 14 to 31 %.
+- *Its bright end.* On *Coven Of Witches* the share grows with the pitch and is largest
+  from 2.4 to 4.8 kHz, where the bass itself has nothing.
+- *Its beating.* On a steady 50 Hz its power moves by 1.65 times its mean between 15 and
+  200 Hz, that is with each swing, and by 0.24 more slowly.
+
+**The five effects** (`SECOND` in [texture.py](texture.py)):
+
+| | What it is | Against the first round |
+|---|---|---|
+| Warm with breath | the first warm, and dark noise (150 to 1000 Hz) as large as its overtones let it be | half of its knob is the first warm at full |
+| Round | the even half of the curve alone, kept under 350 Hz | the octave of 50 Hz at 0 dB is 11 dB stronger than in warm |
+| Edge | the odd half alone, from 150 Hz and stronger up to 800 | its 3rd and 5th are 7 dB stronger than in warm, and there is no octave |
+| Breath | noise from 120 to 500 Hz that follows the bass's envelope | 33 dB below the bass, not 24; its power moves by 0.70, not 1.65 |
+| Fine grain | the first grain, 9 dB less | the level alone is changed, so that it tells level from kind |
+
+So Fine grain changes only the first of the three suspects, and Breath all three.
+
+**Measured**, with the knob at 1:
+
+- Overtones of 50 Hz at 0 dB. Round: 2nd -10 dB, 4th -27, 6th -40, no odd ones (below
+  -180). Edge: 3rd -23, 5th -27, no even ones (below -140). Neither changes the tone.
+- The lines beside 3 kHz, with 50 Hz at +10 dB, are 59 dB or more below it in all but Fine
+  grain, whose own noise is there (-54).
+- What folds back is -150 dB or less for the curves at the sound's own rate, so none of
+  the five needs a higher one.
+- Silence stays silent, and at 0 the bits are Contour's.
+
+What is added against Contour's own level in each band, in dB; in how many moments it is
+louder than the music from 300 to 600 Hz and from 2.4 to 4.8 kHz; and the highest peak:
+
+| | 80 to 140 Hz | 140 to 300 | 300 to 600 | 900 to 1100 | louder than the music | peak |
+|---|---|---|---|---|---|---|
+| *Represent the Game* | | | | | | |
+| Warm with breath | -5 | +1 | 0 | -11 | 54 %, 11 % | +1.2 |
+| Round | -3 | 0 | -9 | -43 | 31 %, 0 | +2.5 |
+| Edge | -17 | -4 | -1 | -11 | 54 %, 0 | +0.5 |
+| Breath | -35 | -21 | -13 | -18 | 24 %, 5 % | -0.1 |
+| Fine grain | -38 | -23 | -14 | -14 | 19 %, 31 % | -0.1 |
+| *Coven Of Witches* | | | | | | |
+| Warm with breath | 0 | -2 | -1 | -15 | 33 %, 7 % | +2.3 |
+| Round | +4 | -3 | -11 | -48 | 12 %, 0 | +2.2 |
+| Edge | -17 | -5 | -2 | -16 | 33 %, 0 | +0.5 |
+| Breath | -32 | -24 | -14 | -21 | 7 %, 6 % | +0.1 |
+| Fine grain | -36 | -27 | -16 | -17 | 5 %, 15 % | 0.0 |
+
+Round's danger is mud: at full it raises 80 to 300 Hz by 1 to 4 dB in the mix.
+
+**The page mixes live.** All five add a part that is in proportion to the knob (a knob of
+0.3 and 0.3 of the part at 1 are 2e-18 apart), so [texture_render2.py](texture_render2.py)
+writes Contour and that part alone, and the page adds them with a continuous knob for
+each. The level around 1 kHz is kept by a formula from two numbers for each effect and
+song; at 1 it is exact to 0.0001 dB. A first round's pushed or punch could not be mixed
+so.
+
+**For a library** this changes little of section 6: Round and Edge are the two halves that
+signal-shape would have anyway, and cost no more than Warm. The patents are those of Warm.

@@ -1,5 +1,5 @@
-"""Four trial effects behind Contour's bass curve, each with one knob from 0 to 1, for listening
-and for measuring (texture-study.md): `warm`, `grain`, `pushed` and `punch`. At 0 the sound is
+"""Trial effects behind Contour's bass curve, each with one knob from 0 to 1, for listening and
+for measuring (texture-study.md): FIRST and SECOND are those of the two rounds. At 0 the sound is
 Contour's own to the last bit. Research with numpy and scipy, not a library: each works on a
 whole recording at once, a frames-by-channels array of float64 where 1 is full scale.
 """
@@ -133,7 +133,65 @@ def punch_added(y, rate, knob):
     return (10 ** (gain / 20) - 1)[:, None] * band
 
 
-ADDED = {"warm": warm_added, "grain": grain_added, "pushed": pushed_added, "punch": punch_added}
+# ---- the second round: warm in two kinds, grain in two, and both as one --------------------
+#
+# Each adds a part that does not change with the knob but for its size, so that a player can mix
+# it in live.
+
+
+def colored(y, rate, seed, lowest, highest):
+    """Noise of size 1 between two pitches, partly the same in both ears."""
+    noise = np.random.default_rng(seed).standard_normal((len(y), y.shape[1] + 1))
+    noise = low(high(0.8 * noise[:, :-1] + 0.6 * noise[:, -1:], lowest, rate), highest, rate, 2)
+    return noise / np.sqrt(np.mean(noise**2))
+
+
+def round_added(y, rate, knob):
+    """Overtones an octave and two above the bass, close to it: the even half of the curve."""
+    made = curve(low(y, WARM_BELOW, rate), lambda u: np.sqrt(u * u + 0.3**2) - 0.3)
+    return knob * ROUND_LOUD * low(high(made, 60, rate), 350, rate, 2)
+
+
+def edge_added(y, rate, knob):
+    """Overtones at three, five, seven... times the pitch, which reach higher: the odd half."""
+
+    def bend(u):
+        return u * (EDGE_KNEE / np.sqrt(u * u + EDGE_KNEE**2) - 1)
+
+    made = high(curve(low(y, WARM_BELOW, rate), bend), 150, rate, 4)  # the bass itself stays
+    return knob * EDGE_LOUD * low(high(made, 800, rate, 1), 2500, rate, 2)
+
+
+def fine_added(y, rate, knob):
+    """The first round's grain, 9 dB less of it and otherwise the same."""
+    return grain_added(y, rate, 10 ** (-9 / 20) * knob)
+
+
+def breath_added(y, rate, knob):
+    """Dark noise, 120 to 500 Hz, that rises and falls with the bass and not with each swing."""
+    size = np.maximum(low(np.abs(low(y, WARM_BELOW, rate)), 10, rate, 2), 0)
+    return knob * BREATH_LOUD * colored(y, rate, GRAIN_SEED + 1, 120, 500) * size
+
+
+def grown_added(y, rate, knob):
+    """The first round's warm, twice as much at the most, and a little noise that is as loud as
+    those overtones let it be at each moment, in the same range as they."""
+    warm = warm_added(y, rate, 2)
+    size = np.maximum(low(np.abs(warm), 30, rate, 2), 0)
+    return knob * (warm + GROWN_NOISE * colored(y, rate, GRAIN_SEED + 2, 150, 1000) * size)
+
+
+ROUND_LOUD, EDGE_LOUD, EDGE_KNEE, BREATH_LOUD, GROWN_NOISE = 1.0, 6.0, 0.5, 0.025, 0.06
+
+FIRST = {"warm": warm_added, "grain": grain_added, "pushed": pushed_added, "punch": punch_added}
+SECOND = {
+    "grown": grown_added,
+    "round": round_added,
+    "edge": edge_added,
+    "breath": breath_added,
+    "fine": fine_added,
+}
+ADDED = FIRST | SECOND
 
 
 def play(name, y, rate, knob):

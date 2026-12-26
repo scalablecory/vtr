@@ -18,7 +18,7 @@ from scipy import signal
 import texture
 
 RATE, LENGTH = 44100, 60
-EFFECTS = (*texture.ADDED, "together")
+EFFECTS = (*texture.FIRST, "together")  # the first round; texture_render2.py has the second
 HEARD_ALONE = ("grain", "warm", "pushed")
 KNOBS = {"half": 0.5, "full": 1}
 BANDS = ((20, 45), (45, 80), (80, 140), (140, 300), (300, 600), (900, 1100), (1200, 5000))
