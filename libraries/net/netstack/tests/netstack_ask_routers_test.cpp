@@ -50,8 +50,10 @@ struct watcher {
       for (int part = 0; part < 5; ++part) {
         const std::size_t before = world.peer.count(icmp6::type::router_solicitation);
         advance(world.n, milliseconds(50));
-        if (world.peer.count(icmp6::type::router_solicitation) != before)
-          asked.push_back(world.n.w.now());
+        if (world.peer.count(icmp6::type::router_solicitation) == before)
+          continue;
+        CHECK(in);
+        asked.push_back(world.n.w.now());
       }
     }
   }
@@ -120,15 +122,15 @@ TEST_CASE("netstack-ipv6: what routers told holds for the time given from each r
     const instant told = world.n.w.now();
     advance(world.n, seconds(3));
     watcher cable{world, {}, {}};
-    // 9 s of 10 without the cable, twice: the time did not run meanwhile.
+    // 9 s without the cable, twice, 1.5 s apart: the time did not run meanwhile.
     for (int time = 0; time < 2; ++time) {
       cable.out_for(seconds(9));
-      cable.pass(seconds(1), true);
+      cable.pass(milliseconds(1500), true);
       CHECK(!address_in(world, prefix1).is_any());
       CHECK(world.h.net.ipv6_on_link(prefix1));
       CHECK_EQ(routers_of(world), 1u);
     }
-    cable.pass(seconds(8), true); // 9 s after the last return
+    cable.pass(seconds(8), true); // 9.5 s after the last return
     CHECK_EQ(address_in(world, prefix1).is_any(), valid == 30u);
     if (valid == 30u) {
       REQUIRE(world.n.w.now() - told >= seconds(30));
@@ -176,6 +178,8 @@ TEST_CASE("netstack-ipv6: no address passes its check while the cable is out, wh
     }
     cable.pass(seconds(1), false);
     REQUIRE(world.h.net.add_ipv6_address(fixed, 64));
+    advance(world.n, milliseconds(200)); // before the next look
+    CHECK(address_in(world, fixed).is_any());
     for (int part = 0; part < 20; ++part) {
       cable.pass(milliseconds(250), false);
       CHECK(address_in(world, fixed).is_any());

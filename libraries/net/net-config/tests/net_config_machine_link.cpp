@@ -316,7 +316,7 @@ TEST_CASE("machine: no address is used whose check the cable interrupted (RFC 48
 namespace {
 // Tries again at once, whenever a connect fails.
 task<void> stubborn(machine_type& net, int& tries, const bool& enough) {
-  while (!enough) {
+  while (!enough && tries < 10'000) { // so that the test ends
     ++tries;
     try {
       auto open = co_await net.connect(lab);
