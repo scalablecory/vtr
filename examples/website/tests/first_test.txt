@@ -5,6 +5,7 @@ paused: screen.png, Play
 played: opening.gif, Pause
 asked for at first: opening.gif screen.png
 without the module: it says that it runs vtr: false
+how far below the window the colors are: more than the 200 pixels that count as near: true, by less than a window: true
 with it: it says so: true
 its own color: 0xff4f00, the band has it: true, back: false
 the bass at 0.2: +2.2 dB at 68 Hz, as Contour's own page says: true, a screen reader hears it: true
@@ -31,6 +32,10 @@ the way on /vtr/libraries.html: says that it is here: Libraries, too many lines:
 the way on /vtr/boards.html: says that it is here: Boards, too many lines: none, too faint: 0
 it is one way: vtr /vtr/, AI-written experiment /vtr/#notice, hello-web /vtr/hello-web.html, Theme studio /vtr/theme-studio/, Contour /vtr/contour.html, Libraries /vtr/libraries.html, Boards /vtr/boards.html, Source on GitHub GitHub
 where it leads: addresses: 7, broken: none
+/vtr/#program: leads to /vtr/hello-web.html#program, which is there: true
+/vtr/#routes-title: leads to /vtr/hello-web.html#routes-title, which is there: true
+/vtr/#throws-title: leads to /vtr/hello-web.html#throws-title, which is there: true
+/vtr/#sizes-title: leads to /vtr/hello-web.html#sizes-title, which is there: true
 /vtr/#whole: leads to /vtr/hello-web.html#whole, which is there: true
 /vtr/#line-by-line: leads to /vtr/hello-web.html#line-by-line, which is there: true
 /vtr/#notice: leads to /vtr/#notice, which is there: true

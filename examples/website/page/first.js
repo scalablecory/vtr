@@ -5,8 +5,9 @@ import { recording } from "./recording.js";
 
 const $ = (id) => document.getElementById(id);
 
-// These were folds of this page once, and are hello-web's now: an old link still leads to them.
-if (["#whole", "#line-by-line"].includes(location.hash)) location.replace(`hello-web.html${location.hash}`);
+// Parts of hello-web's page that have been linked to as parts of this one.
+const theirs = ["#program", "#routes-title", "#throws-title", "#sizes-title", "#whole", "#line-by-line"];
+if (theirs.includes(location.hash)) location.replace(`hello-web.html${location.hash}`);
 
 recording({ moving: "opening.gif" });
 
@@ -16,7 +17,7 @@ function near(place, load, without) {
     if (!seen.some((each) => each.isIntersecting)) return;
     observer.disconnect();
     load().catch((error) => console.warn(without, error));
-  }, { rootMargin: "200px" }).observe(place);
+  }, { root: document, rootMargin: "200px" }).observe(place); // the margin holds in a frame too
 }
 
 // ---- the colors

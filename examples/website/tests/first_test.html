@@ -2,7 +2,7 @@
 <meta charset="utf-8">
 <title>The first page and the way between all pages, as a person uses them</title>
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
-<iframe id="page" src="/vtr/"></iframe>
+<iframe id="page" src="/vtr/" style="height: 600px"></iframe>
 <iframe id="other"></iframe>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
@@ -42,6 +42,8 @@ say("played", `${picture()}, ${find("#pause").textContent}`);
 const claims = () => doc.body.innerText.includes("This page is running vtr");
 say("asked for at first", names(page).map((name) => name.split("/").at(-1)).filter((name) => /\.(wasm|gif|aac|png)$/.test(name)).sort().join(" "));
 say("without the module", `it says that it runs vtr: ${claims()}`);
+say("how far below the window the colors are", `more than the 200 pixels that count as near: ${box(find(".color")).top > 800}, by less than a window: ${box(find(".color")).top < 1400}`);
+frame.removeAttribute("style");
 
 // ---- the colors
 find("#color-title").scrollIntoView();
@@ -189,7 +191,7 @@ for (const [name, [path, hash]] of exist) {
 say("where it leads", `addresses: ${exist.size}, broken: ${lost.join(" ")}`);
 
 // Addresses that this page had once.
-for (const old of ["#whole", "#line-by-line", "#notice"]) {
+for (const old of ["#program", "#routes-title", "#throws-title", "#sizes-title", "#whole", "#line-by-line", "#notice"]) {
   other.src = "about:blank";
   await until(() => other.contentWindow.location.href === "about:blank", "an empty page");
   other.src = `/vtr/${old}`;

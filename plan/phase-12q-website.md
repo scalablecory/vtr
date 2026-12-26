@@ -337,4 +337,22 @@ Claude's reading:
       handlers whose bodies are the same word for word, the page can name the other. No
       preset builds a web application so (linux-gcc is not at -O2). Clang folds none.
 
+- [x] hello-web has a page of its own, and the first page previews. The owner
+  (2026-12-26): "github pages app: give the hello-web demo its own page. make the index
+  page have short previews of hello-web, theme studio (as it does today already), and
+  contour (which it does not mention)." `hello-web.html` has all that the first page said
+  of hello-web. The first page has three previews of about one weight: a piece of
+  hello.cpp beside the opening of the recording, the color section, and Contour's curve on
+  one knob, without a sound. The way between the pages is the same on all of them, the
+  studio's copy included.
+  - Claude's reading: the notice stays on the first page alone, and the mark in each
+    page's header leads to it; the first page has a heading that says what vtr is; on a
+    narrow window the hue slider stands before the text that explains it.
+  - What the first page loads before a visitor scrolls: 456 KB, where it was 919; the
+    studio's module (524) and Contour's (61) come when their section is near.
+  - `website_page_test` is `website_first_test` and `website_hello_test` now.
+  - [ ] The owner's remarks on it.
+  - [ ] The workflow has not run with it: whether the first page's layout and the way over
+    the studio hold with a runner's fonts is shown by the wide letters here alone.
+
 **Reached when** the parts' items are done and the owner has what they need to turn it on.
