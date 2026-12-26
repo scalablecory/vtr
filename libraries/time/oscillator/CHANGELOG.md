@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- The example `oscillator_choose` refuses a line that is neither two numbers nor `-`; it
+  took a third column's neighbors for the oscillators, and `1,5 2,5` for no pulse.
 - `crystal`: a crystal's rate over the temperature, learned from the offsets, with how
   sure a prediction is and whether the temperature was ever seen; it allows for a
   thermometer that jitters. `steadiest<Count>`: the choice among oscillators over a span

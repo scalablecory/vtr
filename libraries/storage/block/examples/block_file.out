@@ -4,6 +4,8 @@ $ block_file disk.img 100 odd.img
 not written: the image has no whole number of blocks, or more than the disk
 $ block_file nowhere.img 100 system.img
 nowhere.img: I/O failure
+$ block_file disk.img 100 sytsem.img
+sytsem.img: cannot be read, or is empty
 changed by that: False
 $ block_file disk.img 100 system.img
 written, and 4 blocks are right

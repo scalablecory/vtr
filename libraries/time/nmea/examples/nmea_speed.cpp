@@ -29,20 +29,26 @@ struct garmin_errors {
 // guide: end
 
 // guide: use
-void show(const nmea::sentence& s) {
+bool show(const nmea::sentence& s) { // whether it was one of the two
   if (const auto errors = nmea::decode<garmin_errors>(s); errors && errors->on_the_ground) {
     if (const auto decimetres = errors->on_the_ground->at_scale(1))
-      std::printf("within %.1f m\n", double(*decimetres) / 10);
+      return std::printf("within %.1f m\n", double(*decimetres) / 10) > 0;
   } else if (const auto motion = nmea::decode<nmea::vtg>(s); motion && motion->speed_kmh) {
     if (const auto tenths = motion->speed_kmh->at_scale(1)) // whole tenths of a km/h
-      std::printf("%.1f km/h\n", double(*tenths) / 10);
+      return std::printf("%.1f km/h\n", double(*tenths) / 10) > 0;
   }
+  return false;
 }
 // guide: end
 
 int main() {
   nmea::framer framer;
+  bool any = false;
   char line[128];
   while (std::fgets(line, sizeof line, stdin))
-    framer.feed_all(line, show);
+    framer.feed_all(line, [&any](const nmea::sentence& s) { any = show(s) || any; });
+  if (!any)
+    return std::puts("no speed came, and no estimate of the errors"), 1;
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the speeds"), 1;
 }

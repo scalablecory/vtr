@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The example `dns_banner` reads its numbers whole, and its status is 1 when no greeting
+  came.
 - `connect_status::local_name`: a connect to a name under `.local` that no server is asked
   for says so, where it said `name_not_found`. What goes on the wire is as it was.
   Usage guide unchanged: it shows `status::local_name` of a lookup, which is as before.
