@@ -180,7 +180,12 @@ Claude's reading:
     rounds, load 0.95 (2026-12-25).
   - [ ] Its page tests, mutations and a fresh reader. A typed path with an escape or a
     character outside ASCII is taken as a browser sends it and the router decodes it.
-- [ ] The error page itself in place of its picture. The owner (2026-12-25): "the
+- [x] The recording's caption says what is there. The owner (2026-12-25), on "no delay
+  added": "is actually referencing a prior version of the site that had artificial delay
+  and test servers. but saying 'no delay added' here doesn't help the reader. you should
+  not add 'we changed to do X' type text like snuck in here, rather should only address
+  current state." Every page was read for the same, and three more sentences went.
+- [x] The error page itself in place of its picture. The owner (2026-12-25): "the
   exception bit -- instead of an image, lets just put the exception HTML there and limit
   its vertical size a little bit". `tools/screenshots/error_pages.py` keeps the answer of
   `/fail` byte for byte, from the boot that its picture comes from, and the first page

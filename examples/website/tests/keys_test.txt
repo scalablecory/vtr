@@ -34,7 +34,6 @@ what a screen reader gets:
   button "/nope"
   table "The routes by the length of their paths"
   heading "Exceptions, with no operating system"
-  image "500 Internal Server Error for GET /fail. "The order could not ship": order_failed, thrown from fail while handling the root cause, "out of range": vtr::state_conflict, thrown from take, which ship called. Each call of hello.cpp has its line of the source."
   heading "One color makes this page's theme"
   slider "Hue" = 38 degrees
   link "Open the theme studio"
@@ -45,11 +44,11 @@ what a screen reader gets:
   link "The libraries"
   link "The boards"
   link "The plan"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Libraries | Boards | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.home.arpa"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | path | /ntp | /items/42 | /nope | hue | studio | Network Network driver, Ethernet and IP, TCP, QUIC N KB | Security TLS, X.509, Cryptography N KB | HTTP HTTP/1.1, HTTP/2, HTTP/3, Shared by all three N KB | Addresses, names and time DHCP, DNS, mDNS, NTP and the clock N KB | Application Web framework, JSON, Event log, Screen N KB | C++ and the machine Boot and platform, Runtime, Exceptions, Unwind tables, Function names N KB | The rest of the file Read-only data, Data, Relocations, Other code, Headers and alignment N KB | Show hello.cpp | Read the recorded screen as text | What each option does | hello-web, part by part | The libraries | The boards | The plan
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Libraries | Boards | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.home.arpa"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | path | /ntp | /items/42 | /nope | The server's error page for /fail | hue | studio | Network Network driver, Ethernet and IP, TCP, QUIC N KB | Security TLS, X.509, Cryptography N KB | HTTP HTTP/1.1, HTTP/2, HTTP/3, Shared by all three N KB | Addresses, names and time DHCP, DNS, mDNS, NTP and the clock N KB | Application Web framework, JSON, Event log, Screen N KB | C++ and the machine Boot and platform, Runtime, Exceptions, Unwind tables, Function names N KB | The rest of the file Read-only data, Data, Relocations, Other code, Headers and alignment N KB | Show hello.cpp | Read the recorded screen as text | What each option does | hello-web, part by part | The libraries | The boards | The plan
 without a ring that is seen: none
 Enter on a line: pressed: true, the focus stays: true, statuses, its own and the routes': 2
 Escape: pressed: false
 Space: pressed: true
-a path typed: /log: the same: answered by web::log_stream, the row: /log
+a path typed: /log: found: answered by web::log_stream, the row: /log
 an arrow on the hue: moved: true, another color: true, says: 40 degrees
 back: the color: true, the focus is on: hue

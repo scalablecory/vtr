@@ -195,7 +195,10 @@ input[type="range"]::-moz-range-thumb {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 1rem 4rem;
 }
-.throws img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); }
+.throws iframe { display: block; width: 100%; height: min(27rem, 65vh); border: 0; }
+/* A shade along the lower edge says that the page goes on there: telephones show no bar. */
+.page { position: relative; align-self: start; border: 1px solid var(--outline); }
+.page::after { content: ""; position: absolute; inset: auto 0 0; height: 2rem; pointer-events: none; background: linear-gradient(transparent, rgb(0 0 0 / 0.18)); }
 
 details { border-top: 1px solid var(--border); max-width: 60rem; }
 summary { padding: 0.8rem 0; cursor: pointer; font-weight: 600; }

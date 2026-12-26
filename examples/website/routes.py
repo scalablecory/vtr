@@ -113,7 +113,7 @@ def example(routes, fixed):
     for place in told_apart(same)[EXAMPLE]:
         same = [path for path in same if path[place] == EXAMPLE[place]]
         steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
-    steps.append('the same: answered by ' + ' or '.join(
+    steps.append('found: answered by ' + ' or '.join(
         '<code>%s</code>' % html.escape(handler) for _, _, path, handler, _ in routes
         if path == EXAMPLE))
     return ''.join('<li>%s</li>' % step for step in steps)

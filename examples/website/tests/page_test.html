@@ -67,14 +67,14 @@ say("the example", `${steps()}, by ${answered()}, the same without a script: ${s
 const wrongWay = [];
 for (const row of all("#lengths tr[data-path]")) {
   go(row.dataset.path);
-  if (answered() !== row.dataset.path || !steps().includes(" | the same: answered by ")) wrongWay.push(row.dataset.path);
+  if (answered() !== row.dataset.path || !/found[:,] answered by [^|]+$/.test(steps())) wrongWay.push(row.dataset.path);
 }
 say("every fixed route's own path", `more than ten: ${all("#lengths tr[data-path]").length > 10}, not found: ${wrongWay.join(" ")}`);
 say("the examples", all(".examples button").map((each) => {
   each.click();
   return `${find("#path").value} by ${answered() || "nothing"}`;
 }).join(", "));
-for (const path of ["asdf", "z", "/something", "/something/else", "/nope", "/itemsx", "/items/", "/items/42", "/items/x", "/items/4/a", "/nix", "/%6eow?a=1", "/é", "/a/../now", "//ntp", "now", ""]) {
+for (const path of ["asdf", "z", "/something", "/something/else", "/nope", "/log.js", "/itemsx", "/metrics", "/items/", "/items/42", "/items/x", "/items/4/a", "/nix", "/%6eow?a=1", "/é", "/a/../now", "//ntp", "now", ""]) {
   go(path);
   say(`the way of "${path}"`, `${steps()}, by ${answered() || "nothing"}`);
 }
@@ -156,6 +156,30 @@ say("a line there", `its words come after it: ${option("web::h3{}").nextElementS
 frame.style.width = "1280px";
 await drawn();
 say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
+
+// ---- the server's error page, in its frame: shown, without scripts, lower than the window; and,
+// in a frame that can be looked into, its folds open and it asks for nothing
+const thrown = find(".throws iframe"), refused = [];
+doc.addEventListener("securitypolicyviolation", ({ blockedURI }) => refused.push(blockedURI));
+const shown = new Promise((done) => thrown.addEventListener("load", done, { once: true }));
+thrown.loading = "eager";
+thrown.src = thrown.src;
+await shown;
+const heights = [];
+for (const wide of [1280, 390]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  heights.push(thrown.clientHeight > 300 && thrown.clientHeight < page.innerHeight * 0.7);
+}
+frame.style.width = "1280px";
+await drawn();
+const inside = document.createElement("iframe");
+inside.src = "/vtr/failure.html";
+await new Promise((done) => { inside.onload = done; document.body.append(inside); });
+const fold = inside.contentDocument.querySelector("details"), before = fold.open;
+fold.firstElementChild.click();
+say("the error page", `refused: ${refused.join(" ")}, scripts: ${thrown.sandbox.contains("allow-scripts")}, limited at 1280 and 390: ${heights}, "${inside.contentDocument.querySelector("h1").textContent}", a fold opens: ${!before && fold.open}, asks for: ${inside.contentWindow.performance.getEntriesByType("resource").length}`);
+inside.remove();
 
 // ---- the sizes: every bar begins and ends where the others do, so that they can be compared
 const groups = all(".sizes details");

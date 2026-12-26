@@ -130,6 +130,11 @@ class FromTheTree(unittest.TestCase):
         self.assertEqual((len(ways), len(ends)), (1, 1))
         self.assertIn('no rights are granted', ends.pop())
 
+    def test_the_error_page_is_what_the_image_sent_in_a_frame_without_scripts(self):
+        sent = make_site.ROOT / make_site.DOCS / 'error-page-fail.html'
+        self.assertTrue((self.out / 'failure.html').read_bytes() == sent.read_bytes())
+        self.assertRegex(self.page, r'<iframe src="failure.html" [^>]*\bsandbox title="')
+
     def test_the_studio_has_a_way_back_in_the_site_alone(self):
         self.assertEqual((self.out / 'theme-studio/index.html').read_text(),
                          '<header>\n  <h1><a href="../">vtr</a> Theme studio</h1>\n')

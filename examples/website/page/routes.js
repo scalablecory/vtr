@@ -22,9 +22,25 @@ const missing = "404 Not Found";
 
 // The row that takes the path, or undefined; `say` gets each step.
 function walk(path, say) {
+  const near = varied.find(({ dataset }) => path.startsWith(dataset.before) && path.endsWith(dataset.after));
+  if (near) {
+    const { before, after } = near.dataset; // the part is a number: routes.py knows no other kind
+    const part = path.slice(before.length, path.length - after.length), number = /^\d+$/.test(part);
+    say(mark("code", path), " begins with ", mark("code", before), ...(after ? [" and ends with ", mark("code", after)] : []));
+    if (number) say(mark("b", part), " is a number: found, ", ...answered(near));
+    else say(...(part ? [mark("b", part), " is not a number: "] : ["no number follows: "]), missing);
+    return number ? near : undefined;
+  }
   let left = fixed.filter((row) => row.dataset.path.length === path.length);
-  say(mark("code", path), ` has ${path.length} character${path.length === 1 ? "" : "s"}: `,
-    ...(left.length ? paths(left) : [`no ${path.length < shortest ? "route" : "fixed path"} has that length`]));
+  const long = `${path.length} character${path.length === 1 ? "" : "s"}`;
+  const kind = path.length < shortest ? "" : "fixed "; // the routes with a number can have the others' lengths
+  if (left.length === 1) {
+    const [only] = left, same = only.dataset.path === path;
+    if (same) say(mark("code", path), ` is the only ${kind}path with ${long}: found, `, ...answered(only));
+    else say(`the only ${kind}path with ${long} is `, mark("code", only.dataset.path), `: ${missing}`);
+    return same ? only : undefined;
+  }
+  say(mark("code", path), ` has ${long}: `, ...(left.length ? paths(left) : [`no ${kind}path has that length`]));
   for (let i = 0; left.length > 1; ++i) {
     const place = Number(left[0].dataset.places.split(" ")[i]);
     const none = left.length === 2 ? "neither" : "none of them";
@@ -32,21 +48,11 @@ function walk(path, say) {
     say(`character ${place + 1} is `, mark("b", path[place]), ": ", ...(left.length ? paths(left) : [none]));
   }
   if (left[0]?.dataset.path === path) {
-    say("the same: ", ...answered(left[0]));
+    say("found: ", ...answered(left[0]));
     return left[0];
   }
-  const near = varied.find(({ dataset }) => path.startsWith(dataset.before) && path.endsWith(dataset.after));
-  if (!near) {
-    say(left.length ? "not the same: " : "", missing);
-    return undefined;
-  }
-  if (left.length) say("not the same");
-  const { before, after } = near.dataset; // the part is a number: routes.py knows no other kind
-  const part = path.slice(before.length, path.length - after.length), number = /^\d+$/.test(part);
-  say("it begins with ", mark("code", before), ...(part ? [number ? ", and " : ", but ", mark("b", part)] : []),
-    !part ? ", but no number follows: " : number ? " is a number: " : " is not a number: ",
-    ...(number ? answered(near) : [missing]));
-  return number ? near : undefined;
+  say(...(left.length ? [mark("code", path), " is not ", ...paths(left), ": "] : []), missing);
+  return undefined;
 }
 
 function show() {
@@ -56,7 +62,9 @@ function show() {
     line.append(...words);
     lines.push(line);
   };
-  let path = new URL(`http://a${input.value.trim().replace(/^(?!\/)/, "/")}`).pathname; // as a browser sends it
+  const typed = input.value.trim().replace(/^(?!\/)/, "/");
+  let path = new URL(`http://a${typed}`).pathname; // as a browser sends it
+  if (/[^!-~]/.test(typed)) say(mark("code", typed), " is sent as ", mark("code", path));
   // The router decodes the escapes of letters, digits and -._~ (RFC 3986, section 2.3).
   const escapes = [];
   path = path.replace(/%([0-9a-f]{2})/gi, (escape, code) => {
