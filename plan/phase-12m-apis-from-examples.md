@@ -3231,7 +3231,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
           resource. It took 55.9 ms the first time, about 1 ms after that, and 15.7 ms in
           a new process. The root is then in the machine's AuthRoot. An issuer that nobody
           has gave 0x00010000, left the store as it was, and later cost 0.07 ms.
-      - "Microsoft's list of distrusted certificates is not read" breaks 4 (found
+      - "Microsoft's own list of distrusted certificates is not read" breaks 4 (found
         2026-12-26): on the machine looked at the store Disallowed was empty, while
         `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate
         of a chain is looked up in both, before it is trusted. Not tried: which hashes the
