@@ -12,11 +12,10 @@ web server, a theme made from one color, and a bass boost to hear on a song.
 > discover the process that gets them to code that an expert would find useful, thorough
 > and correct, with as little human steering as possible and no human code review.
 >
-> The experiment is still running, and this code is full of bugs. An experienced systems
-> engineer has steered some parts more than others, so the quality is inconsistent, and no
-> human has reviewed any of it. It isn't meant for professional projects, and it doesn't
-> promise to be fit for them. Please don't use it as if it did. It has
-> [no license](#license) yet.
+> This code is full of bugs. Some parts had more guidance from an experienced systems
+> engineer than others, and it shows. No human has reviewed any of it. It isn't meant for
+> professional projects, and it doesn't promise to be fit for them. Please don't use it as
+> if it did. It has [no license](#license) yet.
 
 ## What is in it
 
