@@ -257,9 +257,18 @@ these four items are M5; the HTTP/2 and native-stack tables open M6 (phase 12h,
         (`vtr/io/testing/listener_contract.hpp`) over uring's plain and multishot
         listeners and the native stack's. Mutations in `hal/linux/uring/tests/mutations.json`
         and `libraries/io/async-io/tests/mutations.json`.
-    - [ ] The queue holds up to the connection limit besides the connections served, so
-          the host's descriptor reservation (`reserve_descriptors`) no longer keeps EMFILE
-          from accept; the request then ends and is rearmed after a descriptor's close.
+    - [x] The host's descriptor reservation counts each served listener's queue: the Linux
+          web host's `descriptors_needed` (`linux/include/vtr/web/app.hpp`) is the
+          connections, the two listeners, each listener's queue (the connection limit, and
+          one for the overflow it closes) and `descriptor_reserve`, so the queue no longer
+          lets EMFILE reach accept. `uring_multishot_test` "a queue of `limit` connections
+          needs `limit` descriptors, and one more for the connection it closes as
+          overflow, or the kernel ends the request" (with one fewer, EMFILE ends the
+          request); `hello_web_linux`'s refusal names `3 * connections + 68`. The
+          alternative, a queue that cancels its request when full (so the kernel's backlog
+          holds the rest and no descriptor is taken) and rearms as it drains, was not
+          chosen: it costs a cancel and a submission at each fill, and the reservation's
+          arithmetic is exact for the bound the queue already has.
   - [x] One shared accept loop instead of six hand-written ones (http's `serve_with`,
         http2's server, web-host `bulk.hpp`, `detail/https_server.hpp` twice, the UEFI
         host, `examples/https/https_app.hpp`). Landed: their failure path is one,

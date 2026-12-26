@@ -82,14 +82,14 @@ private:
   // the reply input, held here so that the stack names deliver_echo only through a ping.
   ping_awaiter* next_ = nullptr;
   bool listed_ = false;
-  void (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>) noexcept = nullptr;
+  bool (*input_)(stack&, const io::ipv6_address&, std::span<const std::byte>,
+                 io::error) noexcept = nullptr;
   void unlist() noexcept;
 };
 
-inline void stack::echo_input(const io::ipv6_address& from,
-                              std::span<const std::byte> msg) noexcept {
-  if (echo_waiters_)
-    echo_waiters_->input_(*this, from, msg);
+inline bool stack::echo_input(const io::ipv6_address& from, std::span<const std::byte> msg,
+                              io::error failed) noexcept {
+  return echo_waiters_ && echo_waiters_->input_(*this, from, msg, failed);
 }
 
 } // namespace vtr::net

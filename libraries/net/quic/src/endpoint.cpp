@@ -83,8 +83,8 @@ std::size_t endpoint::retire_closing(instant now) noexcept {
   k = closed_connection{};
   k.cid_count = static_cast<std::uint8_t>(c.routing_cids(k.cids));
   k.peer = c.peer_address();
-  k.until = c.next_timeout();
   k.size = static_cast<std::uint16_t>(c.closing_datagram(k.datagram, now));
+  k.until = c.next_timeout(); // after the send, which starts a closing period not yet begun
   ++stats_.retired;
   return slot;
 }

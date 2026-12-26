@@ -301,13 +301,9 @@ void server<Socket, Timers, Handler, Frames>::drain(quic::connection& c, session
     return; // its CONNECTION_CLOSE went or came: it ends at its closing period's end
   if (s != nullptr && s->live)
     s->h3.shutdown(); // once: it sends GOAWAY at most once
-  if (const time::instant now = timers_->now(); now >= drain_until_) {
+  if (timers_->now() >= drain_until_) {
     ++stats_->drain_closes;
-    // The connection's clock moves to now first: a close times its closing period from
-    // the connection's last event, which a quiet connection had long ago, and a period
-    // already over would end it before its CONNECTION_CLOSE went.
-    c.on_timeout(now);
-    c.close(code(error_code::no_error));
+    c.close(code(error_code::no_error)); // its closing period starts at the next send
     return;
   }
   arm_stall(drain_until_); // (kept for an earlier stall deadline; re-armed after it)

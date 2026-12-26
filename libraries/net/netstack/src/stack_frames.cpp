@@ -178,17 +178,44 @@ void stack::drop_orphaned_pending() noexcept {
     }
 }
 
-void stack::flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept {
+void stack::flush_pending(io::ipv4_address hop, std::optional<io::mac_address> mac) noexcept {
   for (auto& p : pending_) {
-    if (p.frame.empty() || p.next_hop != ip)
+    if (p.frame.empty() || p.next_hop != hop)
       continue;
     if (!mac) {
-      ++stats_.arp_pending_dropped;
-      p.frame.reset();
+      p.next_hop = {}; // failed: marked, so a frame parked while they are reported is not
       continue;
     }
     ethernet::store_mac(p.frame.bytes().data(), *mac);
     send_frame(std::move(p.frame));
+  }
+  if (mac)
+    return;
+  // Resolution failed: each datagram that waited draws Destination Unreachable, host
+  // unreachable, as RFC 4861 7.2.2 has IPv6's draw address unreachable. The datagrams are
+  // ours, so the error goes to their upper layer as a received one would: a soft error for
+  // TCP (RFC 9293 MUST-56), take_error for UDP, the end of a ping. A later fragment quotes
+  // no transport header and draws nothing, as a router sends errors for first ones only.
+  for (auto& p : pending_) {
+    if (p.frame.empty() || !p.next_hop.is_any())
+      continue;
+    ++stats_.arp_pending_dropped;
+    const vtr::lease f = std::move(p.frame);
+    // The frame is one begin_ipv4 and finish_ipv4 wrote: its header is whole and valid.
+    const auto pkt = f.bytes().subspan(ethernet::header_size);
+    const std::size_t ihl = (std::to_integer<std::size_t>(pkt[0]) & 0xfu) * 4u;
+    if (pkt.size() < ihl + 8 || (load_be16(pkt.data() + 6) & 0x1fffu) != 0)
+      continue;
+    ip::icmp::error_info e;
+    e.type = ip::icmp::dest_unreachable;
+    e.code = ip::icmp::host_unreachable;
+    e.reporter = cfg_.ip.address;
+    e.protocol = std::to_integer<std::uint8_t>(pkt[9]);
+    e.original_source = {load_be32(pkt.data() + 12)};
+    e.original_destination = {load_be32(pkt.data() + 16)};
+    e.transport = pkt.subspan(ihl);
+    e.quoted_length = load_be16(pkt.data() + 2);
+    on_icmp_error(e);
   }
 }
 

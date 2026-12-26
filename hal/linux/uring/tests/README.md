@@ -15,12 +15,14 @@ qemu-user).
   linked shutdown; several receives on one socket each ended by close; at once with none;
   at the ring's destruction; `descriptor_freed` firing at the deferred close, not at
   `close()`; an accept with no descriptor free returning `no_descriptors`.
-- `uring_multishot_test` (11 cases): the listener contract over the plain and the
+- `uring_multishot_test` (12 cases): the listener contract over the plain and the
   multishot listener; several connections from one submission; connections no accept
   waits for queued in order; past the limit, and with the queue's memory refused, closed
   and counted at once; a canceled accept and a close each ending the request with its
   slot freed, queued connections closed; EMFILE ending the request and the next accept
-  rearming it; a second accept panicking.
+  rearming it; a full queue's descriptors (`limit`, and one for the overflow it closes)
+  keeping EMFILE from the request, and one fewer letting it end it; a second accept
+  panicking.
 - `uring_ipv6_test` (22 cases): the stream, datagram, socket source and stream source
   contracts over ::1 and over IPv4 through dual-stack sockets; IPv4 peers seen mapped, the
   port taken in both families, IPv4 still through them with `net.ipv6.bindv6only` set.

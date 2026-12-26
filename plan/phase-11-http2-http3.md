@@ -46,11 +46,22 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           `http2_window_test` cases, twelve mutations; survey row 68 covered. The README
           names what is left: "A slow reader of a response is bounded per window update
           only", as HTTP/1.1's per-buffer bound.
-  - [ ] `http2` lags its sibling `http3` (found by the HTTP/3 batch, 2026-12-25): it
-        compares a request's TE with `trailers` exactly, where a transfer coding's name is
-        case-insensitive (RFC 9110 10.1.4), so `TE: Trailers` is refused; and it checks
-        neither `:scheme` nor `:authority` against RFC 3986 syntax as `http3` now does
-        (`detail/fields.hpp` there). Bring both to `http3`'s checks, with cases.
+  - [x] `http2` has `http3`'s checks: a request's TE `trailers` in any case (RFC 9110
+        10.1.4), and `:scheme` and `:authority` against RFC 3986 3.1 and 3.2
+        (`detail::scheme_syntax`, `detail::authority_syntax`, `equal_any_case` in
+        `http2/detail/fields.hpp`, mirrored from `http3`'s, each file naming the other:
+        the lead's choice, 2026-12-25, over moving them into `http`, which would add a
+        public header and two components to gate). `http2_connection_test` "h2 requests:
+        malformed requests are stream errors (8.1.1, 8.2, 8.3)" (eight rows), its twins
+        in "h2 requests: TE's trailers in any case, and every character RFC 3986 lets a
+        :scheme or :authority hold, are accepted", and "h2 requests: a percent-encoded
+        octet cut off by an authority's end is refused".
+    - [ ] Two checks `http3` has and `http2` still lacks, not asked here: a `:path` for
+          http or https that is neither path-absolute nor "*" is malformed in `http3`
+          (`request.cpp`), accepted by `http2`; and Host is compared with `:authority`
+          byte for byte in both, where RFC 9113 8.3.1 asks an origin server to compare
+          them after scheme-based normalization (RFC 3986 6.2.3), so `Host: A` against
+          `:authority: a` is refused.
   - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
         run`.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
@@ -416,13 +427,30 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           offers no "every octet sent was acknowledged" (closing on `in_flight() == 0`
           would race a loss declared just before the turn). Wanted: such a signal in
           quic, then a close once a connection's last response is acknowledged.
-    - [ ] quic: `connection::close` times the closing period from the connection's last
-          event (`now_`), so a close of a connection quiet for longer than three PTOs
-          ends it at its next timer check, before its CONNECTION_CLOSE is sent. Repro:
-          `http3_server_stop_test` "closes at its drain deadline" without the
-          `c.on_timeout(now)` before the close in `server::drain` (the client stays
-          established). http3 works around it; the fix is in quic (close taking `now`,
-          or the driver's turn moving the clock).
+    - [x] quic: `connection::close` starts its closing period at the driver's next turn
+          (`send` or `on_timeout`, which bring the time; `next_timeout()` is due until
+          then), not at the connection's last event, so a close after a quiet spell sends
+          its CONNECTION_CLOSE. The driver's turn moving the clock was chosen over `close`
+          taking `now`, which would change every caller. `quic_timing_test` "quic closing:
+          a close after a quiet spell times its closing period from the driver's next
+          turn, so its CONNECTION_CLOSE goes (10.2)" (seen failing on the old code), "quic
+          closing: a close's closing period starts at the driver's first turn after it, a
+          send or a timer"; the endpoint's record of a retired closing connection takes
+          its end after its closing datagram (`quic_endpoint_test` "a closing
+          connection's slot goes to a client; its record answers"). http3's workaround
+          (`c.on_timeout(now)` before the close in `server::drain`) is gone;
+          `http3_server_stop_test` "closes at its drain deadline" passes without it and
+          fails with the old close.
+    - [x] `quic_h3spec` failed some runs on linux-clang, at main as well (ten runs of a
+          clean build: 3, 6, 0, 4, 0, 0, 0, 3, 5 and 0 failed cases), each failed case
+          refused with CONNECTION_REFUSED. h3spec's QUIC group opens a connection for
+          each of its 44 cases in under half a second, and each closes for three PTOs: at
+          every refusal `quic_hq`'s four slots were closing and all 32 records of closed
+          connections held. The endpoint answered its configured limit as designed; the
+          test server's limit was short. `quic_hq` now keeps 64 records, so its slots and
+          records hold all 44 at once (ten runs: 0 failed each). Chosen over freeing a
+          record before its period ends, which RFC 9000 10.2 allows only to an endpoint
+          that keeps late packets from being answered by other means.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

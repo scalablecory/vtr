@@ -383,14 +383,14 @@ The laptop tries what fails, against a board that holds every connection it acce
 <!-- output: examples/netstack_trouble.out -->
 ```text
 nobody listens on the port         connection refused         after 0 s
-nobody has the address             timed out                  after 183 s
-an address beyond the cable        timed out                  after 183 s
+nobody has the address             host unreachable           after 183 s
+an address beyond the cable        network unreachable        after 0 s
 a second listener on port 80       address in use             after 0 s
 a third connection, two open       no buffer space            after 0 s
 a UDP question to a closed port    connection refused         after 0 s
-a ping to an address nobody has    canceled                   after 1 s
+a ping to an address nobody has    host unreachable           after 4 s
 cut, the laptop waiting to read    canceled                   after 3600 s
-cut, the laptop sending            timed out                  after 342 s
+cut, the laptop sending            host unreachable           after 342 s
 ```
 
 <!-- example: examples/netstack_trouble.cpp#connect -->
@@ -413,10 +413,12 @@ vtr::task<void> try_connect(office& o, std::string_view what, io::ipv4_endpoint 
 | What you see | Kind or value | Where it comes from | What to do |
 |---|---|---|---|
 | connection refused | thrown `connection_failure` | the peer's reset to the SYN (`tcp/src/tcp_input.cpp:69`) | nobody listens there: tell the user, try later |
-| timed out | thrown `connection_failure` | the SYN retried 7 times (`tcp/src/tcp_timers.cpp:98`) | nobody answers; the two 183 s lines are below |
+| timed out | thrown `connection_failure` | the SYN retried 7 times (`tcp/src/tcp_timers.cpp:98`) | nobody answers |
+| host unreachable | thrown `connection_failure` | the same timeout, with the soft error heard meanwhile: the address resolution failed (`src/stack_frames.cpp:218`) | nobody has the address, or the cable is cut: the long lines are below |
+| network unreachable | thrown `connection_failure`, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:454`): no gateway or route for the address | the stack's configuration has no way there |
 | address in use | thrown `state_conflict` | `tcp_listen` (`src/stack_streams.cpp:79`), `udp_bind` likewise | another socket has the port |
-| no buffer space | a value, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:458`) | the table or the buffers are full, or no local port is free: refuse, do not wait |
-| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:145`), reported at the socket's next receive or send (`src/stack_udp.cpp:122`, `:63`) | only a socket made with `udp_connect` hears it |
+| no buffer space | a value, at once | `connect_awaiter::await_ready` (`src/stack_streams.cpp:462`) | the table or the buffers are full, or no local port is free: refuse, do not wait |
+| connection refused (UDP) | a value, once | the ICMP answer (`src/stack_protocols.cpp:144`), reported at the socket's next receive or send (`src/stack_udp.cpp:122`, `:63`) | only a socket made with `udp_connect` hears it |
 | canceled | a value | your token: a deadline, or the program's stop | nothing more happened (bytes already written stay sent); the lease came back |
 
 <!-- example: examples/netstack_trouble.cpp#full -->
@@ -452,11 +454,12 @@ vtr::task<void> udp_to_nobody(office& o) {
        answer.status ? "an answer" : io::to_string(answer.status.error()));
 }
 
-// A ping that nobody answers ends only with its token: here a deadline of a second.
+// A ping to an address nobody has ends when the stack stops asking who has it; one that a
+// host gets but does not answer ends only with its token: here a deadline of ten seconds.
 vtr::task<void> ping_nobody(office& o) {
   const auto began = o.loop.now();
   io::cancel_source late;
-  const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(1));
+  const exec::executor::deadline limit(o.loop, late, o.loop.now() + vtr::time::seconds(10));
   const auto reply = co_await o.laptop.ping(o.nobody, 1, 1, o.buffers.try_acquire(), late.token());
   show(o, began, "a ping to an address nobody has",
        reply.status ? "a reply" : io::to_string(reply.status.error()));
@@ -499,24 +502,29 @@ vtr::task<void> cut_while(office& o, std::string_view what, bool writing) {
 }
 ```
 
-Three lines take long, and you should know why:
+An address beyond the cable, with no gateway or route for it, is refused at once, as a UDP
+send to it is. Three lines take long, and you should know why:
 
-- **Nobody has the address, or no route leads to it** (183 s). An IPv4 address that no
-  host answers ARP for, and one beyond the cable when the stack has no gateway, are not
-  reported: the SYN is retried until TCP gives up. Linux says "network is unreachable" at
-  once for the second, and "no route to host" after about three seconds for the first.
-  Give a connect a deadline of your own, as `ask` does. This is a defect, open in phase
-  12g. IPv6 is no better for TCP: neighbor discovery's failure reaches the connection as a
-  soft error, so a `tcp6_connect` waits as long, then throws `host_unreachable`.
+- **Nobody has the address** (183 s). Nobody answers the stack's four ARP requests, a
+  second apart, so the SYN cannot leave; the stack tells TCP so, but as a soft error,
+  which a connection must not give up on (RFC 9293 MUST-56): the SYN is retried until TCP
+  gives up, and the connect throws `host_unreachable`, the soft error it heard. That wait
+  is the RFC's rule, not a fault: Linux says "no route to host" after about three seconds,
+  which RFC 5461 4.1 records as breaking it. Give a connect a deadline of your own, as
+  `ask` does. IPv6 is the same: neighbor discovery's failure is a soft error too (RFC 4861
+  7.2.2), and a `tcp6_connect` waits as long.
 - **A cut cable while you wait to read** (for ever). A connection with nothing of ours
   unacknowledged sends nothing, so nobody notices. Give each read a deadline, or turn on
   keep-alive (`tcp_stream::set_keepalive(true)`, which asks after two hours of silence by
   default, `tcp::config::keepalive_idle`).
 - **A cut cable while you send** (342 s): TCP sends again twelve times, further and
-  further apart, then throws `timed_out`.
+  further apart, asking again who has the board's address on the way; nobody answers, so
+  it throws `host_unreachable`.
 
-A ping that gets no reply waits for its token, never fails by itself. Everything thrown
-and returned, operation by operation, is in the [README's Errors](README.md#errors).
+A ping to an address nobody has ends when the stack stops asking for it (4 s), with
+`host_unreachable`; one to a host that does not answer waits for its token, never fails
+by itself. Everything thrown and returned, operation by operation, is in the [README's
+Errors](README.md#errors).
 
 ## Testing your program
 
@@ -542,8 +550,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 It serves this repository's web app in every image, with TCP that holds 32 connections and
 more, IPv6, multicast and per-core stacks. A board program of your own can be written as
 above today. It takes more lines than it should for a deadline, for text, and for a
-machine put together by hand, and an IPv4 destination that cannot be reached costs a
-connect its whole timeout.
+machine put together by hand, and a connect to a machine that is off costs its whole
+timeout unless the program gives it a deadline.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -566,10 +574,11 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `network.limits.connections = 2; // the laptop's own table: two connections at once`
   breaks 3: one simulated host's limits are set by changing the network's for the hosts
   added after it. Wanted: `network.add_host(9, {.connections = 2})`.
-- "is not refused at once, and an address resolution that fails is reported to nobody"
-  breaks 4: a connect to a machine that is off or a network with no route waits 183 s
-  (README, Known hazards). Wanted: `network_unreachable` at once, and an ARP failure
-  reported as `host_unreachable`.
+- "`host_unreachable`, after 183 s with the default `tcp::config`" breaks 4: a
+  connect to a machine that is off waits its whole timeout, which RFC 9293 MUST-56
+  requires (README, Known hazards), so a program that wants its answer sooner gives it a
+  deadline, in three more lines.
+  Wanted: `co_await laptop.tcp_connect(to, loop.within(5s))`.
 - Held by the release check: `vtr/net/stack_config.hpp ipv6_config`,
   `vtr/net/stack_config.hpp stack_config`.
 - Held by the release check: `tests/ipv4_test_config.cpp`, `tests/ipv4_test_icmp.cpp`,

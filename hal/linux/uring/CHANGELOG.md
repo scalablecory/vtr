@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Documented: a multishot listener's queue holds descriptors, `limit` and one for the
+  overflow it closes; `uring_multishot_test` "a queue of `limit` connections needs `limit`
+  descriptors, and one more for the connection it closes as overflow, or the kernel ends
+  the request". Usage guide unchanged: no interface changed.
+
 - Added: a usage guide (`USAGE.md`) and its examples, each checked against its output:
   `uring_first` (200 echo visitors on one thread), `uring_udp` (a question with a time
   limit, a taken port), `uring_disk` (a note kept only in an image that carries its mark).

@@ -167,16 +167,22 @@ void stack::on_fragment(const ip::parsed& pk) noexcept {
     return;
   }
   const time::instant now = clock_.now();
+  // A slot is free (no lease, no deadline), reassembling (a lease), or holding the key of a
+  // discarded datagram until its deadline (no lease, a deadline).
   reasm_slot* slot = nullptr;
   for (auto& r : reasm_)
-    if (!r.buf.empty() && r.source == pk.h.source && r.destination == pk.h.destination &&
-        r.id == pk.h.id && r.protocol == pk.h.protocol) {
+    if (r.deadline != time::instant::max() && r.source == pk.h.source &&
+        r.destination == pk.h.destination && r.id == pk.h.id && r.protocol == pk.h.protocol) {
       slot = &r;
       break;
     }
+  if (slot && slot->buf.empty()) { // a later fragment of a discarded datagram (decision 0022)
+    ++stats_.fragments_dropped;
+    return;
+  }
   if (!slot) {
     for (auto& r : reasm_)
-      if (r.buf.empty()) {
+      if (r.buf.empty() && r.deadline == time::instant::max()) {
         slot = &r;
         break;
       }
@@ -192,6 +198,7 @@ void stack::on_fragment(const ip::parsed& pk) noexcept {
     slot->buf = reasm_pool_->try_acquire();
     if (slot->buf.empty() || slot->buf.capacity() <= ip::header_size) {
       slot->buf.reset();
+      slot->deadline = time::instant::max();
       ++stats_.no_buffer;
       ++stats_.fragments_dropped;
       return;
@@ -216,11 +223,13 @@ void stack::on_fragment(const ip::parsed& pk) noexcept {
   if (res == R::incomplete)
     return;
   if (res != R::complete) {
+    // An overlap discards the whole datagram, as RFC 5722 has IPv6's (decision 0022), and
+    // so does any other inconsistency; its key stays until the deadline, so the rest of it
+    // is dropped as it comes rather than starting a reassembly of its own.
     if (res == R::overlap)
       ++stats_.reassembly_overlaps;
     ++stats_.fragments_dropped;
     slot->buf.reset();
-    slot->deadline = time::instant::max();
     return;
   }
   // Complete: write a header in front of the payload and deliver from the lease.
@@ -245,8 +254,12 @@ void stack::on_fragment(const ip::parsed& pk) noexcept {
 
 void stack::expire_reassembly(time::instant now) noexcept {
   for (auto& r : reasm_) {
-    if (r.buf.empty() || now < r.deadline)
+    if (now < r.deadline)
       continue;
+    if (r.buf.empty()) { // a discarded datagram's key ends; nothing to report
+      r.deadline = time::instant::max();
+      continue;
+    }
     ++stats_.reassembly_timeouts;
     ++stats_.fragments_dropped;
     // RFC 1122 3.3.2: time exceeded (reassembly) to the source if fragment zero arrived;

@@ -515,3 +515,136 @@ TEST_CASE("netstack-ipv4: ping fails early without an address or a route, or whe
   CHECK(b.c.status.error() == io::error::network_unreachable);
   CHECK(c.c.status.error() == io::error::message_too_long);
 }
+
+// --- a failed address resolution (RFC 1122 2.3.2.1, 3.2.2.1) -------------------------------
+
+TEST_CASE("netstack-ipv4: a failed address resolution ends a waiting ping with host_unreachable "
+          "within the resolution's bound") {
+  sim_network n(64);
+  auto& h = n.add_host(2); // nobody has 10.0.0.77
+  fixed_buffer_pool<2048, 2> pool;
+  const ethernet::neighbor_cache<16>::config arp{};
+  const duration bound = arp.retry * (std::int64_t{arp.max_retries} + 1); // its requests
+  pinged p, other;
+  const auto began = n.ex.now();
+  n.ex.spawn(ping_into(h.net, addr(77), 1, 1, filled(pool, 8, 0), {}, &p));
+  advance(n, bound - milliseconds(100));
+  CHECK(!p.done); // still asking
+  CHECK_EQ(h.net.pings_waiting(), 1u);
+  REQUIRE(n.run_until([&] { return p.done; }, bound));
+  CHECK(n.ex.now() - began <= bound + milliseconds(100));
+  REQUIRE(!p.c.status.has_value());
+  CHECK(p.c.status.error() == io::error::host_unreachable);
+  CHECK(!p.c.buffer.empty()); // the lease comes back
+  CHECK_EQ(h.net.pings_waiting(), 0u);
+  CHECK_EQ(h.net.stats().icmp_errors_received, 0u); // the stack's own, not one received
+  // The next ping asks again, and fails again.
+  n.ex.spawn(ping_into(h.net, addr(77), 1, 2, filled(pool, 8, 0), {}, &other));
+  REQUIRE(n.run_until([&] { return other.done; }, bound + milliseconds(100)));
+  REQUIRE(!other.c.status.has_value());
+  CHECK(other.c.status.error() == io::error::host_unreachable);
+}
+
+namespace {
+task<void> send_lease(net::udp_socket& s, lease data, io::ipv4_endpoint to) {
+  (void)co_await s.send_to(std::move(data), to);
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a failed address resolution is a UDP socket's error, host unreachable") {
+  sim_network n(65);
+  auto& h = n.add_host(2);
+  fixed_buffer_pool<2048, 2> pool;
+  auto s = h.net.udp_bind(4444);
+  n.ex.spawn(send_to_closed(s, pool, {addr(77), 53}));
+  advance(n, seconds(3));
+  CHECK(!s.take_error().has_value()); // still asking (four requests, a second apart)
+  advance(n, seconds(2));
+  const auto e = s.take_error();
+  REQUIRE(e.has_value());
+  CHECK_EQ(e->type, ip::icmp::dest_unreachable);
+  CHECK_EQ(e->code, ip::icmp::host_unreachable);
+  CHECK(e->destination == (io::ipv4_endpoint{addr(77), 53}));
+  CHECK(e->reporter == addr(2));  // the stack itself
+  CHECK_EQ(pool.available(), 2u); // the datagram's frame is not held
+  CHECK_EQ(h.net.stats().icmp_errors_ignored, 0u);
+  // A datagram in fragments: only the first quotes the UDP header, so only it is reported
+  // (a later one's data would be read as ports, and the error ignored).
+  std::vector<std::byte> big(3000);
+  auto bl = lease::borrow(big);
+  bl.append(3000);
+  n.ex.spawn(send_lease(s, std::move(bl), {addr(76), 53}));
+  advance(n, seconds(5));
+  REQUIRE(h.net.stats().fragments_sent >= 3u);
+  const auto again = s.take_error();
+  REQUIRE(again.has_value());
+  CHECK(again->destination == (io::ipv4_endpoint{addr(76), 53}));
+  CHECK_EQ(h.net.stats().icmp_errors_ignored, 0u);
+}
+
+namespace {
+// Destination unreachable (`code`) from 10.0.0.99 quoting the echo request in `frame`, its
+// sequence `seq`.
+std::vector<std::byte> unreachable_about(const std::vector<std::byte>& frame,
+                                         io::mac_address to_mac, io::ipv4_address to,
+                                         std::uint16_t seq,
+                                         std::uint8_t code = ip::icmp::host_unreachable) {
+  std::vector<std::byte> body(8 + 28);
+  body[0] = std::byte{ip::icmp::dest_unreachable};
+  body[1] = std::byte{code};
+  std::memcpy(body.data() + 8, frame.data() + 14, 28);
+  store_be16(body.data() + 8 + 20 + 6, seq); // the quoted sequence number
+  store_be16(body.data() + 2, ip::checksum(body));
+  return ipv4_frame(to_mac, to, ip::proto::icmp, body);
+}
+} // namespace
+
+TEST_CASE("netstack-ipv4: a host unreachable received ends only the ping it quotes") {
+  sim_network n(66);
+  auto& host = n.add_host(2);
+  const io::mac_address mac = host.port.mac();
+  raw_peer peer(n.seg);
+  n.ex.spawn(capture(peer));
+  peer.send(arp_reply_to(mac, addr(2)));
+  advance(n, milliseconds(1));
+  fixed_buffer_pool<2048, 3> pool; // one lease for each ping, kept with its result
+  io::cancel_source stop;
+  pinged p, q;
+  n.ex.spawn(ping_into(host.net, addr(99), 5, 9, filled(pool, 12, 4), stop.token(), &p));
+  advance(n, milliseconds(2));
+  const std::vector<std::byte>* request = first_icmp(peer, ip::icmp::echo_request);
+  REQUIRE(request != nullptr);
+  const std::vector<std::byte> sent = *request;
+  peer.send(unreachable_about(sent, mac, addr(2), 8)); // another sequence
+  advance(n, milliseconds(5));
+  CHECK(!p.done);
+  peer.send(unreachable_about(sent, mac, addr(2), 9));
+  REQUIRE(n.run_until([&] { return p.done; }, seconds(1)));
+  REQUIRE(!p.c.status.has_value());
+  CHECK(p.c.status.error() == io::error::host_unreachable);
+  CHECK_EQ(host.net.pings_waiting(), 0u);
+  // With no ping waiting, the error is ignored.
+  const auto ignored = host.net.stats().icmp_errors_ignored;
+  peer.send(unreachable_about(sent, mac, addr(2), 9));
+  advance(n, milliseconds(5));
+  CHECK_EQ(host.net.stats().icmp_errors_ignored, ignored + 1);
+  // A ping to another address is not ended by it.
+  n.ex.spawn(ping_into(host.net, addr(98), 5, 9, filled(pool, 12, 4), stop.token(), &q));
+  advance(n, milliseconds(2));
+  peer.send(unreachable_about(sent, mac, addr(2), 9));
+  advance(n, milliseconds(5));
+  CHECK(!q.done);
+  stop.request_cancel();
+  REQUIRE(n.run_until([&] { return q.done; }, seconds(1)));
+  CHECK(q.c.status.error() == io::error::canceled);
+  // Net unreachable: the ping ends with network_unreachable.
+  pinged r;
+  n.ex.spawn(ping_into(host.net, addr(99), 5, 9, filled(pool, 12, 4), {}, &r));
+  advance(n, milliseconds(2));
+  peer.send(unreachable_about(sent, mac, addr(2), 9, ip::icmp::net_unreachable));
+  REQUIRE(n.run_until([&] { return r.done; }, seconds(1)));
+  REQUIRE(!r.c.status.has_value());
+  CHECK(r.c.status.error() == io::error::network_unreachable);
+  peer.stop.request_cancel();
+  advance(n, milliseconds(1));
+}

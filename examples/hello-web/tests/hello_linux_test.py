@@ -632,6 +632,12 @@ def check_descriptor_limit(binary):
             'RLIMIT_NOFILE allows 40\n' not in tight.stderr:
         return 'RLIMIT_NOFILE 40: exit %d, stderr %r; wanted 2 and the refusal' % (
             tight.returncode, tight.stderr[-300:])
+    # The count: each connection, the two listeners, each listener's accept queue (as many
+    # connections, and one it closes as overflow) and the reserve of 64 (web/app.hpp).
+    asked = re.search(r'(\d+) connections need (\d+) descriptors', tight.stderr)
+    if not asked or int(asked.group(2)) != 3 * int(asked.group(1)) + 68:
+        return 'RLIMIT_NOFILE 40: the descriptors needed are not 3 * connections + 68: %r' % (
+            tight.stderr[-300:])
     proc = subprocess.Popen(
         [binary, '--port', '8082'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
         text=True, preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_NOFILE, (40, hard)))

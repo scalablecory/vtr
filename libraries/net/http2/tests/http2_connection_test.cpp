@@ -6,6 +6,9 @@
 // server cases also run against each other.
 #include "harness.hpp"
 
+#include <algorithm>
+#include <memory>
+#include <vtr/http2/detail/fields.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace h2t;
@@ -519,6 +522,18 @@ TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)")
       {":authority with a space",
        {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "a b"}}},
       {":scheme with a space", {{":method", "GET"}, {":scheme", "ht tp"}, {":path", "/"}}},
+      {"an empty :scheme", {{":method", "GET"}, {":scheme", ""}, {":path", "/"}}},
+      {":scheme starting with a digit", {{":method", "GET"}, {":scheme", "1x"}, {":path", "/"}}},
+      {":scheme with an underscore", {{":method", "GET"}, {":scheme", "h_s"}, {":path", "/"}}},
+      {":authority with a quote",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "x\"y"}}},
+      {":authority with a percent cut off",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "x%4"}}},
+      {":authority with a percent and a non-hex digit",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "x%4g"}}},
+      {"CONNECT to an authority with a brace", {{":method", "CONNECT"}, {":authority", "x{y"}}},
+      {"te trailers with another coding",
+       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"te", "trailers, gzip"}}},
       {":path * with GET", {{":method", "GET"}, {":scheme", "http"}, {":path", "*"}}},
       {":authority with userinfo, http",
        {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {":authority", "u@h"}}},
@@ -588,6 +603,43 @@ TEST_CASE("h2 requests: malformed requests are stream errors (8.1.1, 8.2, 8.3)")
     CHECK_EQ(r.s.heads[0][1], std::string("*"));
     CHECK(!r.s.c.failed());
   }
+}
+
+TEST_CASE("h2 requests: TE's trailers in any case, and every character RFC 3986 lets a "
+          ":scheme or :authority hold, are accepted") {
+  // The twins of the malformed table's TE, :scheme and :authority rows (RFC 9110 10.1.4,
+  // RFC 3986 3.1 and 3.2): an authority with an IP literal, a port, percent-encoded octets
+  // in either case, and every sub-delim.
+  ready r;
+  r.p.headers(1, {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}, {"te", "Trailers"}});
+  r.p.headers(3, {{":method", "GET"}, {":scheme", "z9+.-a"}, {":path", "/"}});
+  r.p.headers(5, {{":method", "GET"},
+                  {":scheme", "https"},
+                  {":path", "/"},
+                  {":authority", "[2001:db8::1]:8443"}});
+  r.p.headers(7, {{":method", "GET"},
+                  {":scheme", "https"},
+                  {":path", "/"},
+                  {":authority", "a%4A%4a-._~!$&'()*+,;=b:1"}});
+  r.p.headers(9, {{":method", "GET"}, {":scheme", "Https"}, {":path", "/"}, {"te", "TRAILERS"}});
+  auto& ev = r.s.feed(r.p);
+  REQUIRE(ev.size() == 5u);
+  for (const auto& e : ev)
+    CHECK(e.kind == event_kind::headers);
+  CHECK(!r.s.c.failed());
+}
+
+TEST_CASE("h2 requests: a percent-encoded octet cut off by an authority's end is refused") {
+  // Exact-size heap copies: a read past the view's end is ASan's to see (a decoded value is
+  // a view into a longer buffer, whose next bytes could be hex digits).
+  for (const std::string_view text : {std::string_view("x%4"), std::string_view("x%")}) {
+    const auto copy = std::make_unique<char[]>(text.size());
+    std::copy(text.begin(), text.end(), copy.get());
+    CHECK(!vtr::http2::detail::authority_syntax({copy.get(), text.size()}));
+  }
+  CHECK(vtr::http2::detail::authority_syntax("x%4A"));
+  CHECK(vtr::http2::detail::scheme_syntax("a"));
+  CHECK(!vtr::http2::detail::scheme_syntax("+"));
 }
 
 TEST_CASE("h2 trailers: an invalid character in a trailer field is a stream error") {

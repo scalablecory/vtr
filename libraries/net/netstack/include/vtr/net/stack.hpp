@@ -831,7 +831,7 @@ private:
     io::ipv4_address source{}, destination{};
     std::uint16_t id = 0;
     std::uint8_t protocol = 0;
-    time::instant deadline = time::instant::max();
+    time::instant deadline = time::instant::max(); // max(): free; with no buf: discarded
     ip::fragment_tracker tracker{};
   };
   struct pending_frame {
@@ -953,14 +953,14 @@ private:
                                 tables* out) noexcept;
   void destroy_tables() noexcept;
 
-  // An echo reply for the waiting ping_awaiters. `from` is mapped for ICMP; `msg` the
-  // whole message.
-  static void deliver_echo(stack& s, const io::ipv6_address& from,
-                           std::span<const std::byte> msg) noexcept;
+  // A reply from `from` (mapped for ICMP), or with `failed` an error quoting (`msg`) a request
+  // to it: true if it ended a ping. echo_input's body is in detail/stack_awaiters.hpp.
+  static bool deliver_echo(stack& s, const io::ipv6_address& from, std::span<const std::byte> msg,
+                           io::error failed) noexcept;
   io::error send_echo(const io::ipv6_address& to, std::uint16_t id, std::uint16_t seq,
                       std::span<const std::byte> data) noexcept;
-  // The awaiters are defined in detail/stack_awaiters.hpp, this body too (it reads one).
-  void echo_input(const io::ipv6_address& from, std::span<const std::byte> msg) noexcept;
+  bool echo_input(const io::ipv6_address& from, std::span<const std::byte> msg,
+                  io::error failed = {}) noexcept;
   // The pings waiting for replies: the one field a composition that never pings pays for.
   ping_awaiter* echo_waiters_ = nullptr;
 
@@ -999,7 +999,7 @@ private:
                            std::span<const std::byte> body, std::uint16_t mtu) noexcept;
   void send_arp(ethernet::arp_op op, io::mac_address dst_mac, io::ipv4_address sender_ip,
                 io::mac_address target_mac, io::ipv4_address target_ip) noexcept;
-  void flush_pending(io::ipv4_address ip, std::optional<io::mac_address> mac) noexcept;
+  void flush_pending(io::ipv4_address hop, std::optional<io::mac_address> mac) noexcept;
   // Drops parked frames whose resolution was evicted from the full neighbor cache (they
   // would otherwise hold their buffers forever).
   void drop_orphaned_pending() noexcept;

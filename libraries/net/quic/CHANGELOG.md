@@ -4,6 +4,21 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `connection::close` starts its closing period (three PTOs, RFC 9000 10.2) at the
+  driver's next turn, `send` or `on_timeout`, which brings the time, rather than at the
+  connection's last event: a connection quiet for longer than three PTOs ended at its next
+  timer check before its CONNECTION_CLOSE went. Until then `next_timeout()` is due at
+  once. An endpoint's record of a retired closing connection takes its end after its
+  closing datagram is built.
+
+Usage guide unchanged: `close` is called as before; only when its closing period starts
+moved.
+
+- Fixed: `quic_hq serve` keeps 64 records of closed connections rather than 32, so its
+  slots and records hold every connection h3spec's QUIC group opens (44, each closing
+  for three PTOs); with 32, `quic_h3spec` saw its last cases refused with
+  CONNECTION_REFUSED in some runs.
+
 - RFC 9002 5.1: an ACK whose largest acknowledged is an ACK-only packet gives its RTT
   sample. The send times of ACK-only packets sent while something ack-eliciting is in
   flight are kept, a ring per level in `connection_memory::ack_only` as long as its

@@ -52,8 +52,11 @@ no-TCP allocation budget stays independent of the caller's connection count.
 ## netstack_ipv4_test
 
 `tests/ipv4_test_*.cpp` (`tests/ipv4_test.hpp` maps its sections to files) drives one host
-from a raw peer: reassembly in reverse order, overlap rejection, timeouts with ICMP time
-exceeded, slot eviction, connections that complete while the accept backlog is full
+from a raw peer: reassembly in reverse order, overlap rejection (the rest of an overlapped
+datagram dropped until the timeout, then its identification free again), timeouts with
+ICMP time exceeded, slot eviction, a failed address resolution reported as host
+unreachable to a waiting ping, a UDP socket and a connect's timeout, a host unreachable
+received ending only the ping it quotes, connections that complete while the accept backlog is full
 (accepted in order as it makes room with nothing more from their peers, reset when the
 listener closes), the listener contract (`tests/netstack_listener_test.cpp`:
 `vtr/io/testing/listener_contract.hpp`), fragments without reassembly, option handling,

@@ -125,7 +125,6 @@ void stack::expire_path_mtus(time::instant now) noexcept {
 }
 
 void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
-  ++stats_.icmp_errors_received;
   if (e.original_source != cfg_.ip.address || e.type == ip::icmp::source_quench ||
       e.type == ip::icmp::redirect) { // RFC 6633: ignore source quench; no routing table
     ++stats_.icmp_errors_ignored;
@@ -183,6 +182,12 @@ void stack::on_icmp_error(const ip::icmp::error_info& e) noexcept {
       }
       return;
     }
+  } else if (e.protocol == ip::proto::icmp && echo_waiters_ &&
+             std::to_integer<std::uint8_t>(e.transport[0]) == ip::icmp::echo_request) {
+    // About a ping of ours: it ends with the error (its quote holds the identifier and
+    // sequence where a reply has them).
+    if (echo_input(io::ipv6_address::mapped(e.original_destination), e.transport, err))
+      return;
   }
   ++stats_.icmp_errors_ignored;
 }
@@ -222,6 +227,7 @@ void stack::on_icmp(const ip::parsed& pk) noexcept {
     return;
   const auto type = std::to_integer<std::uint8_t>(d[0]);
   if (ip::icmp::is_error(type)) {
+    ++stats_.icmp_errors_received; // not a failed resolution's own (flush_pending)
     if (auto e = ip::icmp::parse_error(d, pk.h.source))
       on_icmp_error(*e);
     else

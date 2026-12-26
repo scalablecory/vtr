@@ -88,8 +88,8 @@ TEST_CASE("netstack-ipv4: three TCP timeouts resolve the next hop again (RFC 929
   CHECK(peer.count(ethernet::type_ipv4, ip::proto::tcp) >= 4u); // still sending meanwhile
   advance(n, seconds(172)); // 3 minutes in: still trying (MUST-23)...
   CHECK(result == io::error::io_failure);
-  advance(n, seconds(10)); // ...and given up after about 183 s
-  CHECK(result == io::error::timed_out);
+  advance(n, seconds(10)); // ...and given up after about 183 s, the failed resolution
+  CHECK(result == io::error::host_unreachable); // reported as its soft error (SHLD-25)
   peer.stop.request_cancel();
   advance(n, milliseconds(1));
 }

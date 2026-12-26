@@ -123,6 +123,7 @@ connection::datagram connection::send(std::span<std::byte> out, instant now) noe
   datagram d{};
   if (state_ == conn_state::idle || state_ == conn_state::closed || state_ == conn_state::draining)
     return d;
+  start_closing_period(now);
   if (state_ == conn_state::closing && !close_pending_)
     return d;
   std::size_t p = active_;
