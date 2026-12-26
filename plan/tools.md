@@ -2853,22 +2853,57 @@ Done:
   - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
         examples, most of them the network's, which want a peer. A cage with a peer in it
         is a larger work.
-- [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
-  over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
-  to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
-  tests of what uses a component. (From the self-review of the coroutine lifetimes,
-  2026-12-26.)
-- [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
-  where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
-  that the CMake reader does not know only when it could change the answer; and
-  tests/freestanding's `storage_probe.cpp` (54 s) and `device_probe.cpp` (40 s) are split,
-  which each cold gate waits for. (From the self-review of tools batch 15, 2026-12-26.)
-- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's
-  change made stale (a type changed, and old entries no longer compiled, seen at the end).
-  `tools/mutants_build.py` compiles new entries within a time; the touched ones need the
-  entries of each file that includes a changed header too. (From the self-review of
-  Windows' trust, 2026-12-26; that `commit_checks.py` leaves alone the lines and mutation
-  entries that a merge brings landed with tools batch 15.)
+- [ ] **N117.** What a removed worktree's gates and mutations took stays known:
+  `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
+  a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`
+  prices them from other components. (Tools batch 16, 2026-12-26.)
+- [ ] **N118.** `commit_checks.py` says a failure when it has one: a line of 120
+  characters, found in 0.9 s, was told after the 65 s of the tool tests. (Tools batch 16.)
+- [ ] **N119.** `ci.sh deps` took 2 min 35 s of the 3 min 28 s of a warm gate of `arena`,
+  and 3 min 40 s of a cold one, since `tools/` had changed: the stages that a change of a
+  tool needs run side by side, or fewer. (`tools/ci/`; tools batch 16, 2026-12-26.)
+- [x] **N120.** `vtr-worker.md` says that `check.py gate` prices itself, and names `mutate.py
+  --touched` for a change of a type or a name. (Tools batch 16.)
+- [x] **N109.** `check.py gate` says its price first and, over 20 minutes, runs nothing
+  without `--yes`; it prints that command and that of a part which fits
+  (`tools/gate_price.py`). A new worktree's gate, the dearest one, had no estimate at all:
+  it takes the times of the repository's other checkouts. Half of 27 first gates in the
+  records here were within 30 % of it, from a quarter of the time to 1.6 times it, and
+  half of 20 second ones within 20 %. Real ones of `arena`: cold 4 min 1 s against 10 min
+  4 s (at a load of 28, with a changed tool), warm 3 min 58 s against 3 min 28 s; and
+  `fat` cold 13 min 26 s against 25 min 36 s. The line says when steps run here for the
+  first time, and that this has taken up to 4 times as long. And
+  `check.py test --dependents A,B` runs the tests of other components that are built from
+  these, as `affected-tests` finds them: 24 tests of `fat`'s users in 22 s; 620 of `ip`'s,
+  likely 49 minutes, are refused without `--yes`, in 13 s. (From the self-review of the
+  coroutine lifetimes, 2026-12-26; tools batch 16.)
+  - [ ] A cold gate that is priced under 20 minutes can take longer and is not stopped, as
+        that of `fat`: one other checkout had timed its steps (linux-asan 230 s, here 600
+        s). The price does not know the load, the jobs or what ccache holds.
+  - [ ] The build of `--dependents` is priced as if ccache held nothing: 4 minutes for
+        `fat`'s users, which took 22 s with their tests.
+- [x] **N108.** Small ones of the gate: `check.py test` looks a list of names up with one
+  ctest listing, not one for each: 120 tests in 45 s, not 160 s, and `--plan` of them in
+  1.6 s, not 52 s. (They ran side by side already, each in a ctest of its own for its log,
+  time limit and memory; one `ctest -j3` for them all took 33 s.) `--check-spec` remarks
+  on a variable that the CMake reader does not know only where a test depends on it: no
+  preset has such a remark now. And tests/freestanding's two longest probes are seven
+  files: a probe step from nothing took 49 s, not 65 s, on kvm-x86_64 (its longest file 16
+  s, not 59 s), and 50 s, not 53 s, on qemu-cortex-m, with 3 jobs. (From the self-review
+  of tools batch 15, 2026-12-26; tools batch 16.) Found beside: `--check-spec` over all
+  specs read 13 presets one after the other, 62 s of each `ci.sh deps`, and reads four at
+  a time now, 29 s.
+- [x] **N107.** `mutate.py --touched [REV]` names the entries that a branch's change left
+  without their line, and compiles the mutants of its new entries, of the changed files'
+  and of those of each file that includes a changed header, the likeliest first, in 220 s
+  (`tools/mutate/touched.py`). A new parameter of a function of `charconv`, behind 224
+  entries, took 42 s and named the two that it broke. (From the self-review of Windows'
+  trust, 2026-12-26; that `commit_checks.py` leaves alone the lines and mutation entries
+  that a merge brings landed with tools batch 15; tools batch 16.)
+  - [ ] A header of the lowest libraries is behind thousands (`lease.hpp`: 6,390, of which
+        251 were reached): it says so and exits 3; `--yes` takes them all, in hours.
+  - [ ] A header that no unit of the entry's preset has been built with here is
+        `not known`: the include graph could name a unit that includes it.
 - [x] **N106.** `check.py gate` says at its start how many commits main is ahead; and it no
   longer prints "not passed on windows-clang at this code" for components whose
   windows-clang tests just passed: the note's digest left the header sets out, which the

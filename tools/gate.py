@@ -7,15 +7,17 @@ import functools
 import glob
 import os
 import re
+import shlex
 import subprocess
 import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import check  # noqa: E402  its functions, read when a gate runs (it imports this module)
+import check # noqa: E402  its functions, read when a gate runs (it imports this module)
 import cmake_tests  # noqa: E402  the CMake files' DEPS, without a configure
 import ctest_out  # noqa: E402  the tests that ctest lists as failed
 import gate_checks  # noqa: E402  the checks that need no test, and what Windows has not run
+import gate_price  # noqa: E402  what the gate would cost
 import gate_progress  # noqa: E402  a line per step, the steps that did not run, the times
 import gate_reach  # noqa: E402  what a gate leaves out, and why
 import gate_record  # noqa: E402  the steps that passed on these files, and their times
@@ -35,8 +37,6 @@ GATE_STEPS = ('lint', 'deps', 'tests', 'release', 'standalone', 'probe')
 # The presets that the two freestanding probes (gate_checks.PROBES) are built on.
 PROBE_PRESETS = ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel', 'qemu-cortex-m',
                  'qemu-riscv32')
-# The time for the whole end of a batch (`CLAUDE.md`, "Three tiers").
-LIMIT = 20 * 60
 
 
 def gate_steps(only):
@@ -263,13 +263,13 @@ def changed_reach(args):
         print('[note] %s changed, which every component is built with: every step of those '
               'above runs, the other components are not gated (`tools/ci.sh last-line` '
               'tests them)' % gate_reach.list_some(reach.everywhere, 3))
-    others = dependents(n for n in reach.components if not reach.tests_left_out(n))
-    others -= set(reach.components)
+    tested = [n for n in reach.components if not reach.tests_left_out(n)]
+    others = dependents(tested) - set(reach.components)
     if others:
         # The outer tier tests the changed components, not those that require them.
         print('[note] not gated, though they require one of these: %s (before the last line '
-              'only `tools/check.py affected-tests HEADER` finds their tests)'
-              % gate_reach.list_some(others))
+              'only `tools/check.py test --dependents %s` runs their tests)'
+              % (gate_reach.list_some(others), ','.join(tested)))
     return reach
 
 
@@ -302,8 +302,9 @@ def changed_components():
 
 def cmd_gate(args):
     """The gates of the new-library skill for one component, or several separated by commas: an
-    estimate; the checks of `precheck`, with formatting; clang-tidy, then `ci.sh deps` (each once,
-    as they cover the tree; deps not at all when it passed on these same files,
+    estimate (nothing runs without `--yes` when it is over the time for the end of a batch); the
+    checks of `precheck`, with formatting; clang-tidy, then `ci.sh deps` (each once, as they cover
+    the tree; deps not at all when it passed on these same files,
     tools/ci/deps_passed.py); then each component's tests, release and standalone checks (none when
     all passed on these same files, class Memory), and the freestanding link probe once. It stops
     when a check before the tests fails and at the first configure or build that fails, and names
@@ -375,7 +376,9 @@ def cmd_gate(args):
     behind = merge_base.behind(ROOT)
     if behind:
         print(behind)
-    print(estimate_line(progress.left), flush=True)
+    if too_long(args, progress.left, own, force_standalone, dirs, {
+            n: plan(n) for n in names if n not in same}):
+        return check.DID_NOT_RUN
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
     # gate once linted nothing after the work was committed, 2026-12-12).
@@ -536,22 +539,33 @@ def file_ids():
         return {}
 
 
-def estimate_line(steps):
-    """What the gate says first: the time of `steps`, by those that they took here before."""
-    low, high, unknown = gate_record.estimate(ROOT, steps)
-    if len(unknown) == len(steps):
-        return 'estimate: none, no step like these was timed in this checkout'
-    if 2 * len(unknown) >= len(steps):  # a sum of the few others reads as the gate's time
-        return 'estimate: none, %d of %d steps were never timed here: %s' % (
-            len(unknown), len(steps), gate_reach.list_some(unknown, 4))
-    line = 'estimate: %s to %s for %d steps' % (gate_progress.seconds(low),
-                                                gate_progress.seconds(high), len(steps))
-    if unknown:
-        line += ', and %s, never timed here' % gate_reach.list_some(unknown, 4)
-    if low > LIMIT:
-        line += '; over the %d minutes of the end of a batch: give it fewer components a call' \
-            % (LIMIT // 60)
-    return line
+def too_long(args, steps, own, force_standalone, dirs, each):
+    """Prints the time of `steps`, without those that a check just before them will leave out.
+    Whether it is over the time for the end of a batch, without `--yes`: then nothing runs, and
+    the commands that go on are printed. Never under CI, which has its own limits. `own`:
+    component_steps' answer for each component; `each`: {component: its steps by name}."""
+    skipped = {'deps'} if 'deps' in steps and not getattr(args, 'only', None) and \
+        deps_passed.passed(ROOT) else set()
+    changed = changed_since_main(ROOT)
+    skipped |= {step_name('standalone', None, n) for n in each
+                if ('standalone', None) in own[n] and not force_standalone and
+                not gate_reach.standalone_why(dirs[n], standalone_inputs(dirs[n], ROOT), changed,
+                                              ROOT)}
+    steps = [s for s in steps if s not in skipped]
+    each = {n: [s for s in mine if s not in skipped] for n, mine in each.items()}
+    times = gate_price.Times(ROOT)
+    print(gate_price.line(times, steps), flush=True)
+    over = None if getattr(args, 'yes', False) or gate_record.in_ci(os.environ) else \
+        gate_price.over(times, steps, each)
+    if over is None:
+        return False
+    why, part, rest = over
+    check.refuse('gate: ' + why, '--yes')
+    if part and rest and args.component:
+        for word, some in (('or a part that fits', part), ('and then', rest)):
+            print('  %s:\n    %s' % (word, shlex.join(['tools/check.py'] + [
+                ','.join(some) if a == args.component else a for a in sys.argv[1:]])))
+    return True
 
 
 def owners():

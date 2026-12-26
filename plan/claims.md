@@ -247,7 +247,8 @@ Claude's reading, the protocol both leads follow:
   `issue_for_names`; the PC keeps these for corrections, with `hal/windows/x509-windows` and
   `x509`'s lists of authorities and of distrusted certificates. `net::machine` is in
   `libraries/net/net-config`, its program in `examples/fridge/`. **Now: slice 7**, a name
-  such as `coffee.local` for a program on Linux and Windows, in `net-config` too.
+  such as `coffee.local` for a program on Linux and Windows: `libraries/net/mdns`,
+  `net-config` and a new component `neighbors`.
   `platform::pc` and `platforms/` stay yours.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
@@ -286,7 +287,8 @@ Claude's reading, the protocol both leads follow:
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
   `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
   page of Contour too; what stays is the open items, and **now** a new look of the studio,
-  which the owner asked for on 2026-12-26. It reads and never changes your
+  which the owner asked for on 2026-12-26, with a third color in `libraries/media/theme`
+  (a theme that does not ask for it stays the same to the bit). It reads and never changes your
   guides, hello-web's source and the README. The next free decision number is 0260.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
@@ -303,10 +305,6 @@ Claude's reading, the protocol both leads follow:
   of `coro` and `sync` and later corrections. One forced addition in yours,
   `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
-- **PC lead, tools batch 16** (2026-12-26): N107, N108 and N109 of `plan/tools.md`:
-  `tools/mutate.py` and `tools/mutate/`, `tools/gate.py`, `tools/check.py`,
-  `tools/mutants_build.py`, and the two probes of `tests/freestanding/` that are split.
-  Not `tools/ci/`.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

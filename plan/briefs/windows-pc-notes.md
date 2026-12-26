@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`check.py gate` prints its price first, and over 20 minutes runs nothing without
+  `--yes`** (2026-12-26, tools batch 16): exit 2, with the command of a part that fits. On a
+  cold or busy machine it takes two to three times the price. New: `mutate.py --touched
+  [REV]` names the mutation entries that your change broke; `check.py test --dependents A,B`
+  runs the tests of a component's users. A list of tests starts three times sooner, and the
+  freestanding probes are seven files, so that they build side by side.
 - **`return vtr::end_of_output(good ? 0 : 1);`, `<vtr/core/output.hpp>`** (2026-12-26, 12m):
   the last line of a program that prints. A full disk or a cut pipe is told and is no
   success any more. Header only, hosted only; nothing else includes it, so no image grows.

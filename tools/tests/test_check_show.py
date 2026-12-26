@@ -85,7 +85,7 @@ class Show(unittest.TestCase):
                 patch.object(check, 'refreshed'), \
                 patch.object(check, 'configured_here', return_value=True), \
                 patch.object(check, 'test_names', return_value=['app']), \
-                patch.object(check, 'find_test', return_value=(['/b/app'], {})), \
+                patch.object(check, 'find_tests', return_value={'app': (['/b/app'], {})}), \
                 patch.object(check, 'build', side_effect=lambda *_: print('[ok] build') or True), \
                 patch.object(check, 'planned_steps', return_value=1), \
                 patch.object(check, 'LOGS', self.logs), \
@@ -126,13 +126,13 @@ class WrongName(unittest.TestCase):
                 raise check.cmake_tests.Unsupported('x')
             return self.LISTED[preset]
         out = io.StringIO()
-        with patch.object(check, 'ctest_info', return_value=None), \
+        with patch.object(check, 'ctest_infos', return_value={}), \
                 patch.object(check, 'configure', return_value=True), \
                 patch.object(check, 'test_names', return_value=self.LISTED['p']), \
                 patch.object(check, 'preset_names', return_value=list(self.LISTED)), \
                 patch.object(check.cmake_tests, 'test_names', side_effect=tests), \
                 contextlib.redirect_stdout(out):
-            self.assertIsNone(check.find_test('p', name))
+            self.assertEqual(check.find_tests('p', [name]), {})
         return out.getvalue().splitlines()
 
     def test_a_test_of_another_preset_says_which(self):

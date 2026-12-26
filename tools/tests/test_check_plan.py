@@ -70,7 +70,7 @@ class Plan(unittest.TestCase):
         with patch.object(check, 'ROOT', root), \
                 patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
-                patch.object(check, 'find_test', side_effect=lambda _preset, n: tests[n]), \
+                patch.object(check, 'find_tests', return_value=tests), \
                 patch.object(check, 'build', side_effect=AssertionError('built')), \
                 patch.object(check, 'run_one_test', side_effect=AssertionError('ran')), \
                 contextlib.redirect_stdout(io.StringIO()) as out:

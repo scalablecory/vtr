@@ -10,7 +10,7 @@ hold no RESOURCE_LOCK and order no fixture, so a test with such a property runs 
 others, as one labelled `quiet` does, which measures real time. And each ctest rewrites the
 tree's record of test times (CTestCostData.txt, which tools/ci/cost.py reads) as it found it, so
 those that end together lose each other's lines: `keep_costs` writes them all at the end."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import os
 import sys
 
@@ -20,6 +20,7 @@ MOST = 8  # as CMakePresets.json's test presets and cost.JOBS
 ALONE = ('RESOURCE_LOCK', 'RUN_SERIAL', 'FIXTURES_SETUP', 'FIXTURES_REQUIRED',
          'FIXTURES_CLEANUP', 'DEPENDS')
 ALONE_LABELS = {'quiet', 'interop-runner'}
+HEARD = 1  # seconds until a signal is heard, at the latest
 
 
 def jobs(asked=None):
@@ -57,6 +58,9 @@ def run_all(build_dir, tests, most, run, tell):
     try:
         running = [(t, pool.submit(run, t)) for t in tests if t not in last]
         for t, future in running:
+            # A signal that comes just before a wait without an end is not heard before that ends.
+            while not wait([future], HEARD).done:
+                pass
             result = future.result()
             if out_of_time(t[1][1], result[1]):
                 print('[note] %s ran out of time beside the other tests: again, alone' % t[0],
@@ -70,7 +74,12 @@ def run_all(build_dir, tests, most, run, tell):
             result = run(t)
             times[t[0]] = result[2]
             statuses.append(tell(t, result))
-    except KeyboardInterrupt:
+    except (KeyboardInterrupt, RuntimeError) as e:
+        # One that comes while a thread starts can leave Python's wait for it as `release unlocked
+        # lock`, with the interrupt as its context.
+        if not isinstance(e, KeyboardInterrupt) and not isinstance(
+                e.__context__, KeyboardInterrupt):
+            raise
         # A thread cannot be interrupted, and the pool would wait for each. When this process
         # goes, the supervisor over each test ends it (tools/mutate/contain.py).
         keep_costs(build_dir, before, times)

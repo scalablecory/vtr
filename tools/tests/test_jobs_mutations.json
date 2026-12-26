@@ -1,4 +1,7 @@
 [
+  {"file": "tools/test_jobs.py", "from": "wait([future], HEARD)", "to": "wait([future], None)", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "A wait without an end misses an interrupt that comes just before it."},
+  {"file": "tools/test_jobs.py", "from": "    except (KeyboardInterrupt, RuntimeError) as e:", "to": "    except KeyboardInterrupt as e:", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "An interrupt that comes while a thread starts ends the run too."},
+  {"file": "tools/test_jobs.py", "from": "                e.__context__, KeyboardInterrupt):\n            raise", "to": "                e.__context__, KeyboardInterrupt):\n            pass", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "Another error is no interrupt."},
   {"file": "tools/test_jobs.py", "from": "    pool = ThreadPoolExecutor(most)", "to": "    pool = ThreadPoolExecutor(most + 1)", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "No more tests run at a time than asked."},
   {"file": "tools/test_jobs.py", "from": "            statuses.append(tell(t, result))\n            sys.stdout.flush()", "to": "            tell(t, result)\n            sys.stdout.flush()", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "A test that failed beside others fails the run."},
   {"file": "tools/test_jobs.py", "from": "    return any(props.get(p) for p in ALONE) or", "to": "    return", "cmd": "python3 tools/tests/test_test_jobs.py", "why": "ctests of their own do not hold a RESOURCE_LOCK or order a fixture."},
