@@ -185,7 +185,15 @@ public:
         text, running_->stack.interface().address, now - time::instant{}, events_.requests(),
         events_.ntp_status(now), v6, marks, screen_.columns());
     screen_.show_busy(now);
+    screen_.show_code(running_->stack.interface().address);
     sink.status(screen_.without_requests(text, line.size()));
+  }
+  // With web::zoned_display and web::mdns: the name the responder answers now, under the
+  // display's scan code (the set, once every part is built). `from` must outlive the part.
+  void show_name(const char* (*name)(const void*), const void* from) noexcept
+    requires zoned
+  {
+    screen_.name_from(name, from);
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }

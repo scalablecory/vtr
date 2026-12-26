@@ -6,6 +6,16 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Added: `zoned_config::scan_code` and `zoned_sink::scan_code`: a QR code (`qr`'s
+  version 2 symbol, `scan_symbol`) drawn in the waterfall's right corner with a caption
+  under it, the lanes and their counts ending before the corner; `valid()` refuses it
+  with fewer than `scan_code_lanes` lanes, whose height holds it. A config without it
+  draws as before and keeps no code; its members are there, unused (a `scan_symbol` of
+  82 bytes, the caption's 48 and three flags, in a sink of 35,520 bytes on x86-64), for
+  a sink only hello-web's image builds. Depends on `qr`.
+  Usage guide unchanged: the guide's example draws no code; the image that does is
+  hello-web's.
+
 - Changed: a progress record after an operation's end (a web host's "acked at", a sent
   response's acknowledgment) is added to the ended line's text past a comma, where it was
   counted as an orphan (`zoned_stats::orphans`).

@@ -65,18 +65,33 @@ void run_timers(manual_clock& clock, exec::executor& ex, int steps = 1000) {
   }
 }
 
-// The slow sink behind a queue of `Slots` records, and a fast writing sink after it.
-template <std::size_t Slots>
+// The slow sink, saying it prints nothing for a record whose message is "skip" (as a
+// console does for a status: console_sink::prints).
+struct picky_sink : slow_sink {
+  [[nodiscard]] bool prints(const log::record& rec) const noexcept {
+    return log_tests::message(rec) != "skip";
+  }
+};
+static_assert(log::sending_sink<picky_sink>);
+
+// The slow sink (`Sink`) behind a queue of `Slots` records, and a fast writing sink after it.
+template <std::size_t Slots, class Sink = slow_sink>
 struct queued_fixture {
+  using queue_type = log::queued_sink<Sink>;
   manual_clock clock;
   exec::executor ex{time::clock_ref(clock)};
   io::cancel_source stop;
   std::vector<std::string> sent;
   std::array<log::record, Slots> slots;
-  log::logger<log::config, log::sinks<queued, fast>> lg{
+  log::logger<log::config, log::sinks<queue_type, fast>> lg{
       time::clock_ref(clock),
-      log::sinks<queued, fast>(queued(slow_sink{&ex, &sent}, std::span<log::record>(slots)),
-                               fast{})};
+      log::sinks<queue_type, fast>(queue_type(make_sink(), std::span<log::record>(slots)), fast{})};
+  Sink make_sink() {
+    Sink sink{};
+    sink.ex = &ex;
+    sink.sent = &sent;
+    return sink;
+  }
   queued_fixture() {
     ex.spawn(log::drain(lg, ex, stop.token()), "drain");
     ex.spawn(console().run(ex, stop.token()), "queued");
@@ -85,8 +100,8 @@ struct queued_fixture {
     stop.request_cancel();
     settle(ex);
   }
-  queued& console() { return lg.sinks().get<0>(); }
-  fast& display() { return lg.sinks().get<1>(); }
+  queue_type& console() { return lg.sinks().template get<0>(); }
+  fast& display() { return lg.sinks().template get<1>(); }
 };
 
 // The same two sinks, the slow one awaited by the drain itself.
@@ -183,4 +198,35 @@ TEST_CASE("log queued: a send that throws is counted, loses that record for this
   CHECK(f.sent == want);
   CHECK_EQ(f.display().total(), 2u);
   CHECK_EQ(f.lg.stats().sink_failures, 0u); // the drain saw no sending sink
+}
+
+// A burst into a queue of two: two records the sink prints, each after three it does not.
+template <class Fixture>
+void skips_between(Fixture& f) {
+  for (int i = 0; i < 3; ++i)
+    f.lg.template info<log::cat::app, "skip">();
+  f.lg.template info<log::cat::app, "a">();
+  for (int i = 0; i < 3; ++i)
+    f.lg.template info<log::cat::app, "skip">();
+  f.lg.template info<log::cat::app, "b">();
+  run_timers(f.clock, f.ex);
+}
+
+TEST_CASE("log queued: a record the sending sink prints nothing for takes no slot, so a "
+          "burst of them drops nothing") {
+  queued_fixture<2, picky_sink> f;
+  skips_between(f);
+  const std::vector<std::string> want{"a", "b"};
+  CHECK(f.sent == want);
+  CHECK_EQ(f.console().dropped(), 0u);
+  CHECK_EQ(f.display().total(), 8u); // the sink beside it has every record
+}
+
+TEST_CASE("log queued: a sink with no say over its records has each queued, so the same "
+          "burst drops") {
+  queued_fixture<2> f;
+  skips_between(f);
+  CHECK(f.console().dropped() > 0u);
+  CHECK(f.sent.size() < 8u);
+  CHECK_EQ(f.display().total(), 8u);
 }

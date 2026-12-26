@@ -174,6 +174,8 @@ ZONED_STATUS_HEAD = re.compile(
 # platforms/web-host/common/include/vtr/web_host/busy_meter.hpp; a whole percentage), the
 # requests served.
 ZONED_COUNTS = re.compile(r'\d+ in flight   (?P<busy>\d{1,3})% busy   \d+ served$')
+# The console's notice of records its queue refused (vtr/log/queued.hpp's queued_drop_site).
+CONSOLE_DROPPED = re.compile(r' W log  dropped (\d+) records: this sink fell behind$', re.M)
 # The columns of " from SERVER" (either server the line may name: both are as long).
 STATUS_SERVER_COLUMNS = len(' from 192.168.100.1')
 # How far the status line's UTC may be behind the host's when read: the paint task's status
@@ -831,6 +833,11 @@ def check_screen_shows(out, tmp, line, status):
         zoned = re.compile(status.pattern.replace(r'  requests \d+', '')) \
             if isinstance(status, re.Pattern) else status
         return check_zoned(st, before, ppm, zoned, r' GET /now HTTP/1\.1$', 'failed')
+    # The console's queue refused records the display drew (log::queued_sink's notice): the
+    # console's lines no longer replay to the screen, so comparing them proves nothing.
+    dropped = sum(int(n) for n in CONSOLE_DROPPED.findall(hello_lab.SGR.sub('', before)))
+    if dropped:
+        return 'the console dropped %d records: the replay can\'t stand for the screen' % dropped
     if not st.check(before, ppm, out=lambda s: print('hello_qemu: ' + s), console=True,
                     status=status):
         return 'the screendump is not the event log the console shows'
@@ -1016,6 +1023,25 @@ def check_zoned(st, serial, ppm, status, label, state):
     return row if isinstance(row, str) else None
 
 
+def check_scan_code(st, serial, rgb, width, height, shown):
+    """With the display line's scan code corner: the QR code there reads as `http://` and the
+    address the status bar shows, and its caption is the name mDNS answers for. Why not, or
+    None (none without a corner)."""
+    corner = st.zoned_code(serial)
+    if not corner:
+        return None
+    address = re.search(r'\b(\d{1,3}(?:\.\d{1,3}){3})\b', shown)
+    text, caption = st.read_code(rgb, width, height, corner)
+    if not address:
+        return None if text is None else 'a code %r with no address in the status bar' % text
+    if text != 'http://' + address.group(1):
+        return 'the scan code reads %r, not http://%s' % (text, address.group(1))
+    if not re.fullmatch(r'vtr(-\d+)?\.local', caption):
+        return 'the scan code\'s caption is %r' % caption
+    print('hello_qemu: the scan code reads %s, captioned %s' % (text, caption))
+    return None
+
+
 def zoned_row(st, serial, ppm, status, label, state, start=None):
     """As check_zoned, the line found (read_zones' dict; with START, the one started then),
     or why not."""
@@ -1031,6 +1057,9 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
     busy = ZONED_COUNTS.match(counts)
     if not busy or int(busy.group('busy')) > 100:
         return 'the status bar\'s counts %r do not match %r' % (counts, ZONED_COUNTS.pattern)
+    problem = check_scan_code(st, serial, rgb, width, height, shown)
+    if problem:
+        return problem
     zones = st.read_zones(rgb, width, height, shape[3], shape[4])
     print('hello_qemu: the status bar is %r, %r; the zones:\n%s'
           % (shown, counts, st.zones_text(zones, ['Web', 'Network', 'Time'])))

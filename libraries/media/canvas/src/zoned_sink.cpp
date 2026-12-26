@@ -83,7 +83,34 @@ bool zoned_config::valid() const noexcept {
   for (const zone_spec& zone : zones)
     if (zone.weight == 0)
       return false;
+  if (scan_code && lanes.size() < scan_code_lanes)
+    return false;
   return !zones.front().beside;
+}
+
+void zoned_sink::scan_code(const scan_symbol* code, std::string_view caption) noexcept {
+  if (!config_.scan_code)
+    return;
+  char kept[code_caption_bytes];
+  const std::uint8_t used = keep(kept, caption);
+  bool same = (code != nullptr) == has_code_ && used == code_caption_used_ &&
+              std::memcmp(kept, code_caption_, used) == 0;
+  if (same && code != nullptr) {
+    same = code->size() == code_.size();
+    for (int y = 0; same && y < code_.size(); ++y)
+      for (int x = 0; same && x < code_.size(); ++x)
+        same = code->dark(x, y) == code_.dark(x, y);
+  }
+  if (same) // asked again each second: nothing to draw
+    return;
+  has_code_ = code != nullptr;
+  if (has_code_)
+    code_ = *code;
+  std::memcpy(code_caption_, kept, used);
+  code_caption_used_ = used;
+  code_dirty_ = true;
+  changed_ = true;
+  wake();
 }
 
 zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,

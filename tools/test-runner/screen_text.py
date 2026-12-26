@@ -38,7 +38,10 @@ lane of the waterfall by its sub-rows' bars and its "+N" badge (`read_waterfall`
 prints the status text, the lanes and each zone's rows; `--expect FILE` compares that
 whole with a file.
 An image prints `display: WxH, zoned, scale S, N lanes, zones W1:W2...` on its serial
-console (`zoned_shape` reads it), so the QEMU tests need no layout of their own.
+console (`zoned_shape` reads it), so the QEMU tests need no layout of their own; with a
+scan code (zoned_config::scan_code), `, code W` ends it (`zoned_code`), and `--code W`
+reads the QR code in that corner (`read_code`, decoding it as ISO/IEC 18004 places it)
+and its caption.
 """
 import argparse
 import collections
@@ -353,7 +356,8 @@ L = load_layout()
 ZONED_SCALE_W, ZONED_SCALE_H = L['scale_width'], L['scale_height']
 ZONE_LINES = 32  # canvas::zone_lines
 ZONED_LINE = re.compile(
-    r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:|]+)', re.MULTILINE)
+    r'^display: (\d+)x(\d+), zoned, scale (\d+), (\d+) lanes, zones ([\d:|]+)'
+    r'(?:, code (\d+))?', re.MULTILINE)
 # A zone's row narrower than this (scale 1) has no start time and the narrow state column.
 NARROW_ROW_WIDTH = L['narrow_row_width']
 WIDE_STATE, NARROW_STATE = L['wide_state_glyphs'], L['narrow_state_glyphs']
@@ -380,6 +384,13 @@ def zoned_shape(serial):
         return None
     return (int(m.group(1)), int(m.group(2)), int(m.group(3)), int(m.group(4)),
             parse_weights(m.group(5)))
+
+
+def zoned_code(serial):
+    """The width at scale 1 of the scan code's corner the host's `display:` line names
+    (zoned_config::scan_code: `, code W` at its end), or 0 without one."""
+    m = ZONED_LINE.search(serial)
+    return int(m.group(6)) if m and m.group(6) else 0
 
 
 def zoned_layout(width, height, lanes, weights):
@@ -521,18 +532,19 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
     return out
 
 
-def read_waterfall(rgb, width, height, lanes, font=None):
+def read_waterfall(rgb, width, height, lanes, font=None, code=0):
     """What each lane of a zoned display's waterfall shows, as zoned_draw.cpp's
     draw_lane draws it: per lane a dict, `bars` the bars of each sub-row in use top to
     bottom (a sub-row is a band of the track's rows with ink, a bar a run of ink across it),
     `more` the "+N" badge's count (0 without one) and `height` its track's height in pixels
     (a lane's height follows its sub-rows, so the tracks are found from the pixels: each is
-    a run of rows at the tracks' left end that are not the ground)."""
+    a run of rows at the tracks' left end that are not the ground). CODE is the scan code's
+    corner's width at scale 1 (zoned_code), which the tracks end before."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
     lane_top, track_left = LANE_TOP * s, TRACK_LEFT * s
-    right = width - (L['margin'] + L['lane_counts']) * s  # the tracks' right end
+    right = width - (code + L['margin'] + L['lane_counts']) * s  # the tracks' right end
     out = []
     if right <= track_left:
         return out
@@ -548,6 +560,8 @@ def read_waterfall(rgb, width, height, lanes, font=None):
         elif not inside and start is not None:
             tracks.append((start, y - start))
             start = None
+    if not tracks:  # no now mark where it should be: another corner's width, or none drawn
+        return out
     # The tracks' colour, one for every lane: the commonest along all their middle rows (a
     # lane a long bar fills is outvoted by the others).
     track = collections.Counter(
@@ -616,6 +630,144 @@ def read_counts(rgb, width, height, font=None):
                         lambda s: L['status_counts'] // GLYPH_W).lstrip(' ')
 
 
+# The scan code's corner, as zoned_draw.cpp's draw_code draws it (mirrored there: change
+# both): a version 2 symbol (canvas::scan_symbol) with code_quiet light modules around it,
+# a module code_module pixels at scale 1, its square a margin from the screen's right and
+# caption_top under the status bar; the caption code_caption_gap under the square, centred,
+# cut to the corner's width less a margin.
+SCAN_SIZE = 25
+# ISO/IEC 18004:2015's format information (7.9): its XOR mask, the BCH (15, 5) generator,
+# the error correction level of its two top bits (Table 12), and where each copy's bit k
+# lies, as (column, row) of a symbol `size` modules wide (Figure 25).
+FORMAT_XOR, FORMAT_GENERATOR = 0x5412, 0x537
+FORMAT_LEVELS = {1: 'L', 0: 'M', 3: 'Q', 2: 'H'}
+# Table 10's masks, with i the row and j the column.
+QR_MASKS = [
+    lambda i, j: (i + j) % 2 == 0,
+    lambda i, j: i % 2 == 0,
+    lambda i, j: j % 3 == 0,
+    lambda i, j: (i + j) % 3 == 0,
+    lambda i, j: (i // 2 + j // 3) % 2 == 0,
+    lambda i, j: (i * j) % 2 + (i * j) % 3 == 0,
+    lambda i, j: ((i * j) % 2 + (i * j) % 3) % 2 == 0,
+    lambda i, j: ((i + j) % 2 + (i * j) % 3) % 2 == 0,
+]
+# Versions 1 and 2, each one block at every level (Table 9): their codewords, and the data
+# codewords among them by level.
+QR_CODEWORDS = {21: 26, 25: 44}
+QR_DATA = {21: {'L': 19, 'M': 16, 'Q': 13, 'H': 9}, 25: {'L': 34, 'M': 28, 'Q': 22, 'H': 16}}
+
+
+def _format_place(size):
+    first = [(8, k) for k in range(6)] + [(8, 7), (8, 8), (7, 8)] + \
+        [(14 - k, 8) for k in range(9, 15)]
+    second = [(size - 1 - k, 8) for k in range(8)] + [(8, size - 15 + k) for k in range(8, 15)]
+    return first, second
+
+
+def _bch_format(data):
+    rem = data << 10
+    for bit in range(14, 9, -1):
+        if rem >> bit & 1:
+            rem ^= FORMAT_GENERATOR << (bit - 10)
+    return (data << 10) | rem
+
+
+def _qr_function(size, x, y):
+    """Whether (x, y) of a version 1 or 2 symbol is a function module: a finder with its
+    separator and format area, a timing pattern, version 2's alignment pattern."""
+    near = size - 8
+    if (x < 9 and y < 9) or (x >= near and y < 9) or (x < 9 and y >= near):
+        return True
+    if x == 6 or y == 6:
+        return True
+    return size == 25 and abs(x - 18) <= 2 and abs(y - 18) <= 2
+
+
+def decode_qr(modules):
+    """The bytes a version 1 or 2 symbol holds in byte mode, from MODULES[row][column] (True
+    dark), with its level: (bytes, level), or (None, why). Its two format copies must agree
+    and be a BCH code word, and the codewords past the data must be the pad 0xEC, 0x11;
+    there is no error correction, as a screendump has no noise."""
+    size = len(modules)
+    if size not in QR_CODEWORDS or any(len(row) != size for row in modules):
+        return None, 'a symbol of %d rows is not version 1 or 2' % size
+    copies = []
+    for place in _format_place(size):
+        copies.append(sum(modules[y][x] << k for k, (x, y) in enumerate(place)))
+    if copies[0] != copies[1]:
+        return None, 'the format copies differ: %#06x, %#06x' % tuple(copies)
+    bits = copies[0] ^ FORMAT_XOR
+    if _bch_format(bits >> 10) != bits:
+        return None, 'the format information %#06x is no code word' % copies[0]
+    level, mask = FORMAT_LEVELS[bits >> 13], (bits >> 10) & 7
+    stream = []
+    for right in range(size - 1, 0, -2):
+        if right <= 6:
+            right -= 1
+        upward = ((right + 1) & 2) == 0
+        for step in range(size):
+            y = size - 1 - step if upward else step
+            for x in (right, right - 1):
+                if not _qr_function(size, x, y):
+                    stream.append(modules[y][x] != QR_MASKS[mask](y, x))
+    codewords = [sum(b << (7 - k) for k, b in enumerate(stream[at:at + 8]))
+                 for at in range(0, QR_CODEWORDS[size] * 8, 8)]
+    data = codewords[:QR_DATA[size][level]]
+    bit_text = ''.join('{:08b}'.format(c) for c in data)
+    if bit_text[:4] != '0100':
+        return None, 'mode %s is not byte mode' % bit_text[:4]
+    count = int(bit_text[4:12], 2)
+    end = 12 + 8 * count
+    if end > len(bit_text):
+        return None, 'a count of %d bytes past the data' % count
+    body = bytes(int(bit_text[at:at + 8], 2) for at in range(12, end, 8))
+    # The bytes end 4 bits past a codeword's boundary (the mode and count take 12): the
+    # terminator's 4 zero bits fill it, then whole pad codewords.
+    rest = bit_text[end:]
+    if set(rest[:4]) - {'0'}:
+        return None, 'no terminator after the bytes'
+    pads = [int(rest[at:at + 8], 2) for at in range(4, len(rest), 8)]
+    if pads != [(0xEC, 0x11)[k % 2] for k in range(len(pads))]:
+        return None, 'the pad codewords are %s' % pads
+    return body, level
+
+
+def read_code(rgb, width, height, code, font=None):
+    """The scan code in the corner CODE wide (scale 1; zoned_code) of a zoned display: (text,
+    caption), the text None when the corner holds no code, or a string saying why the symbol
+    did not read when it holds one that does not."""
+    font = font or load_font()
+    shapes = {tuple(rows): cp for cp, rows in font.items()}
+    s = max(1, min(width // ZONED_SCALE_W, height // ZONED_SCALE_H))
+    module, quiet = L['code_module'] * s, L['code_quiet']
+    whole = (SCAN_SIZE + 2 * quiet) * module
+    left, top = width - L['margin'] * s - whole, (L['status_height'] + L['caption_top']) * s
+    corner_left = width - code * s
+    ground = _pixel(rgb, width, corner_left + s, top)
+    light = _pixel(rgb, width, left + module // 2, top + module // 2)
+    text = None
+    if _differs(light, ground):
+        modules = [[_differs(_pixel(rgb, width, left + (quiet + x) * module + module // 2,
+                                    top + (quiet + y) * module + module // 2), light)
+                    for x in range(SCAN_SIZE)] for y in range(SCAN_SIZE)]
+        body, why = decode_qr(modules)
+        text = body.decode('utf-8', 'replace') if body is not None else 'unreadable: ' + why
+    # The caption: centred under the square, so each length it may have is tried, longest
+    # first; the one that reads whole, every cell a glyph, is it (a length a cell too long
+    # reads a space at its end, which read_text drops).
+    caption_top = top + whole + L['code_caption_gap'] * s
+    cells = (code - L['margin']) * s // (GLYPH_W * s)
+    caption = ''
+    for n in range(cells, 0, -1):
+        x = max(corner_left, left + (whole - n * GLYPH_W * s) // 2)
+        shown = read_text(rgb, width, x, caption_top, n, s, shapes, ground)
+        if len(shown) == n and chr(REPLACEMENT) not in shown:
+            caption = shown
+            break
+    return text, caption
+
+
 def zones_text(zones, names=None):
     """The rows read_zones found, one line each, as zoned_display's example prints them."""
     marks = {'live': 'o', 'done': 'v', 'failed': 'x', 'cancelled': '-', 'unknown': '?',
@@ -639,6 +791,8 @@ def main(argv=None):
     ap.add_argument('--serial', help='the serial log (UTF-8)')
     ap.add_argument('--zones', metavar='LANES:WEIGHT:...',
                     help="a zoned display's lanes and zone weights: print what it shows")
+    ap.add_argument('--code', type=int, default=0, metavar='W',
+                    help="with --zones: the scan code's corner, W wide at scale 1: read it")
     ap.add_argument('--expect', metavar='FILE',
                     help='with --zones: what it shows must equal FILE, line for line')
     ap.add_argument('--ppm', required=True, help="QEMU's screendump (P6)")
@@ -655,7 +809,8 @@ def main(argv=None):
         w, h, rgb = read_ppm(args.ppm)
         parts = ['status: %s' % read_status(rgb, w, h),
                  'counts: %s' % read_counts(rgb, w, h),
-                 waterfall_text(read_waterfall(rgb, w, h, lanes)),
+                 'code: %s, %s' % read_code(rgb, w, h, args.code) if args.code else '',
+                 waterfall_text(read_waterfall(rgb, w, h, lanes, code=args.code)),
                  zones_text(read_zones(rgb, w, h, lanes, weights))]
         shown = '\n'.join(part for part in parts if part) + '\n'
         print(shown, end='')

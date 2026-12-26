@@ -26,6 +26,13 @@ inline constexpr std::int32_t lane_pitch = 24;
 // The waterfall's foot below its last lane's usual pitch (a lane's row is its pitch less 4,
 // then the track's margin and the rule): -4 + 10 + 1.
 inline constexpr std::int32_t waterfall_foot = 7;
+// With zoned_config::scan_code, the corner at the waterfall's right end, which its tracks
+// stop short of: the gap before the code, the code (a module's side, and its quiet zone in
+// modules on each side), the screen's margin after it; the caption's gap below it.
+inline constexpr std::int32_t code_width = 160;
+inline constexpr std::int32_t code_module = 4;
+inline constexpr std::int32_t code_quiet = 4;
+inline constexpr std::int32_t code_caption_gap = 4;
 // The screen's side margins, the lanes' name column and the live count's column.
 inline constexpr std::int32_t margin = 20;
 inline constexpr std::int32_t lane_names = 54;

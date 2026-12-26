@@ -413,6 +413,15 @@ TEST_CASE("log: a status is a progress record of its operation that the console 
   CHECK_EQ(message(status), "HTTP/1.1 · 2 requests");
   CHECK_EQ(console_line(status), "");
   CHECK_EQ(console_line(f.sink()[2]), "+1.000 I net  ~ #1 draining\n");
+  // What a queue before the console asks (queued.hpp): the status prints nothing, even
+  // where asides are asked for; the progress does.
+  std::string text;
+  int writes = 0;
+  const log::console_sink<string_out> plain(string_out{&text, &writes}, {});
+  const log::console_sink<string_out> feed(string_out{&text, &writes}, {.asides = true});
+  CHECK(!plain.prints(status));
+  CHECK(!feed.prints(status));
+  CHECK(plain.prints(f.sink()[2]));
 }
 
 TEST_CASE("log: an aside is a progress record the console prints only when asked for asides") {
@@ -438,6 +447,11 @@ TEST_CASE("log: an aside is a progress record the console prints only when asked
   log::console_sink<string_out> feed(string_out{&fed, &writes}, {.asides = true});
   feed.write(aside);
   CHECK_EQ(fed, "+1.000 I http ~ #1 acked at 82.000 ms\n");
+  // What a queue before the console asks (queued.hpp): the aside prints only in the feed.
+  const log::console_sink<string_out> plain(string_out{&fed, &writes}, {});
+  CHECK(!plain.prints(aside));
+  CHECK(feed.prints(aside));
+  CHECK(plain.prints(f.sink()[2]));
 }
 
 TEST_CASE("log: the console colours an operation's mark by its kind") {

@@ -4,6 +4,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: `queued_sink::write` lets a record go without a slot when its sending sink
+  says it prints nothing for it (`prints`, where the sink has one), so a status or an
+  aside no longer fills a console's queue and makes it drop lines in a burst.
+  `console_sink::prints` and `paced_console::prints` say it: not for a status, nor for an
+  aside without `console_options::asides`.
+  Usage guide unchanged: what a queued console prints is the same; only the records it
+  never printed no longer take its slots.
+
 - Operations (decision 0244): `logger::start` returns an `operation` token
   (`vtr/log/operation.hpp`) whose `progress`, `done`, `failed` and `cancel` write records
   of a new `kind` carrying the operation's id, its parent's and its start's instant; a

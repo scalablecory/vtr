@@ -5,7 +5,8 @@
 //
 // The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
 // and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
-// a log category), each operation a bar from its start to its end that grows while it is open; then
+// a log category), each operation a bar from its start to its end that grows while it is open,
+// and with zoned_config::scan_code a QR code at its right end, the host's caption under it; then
 // zones, bands (full-width, or side by side in a row) each holding some lanes' operations as lines
 // that evolve: an activity ring while live, a check when done, a cross when failed, a dash when
 // cancelled, a "?" when its end was lost, a dot for a one-shot event; its start time, category,
@@ -44,6 +45,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/log/console.hpp>
 #include <vtr/log/record.hpp>
+#include <vtr/qr/qr.hpp>
 #include <vtr/text_grid/pixel.hpp>
 #include <vtr/time/time.hpp>
 
@@ -122,11 +124,24 @@ struct zoned_config {
   zoned_palette palette{};
   time::duration window = time::seconds(4); // the waterfall's span
   time::instant uptime_origin{};            // printed as +0.000 before a UTC offset
+  // A corner at the waterfall's right end for a QR code that a phone scans and its caption
+  // (zoned_sink::scan_code), which the tracks stop short of (layout::code_width).
+  bool scan_code = false;
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
-  // not `beside`), each lane's zone one of them, a window above zero.
+  // not `beside`), each lane's zone one of them, a window above zero; with scan_code, at
+  // least scan_code_lanes lanes, whose height the code and its caption take.
   [[nodiscard]] bool valid() const noexcept;
 };
+
+// The QR code a zoned sink draws (zoned_config::scan_code): at most version 2, which holds
+// `http://` and any IPv4 address at level M. Drawn a layout::code_module square a module,
+// dark on the palette's text colour, with its quiet zone.
+using scan_symbol = qr::symbol<2>;
+// The fewest lanes whose waterfall is as tall as the code and its caption.
+inline constexpr std::size_t scan_code_lanes = 6;
+// The bytes of the code's caption kept; a longer one is cut with an ellipsis.
+inline constexpr std::size_t code_caption_bytes = 48;
 
 // What a line is in now.
 enum class line_state : std::uint8_t {
@@ -176,6 +191,10 @@ public:
   // 100, a larger value taken as 100), drawn beside the operations in flight; a sink never
   // given one draws none (a host that cannot measure it shows nothing, never 0).
   void busy(std::uint8_t percent) noexcept;
+  // With zoned_config::scan_code: draws `code` in the corner (copied; null: the corner
+  // blank) and `caption` under it (at most code_caption_bytes kept). Without, it does
+  // nothing.
+  void scan_code(const scan_symbol* code, std::string_view caption) noexcept;
   // From `since` on, start times show UTC, as log_sink::set_utc_offset.
   void set_utc_offset(time::duration utc_minus_monotonic, time::instant since) noexcept {
     clock_.set(utc_minus_monotonic, false, since);
@@ -257,6 +276,8 @@ private:
   struct layout_t {
     std::int32_t scale = 1;
     rect status{}, waterfall{}, tracks{};
+    rect code{};                      // the scan code's corner (empty without scan_code)
+    std::int32_t waterfall_right = 0; // where the waterfall's lanes and caption end
     std::int32_t lane_top = 0, lane_pitch = 0;
     std::int32_t row_height = 0;
   };
@@ -277,6 +298,8 @@ private:
                    std::array<bool, zone_lines>& pinned) const noexcept;
   void draw_frame() noexcept;
   void draw_status() noexcept;
+  // The scan code's corner, when what it shows changed since it was last drawn.
+  void draw_code() noexcept;
   bool draw_waterfall(time::instant now) noexcept;
   // Moves each lane's shown height a step toward the one its bars in the window ask for
   // (zoned_draw.cpp: lane_slots' rule); true while one still moves.
@@ -324,10 +347,15 @@ private:
   std::uint32_t live_ = 0;           // lines live now
   std::uint32_t untracked_live_ = 0; // operations started with no slot, not yet ended
   std::uint64_t served_ = 0;
-  std::uint64_t status_sig_ = 0; // the status bar as last drawn
-  bool changed_ = true;          // something to draw: set by the model, cleared by paint
-  bool painted_ = false;         // the frame (backgrounds, labels) is drawn
-  bool bars_shown_ = false;      // the last frame showed a bar in the window
+  std::uint64_t status_sig_ = 0;                      // the status bar as last drawn
+  scan_symbol code_{scan_symbol(1, qr::ecc::medium)}; // the scan code, while has_code_
+  bool has_code_ = false;                             // scan_code gave one
+  char code_caption_[code_caption_bytes];
+  std::uint8_t code_caption_used_ = 0;
+  bool code_dirty_ = true;  // the corner to draw: a new code or caption, or a new frame
+  bool changed_ = true;     // something to draw: set by the model, cleared by paint
+  bool painted_ = false;    // the frame (backgrounds, labels) is drawn
+  bool bars_shown_ = false; // the last frame showed a bar in the window
   zoned_stats stats_{};
   io::cancel_source* waker_ = nullptr; // set by the paint task while it sleeps
 };

@@ -122,6 +122,7 @@ constexpr canvas::zoned_config display_look{
                 .danger = dark(danger),
                 .danger_text = dark(danger_text),
                 .warning = dark(warning)},
+    .scan_code = true, // a QR code of the image's address in the waterfall's corner
 };
 constexpr std::string_view theme_css{sheet.data(), sheet.size()};
 static_assert(theme_css.size() <= 3584, "/theme.css: at most 3,584 bytes (decision 0116)");

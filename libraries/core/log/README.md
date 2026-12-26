@@ -232,7 +232,8 @@ the wait, and unregistered however the wait ends.
   and the console on a model of a UART.
 - `log_queued_test`: a slow sink awaited by the drain makes the ring drop records for the
   sink beside it; behind its queue only it drops, and its notice goes where the gap is; a
-  send that throws is counted and paused after.
+  send that throws is counted and paused after; a record the sink prints nothing for
+  takes no slot (and with a sink that cannot say so, the same burst drops).
 - `log_cores_test`: several cores, two real threads among them.
 - `log_gnu_test` and a case of `log_test`: with the compiler's extensions on and off,
   `__int128` is refused.

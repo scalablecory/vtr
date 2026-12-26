@@ -72,8 +72,16 @@ void zoned_sink::lay_out() noexcept {
   at.lane_pitch = lane_pitch * scale; // the usual: each lane's share of the waterfall's height
   const std::int32_t waterfall_end = at.lane_top + lanes * at.lane_pitch + waterfall_foot * scale;
   at.waterfall = {0, at.status.bottom(), wide, waterfall_end - at.status.bottom()};
+  // With scan_code, the code's corner at the right end: its lanes, live counts and caption
+  // end before it. Mirrored in tools/test-runner/screen_text.py's read_waterfall, which takes
+  // the corner's width from the console's display line: change both.
+  at.waterfall_right = config_.scan_code ? wide - code_width * scale : wide;
+  at.code = config_.scan_code ? rect{at.waterfall_right, at.status.bottom(), code_width * scale,
+                                     at.waterfall.height - scale}
+                              : rect{};
   const std::int32_t track_left = margin * scale + lane_names * scale;
-  at.tracks = {track_left, at.lane_top, wide - margin * scale - lane_counts * scale - track_left,
+  at.tracks = {track_left, at.lane_top,
+               at.waterfall_right - margin * scale - lane_counts * scale - track_left,
                lanes * at.lane_pitch};
   at.row_height = row_height * scale;
   lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
@@ -223,9 +231,10 @@ void zoned_sink::draw_frame() noexcept {
   draw_text(canvas_, margin * scale, caption_y, text.text(), colors.text_faint, scale);
   constexpr std::string_view note = "each bar runs from start to finish";
   draw_text(canvas_,
-            layout_.waterfall.width - margin * scale -
+            layout_.waterfall_right - margin * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_y, note, colors.text_faint, scale);
+  code_dirty_ = true; // the corner drawn again over the frame's ground
   // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
   // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
@@ -271,6 +280,39 @@ void zoned_sink::draw_status() noexcept {
   x = draw_text(canvas_, x, y, b, colors.text, scale);
   draw_text(canvas_, x, y, done, colors.text_faint, scale);
   present(area);
+}
+
+void zoned_sink::draw_code() noexcept {
+  const rect& corner = layout_.code;
+  if (corner.empty() || !code_dirty_)
+    return;
+  code_dirty_ = false;
+  const zoned_palette& colors = config_.palette;
+  const std::int32_t scale = layout_.scale;
+  fill(canvas_, corner, colors.ground);
+  // The code's square with its quiet zone, light (the palette's text), at the corner's right
+  // above the screen's margin; its dark modules in the ground's colour; the caption under
+  // it, centred, cut to the corner's width.
+  const std::int32_t module = code_module * scale;
+  const std::int32_t whole = (scan_symbol::max_size + 2 * code_quiet) * module;
+  const std::int32_t left = corner.right() - margin * scale - whole;
+  const std::int32_t top = corner.top + caption_top * scale;
+  if (has_code_) {
+    const std::int32_t inset = (code_quiet + (scan_symbol::max_size - code_.size()) / 2) * module;
+    fill(canvas_, {left, top, whole, whole}, colors.text);
+    for (int y = 0; y < code_.size(); ++y)
+      for (int x = 0; x < code_.size(); ++x)
+        if (code_.dark(x, y))
+          fill(canvas_, {left + inset + x * module, top + inset + y * module, module, module},
+               colors.ground);
+  }
+  const std::string_view caption(code_caption_, code_caption_used_);
+  const auto width = static_cast<std::int32_t>(
+      std::min<std::int64_t>(text_width(caption, scale), corner.width - margin * scale));
+  draw_text(canvas_, std::max(corner.left, left + (whole - width) / 2),
+            top + whole + code_caption_gap * scale, caption, colors.text_soft, scale,
+            corner.width - margin * scale);
+  present(corner);
 }
 
 bool zoned_sink::step_lanes(time::instant now) noexcept {
@@ -327,7 +369,7 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
   const std::int32_t scale = layout_.scale;
   const bool moving = step_lanes(now);
   // The lanes' area, names included, drawn whole: a lane's height change moves the ones below.
-  const rect area{20 * scale, layout_.lane_top, layout_.waterfall.width - 40 * scale,
+  const rect area{20 * scale, layout_.lane_top, layout_.waterfall_right - 40 * scale,
                   static_cast<std::int32_t>(config_.lanes.size()) * layout_.lane_pitch};
   fill(canvas_, area, config_.palette.ground);
   bool shown = false;
@@ -463,7 +505,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     log::write_unsigned(text, live);
     text.write(" live");
     const std::int32_t width = static_cast<std::int32_t>(text_width(text.text(), scale));
-    draw_text(canvas_, layout_.waterfall.width - 20 * scale - width, text_top, text.text(),
+    draw_text(canvas_, layout_.waterfall_right - 20 * scale - width, text_top, text.text(),
               colors.text_soft, scale);
   }
   return shown;
@@ -631,6 +673,7 @@ bool zoned_sink::paint(time::instant now) noexcept {
     painted_ = true;
   }
   draw_status();
+  draw_code();
   if (changed_ || bars_shown_)
     bars_shown_ = draw_waterfall(now);
   for (std::size_t z = 0; z < config_.zones.size(); ++z)

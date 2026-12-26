@@ -2388,6 +2388,18 @@ line), each part's absence still proven by a footprint gate.
               console's lines pixel for pixel (hello_qemu_test's check_screen_shows), its
               status line a host's with no NTP and a row a fetch's 200. hello_web (and the
               Hyper-V image) keep the zoned display.
+          - [x] The console no longer drops lines in the test's burst (ten `/log` reads
+                back to back), which made every run fail on main at 9b93861d7 (the replay
+                against a screen that had the dropped lines): `log::queued_sink` lets a
+                record its console prints nothing for (a status, an aside) go without a
+                slot (`prints`), which took the burst's drops from 39 to 9, and
+                hello_web_events' option sets `console_records` to 128, at 115,200 baud
+                about 70 lines behind there. check_screen_shows now fails with "the
+                console dropped N records: the replay can't stand for the screen" after a
+                drop notice, before comparing cells. Tests: log_queued_test's "a record
+                the sending sink prints nothing for takes no slot ..." and its twin
+                without `prints`, the console's and the paced console's `prints` cases,
+                hello_web_events_qemu.
         - [x] The README's GIF and screenshots retaken (2026-12-25, at ed4384346, after
               j4 and j5's busy share; 0.4 s a frame, as 0.33 s made 1,011,442 bytes, over
               MAX_GIF_BYTES): event-log.gif 815,257 bytes, 56 frames. Read with
@@ -2481,9 +2493,35 @@ line), each part's absence still proven by a footprint gate.
       - [ ] The causal chain: a start's parent is in its console and `/log` line ("(in
             #N)"), but neither the display nor the dashboard's operations panel draws it,
             nor highlights a selected request's chain.
-      - [ ] The QR code for `http://vtr.local`, a visitor's own request highlighted, boot
-            as the first screen's timeline, and what a live operation waits on: not
-            started (each needs drawing and state the sink lacks; the QR code an encoder).
+      - [x] The QR code: `libraries/formats/qr` encodes ISO/IEC 18004 byte mode at every
+            level and version, its mask chosen by the penalty rules, at run time and in
+            a constant expression (its README). With `zoned_config::scan_code`
+            (hello-web's `display_look`), the display draws a version 2-M code of
+            `http://` and the leased IPv4 address in the waterfall's right corner, encoded
+            again when the lease changes and blank without one, captioned with the name
+            mDNS answers for now (`vtr.local`, or `vtr-2.local` once renamed). The
+            console's display line ends `, code 160`. The address, not the mDNS name:
+            a phone's browser that resolves no `.local` still opens it. Bytes, hello_web
+            against the merge base (qr's encoder, the corner and item 1's +24/+28
+            included): kvm-x86_64 symbols +21,341, qemu-aarch64 +16,444; hello_minimal
+            and web_app_uefi +0 on both. Tests: canvas_scan_test (5 cases);
+            hello_web_qemu's check_scan_code, which reads the code back from the
+            screendump (screen_text's `read_code`, a decoder of versions 1 and 2) and
+            compares it with the status bar's address, and the caption with the name;
+            test_screen_text's ScanCodeReadTest, over a symbol libzbar also decodes.
+        - [ ] The sink's code members (a `scan_symbol` of 82 bytes, the caption's 48 and
+              three flags) are in every `zoned_sink`, with `scan_code` or without:
+              strict pay-for-use would make the code a template argument or a part the
+              host gives. Only hello_web builds the sink today, and it selects the code.
+        - [ ] A version 2 symbol's encoder still links `draw_version` (446 bytes on
+              kvm-x86_64), which no version below 7 calls: `if constexpr` on the bound
+              would drop it.
+        - [ ] An image with an IPv6 address and no IPv4 lease leaves the corner blank:
+              the code holds IPv4 alone (`http://[...]` for SLAAC's address would need
+              version 3 or 4).
+      - [ ] A visitor's own request highlighted, boot as the first screen's timeline, and
+            what a live operation waits on: not started (each needs drawing and state the
+            sink lacks).
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:

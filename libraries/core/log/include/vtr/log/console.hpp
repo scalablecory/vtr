@@ -289,6 +289,12 @@ public:
   void clear_utc_offset(time::instant since) noexcept { clock_.set(std::nullopt, false, since); }
 
   void write(const record& rec) noexcept;
+  // Whether write prints a line for `rec`: not for a status (site::quiet), nor for an aside
+  // without `console_options::asides`. A queue before the sink (queued.hpp) asks it, so
+  // what prints nothing takes no slot.
+  [[nodiscard]] bool prints(const record& rec) const noexcept {
+    return !rec.where->quiet && (!rec.where->aside || opts_.asides);
+  }
 
   [[nodiscard]] target& out() noexcept { return out_; }
   [[nodiscard]] const console_options& options() const noexcept { return opts_; }
@@ -343,9 +349,7 @@ void console_sink<Out, Marks>::sgr(line& ln, unsigned code) const noexcept {
 
 template <text_out Out, bool Marks>
 void console_sink<Out, Marks>::write(const record& rec) noexcept {
-  if (rec.where->quiet) // a status states a line's state: no line of its own (site::quiet)
-    return;
-  if (rec.where->aside && !opts_.asides) // an aside: a line only where it is asked for
+  if (!prints(rec)) // a status, or an aside where none is asked for: no line
     return;
   line ln(out_);
   clock_.write(ln, rec.at, opts_.uptime_origin);
