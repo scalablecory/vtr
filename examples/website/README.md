@@ -53,8 +53,8 @@ Sizes as the files are, in KB of 1,000 bytes:
 - The first page is 457, 415 of them the opening of the recording: the boot and the first
   requests, up to the first frame that stands for a second. It starts once it has come;
   until then the recording's last frame stands there (16). Two modules come when a visitor
-  is within 200 pixels of their place: the studio's for the slider (524, 107 of its 520 of
-  WebAssembly when compressed) and Contour's for the curve (61, 17 of its 43).
+  is within 200 pixels of their place: the studio's for the slider (523, 106 of its 519 of
+  WebAssembly when compressed) and Contour's for the curve (69, 19 of its 49).
 - The page of hello-web is 912, 835 of them the whole recording. The server's error page
   (6) comes when it is scrolled to.
 - The page of the libraries is 325, 87 when compressed.
