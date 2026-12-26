@@ -248,8 +248,10 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
-  For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
-  the first tests are green, before mutants, documents and gates.
+  For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route)
+  ask the lead for a fresh reader when the first tests are green, before mutants,
+  documents and gates. For a fast path that may answer before the full one, give the
+  reader the list of what may come first, with the test of each.
 - What a design says no stranger can do, and the state that a user's computer is most often
   in (sound plays, a call is on), are tried in the first round that runs at all, with a
   control that shows the attack works.

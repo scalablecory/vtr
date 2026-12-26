@@ -2771,6 +2771,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N87.** A script beside `tools/perf/insn.py`: one function in several versions over tables of
+  inputs, both compilers and "as in an image", instructions and times in one table; and
+  `mutate.py --seeds N` for a test built from a generator: in how many seeds the mutant
+  dies. (From the self-review of the router's matcher, 2026-12-25.)
 - [ ] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
   kvm-x86_64: 64) keeps only the tests of its own directory (`tests_of`), and an image's
   test is registered in the root `CMakeLists.txt`: `web_match_qemu` is "no test on

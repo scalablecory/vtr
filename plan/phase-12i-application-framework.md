@@ -160,14 +160,17 @@ its order is recorded in 12d.
       that comes of it does as little as possible for each request; what the compiler
       needs for it is measured too and does not grow without a reason. What a table
       accepts, refuses and answers stays (decision 0101 items 2 to 9).
-  - [ ] Wall times of the matcher as it is in the tree: the prototypes were timed on a
-        quiet machine, the code that landed only by instructions (on 200 routes with GCC
-        it takes 293 a hit where the prototype took 278). `web_bench`'s times in the
-        README are from before it. Needs a quiet window.
-  - [ ] Question: should a HEAD route and a GET route whose patterns cross be refused, or
-        the HEAD route win? With HEAD `/{a}/x` and GET `/x/{b}`, HEAD `/x/x` goes to the
-        GET route, since a text comes before a capture; so it did before decision 0259.
-        Such a pair compiles by decision 0101 item 4.
+  - [x] The code in the tree timed on a quiet machine (2026-12-25): a hit on hello-web's
+        table takes 9.4 ns instead of 18.9 with Clang, 9.6 instead of 22.9 with GCC; on
+        200 routes 32.0 instead of 61.3, and 33.7 instead of 56.6. All kinds of path are
+        in decision 0259, `web_bench` in web's README. Escaped paths on 200 routes with
+        Clang are level with before (96.1 against 93.2).
+  - [x] A HEAD route and a GET route whose patterns cross stay as they are (the PC's lead,
+        2026-12-25): with HEAD `/{a}/x` and GET `/x/{b}`, HEAD `/x/x` goes to the GET
+        route, since a text comes before a capture whatever the method; so it did before
+        decision 0259, and decision 0101 item 4 lets the pair compile.
+  - [ ] `web_match_tables_test` checks for each escaped path that it is answered as its
+        decoded form is, which needs no reference (the matcher's self-review).
 
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 
