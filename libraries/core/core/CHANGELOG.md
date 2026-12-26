@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- New: `vtr::end_of_output(status, lost)` in `<vtr/core/output.hpp>`, for the last line of
+  `main`: 1, or `lost`, with a message on stderr, when what the program printed was not
+  all written.
+- Known hazard (README):
+  `end_of_output` sees only what reaches the system through `stdout`.
 - The example `core_example` looks at the name of a picture's first chunk, and gives no
   made-up size for a file that only begins like a PNG.
 - The guide's first program, `core_example`, reads the size of the reader's own pictures,

@@ -7,6 +7,7 @@
 #include <utility>
 #include <vtr/core/endian.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/output.hpp>
 
 std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
   if (file.size() < 24 || vtr::load_be32(file, 0) != 0x89504e47 || // 0x89 and "PNG"
@@ -37,7 +38,5 @@ int main(int argc, char** argv) {
       failed = 1;
     }
   }
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the sizes"), 1;
-  return failed;
+  return vtr::end_of_output(failed);
 }
