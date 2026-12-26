@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- The examples fail when a full disk does not take their output, and `stability_three`
+  when a line is not three numbers, where it drew the lines before.
 - `steadiness<Longest>`: the Allan deviation from offsets, with holes, over 1, 10, 100,
   ... readings, each with the range that holds the true value 19 times in 20.
   `left_alone`: the same for how far a clock is off without its reference (decision 0249).

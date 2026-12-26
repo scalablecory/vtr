@@ -15,7 +15,11 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -27,6 +31,7 @@
 #include <vtr/iocp/port.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/secret_file.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/x509/system_anchors.hpp>
@@ -93,6 +98,44 @@ public:
   // milliseconds. Throws: as x509::system_anchors (no list).
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+
+  // Waits for the person at the console to end the program, with Ctrl-C or Ctrl-Break: true
+  // then, false once `stop` is. While a call waits, the first one does nothing else, and the
+  // next one ends the program at once, as every one does when no call waits. Closing the window
+  // ends it too. Throws: as iocp::doorbell::open.
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // Prints a line for that person, on the standard output. While they mark text in the console's
+  // window, Windows holds the program up here.
+  void tell(std::string_view line) noexcept;
+
+  // The first bytes of the file `path` (UTF-8), which has a secret of the program's, into `out`;
+  // nothing when there is no such file. For a small one when the program starts: it blocks.
+  // Its two `others_can_...` are always false: who may open an old file is not looked at. Throws:
+  // io_failure (secret_file_error::cannot_read).
+  [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
+                                                              std::span<std::byte> out);
+  // Writes the file, for this user, the system and the administrators to read. After a failure
+  // or a power cut it is the old one or the new one, whole. Throws: io_failure
+  // (secret_file_error::cannot_write).
+  static void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  // A program that is killed meanwhile leaves its part beside the file, `path` with sixteen
+  // digits and ".new" behind it: nobody uses it again, and it may be removed.
+  //
+  // While it lives, whoever else asks for the lock of this file gets none: another program, or
+  // another thread or call of this one. So nobody writes between a look at the file and a write.
+  class secret_lock {
+  public:
+    secret_lock(secret_lock&& other) noexcept : file_(std::exchange(other.file_, nullptr)) {}
+    secret_lock& operator=(secret_lock&&) = delete;
+    ~secret_lock();
+
+  private:
+    friend class system_network;
+    explicit secret_lock(void* file) noexcept : file_(file) {}
+    void* file_; // `path` with ".lock" behind it, which is there while this is; null when none is
+  };
+  // Does not wait: nothing when somebody has it, or when this program may make no file there.
+  [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view path);
 
   // The completion port below, for what this object has no call for: a file, another socket.
   [[nodiscard]] iocp::port& port() noexcept { return port_; }

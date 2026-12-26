@@ -33,7 +33,8 @@ header's comments are the reference.
 Examples: `examples/coro_example.cpp` (a page that waits for two answers at once and then
 for a third), `examples/coro_cost.cpp` (what frames cost), `examples/coro_memory.cpp`
 (frames in memory of the program's own), `examples/coro_errors.cpp` (failures, and an
-answer that never comes), `examples/coro_page_test.cpp` (a test) and
+answer that never comes), `examples/coro_give_up.cpp` (tasks that their owner gives up: a
+shop's pages and a lamp that fades), `examples/coro_page_test.cpp` (a test) and
 `examples/coro_refusals.cpp` (each frame refused once).
 
 Untrusted input: none.
@@ -83,6 +84,14 @@ operations do not allow it: abandoning one is a usage error, and panics. Destroy
 whose `when_all` still runs destroys the children that have not ended, the last one first,
 and with them what each waits in, under the same rules; no child may be the one who
 destroys it. Coroutine lambdas with captures are not used.
+
+So an owner gives a task up by destroying it, by assigning to it, or by going itself with
+the task as its member, and each thing that is waited for lets go or panics by name. Not
+from inside the task's own run: that destroys a coroutine that is running. A task that
+leads to another returns which, to a loop in the owner (`examples/coro_give_up.cpp`). The
+variable holds the new task, or nothing, before the old one's locals go. An owner whose
+task uses it is neither moved nor copied, and has the task as its last member; awaiting
+that member takes the task away from it.
 
 Cancellation is not built into the task: it is passed explicitly as a
 `vtr::io::cancel_token` to the operations that support it, and comes back as a value,
@@ -160,9 +169,10 @@ nothing walks it in a program without throw-trace's capture.
   per-CPU buckets serve frames as they serve every other small block, and give their
   chunks back as frames are freed.
 - A task is one frame; `when_all` adds one wrapper frame per child, and a detached start
-  one. Each task's promise holds one `exception_ptr` (a pointer). `coro_cost` prints the
-  bytes and the allocations of five small coroutines, and `coro_cost_runs` holds them on
-  both compilers.
+  one. Each task's promise holds one `exception_ptr` (a pointer). A result aligned to more
+  than two pointers takes its alignment less two pointers more in the frame. `coro_cost`
+  prints the bytes and the allocations of five small coroutines, and `coro_cost_runs`
+  holds them on both compilers.
 - `start`'s frame has 64 bytes with GCC (debug) and 40 with Clang (optimized), and the
   handler's. A coroutine that does nothing but await one `callback<int>` has 160 and 112
   (`tools/frames/frames.py list`, `coro_start_test` and `coro_callback_test`).
@@ -235,8 +245,10 @@ nothing walks it in a program without throw-trace's capture.
 - Generators and async generators (no `co_yield`).
 - `when_all` over a range of tasks, whose number is known only when it runs:
   `exec::with_scope` starts them in a loop.
-- An owner for a started task that gives it up: `make_detached`'s handle does, and dangles
-  once the task has ended.
+- Giving up a task from inside its own run (Ownership, above).
+- Awaiting what `callback` returned later than at once, or from an awaiter of the
+  program's own: the compiler refuses it. One `done` given to several sources waits for
+  the first of them.
 - Cancellation built into tasks (passed explicitly, above), and time limits.
 - Moving a suspended task, or its stored exception, to another core.
 
@@ -246,13 +258,13 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
-- `coro_lifetime_test` (9 cases): who frees a task that is awaited, when, and in which
-  order.
+- `coro_lifetime_test` (12 cases): who frees a task that is awaited, when, and in which
+  order; a variable that its task's locals assign to; a result aligned to 64 bytes.
 - `coro_when_all_results_test` (6 cases): results, whoever ends first, and what goes
   early.
 - `coro_frames_refused_0` to `_11`: what is no allocator does not compile, and why is
   said.
-- `coro_callback_test` (12 cases): answers, failures, late calls, a place used again.
+- `coro_callback_test` (14 cases): answers, failures, late calls, a place used again.
 - `coro_start_test` (8 cases): the handler, a refused frame, an object's frames, and
   `fixed_frames`.
 - `coro_refused_test` (3 cases): no memory under `when_all`, `callback` and a detached

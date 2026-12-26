@@ -51,7 +51,12 @@ struct thread_table : table {
   thread_table(const thread_table&) = delete;
   thread_table& operator=(const thread_table&) = delete;
   // A call that comes later still, from another thread_local's destructor, finds nothing.
+  // While somebody waits all stays as it is: an object with static lifetime, which goes
+  // later, may own the coroutine, and takes its question back then.
   ~thread_table() {
+    for (std::uint32_t n = 0; n < used; ++n)
+      if (at(n).wait)
+        return;
     used = free = 0;
     for (std::uint32_t r = 1; r < rows; ++r)
       if (place* const p = std::exchange(row[r], nullptr))

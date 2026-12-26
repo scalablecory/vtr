@@ -2,13 +2,16 @@
 """Runs an example as a careless reader does: with no name, a directory, an empty or a missing
 file, half of one, and with a disk that is full.
 
-    tools/usage/careless.py filter_hum json_first       (build them first)
-    tools/usage/careless.py --all                       every example that reads its command line
+    tools/usage/careless.py filter_hum json_first
+    tools/usage/careless.py --all
+    tools/usage/careless.py --component wav,flash [--since origin/main]
+                                    (their examples, or those whose source or test changed)
 
-What good input is comes from the example's own test: it runs once with a stand-in that notes
-each command line, the files that it names, and what comes through a pipe. Each kind of command
-line that succeeded is run again as it was, and then carelessly, each time in a directory that
-goes away: the only one that it can write in, without a network. A line for each says:
+It builds the examples first, and runs the tests that make their input. What good input is comes
+from the example's own test: it runs once with a stand-in that notes each command line, the files
+that it names, and what comes through a pipe. Each kind of command line that succeeded is run again
+as it was, and then carelessly, each time in a directory that goes away: the only one that it can
+write in, without a network. A line for each says:
 
     bad   half of talk.wav           status 0     talk.wav changed   clean.wav: 1.5 seconds
 
@@ -31,13 +34,18 @@ command that fails or writes something else when it is spelled otherwise, comes 
 comes after a failure. `look` is what only a reader can judge, by the last column: a success with
 half of a file, a refusal that left files, a second run that wrote something else. `untested` is a
 command line that does not succeed again here (it wants a network, or what its test made
-elsewhere), so that a refusal of bad input would say nothing.
+elsewhere), so that a refusal of bad input would say nothing. The last list names all that was
+not tried, each with its reason.
 
 Not tried: a path inside a word (--in=FILE), a directory as an input, files in directories below
 its own that the example finds by itself, a line of input that answers what the example said, and
 two runs at once. An example that is meant to replace its input is called `bad` for it. The run of
-the test itself is as free as any run of it. Exits 1 when a line is `bad`, when an example that
-was named is not tested, or when something still ran at the end."""
+the test itself is as free as any run of it.
+
+Exits 1 when a line is `bad`, when an example that was named is not tried, or when something still
+ran at the end; 2 when nothing could be run: the examples do not build, or a mutation run is
+changing the sources. With --component, what cannot be tried here is listed and no failure, nor is
+a component without an example that changed."""
 import argparse
 import contextlib
 import ctypes
@@ -57,6 +65,7 @@ import threading
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import careless_examples  # noqa: E402
 from careless_trials import (  # noqa: E402
     CLOCK, MARK, PR_SET_PDEATHSIG, Good, Trial, alone, end, left, left_running, run, trials,
     verdict)
@@ -65,6 +74,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 KINDS = 4  # kinds of command line that are repeated for one example
 JOBS = 3  # examples at a time
 DIRECTORY = 64 << 20  # bytes of a working directory that are copied
+SILENT = 'one that takes no word and no input, and writes no file'
 
 
 def copy_directory(source, target):
@@ -199,31 +209,9 @@ def without(line, name):
             'inputs': [n for n in line['inputs'] if n != name]}
 
 
-def tests(preset):
-    """{example: its test's command and directory} of a preset."""
-    out = subprocess.run(['ctest', '--test-dir', ROOT / 'build' / preset,
-                          '--show-only=json-v1'], capture_output=True, text=True, check=True)
-    found = {}
-    for test in json.loads(out.stdout)['tests']:
-        name = test['name'].removesuffix('_runs')
-        if name == test['name'] or 'command' not in test:
-            continue
-        where = [p['value'] for p in test['properties'] if p['name'] == 'WORKING_DIRECTORY']
-        found[name] = test['command'], where[0] if where else '.'
-    return found
-
-
-def takes_words():
-    """The examples in the tree whose source reads its command line, standard input or a file."""
-    out = subprocess.run(['git', 'grep', '-lE',
-                          r'\bargv\b|std::cin|stdin|STDIN_FILENO|fstream|\bfopen\(', '--',
-                          '*/examples/*.cpp'], cwd=ROOT, capture_output=True, text=True,
-                         check=True)
-    return {pathlib.Path(p).stem for p in out.stdout.split()}
-
-
 def note_lines(name, command, where, directory, prefix):
-    """Runs an example's test with the stand-in in the example's place. Returns the notes."""
+    """Runs an example's test with the stand-in in the example's place. Returns the notes, and
+    what went wrong, or None."""
     notes = pathlib.Path(directory) / 'notes'
     notes.mkdir()
     program = [w for w in command if os.path.basename(w) == name][-1]
@@ -241,19 +229,22 @@ def note_lines(name, command, where, directory, prefix):
                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                stderr=subprocess.DEVNULL, start_new_session=True,
                                env={**os.environ, 'HOME': str(home)})
+    wrong = None
     try:
         if process.wait(timeout=30) != 0:
-            print('%s: its test fails with the stand-in in its place' % name)
+            wrong = 'its test fails with the stand-in in its place'
     except subprocess.TimeoutExpired:
-        print('%s: its test did not end with the stand-in in its place' % name)
+        wrong = 'its test did not end with the stand-in in its place'
     end(process)
-    return notes
+    if wrong:
+        print('%s: %s' % (name, wrong))
+    return notes, wrong
 
 
-def good_line(line, prefix, directory):
+def good_line(line, prefix, directory, shown):
     """The command line, or that without one file that its test shows refused, when it succeeds
-    in a trial's directory, and what it does there. Prints what it did to a file that was there.
-    None when it fails."""
+    in a trial's directory, and what it does there; then None, or None twice and why there is
+    nothing to try. Prints it as `shown`, and what it did to a file that was there."""
     for tried in [line, *(without(line, n) for n in line['inputs'] if len(line['words']) > 1)]:
         whole = Trial('as in its test', 'good', tried['words'], tried['stdin'])
         after = pathlib.Path(tempfile.mkdtemp(dir=directory)) / 'after'
@@ -262,17 +253,22 @@ def good_line(line, prefix, directory):
             first = ('no end' if result.status is None else 'status %d' % result.status,
                      result.said)
         if result.status == 0:
+            if not (tried['words'] or tried['stdin'] or result.files or result.passing or
+                    result.changed):
+                return None, None, SILENT
+            print(shown)
             if result.changed:
                 print('  %-4s  %-28s %-9s %s changed' % ('look', whole.what, 'status 0',
                                                          ', '.join(result.changed)))
             again = run(tried, whole, prefix)
             return tried, Good(result.out, result.files, result.read, result.passing, after,
-                               again.out == result.out, again.files == result.files)
-    print('  untested: here it ends with %s: %s%s' % (
-        first[0], (first[1].splitlines() or [''])[-1],
+                               again.out == result.out, again.files == result.files), None
+    why = 'here it ends with %s: %s%s' % (
+        first[0], (first[1].splitlines() or ['(says nothing)'])[-1],
         ' (without the files beside it, more than %d MiB)' % (DIRECTORY >> 20)
-        if line['too_much'] else ''))
-    return None
+        if line['too_much'] else '')
+    print('%s\n  untested: %s' % (shown, why))
+    return None, None, why
 
 
 def one(line, trial, prefix, good):
@@ -289,22 +285,30 @@ def one(line, trial, prefix, good):
 
 
 def example(name, command, where, prefix):
-    """Tries one example and prints its lines; how many are bad, or None when nothing was tried."""
+    """Tries one example and prints its lines. Returns how many are bad, or None when nothing was
+    tried, and [(what was not tried, why)]."""
     if not any(os.path.basename(w) == name and os.path.exists(w) for w in command):
-        print('%s: not built (tools/check.py build -p PRESET %s)' % (name, name))
-        return 1
-    bad, tried = 0, False
+        return None, [(name, 'its test runs no program of that name')]
+    bad, tried, untried = 0, False, []
     with tempfile.TemporaryDirectory() as directory:
-        notes = note_lines(name, command, where, directory, prefix)
+        notes, wrong = note_lines(name, command, where, directory, prefix)
         # A test that expects another status shows a file that is refused among good ones.
         expected = [int(b) for a, b in zip(command, command[1:]) if a == '--status']
         found = kinds(notes, (0, *expected))
-        if len(found) > KINDS:
-            print('%s: %d more kinds of command line are not tried' % (name, len(found) - KINDS))
-        for noted in found[:KINDS]:
+        if wrong:
+            untried.append((name, wrong + (', so perhaps not all of it was seen' if found else '')))
+        elif not found:
+            untried.append((name, 'its test shows no command line that succeeds'))
+        for noted in found:
             shown = ' '.join(noted['words']) + (' < ' + noted['stdin'] if noted['stdin'] else '')
-            print('%s %s' % (name, shown.strip()))
-            line, good = good_line(noted, prefix, directory) or (None, None)
+            shown = ('%s %s' % (name, shown.strip())).rstrip()
+            if noted in found[KINDS:]:
+                untried.append((shown, 'after %d other kinds of command line' % KINDS))
+                continue
+            line, good, why = good_line(noted, prefix, directory, shown)
+            if why:
+                tried |= why == SILENT
+                untried.append((shown, why))
             for trial in trials(line, good, prefix) if line else ():
                 tried = True
                 judged, result = one(line, trial, prefix, good)
@@ -318,14 +322,28 @@ def example(name, command, where, prefix):
                 print('  %-4s  %-28s %-9s %s %s' % (
                     judged, trial.what, state, ', '.join(files),
                     re.sub(r'\s+', ' ', last)[:100]))
-    return bad if tried else None
+    return bad if tried else None, untried
 
 
 def in_turn(job):
-    """One example, in a process of its own: (what it printed, how many are bad or None)."""
+    """One example, in a process of its own: (what it printed, what example() returned)."""
     with contextlib.redirect_stdout(io.StringIO()) as out:
-        count = example(*job)
-    return out.getvalue(), count
+        result = example(*job)
+    return out.getvalue(), result
+
+
+def choose(options, known):
+    """The names of the examples to try, and [(what is left out, why)]."""
+    if options.names:
+        return options.names, []
+    if options.component:
+        changed = careless_examples.changed_since(options.since) if options.since else None
+        return sorted(careless_examples.of_components(
+            known, options.component.split(','), changed)), []
+    tested = frozenset().union(*(e.sources for e in known.values()))
+    other = sorted(careless_examples.sources() - tested)
+    why = 'no test runs these %d in %s' % (len(other), options.preset)
+    return sorted(known), [(' '.join(pathlib.Path(p).stem for p in other), why)] if other else []
 
 
 def main(argv):
@@ -333,38 +351,58 @@ def main(argv):
         return stand_in(argv[1], argv[2], argv[3:])
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     parser.add_argument('names', nargs='*', metavar='NAME')
-    parser.add_argument('--all', action='store_true', help='every example that takes words')
+    parser.add_argument('--all', action='store_true', help='every example')
+    parser.add_argument('--component', metavar='NAME[,NAME]', help='the examples of components')
+    parser.add_argument('--since', metavar='REV', help='with --component: only those that differ')
     parser.add_argument('-p', '--preset', default='linux-gcc')
     parser.add_argument('-j', '--jobs', type=int, default=JOBS, help='examples at a time')
     options = parser.parse_args(argv)
-    if bool(options.names) == options.all:
-        parser.error('name an example, or --all')
-    known = tests(options.preset)
-    names = options.names or sorted(takes_words() & known.keys())
+    if bool(options.names) + options.all + bool(options.component) != 1:
+        parser.error('name an example, a --component, or --all')
+    if options.since and not options.component:
+        parser.error('--since goes with --component')
+    began = time.monotonic()
+    try:
+        known, targets = careless_examples.of_preset(options.preset)
+        names, untried = choose(options, known)
+        needs = list(dict.fromkeys(t for n in names if n in known for t in known[n].needs))
+        careless_examples.build(options.preset, {
+            t for n in names if n in known for t in known[n].targets}.union(
+                *(targets[test] for test in needs)))
+        failed = careless_examples.make_inputs(options.preset, needs)
+    except careless_examples.Unready as why:
+        print('careless: nothing was tried: %s' % why)
+        return 2
     prefix = alone()
     if not prefix:
         print('careless: no namespaces here; the examples see the real network and the files')
     os.environ[MARK] = str(os.getpid())
     unknown = [n for n in names if n not in known]
-    for name in unknown:
-        print('%s: no test %s_runs in %s' % (name, name, options.preset))
-    bad, untested = len(unknown), []
-    jobs = [(n, *known[n], prefix) for n in names if n in known]
+    untried += [(n, 'no test %s_runs in %s' % (n, options.preset)) for n in unknown]
+    untried += [(n, '%s fails, which makes its input' % t) for n in names if n in known
+                for t in known[n].needs if t in failed]
+    bad, tried = 0, 0
+    jobs = [(n, known[n].command, known[n].where, prefix) for n in names if n in known]
     with multiprocessing.Pool(options.jobs) as pool:
-        for job, (text, count) in zip(jobs, pool.imap(in_turn, jobs)):
+        for text, (count, without_trial) in pool.imap(in_turn, jobs):
             print(text, end='', flush=True)
-            if count is None:
-                untested.append(job[0])
-            else:
-                bad += count
-    if untested:
-        print('not tested, for want of a command line that succeeds here:', ' '.join(untested))
+            bad += count or 0
+            tried += count is not None
+            untried += without_trial
+    if untried:
+        print('not tried:')
+    for what, why in untried:
+        if why != SILENT:
+            print('  %s: %s' % (what, re.sub(r'\s+', ' ', why)[:160]))
+    if silent := sum(why == SILENT for _, why in untried):
+        print('  %d command line(s), each %s' % (silent, SILENT))
     left = left_running(os.environ[MARK])
     if left:
         print('careless: still running at the end, and ended now:', ' '.join(left))
-    print('careless: %d bad' % bad)
+    print('careless: %d bad; %d of %d example(s) tried, in %.0f s' % (
+        bad, tried, len(names), time.monotonic() - began))
     # A name that was asked for and could not be tried is no pass.
-    return 1 if bad or left or (options.names and untested) else 0
+    return 1 if bad or left or (options.names and tried < len(names)) else 0
 
 
 if __name__ == '__main__':

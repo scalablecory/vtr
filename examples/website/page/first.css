@@ -72,7 +72,7 @@
 .notice { padding-top: 0; }
 .note { padding: clamp(1.25rem, 3vw, 2.25rem); background: var(--warning-tint); }
 .note svg { height: 0.7em; margin-right: 0.4em; fill: var(--warning-text); }
-.note :is(p, li) { font-size: 1.125rem; max-width: 48rem; }
+.note :is(p, li) { font-size: 1.125rem; max-width: none; }
 .note p:last-child { margin: 0; }
 
 @media (min-width: 78rem) { .program pre { font-size: 0.875rem; line-height: 1.6; } }

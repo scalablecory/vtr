@@ -454,7 +454,8 @@ TEST_CASE("usb shared bus: a hub that is asked to turn a port off is busy") {
   io::result<void> again{}, by_other{};
   ended waited;
   bool busy = false;
-  x.world.after(time::milliseconds(100), [&] { busy = x.inner->busy() && !x.outer->busy(); });
+  CHECK(!x.inner->busy() && !x.outer->busy()); // the outer one is, too, while its port waits:
+  x.world.after(time::milliseconds(100), [&] { busy = x.inner->busy() && x.outer->busy(); });
   REQUIRE(x.run(
       [](bed& at, hub& second, ended& a, io::result<void>& b, io::result<void>& c) -> task<void> {
         co_await when_all(
@@ -471,7 +472,7 @@ TEST_CASE("usb shared bus: a hub that is asked to turn a port off is busy") {
   CHECK_EQ(again.error(), io::error::invalid_argument);
   REQUIRE(!by_other);
   CHECK_EQ(by_other.error(), io::error::invalid_argument);
-  CHECK(!x.inner->busy());
+  CHECK(!x.inner->busy() && !x.outer->busy());
   CHECK(x.bus.owed());
 }
 

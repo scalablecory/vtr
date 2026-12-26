@@ -20,6 +20,68 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`web::serve`: a web server in one call inside any program** (2026-12-26, 0261's slice 4,
+  `libraries/net/web-server`), on Linux and Windows and in a test, over `web` and `http` as
+  they are; `web::https{}` makes and keeps a certificate. In your files: two casts for
+  32-bit builds in `http`'s `detail/server_head.hpp`, no change of what it does. **For you**,
+  each written out in 12m, part C: TSM-1 also ends or hangs this server when a sender's
+  frame gets no memory (`plan/reviews/2026-12-26-tls-stream-out-of-memory-web-server.patch`
+  has the case); `io::accept_gate` waits without a bound when somebody else holds the
+  descriptors; Clang keeps the frames of all awaited callees side by side, so an idle
+  HTTP/1.1 connection takes 12.0 KiB against GCC's 6.4; a body refused by its length needs a
+  hook in `http`.
+- **The address sanitizer sees a coroutine's freed frame** (2026-12-26, 12m): free blocks of
+  `default_pool` are poisoned under it, so a use of one is reported until its memory is
+  taken again. Other builds have no code for it. A `vtr::task` empties its variable before
+  its frame goes; what `vtr::callback` returns is awaited at once, and no longer compiles
+  when it is kept in a variable and awaited by name. The `kernel_gem_zcu102_qemu` image
+  failed since d2112b986 and is repaired.
+- **`net::machine`, the network of a computer without an operating system as one object**
+  (2026-12-26, 0261's slice 5, `net-config`): the card, the stack, addresses of both
+  families, names and the watch on the cable, behind `net::network`. `examples/fridge/` is
+  a program on it: an image that boots on x86-64 and AArch64. hello_web does not change by
+  a byte. What is **for you**, each an open item under "Slice 5" in 12m:
+  - **`platform::pc`.** `examples/fridge/pc_board.hpp` is what it has to hold: clock,
+    executor, interrupt source and lines, idle source, PCI bus, entropy, `make_card` and
+    `start` for the card, and `tell` for a line on the console. `net::board` in
+    `vtr/net_config/machine.hpp` is the concept. In `image.cpp` one line changes,
+    `static pc_board<e1000::e1000e_chip> pc;` to `static platform::pc pc;`, and the header
+    goes. Which card is in the PC is known only at run time: the card's type is a template
+    argument today, so `platform::pc` needs one type over all kinds, or a kind to be
+    named.
+  - **One addition to `netstack`, `stack::end_connections()`**, in a source file of its
+    own, so that a program without a call links nothing of it. It ends every connection
+    with `connection_aborted`. On the wire that is one reset for each (the ABORT call, RFC
+    9293 3.10.5), sent before the call returns, from the address that the connection has.
+    `net::machine` calls it before it gives an address back, so nothing goes out later
+    under an address that it no longer has; with the cable out it drops the resets itself.
+    One gap: what lay in the card's ring when the cable went can still go out when it is
+    back.
+  - **The stack takes a packet whose source is the machine's own address** when another
+    card sent it. `stack_input.cpp` and `stack_ipv6.cpp` refuse multicast, broadcast and
+    loopback sources, and look only at the Ethernet source for their own. Read in the
+    code, not tested. A UDP program that trusts its own address believes a stranger then.
+    No RFC that I know requires the check for a host; dropping it and counting it in
+    `bad_source` breaks nobody, since the stack has no loopback.
+  - **A second addition, `stack::look_at_link(in, kept)` and
+    `stack::ask_routers_again(known_for, kept)`**, also in a source file of its own; no
+    function of yours changed for it, and hello_web has the same bytes on both architectures.
+    The caller sees the cable, looks at it twice a second or more, and has the
+    `v6::link_watch kept`. While it is out nothing is sent: a check of an address waits,
+    and so do the solicitations. When it is in again, on the wire: the check again of each
+    address that had not passed it, with the MLD report of its group (RFC 4862 5.4.2); up
+    to three router solicitations, the first after a random time below 1 s, none within 4
+    s of the last one, also of the one before the cable went (RFC 4861 6.3.7, which names
+    an interface that works again after a failure). With zero, for another link, the MLD
+    reports and DAD of every address go before them, as at the start. What routers told
+    holds for `known_for` more, or is forgotten at once with zero; an address that goes
+    ends its connections without a segment. **Your images want both**: one that boots
+    before its link is up sends DAD and solicitations into nothing. Then its address was
+    never checked, and it has a global one only when the router next speaks by itself, up
+    to 30 minutes later.
+  - Two more: there is no loopback; a listener on port 0 gets no free port.
+  - `dns::resolver` did not compile for 32-bit boards (`std::min` of two types). Repaired,
+    and `tests/freestanding/machine_probe.cpp` keeps it so.
 - **`tools/usage/careless.py` tries more, in a cage** (2026-12-26, N104): lost output (a cut
   pipe, a full disk), extra and empty words, input in pieces; it found 55 bad runs in 37
   examples, and the PC's are repaired. **For you**, by it: `uring_disk` returns 0 after
@@ -1095,3 +1157,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     the effect.
   - The hosts add NTP servers before they have a usable address.
   - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
+- `web::router::stream()` assigns its handler's task to an empty one in a fold. A function
+  that returns the chosen task would construct it, and should save most of the 485 bytes
+  (kvm-x86_64, 288 on qemu-aarch64) that `task`'s safer assignment adds to `hello_web`:
+  read in the code, not tried.

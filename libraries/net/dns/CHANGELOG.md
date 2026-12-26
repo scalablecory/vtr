@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fix: `resolver` builds for 32-bit boards again.
+  Usage guide unchanged: nothing of it reads differently.
 - The example `dns_banner` reads its numbers whole, and its status is 1 when no greeting
   came.
 - `connect_status::local_name`: a connect to a name under `.local` that no server is asked

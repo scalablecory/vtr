@@ -1,0 +1,467 @@
+// The server behind web::serve (vtr/web/serve.hpp, which includes this): its listener, what it
+// does with each connection, and its end.
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <exception>
+#include <new>
+#include <optional>
+#include <string_view>
+#include <tuple>
+#include <type_traits>
+#include <utility>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/frame.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/exec/with_scope.hpp>
+#include <vtr/http/server.hpp>
+#include <vtr/io/accept_loop.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/web/detail/serving.hpp>
+#include <vtr/web/router.hpp>
+#include <vtr/web/serve_options.hpp>
+
+namespace vtr::web::detail {
+
+// The time of day for the Date field (RFC 9110 6.6.1), from a network that knows it.
+template <class Network>
+struct date_from {
+  Network* net;
+  [[nodiscard]] std::int64_t unix_time() const noexcept {
+    return static_cast<std::int64_t>(net->wall_clock().unix_ms() / 1000);
+  }
+};
+template <class Network>
+concept knows_time = requires(Network& net) {
+  { net.wall_clock().unix_ms() } -> std::convertible_to<std::uint64_t>;
+};
+
+// Whether other programs run on this machine, which reach it at a loopback address. A machine
+// without an operating system is the program alone, and its network says so with
+// `static constexpr bool has_loopback = false`: there a server is for everybody.
+template <class Network>
+consteval bool has_loopback() noexcept {
+  if constexpr (requires { Network::has_loopback; })
+    return Network::has_loopback;
+  else
+    return true;
+}
+inline constexpr io::ipv6_address loopback =
+    io::ipv6_address::mapped(io::ipv4_address::from_octets(127, 0, 0, 1));
+
+// The router as one connection's handler: it refuses what the server refuses, says when a
+// request is answered, and tells of failures: `Tell` takes the head and what was thrown.
+template <class Router, class Tell>
+class watched_handler {
+public:
+  watched_handler(Router& router, visit& of, Tell& tell) noexcept
+      : router_(&router), of_(&of), tell_(&tell) {}
+
+  static constexpr bool pulls_body = http::pulling_handler<Router>;
+  using prepared_heads = http::heads_of_t<Router>;
+
+  // Throws: what the router's handler throws.
+  decltype(auto) operator()(const http::request& rq, http::response& rs) {
+    using answer = decltype((*router_)(rq, rs));
+    if (const refusal* const no = of_->admit(rq.head)) {
+      rs.status = no->status;
+      if (no->status == 503)
+        (void)rs.add_field("Retry-After", "1");
+      (void)rs.write(no->text);
+      return answer();
+    }
+    return (*router_)(rq, rs);
+  }
+
+  // An events route's request; a refused one goes through the call above.
+  bool streams(const http::request_head& head) const noexcept
+    requires(http::mixed_handler<Router>)
+  {
+    return router_->streams(head) && of_->refuses(head) == nullptr;
+  }
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body& body, Out& out)
+    requires(http::mixed_handler<Router>)
+  {
+    (void)of_->admit(head);
+    of_->streams();
+    return router_->stream(head, body, out);
+  }
+
+  void on_failure(const http::request_head& head, const std::exception* thrown) noexcept {
+    router_->on_failure(head, thrown);
+    (*tell_)(head, thrown);
+  }
+  void failure_response(const http::request_head& head, const std::exception* thrown,
+                        http::response& rs) noexcept
+    requires requires(Router& r) { r.failure_response(head, thrown, rs); }
+  {
+    router_->failure_response(head, thrown, rs);
+  }
+  [[nodiscard]] auto unix_time() const noexcept
+    requires requires(const Router& r) { r.unix_time(); }
+  {
+    return router_->unix_time();
+  }
+  // http's call when an answer is written whole, or given up.
+  void response_written() noexcept { of_->answered(); }
+
+private:
+  Router* router_;
+  visit* of_;
+  Tell* tell_;
+};
+
+// Nobody was named to be told, so the network is, if it has a console.
+struct tells_network {};
+
+// The connections as they come, without web::https (whose end is in vtr/web/https.hpp), and
+// what stands in the place of that option.
+struct not_secured;
+struct in_the_clear {
+  static constexpr std::string_view scheme = "http";
+  explicit in_the_clear(const not_secured&) noexcept {}
+};
+struct not_secured {
+  using secured_by = in_the_clear;
+};
+
+template <class Network, class Router, class Told, class Secured>
+class server {
+  using listener_type = io::legacy_listener<typename Network::listener_type>;
+  using stream_type = typename listener_type::stream_type;
+  static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
+
+public:
+  // Listens. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
+  // port_refused); what the network's listen throws.
+  template <class Security>
+  server(Network& net, Router& router, Told told, const Security& secured, std::uint16_t port,
+         bool everybody, const web::limits& most, const web::times& waits,
+         alloc::arena_memory* arenas)
+      : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
+        all_(most, waits, arenas),
+        listener_(listen(net, port, everybody || !has_loopback<Network>())),
+        port_(listener_->local_endpoint().port()) {
+    all_.for_everybody = everybody || !has_loopback<Network>();
+  }
+  server(const server&) = delete;
+  server& operator=(const server&) = delete;
+
+  [[nodiscard]] serving& all() noexcept { return all_; }
+
+  // Serves until `stop`, or Ctrl-C where the network hears of it, and to the end of the last
+  // connection. Throws: out_of_space when there is not even memory to begin; what the key and
+  // its certificate can throw (vtr/web/https.hpp).
+  vtr::task<void> run(io::cancel_token stop) {
+    // The port is taken already: who comes now waits for a moment.
+    if constexpr (in_secret)
+      co_await secured_.begin(*net_, all_.names,
+                              [this](std::string_view text) noexcept { tell(text); });
+    if constexpr (has_loopback<Network>())
+      tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody, own_address())
+               .view());
+    co_await exec::with_scope(
+        stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
+    if (all_.untold != 0) // there was no memory for the task that tells it
+      tell(all_.last_untold.view());
+  }
+
+private:
+  static listener_type listen(Network& net, std::uint16_t port, bool everybody) {
+    try {
+      return listener_type(net.listen({everybody ? io::ipv6_address::any() : loopback, port}));
+    } catch (const failure& below) {
+      raise_no_listener(below, port);
+    }
+  }
+
+  // Where other machines reach this one, if its network knows.
+  [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept {
+    if constexpr (requires { net_->own_address(); })
+      return net_->own_address();
+    else
+      return {};
+  }
+
+  void tell(std::string_view text) noexcept {
+    if constexpr (!std::same_as<Told, tells_network>)
+      told_.hears(text);
+    else if constexpr (requires { net_->tell(text); })
+      net_->tell(text);
+  }
+
+  vtr::task<void> accept_until_stopped(exec::open_scope& scope) {
+    exec::executor& loop = net_->loop();
+    // Also when this throws: what was started waits for these, and the scope for it.
+    const struct at_the_end {
+      serving& all;
+      ~at_the_end() {
+        all.ending.request_cancel();
+        all.cut.request_cancel();
+      }
+    } ends{all_};
+    // What these tasks refer to is the server's and the scope's, for they may outlive this one.
+    scope_ = &scope;
+    if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
+      scope.start(watch_ctrl_c(scope, all_.ending.token()));
+    if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
+      scope.start(tell_address(all_.ending.token()));
+    co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
+    // In this order: nobody new, then who waits for nothing, then who has a request open.
+    listener_.reset();
+    all_.ending.request_cancel();
+    const unsigned awaited = all_.running - all_.streaming, arriving = all_.begun - all_.running;
+    if (awaited + arriving != 0)
+      tell(ending_line(awaited, arriving, by_key_).view());
+    if (all_.connections != 0)
+      (void)co_await loop.sleep_for(all_.last_answers, all_.gone.token());
+    all_.cut.request_cancel();
+    if (all_.connections != 0)
+      (void)co_await loop.sleep_for(time::seconds(1), all_.gone.token());
+    if (all_.running != 0)
+      tell(waiting_line(all_.running).view());
+  }
+
+  // Asks the scope to stop, which ends the accept loop alone: the connections have tokens of
+  // their own.
+  vtr::task<void> watch_ctrl_c(exec::open_scope& scope, io::cancel_token until) {
+    by_key_ = co_await net_->ctrl_c(until);
+    if (by_key_)
+      scope.cancel();
+  }
+
+  // A line for a handler that failed, now or when a second has passed since the last one.
+  void tell_failure(const http::request_head& head, const std::exception* thrown) noexcept {
+    const time::instant now = net_->loop().now();
+    if (now >= all_.quiet_until && !all_.tells_later) {
+      all_.quiet_until = now + time::seconds(1);
+      tell(failure_line(head.method, head.target, thrown, std::exchange(all_.untold, 0)).view());
+      return;
+    }
+    all_.last_untold = failure_line(head.method, head.target, thrown, all_.untold++);
+    if (all_.tells_later)
+      return;
+    try {
+      scope_->start(tell_later());
+    } catch (const vtr::out_of_space&) { // the next line, or the end, tells it
+    } catch (const std::bad_alloc&) {
+    }
+  }
+  vtr::task<void> tell_later() {
+    all_.tells_later = true;
+    exec::executor& loop = net_->loop();
+    (void)co_await loop.sleep_until(all_.quiet_until, all_.ending.token());
+    all_.tells_later = false;
+    all_.untold = 0;
+    all_.quiet_until = loop.now() + time::seconds(1);
+    tell(all_.last_untold.view());
+  }
+
+  // A machine has its address some time after it has started, and it may get another one: a
+  // line for each. It looks once a second.
+  vtr::task<void> tell_address(io::cancel_token until) {
+    std::optional<io::ipv6_address> last;
+    while (!until.requested()) {
+      const std::optional<io::ipv6_address> now = net_->own_address();
+      if (now && now != last) {
+        tell(serving_line(Secured::scheme, {*now, port_}, false).view());
+        last = now;
+      }
+      (void)co_await net_->loop().sleep_for(time::seconds(1), until);
+    }
+  }
+
+  // Which connections are let in (io::accept_policy).
+  struct admission {
+    server* to;
+    exec::open_scope* scope;
+
+    [[nodiscard]] bool valid() const noexcept { return to->all_.config.valid(); }
+    io::accept_gate& gate() noexcept { return to->all_.stats.accept_gate; }
+    std::uint64_t& accept_errors() noexcept { return to->all_.stats.accept_errors; }
+    // None, so that the gate tries again after `backoff` when there is no descriptor. With some
+    // it waits until one of them ends, and they may stay for ever: a server in a program with
+    // files of its own runs out of descriptors by the program's hand too.
+    [[nodiscard]] std::uint64_t active() const noexcept { return 0; }
+    [[nodiscard]] time::duration backoff() const noexcept { return to->all_.config.accept_backoff; }
+    [[nodiscard]] time::duration reply_timeout() const noexcept {
+      return to->all_.config.reject_timeout;
+    }
+
+    // A refused frame leaves `accepted` with the loop, which answers that there is no room.
+    [[gnu::always_inline]] io::admission admit(stream_type& accepted, io::cancel_token) {
+      serving& all = to->all_;
+      if (all.connections < all.most_connections) {
+        if (started([&] {
+              if constexpr (in_secret)
+                return to->serve_one_in_secret(std::move(accepted));
+              else
+                return to->serve_one(std::move(accepted));
+            }))
+          return {.taken = true, .reply = {}};
+        ++all.stats.frame_refusals;
+        if constexpr (in_secret)
+          return {.taken = false, .reply = {}};
+        else
+          return {.taken = false, .reply = http::busy_reply(all.answers)};
+      }
+      ++all.stats.rejected_connections;
+      // Its client expects TLS, and a handshake is work: it is closed.
+      if constexpr (in_secret)
+        return {.taken = false, .reply = {}};
+      else
+        return refuse_with_a_text(accepted);
+    }
+    io::admission refuse_with_a_text(stream_type& accepted) {
+      serving& all = to->all_;
+      vtr::lease reply = http::busy_reply(all.answers);
+      if (!reply.empty() && all.refusing < most_refusing && started([&] {
+            return refuse(all, to->net_->loop(), std::move(accepted), std::move(reply));
+          }))
+        return {.taken = true, .reply = {}};
+      return {.taken = false, .reply = std::move(reply)}; // NOLINT(bugprone-use-after-move)
+    }
+
+    // Whether there was memory for the task that `make` returns. If not, it has taken nothing.
+    template <class Make>
+    bool started(Make make) {
+      try {
+        scope->start(make());
+        return true;
+      } catch (const vtr::out_of_space&) {
+      } catch (const std::bad_alloc&) {
+      }
+      return false;
+    }
+  };
+
+  // One connection to its end. `accepted` is the accept loop's, taken before the first wait.
+  vtr::task<void> serve_one(stream_type&& accepted) {
+    {
+      visit of(all_);
+      watched_stream<stream_type> stream(std::move(accepted), of);
+      try {
+        co_await answer(stream, of);
+      } catch (const vtr::out_of_space&) { // for a frame that the connection needed
+        ++all_.stats.frame_refusals;
+      } catch (const std::bad_alloc&) {
+        ++all_.stats.frame_refusals;
+      }
+      stream.close();
+    }
+  }
+
+  // The same over TLS. A client that shakes no hands has the time of a request's head for it.
+  vtr::task<void> serve_one_in_secret(stream_type&& accepted) {
+    {
+      visit of(all_);
+      io::no_delay(accepted);
+      try {
+        using below = typename Network::stream_type;
+        const auto line = secured_.open(static_cast<below&&>(accepted));
+        auto& state = line->state();
+        // Made now, while there is nothing to wait for if there is no memory for it.
+        vtr::task<void> quiet = state.quiesce();
+        try {
+          const bool secure = co_await shake_hands(state);
+          if (secure) {
+            using handle = io::legacy_stream<decltype(state.handle())>;
+            watched_stream<handle> stream(handle(state.handle()), of);
+            co_await answer(stream, of);
+            stream.close();
+          }
+        } catch (const vtr::out_of_space&) {
+          ++all_.stats.frame_refusals;
+        } catch (const std::bad_alloc&) {
+          ++all_.stats.frame_refusals;
+        }
+        state.close();
+        co_await std::move(quiet);
+        if (line->no_tls()) {
+          vtr::lease told = Secured::told_of_https(all_.answers);
+          if (!told.empty() && all_.refusing < most_refusing)
+            co_await refuse(all_, net_->loop(), stream_type(std::move(*line->no_tls())),
+                            std::move(told));
+        }
+      } catch (const vtr::out_of_space&) { // for the line itself, or `quiet`
+        ++all_.stats.frame_refusals;
+      } catch (const std::bad_alloc&) {
+        ++all_.stats.frame_refusals;
+      }
+    }
+  }
+  // False when it came to nothing: the client went, sent what is no TLS, or was too slow, or
+  // the server ends. Throws: out_of_space.
+  template <class State>
+  vtr::task<bool> shake_hands(State& state) {
+    exec::executor& loop = net_->loop();
+    io::linked_cancel_source end(all_.ending.token());
+    const exec::executor::deadline limit(loop, end.source(), loop.now() + all_.config.head_timeout);
+    bool secure = false;
+    try {
+      secure = co_await state.handshake(end.token());
+    } catch (const vtr::out_of_space&) {
+      throw;
+    } catch (const vtr::failure&) { // the client's, or its connection's
+    }
+    co_return secure;
+  }
+
+  template <class Stream>
+  vtr::task<void> answer(Stream& stream, visit& of) {
+    const auto failed = [this](const http::request_head& head,
+                               const std::exception* thrown) noexcept {
+      tell_failure(head, thrown);
+    };
+    watched_handler<Router, decltype(failed)> handler(*router_, of, failed);
+    http::connection<Stream, exec::executor, decltype(handler)> connection(
+        stream, net_->loop(), all_.requests, all_.answers, handler, all_.config, all_.stats,
+        vtr::default_frames, *all_.arenas);
+    co_await connection.run(of.hard.token());
+  }
+
+  // Says that there is no room, and reads on for a moment: a close with a request unread is a
+  // reset, which can overtake the answer.
+  static vtr::task<void> refuse(serving& all, exec::executor& loop, stream_type&& accepted,
+                                vtr::lease&& text) {
+    stream_type stream(std::move(accepted));
+    vtr::lease reply(std::move(text));
+    ++all.refusing;
+    {
+      io::linked_cancel_source end(all.ending.token());
+      const exec::executor::deadline limit(loop, end.source(), loop.now() + all.config.linger);
+      auto sent = co_await stream.write(std::move(reply), end.token());
+      if (sent.status && stream.shutdown_write()) {
+        vtr::lease rest = std::move(sent.buffer);
+        while (!rest.empty()) {
+          rest.clear();
+          auto got = co_await stream.read(std::move(rest), end.token());
+          if (!got.status || *got.status == 0)
+            break;
+          rest = std::move(got.buffer);
+        }
+      }
+      stream.close();
+    }
+    --all.refusing;
+  }
+
+  Network* net_;
+  Router* router_;
+  [[no_unique_address]] Told told_;
+  [[no_unique_address]] Secured secured_;
+  serving all_;
+  exec::open_scope* scope_ = nullptr;     // of `run`, while there are connections
+  bool by_key_ = false;                   // Ctrl-C ended it
+  std::optional<listener_type> listener_; // none once nobody new is let in
+  std::uint16_t port_;                    // its own
+};
+
+} // namespace vtr::web::detail
