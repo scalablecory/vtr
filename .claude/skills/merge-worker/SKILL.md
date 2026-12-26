@@ -388,7 +388,10 @@ finding was resolved.
 6. Only now remove the worktree and the branch (`git worktree remove <path>`, `git branch
    -d <branch>`), and only after the self-review's merge commit exists: a worker whose
    worktree is gone cannot be resumed. In one command chain, a merge that stops on a
-   conflict must stop the chain (`&&`, not `;`).
+   conflict must stop the chain (`&&`, not `;`). A worktree that is kept, so that its
+   worker can be resumed, loses its presets' build directories (`build/<preset>`, tens of
+   GB); the worker's notes in `build/` stay. Under WSL the disk's file on `C:` grows with
+   builds and does not shrink by itself: look at `df -h /mnt/c` when you start a worker.
 7. File the self-review's recommendations in the same turn, one commit ("File the <slug>
    self-review: ..."). Grep first: a recommendation already filed or done is skipped, and
    one a second worker repeats moves up (say so in the entry). For a measured duration
