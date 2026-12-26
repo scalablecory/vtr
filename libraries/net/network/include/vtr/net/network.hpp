@@ -36,7 +36,8 @@ namespace vtr::net {
 // - `listen(at)`: a listener; `at` with the port 0 takes a free one. Throws `state_conflict`
 //   (`address_in_use`) for a port that is taken.
 // - `bind(at)`: a UDP socket, throwing as listen does.
-// - `entropy()`: random numbers for secrets.
+// - `entropy()`: random numbers for secrets, from a source that lives as long as the network: a
+//   secure connection asks it again later.
 // - `resolver()`: names to addresses as this machine finds them, made anew by each call. It is
 //   called as every resolver of vtr::dns, `co_await names.resolve("www.example.com", family)`,
 //   and a dns::connector takes it.
@@ -57,6 +58,7 @@ concept network = io::blocking_event_source<N> && io::converted_stream<typename 
                     { net.listen(at) } -> std::same_as<typename N::listener_type>;
                     { net.bind(at) } -> std::same_as<typename N::socket_type>;
                     { net.resolver() } -> std::same_as<typename N::resolver_type>;
+                    requires std::is_lvalue_reference_v<decltype(net.entropy())>;
                     requires random::entropy_source<decltype(net.entropy())>;
                   };
 

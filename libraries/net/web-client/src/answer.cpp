@@ -66,7 +66,8 @@ void raise_as_web_error(const failure& below) {
   for (const auto& [from, to] : securing)
     if (below.is(from))
       raise_error(to);
-  if (below.domain() == nullptr && below.code() == errc::no_space) // a frame was refused
+  // A frame was refused, or a file or socket that the resolver opens.
+  if (below.domain() == nullptr && error_for(below.code()) == error::no_memory)
     raise_error(error::no_memory);
   throw; // the caller is its handler
 }
@@ -94,8 +95,13 @@ error error_for(errc code) noexcept {
 
 void open_answer::keep_head(const http::response_head& came) {
   head = came;
-  const std::string_view said =
-      came.reason.empty() ? http::reason_phrase(came.status) : came.reason;
+  std::string_view said = came.reason;
+  if (said.empty()) {
+    // http has the same word for all numbers that it does not know, 0 too: it would say nothing.
+    said = http::reason_phrase(came.status);
+    if (said == http::reason_phrase(0))
+      said = {};
+  }
   auto* const line = static_cast<char*>(heads.allocate(4 + said.size(), 1));
   if (line == nullptr)
     raise_error(error::no_memory);
@@ -114,7 +120,8 @@ task<bool> gather(open_answer& one, std::size_t limit, io::cancel_token stop) {
   if (one.head.body == http::response_framing::length && !one.finished) {
     if (one.head.content_length > limit)
       raise_error(error::too_long); // nothing was read: a larger limit may follow
-    one.text.reserve(static_cast<std::size_t>(one.head.content_length));
+    if (!one.text.reserve(one.text.size() + static_cast<std::size_t>(one.head.content_length)))
+      raise_error(error::no_memory);
   }
   while (true) {
     const auto piece = co_await one.piece(stop);
@@ -124,7 +131,10 @@ task<bool> gather(open_answer& one, std::size_t limit, io::cancel_token stop) {
       one.give_up(error::too_long); // this piece is lost
       raise_error(error::too_long);
     }
-    one.text.append(reinterpret_cast<const char*>(piece->data()), piece->size());
+    if (!one.text.add({reinterpret_cast<const char*>(piece->data()), piece->size()})) {
+      one.give_up(error::no_memory);
+      raise_error(error::no_memory);
+    }
   }
 }
 } // namespace
@@ -136,7 +146,7 @@ task<std::optional<std::string_view>> read_text(open_answer& one, std::size_t li
   const bool whole = co_await io::within(
       *one.loop, one.within, stop, [&](io::cancel_token end) { return gather(one, limit, end); });
   if (whole)
-    co_return std::string_view(one.text);
+    co_return one.text.view();
   if (!stop.requested())
     raise_error(error::timed_out);
   co_return std::nullopt;

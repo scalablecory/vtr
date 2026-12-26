@@ -22,7 +22,7 @@
 
 namespace vtr::tls::testing {
 
-// A clock that stands where a test puts it: at first 2026-06-01, inside the dates.
+// A clock that stands where a test puts it: at first inside the dates.
 struct standing_clock {
   std::uint64_t ms = 1'780'272'000'000;
   std::uint64_t unix_ms() const noexcept { return ms; }

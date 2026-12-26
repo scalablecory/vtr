@@ -13,6 +13,7 @@
 // then tls-stream, where every buffer is the program's.
 #pragma once
 
+#include <concepts>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -29,17 +30,25 @@
 #include <vtr/tls/connect_error.hpp>
 #include <vtr/tls/connection.hpp>
 #include <vtr/tls/secure_stream.hpp>
-#include <vtr/x509/pem.hpp>
+#include <vtr/x509/certificate.hpp>
 
 namespace vtr::tls {
+
+// A list of certificates that owns them, as x509::certificate_list.
+template <class List>
+concept owned_certificates = requires(const List& list) {
+  { list.certificates() } -> std::same_as<std::span<const x509::certificate>>;
+};
 
 // Whom to believe, as an option: the certificates of a list or of a span, which live until the
 // call has ended. Without any, those that the network's system trusts.
 class trust {
 public:
   trust() noexcept = default;
-  trust(const x509::certificate_list& list) noexcept : given_(list.certificates()) {}
-  trust(x509::certificate_list&&) = delete; // it would be gone before the server answers
+  template <owned_certificates List>
+  trust(const List& list) noexcept : given_(list.certificates()) {}
+  template <owned_certificates List>
+  trust(const List&& list) = delete; // it would be gone before the server answers
   trust(std::span<const x509::certificate> list) noexcept : given_(list) {}
   [[nodiscard]] const std::optional<std::span<const x509::certificate>>& given() const noexcept {
     return given_;
@@ -73,11 +82,12 @@ struct connect_options {
   std::span<const std::string_view> alpn = {};
 };
 
-// A network whose system has a list of authorities, and one that knows the time.
+// A network whose system has a list of authorities.
 template <class Network>
 concept knows_authorities = requires(Network& net) {
-  { net.authorities() } -> std::same_as<x509::certificate_list>;
+  { net.authorities() } -> owned_certificates;
 };
+// A network whose system knows the time of day.
 template <class Network>
 concept knows_time = requires(Network& net) {
   { net.wall_clock().unix_ms() } -> std::convertible_to<std::uint64_t>;
@@ -128,10 +138,9 @@ connect(Network& net, Names& names, std::string_view host, std::uint16_t port,
   co_return made;
 }
 template <net::network Network, class Names>
-task<secure_stream<typename Network::stream_type>> connect(Network& net, Names& names,
-                                                           std::string_view host,
-                                                           std::uint16_t port,
-                                                           connect_options options = {}) {
+task<secure_stream<typename Network::stream_type>>
+connect(Network& net, Names& names, std::string_view host, std::uint16_t port,
+        connect_options options = {}) {
   return detail::never_stopped(connect(net, names, host, port, options, {}));
 }
 

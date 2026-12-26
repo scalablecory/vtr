@@ -56,7 +56,7 @@ public:
   // nothing for 30 seconds ends it. With a token it is also empty when that came first: then
   // `finished()` is false.
   // Throws web::error: connection_failure (cut_off, timed_out), protocol_failure (not_http),
-  // out_of_space (no_memory).
+  // out_of_space (no_memory); out_of_space (errc::no_space) without memory to start the call.
   task<std::optional<std::span<const std::byte>>> read(io::cancel_token stop = {}) &;
   void read(io::cancel_token stop = {}) && = delete; // the piece would outlive its answer
   // Whether the body was read to its end.

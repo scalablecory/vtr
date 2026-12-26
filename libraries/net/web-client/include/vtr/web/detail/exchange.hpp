@@ -12,7 +12,6 @@
 #include <new>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <utility>
 #include <vtr/allocators/pool.hpp>
@@ -26,6 +25,7 @@
 #include <vtr/time/time.hpp>
 #include <vtr/tls/connect.hpp>
 #include <vtr/uri/redirect.hpp>
+#include <vtr/web/detail/kept_text.hpp>
 #include <vtr/web/detail/open_answer.hpp>
 #include <vtr/web/detail/place.hpp>
 #include <vtr/web/detail/wire.hpp>
@@ -38,7 +38,7 @@ struct common {
   using stream_type = typename Network::stream_type;
   // A plain connection that waits for the next request to the same server.
   struct idle_connection {
-    std::string name;
+    kept_text name;
     std::uint16_t port = 0;
     time::instant since;
     stream_type stream;
@@ -51,7 +51,7 @@ struct common {
   Names* names; // null: the network's own, made for each lookup
   tls::trust authorities = {};
   tls::time_source clock = {};
-  std::string host = {}; // whom the last request was at
+  kept_text host = {}; // whom the last request was at
   std::array<std::optional<idle_connection>, max_idle> idle = {};
 
   // In place of the oldest when there is no room. Without memory for it, it is closed.
@@ -60,18 +60,16 @@ struct common {
       return !one || (other && one->since < other->since);
     };
     auto& place = *std::ranges::min_element(idle, before);
-    try {
-      place.emplace(std::string(name), port, net->loop().now(), std::move(stream));
-    } catch (const std::bad_alloc&) {
-      place.reset();
-    }
+    kept_text kept;
+    if (kept.add(name))
+      place.emplace(std::move(kept), port, net->loop().now(), std::move(stream));
   }
   std::optional<stream_type> take(std::string_view name, std::uint16_t port) noexcept {
     std::optional<stream_type> found;
     for (auto& each : idle) {
       if (each && net->loop().now() - each->since > idle_for)
         each.reset();
-      if (!found && each && each->port == port && each->name == name) {
+      if (!found && each && each->port == port && each->name.view() == name) {
         found.emplace(std::move(each->stream));
         each.reset();
       }
@@ -100,7 +98,7 @@ class exchange final : public open_answer {
 
 public:
   exchange(common_type& shared, time::duration limit) noexcept
-      : open_answer(shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()) {
+      : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()) {
     config_.lim.max_head = buffer_bytes;
     config_.max_request_head = 8192; // the text of request_too_large says it
     // The program's own limit ends each of these steps.
@@ -114,13 +112,9 @@ public:
       raise_error(error::no_memory);
     return ::new (room) exchange(shared, limit);
   }
-  void go() noexcept override {
-    this->~exchange();
-    alloc::default_pool::deallocate<sizeof(exchange), alignof(exchange)>(this);
-  }
 
   // Asks, and asks again where the server says, until there is the head of an answer. False
-  // when `stop` came first. Throws: web::error, and what the resolver throws.
+  // when `stop` came first. Throws: web::error, and what `reach` throws.
   task<bool> ask(asked_for what, io::cancel_token stop) {
     if (!is_method(what.method))
       raise_error(error::bad_method);
@@ -132,7 +126,9 @@ public:
     going_along fields;
     for (int redirects = 0;; ++redirects) {
       there_ = place_of(address, words);
-      shared_->host.assign(there_.name);
+      shared_->host.clear();
+      if (!shared_->host.add(there_.name))
+        raise_error(error::no_memory);
       const http::prepared_request request{what.method, there_.target,
                                            image_of(what.fields, fields, words)};
       const bool answered = co_await ask_there(request, what.body, stop);
@@ -160,7 +156,26 @@ public:
     }
   }
 
-  task<std::optional<std::span<const std::byte>>> piece(io::cancel_token stop) override {
+private:
+  ~exchange() = default; // by `end`
+
+  // What open_answer calls.
+  static next_piece piece_of(open_answer& one, io::cancel_token stop) {
+    return static_cast<exchange&>(one).read_piece(stop);
+  }
+  static void give_up_on(open_answer& one, error code) noexcept {
+    if (!one.broken)
+      one.broken = code;
+    static_cast<exchange&>(one).hang_up();
+  }
+  static void end(open_answer& one) noexcept {
+    auto* const self = static_cast<exchange*>(&one);
+    self->~exchange();
+    alloc::default_pool::deallocate<sizeof(exchange), alignof(exchange)>(self);
+  }
+  static constexpr acts own{&piece_of, &give_up_on, &end};
+
+  next_piece read_piece(io::cancel_token stop) {
     if (finished)
       co_return std::nullopt;
     if (!broken && !stop.requested()) {
@@ -180,14 +195,6 @@ public:
     give_up(error::cut_off); // what comes after the stop has a hole
     co_return std::nullopt;
   }
-  void give_up(error code) noexcept override {
-    if (!broken)
-      broken = code;
-    hang_up();
-  }
-
-private:
-  ~exchange() = default; // by `go`
 
   static error why_not(uri::redirect_refusal said) noexcept {
     switch (said) {
@@ -201,7 +208,8 @@ private:
   }
 
   // Reads the few words that come with a redirect, so that the connection can stay, or end
-  // well. When they do not come, it ends anyhow.
+  // well. When the server hangs up instead, that is no failure; one that stays silent uses up
+  // the call's time.
   task<void> skip_body(io::cancel_token stop) {
     time_.stop = stop;
     bool more = true;
@@ -250,20 +258,16 @@ private:
     co_return true;
   }
 
-  // Opens the wire. False when `stop` came first. Throws: web::error.
+  // Opens the wire. False when `stop` came first. Throws: what net::connect and tls::connect do.
   task<bool> reach(io::cancel_token stop) {
-    try {
-      if (there_.secure) {
-        const bool open = co_await reach_securely(stop);
-        co_return open;
-      }
-      auto made = co_await reach_plainly(stop);
-      if (made)
-        wire_.open(std::move(*made));
-      co_return made.has_value();
-    } catch (const failure& below) {
-      raise_as_web_error(below);
+    if (there_.secure) {
+      const bool open = co_await reach_securely(stop);
+      co_return open;
     }
+    auto made = co_await reach_plainly(stop);
+    if (made)
+      wire_.open(std::move(*made));
+    co_return made.has_value();
   }
   task<std::optional<stream_type>> reach_plainly(io::cancel_token stop) {
     Network& net = *shared_->net;

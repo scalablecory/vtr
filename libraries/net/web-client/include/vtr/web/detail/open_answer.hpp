@@ -5,7 +5,6 @@
 #include <cstddef>
 #include <optional>
 #include <span>
-#include <string>
 #include <string_view>
 #include <vtr/arena/arena_from.hpp>
 #include <vtr/coro/task.hpp>
@@ -14,6 +13,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/client_error.hpp>
+#include <vtr/web/detail/kept_text.hpp>
 
 namespace vtr::web::detail {
 
@@ -28,21 +28,36 @@ namespace vtr::web::detail {
 // One request, from its address to the end of its answer.
 class open_answer {
 public:
-  open_answer(exec::executor& on, time::duration limit) noexcept : loop(&on), within(limit) {}
+  using next_piece = task<std::optional<std::span<const std::byte>>>;
+  // What differs with the network. A table and no virtual functions: Clang 20 can leave those of
+  // a class template out of a program that calls a client from a generic lambda, which then does
+  // not link.
+  struct acts {
+    next_piece (*piece)(open_answer&, io::cancel_token stop);
+    void (*give_up)(open_answer&, error code) noexcept;
+    void (*go)(open_answer&) noexcept;
+  };
+
+  open_answer(const acts& own, exec::executor& on, time::duration limit) noexcept
+      : own_(&own), loop(&on), within(limit) {}
   open_answer(const open_answer&) = delete;
   open_answer& operator=(const open_answer&) = delete;
 
   // The next piece of the body, empty at its end or when `stop` came first. Throws: web::error.
-  virtual task<std::optional<std::span<const std::byte>>> piece(io::cancel_token stop) = 0;
+  next_piece piece(io::cancel_token stop) { return own_->piece(*this, stop); }
   // Hangs up, so that every piece from here on throws `code`.
-  virtual void give_up(error code) noexcept = 0;
+  void give_up(error code) noexcept { own_->give_up(*this, code); }
   // Ends it: closes what is open and gives back the memory, this object's too.
-  virtual void go() noexcept = 0;
+  void go() noexcept { own_->go(*this); }
 
   // The head as it came, whose texts are in `heads`: status, fields and what `reason()` says.
   // Throws: web::error (no_memory).
   void keep_head(const http::response_head& came);
 
+private:
+  const acts* own_;
+
+public:
   exec::executor* loop;
   time::duration within; // the request's, for `text` again
   // The addresses, one behind the other as redirects come, and the texts of the request.
@@ -53,7 +68,7 @@ public:
   std::string_view reason;     // in `heads`
   bool finished = false;       // the body was read to its end
   std::optional<error> broken; // why there is no more of it, though it has not ended
-  std::string text;            // all of it, once `text` was called
+  kept_text text;              // all of it, once `text` was called
 
 protected:
   ~open_answer() = default;

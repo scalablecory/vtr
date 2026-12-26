@@ -59,7 +59,7 @@ shake_hands(Network& net, Stream stream, std::string_view name, const connect_op
     co_return co_await shake_hands_trusting(net, std::move(stream), name,
                                             *options.authorities.given(), options, stop);
   if constexpr (knows_authorities<Network>) {
-    const x509::certificate_list known = net.authorities(); // read when the server is there
+    const auto known = net.authorities(); // read when the server is there
     co_return co_await shake_hands_trusting(net, std::move(stream), name, known.certificates(),
                                             options, stop);
   } else {

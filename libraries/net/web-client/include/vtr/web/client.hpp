@@ -90,7 +90,8 @@ struct client_options {
 //     insecure_redirect, bad_redirect);
 //   state_conflict (no_authorities, no_clock, clock_not_set), io_failure (no_random_numbers) and
 //     out_of_space (no_memory) for what this machine lacks;
-// and what the resolver and the network's list of authorities throw.
+// out_of_space (errc::no_space) when there is not even memory to start the call; and what the
+// resolver and the network's list of authorities throw.
 template <net::network Network, class Names, bool WithTls = true>
 class client {
   using exchange_type = detail::exchange<Network, Names, WithTls>;
@@ -132,22 +133,26 @@ public:
   task<std::optional<answer>> request(std::string_view method, std::string_view address,
                                       std::string_view body, request_options options,
                                       io::cancel_token stop) {
-    auto* const made = exchange_type::make(common_, options.within);
-    answer out(made);
-    const detail::asked_for what{method, address, body, options.extra.all()};
-    const bool answered =
-        co_await io::within(common_.net->loop(), options.within, stop,
-                            [&](io::cancel_token end) { return made->ask(what, end); });
-    if (answered)
-      co_return std::move(out);
-    if (!stop.requested())
-      detail::raise_error(error::timed_out);
-    co_return std::nullopt;
+    try {
+      auto* const made = exchange_type::make(common_, options.within);
+      answer out(made);
+      const detail::asked_for what{method, address, body, options.extra.all()};
+      const bool answered =
+          co_await io::within(common_.net->loop(), options.within, stop,
+                              [&](io::cancel_token end) { return made->ask(what, end); });
+      if (answered)
+        co_return std::move(out);
+      if (!stop.requested())
+        detail::raise_error(error::timed_out);
+      co_return std::nullopt;
+    } catch (const failure& below) {
+      detail::raise_as_web_error(below);
+    }
   }
 
   // The name of the server that the last request was at, after its redirects: the one to name
   // beside what a failure says. Empty when the address had none. Good until the next request.
-  [[nodiscard]] std::string_view host() const noexcept { return common_.host; }
+  [[nodiscard]] std::string_view host() const noexcept { return common_.host.view(); }
 
 private:
   // The answer of a call that was given no token.

@@ -34,6 +34,7 @@ Footprint gate: `web-client_footprint`
 - `include/vtr/web/detail/exchange.hpp`: one request, from its address to its end, and the
   connections that are kept.
 - `include/vtr/web/detail/open_answer.hpp`: the part of it that every network shares.
+- `include/vtr/web/detail/kept_text.hpp`, `src/kept_text.cpp`: a text in the pool's memory.
 - `include/vtr/web/detail/place.hpp`, `src/place.cpp`: an address taken apart; which fields
   go along.
 - `include/vtr/web/detail/wire.hpp`: a plain or secure connection, and the time, as `http`
@@ -77,6 +78,15 @@ silence in a body. `examples/web_client_cost.cpp` counts the allocations.
 
 ## Verification
 
+- `web_client_test` (20 cases), against a server on the loopback interface: requests as they
+  go out, addresses, methods and fields that are refused, bodies in each framing, limits, each
+  failure and its text, a stop and the time limit at each step, connections that are kept.
+- `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
+  another origin.
+- `web_client_https_test` (4 cases): certificates that are refused, a network without
+  authorities.
+- `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
+- `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`: the examples against servers of Python and OpenSSL, by name,
   with an authority that the system there trusts.
 

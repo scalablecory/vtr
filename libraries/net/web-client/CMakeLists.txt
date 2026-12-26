@@ -5,9 +5,18 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME web-client KIND portable
   DEPS core allocators arena coro time async-io buffer pools executor dns uri http tls x509
     network tls-connect
-  SOURCES src/answer.cpp src/place.cpp)
+  SOURCES src/answer.cpp src/kept_text.cpp src/place.cpp)
 # On the network of the system that is built for. Each names uring, the sockets of the one
 # there is so far: none is registered where there is no io_uring.
+foreach(t web_client_test web_client_redirect_test web_client_https_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-linux uring)
+endforeach()
+vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp
+  DEPS web-client net-linux uring)
+if(TARGET web_client_memory_test)
+  set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
+  target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
+endif()
 vtr_example(NAME trains SOURCES examples/trains.cpp DEPS web-client net-linux uring json
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web)
 vtr_example(NAME fetch SOURCES examples/fetch.cpp DEPS web-client net-linux uring
