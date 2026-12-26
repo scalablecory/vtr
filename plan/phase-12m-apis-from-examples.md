@@ -151,11 +151,12 @@ stack) go together.
           machine drops the frames. A program that does not call it links nothing of it
           (its own source file; `netstack_ipv6_test`, "end_connections ends IPv4 and IPv6
           connections").
-    - [x] `stack::ask_routers_again(known_for)` in `netstack`, for `net::machine` when the
-          cable is in again: up to three router solicitations (RFC 4861 6.3.7), and on
-          another link DAD of the addresses before them (RFC 4862 5.4). Linked only by a
-          call (its own source file; `netstack_ipv6_test`, "on another link the host
-          begins as on its first (RFC 4862 5.4)").
+    - [x] `stack::look_at_link` and `stack::ask_routers_again` in `netstack`, for
+          `net::machine`: no check and no question while the cable is out; when it is in
+          again, up to three router solicitations, 4 s apart (RFC 4861 6.3.7), and DAD of
+          the addresses whose check was interrupted, or of all on another link (RFC 4862
+          5.4). Linked only by a call (its own source file; `netstack_ipv6_test`, the
+          cases of `netstack_ask_routers_test.cpp`).
       - [ ] Other programs on a real card do not call it: an image that starts before its
             link is up sends its DAD and its solicitations into nothing, and has an IPv6
             address when the router next speaks by itself. The Linux lead's.

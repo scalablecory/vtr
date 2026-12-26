@@ -9,10 +9,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   call it does not link it.
   Usage guide unchanged: `net::machine` (`net-config`) calls it for its programs.
 
-- Added: `stack::ask_routers_again`, for a machine whose cable is in again: router
-  solicitations as at the start (RFC 4861 6.3.7). What routers told before holds for a
-  time that the caller gives; with none, it is forgotten at once, and the link-local
-  address is checked anew. A program that does not call it does not link it.
+- Added: `stack::look_at_link` and `stack::ask_routers_again`, for a machine that sees its
+  cable: no address is checked and no router asked while it is out, and both begin again
+  when it is in, with three router solicitations at most for each return, 4 s apart (RFC
+  4861 6.3.7). What routers told before holds for a time that the caller gives; with none,
+  it is forgotten at once, and the link-local address is checked anew. A program that does
+  not call them does not link them.
   Usage guide unchanged: `net::machine` (`net-config`) calls it for its programs.
 
 - Added: `receive_loop`'s fifth parameter, `after` (a `void() noexcept` callable), called

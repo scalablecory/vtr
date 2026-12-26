@@ -92,13 +92,16 @@ What a `machine` does when its cable is out, or its address goes:
 
 "The server" is the DHCP server. A machine with IPv6 alone asks the routers, and keeps its
 address when one tells of its network again. The routers are asked in each case, and what
-they told before holds for 10 s more unless they repeat it. A machine that has forgotten a
-network, at a second `net::run` too, sends nothing more under its old addresses, and its
-resolvers empty their memory.
+they told before holds for 10 s more unless they repeat it. Those begin again at each
+return of the cable, so a loose plug ends nothing. No IPv6 address is used before its
+check has run with the cable in. A machine that has forgotten a network, at a second
+`net::run` too, sends nothing more under its old addresses, and its resolvers empty their
+memory.
 
 `net::run` waits for what the program spawned on `loop()`, and for no other task. A
 detached one that sleeps goes on in the next `net::run`, if there is one; what it asks of
-the network after the end fails at once, with `not_running`.
+the network after the end fails with `not_running`. The machine and its board must outlive
+it: at the end of `net::run` a line through the board's `tell` says when there is one.
 
 An address object owns its socket, its buffers and the client. The stack, the loop and the
 network card must outlive it, and its `run` must have ended before it goes. It is not
@@ -231,12 +234,13 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (27 cases): `net::network`'s contract on `machine`, forged frames, what
+`net_machine_test` (35 cases): `net::network`'s contract on `machine`, forged frames, what
 a connect says without a cable, an address, a name server or an answer, each family alone
-and one after the other, every way that the cable and the address go, another network
-after each time without the cable and what goes out there, a tenth of the frames lost,
-each refused config, and the end, over 240 seeds with routers and servers that go on
-talking. In QEMU the contract is `fridge_network_contract_qemu` (`examples/fridge`).
+and one after the other, every way that the cable and the address go, a loose plug, a
+check with the cable out, another network after each time without the cable and what goes
+out there, a tenth of the frames lost, each refused config, and the end, over 240 seeds
+with routers and servers that go on talking. In QEMU the contract is
+`fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

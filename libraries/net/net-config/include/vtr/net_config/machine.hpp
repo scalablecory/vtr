@@ -217,12 +217,12 @@ private:
   std::optional<time::instant> missed_four_at_, tried_at_;
   // After a short time without the cable, while the network is asked whether it is the same one:
   // until when. The DHCP server is, how often it had said so before, or without an IPv4 address
-  // the routers, how many advertisements had come and until when what they told holds.
+  // the routers, how many advertisements had come.
   std::optional<time::instant> confirm_until_;
-  bool had_four_ = false, had_six_ = false, router_spoke_ = false;
+  bool had_four_ = false, had_six_ = false;
   std::uint32_t leases_before_ = 0;
   std::uint64_t told_before_ = 0;
-  time::instant routers_until_{};
+  v6::link_watch link_; // the stack's, of the same cable
 };
 template <board Board>
 machine(Board&) -> machine<typename Board::card_type>;

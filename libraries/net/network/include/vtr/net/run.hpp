@@ -10,6 +10,11 @@
 // program that spawned a service that never ends does not return from it, and one that throws
 // while such a service runs ends with a panic, because nobody could stop it. Start those in
 // exec::with_scope, which stops them with the rest.
+//
+// A coroutine that was let go with vtr::start_detached is nobody's: `run` waits for it for a while
+// at most. What it refers to, the network and its executor too, must live as long as it does, so
+// spawn what uses the network. When one still sleeps at the end, a network that has `tell(line)`
+// says so.
 #pragma once
 
 #include <array>
@@ -18,6 +23,7 @@
 #include <exception>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/core/panic.hpp>
@@ -124,6 +130,16 @@ void leave(Network& net) noexcept {
   }
 }
 
+// The network has left and has no timer any more: those that are set are of coroutines that nobody
+// waits for. That is well for one that only blinks a lamp, and nobody can tell it from others.
+template <class Network>
+void tell_of_sleepers(Network& net) noexcept {
+  if constexpr (requires { net.tell(std::string_view()); })
+    if (net.loop().armed_timers() != 0)
+      net.tell("net::run: a task that nobody waits for (vtr::start_detached) still sleeps; what it "
+               "uses, this network too, must live as long as it does");
+}
+
 } // namespace detail
 
 // Throws: what `launch` and its task throw, and what the network's own start throws, before
@@ -160,15 +176,20 @@ auto run(Network& net, Launch&& launch) {
     if (detail::program_busy<Network>(loop))
       detail::left_running(failure);
     detail::leave(net);
+    if constexpr (detail::works_beside<Network>)
+      detail::tell_of_sleepers(net);
     std::rethrow_exception(std::move(failure)); // NOLINT(performance-move-const-arg)
   }
   if constexpr (detail::works_beside<Network>) {
     exec::event_loop(loop, [&] { return !detail::program_busy<Network>(loop); }, net);
     const time::instant until = loop.now() + detail::network_leaves_within;
     detail::leave(net);
-    io::cancel_source late;
-    const exec::executor::deadline limit(loop, late, until);
-    exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+    {
+      io::cancel_source late;
+      const exec::executor::deadline limit(loop, late, until);
+      exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+    }
+    detail::tell_of_sleepers(net);
   } else {
     exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   }

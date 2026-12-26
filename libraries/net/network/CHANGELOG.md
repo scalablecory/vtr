@@ -29,4 +29,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   its program (`start`, `leave`, `has_left`), for 10 s after the program at most. The
   concept `network` is as it was.
 - `connect_error::not_running`: the `run` of such a network has ended, or not begun.
-- Known hazard (README): A service that never ends keeps `run` from returning.
+- `run` tells such a network, if it has `tell(line)`, that a task which nobody waits for
+  still sleeps when it returns.
+- Known hazards (README): A service that never ends keeps `run` from returning. A task
+  that nobody waits for can outlive what it uses.

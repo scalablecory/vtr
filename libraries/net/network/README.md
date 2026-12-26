@@ -69,7 +69,8 @@ A network may do something of its own beside the program, as asking for its addr
 (`net::machine` of `net-config`). It has `start()`, which `run` calls before the program,
 `leave() noexcept`, called when the program and all that it spawned have ended, and
 `has_left() const noexcept`, which `run` waits for. `run` returns 10 s after the program's
-end at the latest, whatever timers there still are.
+end at the latest, whatever timers there still are. When there are some, it says so in one
+line through the network's `tell(line)`, if it has that.
 
 ## Limits and frames
 
@@ -80,6 +81,10 @@ end at the latest, whatever timers there still are.
 
 - **A service that never ends keeps `run` from returning.** Start it in
   `exec::with_scope`, which stops it with the rest.
+- **A task that nobody waits for can outlive what it uses.** One that was let go with
+  `vtr::start_detached` may still sleep when `run` returns. The network, its executor and
+  all else that the task refers to must live as long as it does. Spawn what uses the
+  network on `loop()`: `run` waits for that.
 
 ## Not supported
 

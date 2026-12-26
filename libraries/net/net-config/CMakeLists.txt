@@ -7,6 +7,7 @@ vtr_library(NAME net-config KIND portable HEADER_ONLY
        dhcp dhcp6 linklocal dns mdns network tcp)
 vtr_test(NAME net_machine_test
   SOURCES tests/net_config_machine.cpp tests/net_config_machine_moves.cpp
+          tests/net_config_machine_link.cpp
   DEPS net-config net-config-testing simulation TIMEOUT 60)
 vtr_test(NAME net_config_test
   SOURCES tests/net_config_waits.cpp tests/net_config_leased.cpp tests/net_config_any.cpp

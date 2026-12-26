@@ -47,15 +47,22 @@ Since a596484f9:
     code, not tested. A UDP program that trusts its own address believes a stranger then.
     No RFC that I know requires the check for a host; dropping it and counting it in
     `bad_source` breaks nobody, since the stack has no loopback.
-  - **A second addition, `stack::ask_routers_again(known_for)`**, also in a source file of
-    its own. The caller has seen that the cable is in again. On the wire: up to three
-    router solicitations, the first after a random time below 1 s (RFC 4861 6.3.7, which
-    names an interface that works again after a failure). With zero, for another link, the
-    MLD reports and DAD of each address go before them, as at the start (RFC 4862 5.4).
-    What routers told holds for `known_for` more, or is forgotten at once with zero; an
-    address that goes ends its connections without a segment. **Your images want it too**:
-    one that boots before its link is up sends DAD and solicitations into nothing, and has
-    its IPv6 address only when the router next speaks by itself, up to 30 minutes later.
+  - **A second addition, `stack::look_at_link(in, kept)` and
+    `stack::ask_routers_again(known_for, kept)`**, also in a source file of its own; no
+    line of yours changed for it, and hello_web has the same bytes on both architectures.
+    The caller sees the cable, looks at it twice a second or more, and has the
+    `v6::link_watch kept`. While it is out nothing is sent: a check of an address waits,
+    and so do the solicitations. When it is in again, on the wire: the check again of each
+    address that had not passed it, with the MLD report of its group (RFC 4862 5.4.2); up
+    to three router solicitations, the first after a random time below 1 s, none within 4
+    s of the last one, also of the one before the cable went (RFC 4861 6.3.7, which names
+    an interface that works again after a failure). With zero, for another link, the MLD
+    reports and DAD of every address go before them, as at the start. What routers told
+    holds for `known_for` more, or is forgotten at once with zero; an address that goes
+    ends its connections without a segment. **Your images want both**: one that boots
+    before its link is up sends DAD and solicitations into nothing. Then its address was
+    never checked, and it has a global one only when the router next speaks by itself, up
+    to 30 minutes later.
   - Two more: there is no loopback; a listener on port 0 gets no free port.
   - `dns::resolver` did not compile for 32-bit boards (`std::min` of two types). Repaired,
     and `tests/freestanding/machine_probe.cpp` keeps it so.

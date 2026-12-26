@@ -179,10 +179,13 @@ TEST_CASE("net-config: a name server that a router told of before run() counts, 
   office.router_name_servers = 0; // told of at 2 s, and no more
   io::cancel_source stop;
   office.loop.spawn(address.run(stop.token()));
+  history heard;
+  office.loop.spawn(heard.follow(address, office.loop, stop.token()));
   office.run_for(seconds(80));
   CHECK_EQ(address.now().name_servers.size(), 1u);
   office.run_for(seconds(10));
   CHECK_EQ(address.now().name_servers.size(), 0u);
+  CHECK(heard.last() == address.now()); // who waits is told of its end
   stop.request_cancel();
   CHECK(office.run_to_the_end());
 }

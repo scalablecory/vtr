@@ -22,15 +22,13 @@ inline constexpr time::duration machine_look_period = time::milliseconds(20);
 // before asking, the question's repeat, and the look whether somebody has the address.
 inline constexpr time::duration machine_first_answer_within = time::seconds(15);
 // How long a DHCP server has to say that an address still holds, before the machine takes it that
-// it is in another network.
+// it is in another network. With IPv6 alone a router has it, which may answer the second question,
+// 5 s on, after 3.5 s more: MIN_DELAY_BETWEEN_RAS and MAX_RA_DELAY_TIME (RFC 4861 6.2.6).
 inline constexpr time::duration machine_confirm_within = time::seconds(10);
 // How long the last bytes of connections that the program has closed have at the end.
 inline constexpr time::duration machine_drain_within = time::seconds(1);
 // How long the machine waits before it asks again when it had no memory for asking.
 inline constexpr time::duration machine_retry_pause = time::seconds(1);
-// How long after a router's answer that does not have the machine's address another router may
-// still have it: each waits half a second at most (RFC 4861 6.2.6).
-inline constexpr time::duration machine_routers_within = time::seconds(1);
 
 inline const machine_config& valid_or_thrown(const machine_config& config) {
   if (const auto refused = config.refused())
@@ -149,8 +147,10 @@ void machine<Card>::start() {
     phase_ = phase::idle;
     throw;
   }
-  if (again) // nobody has looked at the cable since the last time
+  if (again) { // nobody has looked at the cable since the last time
+    stack_.look_at_link(false, link_);
     forget_network();
+  }
 }
 
 template <machine_card Card>
@@ -195,6 +195,7 @@ task<void> machine<Card>::watch() {
       ended_all_ = true;
       forget_network();
     }
+    stack_.look_at_link(cable_, link_);
     look_at_confirmation();
     (void)co_await loop_->sleep_for(io::link_look_period, nudge_->token());
   }
@@ -234,15 +235,13 @@ void machine<Card>::cable_moved(bool in) noexcept {
   had_six_ = !six_.now().address.is_any();
   leases_before_ = four_.leases();
   told_before_ = stack_.ipv6_stats()->router_advertisements;
-  router_spoke_ = false;
-  routers_until_ = now + detail::machine_confirm_within;
-  confirm_until_ = routers_until_;
+  confirm_until_ = now + detail::machine_confirm_within;
   if (had_four_)
     four_.cable_back();
   else
     four_.cable_in();
   six_.cable_back();
-  stack_.ask_routers_again(detail::machine_confirm_within);
+  stack_.ask_routers_again(detail::machine_confirm_within, link_);
 }
 
 // The machine is in another network, or may be: what it had from the last one goes, with not a
@@ -255,7 +254,7 @@ void machine<Card>::forget_network() noexcept {
   stack_.configure({});
   if (const address_state6 six = six_.now(); six.from_server)
     stack_.remove_ipv6_address(six.address);
-  stack_.ask_routers_again({});
+  stack_.ask_routers_again({}, link_);
   four_.cable_in();
   six_.cable_in();
   asking_since_ = loop_->now();
@@ -279,26 +278,26 @@ void machine<Card>::look_at_confirmation() noexcept {
   else if (lost || loop_->now() >= *confirm_until_)
     forget_network();
 }
-// The same with an IPv6 address alone, which holds if a router has told of it again, or is a
-// server's and a router has spoken. The stack has shortened the time of all that they told before.
+// The same with an IPv6 address alone: the network stays if a router tells of a prefix, or if the
+// address is a server's and a router speaks at all. A router that tells of no prefix says nothing
+// about the others. The stack has shortened the time of all that they told before.
 template <machine_card Card>
 void machine<Card>::look_at_routers() noexcept {
-  const time::instant now = loop_->now();
-  if (const auto told = stack_.ipv6_stats()->router_advertisements; told != told_before_) {
-    told_before_ = told;
-    router_spoke_ = true;
-    confirm_until_ = std::min(*confirm_until_, now + detail::machine_routers_within);
-  }
-  if (now < *confirm_until_)
-    return;
-  bool holds = !had_six_, from_router = false;
+  bool told = false, from_router = false;
   for (const v6::address_slot& each : stack_.ipv6_addresses())
     if (each.state != v6::address_state::unused && each.autoconfigured) {
       from_router = true;
-      holds |= each.valid_until > routers_until_;
+      told |= each.valid_until > link_.known_until;
     }
+  if (told) { // what is not told again meanwhile ends with its time
+    confirm_until_.reset();
+    return;
+  }
+  if (loop_->now() < *confirm_until_)
+    return;
   confirm_until_.reset();
-  if (!holds && (from_router || !router_spoke_ || !six_.now().from_server))
+  const bool spoke = stack_.ipv6_stats()->router_advertisements != told_before_;
+  if (had_six_ && (from_router || !spoke || !six_.now().from_server))
     forget_network();
 }
 
@@ -398,13 +397,15 @@ task<bool> machine<Card>::until(needed what, io::cancel_token stop, io::ipv6_add
                            : to.is_v4_mapped()    ? needed::ipv4
                                                   : needed::ipv6;
   const time::instant patient_until = loop_->now() + config_.patience;
-  while (!stop.requested()) {
-    if (phase_ != phase::working || has(what, to))
+  for (bool waited = false; !stop.requested(); waited = true) {
+    if (phase_ == phase::working && has(what, to))
       co_return true;
     // To itself it needs no cable, only its own address there, which is checked for a second.
     const bool to_itself = what == needed::way_to && is_own(to);
-    if ((given_up_on_cable() && !to_itself) || loop_->now() >= patient_until ||
-        (own_address() && !may_come(asked_for)))
+    const bool in_vain = phase_ != phase::working || (given_up_on_cable() && !to_itself) ||
+                         loop_->now() >= patient_until || (own_address() && !may_come(asked_for));
+    // Never at once: who tries again as soon as it fails would let nothing else run.
+    if (in_vain && waited)
       co_return true;
     (void)co_await loop_->sleep_for(detail::machine_look_period, stop);
   }

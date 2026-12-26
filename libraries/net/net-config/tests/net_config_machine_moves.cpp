@@ -135,12 +135,15 @@ TEST_CASE("machine: carried to another network, its IPv6 connections end and its
 }
 
 namespace {
-// The DHCPv6 server falls silent while the cable is out for two seconds; with `router_stays` the
-// router speaks when it is back. Whether the machine has its address 15 s later.
-task<bool> keeps_server_address(office_with_lab& in, bool router_stays) {
-  co_await has_addresses(in.net, false);
+// Both DHCP servers fall silent while the cable is out for two seconds; with `router_stays` the
+// router speaks when it is back. Whether the machine has an address 15 s later; with `four` it
+// had an IPv4 one too.
+task<bool> keeps_server_address(office_with_lab& in, bool router_stays, bool four) {
+  co_await has_addresses(in.net, four);
+  CHECK(in.net.ipv6().now().from_server);
   in.net.card().unplug();
   in.office.dhcp6.now = manner::silent;
+  in.office.dhcp.now = manner::silent;
   if (!router_stays)
     in.office.router6 = router::none;
   co_await pause(in.net, 2_s);
@@ -158,8 +161,16 @@ TEST_CASE("machine: after a short pull, a DHCPv6 server's address goes where no 
     in.office.router6 = router::managed;
     in.office.dhcp.now = manner::silent;
     const bool has =
-        net::run(in.net, [&](auto&) { return keeps_server_address(in, router_stays); });
+        net::run(in.net, [&](auto&) { return keeps_server_address(in, router_stays, false); });
     CHECK_EQ(has, router_stays);
+  }
+}
+
+TEST_CASE("machine: a DHCPv6 server's address goes with the IPv4 one that nobody confirms") {
+  for (const bool router_stays : {true, false}) {
+    office_with_lab in;
+    in.office.router6 = router::managed;
+    CHECK(!net::run(in.net, [&](auto&) { return keeps_server_address(in, router_stays, true); }));
   }
 }
 
@@ -206,10 +217,15 @@ task<void> chatters(machine_type& net, const bool& over) {
   auto socket = net.bind({{}, 6000});
   std::array<std::byte, 1> room{std::byte{'!'}};
   while (!over) {
-    try {
-      (void)co_await socket.send_to(got_again(room, 1), {lab.address(), 9});
-      (void)co_await socket.send_to(got_again(room, 1), {lab6_address, 9});
-    } catch (const failure&) {
+    // Several turns of the loop at one time: also the one between a look at the card and what
+    // comes of it.
+    for (int turn = 0; turn < 4; ++turn) {
+      try {
+        (void)co_await socket.send_to(got_again(room, 1), {lab.address(), 9});
+        (void)co_await socket.send_to(got_again(room, 1), {lab6_address, 9});
+      } catch (const failure&) {
+      }
+      co_await net.loop().yield();
     }
     (void)co_await net.loop().sleep_for(500_us);
   }
@@ -225,7 +241,7 @@ task<last_network> chatters_elsewhere(office_with_lab& in, time::duration out, b
                     .six = net.ipv6().now().address,
                     .back = {}};
   net.loop().spawn(chatters(net, over));
-  co_await pause(net, 5_s);
+  co_await pause(net, 5030_ms); // between two looks at the card
   net.card().unplug();
   in.office.router6 = router::none;
   co_await pause(net, 1_s);
@@ -240,7 +256,9 @@ task<last_network> chatters_elsewhere(office_with_lab& in, time::duration out, b
 } // namespace
 
 TEST_CASE("machine: after a long time without the cable, nothing goes out under an old address") {
-  for (const auto out : {10100_ms, 20000_ms}) {
+  // The first ends before the machine has looked again: one look sees that the time is over and
+  // that the cable is back.
+  for (const auto out : {10010_ms, 10100_ms, 20000_ms}) {
     office_with_lab in;
     in.with_router();
     listener hears(in);
@@ -462,6 +480,8 @@ TEST_CASE("machine: it leaves within ten seconds, whatever others say meanwhile"
       std::printf("seed %d: %.1f s\n", static_cast<int>(seed), took);
     longest = std::max(longest, took);
     CHECK(in.net.has_left());
+    CHECK_EQ(in.net.loop().armed_timers(), 0u);
+    CHECK(in.board.told().empty());
   }
   CHECK(longest < 10);
 }
@@ -475,6 +495,8 @@ task<void> works_later(machine_type& net, time::duration wait, std::optional<end
 task<time::instant> leaves_one_behind(machine_type& net, time::duration wait,
                                       std::optional<ending>& told) {
   start_detached(works_later(net, wait, told));
+  if (wait > 60_s) // a second one that sleeps, for run() waits for no number of them
+    start_detached(pause(net, wait));
   while (!net.own_address())
     co_await pause(net, 100_ms);
   co_return net.loop().now();

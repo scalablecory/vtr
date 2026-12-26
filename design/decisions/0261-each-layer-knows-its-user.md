@@ -264,7 +264,20 @@ ends, on a made-up network as on a real one.
     what was told holds that long unless a router repeats it, and with zero it is
     forgotten at once. Two calls, or RFC 6059's probing of the old routers, would have
     been the alternatives; one call needs no state in the stack and leaves the forgetting
-    to the lifetimes that it has.
+    to the lifetimes that it has. A router that tells of no prefix decides nothing: ours
+    may answer 3.5 s after a question (RFC 4861 6.2.6), so the machine waits its ten
+    seconds. To take the first answer for all was the alternative, and cost every
+    connection where two routers are.
+  - *The stack is told of each look at the cable* (`look_at_link`). An address that was
+    checked with the cable out was used though somebody had it, against RFC 4862 (5.4).
+    What the watch needs to remember lies with the machine (`v6::link_watch`), so that a
+    program without one has no byte more. To drop the frames alone, and repeat the checks
+    at the return, was the alternative: a check could end between the two.
+  - *A connect that is refused lets one look pass first*, 20 ms. A task that tries again
+    at once would else stand still in time with everybody else.
+  - *At its end `run` says when a detached task still sleeps*, through the board's `tell`.
+    A panic was the alternative; nobody can tell a task that uses the network from one
+    that blinks a lamp.
   - *`run` returns within ten seconds of the program's end*, and waits for nobody who was
     not spawned on its loop. A timer of a detached task cannot be told from the machine's
     own, and one that sleeps for a day would hold the program for a day. Who wants to be

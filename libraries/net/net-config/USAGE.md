@@ -126,7 +126,8 @@ for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
 - **`net::run` starts the network, runs your program and ends the network:** open
   connections get a second for their last bytes, and the server gets its address back. It
   waits for what you start with `on.loop().spawn`, and not for a coroutine that you let go
-  with `vtr::start_detached`: that one is told `not_running` afterwards.
+  with `vtr::start_detached`: that one is told `not_running` afterwards, and the network
+  must still be there for it to ask.
 - **Where is it allocating?** The memory comes in pages, as they are needed. On the PC of
   that example the network rests in 812 KiB, of which the card's receive buffers are 512.
   A report takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and

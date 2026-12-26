@@ -552,11 +552,11 @@ public:
   // is told, for IPv6 in announce_ipv6(), which follows. dhcp::client::set_mac comes first.
   void set_mac(io::mac_address mac) noexcept;
   void announce_ipv6() noexcept;
-  // Ends all connections (`connection_aborted`), IPv6 too: for a machine that left its network.
+  // For a machine that sees its cable (README, "Addresses that end"): ends all connections
+  // (`connection_aborted`); is told of each look at the cable; asks the routers when it is back.
   void end_connections() noexcept;
-  // The cable was out: asks the routers again, and forgets after `known_for` what none of them
-  // repeats, addresses too. With zero at once, and checks its own addresses again (RFC 4862 5.4).
-  void ask_routers_again(time::duration known_for) noexcept;
+  void look_at_link(bool in, v6::link_watch& kept) noexcept;
+  void ask_routers_again(time::duration known_for, v6::link_watch& kept) noexcept;
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
   [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
   [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
