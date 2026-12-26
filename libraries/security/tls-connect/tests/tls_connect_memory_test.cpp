@@ -61,7 +61,7 @@ task<std::string> try_it(net::system_network& net, tls::connect_options options,
 
 // How many bytes of a block are not zero, before its end and after it.
 task<std::pair<std::size_t, std::size_t>> left_behind(net::system_network& net) {
-  using block = tls::detail::secure_block<uring::tcp6_stream>;
+  using block = tls::detail::secure_block<stream_type>;
   credentials theirs;
   auto door = net.listen({loopback, 0});
   auto to = co_await net.connect({loopback, door.local_endpoint().port()});
