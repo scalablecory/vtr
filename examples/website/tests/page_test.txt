@@ -1,9 +1,12 @@
 the letters are those of the address: true
 lines to choose: 15
 at first: Pause, answer: ""
-a line: screen.png, dimmed: true, rows left bright: 4, says HTTP/3: true, its size: true
+a line: screen.png, dimmed: true, rows left bright: 3, says HTTP/3: true, its size: true
 another: pressed: web::h2{},
 the same again: screen.gif, dimmed: false, answer: ""
+web::https{}: rows left bright: 4 | TLS handshake from a client: handshake, ALPN http/1.1 | HTTP a client GET /fail HTTP/1.1 TLS: threw: 500 | HTTP a client POST /items HTTP/1.1 TLS: 201 | NET HTTPS client a client: HTTP/1.1 · 2 requests…
+web::h2{}: rows left bright: 4 | TLS handshake from a client: handshake, ALPN h2 | HTTP a client GET /stability HTTP/2: 200 | HTTP a client GET /log HTTP/2: … | NET HTTPS client a client: HTTP/2 · 1 request…
+web::h3{}: rows left bright: 3 | TLS QUIC handshake from a client: handshake, ALPN h3 | HTTP a client GET /items/2 HTTP/3: 200 | HTTP a client GET /metrics HTTP/3: 200
 a line that the screen does not show: nothing is dimmed: true, says so: true
 Escape: screen.gif
 paused: screen.png, Play

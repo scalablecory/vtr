@@ -22,18 +22,17 @@ unseen = "Its work is done before the first row that this picture still has."
 ["web::https{}"]
 says = "The same routes over TLS 1.3 on port 443: handshake, record layer and ciphers, all from this project."
 parts = ["TLS", "Cryptography"]
-rows = '^TLS |HTTPS client'
-lanes = [1]
+rows = 'ALPN http/1\.1|HTTP/1\.1 TLS|HTTPS client .*HTTP/1\.1'
 
 ["web::h2{}"]
 says = "HTTP/2 beside HTTP/1.1 on the same port. The handlers do not know which one carried a request."
 parts = ["HTTP/2"]
-rows = 'HTTP/2'
+rows = 'ALPN h2|HTTP/2'
 
 ["web::h3{}"]
 says = "HTTP/3 over QUIC, on UDP port 443: the same routes once more."
 parts = ["QUIC", "HTTP/3"]
-rows = 'HTTP/3|QUIC'
+rows = 'ALPN h3|HTTP/3'
 
 ["web::ntp("]
 says = "Finds time servers, weighs them against each other and keeps the clock set. In this recording it moved the clock from the machine's battery-backed one to NTP's."
@@ -57,7 +56,7 @@ unseen = "Its probes and its announcement are done before the first row that thi
 ["web::ipv6{}"]
 says = "Takes an IPv6 address without asking a server, and listens on IPv4 and IPv6 alike."
 parts = ["Ethernet and IP"]
-rows = 'fe80::|AAAA'
+unseen = "It had its address before the first row that this picture still has."
 
 ["web::link_local{}"]
 says = "With no DHCP server to answer, picks an IPv4 address of its own after asking whether anybody has it."
@@ -71,10 +70,11 @@ rows = 'threw'
 ["web::event_log_levels{}"]
 says = "The server logs what it does, at a level for each subject. This line asks for more detail on NTP."
 parts = ["Event log"]
-rows = '^NTP .*(slewed|→)'
+rows = '^NTP .*(slewed|→ (unused|pending|unfit|outlier))'
 
 ["web::live_log{}"]
-says = "Streams that log to browsers as it happens. The two long bars are two clients that were reading it."
+says = "Streams that log to browsers as it happens. The long bar among the requests is a client that is reading it."
+rows = '/log'
 lanes = [0]
 
 ["web::zoned_display{"]

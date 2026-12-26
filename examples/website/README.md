@@ -55,8 +55,11 @@ the build says what and makes nothing.
 
 - **A new guide or board, or a changed one:** nothing to do.
 - **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
-- **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
-  refused; take another expression, or say why it is not seen.
+- **A new recording:** `tools/screenshots/screenshots.py --live-net --recording`. A line
+  of `lines.toml` whose rows are no longer on the last frame is refused; take another
+  expression, or say why it is not seen. The rows of `web::https{}`, `web::h2{}` and
+  `web::h3{}` are held to the requests that end the recording (`FINALE` in
+  `tools/screenshots/recording.py`).
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
 - **A new route in hello-web, or a changed one:** nothing to do. When the router
   takes routes apart in another way, `website_routes_test` fails and `routes.py` follows.
@@ -93,9 +96,10 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 ## Tests
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
-  license and one disclaimer; the same way between all pages, and the studio's way back;
-  the error page as the image sent it, to the byte; each kind of thing that is missing is
-  refused; the pictures' format.
+  license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
+  handshake, requests and connection on the screen, and nothing of the others; the same
+  way between all pages, and the studio's way back; the error page as the image sent it,
+  to the byte; each kind of thing that is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
