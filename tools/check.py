@@ -18,9 +18,11 @@
                                                      check-spec on the mutation specs they touch,
                                                      tools/lint/py_lint.py on changed .py files
   tools/check.py gate  [--no-fix] [--only STEP[,STEP]] [--standalone] [--slowest N]
-                       [--again] [-k] COMPONENT[,COMPONENT...]
+                       [--again] [--yes] [-k] COMPONENT[,COMPONENT...]
                                                      all new-library gates for each component
-                                                     (lint, deps and the link probe once)
+                                                     (lint, deps and the link probe once); one
+                                                     that likely takes over 20 minutes needs
+                                                     --yes, or fewer components
   tools/check.py gate  --changed                     for an open batch: the gates of what the
                                                      branch changed, as far as it reaches
   tools/check.py precheck COMPONENT[,COMPONENT...]   before a gate: the checks without a test
@@ -1856,6 +1858,8 @@ def main():
                         "what its configure reads, changed since main's merge base")
     g.add_argument('--again', action='store_true',
                    help='run the tests of a component even when they passed on these same files')
+    g.add_argument('--yes', action='store_true',
+                   help='run also when the estimate is over the 20 minutes for the end of a batch')
     pre = sub.add_parser('precheck', help='before a gate, in about a minute: the checks '
                          'that need no test')
     pre.add_argument('component', help='directory name; several separated by commas')
