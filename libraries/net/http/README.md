@@ -127,28 +127,29 @@ between two per request:
   `response::forward()` sends
   a detached buffer as the body without a copy, in one send with its head when the head
   fits in front of it (the room its request head left) or the body behind the head.
-- **Buffered and awaited**, `operator()(const request&, response&)` returning an
-  awaitable (`awaited_result`): the request as the buffered kind has it, the awaitable
-  awaited from one call site (`respond_awaited`), the response held in its buffer until
-  then and sent as the buffered kind's (decision 0102). `request::stop()` is the
-  connection's stop joined with the peer's drop, for what the handler awaits: while the
-  awaitable of a request without a body is pending, the connection reads its buffer's
-  spare room (`watch_peer`, one frame from the connection's allocator), and the peer's
-  end of stream or a failed read requests the stop; data (a pipelined request) ends the
-  watch and is kept for the next request; `detach()` is refused meanwhile. A request with
-  a body is not watched (a failed read would give its buffer, and the body, back).
-  `request::with_arena` gives a router the request over an arena of its own for a
-  handler frame (`web`'s coroutine routes that bind the request). `web::router` with a coroutine route is one;
+- **Buffered and awaited**, `operator()(const request&, response&)` returning an awaitable
+  (`awaited_result`): the request as the buffered kind has it, the awaitable awaited from
+  one call site (`respond_awaited`), the response held in its buffer until then and sent
+  as the buffered kind's (decision 0102). `request::stop()` is the connection's stop
+  joined with the peer's drop, for what the handler awaits: while the awaitable of a
+  request without a body is pending, the connection reads its buffer's spare room
+  (`watch_peer`, one frame from the connection's allocator), and the peer's end of stream
+  or a failed read requests the stop; data (a pipelined request) ends the watch and is
+  kept for the next request; `detach()` is refused meanwhile. A request with a body is not
+  watched (a failed read would give its buffer, and the body, back). `request::with_arena`
+  gives a router the request over an arena of its own for a handler frame (`web`'s
+  coroutine routes that bind the request). `web::router` with a coroutine route is one;
   its handler frames live in the request's arena. A `vtr::task` returned here is held by
-  the connection until it completes, never elided into its frame.
-  A **pulling** awaited handler (`pulling_handler`: `static constexpr bool pulls_body =
-  true`) is called once the head is read, before its body: `request::streamed_body()`
-  (`body_stream`, a type-erased reader with the streaming kind's `read()`) pulls the
-  body from the connection buffer, so it need not fit; `body` is empty. What the handler
-  leaves unread is drained after it (a client still waiting for `100 Continue` gets
-  `Connection: close` instead), and a body that fails (408, 400, 413; or the peer gone:
-  no answer) is answered by its status instead of the handler's response. `web`'s router
-  is one when a route reads a body; http2's server takes the same handler.
+  the connection until it completes, never elided into its frame. A **pulling** awaited
+  handler (`pulling_handler`: `static constexpr bool pulls_body = true`) is called once
+  the head is read, before its body: `request::streamed_body()` (`body_stream`, a
+  type-erased reader with the streaming kind's `read()`) pulls the body from the
+  connection buffer, so it need not fit; `body` is empty. What the handler leaves unread
+  is drained after it (a client still waiting for `100 Continue` gets `Connection: close`
+  instead), and a body that fails (408, 400, 413, and 400 for one the client closed before
+  its end, over a throw's 500 too; or the peer gone: no answer) is answered by its status
+  instead of the handler's response. `web`'s router is one when a route reads a body;
+  http2's server takes the same handler.
 - **Streaming**, `task<void> stream(const request_head&, auto& body, auto& out)`:
   `co_await body.read()` returns the next piece of the decoded body (borrowed until the
   next read; empty at the end, then `body.trailers()`), so bodies need not fit the buffer
@@ -159,13 +160,19 @@ between two per request:
   (the first one carries the head in its headroom when that fits: one send);
   `write_borrowed(span)` sends from the handler's memory, valid until it returns, what
   does not fit a response buffer (chunked: the size line, the bytes and the CR LF as one
-  gather write, `io::write_all_gather`, which is one send on a stream with
-  `write_gather` and three on one without). A response after which the connection closes goes out with the write
-  option `flush_and_shutdown_write` on its last send (decision 0027: over TCP the FIN
-  rides on the last segment); a handler's `flush()` passes `write_option::flush` (sends
-  of full buffers do not); `http_test` counts the sends per response.
-  `100 Continue` goes out only when the handler first reads; an unread body is drained
-  (or the connection closed if the client still waits for 100).
+  gather write, `io::write_all_gather`, which is one send on a stream with `write_gather`
+  and three on one without). A response after which the connection closes goes out with
+  the write option `flush_and_shutdown_write` on its last send (decision 0027: over TCP
+  the FIN rides on the last segment); a handler's `flush()` passes `write_option::flush`
+  (sends of full buffers do not); `http_test` counts the sends per response.
+  `100 Continue` goes out only when the handler first reads; an unread body is drained (or
+  the connection closed if the client still waits for 100). A body that fails (408, 413,
+  431, 400 for one the client closed before its end, 503; or the peer gone: no answer),
+  under the handler or in that drain, gives the response up at once (`out`'s writes,
+  flushes and finish return false and send nothing): the failure's status answers if
+  nothing of the response went out, else the connection closes with it cut short, so a
+  body not received whole is never answered with the handler's success (RFC 9112 section
+  8). The status of a client gone before the body's end stands over a handler's throw.
   `out.stop()` is the token a handler waiting on a source of its own awaits with: the
   server's stop, and for a mixed handler's request (below) the peer's drop too.
 - **Mixed** (`mixed_handler`, decision 0117 item 1): an awaited handler that also has
@@ -432,12 +439,6 @@ compile-time choice: a server whose handler has none carries no code for it.
   request has already arrived, that close resets the connection (RFC 9293 3.10.4), and a
   client may report the reset rather than the 503. (Found by the phase 6c review; the
   option since 2026-12-08. The web app uses 2.)
-- **A body that the client ends early gets the handler's answer.** When a client closes
-  its side of the connection before the end of a body it declared (a Content-Length, or
-  chunks without the last one), the body's `read()` fails with `connection_reset`, and the
-  server sends what the streaming handler wrote: an empty 200 when the handler stopped at
-  the failure. The client, still reading, can take that for success. A handler that must
-  not answer a cut upload with success sets `out.status` itself.
 - **A slow reader of a streamed response is bounded per buffer only.** Each send has its
   own `write_timeout`, and nothing bounds the whole response: a client that takes a buffer
   just inside each timeout holds its connection and its handler for as long as the
@@ -468,7 +469,8 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
   `http_request_parser_test`); the SIMD scans against the portable ones (`http_scan_test`).
 - The server over simulated streams, by handler kind: buffered, awaited, pulling, mixed
   (11 cases of `http_mixed_test`) and streaming, bodies past one buffer (9 cases of
-  `http_bodies_test`), arenas and budgets, handler failures and refused frames.
+  `http_bodies_test`), bodies the client ends early (9 cases of `http_cut_test`), arenas
+  and budgets, handler failures and refused frames.
 - The client and `pipelined_client` over scripted streams and the simulator.
 - Coroutine frames against `tests/frames.json` and `tests/frames_awaited.json`.
 - Real peers: curl, Python and raw pipelining (`http_interop`), nginx and Python's

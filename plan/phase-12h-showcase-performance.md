@@ -1686,6 +1686,49 @@ correctness objective are not in dispute. No held check is a pass or waiver.
         of the later commits cost what, and recover what a request that uses none of
         them pays.
 
+## TechEmpower's benchmarks (the owner, 2026-12-25)
+
+"add to the plan for m6: techempower benchmarks". The rest of this section is Claude's
+reading.
+
+The project ended on 2026-03-24: its repository is archived, so nothing can be handed in
+and no new round will come. Its tests are still the comparison that readers know, so vtr
+runs them itself, under the project's own rules, beside a few of the best entries of the
+archive on the same machine. Sources, read 2026-12-25: the archive's
+[test rules](https://github.com/TechEmpower/FrameworkBenchmarks/wiki/Project-Information-Framework-Tests-Overview)
+and [the notice of its end](https://github.com/TechEmpower/FrameworkBenchmarks/issues/10932).
+The rules were read in part: the databases allowed, `wrk`'s command line, a run's length
+and the last round's hardware are not in what was read. The first item settles them.
+
+- [ ] The rules on record: a research note with every rule quoted, the archive's revision
+      and its checker of answers, and which entries run beside vtr. They are third-party
+      programs for development only, so a decision record; installs wait for the owner.
+- [ ] One application in `examples/`, on the framework as any user would write it, for
+      every host: Linux sockets, the native stack and an image. A server tuned for the
+      test alone would show nothing about vtr. Its twin and its answers' checks run in
+      ctest.
+  - [ ] `/plaintext`: "Hello, World!", pipelined, at 256 to 16,384 connections. The rules
+        ask that the whole response is composed for each request: check that a prepared
+        head is allowed before it is used here.
+  - [ ] `/json`: one object made and serialized for each request.
+- [ ] The tests with a database: `/db`, `/queries` (1 to 500 rows, a query for each),
+      `/updates`, `/fortunes` (sorted and escaped by the server, UTF-8) and
+      `/cached-queries`.
+  - [ ] A client for a database, a library of its own: none is written or planned. Likely
+        PostgreSQL's protocol, whose rules on pipelining the tests spell out. A decision
+        record first, then the new-library gates, its parser fuzzed. It is by far the
+        largest part. The alternative is to close M6 with the two tests above and leave
+        this for M18's storage; the lead decides that when the record has its size.
+  - [ ] What the application still needs from `web`: HTML from a template with its text
+        escaped, a list that grows, a cache that evicts. Look for what is there first.
+- [ ] The numbers, by the `measure` skill: requests a second and latency for each test and
+      connection count, for vtr and the entries beside it, with the machine, the load and
+      both command lines. The load generator on its own cores, and on its own machine
+      where there is one, since on one machine it takes from what it measures. Published as
+      vtr's own runs of the tests, never as a TechEmpower result.
+- [ ] Each test where vtr is behind an entry: why, by a profile, and an item here for what
+      can be won.
+
 ## From M5 (the owner, 2026-12-22)
 
 M5 leftovers that neither block the dashboard nor add a feature, moved word for word.

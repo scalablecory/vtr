@@ -147,12 +147,27 @@ bool connection::queue_reset(std::uint32_t id, error_code e) noexcept {
 
 event connection::stream_fail(std::uint32_t id, error_code e) noexcept {
   ++stats_->stream_errors;
-  if (stream_slot* s = slot(id))
+  // MadeYouReset (CVE-2025-8671): a reset the peer's frame makes us send on a stream it
+  // opened whose response has not ended (open, or half closed by the peer) spends
+  // reset_budget as the peer's own reset does, so that the requests it has us start and
+  // abandon stay bounded whoever sends the RST_STREAM.
+  bool spends = false;
+  if (stream_slot* s = slot(id)) {
+    spends = cfg_->side == role::server &&
+             (s->state == stream_state::open || s->state == stream_state::half_closed_remote);
     *s = {};
+  }
   remember_reset(id);
   if (!queue_reset(id, e)) {
     ++stats_->reset_floods;
     return fail(error_code::enhance_your_calm);
+  }
+  if (spends) {
+    if (reset_left_ == 0) {
+      ++stats_->rapid_resets;
+      return fail(error_code::enhance_your_calm);
+    }
+    --reset_left_;
   }
   event ev;
   ev.kind = event_kind::stream_error;

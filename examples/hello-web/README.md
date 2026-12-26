@@ -146,7 +146,9 @@ a whole-request deadline, the host's HTTP/1.1 head and body timeouts together
 (`http2::server_config::request_timeout`, which the host sets from them): the showcase
 serves anyone on its network, and without it a client that keeps one POST open with a
 frame before each read timeout would hold a request buffer for as long as it likes, which
-an HTTP/1.1 client cannot. With no credentials the
+an HTTP/1.1 client cannot. A response waiting for window has a deadline too, the host's
+HTTP/1.1 write timeout (`window_timeout`): a client that never reopens a stream's window
+has it reset rather than holding the response's buffers. With no credentials the
 host makes a key from its entropy and a self-signed certificate at start naming
 `vtr.local` (`web::mdns`), its IPv4 address and, with `web::ipv6`, its usable IPv6
 addresses, reissued on the same key for each lease and each change of the IPv6 addresses
