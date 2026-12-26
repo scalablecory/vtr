@@ -100,7 +100,8 @@ examples.append("For example ");
 const { before, after } = varied[0].dataset;
 const twice = fixed.filter((row) => /^[A-Z]+$/.test(deciders(row)[0])).slice(0, 1).map((row) => row.dataset.path);
 for (const path of [input.value, ...twice, `${before}42${after}`]) {
-  const button = mark("button", path);
+  const button = document.createElement("button");
+  button.textContent = path;
   button.type = "button";
   button.addEventListener("click", () => {
     input.value = path;

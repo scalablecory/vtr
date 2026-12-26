@@ -341,5 +341,6 @@
  {"file": "examples/website/page/contour.css", "from": "#red { translate: -100%;", "to": "#red { translate: -50%;", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "on a small telephone the last lamp stands beyond the knob's end"},
  {"file": "examples/website/page/site.css", "from": "@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }", "to": "", "test": "website_calm_test", "preset": "wasm", "why": "things glide for who asked for less motion"},
  {"file": "examples/website/page/recording.js", "from": "let paused = calm.matches;", "to": "let paused = false;", "test": "website_calm_test", "preset": "wasm", "why": "the recording plays by itself for who asked for less motion"},
- {"file": "examples/website/page/hello-web.js", "from": "screen.calm ? \"auto\" : \"smooth\"", "to": "\"smooth\"", "test": "website_calm_test", "preset": "wasm", "why": "the page glides to a chosen line's screen for who asked for less motion"}
+ {"file": "examples/website/page/hello-web.js", "from": "screen.calm ? \"auto\" : \"smooth\"", "to": "\"smooth\"", "test": "website_calm_test", "preset": "wasm", "why": "the page glides to a chosen line's screen for who asked for less motion"},
+ {"file": "examples/website/page/hello-web.js", "from": "  button.setAttribute(\"aria-label\", button.textContent.trim().replace(/\\s+/g, \" \"));\n", "to": "", "test": "website_keys_test", "preset": "wasm", "why": "a screen reader gets the lines of the program with spaces inside of their names"}
 ]

@@ -58,6 +58,8 @@ for (const text of document.querySelectorAll(".option")) {
   button.append(...text.childNodes);
   Object.assign(button.dataset, text.dataset);
   button.setAttribute("aria-pressed", "false");
+  // A browser reads the places where a name may break as spaces.
+  button.setAttribute("aria-label", button.textContent.trim().replace(/\s+/g, " "));
   button.addEventListener("click", () => choose(button));
   text.replaceWith(button);
   // The words of all lines lie over each other, unseen: there is always room for the longest.
