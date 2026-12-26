@@ -132,10 +132,17 @@ void install_signals();
 // the standard streams, the signalfd, the mDNS, NTP and resolver sockets and the event
 // log's output, with room to spare.
 inline constexpr unsigned descriptor_reserve = 64;
+// The descriptors `connections` take: the connections, the two served listeners, each
+// listener's multishot accept queue (it holds up to `connections` the server has not taken
+// yet, and one more while it closes an overflow: uring/multishot.hpp, its test "a queue of
+// `limit` connections needs `limit` descriptors"), and descriptor_reserve.
+constexpr unsigned long long descriptors_needed(unsigned connections) noexcept {
+  return 2ull + descriptor_reserve + connections + 2 * (connections + 1ull);
+}
 // Makes EMFILE unreachable by configuration (decision 0124): raises RLIMIT_NOFILE's soft
 // limit to its hard limit, then exits the process (status 2, with a message naming
-// web::connection_limit) when the limit cannot hold `connections`, two listeners and
-// descriptor_reserve, so the connection limit's 503 answers before accept could fail.
+// web::connection_limit) when the limit cannot hold descriptors_needed(connections), so the
+// connection limit's 503 answers before accept could fail.
 void reserve_descriptors(unsigned connections) noexcept;
 // Cancels `stop` when SIGINT or SIGTERM arrives; when the read fails the signals are
 // unblocked, so they end the process the default way.

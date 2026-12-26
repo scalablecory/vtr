@@ -48,11 +48,11 @@ void reserve_descriptors(unsigned connections) noexcept {
     if (::setrlimit(RLIMIT_NOFILE, &raised) == 0) // the hard limit may be over nr_open
       limit = raised;
   }
-  const unsigned long long needed = 2ull + descriptor_reserve + connections;
+  const unsigned long long needed = descriptors_needed(connections);
   if (limit.rlim_cur != RLIM_INFINITY && limit.rlim_cur < needed) {
     std::fprintf(stderr,
-                 "web::connection_limit: %u connections need %llu descriptors (two listeners "
-                 "and %u more), and RLIMIT_NOFILE allows %llu\n",
+                 "web::connection_limit: %u connections need %llu descriptors (two listeners, "
+                 "their accept queues and %u more), and RLIMIT_NOFILE allows %llu\n",
                  connections, needed, descriptor_reserve,
                  static_cast<unsigned long long>(limit.rlim_cur));
     std::exit(2);

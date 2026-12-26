@@ -112,7 +112,9 @@ and closing the listener closes them. Its queue state lives on the heap (`new`, 
 listener can move with the request in the kernel), freed by the listener's close, or by
 the accept waiting then, once it resumes. A request no accept waits on when the listener
 closes is abandoned: its last completion frees the slot and closes any connection it
-brought.
+brought. The queue holds descriptors: a process that keeps EMFILE from accept by its
+RLIMIT_NOFILE counts `limit` of them for each multishot listener, and one more for the
+connection it closes as overflow (the Linux web host's `descriptors_needed`).
 
 A `tcp_exchange_stream`'s state is allocated with it and freed once the handle is gone
 and its last operation in the kernel ended; a write's bytes stay the writer's and are sent
