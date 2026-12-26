@@ -10,6 +10,11 @@ usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
                                         [--display WxH] [--interval S] [--page-width PX]
                                         [--dashboard-width PX] [--dashboard-wait S]
                                         [--live-net | --live-ntp | --lan-tap IFACE]
+                                        [--recording]
+
+--recording takes the event log alone (the GIF, its last frame and the JSON files), for a
+machine without Playwright's Chromium: docs/README.md keeps the lines of the other
+pictures and says of which run they are.
 
 README/showcase captures use --live-net (live_net.py): one boot on QEMU's user-mode
 network, NAT through the host's own connection, with host forwards for the driven HTTP/1.1,
@@ -38,33 +43,35 @@ takes the set in a quiet window, `measure` skill): the request times on the log 
 so a run under load shows them slow and uneven. docs/README.md records the load at the start and the
 end. --unlocked takes a draft without the lock, and docs/README.md says so: such a set is for
 looking at, not for committing. Then in an unprivileged network namespace (the lab of
-examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org,
-and as time.home.arpa at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for
-it, and netem's LAB_DELAY_MS on the link) or on the live mode's network, it boots it
-under QEMU with `VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's web::zoned_display
-at scale 1, its waterfall and three zones with room for a dozen lines in the Web zone; an image with
-text_grid's log there has 50 rows). The live log's /log stream is held open through the traffic
-(HeldStream), an operation in flight beside the requests. From the display's first picture it takes
-a QMP screendump every --interval seconds (0.25) during TRAFFIC, every --boot-interval (0.75)
-before it and every --settle-interval (4) after it, while NTP converges (pacing: MAX_GIF_BYTES
-holds about 50 frames). It waits for NTP's first adjustment, logged as the
-clock moving from the RTC's time to NTP's (by a step or a slew: QEMU's RTC follows the host's clock,
-so it is usually a slew). It then drives TRAFFIC; live modes wait for distinct-server queries and
-ensemble acquisition and refinement after the HTTP requests, before taking their final pictures.
-TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on port 443 alternating, the HTTP/2 requests on one
-connection (one handshake line, then its requests), with HTTP/3 GETs on UDP 443 among them
-(aioquic's client, examples/hello-web/tests/h3_client.py, a QUIC connection a step; without
-aioquic's Python a run whose traffic has HTTP/3 steps refuses before booting, http3_interpreter),
-JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then, the console quiet, the last
-screendump; and each failing route's page (fetched as text/html during the traffic) rendered by
-headless Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at
---page-width pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless
-Chromium (driven over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the
-page's script has filled each panel (PANELS: the clock, the NTP sources, both stability charts, the
-server panel, the operations' zones and LOG_LINES lines of the log over SSE; up to --dashboard-wait
-seconds, 360: the charts need regularly spaced phase measurements), then DASHBOARD_TRAFFIC driven
-until the server panel and the log show it, and the page taken whole. Any script exception, console
-error, failed request or status of 400 or more on the page fails the run, naming each.
+examples/hello-web/tests/hello_qemu_test.py: dnsmasq's lease and DNS, chronyd as pool.ntp.org, and
+as time.home.arpa at a second address, LOCAL_NTP_ADDR, so the log has no DNS failure for it, and
+netem's LAB_DELAY_MS on the link) or on the live mode's network, it boots it under QEMU with
+`VGA,xres=W,yres=H` (--display, 1280x800 by default: hello.cpp's web::zoned_display at scale 1, its
+waterfall and three zones with room for a dozen lines in the Web zone; an image with text_grid's log
+there has 50 rows). The live log's /log stream is held open through the traffic (HeldStream), an
+operation in flight beside the requests. From the display's first picture it takes a QMP screendump
+every --interval seconds (0.25) during TRAFFIC, every --boot-interval (0.75) before it and every
+--settle-interval (4) after it, while NTP converges (pacing: MAX_GIF_BYTES holds about 50 frames).
+It waits for NTP's first adjustment, logged as the clock moving from the RTC's time to NTP's (by a
+step or a slew: QEMU's RTC follows the host's clock, so it is usually a slew). It then drives
+TRAFFIC; live modes wait for distinct-server queries and ensemble acquisition and refinement after
+the HTTP requests, before taking their final pictures. TRAFFIC is HTTP/1.1 on port 80 and HTTP/2 on
+port 443 alternating, the HTTP/2 requests on one connection (one handshake line, then its requests),
+with HTTP/3 GETs on UDP 443 among them (aioquic's client, examples/hello-web/tests/h3_client.py, a
+QUIC connection a step; without aioquic's Python a run whose traffic has HTTP/3 steps refuses before
+booting, http3_interpreter), JSON GETs and POSTs, a 404, a 400 and the two failing routes. Then
+recording.py's FINALE: a few requests of every kind, HTTP/1.1 over TLS among them, over new
+connections that stay open while, the console quiet, the last screendump is taken. A recording that
+shows a public address of the connection it was taken on is refused (recording.check_addresses).
+Then each failing route's page (fetched as text/html during the traffic) rendered by headless
+Chromium (Playwright's, in ~/.cache/ms-playwright) or else `firefox --headless` at --page-width
+pixels, cropped to its content. Last, the dashboard: GET / loaded live in headless Chromium (driven
+over its DevTools pipe, cdp.py) --dashboard-width pixels wide, waited on until the page's script has
+filled each panel (PANELS: the clock, the NTP sources, both stability charts, the server panel, the
+operations' zones and LOG_LINES lines of the log over SSE; up to --dashboard-wait seconds, 360: the
+charts need regularly spaced phase measurements), then DASHBOARD_TRAFFIC driven until the server
+panel and the log show it, and the page taken whole. Any script exception, console error, failed
+request or status of 400 or more on the page fails the run, naming each.
 
 The GIF is written by gif.py, exact (the screen's colors are its color table), each frame
 the rectangle that changed, played faster than the run took (PLAYBACK_SPEED during driven
@@ -78,7 +85,8 @@ to get oxipng); with none the run refuses before booting. Needs chronyd, dnsmasq
 QEMU (as hello_web_qemu does), and Playwright's headless Chromium shell for the dashboard. Its
 tests: tools/tests/test_screenshots.py, test_screenshots_png.py, test_screenshots_gif.py,
 test_screenshots_h2.py, test_screenshots_cdp.py, test_screenshots_dashboard.py,
-test_screenshots_live_ntp.py and test_screenshots_live_net.py (on fixtures; no QEMU run).
+test_screenshots_live_ntp.py, test_screenshots_live_net.py and test_screenshots_recording.py (on
+fixtures; no QEMU run).
 """
 import argparse
 import datetime
@@ -103,12 +111,13 @@ import self_signed_check  # noqa: E402
 import cdp  # noqa: E402
 import gif  # noqa: E402
 import clients  # noqa: E402
-from clients import HeldStream, Http1, Http2, Http3  # noqa: E402
+from clients import HeldStream, Http1, Http2, Http3, Https1  # noqa: E402
 import h3_fetch  # noqa: E402  (examples/hello-web/tests: aioquic's client, as hello_qemu_test)
 import png  # noqa: E402
 import importlib.util  # noqa: E402
 import live_net  # noqa: E402
 import live_ntp  # noqa: E402
+import recording  # noqa: E402
 
 # tools/perf/lock.py by path: its module name `lock` is too plain to put on sys.path.
 _LOCK_SPEC = importlib.util.spec_from_file_location(
@@ -191,7 +200,9 @@ SHOTS = [
      'the Time zone ten whole lines of NTP\'s queries and clock changes; three clients '
      'at once: HTTP/1.1, HTTP/2 on one TLS connection (one handshake, then its requests) '
      'and HTTP/3 over QUIC, JSON GETs and POSTs, a 404, a 400, and the two failing routes '
-     'with a cross. {network}'),
+     'with a cross. It ends with a few requests of each kind over new connections, '
+     'HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3, the connections and a live '
+     'log still open in the last frame. {network}'),
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
@@ -279,6 +290,8 @@ def parse_args(argv):
                     help='a draft without the measurement lock, said so in docs/README.md')
     ap.add_argument('--quick-png', action='store_true',
                     help='use balanced lossless PNG compression, still verifying every pixel')
+    ap.add_argument('--recording', action='store_true',
+                    help='the event log alone: no error pages, no dashboard, no browser')
     mode = ap.add_mutually_exclusive_group()
     mode.add_argument('--live-ntp', action='store_true',
                       help='real pool + time.home.arpa, bounded relays; opt-in capture mode')
@@ -291,17 +304,22 @@ def parse_args(argv):
 
 
 def drive(traffic, h1_request, h2_requests, h3_requests=None,
-          pause=lambda: time.sleep(STEP_PAUSE_S)):
-    """Runs TRAFFIC: h1_request(method, path, body) returns (status, body);
-    h2_requests([(method, path, body), ...]) and h3_requests (the same) return [status, ...].
+          pause=lambda: time.sleep(STEP_PAUSE_S), h1s_request=None, hold=None):
+    """Runs TRAFFIC: h1_request(method, path, body) returns (status, body), and h1s_request
+    the same over TLS; h2_requests([(method, path, body), ...]) and h3_requests (the same)
+    return [status, ...]; hold(path) opens an event stream, or raises.
     Each status is checked against the one wanted. {file: body} of the requests whose body
     is kept; a RuntimeError on the first status that is not the one wanted."""
     kept = {}
+    single = {'h1': h1_request, 'h1s': h1s_request}
     batches = {'h2': h2_requests, 'h3': h3_requests}
     for kind, what in traffic:
-        requests = [what] if kind == 'h1' else what
-        if kind == 'h1':
-            status, body = h1_request(*what[:3])
+        requests = [what] if kind in single else what
+        if kind == 'hold':
+            hold(what)
+            requests = got = []
+        elif kind in single:
+            status, body = single[kind](*what[:3])
             got = [status]
             if what[4]:
                 kept[what[4]] = body
@@ -365,12 +383,14 @@ def start_note(locked, load):
 def captions(shots, build, display, page_width, day, sizes, load, mode='fixture'):
     """docs/README.md: each picture named and captioned, with the build and run it came
     from, a caption's {network} the network of MODE (live_net.network). SIZES: {file:
-    bytes}; LOAD: the run's lock and load, as a phrase."""
+    bytes}; LOAD: the run's lock and load, as a phrase; PAGE_WIDTH None: no error pages."""
+    pages = '' if page_width is None else (
+        ', the error pages in a headless browser %d pixels wide' % page_width)
     lines = ['# hello-web screenshots', '',
              'Taken by `tools/screenshots/screenshots.py` (rerun it to retake them) on %s, '
-             'from hello_web on %s built at %s: the display at %dx%d under QEMU, the error '
-             'pages in a headless browser %d pixels wide; %s. Generated: do not edit by hand.'
-             % (day, PRESET, build, display[0], display[1], page_width, load), '']
+             'from hello_web on %s built at %s: the display at %dx%d under QEMU%s; %s. '
+             'Generated: do not edit by hand.'
+             % (day, PRESET, build, display[0], display[1], pages, load), '']
     for name, _, caption in shots:
         lines += ['- `%s` (%d bytes): %s' % (name, sizes[name], caption.replace(
             '{network}', live_net.network(mode, LAB_DELAY_MS)))]
@@ -474,6 +494,7 @@ class Recorder(threading.Thread):
         self.dump, self.tmp, self.interval = dump, tmp, interval
         self.frames = []
         self.done = threading.Event()
+        self.woken = threading.Event()  # set by pace and stop: a wait ends early
         self.failure = None
 
     def run(self):
@@ -486,18 +507,27 @@ class Recorder(threading.Thread):
                 self.failure = e
                 return
             self.frames.append((at, path))
-            self.done.wait(max(0.0, at + self.interval - time.monotonic()))
+            self.woken.wait(max(0.0, at + self.interval - time.monotonic()))
+            self.woken.clear()
+
+    def pace(self, interval):
+        """Takes one now, and from then on one every INTERVAL seconds."""
+        self.interval = interval
+        self.woken.set()
 
     def stop(self):
         self.done.set()
+        self.woken.set()
         self.join()
         if self.failure:
             raise RuntimeError('a screendump failed: %s' % self.failure)
 
 
-def frame_speeds(times, traffic, traffic_end=None):
-    """Traffic plays at PLAYBACK_SPEED; boot and later convergence at BOOT_SPEED."""
+def frame_speeds(times, traffic, traffic_end=None, finale=None):
+    """Traffic and all from FINALE on play at PLAYBACK_SPEED; boot and the convergence
+    between the two at BOOT_SPEED."""
     return [PLAYBACK_SPEED if t >= traffic and (traffic_end is None or t < traffic_end)
+            or finale is not None and t >= finale
             else BOOT_SPEED for t in times] + [PLAYBACK_SPEED]
 
 
@@ -580,11 +610,11 @@ def drive_before_ensemble(out, args, addr, secure, quic, port=80, recorder=None)
 
 def boot(args, tmp, shell, interpreter):
     """One boot of the image: its frames from the display's first picture through
-    TRAFFIC (its HTTP/3 steps run by INTERPRETER, aioquic's Python), the quiet screen's
-    last picture, the bodies kept and the dashboard's PNG
-    (taken by SHELL, the headless Chromium shell, as shoot_dashboard does), or None when the console
-    has no line for NTP's first adjustment (the move to NTP's time is in the pictures: boot
-    again)."""
+    TRAFFIC (its HTTP/3 steps run by INTERPRETER, aioquic's Python) and recording.FINALE, the
+    quiet screen's last picture, the bodies kept and the dashboard's PNG (taken by SHELL, the
+    headless Chromium shell, as shoot_dashboard does; not with SHELL None), or None when the
+    console has no line for NTP's first adjustment (the move to NTP's time is in the pictures:
+    boot again)."""
     out = qemu_run.output_file()
     display = 'VGA,xres=%d,yres=%d' % args.display
     command = lab.boot_command(args.image, 'x86_64', tmp, display)
@@ -624,6 +654,7 @@ def boot(args, tmp, shell, interpreter):
         quic = Http3(host, seen[1], interpreter, port=udp)
         kept, traffic, first_response, traffic_end, first_request = drive_before_ensemble(
             out, args, host, secure, quic, plain, recorder)
+        secure.close()  # its line in the Network zone ends before the last picture's begin
         timing = {'boot_to_first_request_s': first_request - boot_started,
                   'boot_to_first_response_s': first_response - boot_started,
                   'boot_to_ensemble_ready_s':
@@ -639,13 +670,21 @@ def boot(args, tmp, shell, interpreter):
             ended = time.monotonic()
             lab.monitor(tmp, 'screendump ' + ppm)
 
-        if qemu_run.screendump_when_quiet(lambda: lab.output(out), last_picture) is None:
-            raise RuntimeError('the console never went quiet for a screendump')
+        known = (seen[0], self_signed_check.fingerprint_of, tls)
+        finale = time.monotonic()
+        recorder.pace(pacing(args, 'traffic'))
+        with recording.finale(drive, Http1(host, plain), Https1(host, *known),
+                              Http2(host, *known), quic,
+                              lambda: time.sleep(recording.FINALE_PAUSE_S)):
+            if qemu_run.screendump_when_quiet(lambda: lab.output(out), last_picture) is None:
+                raise RuntimeError('the console never went quiet for a screendump')
         # The display is taken: the browser's own requests may scroll the log from here.
-        with cdp.Browser(shell, args.dashboard_width, 600, os.path.join(tmp, 'profile')) as page:
-            kept['dashboard'] = shoot_dashboard(
-                page, 'http://%s:%d/' % (host, plain), args.dashboard_width,
-                args.dashboard_wait, Http1(host, plain).request)
+        if shell is not None:
+            with cdp.Browser(shell, args.dashboard_width, 600,
+                             os.path.join(tmp, 'profile')) as page:
+                kept['dashboard'] = shoot_dashboard(
+                    page, 'http://%s:%d/' % (host, plain), args.dashboard_width,
+                    args.dashboard_wait, Http1(host, plain).request)
         if live(args):
             conn = http.client.HTTPConnection(host, plain, timeout=20)
             try:
@@ -663,8 +702,11 @@ def boot(args, tmp, shell, interpreter):
                 raise RuntimeError('live capture needs multiple contributing NTP sources')
             if args.live_net or args.live_ntp:
                 live_net.check_sources(kept['ntp'], args.resolved)
+            recording.check_addresses([lab.plain(out), json.dumps(kept['ntp'])],
+                                      recording.host_addresses())
         return {'kept': kept, 'frames': recorder.frames, 'end': ended, 'last': ppm,
-                'traffic': traffic, 'traffic_end': traffic_end, 'timing': timing}
+                'traffic': traffic, 'traffic_end': traffic_end, 'finale': finale,
+                'timing': timing}
     except (RuntimeError, OSError) as e:
         log = os.path.join(tmp, 'console.log')
         with open(log, 'w') as f:
@@ -712,7 +754,7 @@ def write_animation(run, path, log=print):
     times = [t for t, _ in run['frames']]
     skip = firmware_frames(pictures)
     pictures, times = pictures[skip:], times[skip:]
-    speeds = frame_speeds(times, run['traffic'], run.get('traffic_end'))
+    speeds = frame_speeds(times, run['traffic'], run.get('traffic_end'), run.get('finale'))
     delays = frame_delays(times, run['end'], LAST_FRAME_CS, speeds)
     colors, frames = animation_frames(pictures, delays, speeds, LAST_FRAME_CS)
     data = gif.encode(pictures[0][0], pictures[0][1], colors, frames)
@@ -754,12 +796,19 @@ def fixture_dns_records():
             '--host-record=%s,%s' % (live_net.LOCAL, LOCAL_NTP_ADDR)]
 
 
+def shots_of(args):
+    """The entries of SHOTS that a run with ARGS takes."""
+    return [shot for shot in SHOTS
+            if not args.recording or shot[1] in ('animation', 'display')]
+
+
 def take(args, optimizer):
     """Boots the image in the lab, or on the network ARGS name (--lan-tap, --live-net),
     again while the console lacks NTP's first adjustment (up to ATTEMPTS times, once in a
-    live mode), drives TRAFFIC and writes the pictures: {file: bytes}."""
-    make, shell = browser(), headless_shell()
-    if shell is None:
+    live mode), drives TRAFFIC and writes the pictures, or with --recording the event log's
+    alone: {file: bytes}."""
+    make, shell = (None, None) if args.recording else (browser(), headless_shell())
+    if shell is None and not args.recording:
         raise RuntimeError('no headless Chromium shell (the dashboard is driven over its '
                            'DevTools pipe): `npx playwright install chromium`')
     interpreter = http3_interpreter(TRAFFIC + DASHBOARD_TRAFFIC)
@@ -825,7 +874,7 @@ def take(args, optimizer):
             json.dump(audit, f, indent=2)
             f.write('\n')
     sizes = {}
-    for name, source, _ in SHOTS:
+    for name, source, _ in shots_of(args):
         target = os.path.join(args.out, name)
         if source == 'animation':
             sizes[name] = write_animation(run, target)
@@ -895,13 +944,18 @@ def main(argv=None):
     load = '%s and %.2f at the end' % (os.environ[LOAD_ENV], perf_lock.load())
     mode = ('live-net' if args.live_net else 'lan-tap' if args.lan_tap else
             'live-ntp' if args.live_ntp else 'fixture')
-    text = captions(SHOTS, os.environ['VTR_SHOTS_BUILD'], args.display, args.page_width, day,
+    text = captions(shots_of(args), os.environ['VTR_SHOTS_BUILD'], args.display,
+                    None if args.recording else args.page_width, day,
                     sizes, load, mode)
     text += ('\nCapture timing: [capture-timing.json](capture-timing.json) records '
              'real boot-to-first-request and response seconds; ensemble readiness '
              'is null outside live modes. These are separate from GIF playback times.\n')
     if live(args):
         text += live_net.capture_note(mode)
+    if args.recording:
+        with open(os.path.join(OUT, 'README.md')) as f:
+            text = recording.keep_others(text, f.read(),
+                                         [name for name, _, _ in SHOTS if name not in sizes])
     with open(os.path.join(args.out, 'README.md'), 'w') as f:
         f.write(text)
     print('screenshots: wrote %s' % ', '.join(os.path.join(args.out, n) for n in sizes))

@@ -216,6 +216,19 @@ class DriveTest(unittest.TestCase):
         kept = shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
         self.assertEqual(kept, {'fail.html': 'body of /fail'})
 
+    def test_requests_over_tls_and_a_held_stream_go_to_their_own_clients(self):
+        steps = [('h1', ('GET', '/', None, 200, None)),
+                 ('h1s', ('GET', '/s', None, 200, 'kept')), ('hold', '/log')]
+        fake, held = Recorder(steps[:2]), []
+        kept = shots.drive(
+            steps, fake.h1, None, None, lambda: held.append('pause'),
+            lambda method, path, body: (fake.status(path), 'over TLS'), held.append)
+        self.assertEqual(fake.calls, [('h1', 'GET', '/', None)])
+        self.assertEqual(kept, {'kept': 'over TLS'})
+        self.assertEqual(held, ['pause', 'pause', '/log', 'pause'])
+        with self.assertRaisesRegex(RuntimeError, 'h1s GET /s: 500, wanted 200'):
+            shots.drive(steps, fake.h1, None, None, lambda: None, lambda *_: (500, ''), None)
+
     def test_a_wrong_h1_status_stops_the_run(self):
         fake = Recorder(TRAFFIC, wrong={'/': 503})
         with self.assertRaisesRegex(RuntimeError, r"h1 GET /: 503, wanted 200"):
@@ -236,6 +249,69 @@ class DriveTest(unittest.TestCase):
         fake = Recorder(TRAFFIC, wrong={'/d': 200})
         with self.assertRaisesRegex(RuntimeError, r"h3 GET /d: 200, wanted 404"):
             shots.drive(TRAFFIC, fake.h1, fake.h2, fake.h3, pause=lambda: None)
+
+
+class TlsTest(unittest.TestCase):
+    """tls_socket and the clients on it, with the sockets and ssl's context faked."""
+
+    def setUp(self):
+        self.sock = mock.Mock()
+        self.sock.getpeercert.return_value = b'der'
+        self.sock.selected_alpn_protocol.side_effect = lambda: self.chosen
+        self.context = mock.Mock()
+        self.context.wrap_socket.return_value = self.sock
+        for name, value in (('SSLContext', mock.Mock(return_value=self.context)),):
+            patch = mock.patch.object(shots.clients.ssl, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+        patch = mock.patch.object(shots.clients.socket, 'create_connection')
+        self.connect = patch.start()
+        self.addCleanup(patch.stop)
+
+    def test_http1_over_tls_offers_only_its_own_protocol(self):
+        self.chosen = 'http/1.1'
+        client = shots.Https1('127.0.0.1', 'w', lambda der: 'w' if der == b'der' else 'x', 18443)
+        self.connect.assert_not_called()
+        self.sock.makefile.side_effect = lambda *_, **__: io.BytesIO(
+            b'HTTP/1.1 201 Created\r\nContent-Length: 2\r\n\r\nok')
+        for _ in range(2):
+            self.assertEqual(client.request('POST', '/items', {'name': 'x'}), (201, 'ok'))
+        self.connect.assert_called_once_with(('127.0.0.1', 18443), timeout=20)
+        self.context.set_alpn_protocols.assert_called_once_with(['http/1.1'])
+        self.assertIn(b'POST /items HTTP/1.1\r\n',
+                      b''.join(call.args[0] for call in self.sock.sendall.call_args_list))
+        client.close()
+        self.sock.close.assert_called_once_with()
+
+    def test_another_certificate_or_protocol_is_refused_and_closed(self):
+        for chosen, seen, why in (('h2', 'w', "ALPN chose 'h2', not http/1.1"),
+                                  (None, 'w', 'ALPN chose None'),
+                                  ('http/1.1', 'other', 'the certificate is other')):
+            with self.subTest(why):
+                self.chosen = chosen
+                self.sock.close.reset_mock()
+                with self.assertRaisesRegex(RuntimeError, why):
+                    shots.Https1('192.0.2.1', 'w', lambda der: seen).request('GET', '/', None)
+                self.sock.close.assert_called_once_with()
+
+    def test_a_held_http2_stream_stays_open_until_close(self):
+        self.chosen = 'h2'
+        h2 = shots.clients.h2
+        for block, refused in ((b'\x88', False), (b'\x8d', True)):  # 200, 404
+            self.sock.close.reset_mock()
+            self.sock.sendall.reset_mock()
+            self.sock.recv.side_effect = [h2.frame(h2.HEADERS, h2.END_HEADERS, 1, block)]
+            client = shots.Http2('192.0.2.1', 'w', lambda der: 'w')
+            client.close()  # not opened: nothing to close
+            if refused:
+                with self.assertRaisesRegex(RuntimeError, 'h2 GET /log: 404'):
+                    client.hold('/log')
+            else:
+                client.hold('/log')
+            self.sock.close.assert_not_called()
+            self.assertIn(b'text/event-stream', self.sock.sendall.call_args.args[0])
+            client.close()
+            self.sock.close.assert_called_once_with()
 
 
 class Http2Test(unittest.TestCase):
@@ -424,7 +500,7 @@ class CaptionsTest(unittest.TestCase):
     def test_a_live_net_caption_says_the_network_was_live_with_no_delay(self):
         text = shots.captions(shots.SHOTS, 'c', (640, 480), 760, 'd',
                               {name: 1 for name, _, _ in shots.SHOTS}, 'l', 'live-net')
-        self.assertIn('with a cross. Taken on a live network,', text)
+        self.assertIn('still open in the last frame. Taken on a live network,', text)
         # The website's check of the recording (examples/website/make_site.py).
         self.assertIn('no delay added', text)
         self.assertNotIn('ms, as a client a wide-area hop away', text)
@@ -493,6 +569,10 @@ class AnimationTest(unittest.TestCase):
         self.assertEqual(shots.frame_speeds([9, 10, 11, 12, 13], 10, 12),
                          [4, 2, 2, 4, 4, 2])
 
+    def test_the_finale_plays_as_the_traffic_does(self):
+        self.assertEqual(shots.frame_speeds([9, 10, 11, 12, 13, 14], 10, 11, 13),
+                         [4, 2, 4, 4, 2, 2, 2])
+
     def test_each_frame_lasts_until_the_next_and_the_last_holds(self):
         self.assertEqual(shots.frame_delays([10.0, 10.25, 10.75], 11.0, 500, [1, 1, 1, 1]),
                          [25, 50, 25, 500])
@@ -540,6 +620,28 @@ class AnimationTest(unittest.TestCase):
                                           for i in range(3)])
             gaps = [b - a for (a, _), (b, _) in zip(recorder.frames, recorder.frames[1:])]
             self.assertTrue(all(0.04 < gap < 0.5 for gap in gaps), gaps)
+
+    def waiting(self):
+        """A recorder that took its first frame and waits 8 s for the next, and its frames as
+        a semaphore."""
+        taken = threading.Semaphore(0)
+        recorder = shots.Recorder(lambda path: taken.release(), '/tmp', 8)
+        recorder.start()
+        self.addCleanup(recorder.stop)
+        self.assertTrue(taken.acquire(timeout=20))
+        return recorder, taken
+
+    def test_a_new_pace_ends_the_wait_before_it(self):
+        recorder, taken = self.waiting()
+        recorder.pace(0.01)
+        for _ in range(3):  # at once, and then every 0.01 s
+            self.assertTrue(taken.acquire(timeout=5))
+
+    def test_a_stop_ends_the_wait_before_it(self):
+        recorder, _ = self.waiting()
+        started = time.monotonic()
+        recorder.stop()
+        self.assertLess(time.monotonic() - started, 5)
 
     def test_a_failed_screendump_stops_the_recorder_and_is_reported(self):
         def dump(path):
@@ -609,7 +711,7 @@ class LiveNetBootTest(unittest.TestCase):
     LAN = '192.168.7.20'
     FORWARDED = {('tcp', 80): 18080, ('tcp', 443): 18443, ('udp', 443): 18444}
 
-    def boot(self, sources):
+    def boot(self, sources, shell='shell', own=()):
         args = SimpleNamespace(
             live_net=True, live_ntp=False, lan_tap=None, display=(64, 64), image='x.img',
             interval=1, boot_interval=2, settle_interval=3, dashboard_width=800,
@@ -645,17 +747,51 @@ class LiveNetBootTest(unittest.TestCase):
                 mock.patch.object(shots.self_signed_check, 'identity', return_value=('f', 'p')), \
                 mock.patch.object(shots, 'drive_before_ensemble',
                                   return_value=({}, 1.0, 2.0, 3.0, 1.5)) as drive, \
-                mock.patch.object(shots.qemu_run, 'screendump_when_quiet', return_value=True), \
+                mock.patch.object(shots.qemu_run, 'screendump_when_quiet') as quiet, \
                 mock.patch.object(shots.cdp, 'Browser'), \
                 mock.patch.object(shots, 'shoot_dashboard', return_value=b'png') as shoot, \
-                mock.patch.object(shots, 'Http1'), \
+                mock.patch.object(shots.recording, 'finale', self.finale), \
+                mock.patch.object(shots.recording, 'host_addresses', return_value=[*own]), \
                 mock.patch.object(shots.http.client, 'HTTPConnection', Connection), \
                 mock.patch('sys.stdout', io.StringIO()):
+            quiet.side_effect = lambda *_: self.seen.append('picture') or True
+            self.seen = []
             try:
-                return shots.boot(args, tmp, 'shell', '/py')
+                return shots.boot(args, tmp, shell, '/py')
             finally:
                 self.drive, self.shoot, self.connections = drive, shoot, connections
                 self.recorder = recorder
+
+    @contextlib.contextmanager
+    def finale(self, _, *clients_and_pause):
+        self.clients = clients_and_pause[:-1]
+        self.seen.append('open')
+        yield
+        self.seen.append('closed')
+
+    def test_the_last_picture_is_taken_while_the_finales_connections_are_open(self):
+        run = self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
+                         source('203.0.113.9', 1)])
+        self.assertEqual(self.seen, ['open', 'picture', 'closed'])
+        plain, secure, h2, h3 = self.clients
+        self.assertEqual([type(client).__name__ for client in self.clients],
+                         ['Http1', 'Https1', 'Http2', 'Http3'])
+        self.assertEqual((h2.port, h3.port), (18443, 18444))
+        self.assertIsNot(h2, self.drive.call_args.args[3])  # not the traffic's connection
+        self.assertEqual(self.connections[:2], [('127.0.0.1', 18080), ('127.0.0.1', 18443)])
+        self.recorder.return_value.pace.assert_called_once_with(1)  # the traffic's
+        self.assertGreater(run['finale'], 0)
+
+    def test_the_recording_alone_opens_no_browser(self):
+        run = self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
+                         source('203.0.113.9', 1)], shell=None)
+        self.assertNotIn('dashboard', run['kept'])
+        self.shoot.assert_not_called()
+
+    def test_a_public_address_of_this_machine_ends_the_capture(self):
+        with self.assertRaisesRegex(RuntimeError, 'public address of this connection'):
+            self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
+                       source('9.9.9.9', 1)], own=['9.9.9.9'])
 
     def test_the_guest_is_driven_and_asked_through_the_forwards(self):
         run = self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
@@ -668,7 +804,7 @@ class LiveNetBootTest(unittest.TestCase):
         self.assertEqual((host, plain, secure.port, quic.port),
                          ('127.0.0.1', 18080, 18443, 18444))
         self.assertEqual(self.shoot.call_args.args[1], 'http://127.0.0.1:18080/')
-        self.assertEqual(self.connections, [('127.0.0.1', 18080)])
+        self.assertEqual(self.connections[-1], ('127.0.0.1', 18080))
 
     def test_a_final_ntp_without_the_local_reply_is_refused(self):
         with self.assertRaisesRegex(RuntimeError, r'accepted time\.home\.arpa reply'):
@@ -682,7 +818,7 @@ def source(server, accepted):
 
 class MainTest(unittest.TestCase):
     def test_no_aioquic_python_refuses_before_booting(self):
-        args = SimpleNamespace(lan_tap=None, live_ntp=False, live_net=False)
+        args = SimpleNamespace(lan_tap=None, live_ntp=False, live_net=False, recording=False)
         with mock.patch.object(shots, 'browser', return_value='make'), \
                 mock.patch.object(shots, 'headless_shell', return_value='shell'), \
                 mock.patch.object(shots.h3_fetch, 'python', return_value=None), \
@@ -693,8 +829,27 @@ class MainTest(unittest.TestCase):
         netns.assert_not_called()
         boot.assert_not_called()
 
+    def test_the_recording_alone_needs_no_browser_and_writes_its_two_pictures(self):
+        args = SimpleNamespace(lan_tap=None, live_ntp=False, live_net=True, recording=True)
+        with mock.patch.object(shots, 'browser') as browser, \
+                mock.patch.object(shots, 'headless_shell') as shell, \
+                mock.patch.object(shots.h3_fetch, 'python', return_value='/py'), \
+                mock.patch.object(shots, 'boot', side_effect=RuntimeError('booted')) as boot, \
+                tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(shots.tempfile, 'mkdtemp', return_value=tmp), \
+                mock.patch('sys.stdout', io.StringIO()):
+            with self.assertRaisesRegex(RuntimeError, 'booted'):
+                shots.take(args, ('oxipng', 'x'))
+        self.assertIsNone(boot.call_args.args[2])
+        browser.assert_not_called()
+        shell.assert_not_called()
+        self.assertEqual([name for name, _, _ in shots.shots_of(args)],
+                         ['event-log.gif', 'event-log.png'])
+        args.recording = False
+        self.assertEqual(shots.shots_of(args), shots.SHOTS)
+
     def test_live_net_boots_once_with_no_lab(self):
-        args = SimpleNamespace(lan_tap=None, live_ntp=False, live_net=True)
+        args = SimpleNamespace(lan_tap=None, live_ntp=False, live_net=True, recording=False)
         lab = shots.lab
         with mock.patch.object(shots, 'browser', return_value='make'), \
                 mock.patch.object(shots, 'headless_shell', return_value='shell'), \
@@ -768,17 +923,17 @@ class MainTest(unittest.TestCase):
         locked.assert_not_called()
         run.assert_not_called()
 
-    def written(self, argv, load_env=None, load=1.25):
-        """docs/README.md as main(ARGV) writes it, `take` faked, LOAD_ENV set to LOAD_ENV
-        (unset when None) and the machine's load LOAD."""
+    def written(self, argv, load_env=None, load=1.25,
+                taken=tuple(name for name, _, _ in shots.SHOTS)):
+        """docs/README.md as main(ARGV) writes it, `take` faked (it says it wrote TAKEN),
+        LOAD_ENV set to LOAD_ENV (unset when None) and the machine's load LOAD."""
         with tempfile.TemporaryDirectory() as tmp, \
                 mock.patch.object(png, 'find_optimizer', return_value=('oxipng', 'x')), \
                 mock.patch.object(shots, 'build_note', return_value='commit c'), \
                 mock.patch.dict(os.environ, {}, clear=False), \
                 mock.patch.object(shots.perf_lock, 'load', return_value=load), \
                 mock.patch.object(shots, 'locked_run') as locked, \
-                mock.patch.object(shots, 'take',
-                                  return_value={n: 5 for n, _, _ in shots.SHOTS}), \
+                mock.patch.object(shots, 'take', return_value=dict.fromkeys(taken, 5)), \
                 mock.patch('sys.stdout', io.StringIO()):
             os.environ.pop('VTR_SHOTS_BUILD', None)
             os.environ.pop(shots.LOAD_ENV, None)
@@ -798,7 +953,7 @@ class MainTest(unittest.TestCase):
             text = self.written(['--no-build', '--live-net'], load_env='under the lock at 0.30')
         self.assertIn('\nLive capture: the live network through QEMU\'s user-mode network', text)
         self.assertIn('`tools/screenshots/screenshots.py --live-net`.', text)
-        self.assertIn('with a cross. Taken on a live network,', text)
+        self.assertIn('still open in the last frame. Taken on a live network,', text)
 
     def test_a_fixture_capture_says_no_live_network(self):
         text = self.written(['--no-build'], load_env='under the lock at 0.30')
@@ -807,6 +962,21 @@ class MainTest(unittest.TestCase):
     def test_the_run_under_the_lock_records_the_load_at_its_start_and_end(self):
         text = self.written(['--no-build'], load_env='under the lock at 0.30', load=0.9)
         self.assertIn('wide; under the lock at 0.30 and 0.90 at the end. Generated', text)
+
+    def test_the_recording_alone_keeps_what_is_said_of_the_other_pictures(self):
+        old = shots.captions(shots.SHOTS, 'commit a', (64, 64), 760, '2026-01-02',
+                             {name: 1 for name, _, _ in shots.SHOTS}, 'l')
+        with tempfile.TemporaryDirectory() as out, mock.patch.object(shots, 'OUT', out):
+            Path(out, 'README.md').write_text(old)
+            text = self.written(['--no-build', '--recording'], load_env='under the lock at 0.30',
+                                taken=('event-log.gif', 'event-log.png'))
+        self.assertIn('- `event-log.gif` (5 bytes)', text)
+        self.assertNotIn('pixels wide; under the lock', text)
+        for name in ('dashboard.png', 'error-page-fail.png', 'error-page-fail-plain.png'):
+            line, = [line for line in old.split('\n') if line.startswith('- `%s`' % name)]
+            self.assertIn('\n' + line + '\n', text)
+        self.assertIn('\nNot of the run above: `error-page-fail.png`, `error-page-fail-plain.png`, '
+                      '`dashboard.png`, taken on 2026-01-02, from hello_web', text)
 
     def test_a_draft_says_it_was_taken_without_the_lock(self):
         text = self.written(['--no-build', '--unlocked'], load=3.5)

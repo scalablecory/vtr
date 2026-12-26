@@ -1,5 +1,5 @@
-"""screenshots.py's clients of the booted image: HTTP/1.1 (Http1), HTTP/2 over TLS (Http2,
-on h2.py), HTTP/3 over QUIC (Http3, aioquic's client through
+"""screenshots.py's clients of the booted image: HTTP/1.1 (Http1) and over TLS (Https1),
+HTTP/2 over TLS (Http2, on h2.py), HTTP/3 over QUIC (Http3, aioquic's client through
 examples/hello-web/tests/h3_fetch.py) and a held event stream (HeldStream). Each takes the
 host and port at which the image is reached: its own address and ports in the lab or on a
 bridged LAN, the loopback's forwards on QEMU's user-mode network (live_net.py). Their tests
@@ -16,12 +16,38 @@ import h3_fetch
 HOST = 'vtr.local'  # the Host the requests name: hello.cpp's web::mdns name
 
 
+def tls_socket(addr, port, protocol, wanted, fingerprint):
+    """A TLS 1.3 connection to ADDR's TCP PORT that agreed on PROTOCOL by ALPN. The
+    certificate is checked by its fingerprint, FINGERPRINT(der) against WANTED (the one the
+    console printed), on that connection's own handshake: a second handshake to fetch it
+    would put a line of its own on the screen."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE  # checked by its fingerprint below
+    context.minimum_version = ssl.TLSVersion.TLSv1_3
+    context.set_alpn_protocols([protocol])
+    sock = context.wrap_socket(socket.create_connection((addr, port), timeout=20))
+    try:
+        got = fingerprint(sock.getpeercert(binary_form=True))
+        if got != wanted:
+            raise RuntimeError('the certificate is %s, the console printed %s' % (got, wanted))
+        if sock.selected_alpn_protocol() != protocol:
+            raise RuntimeError('ALPN chose %r, not %s' % (sock.selected_alpn_protocol(), protocol))
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 class Http1:
     """HTTP/1.1 requests on one kept-alive connection to ADDR's PORT (the guest's 80, or the
     host's forward to it)."""
 
     def __init__(self, addr, port=80):
         self.conn = http.client.HTTPConnection(addr, port, timeout=20)
+
+    def close(self):
+        self.conn.close()
 
     def request(self, method, path, body):
         fields = {'Host': HOST, 'Accept': 'text/html'}
@@ -34,33 +60,47 @@ class Http1:
         return response.status, response.read().decode('utf-8', 'replace')
 
 
+class Https1(Http1):
+    """HTTP/1.1 requests on one kept-alive TLS connection to ADDR's TCP PORT (the guest's
+    443, or the host's forward to it; tls_socket), opened at the first of them."""
+
+    def __init__(self, addr, wanted, fingerprint, port=443):
+        super().__init__(addr, port)
+        # http.client opens its connection through this, and again if the server closed it.
+        self.conn.connect = lambda: setattr(
+            self.conn, 'sock', tls_socket(addr, port, 'http/1.1', wanted, fingerprint))
+
+
 class Http2:
-    """HTTP/2 requests as streams of one connection to ADDR's TCP PORT (the guest's 443, or
-    the host's forward to it), opened at the first call. The certificate is checked by its
-    fingerprint, FINGERPRINT(der) against WANTED (the one the console printed), on that
-    connection's own handshake: a second handshake to fetch it would put a line of its own
-    on the screen."""
+    """HTTP/2 requests as streams of one TLS connection to ADDR's TCP PORT (the guest's 443,
+    or the host's forward to it; tls_socket), opened at the first call."""
 
     def __init__(self, addr, wanted, fingerprint, port=443):
         self.addr, self.wanted, self.fingerprint, self.conn = addr, wanted, fingerprint, None
         self.port = port
 
-    def requests(self, batch):
+    def connected(self):
+        """The h2.Connection, opened if it is not."""
         if self.conn is None:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-            context.check_hostname = False
-            context.verify_mode = ssl.CERT_NONE  # checked by its fingerprint below
-            context.minimum_version = ssl.TLSVersion.TLSv1_3
-            context.set_alpn_protocols(['h2'])
-            raw = socket.create_connection((self.addr, self.port), timeout=20)
-            sock = context.wrap_socket(raw)
-            got = self.fingerprint(sock.getpeercert(binary_form=True))
-            if got != self.wanted:
-                raise RuntimeError('the certificate is %s, the console printed %s' %
-                                   (got, self.wanted))
-            if sock.selected_alpn_protocol() != 'h2':
-                raise RuntimeError('ALPN chose %r, not h2' % sock.selected_alpn_protocol())
-            self.conn = h2.Connection(sock, HOST)
+            self.conn = h2.Connection(tls_socket(self.addr, self.port, 'h2', self.wanted,
+                                                 self.fingerprint), HOST)
+        return self.conn
+
+    def hold(self, path):
+        """Opens the event stream at PATH and leaves it open until close(): a status other
+        than 200 is a RuntimeError."""
+        conn = self.connected()
+        stream = conn.send('GET', path, None, [('accept', 'text/event-stream')])
+        status = conn.status(stream)
+        if status != 200:
+            raise RuntimeError('h2 GET %s: %r' % (path, status))
+
+    def close(self):
+        if self.conn is not None:
+            self.conn.sock.close()
+
+    def requests(self, batch):
+        self.connected()
         streams = []
         for method, path, body in batch:
             fields = [('accept', 'application/json')]
