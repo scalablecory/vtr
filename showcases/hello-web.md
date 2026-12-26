@@ -12,11 +12,11 @@ the toolchain.
 ![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the corner](../examples/hello-web/docs/event-log.gif)
 
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
-and a line in its zone, a ring while it runs, then a check or a cross. The first screen
-is the boot's timeline in the BOOT lane: the platform ready with its memory, the NIC up,
-the listeners, then the address and the clock, each at the instant it happened. The QR
-code in the corner opens `http://` and the leased address; under QEMU's NAT that is the
-guest's own 10.0.2.15, which only the host reaches, through its forwards. The lease and
+and a line in its zone, a ring while it runs, then a check or a cross. The first screen is
+the boot's timeline in the BOOT lane: the platform ready with its memory, the NIC up, the
+listeners, then the address and the clock, each at the instant it happened. The QR code in
+the corner opens `http://` and the leased address; under QEMU's NAT that is the guest's
+own 10.0.2.15, which only the host reaches, through its forwards. The lease and
 vtr.local's claim run at once, the claim's probes and announcement shown as they go.
 QEMU's user-mode network carries the image's traffic through the host's own connection:
 pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
@@ -30,17 +30,18 @@ the Web zone, saying "streaming". Each connection is an operation with its hands
 requests under it, an HTTP/3 connection over QUIC too, whose requests end when their FIN
 went; a request on the native stack says "acked at" once the client acknowledged its last
 byte, and a strip at the left edge marks the newest request's chain: the connection it
-runs under and what runs under it. At the end a few requests come over new connections,
-one of each kind:
-HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3. The last frame has their three
-handshakes, each with the protocol that ALPN chose, their requests, and a live-log stream
-that is still open. The Network zone keeps a live line for each open connection, its
-protocol and the requests it has carried so far, and the Time zone shows ten whole lines
-of NTP's queries, their offsets and the clock's moves. The status bar counts the
-operations in flight, the core's busy share and the requests served. The user-mode network
-carries no multicast, so vtr.local is advertised with nobody to answer, and its IPv6 is
-QEMU's own, not the LAN's. Each frame is a QMP screendump, exact to the pixel
-([still](../examples/hello-web/docs/event-log.png); the build is in
+runs under and what runs under it. The dashboard is open in a browser through it all, so
+its requests are among the rows, each marked "you" at its label's end (the display's
+visitor: the page that opened the newest `/log` stream). At the end a few requests come
+over new connections, one of each kind: HTTP/1.1 in plain text and over TLS, HTTP/2 and
+HTTP/3. The last frame has their three handshakes, each with the protocol that ALPN chose,
+their requests, and a live-log stream that is still open. The Network zone keeps a live
+line for each open connection, its protocol and the requests it has carried so far, and
+the Time zone shows ten whole lines of NTP's queries, their offsets and the clock's moves.
+The status bar counts the operations in flight, the core's busy share and the requests
+served. The user-mode network carries no multicast, so vtr.local is advertised with nobody
+to answer, and its IPv6 is QEMU's own, not the LAN's. Each frame is a QMP screendump,
+exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the build is in
 [docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ## The whole application
@@ -336,7 +337,10 @@ started, by the parent each line names ("in #41"), as the display marks the newe
 request's. The page adds a tag of its own to each request it makes (`?you=` and seven
 letters and digits, which the routes ignore), so its rows say "you", and so do the
 display's for the page that opened the newest stream, even when other browsers share its
-address. It needs nothing more from the image than the console's lines.
+address; the tag is only that mark, and no path on the page or the display shows it. The
+log panel is a text log, so it leaves out what the console leaves out (a request's
+"acked at", the boot's steps), which the operations panel draws. It needs nothing more
+from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones with the page's own requests marked "you", and the live event log" width="760">
 

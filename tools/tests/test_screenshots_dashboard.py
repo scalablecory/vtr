@@ -98,6 +98,7 @@ class Image:
         self.log_ends = False
         self.log_ended = False
         self.reconnected = threading.Event()
+        self.stream_delay = 0  # seconds before /log's head: a stream slow to open
         for line in lines:
             self.log.put(line)
         image = self
@@ -156,6 +157,7 @@ class Image:
             self.stop.wait()
             handler.close_connection = True
             return
+        self.stop.wait(self.stream_delay)
         handler.send_response(200)
         handler.send_header('Content-Type', 'text/event-stream')
         handler.end_headers()
@@ -483,6 +485,21 @@ class DashboardTest(unittest.TestCase):
                         later)
         self.assertTrue(any(target.startswith('/log?') for target in later), later)
         self.assertTrue(any(target.startswith('/metrics?') for target in later), later)
+
+    def test_the_held_dashboard_is_open_with_its_tagged_stream_while_the_block_runs(self):
+        # The animation's page (held_dashboard): by the block's start its /log stream, with
+        # the page's tag, is open, so the display already knows it as the visitor; a stream
+        # slow to open is waited for.
+        image = Image(lines=())
+        image.stream_delay = 1.5
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.held_dashboard(SHELL, 800, profile, image.url, 10) as page:
+                tag = page.evaluate('you')
+                state = page.evaluate('feed.readyState')
+                streams = [t for t in image.targets if t.startswith('/log?')]
+        self.assertEqual(state, 1)  # OPEN
+        self.assertEqual(streams, ['/log?you=' + tag])
 
     def test_a_live_bar_takes_a_sub_row_no_bar_holds_at_its_start_ended_ones_included(self):
         # A lookup of 1 ms, drawn 6 px wide (about 50 ms), then one 9 ms after its end: on

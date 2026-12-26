@@ -746,10 +746,13 @@ class LiveNetBootTest(unittest.TestCase):
                 mock.patch.object(shots, 'wait_for', return_value=lease), \
                 mock.patch.object(shots.self_signed_check, 'identity', return_value=('f', 'p')), \
                 mock.patch.object(shots, 'drive_before_ensemble',
-                                  return_value=({}, 1.0, 2.0, 3.0, 1.5)) as drive, \
+                                  side_effect=self.traffic) as drive, \
+                mock.patch.object(shots, 'held_dashboard', self.held), \
                 mock.patch.object(shots.qemu_run, 'screendump_when_quiet') as quiet, \
                 mock.patch.object(shots.cdp, 'Browser'), \
-                mock.patch.object(shots, 'shoot_dashboard', return_value=b'png') as shoot, \
+                mock.patch.object(shots, 'shoot_dashboard',
+                                  side_effect=lambda *a: self.seen.append('dashboard') or
+                                  b'png') as shoot, \
                 mock.patch.object(shots.recording, 'finale', self.finale), \
                 mock.patch.object(shots.recording, 'host_addresses', return_value=[*own]), \
                 mock.patch.object(shots.http.client, 'HTTPConnection', Connection), \
@@ -769,10 +772,24 @@ class LiveNetBootTest(unittest.TestCase):
         yield
         self.seen.append('closed')
 
+    @contextlib.contextmanager
+    def held(self, shell, width, profile, url, timeout):
+        self.seen.append(('held', shell, url))
+        yield
+        self.seen.append('released')
+
+    failing_traffic = False
+
+    def traffic(self, *_):
+        self.seen.append('traffic')
+        if self.failing_traffic:
+            raise RuntimeError('the traffic failed')
+        return {}, 1.0, 2.0, 3.0, 1.5
+
     def test_the_last_picture_is_taken_while_the_finales_connections_are_open(self):
         run = self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
                          source('203.0.113.9', 1)])
-        self.assertEqual(self.seen, ['open', 'picture', 'closed'])
+        self.assertEqual(self.seen[2:5], ['open', 'picture', 'closed'])
         plain, secure, h2, h3 = self.clients
         self.assertEqual([type(client).__name__ for client in self.clients],
                          ['Http1', 'Https1', 'Http2', 'Http3'])
@@ -782,11 +799,27 @@ class LiveNetBootTest(unittest.TestCase):
         self.recorder.return_value.pace.assert_called_once_with(1)  # the traffic's
         self.assertGreater(run['finale'], 0)
 
+    def test_the_dashboard_is_held_open_from_the_traffic_to_the_last_picture(self):
+        # Open before the traffic, so its tagged requests are among the animation's rows;
+        # released once the last picture is taken, before the dashboard's own picture.
+        self.boot([source(self.LAN, 3), source('198.51.100.1', 2), source('203.0.113.9', 1)])
+        self.assertEqual(self.seen, [('held', 'shell', 'http://127.0.0.1:18080/'), 'traffic',
+                                     'open', 'picture', 'closed', 'released', 'dashboard'])
+
+    def test_a_capture_that_fails_while_the_dashboard_is_held_releases_it(self):
+        self.failing_traffic = True
+        with self.assertRaisesRegex(RuntimeError, 'the traffic failed'):
+            self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
+                       source('203.0.113.9', 1)])
+        self.assertEqual(self.seen, [('held', 'shell', 'http://127.0.0.1:18080/'), 'traffic',
+                                     'released'])
+
     def test_the_recording_alone_opens_no_browser(self):
         run = self.boot([source(self.LAN, 3), source('198.51.100.1', 2),
                          source('203.0.113.9', 1)], shell=None)
         self.assertNotIn('dashboard', run['kept'])
         self.shoot.assert_not_called()
+        self.assertEqual(self.seen, ['traffic', 'open', 'picture', 'closed'])
 
     def test_a_public_address_of_this_machine_ends_the_capture(self):
         with self.assertRaisesRegex(RuntimeError, 'public address of this connection'):
