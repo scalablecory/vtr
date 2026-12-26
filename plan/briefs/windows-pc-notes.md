@@ -935,7 +935,13 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   ESP32's own Wi-Fi, Bluetooth and flash, are in no plan item.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
-- `io::no_delay` does nothing, silently, on a stream that has no such option.
+- `io::no_delay` does nothing, silently, on a stream that has no such option. `uring`'s
+  streams are such: they take `nodelay` at `connect` and `listen` and have no
+  `set_nodelay`. A client over TLS then waits 40 ms for each new connection, because
+  Nagle's algorithm holds the request until the server has acknowledged the handshake.
+  `net::system_network` asks for it at both places; who opens `uring`'s streams directly
+  has to. Wanted in `hal/linux/uring/include/vtr/uring/net.hpp`: `set_nodelay(bool)`, as
+  the native stack's streams have it.
 - The other half of NTP's slow start is in the network stack and the hosts, and not taken by
   the PC, with sub-items in `plan/phase-13-precision-time.md`:
   - `stack::ipv6_source_for` gives a link-local source for a global destination while the

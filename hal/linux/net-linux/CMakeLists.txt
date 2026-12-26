@@ -11,3 +11,9 @@ vtr_test(NAME net_linux_start_test SOURCES tests/net_linux_start_test.cpp DEPS n
 vtr_benchmark(NAME net_linux_bench SOURCES benchmarks/net_linux_bench.cpp DEPS net-linux)
 vtr_example(NAME net_linux_first SOURCES examples/net_linux_first.cpp DEPS net-linux uring
   OUTPUT examples/net_linux_first.out DRIVER examples/net_linux_first.py FOOTPRINT net-linux)
+vtr_example(NAME whos_there SOURCES examples/whos_there.cpp examples/knock.hpp
+  DEPS net-linux uring OUTPUT examples/whos_there.out DRIVER examples/whos_there.py)
+vtr_example(NAME net_app_test SOURCES examples/net_app_test.cpp examples/knock.hpp
+  DEPS net-linux uring OUTPUT examples/net_app_test.out)
+vtr_example(NAME net_linux_cost SOURCES examples/net_linux_cost.cpp DEPS net-linux uring
+  OUTPUT examples/net_linux_cost.out)

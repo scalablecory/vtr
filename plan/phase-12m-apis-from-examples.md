@@ -70,8 +70,8 @@ stack) go together.
           (`hal/linux/net-linux/`), throwing why there are no sockets.
       - [ ] Listeners and UDP sockets on a machine without IPv6: `uring`'s IPv6 types
             cannot open there. The Linux lead's file.
-      - [ ] The guides of `network` and `net-linux`, which this layer's first program
-            should be in.
+      - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
+            network for another system, or a library over the concept, has the headers.
     - [ ] Slice 2: the same on Windows, over `iocp`.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own

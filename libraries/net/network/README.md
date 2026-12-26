@@ -9,6 +9,8 @@ What a program with sockets takes as one object, whichever machine it runs on: t
 `net::network`, the function that starts a program on one, and a connection to a name.
 It is no network itself: `net-linux` has the one of a Linux system.
 
+[The guide of net-linux](../../../hal/linux/net-linux/USAGE.md) shows it in use.
+
 - One concept for connections, listeners, UDP sockets, names, entropy and time.
 - `net::run`: runs a program on a network until all that it started has ended, gives what
   it returned, and throws what it threw.

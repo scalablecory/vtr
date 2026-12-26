@@ -180,6 +180,9 @@ cannot be asked over https yet.
 A resolver of your own is one argument more, `web::client web(net, names, {...})`: any of
 [`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods.
 
+A request and its body leave in one write as long as both fit into 16 KiB, so a small
+report is one packet. A longer body follows its head.
+
 A POST is never sent twice by the client. When it throws after the connection was made,
 nobody knows whether the server has done what it asked for.
 

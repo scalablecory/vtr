@@ -9,6 +9,8 @@ The network of a Linux system as one object, and the call that starts a program 
 puts together the io_uring sockets (`uring`), the executor, the system's names
 (`dns-linux`), entropy, clock and trusted authorities, and has no protocol of its own.
 
+[USAGE.md](USAGE.md) shows it in use.
+
 - `net::system_network`: a `net::network` (`network`'s concept) over io_uring.
 - `net::run(program)`: makes one, runs the program on it, and gives what it returned.
 - Says why there are no sockets: a kernel without io_uring, an old one, a rule that
@@ -18,7 +20,9 @@ puts together the io_uring sockets (`uring`), the executor, the system's names
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
 `system_time`). In CMake `net-system` stands for it.
 
-Example: `examples/net_linux_first.cpp` (a door bell on a TCP port).
+Examples: `examples/net_linux_first.cpp` (a door bell on a TCP port),
+`examples/whos_there.cpp` (many connections at the same time), `examples/net_app_test.cpp`
+(testing such a program), `examples/net_linux_cost.cpp` (the objects' sizes).
 
 Untrusted input: none (the kernel parses the network; names are `dns`'s, fuzzed there)
 Footprint gate: `net-linux_footprint`
@@ -69,7 +73,9 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   127.0.0.1; that what is written goes at once; the time of day.
 - `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
-- `net_linux_first_runs`: the example, with IPv4 and IPv6 callers.
+- `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
+  computer answers, one refuses and one says nothing; `net_app_test_runs`,
+  `net_linux_cost_runs`.
 - Mutations: `tests/mutations.json`.
 - **Not tested**: a real kernel from before Linux 5.11.
 
