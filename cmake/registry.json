@@ -37,7 +37,7 @@
                  "partition", "drive", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "kept", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "signal-resample", "gain-curve", "audio-dynamics", "audio",
-                 "audio-effect", "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "parse"],
+                 "audio-effect", "audio-meter", "audio-transition", "text-grid", "canvas", "charconv", "json", "qr", "parse"],
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive",
                "raspberry-pi"],
