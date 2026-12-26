@@ -80,6 +80,10 @@ class Site(http.server.ThreadingHTTPServer):
 
 class Request(http.server.BaseHTTPRequestHandler):
     """GET of a file, of the frame or of `hold`; POST of the report."""
+    # Connections are used again: between a browser on Windows and this server in WSL, about one new
+    # connection in 15,000 fails, and a page's test makes a hundred requests.
+    protocol_version = 'HTTP/1.1'
+    disable_nagle_algorithm = True  # or the body waits 40 ms for the head to be acknowledged
 
     def log_message(self, *_):
         pass
@@ -90,6 +94,8 @@ class Request(http.server.BaseHTTPRequestHandler):
             self.send_header('Content-Type', kind)
             self.send_header('Content-Length', str(len(body)))
             self.send_header('Cache-Control', 'no-store')
+            if self.close_connection:
+                self.send_header('Connection', 'close')
             self.end_headers()
             self.wfile.write(body)
 
@@ -122,6 +128,7 @@ class Request(http.server.BaseHTTPRequestHandler):
         site = self.server
         length = int(self.headers.get('Content-Length', 0))
         if self.path != '/_test/report' or length > MOST_REPORT:
+            self.close_connection = True  # what was not read is no next request
             self.answer(404)
             return
         body = json.loads(self.rfile.read(length))
