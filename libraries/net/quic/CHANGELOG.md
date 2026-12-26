@@ -9,7 +9,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   connection's last event: a connection quiet for longer than three PTOs ended at its next
   timer check before its CONNECTION_CLOSE went. Until then `next_timeout()` is due at
   once. An endpoint's record of a retired closing connection takes its end after its
-  closing datagram is built. Usage guide unchanged: the call is the same.
+  closing datagram is built.
+
+Usage guide unchanged: `close` is called as before; only when its closing period starts
+moved.
 
 - RFC 9002 5.1: an ACK whose largest acknowledged is an ACK-only packet gives its RTT
   sample. The send times of ACK-only packets sent while something ack-eliciting is in

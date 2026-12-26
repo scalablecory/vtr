@@ -574,7 +574,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `network.limits.connections = 2; // the laptop's own table: two connections at once`
   breaks 3: one simulated host's limits are set by changing the network's for the hosts
   added after it. Wanted: `network.add_host(9, {.connections = 2})`.
-- "the SYN is retried and the connect throws `host_unreachable` after 183 s" breaks 4: a
+- "`host_unreachable`, after 183 s with the default `tcp::config`" breaks 4: a
   connect to a machine that is off waits its whole timeout, which RFC 9293 MUST-56
   requires (README, Known hazards), so a program that wants its answer sooner gives it a
   deadline, in three more lines.
