@@ -89,7 +89,10 @@ What each test covers, the evidence behind the README's Verification.
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
   client sent it all, an events route's stream as DATA beside a plain route (7 cases).
-- `web_error_test` (36 cases): error handlers through `http`'s boundary.
+- `web_error_test` (38 cases): error handlers through `http`'s boundary.
+  - Functions of the application's inlined into one of the platform's and into one of its
+    own. That a compiler's own inlining is named so: `hello_inlined_linux` and
+    `hello_inlined_qemu` (tests/hello-minimal).
   - What is said: the kind, code, domain and escaped what() as HTML, plain text by Accept;
     a std::exception, one never thrown (no calls), a non-std throw; a line cut at its
     room, a trace cut at the record's size; the image line; an application's own handler,
