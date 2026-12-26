@@ -1915,22 +1915,38 @@ line), each part's absence still proven by a footprint gate.
           `parent`); hello.cpp sets NTP to debug through `event_log_levels`, and a twin
           changes it while running; the events twin checks a request with its fetch and
           the fetch's lookup; the twins fail on a ring drop (peak 18 of 64).
-      - [ ] A fetch's DNS lookup has no parent: `dns::connector` carries no context from
-            the get to its resolver, so the lookup shows as a top-level operation.
-      - [ ] A body route's handler gets cause 0 (the pulled path sets no cause_source).
-      - [ ] The TLS handshake and the connection's lookup are not under a request (the
-            handshake precedes it); the fetch's connect is a step, not an operation.
+      - [x] A fetch's DNS lookups are the fetch's children: `dns::connector` carries no
+            context from the get to its resolver, so the host's `lookup_parts` (the
+            fetcher's resolvers' dns_hook) takes the fetch that started last as parent;
+            the connector asks every lookup before the get first suspends, both families.
+            No field or code in a hookless fetcher or connector (the UEFI host's size
+            assertions below). Tests: hello_web_events_twin's "a request is an operation,
+            and its upstream fetch and the fetch's lookup ..." and "two fetches at once
+            each have their own lookup as a child ...", hello_web_events6_twin's "both of
+            a dual-stack fetch's lookups, AAAA and A, are the fetch's children".
+      - [x] A body route's handler gets its request's cause: the router's call takes the
+            cause the host's source holds and gives it to the pull, which sets it for each
+            of its dispatches and resets it after (web's router.hpp `dispatch_caused`; a
+            router without a cause_source passes nothing). Tests: web_pull_test's "a body
+            route's handler binds the cause the source held ..." and "in a body-route
+            table, a route that binds no body binds the cause too".
+      - [x] The TLS handshake is its connection's child, as the connection's requests are
+            (the handshake precedes any request, so the connection is its parent); the
+            fetch's connect stays a step of the fetch ("connected"), its lookups the
+            fetch's children (the lead, 2026-12-25: the connect as a step is fine). Test:
+            hello_web_events_twin's "an HTTPS connection is the parent of its handshake
+            and of the requests on it ...".
       - [x] A `web::basic_fetcher` without a hook carries none: its third parameter is the
             hook, `no_fetch_hook` by default (no field, no test per get; `web_fetch_test`'s
             size assertion), `fetch_hook` for the event log's reports.
-        - [ ] A host's `web::fetcher` and `fetcher6` still carry `fetch_hook` (four words, a
-              test per get) without the event log: a handler names the type before
-              `web::run` sees the options, and the UEFI host compiles `fetcher_for` for one
-              type. It could close by having the composition choose the alias: an image's
-              options are known when it is built, so a host built with no event log could
-              alias the hookless type, the handler still spelling `web::fetcher&`. (Before:
-              hello_web grew +20,968 symbol bytes with part 1, kvm-x86_64; +18,878 on
-              qemu-aarch64; its EFI file 1,701,888 -> 1,720,832; hello_web binds no fetcher.)
+        - [x] A UEFI image's `web::fetcher` and `fetcher6` carry `fetch_hook` only when it
+              is built with the event log: `vtr_app`'s EVENT_LOG defines
+              `VTR_WEB_HOST_EVENT_LOG`, which `uefi_routes.hpp` reads to alias the hooked
+              type, the handler still spelling `web::fetcher&`; any other image names the
+              hookless one, which its `static_assert`s hold to three pointers, the config
+              and the counters (and the connectors to their references, settings and
+              counters), and an image passing `web::event_log` without EVENT_LOG does not
+              compile. The Linux and simulated hosts keep the hooked type.
       - [ ] The fetch's end line is its status alone ("200"), tied to its start by id.
       - [ ] mDNS answers stay one-line events; only a name's claim (its probes and
             announcing) is an operation.
@@ -2161,9 +2177,14 @@ line), each part's absence still proven by a footprint gate.
                 connection status's count noun. Tests: http2_told_test's "each call is
                 told its stream first ...", hello_web_events_h2_twin's "each HTTP/2
                 request ends when its own response's last byte is sent ...".
-            - [ ] Up to eight streams wait for one flush to be told; past eight, the
-                  oldest are told a flush early (their end can come before their last
-                  frame is written).
+            - [x] Every stream that ends before a flush waits for it to be told: the held
+                  ids are a table from the connection's memory, eight at first and doubled
+                  as more end (no fixed array; kept for the next flush, given back with
+                  the connection); only a stream that finds it full and the memory
+                  refusing to grow it is told at once, a flush early, those held still
+                  after. Tests: http2_told_test's "twenty streams ended before one flush
+                  are each told after it, none early" and "when the memory refuses a
+                  larger table, ...".
             - [ ] HTTP/3 requests still end at the answer: quic's stream slot knows when
                   its FIN is packed (`fin_pending` cleared), but neither quic nor http3
                   reports it, and the server would need a per-turn watch over a public
@@ -2242,10 +2263,17 @@ line), each part's absence still proven by a footprint gate.
           hello_web_twin's "the operations panel's script is served as JavaScript ...".
       - [x] `dashboard.png` shows the panel (the retake at ed4384346), and its caption in
             `screenshots.py`'s SHOTS names it.
-      - [ ] A live bar takes the first sub-row no live bar holds, drawn over the ended
-            bars there; the display instead sends those ended bars to "+N".
-      - [ ] Times come from the lines' own stamps, so a stream that switches from uptime
-            to UTC (NTP's first step) starts its window again.
+      - [x] A live bar takes the first sub-row no bar, live or ended, holds at its start
+            (an ended bar holding its row until 60 ms past its end, the 6 px a short one
+            is drawn), else "+N": no bar is drawn over another. Test:
+            test_screenshots_dashboard's "a live bar takes a sub-row no bar holds at its
+            start, ended ones included".
+      - [x] A stream that switches from uptime to UTC (NTP's first step) keeps its bars:
+            at the first line in the other base every bar and live row moves by the
+            difference between that line's time and the page's clock, so each stays where
+            it was against now (`waterfall.js` 3,523 bytes). Test: "bars keep their place
+            when the times go from uptime to UTC" (a bar ended across the change, one
+            started after it, a live row's elapsed time).
     - [ ] (j5) The extras the lead proposed for M5 (2026-12-24, after the owner's "can it
           be even better?"): a QR code for `http://vtr.local` on the display, with a
           visitor's own request highlighted when it lands; the core's busy share beside

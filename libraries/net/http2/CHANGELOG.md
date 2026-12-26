@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a told handler (`response_written`) is told every stream that ended before a
+  flush after that flush, however many: the held ids are a table from the connection's
+  memory, grown as needed, where eight were held and the rest told a flush early. Only a
+  stream that finds the table full and the memory refusing is told early now.
+- Usage guide unchanged: the hook and when it is called are as the guide describes.
 - Fixed: a received TE's "trailers" is matched in any case, a token (RFC 9110 10.1.4), and
   a request's `:scheme` and `:authority` are checked against RFC 3986's syntax (3.1, 3.2;
   RFC 9113 8.3.1), malformed otherwise, as http3's are (`detail/fields.hpp`, mirrored

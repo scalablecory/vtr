@@ -85,9 +85,12 @@ What each test checks; the README's Verification is the summary.
   authority it cannot name skipped for the next request's, the authority length at its
   limit and one past, an empty value or no `alt_svc()` sending none, the peer's frame size
   at its limit and one past, an output buffer one octet short.
-- `http2_told_test` (1 case): a handler's `stream_started` before each call, and its
+- `http2_told_test` (3 cases): a handler's `stream_started` before each call, and its
   `response_written` per stream only after the write that carried its END_STREAM, the
-  small response told before the large one's last frame.
+  small response told before the large one's last frame; twenty streams ended before one
+  flush each told once after it (the held table grown past its first eight), and with the
+  connection's memory refusing that growth, the twelve that found no room told at once and
+  the eight held after the flush.
 - `http2_pieces_test`: frames longer than a full input (`receive`'s `in_full`), each type
   taken in pieces with a whole frame's checks.
 - `http2_pool_test`: connection buffers smaller than a frame; what an idle and a busy

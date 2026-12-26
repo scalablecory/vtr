@@ -292,18 +292,18 @@ Components:
   `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`),
   `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
   a local stand-in for the image, the operations panel's lanes and zones drawn from
-  console lines; about 30 s), `test_screenshots_live_ntp.py` and
-  `test_screenshots_live_net.py` (fixtures, no QEMU), mutations
-  `tools/tests/screenshots_mutations.json`, 222 entries, four expected survivors, each
-  with its reason in its `why` (among them the run's traffic start, recorded only under
-  QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
-  the server panel's refresh, which is waited on too). `error_pages.py` retakes the error
-  page's two pictures alone (20 s with the image built), also where Playwright's Chromium
-  is not installed: the booted image's answers, saved by `curl` and shown by the browser
-  that `browser/` finds; it changes only their captions, and says there how they were
-  taken. The answer of `/fail` it also keeps byte for byte for the website
-  (`error-page-fail.html`), unless it holds a home path, a name of the machine or its
-  user, or a network address. Tests: `tools/tests/test_error_pages.py`; mutations:
+  console lines, a live bar's sub-row and the bars across uptime's change to UTC; about 30
+  s), `test_screenshots_live_ntp.py` and `test_screenshots_live_net.py` (fixtures, no
+  QEMU), mutations `tools/tests/screenshots_mutations.json`, 227 entries, four expected
+  survivors, each with its reason in its `why` (among them the run's traffic start,
+  recorded only under QEMU, and the dashboard's wait on its log lines: the fixture's lines
+  always come before the server panel's refresh, which is waited on too). `error_pages.py`
+  retakes the error page's two pictures alone (20 s with the image built), also where
+  Playwright's Chromium is not installed: the booted image's answers, saved by `curl` and
+  shown by the browser that `browser/` finds; it changes only their captions, and says
+  there how they were taken. The answer of `/fail` it also keeps byte for byte for the
+  website (`error-page-fail.html`), unless it holds a home path, a name of the machine or
+  its user, or a network address. Tests: `tools/tests/test_error_pages.py`; mutations:
   `tools/tests/error_pages_mutations.json`.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
