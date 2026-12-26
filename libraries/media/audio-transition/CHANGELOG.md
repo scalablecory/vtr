@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The usage guide's first program, `change_first`, changes the sound of a WAV file of
+  yours, in place of a tone that it makes.
 - `switcher<Sections, Channels>`: play these filters now, with both effects inside; a wish
   during a change waits, and the last one wins (decision 0247 item 18). New filters run
   unheard until they have settled, which the switcher works out from them.

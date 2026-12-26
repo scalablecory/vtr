@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- The usage guide's first program, `estimation_first`, reads what your gauge showed from
+  standard input, in place of readings that are written in it.
 - `clock_filter`: the filter of one clock in units, from what is known of it beforehand.
   It leaves out what cannot be, and begins again when the clock was set (decision 0249).
   `plain_crystal`: a computer's crystal, for it.

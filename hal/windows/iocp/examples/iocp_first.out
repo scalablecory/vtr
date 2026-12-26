@@ -1,3 +1,5 @@
-soup: number 1, 4 letters
-dumplings: number 2, 9 letters
-orders: 2
+order at http://127.0.0.1:50123/soup
+> curl.exe http://127.0.0.1:50123/soup
+Your soup is number 1.
+> curl.exe http://127.0.0.1:50123/dumplings
+Your dumplings is number 2.

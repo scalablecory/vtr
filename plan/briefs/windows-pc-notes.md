@@ -49,7 +49,7 @@ Since a596484f9:
     `bad_source` breaks nobody, since the stack has no loopback.
   - **A second addition, `stack::look_at_link(in, kept)` and
     `stack::ask_routers_again(known_for, kept)`**, also in a source file of its own; no
-    line of yours changed for it, and hello_web has the same bytes on both architectures.
+    function of yours changed for it, and hello_web has the same bytes on both architectures.
     The caller sees the cable, looks at it twice a second or more, and has the
     `v6::link_watch kept`. While it is out nothing is sent: a check of an address waits,
     and so do the solicitations. When it is in again, on the wire: the check again of each
@@ -66,6 +66,12 @@ Since a596484f9:
   - Two more: there is no loopback; a listener on port 0 gets no free port.
   - `dns::resolver` did not compile for 32-bit boards (`std::min` of two types). Repaired,
     and `tests/freestanding/machine_probe.cpp` keeps it so.
+- **First programs of seven more guides meet something real** (2026-12-26, 12l): `uri`,
+  `parse`, `charconv`, `audio-transition`, `audio-effect`, `estimation`, `iocp`. New:
+  `tools/usage/careless.py [NAME]` runs the examples that take files with no name, a
+  directory, an empty, half or missing file, and one file under both names. **For you**, by
+  it: `tls_first`, `x509_first` and `x509_crypto_document` end with an uncaught exception for a
+  directory, and `uring_disk` returns 0 after "failed: I/O failure" (N104's sub-item).
 - **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits
   for a task destroys that task too; before, its frame could go on over freed memory.
   hello_web +1,136 bytes of code on x86-64, 0 on AArch64. An await after `&&`, `||` or in

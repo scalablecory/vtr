@@ -27,7 +27,7 @@ API: `vtr/audio_transition/switcher.hpp` (`switcher`, `playing`),
 `processor`, `admission`, `phase`, `error`, `bank_role`; the bank protocol is in its
 comments).
 
-Examples: `examples/change_first.cpp` (from dark to bright in a note),
+Examples: `examples/change_first.cpp` (a recording, dark and bright by turns),
 `examples/change_many.cpp` (four buttons, pressed at once), `examples/change_apart.cpp` (a
 fade with equal power), `examples/change_mind.cpp` (a fade cancelled halfway), `examples/change_refused.cpp` (changes that cannot be made),
 `examples/change_picture.cpp` (the guide's picture).
