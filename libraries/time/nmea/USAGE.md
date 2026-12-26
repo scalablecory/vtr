@@ -26,8 +26,9 @@ time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch(
 
 int main() {
   nmea::receiver gps({.released = {2026, 1, 1}}); // no date that it sends can be older
-  for (int c; (c = std::getchar()) != EOF;) {
-    if (!gps.feed(char(c), now()))
+  char line[128];
+  while (std::fgets(line, sizeof line, stdin)) {
+    if (!gps.feed(line, now()))
       continue; // nothing new yet
     if (const auto at = gps.position(now()))
       std::printf("%.6f, %.6f, give or take %.0f m\n", at->latitude, at->longitude,
@@ -52,14 +53,15 @@ the receiver has no fix: does its antenna see the sky?
 51.477790, -0.000350, give or take 10 m
 ```
 
-Paste a pair into any map. `feed` takes a byte, or as many as you have, and is true when
-the receiver has told its state again, once a second for most. `now` is a clock of your
-machine that never goes back; it need not know what time it is. The place is within the
-metres it gives 19 times in 20. The first line says 51, because this receiver tells how
-its satellites stand only in its second sentence, and before that the object assumes a
-poor sky. There are `height_m`, `kmh` and `course` too, for what the receiver tells.
-A place is an answer for five seconds, unless you set `.keeps_for`; then the error says
-that the receiver is silent, or that it has lost its fix.
+Paste a pair into any map. `feed` takes what you have, cut anywhere: a line, as here, what
+one `read` of a port returned, or a single byte in a microcontroller's interrupt. It is
+true when the receiver has told its state again, once a second for most. `now` is a clock
+of your machine that never goes back; it need not know what time it is. The place is
+within the metres it gives 19 times in 20. The first line says 51, because this receiver
+tells how its satellites stand only in its second sentence, and before that the object
+assumes a poor sky. There are `height_m`, `kmh` and `course` too, for what the receiver
+tells. A place is an answer for five seconds, unless you set `.keeps_for`; then the error
+says that the receiver is silent, or that it has lost its fix.
 
 The library is headers only and allocates nothing (a `receiver` has about 1 KiB); link
 `vtr::nmea`.
@@ -75,8 +77,9 @@ it, the date it was released, and that is why `released` has no default.
 <!-- example: examples/nmea_clock.cpp#utc -->
 ```cpp
 nmea::receiver gps({.released = {2026, 1, 1}});
-for (int c; (c = std::getchar()) != EOF;) {
-  gps.feed(char(c), now());
+char line[128];
+while (std::fgets(line, sizeof line, stdin)) {
+  gps.feed(line, now());
   if (const auto time = gps.time(now())) {
     std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
                 time->good_to.seconds());
@@ -255,8 +258,9 @@ the way:
 <!-- example: examples/nmea_check.cpp#check -->
 ```cpp
 nmea::receiver gps({.released = {2026, 1, 1}});
-for (int c, bytes = 0; bytes < 2000 && (c = std::getchar()) != EOF; ++bytes)
-  gps.feed(char(c), now());
+char heard[2000];
+const std::size_t size = std::fread(heard, 1, sizeof heard, stdin);
+gps.feed({heard, size}, now());
 
 if (const auto at = gps.position(now()); !at)
   std::puts(describe(at.error()));
@@ -276,7 +280,7 @@ loose cable: 15 sentences arrived whole, 4 damaged: look at the cable
 no cable:    nothing has come from the receiver yet: is its TX connected?
 ```
 
-(2000 bytes are about two seconds at 9600 baud. On a real port with no cable, `getchar`
+(2000 bytes are about two seconds at 9600 baud. On a real port with no cable, `fread`
 waits instead of ending.) `rejected()` is the number of damaged sentences; bytes outside
 of any, such as the half line at the start, are in `garbage_bytes`. `counters()` has one
 count for each reason. A `receiver` takes sentences of up to 256 characters. If you use a

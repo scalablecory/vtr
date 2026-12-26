@@ -95,6 +95,12 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
+    two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
+    routes. So the website's branch adds `GET /items` (a function `list`, a route, its twin
+    test) and what quotes the routes: hello-web's README, the root README, the showcase.
+    Nothing in `web` changes. It lands within a day; if you have `hello.cpp` open, keep
+    yours, we merge around it.
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
