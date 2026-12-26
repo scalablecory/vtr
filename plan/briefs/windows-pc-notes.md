@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **TechEmpower's benchmarks are in M6** (the owner, 2026-12-25: "add to the plan for m6:
+  techempower benchmarks"): phase 12h, a section of its own. Nobody has claimed it. The
+  project was archived in March 2026, so vtr runs the tests itself. A database client is
+  the largest part and none is planned elsewhere.
+- **The router may not stay a trie** (decision 0259, being measured; our claim): the owner
+  asked on 2026-12-25 for other ways to be tried too. What a table accepts and answers
+  does not change.
 - **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
   hand-written `switch` over the path's characters". The matcher goes by path segment: a
   trie with one function for each node, which compares its literal children one after the

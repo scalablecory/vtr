@@ -108,8 +108,9 @@ says where they are now. Where the two differ:
   frame-refusal fix included), 12d's routing speed, buffer rings and multishot receive on
   the stream contract (adopted in M5, before HTTP/3), 11's benchmarks and single-protocol
   footprint checks, and the showcase's numbers (requests per second per HTTP version,
-  latency, image size, memory at idle and under load) recorded on each host. Reached when
-  every open cost item on the path is closed or its gap is accepted by the owner.
+  latency, image size, memory at idle and under load) recorded on each host, and
+  TechEmpower's benchmarks (the owner, 2026-12-25; phase 12h). Reached when every open cost
+  item on the path is closed or its gap is accepted by the owner.
   The owner also assigned security-related diagnostics to M6 for another agent on
   2026-12-19; their carried items remain open in phase 12h. The intermittent host HTTPS
   handshake failures moved back into M5 on 2026-12-21 (the owner; phase 12g, "M5
