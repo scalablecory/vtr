@@ -34,7 +34,7 @@ inline constexpr std::size_t max_routes = 4096;
 inline constexpr std::uint16_t no_node = 0xffff;
 
 // What one pattern segment matches. The four capture kinds between `literal` and `rest`
-// are a trie node's capture branches, tried in this order after its literals; `rest` (a
+// are tried in this order, after the literals that may stand in their place; `rest` (a
 // trailing `{name...}`) is tried last.
 enum class seg_kind : std::uint8_t {
   literal,

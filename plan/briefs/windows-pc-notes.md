@@ -40,13 +40,13 @@ Since a596484f9:
   techempower benchmarks"): phase 12h, a section of its own. Nobody has claimed it. The
   project was archived in March 2026, so vtr runs the tests itself. A database client is
   the largest part and none is planned elsewhere.
-- **The router may not stay a trie** (decision 0259, being measured; our claim): the owner
-  asked on 2026-12-25 for other ways to be tried too. What a table accepts and answers
-  does not change.
-- **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
-  hand-written `switch` over the path's characters". The matcher goes by path segment: a
-  trie with one function for each node, which compares its literal children one after the
-  other. The website says it that way; the showcase's sentence is yours to change.
+- **The router is no trie any more** (decision 0259, the owner's idea of 2026-12-25): a
+  `switch` on the path's length, a byte where several routes have it, one comparison;
+  routes with captures in sections. What a table accepts, refuses and answers is the same.
+  In `web/detail/`: `tree.hpp`, `words.hpp`, `choose.hpp` and `overlap.hpp` are new,
+  `match.hpp` is rewritten. So the showcase's "the equivalent of a hand-written `switch`
+  over the path's characters" is true now, and stays yours. An image with two routes is
+  about 1 KB (x86-64) and 1.7 KB (AArch64) larger, hello_web a little smaller.
 - **What a program says when it fails** (decision 0257, landed but for item 9):
   `vtr::throw_trace::print(e)` gives files, lines, causes and tasks on Linux, on Windows and
   in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`

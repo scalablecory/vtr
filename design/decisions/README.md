@@ -200,6 +200,7 @@ record needs only its file; the record holds the full status.
 | [0256](0256-memory-and-the-core-from-their-examples.md) | Memory and the core, from their examples | auto-accepted |
 | [0257](0257-what-a-program-says-when-it-fails.md) | What a program says when it fails | auto-accepted |
 | [0258](0258-the-website-is-made-from-the-tree.md) | The website is made from the tree and published by hand | proposed |
+| [0259](0259-routes-by-length-then-one-comparison.md) | Routes are told apart by length, then compared once | auto-accepted |
 
 Proposed, waiting on the owner (5): [0082](0082-connectable-streaming-filters.md), [0238](0238-webassembly-in-a-browser.md), [0244](0244-the-asynchronous-log.md), [0254](0254-an-effect-for-everything-an-output-plays.md), [0258](0258-the-website-is-made-from-the-tree.md).
 <!-- end generated -->

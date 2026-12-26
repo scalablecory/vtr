@@ -1,7 +1,8 @@
-// Routing (routes.hpp, router.hpp): the trie's precedence, captures and their syntax and
+// Routing (routes.hpp, router.hpp): the routes' precedence, captures and their syntax and
 // conversion, the catch-all, escapes, methods and Allow, HEAD, targets, and what each
 // rejection answers.
 #include <cstdint>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -284,13 +285,16 @@ TEST_CASE("web: methods compare with case") {
 TEST_CASE("web: a method no route names and no standard defines is 501, whatever the target") {
   fixture f;
   web::router<api> r;
-  for (const std::string_view target : {"/"sv, "/nowhere"sv, "*"sv, "http://h/users/me"sv}) {
+  // The last three are no request target of a GET: 400 with a method the server knows.
+  const std::string_view targets[] = {"/", "/nowhere",       "/now%here",  "http://h/users/me",
+                                      "*", "example.com:80", "http://a b/"};
+  for (const std::string_view target : targets) {
     const auto a = f.send(r, "BREW", target);
     CHECK_EQ(a.status, 501);
     CHECK_EQ(a.body, "Not Implemented\n"sv);
     CHECK(!a.has_allow);
   }
-  CHECK_EQ(r.stats().not_implemented, 4u);
+  CHECK_EQ(r.stats().not_implemented, std::size(targets));
   CHECK_EQ(r.stats().method_not_allowed, 0u);
 }
 
@@ -408,6 +412,17 @@ TEST_CASE("web: a router over a date source state has its time, and one without 
   CHECK(!u.unix_time().has_value());
   unset.time = 5;
   CHECK(u.unix_time() == std::optional<std::int64_t>(5));
+}
+
+// RFC 9110 4.2.3: an empty path with an authority is "/"; without one it is no target.
+TEST_CASE("web: an empty path is the root's after an authority, and 400 without one") {
+  fixture f;
+  web::router<api> r;
+  CHECK_EQ(f.send(r, "GET", "http://h").body, "root"sv);
+  CHECK_EQ(f.send(r, "GET", "http://h?q").body, "root"sv);
+  CHECK_EQ(f.send(r, "GET", "").status, 400);
+  CHECK_EQ(f.send(r, "GET", "?q").status, 400);
+  CHECK_EQ(r.stats().bad_request, 2u);
 }
 
 TEST_CASE("web: a target that is neither origin- nor absolute-form is 400") {

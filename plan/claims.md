@@ -238,11 +238,9 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, the router's trie, in your `libraries/net/web`** (2026-12-25, the owner to the
   PC's lead: "ask a sub-agent to look at optimizing the trie implementation. i think it
   should treat it more as a string than a URL that it needs to split by path. i want it to
-  be extremely efficient, at compile time."): `detail/match.hpp`, the trie in
-  `detail/table.hpp`, the matching tests and `benchmarks/`; what `README.md` says of them;
-  decision 0259. What a table accepts and answers stays as it is. Measurements and a
-  proposal come first. If you change either header now, or have plans for them (12i's
-  filters), say so here: the PC merges yours first.
+  be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
+  what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
+  `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
