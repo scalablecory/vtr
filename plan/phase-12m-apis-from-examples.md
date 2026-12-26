@@ -3367,14 +3367,14 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 1: the program changes in nothing, and one variable starts it.
       - Holds 3: preloaded or linked, it is the same heap.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): a generator that cannot
-      be used before it has its secret.
-      Target example: examples/getrandom_target.cpp (new): the passwords, with no key of
+- [x] `random-linux` ([guide](../hal/linux/random-linux/USAGE.md)): graded shippable
+      (2026-12-26): a generator is there with its secret or not at all. Target example:
+      `hal/linux/random-linux/examples/getrandom_example.cpp`: the passwords, with no key of
       zeros and no `if`.
-      - `vtr::random::generator luck(vtr::random::key{0, 0}); // the same for everybody, until seeded`
-        breaks 2: wanted `auto luck = vtr::random::generator::from(linux_source);`, as for
-        `random-windows`.
-      - Held by the release check: `tests/getrandom_test.cpp`.
+      - [x] `generator::from(source)`, in `random`, throws when the source refuses
+        (`random_test`). The web app's root generator on Linux uses it. The images' global
+        ones keep `seed_from`: they are there before the processor's generator can be asked,
+        and an image that gets no secret stops.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Linux's generator needs nothing else.
@@ -3480,13 +3480,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
         blocks. Wanted `co_await file.read_at(offset, std::move(buffer));`. Asio's
         `random_access_file` has it.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): a generator that
-      cannot be used before it has its secret.
-      Target example: examples/bcrypt_target.cpp (new): the vouchers, with no key of zeros
-      and no `if`.
-      - `vtr::random::generator codes(vtr::random::key{0, 0}); // the same codes for all, until seeded`
-        breaks 2: wanted `auto codes = vtr::random::generator::from(windows);`, which throws
-        when Windows refuses. In `random`, so for every source.
+- [x] `random-windows` ([guide](../hal/windows/random-windows/USAGE.md)): graded shippable
+      (2026-12-26): a generator is there with its secret or not at all. Target example:
+      `hal/windows/random-windows/examples/bcrypt_example.cpp`: the vouchers, with no key of
+      zeros and no `if`.
+      - [x] `generator::from(source)`, in `random`, as for `random-linux`.
       - Holds 1: one type without options, and one line to link.
       - Holds 3: a test takes another source in its place.
       - Holds 4: it fills any buffer, and Windows' generator needs nothing else.

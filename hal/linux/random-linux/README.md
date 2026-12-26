@@ -38,7 +38,7 @@ No coroutines, no frames, no allocation.
 
 ## Verification
 
-`tests/getrandom_test.cpp` runs the shared entropy contract
+`tests/random_linux_test.cpp` runs the shared entropy contract
 (`vtr/random/testing/entropy_contract.hpp`), the same suite as the simulator's seeded
 source and the bare-metal RDSEED/RDRAND source, also under the name `system_source`.
 `random_linux_dropped_*`
