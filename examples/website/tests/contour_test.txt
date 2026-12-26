@@ -24,10 +24,14 @@ the demo songs: asked for before the press: none, the credits: Represent the Gam
   the other does not come: the first is still there: true, Play, the credits: Represent the Game; Play Coven Of Witches instead
   the other on its way: the button: Loading the song…, refused: false, the first is quiet: true
   the other plays: Pause, the first button: false, asked for: represent-the-game.aac coven-of-witches.aac, the credits: Coven Of Witches; Play Represent the Game instead, the key is on it: true
+  the workers: asked to look, look
+  the rooms of Represent the Game: it brings [-13.9, -13.9, -14, -14.2, -14.4], and has [-13.9,-13.9,-14,-14.2,-14.4]
+  the rooms of Coven Of Witches: it brings [-14.9, -14.9, -14.9, -14.9, -14.9], and has [-14.9,-14.9,-14.9,-14.9,-14.9]
   1.5 as a WAV file: 444 bytes; first 32767 16384, last 32767 16384
   0.5 as a WAV file: 444 bytes; first 16384 8192, last 16384 8192
 a file: Tones.wav, 0:30, stereo, 44,100 Hz, 0:00 / 0:30
   a soft one: turned down by 0.0 dB, the page says that it plays quieter: false, and more so with treble: false
+  the workers: asked to find round 0, round 1, round 2
   plays by itself: false
 Enter on Play: the button now says Pause
 the switch: contour; the thick line: line; bass +12.0 dB at 29 Hz, treble none, lit: orange; to save: Save it with Contour
@@ -49,6 +53,7 @@ Deeper as it hits, long after the blow: bass +12.0 dB at 29 Hz, treble none, lit
 half the volume: 1000 Hz -12 dB
 the place: 0:2x of 0:30, still playing: true
 Space on it: the button now says Play
+another file while it moves: the top was at 17 Hz, and is at 29 Hz
 a loud bass: turned down by 9.6 dB, the page says that it plays quieter: true, and more so with treble: false
   at another setting: its level is the same: true
 loud cymbals: the level with no, half, all and no treble again: -3.6, -6.5, -7.1, -3.6 dB; beside the knob: As you turn it up, the whole song plays quieter, to leave room for them.

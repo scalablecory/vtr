@@ -150,8 +150,11 @@ The order is the close-out's ("Limitations and recommended order of further work
       deeper as it hits are both interesting", then "it gets less exciting when held still.
       build the knob". One knob: plain Contour in the middle, deeper as it hits to the left,
       deeper as it rings to the right.
-  - [ ] In `libraries/media/contour`, `contour_wav` and the website's Contour page (decision
-        0263); 0 is Contour bit for bit and costs nothing.
+  - [ ] In `libraries/media/contour`, `contour_wav` and the website's Contour page
+        (decision 0263); 0 is Contour bit for bit and costs nothing. Built; the gates are
+        to come.
+  - [ ] Find a visitor's level as fast as before: a 60 s file takes 0.43 s, against 0.22 s
+        without the movement. Not tried: the song cut into pieces for more workers.
   - [ ] The owner hears the library's own version on the website's page.
   - [ ] In `contour-windows`, with a round in the test machine.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live

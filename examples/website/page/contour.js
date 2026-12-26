@@ -1,9 +1,9 @@
 // The page of Contour. A demo song (contour_demo.js), or the file that was chosen, is played by an
 // <audio> element that nobody sees, through Contour in the browser's audio thread
-// (contour/player.js). A worker (contour/worker.js) goes through the whole file for the level that
-// has room for every setting, and once more to save it. Nothing is sent, and nothing is kept when the
-// page is left.
-import { levelAt, reaches } from "./contour/level.js";
+// (contour/player.js). Workers (contour/worker.js) go through the whole file for the level that has
+// room for every setting, and one does once more to save it. A demo song brings its level along
+// (song/credits.toml). Nothing is sent, and nothing is kept when the page is left.
+import { ROUNDS, levelAt, reaches, together } from "./contour/level.js";
 import { Chart, NAMED, decibels, pitch } from "./contour_chart.js";
 import { Demo } from "./contour_demo.js";
 import { Measured } from "./contour_measured.js";
@@ -17,7 +17,7 @@ const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
 let file = null, form = null, chart = null;
 let rooms = []; // of this file, for `levelAt`, as far as the worker has found them
-let looking = null, saving = null; // the two workers
+let looking = [], saving = null; // the workers
 let sound = null; // the player: { audio, context, node, volume, url }
 let song = 0; // how many files there were: what was begun for an old one is dropped
 let rest = 0; // the timer that puts the audio thread to sleep
@@ -248,21 +248,31 @@ function known(found) {
   $("save-it").hidden = false;
   begin(form.rate);
 }
-// What the file is, and how far it is turned down.
-function look() {
-  looking = work({}, (data) => {
-    if (data.form) known(data.form);
-    if (!data.rooms) return;
-    ({ rooms } = data);
-    if (reaches(rooms, 1)) {
-      looking.terminate();
-      looking = null;
+// What the file is, and how far it is turned down: `carried`, or as the workers find it, each in
+// its own round.
+function look(carried) {
+  const found = Array.from({ length: ROUNDS }, () => []);
+  looking = (carried ? [{}] : found.map((_, round) => ({ round }))).map((task) => work(task, (data) => {
+    if (data.form && !form) {
+      known(data.form);
+      if (carried) leaves(carried);
     }
-    $("quieter").hidden = rooms[0] === 0;
-    $("softer").hidden = rooms.at(-1) === rooms[0]; // what the treble needs beyond that
-    sound?.node.port.postMessage(level());
-    start();
-  });
+    if (!data.rooms) return;
+    found[task.round] = data.rooms;
+    if (together(found).length > rooms.length) leaves(together(found));
+  }));
+}
+function leaves(room) {
+  rooms = room;
+  if (reaches(rooms, 1)) looked();
+  $("quieter").hidden = rooms[0] === 0;
+  $("softer").hidden = rooms.at(-1) === rooms[0]; // what the treble needs beyond that
+  sound?.node.port.postMessage(level());
+  start();
+}
+function looked() {
+  for (const each of looking) each.terminate();
+  looking = [];
 }
 function save() {
   const begun = performance.now(), now = voice();
@@ -305,8 +315,7 @@ function finish(made, name) {
 
 function leave() {
   song += 1;
-  looking?.terminate();
-  looking = null;
+  looked();
   stop();
   silence();
   file = form = null;
@@ -316,21 +325,21 @@ function leave() {
   $("quieter").hidden = false;
   for (const id of ["saved", "form"]) $(id).textContent = "";
 }
-// `plays`: it is a demo song, whose button was pressed, and the credits say what it is.
-function take(chosen, plays) {
+// `carried`: it is a demo song, whose button was pressed, with its rooms. The credits say what it is.
+function take(chosen, carried) {
   leave();
   file = chosen;
-  starts = plays;
+  starts = carried !== undefined;
   demo.chosen(file);
   $("name").textContent = file.name;
-  $("now").hidden = plays;
-  look();
+  $("now").hidden = starts;
+  look(carried);
 }
 function choose(chosen) {
   if (!chosen) return;
   primed?.context.close();
   primed = null;
-  take(chosen, false);
+  take(chosen);
 }
 
 // ---- what a person does
@@ -341,7 +350,7 @@ const demo = new Demo({
     starts = false;
     sound?.audio.pause();
   },
-  takes: (chosen) => take(chosen, true),
+  takes: take,
 });
 $("file").addEventListener("change", ({ target }) => {
   choose(target.files[0]);

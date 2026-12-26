@@ -5,6 +5,14 @@
 // (live.hpp, visitor.hpp).
 export const TREBLES = [0, 0.25, 0.5, 0.75, 1];
 
+// How many workers share that work, each with one round through the file for a place: the
+// `rounds` of visitor.hpp. So the first level is there as soon as the longest round is over.
+export const ROUNDS = 3;
+
+// The rooms of a song from those that each round has `found` so far: of the places that all have.
+export const together = (found) =>
+  found[0].map((_, i) => Math.min(...found.map((rooms) => rooms[i]))).slice(0, Math.min(...found.map(({ length }) => length)));
+
 // Whether `rooms`, those of the first places, are enough for that treble.
 export const reaches = (rooms, treble) => rooms.length > Math.ceil(treble * (TREBLES.length - 1));
 

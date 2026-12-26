@@ -113,26 +113,36 @@ public:
   }
 
   // How often `measure_loudest` goes through the whole file.
-  static constexpr int rounds = 3;
+  static constexpr unsigned rounds = 3;
   // Finds `turned_db` for all settings of this file with that treble. False as for `open`.
   bool measure_loudest(double treble = 0) noexcept {
-    double peak = 0;
+    double least = 0;
+    for (unsigned round = 0; round < rounds; ++round) {
+      if (!measure_round(round, treble))
+        return false;
+      least = std::min(least, turned_);
+    }
+    turned_ = least;
+    return true;
+  }
+  // One of these rounds, less than `rounds`, alone: `turned_db` is then what it needs. The least of
+  // all is what `measure_loudest` finds, so threads can share the work.
+  bool measure_round(unsigned round, double treble) noexcept {
+    VTR_ASSERT(round < rounds);
     // As it hits, the loudest is not the bass knob's end but the last place that still has the
     // whole movement before it: there the blow is as deep, and what comes after it closes up
     // further.
-    const struct {
+    static constexpr struct {
       voice with;
       double bass, movement;
     } loudest[rounds]{{voice::contour, vtr::contour::orange.bass, -1},
                       {voice::contour, 1, 1},
                       {voice::boost, 1, 0}};
-    for (const auto& [with, bass, movement] : loudest) {
-      const auto here = highest_with({.bass = bass, .treble = treble, .movement = movement}, with);
-      if (!here)
-        return false;
-      peak = std::max(peak, *here);
-    }
-    turned_ = room_for(peak);
+    const auto& [with, bass, movement] = loudest[round];
+    const auto peak = highest_with({.bass = bass, .treble = treble, .movement = movement}, with);
+    if (!peak)
+      return false;
+    turned_ = room_for(*peak);
     return true;
   }
   // What `measure_loudest` found as `turned_db`, 0 or less, for a visitor that opened the same

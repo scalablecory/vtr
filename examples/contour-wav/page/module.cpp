@@ -48,6 +48,10 @@ VTR_WASM_EXPORT(open) int open(double size) {
 VTR_WASM_EXPORT(measure_loudest) int measure_loudest(double treble) {
   return visitor().measure_loudest(treble);
 }
+// The part of it that is one of the rounds, less than `rounds`.
+VTR_WASM_EXPORT(measure_round) int measure_round(unsigned round, double treble) {
+  return visitor().measure_round(round, treble);
+}
 VTR_WASM_EXPORT(rounds) double rounds() { return file_visitor::rounds; }
 // Instead of `measure_loudest`, with what it found.
 VTR_WASM_EXPORT(set_turned) void set_turned(double db) { visitor().set_turned(db); }

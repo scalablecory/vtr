@@ -34,6 +34,12 @@ page.MessagePort.prototype.postMessage = function (data, ...more) {
   if (data?.room !== undefined) ({ room } = data);
   return postMessage.call(this, data, ...more);
 };
+const tasks = []; // of the workers
+const { postMessage: ask } = page.Worker.prototype;
+page.Worker.prototype.postMessage = function (data, ...more) {
+  tasks.push("round" in data ? `round ${data.round}` : "save" in data ? "save" : "look");
+  return ask.call(this, data, ...more);
+};
 let played = null, listener = null; // the element, and what goes to the loudspeakers
 const { play } = page.HTMLMediaElement.prototype;
 page.HTMLMediaElement.prototype.play = function () {
@@ -197,7 +203,24 @@ await until(() => played !== one && played.currentTime > 0.5, "the other song to
 page.fetch = get;
 say("  the other plays", `${words("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}; ${words("other")}, the key is on it: ${doc.activeElement === $("other")}`);
 played.pause();
-const { wav: made } = await import("/vtr/contour_song.js");
+say("  the workers", `asked to ${tasks.splice(0).join(", ")}`);
+// The rooms that they bring along, and those that the page would find for a file of one's own.
+const { fetchSong, wav: made } = await import("/vtr/contour_song.js");
+const { ROUNDS, TREBLES, together } = await import("/vtr/contour/level.js");
+for (const { dataset: { song, rate, title, rooms } } of doc.querySelectorAll(".credit")) {
+  const bytes = await fetchSong(`/vtr/${song}`, Number(rate), title);
+  const found = await Promise.all(Array.from({ length: ROUNDS }, (_, round) => new Promise((done, failed) => {
+    const worker = new Worker("/vtr/contour/worker.js", { type: "module" });
+    worker.onmessage = ({ data }) => {
+      if (data.failed || data.refused) failed(new Error(data.failed ?? data.refused));
+      if (data.rooms?.length !== TREBLES.length) return;
+      worker.terminate();
+      done(data.rooms);
+    };
+    worker.postMessage({ file: bytes, round });
+  })));
+  say(`  the rooms of ${title}`, `it brings ${rooms}, and has ${JSON.stringify(together(found))}`);
+}
 for (const high of [1.5, 0.5]) { // beyond full scale and not, and half as high in the other channel
   const sounds = [high, high / 2].map((height) => new Float32Array(100).fill(height));
   const bytes = made({ length: 100, numberOfChannels: 2, sampleRate: 10000, getChannelData: (i) => sounds[i] });
@@ -211,6 +234,7 @@ await settled();
 await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
 say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
 say("  a soft one", quieter());
+say("  the workers", `asked to find ${tasks.splice(0).join(", ")}`);
 await rest(300);
 say("  plays by itself", played !== null);
 
@@ -277,7 +301,11 @@ say("  a pause", `the top was at ${deep}, and is at ${top("summit").says}`);
 await press("play", "Space");
 await rest(1000);
 doc.querySelector('[value="boost"]').click();
+// The player keeps Contour ready beside it, whose knob goes on moving.
+turn("movement", 0);
 await rest(300);
+turn("movement", 1);
+await rest(1000);
 say("  the simple boost", `Contour's top at ${top("summit").says}; ${words("movement-says")}`);
 doc.querySelector('[value="contour"]').click();
 $("hits").click();
@@ -296,6 +324,16 @@ say("the place", `${$("place").getAttribute("aria-valuetext").replace(/0:2\d of/
 await press("play", "Space");
 await until(() => played.paused, "a pause");
 say("Space on it", `the button now says ${words("play")}`);
+$("orange").click();
+turn("movement", 1);
+await press("play", "Space");
+await rest(1500);
+const ringing = top("summit").says;
+choose(file("None.wav", new Uint8Array(100)));
+await until(() => seen("refused"), "a sentence");
+await rest(300);
+say("another file while it moves", `the top was at ${ringing}, and is at ${top("summit").says}`);
+turn("movement", 0);
 
 choose(file("Deep.wav", tones(10, 0.6)));
 await settled();
@@ -419,10 +457,9 @@ const old = played;
 await until(() => played !== old && !played.paused, "the song at a lower rate");
 const goesOnAt = played.currentTime;
 await until(() => played.currentTime > goesOnAt + 1, "the song going on");
-// The player knows after 0.6 s of its thread, which begins with the file and not with the song: the
-// wait for the level (0.4 s here) is a part of it, so only the rest of it has been heard. A tenth
-// of a second is enough to tell that the song goes on and does not begin again.
-say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${old.currentTime > 0.1 && goesOnAt > old.currentTime - 0.01}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
+// The player knows after 0.6 s of its thread, which begins with the file and not with the song. The
+// wait for the level is a part of it: were that longer, less than 0.3 s would have been heard.
+say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${old.currentTime > 0.3 && goesOnAt > old.currentTime - 0.01}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
 took = 2;
 choose(file("fast.wav", fast));
 await settled();

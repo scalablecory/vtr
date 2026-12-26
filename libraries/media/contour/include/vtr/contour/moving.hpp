@@ -240,7 +240,7 @@ public:
       level_ = 0;
     for (unsigned channel = 0; channel < channels_; ++channel) {
       auto& was = heard_[channel];
-      for (double* each : {&was.deep.z1, &was.deep.z2, &was.turned.z1, &was.kept.y1, &was.kept.y2})
+      for (double* each : {&was.deep.z1, &was.deep.z2, &was.turned, &was.kept.y1, &was.kept.y2})
         if (fmath::fabs(*each) < 1e-60)
           *each = 0;
       off = std::max(
@@ -265,7 +265,8 @@ private:
                           loudest_fades = 2.5, before_fades = 0.05, presence = 0.025;
 
   struct memory {
-    signal_filter::section_state deep, turned;
+    signal_filter::section_state deep;
+    double turned = 0;
     signal_filter::section_history kept;
   };
   // The part of the way that each of them goes from one move to the next.
@@ -287,8 +288,10 @@ private:
     under_ = detail::circuit::under_at(rest_);
     filter_ = next_ = detail::circuit::from_to(under_, under_, timing_);
     step_ = {0, 0, 0, 0, 0};
-    for (auto& each : heard_)
-      each.deep = each.turned = {};
+    for (auto& each : heard_) {
+      each.deep = {};
+      each.turned = 0;
+    }
     level_ = loudest_ = there_ = 0;
     before_db_ = -80;
     since_ = 1;
@@ -297,19 +300,20 @@ private:
   void remember(unsigned channel, double in, double out) noexcept {
     signal_filter::record(heard_[channel].kept, in, out);
   }
-  // How large the bass of one channel is just now: the root of its square and of that of the
-  // same a quarter turn later, which has none of the swinging that a size alone would have.
-  double size(memory& was, double sample) const noexcept {
+  // How large the bass of one channel is just now, squared: its square and that of the same a
+  // quarter turn later, which has none of the swinging that a size alone would have.
+  double size2(memory& was, double sample) const noexcept {
     const auto deep = signal_filter::evaluate(ear_, was.deep, sample);
     was.deep = deep.next;
-    const auto turned = signal_filter::evaluate({turn_, 1, 0, turn_, 0}, was.turned, deep.output);
-    was.turned = turned.next;
-    return fmath::sqrt(deep.output * deep.output + turned.output * turned.output);
+    const double turned = turn_ * deep.output + was.turned;
+    was.turned = deep.output - turn_ * turned;
+    return deep.output * deep.output + turned * turned;
   }
   void one(std::span<double> frame) noexcept {
-    double most = 0;
+    double most2 = 0;
     for (unsigned channel = 0; channel < channels_; ++channel)
-      most = std::max(most, size(heard_[channel], frame[channel]));
+      most2 = std::max(most2, size2(heard_[channel], frame[channel]));
+    const double most = fmath::sqrt(most2);
     level_ += (most >= level_ ? up_ : down_) * (most - level_);
     if (--left_ == 0) {
       left_ = step_frames_;

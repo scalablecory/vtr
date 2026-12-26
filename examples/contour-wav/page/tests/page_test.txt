@@ -46,6 +46,8 @@ f32, 32000 Hz, channels 32, frames 9000, tidy true, bass 0.5, treble 0.7, moveme
 from the places: -3 -3 -3 -3.2 -4 -5 -6.5 -9 -9.1
 while two are known: -3 -3 -3 -3? -3? -3? -3? -3? -3?
 while none is: false false
+only looked at: {"rate":44100,"channels":2,"seconds":1,"bits":16}, rooms: false
+from rounds that are not equally far: [[-3],[],[]]
 a treble between them that needs more: 0
 to find the room: told more than once: true, it grows to 1 at most: true, and nearly there: true
 to save: told more than once: true, it grows to 1 at most: true, and nearly there: true

@@ -2,12 +2,13 @@
 
 ## Unreleased
 
-- `moving`, in a header of its own: Contour with a third knob, `movement`, from -1 to 1. The
-  bass knob moves by itself with each blow of the bass, deeper as it hits or deeper as it
-  rings (decision 0263). At 0 it is `enhancer`, bit for bit, and a program without it has no
-  code of it. `room` counts the movement, `room_for_any_movement` is one gain for its whole
-  travel, and `movement_filter` is the filter alone, with `place()` for a display. The library
-  now depends on `signal-envelope`.
+- `moving`, in a header of its own: Contour with a third knob, `movement`, from -1 to 1.
+  The bass knob moves by itself with each blow of the bass, deeper as it hits or deeper as
+  it rings (decision 0263). At 0 it is `enhancer`, bit for bit, and a program without it
+  has no code of it. `room` counts the movement, `room_for_any_movement` is one gain for
+  its whole travel, and `movement_filter` is the filter alone, with `place()` for a
+  display, which `moved_to` and `deepest_place` give the curve. The library now depends on
+  `signal-envelope`.
 - `enhancer`: Contour as one effect in a chain of `audio`, with two knobs from 0 to 1 and
   the middle as loud as it was. `bass` gives the frequency response that was measured on a
   ZO2 2.3, up to 14.9 dB at 23 Hz; `yellow`, `orange` and `red` are three places of it by

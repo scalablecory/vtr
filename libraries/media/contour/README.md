@@ -15,8 +15,16 @@ amplifier, whose distortion and whose behavior at other levels nobody measured h
 - `enhancer`: `bass` and `treble`, each from 0 to 1, turned while it plays. At 0 a knob
   changes nothing.
 - `yellow`, `orange` and `red`: three settings of it, `bass` at 0.6, 0.8 and 1.
-- `room(enhancer)`: how far to turn the sound down before it, so that no steady tone goes
-  over full scale.
+- `moving`, only if `moving.hpp` is included: the same with a third knob, `movement`, from
+  -1 to 1. The bass knob then moves by itself with each blow of the bass: above 0 a blow
+  gets deeper as it rings, below 0 it is deepest as it hits. At 0 it is `enhancer`, bit
+  for bit.
+- `room(enhancer)`, `room(moving)`: how far to turn the sound down before it, so that no
+  steady tone goes over full scale. `room_for_any_movement(moving)` is one answer for
+  wherever `movement` stands.
+- `movement_filter`: the filter that moves, alone, to run before the three of `prepare`;
+  its `place()` is where the knob is. `moved_to` and `deepest_place` give a display the
+  curve there.
 - `prepare(rate, controls)`: the three filters alone, for a cascade, and for
   `filter-design`'s `response_db`, which gives a display its curve.
 - `dynamics.hpp`, only if included: `dynamics_stage`, which runs a caller's
@@ -25,16 +33,18 @@ amplifier, whose distortion and whose behavior at other levels nobody measured h
   `contour_static_no_dynamics` checks an example for that.
 
 API: `vtr/contour/enhancer.hpp` (`enhancer`, `yellow`, `orange`, `red`, `room`),
-`vtr/contour/model.hpp` (`controls`, `prepare`, `error`), `vtr/contour/dynamics.hpp`
-(`dynamics_stage`, `dynamic_cascade`).
+`vtr/contour/moving.hpp` (`moving`, `room_for_any_movement`, `movement_filter`,
+`moved_to`, `deepest_place`), `vtr/contour/model.hpp` (`controls`, `prepare`, `error`),
+`vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
 
 Examples: `examples/contour_first.cpp` (a file made better),
 `examples/contour_listen.cpp` (settings to hear, as a WAV), `examples/contour_knobs.cpp`
-(the bass knob in numbers), `examples/contour_two.cpp` (two bands that hold back, in
+(the bass knob in numbers), `examples/contour_movement.cpp` (the knob that moves by
+itself), `examples/contour_two.cpp` (two bands that hold back, in
 stereo), `examples/contour_parts.cpp` (only the filters), `examples/contour_refused.cpp`
 (what is refused), `examples/contour_picture.cpp` (the guide's picture).
 
-Untrusted input: samples; fuzzed by `contour_enhancer_fuzz`.
+Untrusted input: samples; fuzzed by `contour_enhancer_fuzz` and `contour_moving_fuzz`.
 Footprint gate: `contour_footprint`.
 
 ### The circuit
@@ -67,6 +77,17 @@ gives, with the bass at 0:
 | 96 kHz | 3.2 | 6.6 | 8.9 | 11.2 | 14.9 dB |
 | 192 kHz | 3.2 | 6.7 | 9.0 | 11.4 | 14.9 dB |
 
+### The movement
+
+The unit's knob stands still; this is of our own design (decision 0263). One filter more
+runs in front of the three, for the whole sound. It gives what the circuit gives at the
+place of now, over what it gives at rest, so the voices stay as loud. What the loudest
+channel has below 120 Hz moves it, and all channels get the same. The knob goes up to 0.7
+turns beyond `bass`, and to 1.5 at most.
+
+The filter's coefficients glide from frame to frame, and it is stable however fast the
+knob is thrown about: a test has the proof's numbers at each rate.
+
 ### What the patent says of time and gain
 
 - **"Time offset".** The circuit shifts deep notes in time by itself: with `red`, a steady
@@ -77,18 +98,35 @@ gives, with the bass at 0:
   figures these follow from the fixed parts and from where the knob stands: how much more
   a pitch gets for a turn of the knob is not in proportion to the turn, and it differs
   from pitch to pitch. Nothing in the circuit listens to how loud the music is, and
-  nothing here does.
+  `enhancer` does not either.
+
+## Files
+
+- `include/vtr/contour/enhancer.hpp`: the effect, its three settings and `room`.
+- `include/vtr/contour/moving.hpp`: the effect whose bass knob moves, its `room`, and
+  `movement_filter`.
+- `include/vtr/contour/model.hpp`: the circuit and the treble: `prepare`.
+- `include/vtr/contour/dynamics.hpp`: a stage of `audio-dynamics` behind the sections.
 
 ## Ownership, cancellation, allocation
 
 An `enhancer` is a description. What runs for it is in the chain that has it: 656 bytes
-for a chain with only this effect in stereo, on a 64-bit machine. `prepare` returns the
-sections by value and keeps no reference. A `dynamics_stage` borrows the processor that
-you bound; it, its plan and its storage outlive the cascade's binding. The calls are
-synchronous: nothing allocates or throws, and there is nothing to cancel.
+for a chain with only this effect in stereo, on a 64-bit machine, and 1160 with a
+`moving`. `prepare` returns the sections by value and keeps no reference. A
+`dynamics_stage` borrows the processor that you bound; it, its plan and its storage
+outlive the cascade's binding. The calls are synchronous: nothing allocates or throws, and
+there is nothing to cancel.
 
 On the audio thread, `set` for an enhancer designs the three filters once. `room` tries
-499 pitches by a formula: call it when a knob has turned, not for each block.
+499 pitches by a formula: call it when a knob has turned, not for each block. The same
+holds for a `moving`. When its `bass` is turned, the movement rests until the three
+filters have settled.
+
+All filters compute in binary64. On a target without it in hardware (Cortex-M33, M0+) each
+operation is a call. Counted from the code, `enhancer` takes about 27 for each sample, and
+`moving` about 30 more, 7 for each frame and one square root; every 1/8 ms it moves the
+knob, with an exponential, logarithms and a square root. A program with `enhancer` pays
+nothing for that.
 
 ### Errors
 
@@ -109,6 +147,12 @@ has the channel, the group and the cause.
   14.9 for the treble alone at 1. The worst signal that can be constructed needs 13.8,
   16.8 and 19.4 dB, and 17.2 for the treble. With both knobs at 1, `room` is 14.7 dB and
   the worst signal needs 23.4.
+- `room` with a movement of 1 is 17.6, 18.5 and 18.5 dB for the same three, and with -1
+  18.6, 19.5 and 19.5, 1 dB of it for the steady tones that ring while the knob closes up.
+  The worst signal for a knob that moves is not known. Two loud pieces of songs, played
+  with every setting of `bass` and `movement`, needed 13.9 and 14.9 dB.
+- The movement goes its whole way down to a peak of about -48 dB; music at -88 dB does not
+  move it.
 - Further sections of your own are appended by the caller; `audio-process` sets no limit.
 - IEEE rounding to nearest and gradual underflow are assumed.
 
@@ -137,7 +181,10 @@ seven rates have stable filters, and more of a knob is more at each pitch. The t
 as high as the bass, in even steps, and leaves the bass on its curve.
 `contour_enhancer_test` (11 cases) measures the enhancer in a chain: the three settings,
 `room`, both knobs turned through 0 and 0.2 without a click, and what the guide says of an
-ordinary boost and of time. `contour_dynamics_test` checks the dynamic path against a
+ordinary boost and of time. `contour_moving_test` (17 cases) has the movement: 0 bit for
+bit, the way of the knob at each setting and rate, its stability, clicks, `room`, stereo,
+blocks of any size, soft and strange sounds, and the program that was chosen by ear.
+`contour_dynamics_test` checks the dynamic path against a
 long-double full-chain oracle, with moving-window, alias and allocation tests. The
 mutation spec is `tests/mutations.json`; `tests/README.md` has the rest.
 

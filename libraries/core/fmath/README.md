@@ -125,11 +125,12 @@ Footprint gate: `fmath_footprint`.
 Pure functions. No allocation.
 
 ## Limits and frames
-- `sqrt` is the target's instruction at run time on x86-64, on AArch64 and on 32-bit Arm
-  and RISC-V with double precision in hardware (`detail::sqrt_is_instruction`, from the
-  compiler's own macros). In constant evaluation, with software doubles (Cortex-M33,
-  RV32IMAC) and with GCC for anything but x86, whose builtin can be a call to libm, it is
-  an exact 128-bit integer root: about a hundred times the instructions (Benchmarks).
+- `sqrt` is the target's instruction at run time on x86-64, on AArch64, in WebAssembly and
+  on 32-bit Arm and RISC-V with double precision in hardware
+  (`detail::sqrt_is_instruction`, from the compiler's own macros). In constant evaluation,
+  with software doubles (Cortex-M33, RV32IMAC) and with GCC for anything but x86, whose
+  builtin can be a call to libm, it is an exact 128-bit integer root: about a hundred
+  times the instructions (Benchmarks).
 - Iteration bounds: 1,000,000 for the incomplete gamma series and continued fraction, a
   guard that no argument reaches (they run only where about 90 terms or fewer are
   needed: a < 100, or x more than a / 2 from a; Temme's expansion is O(1) for any a; a

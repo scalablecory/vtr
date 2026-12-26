@@ -22,8 +22,9 @@ own build makes it but for the way to the other pages, which is the same on all 
   fetched when its button is pressed, and not before. A switch goes between the song as it
   is, a simple boost and Contour while it plays, and what it says can be saved; the file
   stays in the browser. The song is turned down by what the strongest bass needs, so
-  neither a flip nor the bass knob changes its level, and further only as the treble goes
-  up, where the song needs it; the page then says so beside that knob. The picture says
+  neither a flip nor the knobs of the bass and its movement change its level, and further
+  only as the treble goes up, where the song needs it; the page then says so beside that
+  knob. While a song plays with movement, the curve moves with each blow. The picture says
   what makes Contour more than a boost: all settings of its bass knob at once, whose peak
   goes deeper as it grows, beside a simple boost that stands. A second picture has the
   points that were measured on a ZO2, on Contour's curves.
@@ -123,7 +124,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   [contour-wav](../contour-wav/README.md)'s.
 - `measured.py`: makes the page's `measured.js` from the points that Contour's own test
   reads.
-- `song/`: the two demo songs and `credits.toml`, whose they are; `song.py` reads them.
+- `song/`: the two demo songs and `credits.toml`, whose they are and how far each is
+  turned down; `song.py` reads them. For another song, `website_contour_test` prints that
+  level.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `opening.py`: cuts the recording to its opening.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
@@ -170,8 +173,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
   of four tones with each position of the switch and other settings of the knobs, and what
   the chart, the knobs and the button say then, where the two peaks stand, a dragged peak,
-  that only the treble moves the level, what is saved and how loud, a song that does not
-  come, files that are none, a slow computer, and browsers that lack something.
+  the movement in sound and picture, that only the treble moves the level, that the demo
+  songs bring the level that the page would find, what is saved and how loud, a song that
+  does not come, files that are none, a slow computer, and browsers that lack something.
 - `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
   page at first, switched off, with a song, at yellow, with both knobs at their ends and
   with a refusal: the numbers of its text against those of its pictures, the contrast of

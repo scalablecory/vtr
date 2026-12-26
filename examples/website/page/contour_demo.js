@@ -4,7 +4,8 @@
 //   const demo = new Demo({ primes, pauses, takes });   what the page does then:
 //     primes(rate)    a button was pressed, for a song at that rate: it may begin to play
 //     pauses()        what plays now stops, but stays until the song has come
-//     takes(file)     the song has come. The page calls `chosen` and, when it plays, `there`
+//     takes(file, rooms)   the song has come, with its rooms (contour/level.js). The page calls
+//                     `chosen` and, when it plays, `there`
 //   demo.chosen(file)      this file is the page's now, or null for none
 //   demo.there(player)     it has its player, or it has none (false)
 import { fetchSong } from "./contour_song.js";
@@ -68,7 +69,7 @@ export class Demo {
       if (turn !== this.#turn) return; // another was chosen meanwhile
       this.#picked = wanted;
       this.#coming = file;
-      this.#page.takes(file);
+      this.#page.takes(file, JSON.parse(wanted.dataset.rooms));
     } catch (error) {
       if (turn !== this.#turn) return;
       console.error(error);

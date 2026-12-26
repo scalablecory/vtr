@@ -140,6 +140,13 @@ TEST_CASE("moving: a quiet place and a held note leave the knob in peace") {
     return std::ranges::count(way.begin() + 96000, way.end(), way[96000]) == 48000;
   };
   CHECK(stands(rings) && stands(hits));
+  // And it goes on listening: a second of silence, and then the blows move it as ever.
+  const auto after = blows(48000, 0.45);
+  std::vector<float> late(48000);
+  late.insert(late.end(), after.begin(), after.end());
+  audio::chain waits{audio::mono(48000), contour::moving{.bass = 0.8, .movement = 1}};
+  waits.process(late);
+  CHECK(waits.running<contour::moving>().place() > 1.4);
 }
 TEST_CASE("moving: it sounds as the program that was chosen by listening") {
   for (const double rate : {44100.0, 48000.0})
@@ -247,7 +254,11 @@ TEST_CASE("moving: a program can draw the curve of the place where the knob is")
                            vtr::filter_design::response_db({&*moved, 1}, rate, hz);
       CHECK(std::fabs(db(highest(std::span(note).last(9600)) / 0.05) - drawn) < 0.01);
     }
-  // At rest, and for a place that the knob never gets to.
+  // At rest it is nothing, to the last bit, and a place that the knob never gets to is the nearest.
+  for (int i = 0; i <= 100; ++i) {
+    const auto still = contour::moved_to(i / 100.0, i / 100.0, rate);
+    CHECK(still->b0 == 1 && still->b1 == still->a1 && still->b2 == still->a2);
+  }
   using vtr::filter_design::response_db;
   CHECK_EQ(response_db(*contour::moved_to(0.8, 0.8, rate), rate, 30), 0.0);
   CHECK(*contour::moved_to(0.1, 0.8, rate) == *contour::moved_to(0.8, 0.8, rate));
@@ -357,6 +368,34 @@ TEST_CASE("moving: no click over a deep note while the knob moves") {
       }
       CHECK(db(click / highest(sound)) < -110);
     }
+  }
+}
+TEST_CASE("moving: between two moves of the knob the filter glides, so that nothing buzzes") {
+  // Above 2000 Hz, beside a note of 60 Hz. The knob moves 8000 times a second; filters that jumped
+  // each time would leave -146 dB in one direction and -141 in the other.
+  constexpr double rate = 44100;
+  for (const double movement : {-1.0, 1.0}) {
+    contour::movement_filter<1> runs;
+    REQUIRE(runs.start({.bass = 0.6, .movement = movement}, rate, 1));
+    const auto steep = *vtr::filter_design::butterworth_high_pass<8>(rate, 2000);
+    std::array<vtr::signal_filter::section_state, 4> kept{};
+    double buzz = 0, most = 0, deepest = 0;
+    for (int i = 0; i < 4 * static_cast<int>(rate); ++i) {
+      const double at = i / rate, swing = wave(1, at) * wave(1, at);
+      double sample = 0.5 * (0.1 + 0.9 * swing * swing) * wave(60, at);
+      runs.process({&sample, 1});
+      most = std::max(most, std::fabs(sample));
+      deepest = std::max(deepest, runs.place());
+      for (std::size_t j = 0; j < kept.size(); ++j) {
+        const auto done = vtr::signal_filter::evaluate(steep[j], kept[j], sample);
+        kept[j] = done.next;
+        sample = done.output;
+      }
+      if (i > static_cast<int>(rate))
+        buzz = std::max(buzz, std::fabs(sample));
+    }
+    CHECK(deepest > 1.1); // it does move
+    CHECK(db(buzz / most) < -165);
   }
 }
 TEST_CASE("moving: any knob turned while it plays makes no step, through 0 too") {
