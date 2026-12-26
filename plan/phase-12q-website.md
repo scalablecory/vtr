@@ -151,6 +151,9 @@ Claude's reading:
     - [ ] Which font a runner takes for each name comes from its public list of packages
       and Chrome's defaults. Nobody has read it on a runner; `logs-and-pictures` of a
       failed run would show it.
+    - [ ] Verdana's letters, which `?wide` had, are wider still. Two rules that only they
+      need (the room at the right of Contour's chart on a telephone, the studio's room for
+      the words on the second color) have no test that sees them go.
     - [ ] The steps `contour`, `settings` and `sound` have not run on a runner. Until each
       has passed there once they stop no publication (`UNTRIED` in `check_site.py`).
   - [x] What a visitor presses moves nothing else on the page: the first page's sliders
@@ -214,8 +217,8 @@ Claude's reading:
                       % (len(touched), (base or '')[:10], why))
     ```
 
-    It took SITE_TIME here. Without a browser the page tests are skips, and the stage says
-    `ok`.
+    All of it took 154 s here, three tests at a time at a load of 22. Without a browser
+    the page tests are skips, and the stage says `ok`.
   - [x] A chosen chip in the studio is as wide as before it was chosen (its bold text
     moved the chips after it).
 - [x] The live pieces are the studio and the first page's slider, and no more are added. A
