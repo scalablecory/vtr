@@ -83,8 +83,9 @@ namespace png {
 enum class error : std::uint8_t { not_png = 1, cut_short };
 
 // vtr::raise and is() find this by the type of the code.
-constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
-  return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+constexpr auto errors_of(error) noexcept {
+  return vtr::list_errors<error>(
+      "png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}});
 }
 
 struct size {
