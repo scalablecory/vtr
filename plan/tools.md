@@ -2822,6 +2822,11 @@ Done:
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
   a gate needs; "a full disk" says which file was lost, stdout or one that the program
   writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N128.** `run_page.py` says at once that a test page does not parse, not "no report from
+  the page" after a minute; `mutate.py` leaves out the entries of a test that fails without
+  a mutant and says so, where it refuses the whole run; `mutate.py --union` says that it was
+  given two conflicted specs, where it ends in a traceback. (12o studio-redesign,
+  2026-12-26.)
 - [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
   base revision too, and says whether the machine code is the same. (12o third color,
   2026-12-26.)

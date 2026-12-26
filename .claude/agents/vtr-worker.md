@@ -310,13 +310,14 @@ On the Windows PC (`uname -r` says `microsoft`):
   batch until the answer. Asked to justify something already begun, say that it is begun,
   and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
-  the page's own mutations come after their last remark, its test of looks (contrast, words
-  cut off or on each other, narrow widths) with its first version, and a fresh reader
-  before each time they see it, who uses it: presses every control and says what moved or
-  changed that should not. The report names that reader, or says that there was none. A page
-  that waits for remarks is merged meanwhile. A request of
-  theirs that changes the files under test ends the running check. Looks go to them as a
-  file made by hand, before the code that makes it.
+  a layout starts as two or three sketches at the size of their own window, made by hand,
+  which they choose from before any test, reader or code. Then come its test of looks
+  (contrast, words cut off or on each other, narrow widths) and a fresh reader before each
+  time they see it, who uses it: presses every control and says what moved or
+  changed that should not. The report names that reader, or says that there was none. The
+  page's own mutations come after their last remark; a page that waits for remarks is
+  merged meanwhile. A request of theirs that changes the files under test ends the running
+  check. A wish about one of several equal things is tried on the others too.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
   is so now and what helps them. Leave out what is true but nobody would ask, and what only
   answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
