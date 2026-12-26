@@ -2,7 +2,7 @@
 
 # x86-64 PC (UEFI): support
 
-**Hardware: 15 emulated, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 17 host-tested.
+**Hardware: 15 emulated, 1 unfinished, 2 unstarted.** Libraries: 39 emulated, 1 modeled, 18 host-tested.
 No run on the board itself is recorded in `hardware-runs.json`, so nothing here is "tested".
 
 The web applications (web-app and hello-web) as UEFI images for an x86-64 PC or virtual machine. Emulator: QEMU's `q35` with OVMF, on KVM. Under KVM the instructions run on a real processor; the machine around it is emulated.
@@ -52,4 +52,4 @@ What `web_app_uefi`, `web_app_uefi_e1000e`, `web_app_uefi_igb` and `hello_web` l
 | **emulated** | [`text-grid`](../../libraries/media/text-grid/README.md) | `display_1024x768_qemu`, `display_1280x800_qemu`, `hello_web_qemu` |
 | **emulated** | [`throw-trace`](../../libraries/core/throw-trace/README.md) | `hello_web_qemu`, `throw_causes_qemu` |
 | **modeled** | [`stability`](../../libraries/time/stability/README.md) | `hello_web_twin` |
-| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`canvas`](../../libraries/media/canvas/README.md), [`color`](../../libraries/media/color/README.md), [`core`](../../libraries/core/core/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`field-coding`](../../libraries/net/field-coding/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`parse`](../../libraries/core/parse/README.md), [`regs`](../../libraries/platform/regs/README.md), [`theme`](../../libraries/media/theme/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | its own tests |
+| **host-tested** | [`async-io`](../../libraries/io/async-io/README.md), [`buffer`](../../libraries/core/buffer/README.md), [`canvas`](../../libraries/media/canvas/README.md), [`color`](../../libraries/media/color/README.md), [`core`](../../libraries/core/core/README.md), [`estimation`](../../libraries/time/estimation/README.md), [`field-coding`](../../libraries/net/field-coding/README.md), [`fmath`](../../libraries/core/fmath/README.md), [`linalg`](../../libraries/core/linalg/README.md), [`machine`](../../libraries/platform/machine/README.md), [`parse`](../../libraries/core/parse/README.md), [`qr`](../../libraries/formats/qr/README.md), [`regs`](../../libraries/platform/regs/README.md), [`theme`](../../libraries/media/theme/README.md), [`time`](../../libraries/core/time/README.md), [`timebase`](../../libraries/time/timebase/README.md), [`uri`](../../libraries/net/uri/README.md), [`wide`](../../libraries/core/wide/README.md) | its own tests |

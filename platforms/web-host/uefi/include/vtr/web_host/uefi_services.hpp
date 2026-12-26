@@ -244,6 +244,8 @@ public:
       std::get<part_type<mdns>>(parts_).watch_names(&https_part::named,
                                                     &std::get<https_part>(parts_));
     }
+    if constexpr (has<mdns> && !std::is_void_v<log_option>) // the name, to a zoned display
+      show_name(std::get<part_type<log_option>>(parts_), std::get<part_type<mdns>>(parts_));
     if constexpr (h3_served)
       print_limits(limits_report(), h3_bytes());
     else
@@ -417,6 +419,17 @@ private:
   static void tell_link(Part& part, bool up) noexcept {
     if constexpr (detail::link_watcher<Part>)
       part.link_changed(up);
+  }
+  // The name `names` (the mDNS part) answers now, as show_name takes it.
+  template <class Names>
+  static const char* name_of(const void* names) noexcept {
+    return static_cast<const Names*>(names)->hostname();
+  }
+  // To a part that shows the name (the event log's, with web::zoned_display), its source.
+  template <class Part, class Names>
+  static void show_name(Part& part, const Names& names) noexcept {
+    if constexpr (requires { part.show_name(&name_of<Names>, &names); })
+      part.show_name(&name_of<Names>, &names);
   }
   template <class Part>
   static void use_ipv6(Part& part, const web_host::ipv6_view& view) noexcept {

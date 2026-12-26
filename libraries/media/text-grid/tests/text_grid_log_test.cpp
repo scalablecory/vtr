@@ -222,7 +222,22 @@ TEST_CASE("log sink: an operation's status draws no row, as the console prints n
   CHECK_EQ(b.console_text, row_text(b.fx.screen, 1) + "\n" + row_text(b.fx.screen, 2) + "\n");
 }
 
-TEST_CASE("log sink: a marked sink draws no row for a status either") {
+TEST_CASE("log sink: an operation's aside draws no row, as the console prints no line") {
+  both b;
+  auto display_op = b.display.start<log::cat::http, "GET /">();
+  display_op.aside<"acked at {t}">(time::milliseconds(82));
+  display_op.done<"200">();
+  auto console_op = b.console.start<log::cat::http, "GET /">();
+  console_op.aside<"acked at {t}">(time::milliseconds(82));
+  console_op.done<"200">();
+  b.drain();
+  CHECK_EQ(row_text(b.fx.screen, 1), std::string("+0.000 I http > #1 GET /"));
+  CHECK_EQ(row_text(b.fx.screen, 2), std::string("+0.000 I http < #1 (0 us) 200"));
+  CHECK_EQ(row_text(b.fx.screen, 3), std::string());
+  CHECK_EQ(b.console_text, row_text(b.fx.screen, 1) + "\n" + row_text(b.fx.screen, 2) + "\n");
+}
+
+TEST_CASE("log sink: a marked sink draws no row for a status or an aside either") {
   manual_clock clock;
   std::vector<std::byte> pixels(std::size_t{640} * 480 * 4);
   const framebuffer_view at{pixels.data(), 640, 480, 640, bgrx_8888};
@@ -233,6 +248,7 @@ TEST_CASE("log sink: a marked sink draws no row for a status either") {
                                                             log::sinks<marked_log_sink&>(sink)};
   auto op = lg.start<log::cat::net, "HTTP client">();
   op.status<"HTTP/1.1">();
+  op.aside<"acked at {t}">(time::milliseconds(82));
   op.done<"closed">();
   lg.drain_some(8);
   CHECK_EQ(row_text(screen, 1), std::string("+0.000 I net  > #1 HTTP client"));

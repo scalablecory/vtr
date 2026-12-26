@@ -17,9 +17,11 @@
 #include <span>
 #include <string_view>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/canvas/zoned_layout.hpp>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
 #include <vtr/platform/platform.hpp>
+#include <vtr/qr/qr.hpp>
 #include <vtr/web_host/busy_meter.hpp>
 #include <vtr/web_host/host_log.hpp>
 #include <vtr/web_host/uefi_services.hpp>
@@ -87,9 +89,12 @@ public:
         text.write(zone.beside ? "|" : ":");
       log::write_unsigned(text, zone.weight);
     }
-    platform::print("display: %ux%u, zoned, scale %d, %u lanes, zones %s\n", view->width,
+    // With scan_code, the code's corner too: its width at scale 1, which the tracks stop
+    // short of (screen_text.py's read_waterfall reads it).
+    platform::print("display: %ux%u, zoned, scale %d, %u lanes, zones %s%s\n", view->width,
                     view->height, static_cast<int>(sink_->scale()),
-                    static_cast<unsigned>(config.lanes.size()), weights);
+                    static_cast<unsigned>(config.lanes.size()), weights,
+                    config.scan_code ? code_corner : "");
     return sink_;
   }
   zoned_screen() noexcept = default;
@@ -136,6 +141,35 @@ public:
     if (const std::optional<std::uint8_t> share = busy_.read(web_host::host_busy_meter(), now))
       sink_->busy(*share);
   }
+  // With the config's scan_code: where the name mDNS answers now comes from (the set,
+  // once every part is built; without web::mdns, none, and the caption is empty).
+  void name_from(const char* (*name)(const void*), const void* from) noexcept {
+    name_ = name;
+    name_from_ = from;
+  }
+  // Gives the sink the scan code of `http://` and `address`, encoded again when the address
+  // changed (none without one), and the name mDNS answers with ".local" under it. Called
+  // with the status, each second; the sink draws only what changed.
+  void show_code(io::ipv4_address address) noexcept {
+    if (address != code_address_ || !code_) {
+      code_address_ = address;
+      code_.reset();
+      if (address != io::ipv4_address{}) {
+        char url[32] = "http://"; // and "255.255.255.255", 15 characters at most
+        const std::size_t used = 7 + io::format(address, url + 7);
+        // Every such URL fits version 2 at M (22 bytes of its 26): one size, which the
+        // layout's corner holds.
+        code_ = qr::encode<2>(std::string_view(url, used), {.min_version = 2});
+      }
+    }
+    char caption[canvas::code_caption_bytes];
+    log::buffer_out text(caption);
+    if (name_ != nullptr) {
+      text.write(name_(name_from_));
+      text.write(".local");
+    }
+    sink_->scan_code(code_ ? &*code_ : nullptr, text.text());
+  }
   // The paint task over the sink (with a display), its status from `status`.
   template <class Status>
   vtr::task<void> paint(exec::executor& ex, Status& status, io::cancel_token stop) {
@@ -143,6 +177,9 @@ public:
   }
 
 private:
+  // The display line's end with scan_code: ", code " and canvas::layout::code_width.
+  static constexpr const char* code_corner = ", code 160";
+  static_assert(canvas::layout::code_width == 160, "the display line names the corner's width");
   // "  requests " and up to ten digits.
   static constexpr std::size_t requests_columns = 21;
   // The display's sink, built by open in pages of its own (its rows and lines are tens of
@@ -151,6 +188,12 @@ private:
   std::span<std::byte> sink_room_; // the sink's pages, while sink_ is set
   std::span<std::byte> back_;      // the back buffer's pages, likewise
   web_host::busy_share busy_;      // the busy share's last reading (show_busy)
+  // With scan_code: the address the code holds and the code (none without an address),
+  // set by show_code; the name's source, set once by name_from.
+  io::ipv4_address code_address_{};
+  std::optional<canvas::scan_symbol> code_;
+  const char* (*name_)(const void*) = nullptr;
+  const void* name_from_ = nullptr;
 };
 
 // With web::zoned_display, the event log's part draws the zoned screen.
