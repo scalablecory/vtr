@@ -39,9 +39,8 @@ clock_ref clock_of(Network& net, const time_source& option) {
 
 template <class Network, class Stream>
 task<std::optional<secure_stream<Stream>>>
-shake_hands_trusting(Network& net, Stream stream, std::string_view name,
-                     std::span<const x509::certificate> trusted, const connect_options& options,
-                     io::cancel_token stop) {
+shake_hands_trusting(Network& net, Stream stream, std::string_view name, x509::trusted_view trusted,
+                     const connect_options& options, io::cancel_token stop) {
   auto block = make_block(net.loop(), net.entropy(), clock_of(net, options.clock), trusted,
                           std::move(stream), name, options.alpn);
   const bool secure = co_await block->shake_hands(stop);
@@ -60,8 +59,7 @@ shake_hands(Network& net, Stream stream, std::string_view name, const connect_op
                                             *options.authorities.given(), options, stop);
   if constexpr (knows_authorities<Network>) {
     const auto known = net.authorities(); // read when the server is there
-    co_return co_await shake_hands_trusting(net, std::move(stream), name, known.certificates(),
-                                            options, stop);
+    co_return co_await shake_hands_trusting(net, std::move(stream), name, known, options, stop);
   } else {
     raise_error(connect_error::no_authorities);
   }

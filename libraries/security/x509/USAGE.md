@@ -308,6 +308,7 @@ number on the display. The words that are missing here are explained in
 |---|---|---|
 | `unexpected_tag`, `bad_tag` from `parse` | this is no DER; most often it is PEM | `read_pem` |
 | `unknown_issuer` | nobody on your list signed this, or the server did not send the one between, or somebody in between has an authority of their own | tell the server's owner to send the whole chain; put an authority on your list only if you got it from its owner by another way |
+| `distrusted` | your system refuses this certificate, whoever signed it | do not go on; the server's owner needs another certificate |
 | `host_mismatch` | the certificate is for other names; `x509_first` prints the DNS names | ask for one of those names, or get a new certificate |
 | `bad_reference_identity` | what you asked for is no name and no address, such as `example.com:443` or `[::1]` | cut off the port and the brackets |
 | `expired`, `not_yet_valid` | the time of the certificate with this number is over or has not come; or your clock is wrong | look at the clock first; nothing is said yet about the name and the issuer |

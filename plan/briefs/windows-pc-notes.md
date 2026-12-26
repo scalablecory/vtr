@@ -1018,6 +1018,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   Whoever has a ring and an executor of their own has the same trap: a detached coroutine
   whose read the peer has ended is resumed by `~ring`, and needs a loop that is still
   there.
+- `~system_network` panics when a stream or socket is still open with an operation under
+  way: "close it first". Without that, `~ring` waits without a limit for a coroutine that
+  reads again after each end. **Question:** should `~ring` refuse an open descriptor
+  itself? Then whoever has a ring without `net-linux` hears of it too. `uring` is yours;
+  nothing was changed there.
+- `x509::certificate_list` has authorities with a date since 2026-12-26: `certificates()`
+  leaves them out and `trusted()` has all. `x509-linux` reads no such date, so on Linux
+  nothing changes but some 3 kB of code in a program that uses `tls::connect`.
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.

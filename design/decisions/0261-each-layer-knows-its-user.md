@@ -342,7 +342,7 @@ and a request waits for the first good time, within its limit. Without the two o
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
   that is not read to its end closes its connection.
-- **Memory:** the client is 376 bytes and holds no resolver and no authorities: both are
+- **Memory:** the client is 400 bytes and holds no resolver and no authorities: both are
   made for a connection and go when it stands, so an idle client costs nothing but its
   plain connections, and a changed system file is seen at the next one. An answer is a
   pointer to its request, about 1,780 bytes in the pool, with 16 KiB while a head or a
@@ -758,8 +758,10 @@ form that has to reach into `detail/`.
   name, with an authority that the system there trusts (`trains_runs`, `fetch_runs`).
 - Slice 2: the same two programs run on Windows with the same output, against servers
   inside the program (`libraries/net/web-client/tests/web_client_small_web_windows.cpp`),
-  and both networks pass one contract suite. Partial: an https site whose authority Windows has not
-  loaded yet is refused there, as `https://example.com/` was on one PC on 2026-12-26.
+  and both networks pass one contract suite. An https site whose authority Windows has not
+  loaded yet was refused there, as `https://example.com/` was on one PC on 2026-12-26; now
+  Windows is asked for it (0242 item 15). Partial: one that Windows would have to fetch
+  from Microsoft is still refused.
 - Slice 3: E's program is `libraries/net/web-client/examples/trains_test.cpp`, and an hour
   passes in `hal/linux/net-linux/examples/thermometer_test.cpp`; both run on Linux and
   Windows. Partial: UDP to other machines is lost, a server over TLS is a web server or

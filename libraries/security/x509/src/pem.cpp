@@ -1,12 +1,29 @@
 #include <vtr/x509/pem.hpp>
 
 #if __STDC_HOSTED__
+#include <cstddef>
 #include <optional>
 #include <utility>
 
 namespace vtr::x509 {
 
 result<void> certificate_list::add(bytes der) {
+  return add_at(parsed_.size() - until_.size(), der);
+}
+
+result<void> certificate_list::add(bytes der, der::seconds issued_until) {
+  std::size_t before = 0; // how many dates come before this one
+  while (before < until_.size() && until_[before] >= issued_until)
+    ++before;
+  if (until_.size() == until_.capacity())
+    until_.reserve(2 * until_.size() + 4);
+  if (auto added = add_at(parsed_.size() - until_.size() + before, der); !added)
+    return added;
+  until_.insert(until_.begin() + static_cast<std::ptrdiff_t>(before), issued_until);
+  return {};
+}
+
+result<void> certificate_list::add_at(std::size_t place, bytes der) {
   std::vector<std::byte> own(der.begin(), der.end());
   auto cert = parse_trust_anchor(own);
   if (!cert)
@@ -18,9 +35,10 @@ result<void> certificate_list::add(bytes der) {
     parsed_.reserve(room);
     encoded_.reserve(room);
   }
-  encoded_.push_back(own);
-  parsed_.push_back(*cert);
-  owned_.push_back(std::move(own)); // the bytes stay where the views look
+  const auto at = static_cast<std::ptrdiff_t>(place);
+  encoded_.insert(encoded_.begin() + at, bytes(own));
+  parsed_.insert(parsed_.begin() + at, *cert);
+  owned_.insert(owned_.begin() + at, std::move(own)); // the bytes stay where the views look
   return {};
 }
 

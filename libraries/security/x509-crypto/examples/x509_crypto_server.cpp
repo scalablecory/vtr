@@ -33,8 +33,7 @@ int main(int argc, char** argv) try {
   // a certificate was withdrawn.
   const x509::certificate_list trusted = x509::system_anchors(); // read once, at the start
   const auto now = floor<seconds>(system_clock::now());
-  const auto answer =
-      vtr::x509_crypto::verify_chain_for(argv[1], sent->encoded(), trusted.certificates(), now);
+  const auto answer = vtr::x509_crypto::verify_chain_for(argv[1], sent->encoded(), trusted, now);
   if (!answer) { // which one, counted as the server sent them, and why
     std::println("{}: certificate {}: {}", argv[1], answer.error().at + 1,
                  x509::to_string(answer.error().why));
