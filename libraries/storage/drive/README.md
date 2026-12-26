@@ -135,9 +135,10 @@ frames.
   into a new cluster, and a `keep()` 13 flushes over FAT and 7 over exFAT. FAT takes one
   more for each new name in a part of the directory where no long name was. Opening and
   closing takes two or three more. A medium that is there gets no request to look for it.
-- Whether the medium was away since the call before costs a read of one block for each
-  call on an open drive in a slot without the wire that tells of cards, and nothing
-  elsewhere.
+- A call on a drive that is held open reads one block, to see whether the medium was away.
+  Who pays: a program that calls `open()`, over an `sd::card` in a slot without the wire
+  that tells of cards. With the wire, on a USB stick, over a medium that stays and on a
+  closed drive, a call reads nothing for it.
 - The largest frames with an optimizing Clang: 5.1 KB while `partition::read_table` runs,
   2.4 KB for the search around it, 1.3 KB for a look at the files beside a name. The
   repair of a FAT volume has one of 5.7 KB. `tests/frames.json` has the limit of each
@@ -218,8 +219,10 @@ tests are the same cases over exFAT.
   names that are none, a damaged partition beside the good one.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
-- `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (4
+- `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (5
   cases): no pages, and none kept.
+- `drive_sweep_test` (3 cases): random calls against a model, with the power cut, a write
+  torn, or requests that fail.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,
   and what `keep` and `append` returned for is there. `drive_frames`: the frames' limits.
 - On a card of QEMU's, by hand: `tests/README.md`.

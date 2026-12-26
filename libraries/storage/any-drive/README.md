@@ -26,6 +26,7 @@ while (co_await drive.changed(stop))
 
 Examples: `examples/drive_guests.cpp` (a line on each day's card),
 `examples/drive_any.cpp` (a gate that writes, and people who change its cards),
+`examples/drive_hold.cpp` (a card that stays open, and goes to a PC meanwhile),
 `examples/drive_mixed.cpp` (what is said of each kind of card, repair and erase).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `any_drive_fuzz`.
@@ -65,6 +66,9 @@ with neither kind throws what `fat::drive` says of it. `holds()` is false for it
 - A call on a closed drive makes two reads more than the call on `fat::drive` or
   `exfat::drive`, when the volume is on the whole disk: the table, and the first block of
   the volume. On a disk with partitions it is one read for each that could be meant.
+- A call on a drive that is held open reads one block, to see whether the card was away.
+  Who pays: a program that calls `open()`, over an `sd::card` in a slot without the wire
+  that tells of cards. With the wire, and on a USB stick, the call reads nothing for it.
 - With one volume of each kind, both are asked for the `.ours` file at each call on a
   closed drive.
 - The border between FAT and exFAT for a new volume is 2^35 bytes: of the disk, or of the

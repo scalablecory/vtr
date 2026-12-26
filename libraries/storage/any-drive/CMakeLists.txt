@@ -12,6 +12,8 @@ vtr_example(NAME drive_guests SOURCES examples/drive_guests.cpp
   DEPS any-drive block executor OUTPUT examples/drive_guests.out FOOTPRINT any-drive)
 vtr_example(NAME drive_any SOURCES examples/drive_any.cpp
   DEPS any-drive sd executor simulation OUTPUT examples/drive_any.out)
+vtr_example(NAME drive_hold SOURCES examples/drive_hold.cpp
+  DEPS any-drive block sd executor simulation OUTPUT examples/drive_hold.out)
 vtr_example(NAME drive_mixed SOURCES examples/drive_mixed.cpp
   DEPS any-drive block partition executor OUTPUT examples/drive_mixed.out)
 vtr_benchmark(NAME any_drive_bench SOURCES benchmarks/any_drive_bench.cpp

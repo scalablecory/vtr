@@ -15,6 +15,9 @@ unlicensed (decision 0001).
   nothing. `keep()` on an open FAT drive takes 13 flushes, where it took 12. Hazards
   named: "A card that goes away in the middle of an `append()`", "A card that is exchanged
   in a USB reader".
+- Fixed: each card that was pulled out of an open drive cost 8 KB of memory for good
+  (exFAT: 16 KB), on an `sd::card` and a USB stick. Memory is given up only when the
+  controller shut down.
 - Fixed: `list()` leaves out an entry whose name cannot be in a path, and `is_whole()` is
   false. With a `/` in it, `remove("/" + name)` removed another file.
 - Fixed: beside a partition that cannot be read, another one was taken, and erased. It is

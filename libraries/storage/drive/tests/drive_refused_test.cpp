@@ -47,6 +47,13 @@ private:
   std::vector<void*> taken_[2];
 };
 
+// A reader that refuses a request without a card with `closed`, as sd::card and msc::disk do: the
+// request's memory never got to the controller.
+struct telling_slot : slot {
+  telling_slot() { no_card = io::error::closed; }
+  [[nodiscard]] bool ready() const noexcept { return geometry().block_count != 0; }
+};
+
 card marked_with_ours() {
   card one(4096);
   slot in;
@@ -139,6 +146,31 @@ TEST_CASE("a device that shut down may write to its last buffer: that memory is 
     in.fail_at = 0;
   }
   CHECK_EQ(all - left(), volume_pages); // for good
+}
+
+TEST_CASE("a reader that says `closed` because no card is in it holds no memory") {
+  card one = marked_with_ours();
+  const auto left = [] { return all_pages().count(); };
+  telling_slot in;
+  in.put(one);
+  kit::drive<telling_slot> on(in, {.ours = ours});
+  REQUIRE(run(in, on.append(ours, "two\n")).ok());
+  const std::size_t all = left();
+  for (int i = 0; i < 5; ++i) {
+    in.put(one);
+    REQUIRE(run(in, on.open()).ok());
+    in.put(nullptr);
+    CHECK(!run(in, on.append(ours, "three\n")).ok());
+    CHECK_EQ(left(), all);
+  }
+  // With the card in its place, `closed` is said by a controller that shut down.
+  in.put(one);
+  REQUIRE(run(in, on.open()).ok());
+  in.fail_at = 1;
+  in.fail_count = 1000;
+  in.code = io::error::closed;
+  CHECK(!run(in, on.append(ours, "three\n")).ok());
+  CHECK_EQ(all - left(), volume_pages);
 }
 
 TEST_CASE(

@@ -169,14 +169,65 @@ last card is new, and has no file system at all.
   card is the gate's before the first line, and a pull during that line needs no person.
 - **The two coroutines need no lock.** A call waits until the ones before it have ended.
 
-### Hold a card for longer
+## Hold a card for longer
 
 Each call looks for the card, uses it, and lets go of it, so that it may be pulled out
-between two calls. A program that writes often says `co_await drive.open()` first and
-`co_await drive.close()` before the card goes. A card that is exchanged meanwhile is no
-trouble for a program that waits in `changed`: the next call goes to the new card, and the
-drive stays open on that one. Without `changed`, the first call after the exchange throws,
-and the next one takes the new card.
+between two calls. A program that writes often opens the drive and leaves it open. Here a
+greenhouse writes its temperature every ten minutes. The gardener takes the card to a PC
+meanwhile, writes a note into the same file, and puts the card back. The slot has no wire
+that tells of cards.
+
+<!-- example: examples/drive_hold.cpp#hold -->
+```cpp
+constexpr const char* log = "/greenhouse.csv";
+
+vtr::task<void> write_down(auto& drive, auto& thermometer) {
+  std::string lines; // those that are not safe on the card yet
+  while (const auto line = co_await thermometer.next()) {
+    lines += *line + "\n";
+    try {
+      if (!drive.is_open())
+        co_await drive.open(); // and it stays open
+      co_await drive.append(log, lines);
+      std::printf("%s: written\n", line->c_str());
+      lines.clear();
+    } catch (const vtr::failure& e) {
+      std::printf("%s: kept, since %s\n", line->c_str(), e.what());
+    }
+  }
+}
+```
+
+<!-- output: examples/drive_hold.out -->
+```text
+12:00,24.1: written
+12:10,24.6: written
+12:20,25.2: kept, since the card was taken out meanwhile: save again what you were saving, it may not be on the card
+12:30,25.0: written
+
+/greenhouse.csv
+12:00,24.1
+12:10,24.6
+I have opened a window. Mia
+12:20,25.2
+12:30,25.0
+```
+
+- **`was_away`** is what the call at 12:20 throws. The card may have been changed at the
+  PC, so the drive uses nothing that it remembers of it. It is closed then, and the next
+  call opens the card as it is now: the note is there, and so is each line. When you want
+  to tell it from other failures, ask `e.is(vtr::drive::error::was_away)`.
+- **Keep the lines until `append` returns.** When the card goes away in the middle of an
+  `append`, they may be on it already, and the next try writes them once more. If that
+  matters, give each line a number or its time, as here, and drop the second one when you
+  read the file.
+- **The `.ours` file is asked for again.** Somebody else's card in the same slot is not
+  repaired, and says what is wrong with it.
+- **`co_await drive.close()`** before the card goes leaves it as a PC expects it, with
+  nothing to repair.
+
+A program that waits in `changed` sees no failure: the next call goes to the new card, and
+the drive stays open on that one.
 
 ## Say what is wrong with a card, and put it right
 

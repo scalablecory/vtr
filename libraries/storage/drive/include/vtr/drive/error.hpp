@@ -78,8 +78,8 @@ enum class error : std::uint8_t {
   case error::no_card_detect:
     return "this slot has no wire that tells when a card is put in";
   case error::was_away:
-    return "the card was taken out meanwhile, and what this call had to do may be missing: "
-           "try it again";
+    return "the card was taken out meanwhile: save again what you were saving, "
+           "it may not be on the card";
   }
   return "unknown error";
 }

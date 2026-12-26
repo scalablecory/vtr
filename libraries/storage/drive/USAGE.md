@@ -315,7 +315,10 @@ Each failure is thrown as a `vtr::failure`, and `what()` is a text for the perso
 machine. What you may want to tell apart:
 
 - **`io_failure`**: the card failed, or none is there. The drive is closed then. The next
-  call looks for the card again, so there is nothing to clean up.
+  call looks for the card again, so there is nothing to clean up. When you hold a drive
+  open and the card was away since your last call, it is `vtr::drive::error::was_away`:
+  make the call again, and it uses the card as it is now
+  ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.
 - **`state_conflict`**: nothing known is on the card, as on a new one, or it needs a repair
