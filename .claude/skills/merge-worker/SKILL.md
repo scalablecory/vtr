@@ -109,7 +109,10 @@ design choice in it skips this.
   code without the optional feature, and one that links the feature without using the
   changed code. A brief quotes the plan item's own condition and does not put it in other
   words, and asks for a number of things ("two or three") only when each is known to be
-  wanted. Where the brief departs from a plan sub-item's text, it says which wins.
+  wanted. Where the brief departs from a plan sub-item's text, it says which wins. A brief
+  for something that shows two things beside each other (a page, a demo) has the measured
+  difference on real material first, and compares a model of a product with what was
+  measured of that product.
   It quotes a decision's failure-path consequences (what is announced or refused when a
   resource is refused at start), and names where out-of-tree test tools are installed
   (`~/.local/opt/<tool>-<version>`). A size target on a witness that also links a change

@@ -4,11 +4,14 @@
 //   const chart = await Chart.load();
 //   chart.set({ rate, strength, bass, treble, hold });
 //   chart.hold(-3.2);         the bass is held back by so many decibels now
+//   chart.show("boost");      the line is that of the simple boost
 import { Module } from "./contour/module.js";
 
+export const BOOST_HZ = 60; // where the simple boost stands
 const LOW = 20, HIGH = 20000, POINTS = 145;
 const TOP = 9, BOTTOM = -12; // decibels
 const NAMED = [30, 60, 120, 400, 1000, 3000, 8000, 16000]; // for the table
+const WITH = { original: "with the switch off", boost: "with the simple boost", contour: "with Contour" };
 const at = (i) => LOW * (HIGH / LOW) ** (i / (POINTS - 1));
 export const decibels = (value) => `${value > 0.04 ? "+" : value < -0.04 ? "\u2212" : ""}${Math.abs(value).toFixed(1)}`;
 const pitch = (hz) => `${(hz < 200 ? Math.round(hz) : Number(hz.toPrecision(2))).toLocaleString("en")} Hz`;
@@ -27,7 +30,7 @@ export class Chart {
   #module;
   #now = null;
   #held = 0;
-  #beside = false;
+  #voice = "contour";
   #line = []; // in dB, for each `at`
   #pointer = null; // the place of the mouse, from 0 to 1
   #size = { width: 0, height: 0, left: 0, right: 0, top: 0, bottom: 0 };
@@ -62,10 +65,11 @@ export class Chart {
   room({ filePeak, peak }) {
     return this.#module.call("room_for", filePeak, peak);
   }
-  // Whether the ordinary boost is heard, which then has a line of its own.
-  beside(shown) {
-    if (this.#beside === shown) return;
-    this.#beside = shown;
+  // What is heard, and so what the line is of: "original", "boost" or "contour".
+  show(voice) {
+    if (this.#voice === voice) return;
+    this.#voice = voice;
+    $("chart").dataset.voice = voice;
     this.#draw();
   }
   hold(held) {
@@ -74,7 +78,17 @@ export class Chart {
     this.#draw();
   }
 
+  // The bass is held back by Contour alone.
+  get #holds() { return this.#now.hold && this.#voice === "contour"; }
+  // The pitch of the peak that is marked, or 0.
+  #peak() {
+    if (this.#voice === "original" || this.#holds) return 0; // while it holds, the hill sinks and rises
+    if (this.#voice === "contour") return this.#module.call("top_hz");
+    return this.#heights(0, [BOOST_HZ])[0] >= 0.05 ? BOOST_HZ : 0;
+  }
   #heights(held, pitches) {
+    if (this.#voice === "original") return pitches.map(() => 0);
+    if (this.#voice === "boost") return heights(this.#module, pitches, (count) => this.#module.call("draw_boost", count));
     return heights(this.#module, pitches, (count) => this.#module.call("draw", count, held));
   }
   #x(hz) {
@@ -113,12 +127,10 @@ export class Chart {
   }
   #draw() {
     if (!this.#size.width || !this.#now) return;
-    const all = Array.from({ length: POINTS }, (_, i) => at(i)), { hold } = this.#now;
+    const all = Array.from({ length: POINTS }, (_, i) => at(i)), hold = this.#holds;
     this.#line = this.#heights(this.#held, all);
     $("line").setAttribute("d", `M${this.#places(this.#line).join(" ")}`);
-    $("beside").setAttribute("d", this.#beside
-      ? `M${this.#places(heights(this.#module, all, (count) => this.#module.call("draw_boost", count))).join(" ")}` : "");
-    const top = hold ? 0 : this.#module.call("top_hz"); // while it holds, the hill sinks and rises
+    const top = this.#peak();
     $("summit").toggleAttribute("hidden", !top);
     if (top) {
       const x = this.#x(top), y = this.#y(this.#heights(0, [top])[0]);
@@ -143,10 +155,10 @@ export class Chart {
   }
   // What the line says, for who does not see it.
   #words() {
-    const { hold } = this.#now, soft = this.#heights(0, NAMED);
+    const hold = this.#holds, soft = this.#heights(0, NAMED);
     const loud = hold ? this.#heights(this.#module.call("most_held_db"), NAMED) : soft;
     const said = (heights) => `${decibels(heights[1])} dB at 60 Hz, ${decibels(heights[4])} dB at 1,000 Hz, ${decibels(heights[7])} dB at 16,000 Hz`;
-    const label = `How much louder each pitch gets: ${said(soft)}${hold ? `. While the bass is loud, ${decibels(loud[1])} dB at 60 Hz` : ""}`;
+    const label = `How much louder each pitch gets ${WITH[this.#voice]}: ${said(soft)}${hold ? `. While the bass is loud, ${decibels(loud[1])} dB at 60 Hz` : ""}`;
     if ($("chart").getAttribute("aria-label") === label) return; // only the bass is held, more or less
     $("chart").setAttribute("aria-label", label);
     const row = (name, cells) => `<tr><th scope="row">${name}</th>${cells.map((cell) => `<td>${cell}</td>`).join("")}</tr>`;

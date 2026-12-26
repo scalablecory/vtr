@@ -459,10 +459,12 @@ TEST_CASE("hello-web https twin: the event log names each request's version, HTT
   twin t;
   REQUIRE(t.started == 0);
   CHECK_EQ(t.request_secure("/items/2").code, 200);
+  CHECK_EQ(t.request_secure("/fail").code, 500);
   const auto h2 = t.request_h2({"/items/1", "/items/7"});
   REQUIRE(h2.size() == 2);
+  CHECK_EQ(t.logged("E http 10.0.0.4 GET /fail HTTP/1.1 TLS threw: 500 ").size(), 1u);
   CHECK_EQ(t.logged("I tls handshake, ALPN h2").size(), 1u);
-  CHECK_EQ(t.logged("I http 10.0.0.4 GET /items/2 HTTP/1.1 200 ").size(), 1u);
+  CHECK_EQ(t.logged("I http 10.0.0.4 GET /items/2 HTTP/1.1 TLS 200 ").size(), 1u);
   CHECK_EQ(t.logged("I http 10.0.0.4 GET /items/1 HTTP/2 200 ").size(), 1u);
   CHECK_EQ(t.logged("N http 10.0.0.4 GET /items/7 HTTP/2 404 ").size(), 1u);
   CHECK(t.logged("I http 10.0.0.4 GET /items/1 HTTP/1").empty()); // not also as HTTP/1.x

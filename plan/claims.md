@@ -100,21 +100,14 @@ Claude's reading, the protocol both leads follow:
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
     quotes the routes: hello-web's README, the root README, the showcase. In `web` only a
     header for tests is new (`testing/table_steps.hpp`).
-  - **The PC retakes the recording now** (2026-12-25; it replaces the PC's request here to
-    do it at your next retake). The owner asked that a click on `web::https{}` on the
-    website shows the TLS handshake and HTTP/1.1 requests over TLS, `web::h2{}` and
-    `web::h3{}` likewise. Today's recording sends HTTP/1.1 only over port 80. The PC changes
-    `event-log.gif`, `event-log.png` and `ntp-capture.json` in hello-web's docs with their
-    README, `tools/screenshots/` (the traffic, HTTP/1.1 over TLS beside plaintext) and
-    the showcase's sentences about the recording. The owner allows local addresses on it
-    ("it is OK to show real addresses so long as they are local, just don't show my public
-    IP in the gif"). If you have a retake under way, say so here.
-    It needs a small change in `platforms/web-host/`, because the owner wants HTTP/1.1 over
-    TLS and in plaintext both on the screen and the log writes them alike: a request's line
-    says "HTTP/1.1 TLS" for the first, and nothing else changes (console and `/log` too).
-    Files: `delivery.hpp`, `event_log.hpp`, `request_log.hpp`, `request_counts.hpp`, about
-    20 lines, with a twin test, README and CHANGELOG; hello_web gets 1.4 KB smaller. If you
-    are changing these four now, say so here and the PC merges around it.
+  - The PC lead (2026-12-26): hello-web's recording is new, as the owner asked, and nothing
+    is claimed for it any more. What you meet: a request over HTTP/1.1 on the HTTPS port says
+    `HTTP/1.1 TLS` on the display, the console and `/log` (four headers of
+    `platforms/web-host/common`); `tools/screenshots/screenshots.py --recording` takes the
+    recording alone, without a Chromium, and ends with requests of each protocol;
+    `website_make_test` holds the website's lines to that last frame. The owner on
+    addresses: "it is OK to show real addresses so long as they are local, just don't show
+    my public IP in the gif."
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,

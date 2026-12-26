@@ -1,7 +1,7 @@
 /* The page of Contour: a file, a player with a switch, a chart with three knobs, and a button that
    saves. */
 .top p { text-wrap: pretty; }
-.travel { padding-block: 1.75rem 0.5rem; }
+.travel { padding-block: 1.75rem 0; }
 .pair { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem 2.5rem; }
 figure { margin: 0; }
 figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
@@ -33,29 +33,43 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 .tool { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.75rem 3rem; align-items: start; }
 .tool > :not(.curve, .knobs) { grid-column: 1 / -1; margin: 0; }
 
-.file { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.25rem; padding: 1.25rem 1.5rem; background: var(--raised); border: 2px dashed var(--outline); }
-.file.over { border: 2px solid var(--accent); background: var(--accent-tint); }
-.choose { position: relative; }
+.start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 2rem; outline: 2px dashed transparent; outline-offset: 0.75rem; }
+.start.over { outline-color: var(--accent-text); background: var(--accent-tint); }
+.start p { margin: 0; max-width: none; }
+.start small { display: block; font-size: 1rem; color: var(--text-soft); }
+.tool #demo { font-size: 1.5rem; padding: 1.1rem 2rem; }
+.choose { position: relative; display: inline-block; }
 .choose input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
-.choose span, .tool .play, .tool .go { display: inline-block; background: var(--accent); color: var(--on-accent); border: 0; padding: 0.7rem 1.4rem; font-weight: 600; text-decoration: none; }
-.choose:hover span, .tool .play:hover, .tool .go:hover { text-decoration: underline; }
+.choose span { color: var(--accent-text); font-size: 1.1875rem; text-decoration: underline; text-underline-offset: 0.18em; }
+.tool .play, .tool .go { background: var(--accent); color: var(--on-accent); border: 0; padding: 0.7rem 1.4rem; font-weight: 600; }
+/* Beside a player it is the second choice. */
+.tool #player:not([hidden]) ~ #demo { font-size: 1.1875rem; padding: 0.55rem 1.25rem; background: none; border: 2px solid; color: var(--accent-text); }
+.tool .play:hover, .tool .go:hover { text-decoration: underline; }
+.tool .go:disabled { background: var(--raised); color: var(--text-soft); text-decoration: none; cursor: default; }
 .choose input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
-.or { color: var(--text-soft); }
-.file .name { margin: 0; overflow-wrap: anywhere; }
-.name:has(b:empty) { display: none; }
-.name span { color: var(--text-soft); }
-.file .stays { flex-basis: 100%; max-width: none; margin: 0; color: var(--text-soft); }
+.start .credit, .start .name { flex-basis: 100%; color: var(--text-soft); overflow-wrap: anywhere; }
+.name b { color: var(--text); }
 
-.player { display: grid; grid-template-columns: auto auto minmax(0, 1fr) 12rem; gap: 0.75rem 2rem; align-items: center; }
+/* One control with three positions. */
+.switch { min-width: 0; padding: 0; border: 0; }
+.positions { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border: 2px solid var(--outline); }
+.switch legend { padding: 0 0 0.4rem; font-weight: 600; font-size: 1.1875rem; }
+.switch label { position: relative; padding: 0.8rem 1.25rem; background: var(--raised); cursor: pointer; }
+.switch label + label { border-left: 2px solid var(--outline); }
+.switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.switch b { display: block; font-size: 1.375rem; line-height: 1.3; }
+.switch span { display: block; color: var(--text-soft); }
+.switch label:hover b { text-decoration: underline; }
+.switch label:has(:checked) { background: var(--accent); color: var(--on-accent); }
+.switch :checked ~ span { color: inherit; }
+.switch label:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; z-index: 1; }
+
+.player { flex-basis: 100%; display: grid; grid-template-columns: auto minmax(0, 1fr) 12rem; gap: 0.75rem 2rem; align-items: center; }
 .tool .play { min-width: 8rem; text-align: left; font-size: 1.1875rem; }
 .play svg { width: 1em; height: 1em; fill: currentColor; vertical-align: -0.1em; margin-right: 0.35em; }
-.with { font-size: 1.375rem; font-weight: 600; white-space: nowrap; }
-.with input { width: 1.6rem; height: 1.6rem; vertical-align: -0.3rem; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
-.plain { display: block; margin-top: 0.35rem; padding-left: 2rem; text-indent: -2rem; }
-.plain input { width: 1.25rem; height: 1.25rem; vertical-align: -0.2rem; margin: 0 0.55rem 0 0.2rem; accent-color: var(--accent); }
 .place, .loud { display: flex; align-items: center; gap: 0.9rem; }
 .place output { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.player > p { grid-column: 1 / -1; max-width: none; margin: 0; color: var(--text-soft); }
+.tool .listen { max-width: 52rem; margin-top: -1rem; color: var(--text-soft); }
 .silent { max-width: 48rem; }
 
 :is(.tool, .turn) input[type="range"] { height: 1.75rem; margin: 0; background: linear-gradient(var(--outline), var(--outline)) center / 100% 4px no-repeat; border: 0; }
@@ -71,8 +85,9 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 #grid path { stroke: var(--border); fill: none; }
 #grid .zero { stroke: var(--outline); }
 #line { fill: none; stroke: var(--accent-text); stroke-width: 3; stroke-linejoin: round; }
-#beside { fill: none; stroke: var(--text); stroke-width: 2; stroke-dasharray: 7 5; }
 #summit-dot { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2; }
+#chart:not([data-voice="contour"]) #line { stroke: var(--text); } /* as in its picture below */
+#chart[data-voice="boost"] #summit-dot { fill: var(--text); }
 #chart #summit-says { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--ground); stroke-width: 5; stroke-linejoin: round; }
 #area { fill: var(--accent-text); opacity: 0.12; }
 #chart [hidden] { display: none; }
@@ -89,7 +104,8 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 .knobs p { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; max-width: none; margin: 0 0 1.25rem; }
 .knobs label { font-weight: 600; }
 .knobs output { text-align: right; color: var(--text-soft); font-variant-numeric: tabular-nums; }
-.knobs input[type="range"] { grid-column: 1 / -1; }
+.knobs :is(input[type="range"], small) { grid-column: 1 / -1; }
+.knobs small { font-size: 0.9375rem; color: var(--text-soft); }
 .hold { margin-bottom: 1.25rem; }
 .hold label { display: block; padding-left: 1.9rem; text-indent: -1.9rem; }
 .hold input { width: 1.25rem; height: 1.25rem; vertical-align: -0.2rem; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
@@ -115,15 +131,15 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
   .tool, .pair { grid-template-columns: minmax(0, 1fr); }
   .picture { height: 15rem; }
   #still { height: 12rem; }
-  .file { padding: 1rem; }
   .player { gap: 0.75rem 1rem; }
   .tool .play { min-width: 7rem; padding-inline: 1rem; }
-  .with { font-size: 1.1875rem; }
+  .positions { grid-template-columns: minmax(0, 1fr); }
+  .switch label { padding-block: 0.5rem; }
+  .switch label + label { border-left: 0; border-top: 2px solid var(--outline); }
   #chart { height: 17rem; }
 }
 @media (max-width: 24rem) {
   .picture, .picture .says { font-size: 0.8125rem; }
   #chart { font-size: 0.75rem; }
-  .with { white-space: normal; }
 }
 @media (pointer: coarse) { .or { display: none; } } /* a finger drops no files */

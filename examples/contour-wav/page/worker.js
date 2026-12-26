@@ -2,11 +2,14 @@
 // starts this worker for each task, posts one message, and ends the worker to stop it:
 //
 //   in   { file, strength, bass, treble, hold,    a File or Blob, and the knobs (visitor.hpp)
-//          save, peak }                           to be saved, or only gone through; `peak` is
-//                                                 what that found for the same file and knobs
+//          save, voice, peak }                    to be saved, or only gone through; `voice` is what
+//                                                 is saved, "contour" or "boost" (the ordinary
+//                                                 one), and `peak` or `boostPeak` as below, for the
+//                                                 same file and knobs, if they are known
 //   out  { form: { rate, channels, seconds, bits, mostTreble } }   it is a file that can be read
 //        { done: 0 to 1 }                         now and then
-//        { peak, filePeak }                       the highest samples, with Contour and of the file
+//        { peak, boostPeak, filePeak }            unless it is to be saved: the highest samples,
+//                                                 with Contour, with the boost, and of the file
 //        { result, turned }                       a Blob, and in dB how far it is turned down
 //        { refused }                              a sentence for the visitor
 //        { failed }                               a fault of this program, in words for its authors
@@ -16,14 +19,15 @@
 // of the result become Blobs, which the browser keeps where it likes, on the disk if they are many.
 import { Module } from "./module.js";
 
+const VOICES = { contour: 1, boost: 2 }; // as `wav_app::voice` counts them (live.hpp)
 const PIECE = 4 << 20;
 const reader = new FileReaderSync();
 
-onmessage = async ({ data: { file, strength, bass, treble, hold, save, peak } }) => {
+onmessage = async ({ data: { file, strength, bass, treble, hold, save, voice = "contour", peak } }) => {
   let piece = new Uint8Array(0), from = 0; // of the file
   let out = new Uint8Array(PIECE), used = 0; // of the result
   const parts = [];
-  const rounds = save && peak === undefined ? 2 : 1; // how often the file is gone through
+  const rounds = save && peak !== undefined ? 1 : 2; // how often the file is gone through
   let round = 0, last = 0;
 
   const say = (at) => {
@@ -92,16 +96,24 @@ onmessage = async ({ data: { file, strength, bass, treble, hold, save, peak } })
       rate: module.call("rate"), channels: module.call("channels"), seconds: module.call("seconds"),
       bits: module.call("bits"), mostTreble: module.call("most_treble_db"),
     } });
-    if (peak === undefined) {
-      if (!step("measure", ...knobs)) return;
-      round = 1;
-      postMessage({ peak: module.call("peak"), filePeak: module.call("file_peak") });
-    } else module.call("set_peak", peak);
-    if (!save) return;
+    const measure = (which) => {
+      if (!step("measure", ...knobs, VOICES[which])) return undefined;
+      round += 1;
+      return module.call("peak");
+    };
+    if (!save) {
+      const found = { peak: measure("contour") };
+      if (found.peak === undefined) return;
+      found.boostPeak = measure("boost");
+      if (found.boostPeak !== undefined) postMessage({ ...found, filePeak: module.call("file_peak") });
+      return;
+    }
+    if (peak !== undefined) module.call("set_peak", peak);
+    else if (measure(voice) === undefined) return;
     // Chromium keeps 500 MB of Blobs at most until it has looked at how much memory and disk there
     // is, which it may put off for long. It does so for a Blob made of a stream, and waits.
     await new Response(new Blob(["-"]).stream()).blob();
-    if (!step("apply", ...knobs)) return;
+    if (!step("apply", ...knobs, VOICES[voice])) return;
     if (!keep()) {
       postMessage({ refused: module.ask("no_room") });
       return;

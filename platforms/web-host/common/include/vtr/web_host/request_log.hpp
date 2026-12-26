@@ -87,6 +87,14 @@ void answered(Events& events, Op& op, const request_seen& seen, std::uint16_t st
   else
     events.request(op, *seen.head, seen.peer, status);
 }
+// `events.request_failed` for `seen`, likewise.
+template <class Events, class Op>
+void threw(Events& events, Op& op, const request_seen& seen) noexcept {
+  if constexpr (requires { events.request_failed(op, *seen.head, seen.peer, seen.conn); })
+    events.request_failed(op, *seen.head, seen.peer, seen.conn);
+  else
+    events.request_failed(op, *seen.head, seen.peer);
+}
 
 // Reports one request when it is destroyed: the response's status when finish() was
 // called, a failure otherwise (the handler's call or await ended by a throw). `Response`
@@ -108,7 +116,7 @@ public:
     if (finished_)
       answered(*events_, op_, *seen_, rs_->status);
     else
-      events_->request_failed(op_, *seen_->head, seen_->peer);
+      threw(*events_, op_, *seen_);
   }
   void finish() noexcept { finished_ = true; }
   // The request's operation, as a handler's web::cause names it (id 0: none).

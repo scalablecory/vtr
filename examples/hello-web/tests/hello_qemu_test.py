@@ -218,11 +218,14 @@ class TimedStatus:
 # A request line's peer: this host, on HOST_ADDR, on HOST_ADDR6 or its link-local address
 # (the clients reach vtr.local over either family with --ipv6).
 PEER = r'(?:192\.168\.100\.1|fd00:76:74::1|fe80::[0-9a-f:]+)'
-NOW_503_LINE = r' W http ' + PEER + r' GET /now HTTP/1\.1 503 '  # when the run saw a 503
+# A request made over plain HTTP and over HTTPS, whose line says TLS: one of the two is enough,
+# since a burst of requests may drop lines of the console ("dropped N records").
+EITHER = r' HTTP/1\.1(?: TLS)? '
+NOW_503_LINE = r' W http ' + PEER + r' GET /now' + EITHER + '503 '  # when the run saw a 503
 # When the run saw /now answer with the RTC's time: that request's line, stamped with it
 # (log::write_approximate_timestamp: `~HH:MM:SS.cc`).
 NOW_RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I http ' + PEER +
-                r' GET /now HTTP/1\.1 200 ')
+                r' GET /now' + EITHER + '200 ')
 # The RTC's time, the line stamped with it (marked), until NTP's; and with --rtc none:WHY.
 RTC_LINE = (r'^~[0-2]\d:[0-5]\d:[0-5]\d\.\d\d I ntp  time from the RTC: '
             r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ, not synchronized$')
@@ -234,16 +237,16 @@ TOOK = ' ' + log_lines.ELAPSED + '$'
 # asked first). The lease's line ends its exchange, the pool's its lookup.
 LOG_LINES = [
     r' I dhcp address 192\.168\.100\.\d+, DNS server 192\.168\.100\.1' + TOOK,
-    r' I http ' + PEER + r' GET / HTTP/1\.1 200 ',
-    r' N http ' + PEER + r' GET /items/9 HTTP/1\.1 404 ',
+    r' I http ' + PEER + r' GET /' + EITHER + '200 ',
+    r' N http ' + PEER + r' GET /items/9' + EITHER + '404 ',
     r' E http ' + PEER + r' GET /fail HTTP/1\.1 threw: 500 ',
     r' I dns  (?:AAAA|A) pool\.ntp\.org → %(source)s' + TOOK,
     r' I ntp  %(source)s added from the pool$',
     RTC_LINE,
     NOW_503_LINE,
     NOW_RTC_LINE,
-    r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now HTTP/1\.1 200 ',
-    r' I http ' + PEER + r' GET /ntp HTTP/1\.1 200 ',
+    r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER + r' GET /now' + EITHER + '200 ',
+    r' I http ' + PEER + r' GET /ntp' + EITHER + '200 ',
 ]
 # With --mdns, the responder's claim of the name (an operation: its start, its steps, its
 # end), and the set it advertises with the lease's address added (A first, so it is the
@@ -291,14 +294,14 @@ def address_sets(plain):
     if last != has:
         return 'the last mDNS address set is %s, the image has %s' % (sorted(last), sorted(has))
     return None
-# With --https, a handshake for each version curl and Python asked for, and curl's HTTP/2
-# requests named as such.
+# With --https, a handshake for each version curl and Python asked for, curl's HTTP/2
+# requests named as such, and its HTTP/1.1 POST, made over TLS alone.
 HTTPS_LOG_LINES = [r' I tls  handshake, ALPN h2' + TOOK,
                    r' I tls  handshake, ALPN http/1\.1' + TOOK,
                    r' I http ' + PEER + r' GET /items/1 HTTP/2 200 ',
                    r' N http ' + PEER + r' GET /items/9 HTTP/2 404 ',
                    r' I http ' + PEER + r' POST /items HTTP/2 201 ',
-                   r' I http ' + PEER + r' POST /items HTTP/1\.1 201 ']
+                   r' I http ' + PEER + r' POST /items HTTP/1\.1 TLS 201 ']
 # The clock starts at the firmware's RTC (UTC, QEMU's default), which counts whole seconds:
 # NTP's first adjustment, a step or a slew, is that truncation, under 3 s, and its line
 # says the clock moved from the RTC's time (host_events::ntp_adjusted). A later step, if
@@ -1045,7 +1048,7 @@ def check_screen(out, tmp, image, display, save, wanted, rtc=True):
         # ended with a check.
         problem = check_zoned(st, before, ppm,
                               TimedStatus((width - 320 * scale) // (8 * scale), zoned=True),
-                              r' GET /\S* HTTP/[12](\.1)?$', 'done')
+                              r' GET /\S* HTTP/(1\.1( TLS)?|2)$', 'done')
         if problem:
             return problem
     else:
@@ -1056,7 +1059,7 @@ def check_screen(out, tmp, image, display, save, wanted, rtc=True):
             return status.problem or 'the screendump is not the event log the console shows'
     # After the clock was set, the console's lines show UTC, as the display's do.
     if not re.search(r'^[0-2]\d:[0-5]\d:[0-5]\d\.\d{3} I http ' + PEER +
-                     r' GET /ntp HTTP/1\.1 200 ', plain, re.MULTILINE):
+                     r' GET /ntp' + EITHER + '200 ', plain, re.MULTILINE):
         return 'no GET /ntp line in UTC on the console after the clock was set'
     return None
 

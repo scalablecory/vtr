@@ -2,19 +2,23 @@
 """Tests of make_site.py. They make the page from this tree, so they fail when a program, a
 recording or a document changed in a way that the page does not follow; the refusals run on
 texts of their own. Mutations: mutations.json."""
+import html
 import importlib.util
+import json
 import re
 import struct
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('make_site', HERE.parent / 'make_site.py')
 make_site = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(make_site)
 Stale = make_site.Stale
+song = make_site.song
 
 
 def png(width, height, color, rows, palette=None):
@@ -43,6 +47,35 @@ def contour_in(folder):
     contour.mkdir()
     (contour / 'worker.js').write_text('// it works\n')
     return contour
+
+
+def finale_rows():
+    """{line of hello.cpp: the rows that its protocol has on the recording's last picture}, from
+    the traffic that ends the recording (FINALE of tools/screenshots/recording.py)."""
+    spec = importlib.util.spec_from_file_location(
+        'vtr_recording', make_site.ROOT / 'tools/screenshots/recording.py')
+    recording = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(recording)
+    protocols = {'h1s': ('web::https{}', '', 'http/1.1', 'HTTP/1.1 TLS'),
+                 'h2': ('web::h2{}', '', 'h2', 'HTTP/2'),
+                 'h3': ('web::h3{}', 'QUIC ', 'h3', 'HTTP/3')}
+    rows = {name: ['TLS %shandshake from CLIENT: handshake, ALPN %s' % (quic, alpn)]
+            for name, quic, alpn, _ in protocols.values()}
+    done = dict.fromkeys(rows, 0)
+    for kind, what in recording.FINALE:
+        if kind == 'hold':
+            rows['web::h2{}'].append('HTTP CLIENT GET %s HTTP/2: …' % what)
+        elif kind in protocols:
+            name, _, _, version = protocols[kind]
+            for method, path, _, status, _ in what if isinstance(what, list) else [what]:
+                rows[name].append('HTTP CLIENT %s %s %s: %s' % (
+                    method, path, version, 'threw: 500' if status == 500 else status))
+                done[name] += 1
+    # The open connection's row; one of QUIC has none.
+    for name, version in (('web::https{}', 'HTTP/1.1'), ('web::h2{}', 'HTTP/2')):
+        rows[name].append('NET HTTPS client CLIENT: %s · %d request%s…' % (
+            version, done[name], '' if done[name] == 1 else 's'))
+    return rows
 
 
 class FromTheTree(unittest.TestCase):
@@ -117,6 +150,19 @@ class FromTheTree(unittest.TestCase):
         self.assertEqual(lanes, sorted(lanes))
         self.assertLess(lanes[-1], quic[1])
 
+    def test_each_protocols_line_shows_its_own_rows_and_no_others(self):
+        screen = make_site.Screen(make_site.ROOT / make_site.DOCS / 'event-log.png')
+        lines = make_site.tomllib.loads((make_site.HERE / 'lines.toml').read_text())
+        client = re.search(r'handshake from (\S+):', screen.text)[1]
+        for name, wanted in finale_rows().items():
+            with self.subTest(name):
+                found = [text.replace(client, 'CLIENT') for text, _ in screen.matching(lines[name])]
+                self.assertEqual(sorted(found), sorted(wanted))
+                self.assertEqual(len(screen.places(lines[name])), len(wanted))  # and no lane
+        # HTTP/1.1 without TLS is on the screen, and is no protocol's row above.
+        plain = 'HTTP %s GET /items/1 HTTP/1.1: 200' % client
+        self.assertIn(plain, dict(screen.rows))
+
     def test_nothing_is_left_to_fill_in_and_nobody_is_named(self):
         for path in self.out.rglob('*'):
             if path.suffix in ('.html', '.css', '.js', '.svg'):
@@ -145,6 +191,24 @@ class FromTheTree(unittest.TestCase):
         self.assertEqual({name: found for name, found in plays.items() if found},
                          {'contour': ['media-src blob:']})
         self.assertEqual((self.out / 'contour/worker.js').read_text(), '// it works\n')
+
+    def test_the_demo_songs_and_their_credits_on_the_page_and_beside_them(self):
+        page = (self.out / 'contour.html').read_text(encoding='utf-8')
+        beside = (self.out / 'song/credits.txt').read_text(encoding='utf-8').split('\n\n')
+        lines = re.findall(r'<p class="credit" ([^>]*)>(.*?)</p>', page, re.S)
+        self.assertEqual(['hidden' in told for told, _ in lines], [False, True])
+        for known, (told, line), text in zip(song.credits(), lines, beside, strict=True):
+            for name in ('title', 'artist', 'album', 'license', 'changes'):
+                self.assertIn(html.escape(known[name]), line)
+                self.assertIn(known[name], text)
+            for name in ('url', 'license_url'):
+                self.assertIn('href="%s"' % html.escape(known[name]), line)
+                self.assertIn(known[name], text)
+            self.assertIn('data-song="song/%s" data-rate="%d"' % (known['file'], known['rate']),
+                          told)
+            source = make_site.ROOT / song.SONG / known['file']
+            self.assertTrue((self.out / 'song' / known['file']).read_bytes()
+                            == source.read_bytes())
 
     def test_the_error_page_is_what_the_image_sent_in_a_frame_without_scripts(self):
         sent = make_site.ROOT / make_site.DOCS / 'error-page-fail.html'
@@ -176,6 +240,53 @@ class FromTheTree(unittest.TestCase):
             (out / 'old.html').write_text('old')
             make_site.make(out, studio, contour_in(folder), '')
             self.assertFalse((out / 'old.html').exists())
+
+
+class Song(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name) / song.SONG
+        self.at.mkdir(parents=True)
+        self.known = {name: 'https://example.org/' + name if 'url' in name else name
+                      for name in song.KEYS} | {'title': 'Rock & Roll', 'rate': 48000}
+        patched = mock.patch.object(song, 'ROOT', Path(folder.name))
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def write(self, *songs, size=1):
+        (self.at / 'credits.toml').write_text('\n'.join(
+            '[[song]]\n' + ''.join('%s = %s\n' % (name, json.dumps(value))
+                                   for name, value in known.items()) for known in songs))
+        (self.at / 'file').write_bytes(bytes(size))
+
+    def test_the_page_escapes_what_the_text_does_not(self):
+        self.write(self.known, self.known, size=song.MOST)
+        self.assertIn('>Rock &amp; Roll</a> by artist, ', song.values()['songs'])
+        self.assertTrue(song.text().startswith('file\nRock & Roll\nby artist, '))
+
+    def test_one_song_and_three(self):
+        for many in (1, 3):
+            self.write(*[self.known] * many)
+            with self.assertRaisesRegex(Stale, 'has %d songs' % many):
+                song.credits()
+
+    def test_a_song_without_a_file_or_something_that_its_licence_asks_for(self):
+        with self.assertRaisesRegex(Stale, 'credits.toml is not there'):
+            song.credits()
+        for change, says in (({'file': 'other'}, 'other is not there'),
+                             ({'artist': ' '}, 'says nothing for artist'),
+                             ({'more': 'x'}, 'other names than it needs: more')):
+            self.write(self.known, self.known | change)
+            with self.assertRaisesRegex(Stale, says):
+                song.credits()
+        self.write(self.known, {name: value for name, value in self.known.items()
+                                if name != 'license_url'})
+        with self.assertRaisesRegex(Stale, 'other names than it needs: license_url'):
+            song.credits()
+        self.write(self.known, self.known, size=song.MOST + 1)
+        with self.assertRaisesRegex(Stale, 'more than'):
+            song.credits()
 
 
 class Refusals(unittest.TestCase):

@@ -26,6 +26,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
 import routes  # noqa: E402
+import song  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
@@ -300,7 +301,8 @@ def pages(address):
     """Each page as (its file, its text)."""
     shared = parts()
     for name, known in (('index', values(address)), ('libraries', lists.libraries()),
-                        ('boards', lists.boards()), ('contour', {'repository': REPOSITORY})):
+                        ('boards', lists.boards()),
+                        ('contour', {'repository': REPOSITORY} | song.values())):
         # The way to the others says which page this is.
         here = shared | {'nav': shared['nav'].replace(
             'href="%s.html"' % name, 'href="%s.html" aria-current="page"' % name)}
@@ -346,6 +348,10 @@ def make(out, studio, contour, address):
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.html', 'failure.html')):
         shutil.copyfile(source, out / name)
+    (out / 'song').mkdir()
+    (out / 'song/credits.txt').write_text(song.text(), encoding='utf-8')
+    for played in [known['file'] for known in song.credits()]:
+        shutil.copyfile(ROOT / song.SONG / played, out / 'song' / played)
     shutil.copytree(contour, out / 'contour')
     shutil.copytree(studio, out / 'theme-studio')
     # The studio stands alone elsewhere, so only the site's copy has a way back.

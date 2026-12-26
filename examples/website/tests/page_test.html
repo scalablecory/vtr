@@ -32,6 +32,10 @@ option("web::h2{}").click();
 say("another", `pressed: ${options.filter((each) => each.ariaPressed === "true").map((each) => each.textContent)}`);
 option("web::h2{}").click();
 say("the same again", `${picture()}, dimmed: ${find("#glass").matches(".asked")}, answer: "${find("#answer").textContent}"`);
+for (const name of ["web::https{}", "web::h2{}", "web::h3{}"]) {
+  option(name).click();
+  say(name, `rows left bright: ${holes()} | ${find("#answer samp").textContent.replace(/\d+\.\d+\.\d+\.\d+/g, "a client").replaceAll("\n", " | ")}`);
+}
 option("web::link_local{}").click();
 say("a line that the screen does not show", `nothing is dimmed: ${find("#dim path").getAttribute("d") === ""}, says so: ${find("#answer").textContent.includes("had nothing to do")}`);
 doc.dispatchEvent(new page.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

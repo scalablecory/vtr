@@ -370,6 +370,7 @@ TEST_CASE("live: the room that the whole song needs is all it takes") {
     file.push_back(static_cast<std::byte>(bits >> 8 & 255));
     sample = static_cast<float>(bits) / 32768;
   }
+  int boost_needs_more = 0;
   for (const knobs& how : {set_to(1, 5, 4), set_to(0.5, 5.5, 6), set_to(1, 5, 4, true),
                            set_to(1, -11.7, 0.5), set_to(0, 5, 4)}) {
     std::size_t reads = 0;
@@ -388,7 +389,43 @@ TEST_CASE("live: the room that the whole song needs is all it takes") {
     const double peak = std::max(page->peak() * curve::of(48000, how)->level(), 1.0);
     CHECK(room == 0 ? peak <= 1 : peak * factor(room + 0.1) > 0.9999); // and no more than needed
     CHECK(highest(heard) <= 1);
+    // With room for the boost too, the switch never changes the level.
+    REQUIRE(page->measure(how, voice::boost));
+    const double both = std::min(room, curve::of(48000, how)->room_for(page->peak(), 0));
+    boost_needs_more += both < room;
+    auto flips = player_of(48000, 1, how);
+    REQUIRE(flips);
+    flips->make_room(both);
+    (void)play(*flips, rounded, [&](std::size_t n) {
+      if (n % 100 == 50)
+        flips->hear(static_cast<voice>(n / 100 % 3));
+    });
+    CHECK(std::fabs(flips->room_db() - both) < 0.001);
   }
+  CHECK(boost_needs_more > 0); // or it would have been enough to know Contour's
+}
+
+TEST_CASE("live: a flip of the switch changes nothing at 1000 Hz, not even for a moment") {
+  const auto sound = tone(48000, 1800, 1000, 0.3);
+  auto player = player_of(48000, 1, set_to(1, 5, 4));
+  REQUIRE(player);
+  const auto heard = play(*player, sound, [&](std::size_t n) { // each to each other, both ways
+    constexpr voice next[]{voice::boost, voice::contour,  voice::original, voice::contour,
+                           voice::boost, voice::original, voice::boost,    voice::contour};
+    if (n >= 200 && n % 200 == 0)
+      player->hear(next[n / 200 - 1]);
+  });
+  double most = 0, least = 9;
+  for (std::size_t n = 100; n < 1800; ++n) { // the height of three blocks at each block
+    const channels upto{
+        {heard[0].begin(), heard[0].begin() + static_cast<std::ptrdiff_t>(n * block)}};
+    const double now = height(upto, 48000, 1000, 3);
+    most = std::max(most, now);
+    least = std::min(least, now);
+  }
+  std::printf("1000 Hz moves by %.3f dB while the switch is flipped\n", db(most / least));
+  CHECK(db(most / least) < 0.01);
+  CHECK(std::fabs(db(most / 0.3)) < 0.01);
 }
 
 TEST_CASE("live: the level comes up again slowly, and only when it is told to") {
@@ -521,7 +558,11 @@ TEST_CASE("live: while a knob goes on turning the sound follows it") {
 
 TEST_CASE("live: what is heard is what is saved, but for the level") {
   // 24 bits, so that the file's own steps do not count.
-  for (const knobs& how : {set_to(1, 5, 4), set_to(1, 5, 4, true), set_to(0.4, -6, 6, true)}) {
+  for (const auto& [how, which] : {std::pair{set_to(1, 5, 4), voice::contour},
+                                   {set_to(1, 5, 4, true), voice::contour},
+                                   {set_to(0.4, -6, 6, true), voice::contour},
+                                   {set_to(1, 5, 4), voice::boost},
+                                   {set_to(0.4, -6, 6, true), voice::boost}}) {
     const auto sound = song(44100, 1, 1200, 0.5);
     const vtr::wav::description like{vtr::audio_sample::format::float32, 1, 44100};
     std::array<std::byte, 80> header{};
@@ -535,13 +576,17 @@ TEST_CASE("live: what is heard is what is saved, but for the level") {
     const auto page = std::make_unique<wav_app::visitor<wav_app::memory_file>>(
         wav_app::memory_file{file, &reads});
     wav_app::memory_result out;
-    REQUIRE(page->open(file.size()) && page->measure(how) && page->apply(how, out));
+    REQUIRE(page->open(file.size()) && page->measure(how, which) && page->apply(how, out, which));
     CHECK_EQ(page->turned_db(), 0.0);
     CHECK(std::fabs(page->file_peak() - highest(sound)) < 1e-9);
     auto player = player_of(44100, 1, how);
     REQUIRE(player);
+    player->hear(which);
+    (void)play(*player, channels(1, std::vector<float>(20 * block))); // while the switch glides
     const auto heard = play(*player, sound);
-    const double level = curve::of(44100, how)->level();
+    // The boost is saved as loud as it is heard, and Contour before its middle is put back.
+    const double level = which == voice::boost ? 1 : curve::of(44100, how)->level();
+    CHECK(std::fabs(page->peak() - highest(heard) / level) < 1e-5);
     const std::size_t late = player->delay() * block, from = out.bytes.size() - 3 * sound[0].size();
     double most = 0;
     for (std::size_t i = late; i < sound[0].size(); ++i) {

@@ -82,12 +82,12 @@ const saved = async () => {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return { bytes, words: `${words("saved")} ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}` };
 };
-// Three tones, 60, 1000 and 10000 Hz, 16 bits stereo, the first `bass` high.
-const tones = (seconds, bass, rate = 44100) => {
+// Three tones, `low`, 1000 and 10000 Hz, 16 bits stereo, the first `bass` high.
+const tones = (seconds, bass, low = 60, rate = 44100) => {
   const bytes = wav({ format: "s16", rate, channels: 2, frames: rate * seconds }), view = new DataView(bytes.buffer);
   for (let i = 0; i < rate * seconds; ++i) {
     const at = (hz) => Math.sin(2 * Math.PI * hz * i / rate);
-    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * at(60) + 0.05 * at(1000) + 0.02 * at(10000)), true);
+    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * at(low) + 0.05 * at(1000) + 0.02 * at(10000)), true);
   }
   return bytes;
 };
@@ -118,6 +118,46 @@ $("reset").click();
 await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
 say("  in the chart", `its top at ${$("summit-says").textContent}`);
 
+// The demo songs: one press, and the first plays; another, and it is the other one.
+const songs = () => page.performance.getEntriesByType("resource").map(({ name }) => /\/vtr\/song\/(.*)/.exec(name)?.[1]).filter(Boolean).join(" ") || "none";
+const credits = () => [...doc.querySelectorAll(".credit")].filter((each) => each.checkVisibility()).map((each) => each.querySelector("a").textContent).join(" and ") || "none";
+say("the demo songs", `asked for before the press: ${songs()}, the credits: ${credits()}; ${words("other")}`);
+const { fetch: get } = page;
+page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);
+await press("demo", "Enter");
+await until(() => seen("refused"), "a sentence");
+say("  that does not come", `${words("refused")} The button: ${words("demo")}`);
+page.fetch = async (...asked) => {
+  await rest(200);
+  return get(...asked);
+};
+await press("demo", "Enter");
+say("  on its way", `the button: ${words("demo")}, refused: ${seen("refused")}`);
+await browser.press("Enter"); // an impatient one
+await until(() => played?.currentTime > 0.5, "the demo song to play");
+say("  plays", `${words("play")}, ${words("time").replace(/.* /, "")} long, the key is on it: ${doc.activeElement === $("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}, its level was set before: ${played.currentTime < 5 && /softer|equally/.test(words("level"))}`);
+const first = played, slow = page.fetch;
+page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);
+await press("other", "Enter");
+await until(() => seen("refused"), "a sentence");
+say("  the other does not come", `the first is still there: ${seen("player")}, ${words("play")}, the credits: ${credits()}; ${words("other")}`);
+page.fetch = slow;
+await press("other", "Enter");
+say("  the other on its way", `the button: ${words("other")}, refused: ${seen("refused")}, the first is quiet: ${first.paused}`);
+await browser.press("Enter"); // an impatient one
+await until(() => played !== first && played.currentTime > 0.5, "the other song to play");
+page.fetch = get;
+say("  the other plays", `${words("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}; ${words("other")}, the key is on it: ${doc.activeElement === $("other")}`);
+played.pause();
+const { wav: made } = await import("/vtr/contour_song.js");
+for (const high of [1.5, 0.5]) { // beyond full scale and not, and half as high in the other channel
+  const sounds = [high, high / 2].map((height) => new Float32Array(100).fill(height));
+  const bytes = made({ length: 100, numberOfChannels: 2, sampleRate: 10000, getChannelData: (i) => sounds[i] });
+  const view = new DataView(bytes.buffer), at = (i) => [0, 2].map((channel) => view.getInt16(44 + 4 * i + channel, true)).join(" ");
+  say(`  ${high} as a WAV file`, `${bytes.length} bytes; first ${at(0)}, last ${at(99)}`);
+}
+played = null;
+
 choose(file("Tones.wav", tones(30, 0.05)));
 await until(() => seen("player"), "the player");
 await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
@@ -131,19 +171,24 @@ await until(() => played && played.currentTime > 1, "the song to play");
 const tell = () => [60, 1000, 10000].map(height);
 const change = (now, then) => now.map((one, i) => (one - then[i]).toFixed(1).replace("-0.0", "0.0")).join(", ");
 say("Enter on Play", `the button now says ${words("play")}`);
-const contour = tell();
-await press("with", "Space");
-await rest(1000);
+const contour = tell(), room = words("level");
+// The chart, the save button and the dot of the song, whatever the switch says.
+const follows = () => `${doc.querySelector("#switch :checked").value}; in the chart ${$("chart").getAttribute("aria-label").replace(/^[^:]*: /, "")}, at 30 Hz ${[...$("numbers").querySelectorAll("tr")].at(-1).children[1].textContent}, its top ${page.getComputedStyle($("summit")).display === "none" ? "is none" : `at ${$("summit-says").textContent}`}; to save: ${words("save")}${$("save").disabled ? " (it rests)" : ""}; the dot is there: ${!$("playing").hasAttribute("hidden")}`;
+say("the switch", follows());
+doc.querySelector("#switch :checked").focus();
+const flip = async (key) => {
+  await browser.press(key);
+  await rest(1000);
+};
+await flip("ArrowLeft");
+const boost = tell();
+say("  one to the left", follows());
+await flip("ArrowLeft");
 const original = tell();
-say("the switch", `Contour: ${$("with").checked}; with it 60, 1000 and 10,000 Hz were louder by ${change(contour, original)} dB`);
-await press("plain", "Space");
-await rest(1000);
-const line = () => $("beside").getAttribute("d") !== "";
-say("the ordinary boost", `Contour: ${$("with").checked}; louder by ${change(tell(), original)} dB; its line in the chart: ${line()}`);
-await press("with", "Space");
-await rest(1000);
-say("  and back", `the boost: ${$("plain").checked}, its line: ${line()}; louder by ${change(tell(), original)} dB`);
-say("  the dot of the song", `it is there: ${!$("playing").hasAttribute("hidden")}`);
+say("  and one more", follows());
+say("  louder than off", `at 60, 1000 and 10,000 Hz, the simple boost by ${change(boost, original)} dB, Contour by ${change(contour, original)} dB`);
+await flip("ArrowLeft"); // around the end
+say("  and around", `${doc.querySelector("#switch :checked").value}, louder by ${change(tell(), original)} dB; the level was never changed: ${words("level") === room}; the dot is there: ${!$("playing").hasAttribute("hidden")}`);
 turn("bass", -6);
 await rest(1100); // 0.75 s of it are what `tell` looks at
 say("less bass", `${words("bass-says")}; heard ${change(tell(), original)} dB`);
@@ -189,11 +234,21 @@ await rest(200); // for what the audio thread may still say
 say("  paused", `the dot is there: ${!$("playing").hasAttribute("hidden")}`);
 
 turn("hold", false);
+turn("bass", 3); // where the simple boost gives 30 Hz more than Contour does
+choose(file("Deeper.wav", tones(3, 0.9, 30)));
+await settled();
+say("a song that the simple boost makes the louder one", words("level"));
+$("reset").click();
+await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
 const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });
 choose(song);
 await settled();
 say("to save", (await saved()).words);
+doc.querySelector('[value="boost"]').click();
+say("  the simple boost", `${words("saved") === "" ? "" : "the old one is still named, "}${(await saved()).words}`);
 turn("hold", true);
+say("  hold, with it", words("held"));
+doc.querySelector('[value="contour"]').click();
 say("  held", (await saved()).words);
 turn("hold", false);
 turn("strength", 0);
@@ -201,6 +256,22 @@ const same = (await saved()).bytes, was = new Uint8Array(await song.arrayBuffer(
 say("  no strength", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}`);
 say("  downloads", downloads.join(", "));
 $("reset").click();
+const { Worker: Works } = page;
+page.Worker = class extends Works {
+  postMessage(task) {
+    if (task.save) setTimeout(() => this.onmessage({ data: { refused: "No room." } }));
+    else super.postMessage(task);
+  }
+};
+say("  no room for it", `${$("save").click() ?? ""}${await until(() => words("saved"), "a sentence") ?? ""}`.replace(/.*/, () => `${words("saved")} A player: ${seen("player")}, at work: ${seen("working")}`));
+page.Worker = Works;
+const offers = () => `${words("choose")}, the credits: ${credits()}, the demo's button: ${seen("demo") ? words("demo") : "none"}, the other's: ${seen("other") ? words("other") : "none"}`;
+say("  beside it", offers());
+page.fetch = async () => { throw new Error("no line"); };
+$("demo").click();
+await until(() => seen("refused"), "a sentence");
+page.fetch = get;
+say("  no demo song", `${words("name")} is still there: ${seen("player")}; ${offers()}`);
 
 choose(file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 }));
 await until(() => seen("save-it"), "a long one");
@@ -223,6 +294,9 @@ drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 })
 await settled();
 say("dropped", `${words("name")}, ${words("form")}, ${words("treble-says")}, refused: ${seen("refused")}`);
 say("  to save", (await saved()).words);
+choose(song);
+await until(() => /44,100/.test(words("form")), "the next one");
+say("  one of a higher rate", `the treble is as it was asked for: ${words("treble-says")}`);
 
 // A computer that is too slow: the audio thread's clock says that each block took so long.
 const { addModule } = page.AudioWorklet.prototype, rates = [];

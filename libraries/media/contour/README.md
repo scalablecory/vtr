@@ -125,7 +125,15 @@ mutation spec is `tests/mutations.json`; `tests/README.md` has the rest.
 
 ## Benchmarks
 
-`contour_bench` on an AMD Ryzen 9 5950X under WSL2 (linux-clang,
-`tools/bench/collect.py --runs 5`, under the measurement lock):
+`contour_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-26, linux-clang,
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.96 to
+0.98):
 
-BENCH-TABLE
+| | time |
+|---|---|
+| `prepare` alone | 0.44 µs |
+| both knobs turned | 0.48 µs |
+| 1 ms of stereo at 48 kHz | 0.73 µs |
+| the same, both knobs turned before each block | 1.25 µs |
+
+So a block of 1 ms with both knobs turned before it takes 0.13% of its time.

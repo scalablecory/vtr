@@ -13,11 +13,13 @@ it but for a link back.
 - The libraries can be searched by the words of their names, sentences and first programs.
   A guide's grade has other words there: "polished" is `shippable`, "rough edges" is
   `informed demo`.
-- `contour.html` plays a WAV file of the visitor's through
-  [Contour](../../libraries/media/contour/USAGE.md), switches between the song, Contour
-  and an ordinary boost, and saves the result; the file stays in the browser. Its pictures
-  say what makes Contour more than a boost: all settings of the bass knob at once, for
-  both, and how much a soft and a loud bass is raised.
+- `contour.html` plays a demo song at one press, another at a second, or a WAV file of the
+  visitor's, through [Contour](../../libraries/media/contour/USAGE.md). A song (1.4 MB) is
+  fetched when its button is pressed, and not before. A switch goes between the song as it
+  is, a simple boost and Contour while it plays, and what it says can be saved; the file
+  stays in the browser. The pictures say what makes Contour more than a boost: all
+  settings of the bass knob at once, for both, and how much a soft and a loud bass is
+  raised.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs
@@ -38,8 +40,8 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 811 KB as the files are, 731 of them the recording, which starts once it
-has come; until then its last frame stands there, and all else is 80 KB. The server's
+The first page is 919 KB as the files are, 835 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 84 KB. The server's
 error page (6 KB) and the studio's module for the slider (508 KB, 104 when compressed)
 come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
 compressed.
@@ -55,18 +57,34 @@ the build says what and makes nothing.
 
 - **A new guide or board, or a changed one:** nothing to do.
 - **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
-- **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
-  refused; take another expression, or say why it is not seen.
+- **A new recording:** `tools/screenshots/screenshots.py --live-net --recording`. A line
+  of `lines.toml` whose rows are no longer on the last frame is refused; take another
+  expression, or say why it is not seen. The rows of `web::https{}`, `web::h2{}` and
+  `web::h3{}` are held to the requests that end the recording (`FINALE` in
+  `tools/screenshots/recording.py`).
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
 - **A new route in hello-web, or a changed one:** nothing to do. When the router
   takes routes apart in another way, `website_routes_test` fails and `routes.py` follows.
 - **Another error page, or other lines in `hello.cpp`:**
   `tools/screenshots/error_pages.py` takes `examples/hello-web/docs/error-page-fail.html`
   anew; nothing checks its age.
+- **Another demo song:** the file, at most 3 MB, goes into `song/` in place of one of the
+  two, and what its licence asks to be said into `song/credits.toml`; the page's lines and
+  `song/credits.txt` on the site are made of it. Any kind of file that browsers decode
+  will do. `rate` is its own. See "The demo songs".
 - **A new measurement of the router:** `TIME` and `MACHINE` in `routes.py`.
 
 The page's own sentences are checked by nobody but their readers: read them again when
 hello-web changes.
+
+## The demo songs
+
+Both are other people's work, under the licences that `song/credits.toml` names, and not
+under this project's. Each file is a minute of the song, 0:02 to 1:02 of "Represent the
+Game" and 0:46 to 1:46 of "Coven Of Witches", at the 44,100 Hz of its source: faded in
+over 30 ms and out over 2 s, then encoded once by Edge's `AudioEncoder` as AAC-LC, 192
+kb/s, in ADTS frames. Against the faded source, the decoded files are within 0.01 dB from
+25 to 45 Hz, 0.04 dB around 1,000 Hz and 0.21 dB from 14 to 16 kHz.
 
 ## Publish it
 
@@ -83,7 +101,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   libraries with their first programs, and the boards.
 - `page/contour.html`, `page/contour.js`, `page/contour.css`: the page of Contour;
   `page/contour_chart.js` is the chart beside the knobs, `page/contour_pictures.js` the
-  two others. The player and the module are [contour-wav](../contour-wav/README.md)'s.
+  two others, `page/contour_song.js` makes a WAV file of a demo song. The player and the
+  module are [contour-wav](../contour-wav/README.md)'s.
+- `song/`: the two demo songs and `credits.toml`, whose they are; `song.py` reads them.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `page/routes.js`: the steps of a path that is typed in the routes' section.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
@@ -93,9 +113,11 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 ## Tests
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
-  license and one disclaimer; the same way between all pages, and the studio's way back;
-  the error page as the image sent it, to the byte; each kind of thing that is missing is
-  refused; the pictures' format.
+  license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
+  handshake, requests and connection on the screen, and nothing of the others; the same
+  way between all pages, and the studio's way back; the error page as the image sent it,
+  to the byte; the demo songs and their credits, on the page and beside them; each kind of
+  thing that is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
@@ -116,13 +138,15 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
   filter of the libraries, with a pointer and with keys; each board's squares and
   functions as its line counts them; both pages' contrast, widths and links.
-- `website_contour_test` (the same way): Contour's page with a file, by keys and by
-  dropping: what is heard of three tones with each choice, the two pictures' words, a
-  dragged top, the dot of the song, what is saved, files that are none, a slow computer,
-  and browsers that lack something.
+- `website_contour_test` (the same way): Contour's page with both demo songs, each asked
+  for when its button is pressed, and with a file, by keys and by dropping: what is heard
+  of three tones with each position of the switch, and what the chart and the button say
+  then, the two pictures' words, a dragged top, the dot of the song, what is saved, a song
+  that does not come, files that are none, a slow computer, and browsers that lack
+  something.
 - `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
-  page before a file, with a song, with the bass held back and with a refusal: the
-  contrast of its texts and pictures in light and dark, that no word is cut off or on
+  page at first, switched off, with a song, with the bass held back and with a refusal:
+  the contrast of its texts and pictures in light and dark, that no word is cut off or on
   another from 320 to 1280 pixels wide, its links, each stop of the Tab key, and what a
   screen reader gets.
 

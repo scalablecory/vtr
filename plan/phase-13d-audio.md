@@ -182,7 +182,8 @@ The order is the close-out's ("Limitations and recommended order of further work
         sound so great to me." Their own measurements of a ZO2 2.3, "the one i adore",
         peak at 8.5, 11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`,
         "Measurement evidence inspected"). The owner on filters of those three curves, on
-        the same songs: "the zo options sound great".
+        the same songs: "the zo options sound great", and on step 16 against a boost as
+        strong at 60 Hz: "yes orange sounds better than simple".
     - [x] The circuit fitted to the six curves, 0.2 dB apart at most from 15 Hz to 20 kHz,
           and one knob through them, whose top slides as measured (`contour_test`,
           `contour_enhancer_test`).

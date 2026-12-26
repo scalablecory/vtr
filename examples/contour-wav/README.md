@@ -85,6 +85,7 @@ of Contour uses it. The file never leaves the browser.
 
 - `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, turns the sound
   down as little as it must to fit, and has a sentence for each file that it cannot take.
+  It writes the ordinary boost of the player, too, which the command does not have.
   `page/worker.js` runs it beside the page and reads the file piece by piece.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
   with Contour, and with an ordinary boost as strong (`page/ordinary.hpp`: a peak at 60 Hz
@@ -94,8 +95,8 @@ of Contour uses it. The file never leaves the browser.
   nothing crackles. When not even the least work fits, it says so, and the song goes on as
   it is.
 
-The result is the command's, byte for byte, with `strength`, `bass_db`, `treble_db`,
-`hold`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
+The result with Contour is the command's, byte for byte, with `strength`, `bass_db`,
+`treble_db`, `hold`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
 `contour_wav_same_as_page` compares the two. `contour_page_visitor_test` and
 `contour_page_live_test` test the two headers on a computer, `contour_page_test` and
 `contour_live_page_test` the scripts in a browser. `contour_page_fuzz` gives the visitor
