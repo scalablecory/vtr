@@ -50,15 +50,21 @@ Date once NTP set the clock (not from the RTC's time: nothing checked it).
 
 hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is answered
 with the standard 500 page: HTML, or plain text when Accept asks for it, with the
-exception's type, code and what() (escaped), and the stack trace of its throw: `/fail`'s
-raise and `/fail/plain`'s own `throw` alike. `/fail`'s page shows `order_failed` and its
-trace, then its cause under "caused by" (decision 0107 item 8): the raise, its trace, and
-after the frames it ran on the coroutines it left, marked `(awaited)`: `ship`, `fail`, the
-router's and the connection's, down to the detached task that runs the connection (items 2
-and 3); the frames the cause shares with the trace above are one line. In the image each
-frame is also classed (item 10a): the application's (`take`, `ship`, `fail`, `app_main`:
-functions hello.cpp declares, by the build's debug information) starred and shaded, the
-platform's muted, under a legend; the Linux host and the twin class them the same way.
+exception's type, code and what() (escaped), and the calls that led to its throw:
+`/fail`'s raise and `/fail/plain`'s own `throw` alike. `/fail`'s page says that
+`order_failed` was thrown while `fail` handled a `vtr::state_conflict`, the root cause
+(decision 0107 item 8), then lists the calls that led to the first thrown: `take`, `ship`,
+the coroutines that awaited it (`fail`, the router's and the connection's, down to the
+detached task that runs the connection: items 2 and 3), and what ran them; then those of
+`order_failed` as far as they differ. The application's calls (`take`, `ship`, `fail`,
+`app_main`: functions hello.cpp declares, by the build's debug information, item 10a) are
+shaded, each with its place in hello.cpp and that line of the source; the platform's are
+folded. At the page's end all of it is text, with the addresses that
+`tools/symbolize/symbolize.py` reads from a saved or copied page. The Linux host and the
+twin show the same. `web::error_page{.source_lines = false}` leaves the source lines out,
+`{.shown = false}` answers the bare 500, and `web::error_page_without_source{}` keeps the
+source out of the program altogether; a server that strangers can reach should not show
+the page ([web's guide](../../libraries/net/web/USAGE.md#when-it-goes-wrong)).
 `hello_web` is built with `vtr_app(... TRACES)`, which links throw-trace's capture (the
 runtime's throw wrapped in the image, interposed on Linux with libstdc++ kept a shared
 library, decision 0107 item 7) into every build of it. The trace and the awaited frames

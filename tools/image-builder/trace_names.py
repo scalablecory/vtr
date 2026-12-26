@@ -45,8 +45,8 @@ The line table (decision 0257 item 7), which a program can have right behind tha
 for each call the file, the line and the functions inlined there, as llvm-symbolizer-20 reads
 them from the debug information. Its reader is
 libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); little-endian:
-  header, 32 bytes: magic b'VTL1', u32 total bytes, u32 calls, u32 inlined calls, u32 size of
-    each of the four parts, which follow
+  header, 36 bytes: magic b'VTL3', u32 total bytes, u32 calls, u32 inlined calls, u32 size of
+    each of the five parts, which follow
   each part: one u32 per block of rows, where the block starts in the part, then the rows,
     whose numbers are in seven-bit groups (`number`), signed ones folded (`difference`)
   calls, 32 a block, by the offset each returns to: a block's first is (offset, inlined call
@@ -57,6 +57,8 @@ libraries/core/throw-trace/include/vtr/throw_trace/lines.hpp (change both); litt
     line, function); that number is always smaller than the call's own
   functions, then files, 16 a block: (length shared with the one before, length of the rest,
     the rest)
+  source lines, one block: (file, line, length, the line's text); only of the application's
+    calls, so none in a table of every call
 
 A hosted program (a Linux executable, a twin's test binary) has no linker script to put
 the table in memory: `--append` writes it after the last byte of the program's file, its
@@ -79,6 +81,8 @@ usage: trace_names.py IMAGE.elf OUT.bin [--max-bytes N] [--app-sources SOURCE...
        trace_names.py --fixture OUT.bin  (the table throw_trace_names_test reads)
 """
 import argparse
+import bisect
+import functools
 import json
 import os
 import re
@@ -96,7 +100,8 @@ MAX_NAME = 255
 # After a table appended to a hosted program's file: the table's size, then MAGIC.
 FOOTER = struct.Struct('<I4s')
 PT_LOAD = 1
-LINES_MAGIC = b'VTL1'
+LINES_MAGIC = b'VTL3'
+MAX_SOURCE = 100  # bytes of a source line's text
 CALLS_PER_BLOCK = 32
 CXXFILT = '/usr/bin/llvm-cxxfilt-20'
 SYMBOLIZER = '/usr/bin/llvm-symbolizer-20'
@@ -106,8 +111,9 @@ CALL = re.compile(r'^\s*([0-9a-f]+):\s((?:[0-9a-f]{2,8} )+)\s*(?:callq?|blr?)\s'
 
 
 def offline_env():
-    """The environment for llvm-symbolizer without DEBUGINFOD_URLS, so it sends no build id
-    to an outside server (tools/symbolize/symbolize.py's offline_env)."""
+    """The environment for llvm-symbolizer and llvm-objdump without DEBUGINFOD_URLS, so they
+    send no build id to an outside server, nor wait for its answer
+    (tools/symbolize/symbolize.py's offline_env)."""
     env = dict(os.environ)
     env.pop('DEBUGINFOD_URLS', None)
     return env
@@ -318,10 +324,11 @@ def part_of(rows, per_block):
     return struct.pack('<%dI' % len(starts), *starts) + b''.join(blocks)
 
 
-def encode_lines(calls, inlined, functions, files):
+def encode_lines(calls, inlined, functions, files, sources=()):
     """The line table from calls [(offset it returns to, inlined call or 0, file, line)], inlined
-    calls [(the inlined call it stands in or 0, file, line, function)], numbered from 1, and the
-    names (bytes) that the function and file numbers mean."""
+    calls [(the inlined call it stands in or 0, file, line, function)], numbered from 1, the
+    names (bytes) that the function and file numbers mean, and the text of source lines [(file,
+    line, bytes)]."""
     calls = sorted(calls)
 
     def call(i):
@@ -348,9 +355,11 @@ def encode_lines(calls, inlined, functions, files):
              part_of([lambda _, c=c: b''.join(number(n) for n in c) for c in inlined],
                      CALLS_PER_BLOCK),
              part_of([text(functions, i) for i in range(len(functions))], BLOCK),
-             part_of([text(files, i) for i in range(len(files))], BLOCK)]
-    total = 32 + sum(len(p) for p in parts)
-    return LINES_MAGIC + struct.pack('<7I', total, len(calls), len(inlined),
+             part_of([text(files, i) for i in range(len(files))], BLOCK),
+             part_of([lambda _, r=r: number(r[0]) + number(r[1]) + number(len(r[2])) + r[2]
+                      for r in sorted(sources)], max(1, len(sources)))]
+    total = 36 + sum(len(p) for p in parts)
+    return LINES_MAGIC + struct.pack('<8I', total, len(calls), len(inlined),
                                      *(len(p) for p in parts)) + b''.join(parts)
 
 
@@ -359,21 +368,66 @@ def return_addresses(path):
     llvm-objdump-20's text."""
     needs(OBJDUMP)
     text = subprocess.run([OBJDUMP, '-d', path], capture_output=True, text=True,
-                          check=True).stdout
+                          check=True, env=offline_env()).stdout
     return [int(m.group(1), 16) + len(m.group(2).replace(' ', '')) // 2
             for m in CALL.finditer(text)]
 
 
-def lines(path, base):
-    """The line table of the ELF at `path`, its offsets from the address `base`."""
-    returns = return_addresses(path)
+def symbolized(path, addresses):
+    """What the debug information of the ELF at `path` says of each address: a list of the
+    functions inlined there, innermost first, and the function that holds it last."""
     needs(SYMBOLIZER)
     found = subprocess.run([SYMBOLIZER, '--obj=' + path, '--output-style=JSON', '--no-demangle'],
-                           input=''.join('%#x\n' % (a - 1) for a in returns), text=True,
+                           input=''.join('%#x\n' % a for a in addresses), text=True,
                            capture_output=True, check=True, env=offline_env()).stdout
-    calls, inlined, functions, files = [], {}, {}, {}
-    for at, line in zip(returns, found.splitlines(), strict=True):
-        chain = json.loads(line).get('Symbol') or []  # innermost first, the function itself last
+    return [json.loads(line).get('Symbol') or [] for line in found.splitlines()]
+
+
+def application_places(path, application, functions):
+    """[(return address, [place])] of the calls in the functions at the addresses
+    `application` of the ELF at `path`, each where it stands in the function itself (not
+    where in a function inlined there): the error page names the function that a frame
+    returns to, and the line has to be one of that function's.
+
+    An awaited coroutine has no call that it returns to, only its destroy function (or the
+    cleanup function that stands in for it), which `symbols` looks up at the byte after its
+    start: that byte gets a row with the line where the coroutine begins. No call returns
+    there, since none is one byte long."""
+    spans = sorted((a, a + functions[a][0]) for a in application)
+    starts = [s for s, _ in spans]
+
+    def held(at):
+        i = bisect.bisect_left(starts, at) - 1
+        return i >= 0 and at <= spans[i][1]
+    returns = [a for a in return_addresses(path) if held(a)]
+    out = [(a, chain[-1:]) for a, chain in
+           zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)]
+    # Clang's cleanup function has no beginning of its own: another clone's is the same.
+    # Of GCC's coroutines the symbolizer knows no file (declaring_files), so where it knows
+    # none of any clone, the function's first line is taken.
+    begins = {}
+    held_by = [(a, chain[-1]) for a, chain in
+               zip(starts, symbolized(path, starts), strict=True) if chain]
+    for a, s in sorted(held_by, key=lambda row: not row[1]['StartFileName']):
+        begins.setdefault(coroutine_base(functions[a][1]),
+                          {'FileName': s['StartFileName'] or s['FileName'],
+                           'Line': s['StartLine'] or s['Line']})
+    for a in starts:
+        name = functions[a][1]
+        if name.endswith(('.destroy', '.cleanup')) and coroutine_base(name) in begins:
+            out.append((a + 1, [begins[coroutine_base(name)]]))
+    return out
+
+
+def lines(path, base, places=None, text=None):
+    """The line table of the ELF at `path`, its offsets from the address `base`: every call's
+    place, or only those of `places` (application_places). `text` gives the source line of a
+    call (source_text), which the table then holds, unless two files of one name differ there."""
+    if places is None:
+        returns = return_addresses(path)
+        places = zip(returns, symbolized(path, [a - 1 for a in returns]), strict=True)
+    calls, inlined, functions, files, texts = [], {}, {}, {}, {}
+    for at, chain in places:
         if not chain or any(not s['FileName'] or not s['Line'] for s in chain):
             continue
 
@@ -385,13 +439,17 @@ def lines(path, base):
             name = functions.setdefault(inner['FunctionName'], len(functions))
             outer = inlined.setdefault((outer, file_of(s), s['Line'], name), len(inlined) + 1)
         calls.append((at - base, outer, file_of(chain[0]), chain[0]['Line']))
+        if text and 'FunctionName' in chain[0]:
+            texts.setdefault(calls[-1][2:], set()).add(text(chain[0]))
     if not calls:
         raise Unclassable('no debug information (build it with -g)')
     functions, function_at = sorted_names(short_names(list(functions)))
     files, file_at = sorted_names(list(files))
     return encode_lines([(a, i, file_at[f], n) for a, i, f, n in calls],
                         [(i, file_at[f], n, function_at[g]) for i, f, n, g in inlined],
-                        functions, files)
+                        functions, files,
+                        [(file_at[f], n, t.pop()) for (f, n), t in texts.items()
+                         if len(t) == 1 and t != {b''}])
 
 
 def sorted_names(names):
@@ -536,10 +594,79 @@ def appended(data, path=None, sources=(), root=None, with_lines=False):
     the table's size (u32) and MAGIC. `with_lines`: the line table of the same ELF at
     `path` behind the names, within that size."""
     elf = without_appended(data)
-    names = table(elf, path, sources, root, base=load_base(elf))
-    if with_lines:
-        names = followed(names, lines(path, load_base(elf)))
+    names = tables(elf, path, sources, root, load_base(elf), with_lines)
     return elf + names + FOOTER.pack(len(names), MAGIC)
+
+
+def tables(elf, path, sources, root, base, with_lines):
+    """The name table (`table`) and the line table behind it: every call's place
+    `with_lines`, else, when `sources` class the functions, the places in the application's
+    functions alone (hello-web's: a few hundred bytes), which web's error page shows; with the
+    text of those lines when the program shows it (shows_source). No line table when it would
+    be empty."""
+    names = table(elf, path, sources, root, base)
+    if with_lines:
+        return followed(names, lines(path, base))
+    if not sources:
+        return names
+    functions, _, _, _ = symbols(elf)
+    places = application_places(path, classes(path, functions, sources, root), functions)
+    if not places:
+        return names
+    text = source_text(sources, root) if shows_source(functions) else None
+    return followed(names, lines(path, base, places, text))
+
+
+def shows_source(functions):
+    """Whether the program of `functions` ({address: (size, mangled)}) shows source lines:
+    whether the linker kept the `source_at` of a web host's symbols (web_host::image_symbols
+    in platforms/web-host/uefi, hosted_symbols in platforms/web-host/common: change both),
+    which web::error_page names and web::error_page_without_source does not. So the
+    application says it once, and the text cannot be in a program that never shows it."""
+    return any(re.match(r'_ZN3vtr8web_host\d+(?:image|hosted)_symbols9source_atE', name)
+               for _, name in functions.values())
+
+
+def excerpt(row):
+    """The source line `row` as the error page shows it: its words with one space between
+    them, "..." at an end where the statement goes on in another line, or where the text is
+    cut at MAX_SOURCE bytes. Where it goes on is told by the brackets and the last character,
+    with strings and a closing comment left out."""
+    row = ' '.join(row.split())
+    code = re.sub(r'"(?:\\.|[^"\\])*"|\'(?:\\.|[^\'\\])*\'', '0', row)
+    code = re.sub(r'\s*(?://.*|/\*[^*]*\*/)$', '', code)
+    depth = lowest = 0
+    for c in code:
+        depth += (c in '([') - (c in ')]')
+        lowest = min(lowest, depth)
+    before = '... ' if lowest < 0 else ''
+    goes_on = depth > lowest or code[-1:] not in ('', *';{}):')
+    out = (before + row).encode('utf-8')
+    if len(out) + 4 * goes_on > MAX_SOURCE:
+        cut = out[:MAX_SOURCE - 4].decode('utf-8', 'ignore').rstrip()
+        return cut.encode('utf-8') + b' ...'
+    return out + b' ...' * goes_on
+
+
+def source_text(sources, root=None):
+    """A function that gives the text (bytes) of the source line where a call stands (one of
+    `symbolized`'s functions), as `excerpt` cuts it: of a file of `sources` alone
+    (is_source), empty for another. A row of application_places for a coroutine's start,
+    which is no call, has none either."""
+    root = os.path.realpath(root) if root else None
+
+    @functools.lru_cache(maxsize=None)
+    def read(file):
+        for source in map(os.path.realpath, sources):
+            if is_source(os.path.realpath(file), {source}, root):
+                with open(source, encoding='utf-8', errors='replace') as f:
+                    return f.read().split('\n')
+        return []
+
+    def text(s):
+        rows = read(s['FileName']) if 'FunctionName' in s else []
+        return excerpt(rows[s['Line'] - 1]) if s['Line'] <= len(rows) else b''
+    return text
 
 
 def followed(names, line_table):
@@ -584,12 +711,16 @@ def lines_fixture():
     """The line table throw_trace_lines_test reads (libraries/core/throw-trace/tests/
     throw_trace_lines_test.cpp checks these rows: change both): 100 calls that return to
     0x10 * (i + 1), 41 inlined calls, every fifth inside the one before, 21 functions, the last
-    with a name of 255 bytes, and three files."""
+    with a name of 255 bytes, three files, and the text of four lines: of the calls that
+    return to 0x10 (a.cpp:100) and 0x50 (ab.hpp:128), an earlier one of the first's file and
+    one of the second's number in another file."""
     calls = [(0x10 * (i + 1), 0 if i % 4 == 0 else 1 + i % 41, i % 3, 100 + i * 7 % 50)
              for i in range(100)]
     inlined = [(n - 1 if n % 5 == 0 else 0, n % 3, 1000 + n, n % 21) for n in range(1, 42)]
     functions = [b'ns::f%02d(...)' % i for i in range(20)] + [b'n' * MAX_NAME]
-    return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'])
+    return encode_lines(calls, inlined, functions, [b'a.cpp', b'ab.hpp', b'b.cpp'],
+                        [(0, 7, b'no call();'), (0, 100, b'throw oops{};'),
+                         (0, 128, b'other(file);'), (1, 128, b'take(db, 9);')])
 
 
 def append_to(argv):

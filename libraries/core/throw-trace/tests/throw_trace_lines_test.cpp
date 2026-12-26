@@ -61,11 +61,22 @@ std::uint32_t load32(const std::vector<std::byte>& bytes, std::size_t at) {
   return value;
 }
 
-// Every question the printer asks, each answer followed; the count of answers.
+// Reads every byte of `text`, which lies in the table: ASan sees one that does not.
+std::size_t touched(std::string_view text) {
+  volatile std::size_t sum = 0;
+  for (const char c : text)
+    sum = sum + static_cast<unsigned char>(c);
+  return sum;
+}
+
+// Every question the printer and the error page ask, each answer followed; the count of the
+// printer's.
 std::size_t walk_all(const trace::line_table& table) {
   std::size_t answers = 0;
   char out[64];
   for (std::uint32_t at = 0; at <= 0x10 * (calls + 1); ++at) {
+    (void)table.place_at(at, out);
+    (void)touched(table.source_at(at));
     auto p = table.call_returning_to(at);
     while (p) {
       ++answers;
@@ -122,6 +133,32 @@ TEST_CASE("throw-trace lines: an address that no call returns to has no line") {
   CHECK_EQ(file(*t.table, 0xffffffff), "");
 }
 
+TEST_CASE("throw-trace lines: a call's place is the file and line in the function that holds it, "
+          "however deep it is inlined there") {
+  const opened t(fixture());
+  REQUIRE(t.table.has_value());
+  char out[32];
+  CHECK_EQ(t.table->place_at(0x10, out), "a.cpp:100");
+  CHECK_EQ(t.table->place_at(0x50, out), "ab.hpp:128");
+  CHECK_EQ(t.table->place_at(0x20, out), "b.cpp:1002");   // in inlined call 2
+  CHECK_EQ(t.table->place_at(0x2e0, out), "ab.hpp:1004"); // in 5, which stands in 4
+  CHECK_EQ(t.table->place_at(0x11, out), "");
+  // All of it or nothing: a line cut short would be another line.
+  CHECK_EQ(t.table->place_at(0x10, {out, 9}), "a.cpp:100");
+  for (std::size_t room = 0; room < 9; ++room)
+    CHECK_EQ(t.table->place_at(0x10, {out, room}), "");
+}
+
+TEST_CASE("throw-trace lines: a line's text is that of its file and number, where the table has "
+          "it") {
+  const opened t(fixture());
+  REQUIRE(t.table.has_value());
+  CHECK_EQ(t.table->source_at(0x10), "throw oops{};");
+  CHECK_EQ(t.table->source_at(0x50), "take(db, 9);"); // the last of them
+  CHECK_EQ(t.table->source_at(0x20), "");
+  CHECK_EQ(t.table->source_at(0x11), "");
+}
+
 TEST_CASE("throw-trace lines: a name is cut to its buffer") {
   const opened t(fixture());
   REQUIRE(t.table.has_value());
@@ -138,14 +175,17 @@ TEST_CASE("throw-trace lines: bytes that are not a whole table are refused") {
   const opened t(longer);
   REQUIRE(t.table.has_value()); // what follows a table is not part of it
   CHECK_EQ(t.table->size_bytes(), good.size());
-  for (const std::size_t size : {std::size_t{0}, std::size_t{31}, good.size() - 1})
+  constexpr std::size_t header = trace::line_table::header_bytes;
+  for (const std::size_t size : {std::size_t{0}, header - 1, good.size() - 1})
     CHECK(!opened({good.begin(), good.begin() + static_cast<std::ptrdiff_t>(size)}).table);
   std::vector<std::byte> bad = good;
   bad[3] = std::byte{'2'}; // another version
   CHECK(!opened(bad).table.has_value());
-  bad = good;
-  store32(bad, 16, load32(good, 16) + 1); // the parts no longer add up to the whole
-  CHECK(!opened(bad).table.has_value());
+  for (std::size_t part = 0; part < 5; ++part) { // the parts no longer add up to the whole
+    bad = good;
+    store32(bad, 16 + 4 * part, load32(good, 16 + 4 * part) + 1);
+    CHECK(!opened(bad).table.has_value());
+  }
   bad = good;
   store32(bad, 16, load32(good, 16) - 0x80000000u); // nor by wrapping
   store32(bad, 20, load32(good, 20) + 0x80000000u);

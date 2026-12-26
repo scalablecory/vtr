@@ -89,22 +89,26 @@ What each test covers, the evidence behind the README's Verification.
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
   client sent it all, an events route's stream as DATA beside a plain route (7 cases).
-- `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
-  code, domain, escaped what() and named trace as HTML, plain text by Accept, a
-  std::exception with the trace of its throw, one never thrown (no trace), a non-std
-  throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
-  failure (with the awaited frames its own boundary gives), a handler two awaits above the
-  throw (its coroutines after the machine frames, innermost first, marked awaited), the
-  image line, an application's own handler, a router without one, and frame classes: the
-  application's starred under a legend in text and shaded in HTML, an awaited frame
-  classed by its coroutine, no marks from symbols that cannot class; causes: one wrap (its
-  cause's own trace, the shared frames one line), two wraps outermost first, a cause not
-  derived from std::exception, a nest deeper than the page names, a coroutine's cause (its
-  shared awaited frames one line), a classed page with causes (one legend, spans closed),
-  a nest named by the class it was made around, frames elided only from where two traces
-  meet (not at an earlier recursion frame they share), a nest never thrown classed by its
-  cause; a page with causes past the response buffer arriving whole, and one with no
-  buffer left saying it was left out (27 cases).
+- `web_error_test` (36 cases): error handlers through `http`'s boundary.
+  - What is said: the kind, code, domain and escaped what() as HTML, plain text by Accept;
+    a std::exception, one never thrown (no calls), a non-std throw; a line cut at its
+    room, a trace cut at the record's size; the image line; an application's own handler,
+    and a router without one.
+  - Coroutines: a handler's own failure, one two awaits above the throw (its coroutines
+    after the calls, innermost first), and the layout's order: the calls, what awaits
+    them, what ran them.
+  - Whose code: the application's starred in text and shaded in HTML, the platform's
+    folded and counted, an awaited frame classed by its coroutine, no marks from symbols
+    that cannot class; names in a fold escaped and cut.
+  - Causes: how two exceptions relate said first, the root cause named, the headings a
+    screen reader lists, two wraps, a cause that is no std::exception (also when what
+    wraps it is a cause itself), a nest deeper than the page names, a nest never thrown;
+    calls shared by two traces said once, only from where the two meet.
+  - Places and source lines: with an application's call alone, escaped; the switches off
+    and on again between two requests, by a handler while another request waits, and a
+    page compiled without source.
+  - Memory: a page past the response buffer arrives whole; with no buffer left it says
+    that it was left out.
 
 ## Compile-time refusals
 

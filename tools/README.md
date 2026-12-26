@@ -236,8 +236,10 @@ Components:
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's
   `vtr_trace_names`); with `--lines`, followed by the table of source lines (decision
-  0257); tests `tools/tests/test_trace_names.py`, mutations
-  `tools/tests/trace_names_mutations.json` (60 entries, one expected survivor).
+  0257), and with `--app-sources` by that of the application's own calls alone, with the
+  lines' text when the program links what shows it (`web::error_page`); tests
+  `tools/tests/test_trace_names.py`, mutations `tools/tests/trace_names_mutations.json`
+  (71 entries, one expected survivor).
   The size-only caller uses
   `trace_names.py IMAGE --check-size --max-bytes N`: it generates the same table in
   memory, prints its counts and size, and exits 1 over budget or on unreadable input.
@@ -267,34 +269,39 @@ Components:
   (`live_net.py`: the guest's own DNS and NTP reach the real servers, no added delay, the
   HTTP traffic through loopback forwards; refused unless the host resolves both NTP
   names), drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`clients.py`; `h2.py`, a minimal
-  HTTP/2 client;
-  HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run
-  refused without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s
-  and `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in
-  headless Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until
-  the page's script has filled each panel, drives requests the server panel and the log
-  then show, and fails on any script exception, console error or failed request), and
-  writes them under `examples/hello-web/docs/` through `png.py` (indexed when it can be,
-  then the first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
-  (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary
-  lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched),
-  and Playwright's headless Chromium (`npx playwright install chromium` puts
-  `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event log's
-  animation is written by `gif.py` (no GIF tool needed). HTTP starts after basic readiness
-  and the first NTP clock adjustment; final capture still waits for genuine live ensemble
-  refinement. Boot and background convergence play at 4x, driven HTTP at 2x.
-  `capture-timing.json` records boot to first request, first response and ensemble
-  readiness in real seconds, separately from encoded playback timing. Tests
-  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
-  `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
-  `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
-  headless Chromium against a local stand-in for the image, the operations panel's lanes
-  and zones drawn from console lines; about 30 s), `test_screenshots_live_ntp.py` and
+  HTTP/2 client; HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's
+  Python, the run refused without it), takes the QEMU display with QMP's `screendump`,
+  renders `/fail`'s and `/fail/plain`'s pages in a headless browser, loads the dashboard
+  (`/`) live in headless Chromium over its DevTools pipe (`cdp.py`, standard library only:
+  waits until the page's script has filled each panel, drives requests the server panel
+  and the log then show, and fails on any script exception, console error or failed
+  request), and writes them under `examples/hello-web/docs/` through `png.py` (indexed
+  when it can be, then the first PNG optimizer found: oxipng, zopflipng, optipng; none
+  refuses). Dev tools (decision 0111): oxipng from `cargo install --locked oxipng`
+  (rustup's cargo; the binary lands in `~/.cargo/bin`, or with `--root ~/.local` in
+  `~/.local/bin`, both searched), and Playwright's headless Chromium
+  (`npx playwright install chromium` puts `chromium_headless_shell-*` in
+  `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
+  (no GIF tool needed). HTTP starts after basic readiness and the first NTP clock
+  adjustment; final capture still waits for genuine live ensemble refinement. Boot and
+  background convergence play at 4x, driven HTTP at 2x. `capture-timing.json` records boot
+  to first request, first response and ensemble readiness in real seconds, separately from
+  encoded playback timing. Tests `tools/tests/test_screenshots.py`,
+  `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
+  `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`),
+  `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
+  a local stand-in for the image, the operations panel's lanes and zones drawn from
+  console lines; about 30 s), `test_screenshots_live_ntp.py` and
   `test_screenshots_live_net.py` (fixtures, no QEMU), mutations
   `tools/tests/screenshots_mutations.json`, 222 entries, four expected survivors, each
   with its reason in its `why` (among them the run's traffic start, recorded only under
   QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
-  the server panel's refresh, which is waited on too).
+  the server panel's refresh, which is waited on too). `error_pages.py` retakes the error
+  page's two pictures alone (20 s with the image built), also where Playwright's Chromium
+  is not installed: the booted image's answers, saved by `curl` and shown by the browser
+  that `browser/` finds; it changes only their captions, and says there how they were
+  taken. Tests: `tools/tests/test_error_pages.py`; mutations:
+  `tools/tests/error_pages_mutations.json`.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

@@ -43,6 +43,9 @@ the test that proves it.
   `hello_minimal_footprint_no_<part>` gates prove that an application asking for none of
   hello-web's parts (TLS, the X.509 writer, HTTP/2, mDNS, IPv6, NTP, the event log, the
   display, traces, the test services, a fetcher) links none of their code.
+  `sourceless.cpp` (`hello_sourceless`) has the error page compiled without source lines:
+  `hello_sourceless_footprint` and `hello_sourceless_no_source` find neither what shows
+  them nor their text in it. Mutations: hello-web's list.
 - `integration/`: `netns_probe.py`, the check that a machine can build the M1 test
   network without root (user and network namespace, TAP, dnsmasq, QEMU on the smoke
   image); `tools/ci.sh` runs it. The QEMU and namespace tests of the compositions are
