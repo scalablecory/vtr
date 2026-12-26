@@ -64,6 +64,10 @@ VTR_WASM_EXPORT(move) void move(double to) {
   VTR_ASSERT(shape.has_value());
   shape->move(to);
 }
+// The deepest place that it gets to, for `move`.
+VTR_WASM_EXPORT(deepest) double deepest(double bass, double movement) {
+  return vtr::contour::deepest_place({.bass = bass, .movement = movement});
+}
 // The pitch in the bass that is raised the most, 0 when none is.
 VTR_WASM_EXPORT(top_hz) double top_hz() {
   VTR_ASSERT(shape.has_value());

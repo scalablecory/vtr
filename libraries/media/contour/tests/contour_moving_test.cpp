@@ -239,6 +239,7 @@ TEST_CASE("moving: a program can draw the curve of the place where the knob is")
       runs.process(note);
       const double place = runs.running<contour::moving>().place();
       CHECK(place > std::max(bass, 0.2) + 0.1);
+      CHECK(std::fabs(place - contour::deepest_place(how)) < 1e-6);
       const auto still = contour::prepare(rate, {bass, 0.4});
       const auto moved = contour::moved_to(place, bass, rate);
       REQUIRE(still && moved);
@@ -252,6 +253,10 @@ TEST_CASE("moving: a program can draw the curve of the place where the knob is")
   CHECK(*contour::moved_to(0.1, 0.8, rate) == *contour::moved_to(0.8, 0.8, rate));
   CHECK(*contour::moved_to(9, 0.8, rate) == *contour::moved_to(1.5, 0.8, rate));
   const double nan = std::numeric_limits<double>::quiet_NaN();
+  CHECK_EQ(contour::deepest_place({.bass = 0.8}), 0.8);
+  CHECK_EQ(contour::deepest_place({.bass = 0, .movement = 1}), 0.2); // nothing to move
+  CHECK_EQ(contour::deepest_place({.bass = 1, .movement = -9}), 1.5);
+  CHECK_EQ(contour::deepest_place({.bass = 1, .movement = nan}), 0.0);
   CHECK(contour::moved_to(nan, 0.8, rate) == std::unexpected(contour::error::invalid_control));
   CHECK(contour::moved_to(1, nan, rate) == std::unexpected(contour::error::invalid_control));
   CHECK(contour::moved_to(1, 0.8, 8000) == std::unexpected(contour::error::invalid_rate));

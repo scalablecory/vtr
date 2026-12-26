@@ -9,7 +9,9 @@ import { Demo } from "./contour_demo.js";
 import { Measured } from "./contour_measured.js";
 
 const $ = (id) => document.getElementById(id);
-const knobs = { bass: $("bass"), treble: $("treble") };
+const knobs = { bass: $("bass"), treble: $("treble"), movement: $("movement") };
+const MOVES = { hits: -1, still: 0, rings: 1 }; // the buttons under that knob
+const calm = matchMedia("(prefers-reduced-motion: reduce)"); // for whom the picture stands still
 const SLOWER = 48000; // the rate for a computer that is too slow for a higher one
 const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
@@ -22,9 +24,9 @@ let rest = 0; // the timer that puts the audio thread to sleep
 let starts = false; // it is to play as soon as it can, and its level is known
 let primed = null; // { audio, context }, begun by a press of the button, for a song that is to come
 
-const turned = () => ({ bass: Number(knobs.bass.value), treble: Number(knobs.treble.value) });
-// How far the song is turned down for that treble, whatever the bass and the switch are: { room },
-// or nothing as long as it is not known.
+const turned = () => Object.fromEntries(Object.entries(knobs).map(([name, { value }]) => [name, Number(value)]));
+// How far the song is turned down for that treble, whatever the bass, the movement and the switch
+// are: { room }, or nothing as long as it is not known.
 const level = () => (reaches(rooms, turned().treble) ? { room: levelAt(rooms, turned().treble) } : {});
 const clock = (seconds) => {
   const whole = Math.floor(seconds), rest = String(whole % 60).padStart(2, "0");
@@ -38,22 +40,35 @@ function label() {
   const now = turned();
   if (!chart) return;
   chart.set({ rate: form?.rate ?? 44100, ...now });
-  const tops = { bass: voice() === "boost" ? chart.stands : chart.top, treble: chart.high };
-  for (const [name, top] of Object.entries(tops)) {
-    const words = voice() === "original" ? "off" : top ? `${decibels(top.db)} dB at ${pitch(top.hz)}` : "none";
-    $(`${name}-says`).textContent = words;
-    knobs[name].setAttribute("aria-valuetext", words);
+  const heard = voice(), top = (at) => (at ? `${decibels(at.db)} dB at ${pitch(at.hz)}` : "none");
+  const words = { bass: top(heard === "boost" ? chart.stands : chart.top), treble: top(chart.high), movement: moves(now) };
+  for (const [name, knob] of Object.entries(knobs)) {
+    const says = heard === "original" ? "off" : words[name];
+    $(`${name}-says`).textContent = says;
+    knob.setAttribute("aria-valuetext", says);
   }
   for (const [name, bass] of Object.entries(NAMED)) $(name).setAttribute("aria-pressed", bass === now.bass);
+  for (const [name, movement] of Object.entries(MOVES)) $(name).setAttribute("aria-pressed", movement === now.movement);
+}
+function moves({ bass, movement }) {
+  if (movement === 0) return "still";
+  if (voice() === "boost") return "only with Contour";
+  if (bass === 0) return "no bass to move";
+  return `${Math.round(Math.abs(movement) * 100)} %, deeper as it ${movement < 0 ? "hits" : "rings"}`;
 }
 function turn() {
   label();
   sound?.node.port.postMessage({ ...turned(), ...level() });
   $("saved").textContent = "";
 }
-function turnBass(bass) {
-  knobs.bass.value = bass;
+function turnTo(name, value) {
+  knobs[name].value = value;
   turn();
+}
+const isPlaying = () => sound !== null && !sound.audio.paused && !sound.audio.ended;
+// The picture goes with what is heard, and stands where the knob was set when that is not Contour.
+function follow(place) {
+  chart.move(isPlaying() && voice() === "contour" && !calm.matches ? place : 0);
 }
 
 // ---- the player
@@ -127,6 +142,7 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
       console.error(data.failed);
       quiet("Something went wrong in the player that is not your file's fault.");
     } else if (data.slow) slower();
+    else if (data.place !== undefined) follow(data.place);
   };
   audio.onplay = audio.onpause = audio.onended = playing;
   audio.ontimeupdate = audio.onloadedmetadata = place;
@@ -168,11 +184,12 @@ function prime(rate) {
 }
 const loudness = () => Number($("volume").value) ** 2; // as loud as it looks
 function playing() {
-  const plays = sound && !sound.audio.paused && !sound.audio.ended;
-  $("sign").setAttribute("d", plays ? PAUSE : PLAY);
-  $("play-says").textContent = plays ? "Pause" : "Play";
+  $("sign").setAttribute("d", isPlaying() ? PAUSE : PLAY);
+  $("play-says").textContent = isPlaying() ? "Pause" : "Play";
   clearTimeout(rest);
-  if (sound && !plays) rest = setTimeout(() => sound?.context.suspend(), 500);
+  if (isPlaying()) return;
+  chart.move(0);
+  if (sound) rest = setTimeout(() => sound?.context.suspend(), 500);
 }
 // What is heard, as player.js names it.
 const voice = () => document.querySelector('input[name="voice"]:checked').value;
@@ -180,6 +197,7 @@ const KEPT = { original: "Nothing to save while it is off", boost: "Save it with
 function speak() {
   const now = voice();
   chart?.show(now);
+  if (now !== "contour") chart?.move(0);
   label();
   sound?.node.port.postMessage({ voice: now });
   $("save").textContent = KEPT[now];
@@ -330,7 +348,8 @@ $("file").addEventListener("change", ({ target }) => {
   target.value = ""; // so that the same file can be chosen again
 });
 for (const knob of Object.values(knobs)) knob.addEventListener("input", turn);
-for (const [name, bass] of Object.entries(NAMED)) $(name).addEventListener("click", () => turnBass(bass));
+for (const [name, bass] of Object.entries(NAMED)) $(name).addEventListener("click", () => turnTo("bass", bass));
+for (const [name, movement] of Object.entries(MOVES)) $(name).addEventListener("click", () => turnTo("movement", movement));
 $("knobs").addEventListener("submit", (event) => event.preventDefault());
 $("play").addEventListener("click", () => {
   if (!sound) return;
@@ -371,7 +390,7 @@ function runsHere() {
   return modules && typeof WebAssembly === "object";
 }
 if (runsHere()) {
-  Promise.all([Chart.load(turnBass), Measured.load()]).then(([made]) => {
+  Promise.all([Chart.load((bass) => turnTo("bass", bass)), Measured.load()]).then(([made]) => {
     chart = made;
     for (const id of ["tool", "evidence"]) $(id).hidden = false;
     speak(); // a browser may keep the switch as it was when the page is loaded again

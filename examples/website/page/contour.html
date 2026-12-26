@@ -56,7 +56,13 @@
         <input id="bass" type="range" min="0" max="1" step="0.01" value="0.8">
         <div class="lamps" role="group" aria-label="Settings of the bass"><button type="button" id="yellow">Yellow</button>
           <button type="button" id="orange">Orange</button> <button type="button" id="red">Red</button></div></div>
-      <div class="knob"><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
+      <div class="knob movement"><label for="movement">Movement</label> <output id="movement-says" for="movement"></output>
+        <input id="movement" type="range" min="-1" max="1" step="0.05" value="0">
+        <div class="ends" role="group" aria-label="Settings of the movement"><button type="button" id="hits">Deeper as it hits</button>
+          <button type="button" id="still">Still</button> <button type="button" id="rings">Deeper as it rings</button></div>
+        <small>To either side, the peak goes deeper by itself with every beat: in the blow, or in
+          the note after it.</small></div>
+      <div class="knob treble"><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
         <input id="treble" type="range" min="0" max="1" step="0.01" value="0">
         <small>Lifts the cymbals, the same way in both boosts.
           <span id="softer" hidden>As you turn it up, the whole song plays quieter, to leave room for them.</span></small></div>
@@ -65,13 +71,13 @@
     <div class="curve">
       <h2 id="curve">How much louder each pitch gets</h2>
       <p class="key"><span class="now">Contour</span> <span class="boost">Simple boost</span>
-        <span class="off">Off</span> <span class="others">Contour at other settings</span>
+        <span class="off">Off</span> <span class="deep">As deep as it moves</span> <span class="others">Contour at other settings</span>
         <span class="goes">Where its peak goes as you turn up the bass, past yellow and orange to red</span></p>
       <div class="plot">
         <svg id="chart" data-voice="contour" role="img" aria-label="How much louder each pitch gets">
           <clipPath id="clip"><rect id="inside"/></clipPath>
           <g id="grid"></g>
-          <g clip-path="url(#clip)"><path id="more"/><path id="fan"/><path id="way"/><path id="flat"/><path id="boost"/><path id="line"/></g>
+          <g clip-path="url(#clip)"><path id="more"/><path id="fan"/><path id="way"/><path id="flat"/><path id="boost"/><path id="deep"/><path id="line"/></g>
           <g id="lamps"></g>
           <g id="stands" hidden><circle r="6"/><text text-anchor="middle"></text></g>
           <g id="summit" hidden><circle r="8"/><text text-anchor="middle"></text></g>
@@ -105,6 +111,9 @@
     <li><b>It lifts the warmth, too.</b> Above the deep bass are the bass guitar and the body of a
       drum, where a simple boost fades quickly. At orange, Contour lifts 120 Hz by 7.3 dB and 250 Hz
       by 3.3 dB, and the simple boost by 5.0 dB and 1.4 dB.</li>
+    <li><b>It can move with the beat.</b> Turn Movement to either side, and every blow of the bass
+      takes the peak deeper for a moment and lets it back. At orange, 25 Hz gets up to 5.9 dB more
+      that way.</li>
     <li><b>Voices stay as they are.</b> At every setting, 1,000 Hz is as loud as before.</li>
   </ul>
   <p>In the first demo song, at orange, that makes the deepest notes 5.5 dB louder than the simple
@@ -117,7 +126,7 @@
     <a href="https://patents.google.com/patent/US20090290728A1/en">Its patent</a>, by
     Paul G. Berg and now expired, draws the circuit without the values of its parts. We chose them
     so that Contour's bass gives what was
-    <a href="https://int64.org/2012/01/27/the-digizoid-zo/">measured on a ZO2</a>.</p>
+    <a href="https://int64.org/2012/01/27/the-digizoid-zo/">measured on a ZO2</a>. The movement is Contour's own.</p>
   <figure id="evidence" hidden><figcaption>Dots: one ZO2, measured at five settings of its bass knob.
     Lines: Contour at the same settings. They are never more than 0.2 dB apart.</figcaption>
     <svg id="measured" class="picture" role="img"></svg></figure>

@@ -163,6 +163,15 @@ inline std::expected<signal_filter::section_coefficients, error> moved_to(double
                           circuit::under_at(std::clamp(place, rest, circuit::deepest)),
                           circuit::timing_of(rate));
 }
+// The deepest place that the knob gets to with these settings, for `moved_to`. A knob that is no
+// number gives 0.
+inline double deepest_place(const moving& how) noexcept {
+  namespace circuit = detail::circuit;
+  if (!circuit::numbers(how))
+    return 0;
+  const auto [rest, reach] = circuit::travel_of(circuit::at_the_stops(how));
+  return rest + reach;
+}
 
 // The filter that moves, alone: for a sound that then goes through the filters of `prepare` with
 // the same bass, as in a cascade of `audio-process`. `moving` has it inside. No call allocates,

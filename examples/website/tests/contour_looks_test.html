@@ -34,6 +34,10 @@ say("the peaks in the text", `those of the picture: ${deeper.join(" ")}`);
 // 120 and 250 Hz, of both lines at orange.
 const [ours, simple] = [...$("numbers").querySelectorAll("tbody tr")].map((row) => [4, 5].map((i) => row.children[i].textContent.slice(1)));
 say("the warmth in the text", `that of the table: ${list[1].includes(`lifts 120 Hz by ${ours[0]} dB and 250 Hz by ${ours[1]} dB, and the simple boost by ${simple[0]} dB and ${simple[1]} dB`)}`);
+$("rings").click();
+const [rest, deepest] = [...$("numbers").querySelectorAll("tbody tr")].map((row) => Number(row.children[1].textContent));
+say("the movement in the text", `that of the table: ${list[2].includes(`At orange, 25 Hz gets up to ${(deepest - rest).toFixed(1)} dB more`)}`);
+$("still").click();
 const beside = Number(/more than ([\d.]+) dB beside/.exec($("measured").getAttribute("aria-label"))[1]), most = Number(/more than ([\d.]+) dB apart/.exec(words(doc.querySelector("figcaption")))[1]);
 say("the measured dots", `beside their lines by ${beside} dB, and the text says no more than that rounded up: ${most === Math.ceil(beside * 10) / 10}`);
 
@@ -57,9 +61,11 @@ const states = {
   "at yellow": async () => {
     doc.querySelector('[value="contour"]').click();
     $("yellow").click();
+    $("hits").click();
   },
-  "both knobs at their ends": async () => {
+  "all knobs at their ends": async () => {
     $("red").click();
+    $("rings").click();
     $("treble").value = 1;
     $("treble").dispatchEvent(new page.Event("input", { bubbles: true }));
     await until(() => $("softer").checkVisibility(), "the line about the treble");
@@ -71,7 +77,7 @@ const states = {
 };
 
 const seen = (at) => at.checkVisibility() && !at.closest("[hidden]");
-const drawings = "#line, #boost, #flat, .picture .now, .dot, #summit circle, #stands circle";
+const drawings = "#line, #boost, #flat, #deep, .picture .now, .dot, #summit circle, #stands circle";
 const faintDrawing = () => all(`svg.picture text, #chart text, ${drawings}`).filter(seen).filter((each) => {
   const look = page.getComputedStyle(each), text = each.localName === "text";
   return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (text ? 4.5 : 3);
