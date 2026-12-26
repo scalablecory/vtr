@@ -29,11 +29,11 @@
   "components": {
     "portable": ["core", "wide", "wide-text", "fmath", "linalg", "random", "coro", "time", "buffer", "pools", "unwind",
                  "throw-trace", "cxxabi", "allocators", "arena", "async-io", "executor", "sync", "log", "gheap", "pci", "acpi",
-                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "net-config", "uri", "field-coding", "qpack", "http", "http2", "web", "web-json", "ntp",
+                 "ethernet", "ip", "udp", "tcp", "netstack", "dhcp", "dhcp6", "linklocal", "dns", "mdns", "network", "net-config", "uri", "field-coding", "qpack", "http", "http2", "web", "web-client", "web-json", "ntp",
                  "phy", "telemetry", "topology", "machine", "regs", "devicetree", "stability",
                  "timebase", "robust", "estimation", "servo", "clocksim", "gpsdo", "oscillator",
                  "nmea", "hatproto", "serial-bus", "gpio", "spi", "i2c", "i2s", "pwm", "adc",
-                 "color", "theme", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "quic", "http3", "block",
+                 "color", "theme", "crypto", "x509", "x509-crypto", "tls", "tls-stream", "tls-connect", "quic", "http3", "block",
                  "partition", "drive", "fat", "exfat", "usb", "sd", "sdio", "flash", "spi-nor", "kept", "signal-filter",
                  "audio-sample", "wav", "filter-design", "audio-process", "contour",
                  "signal-envelope", "signal-resample", "gain-curve", "audio-dynamics", "audio",
@@ -41,7 +41,7 @@
     "driver": ["barrier", "virtio","bcm2835", "cadence", "nvme", "arm", "e1000", "dwc2", "xhci", "sdhci", "lan95xx",
                "ti", "sciosense", "skyworks", "designware", "rp2350", "rp1", "sifive",
                "raspberry-pi"],
-    "hosted": ["allocators-hosted", "dns-linux", "gheap-linux", "log-linux", "malloc-shim", "net-config-testing", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring", "x509-linux"],
+    "hosted": ["allocators-hosted", "dns-linux", "gheap-linux", "log-linux", "malloc-shim", "net-config-testing", "net-linux", "random-linux", "simulation", "throw-trace-linux", "topology-linux", "uring", "x509-linux"],
     "native": ["x86_64", "hyperv", "uefi", "x86_64-uefi", "aarch64", "aarch64-uefi", "aarch64-kernel", "cortex_m",
                "mps2-an505", "riscv", "riscv32-virt", "rpi-3b", "rpi-zero-2w", "rp2350-gpsdo-hat", "hyperv-x86_64", "wasm"],
     "wasm": ["core", "wide", "fmath", "charconv", "color", "theme", "wasm",
@@ -70,9 +70,9 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack","random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "network": "netstack", "random-linux": "random", "random-windows": "random",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
-               "tls-stream": "tls", "web-json": "web", "wide-text": "wide","x509-linux": "x509", "x509-windows": "x509"},
+               "tls-connect": "tls", "tls-stream": "tls", "web-client": "web", "web-json": "web", "wide-text": "wide","x509-linux": "x509", "x509-windows": "x509"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]
   }
 }

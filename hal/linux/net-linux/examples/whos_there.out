@@ -1,0 +1,5 @@
+$ whos_there attic.example cellar.example garage.example moon.example
+attic.example: is there
+cellar.example: nobody answers there
+garage.example: says nothing
+moon.example: there is no such name

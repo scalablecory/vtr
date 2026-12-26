@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`web::client` for Linux programs** (2026-12-26, decision 0261's slice 1): new components
+  `network`, `net-linux`, `tls-connect` and `web-client`, and `uri::follow_redirect`. Nothing
+  of yours changed, and hello_web is the same to the byte. A fresh reader found two faults in
+  `http::client` on the way: one can take a server's stray bytes for the next answer, the
+  other lets 1xx heads fill memory. Both are under "Known gaps" with a reproduction and a
+  proposed fix; `web-client` works around them.
 - **`sync`, `json` and `core` changed for their callers** (2026-12-26). `co_await
   c.send(v)` of a variable moves from `v` when it is sent, where it copied before; to keep
   it, `c.send(T(v))`. No sender in the tree is outside `sync`. `json::error` has two new
@@ -949,7 +955,45 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   and `all_ended` (`http3/detail/server_impl.hpp`) in `serve_waiter_`: the last handler
   then resumes a freed frame. In `http2` the handlers' own frames go on as well, and refer
   to the connection.
-- `io::no_delay` does nothing, silently, on a stream that has no such option.
+- `io::no_delay` does nothing, silently, on a stream that has no such option. `uring`'s
+  streams are such: they take `nodelay` at `connect` and `listen` and have no
+  `set_nodelay`. A client over TLS then waits 40 ms for each new connection, because
+  Nagle's algorithm holds the request until the server has acknowledged the handshake.
+  `net::system_network` asks for it at both places; who opens `uring`'s streams directly
+  has to. Wanted in `hal/linux/uring/include/vtr/uring/net.hpp`: `set_nodelay(bool)`, as
+  the native stack's streams have it.
+- Two faults in `http::client` (`detail/client_read.hpp`), found by a reader of
+  `web-client`, which works around both:
+  - Bytes behind the head of an answer without a body are dropped, and `reusable()` stays
+    true. `HTTP/1.1 204 No Content\r\n\r\nxxxx` in one segment, then a second request on
+    the connection: the rest of what the server sends there is read as its answer. The
+    same behind `Content-Length: 0` and an answer to HEAD. Proposed: in `receive`, where
+    the phase becomes `done`, the check that `end_body` makes: `keep_alive = false` when
+    the buffer holds more than the head.
+  - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
+    about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
+    against `lim.max_head`.
+- What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
+  for the owner of each:
+  - `http::client`: takes no cancel token.
+  - `http::client`: the cause of a failed send is lost, and an answer that came before the
+    end of the request (a 413) cannot be read after it.
+  - `http::client`: a head that is too large, one that is none, and a refused arena are
+    the same `io_failure`; `error()` says which only in words.
+  - `http::client`: eight fields besides the prepared ones, a request head of 1,024 bytes
+    unless told, and a buffer that it holds while idle.
+  - `http::reason_phrase`: "Status" for a number that it does not know, which no caller
+    can tell from a phrase.
+  - `tls::stream`: four arrays of hand-made sizes, 70,415 bytes also when idle, and an end
+    in three steps (`close`, `quiesce`, destroy); its pump is not in `stats().live_tasks`.
+  - `tls`: credentials for tests are in `examples/`; `tls-connect` has a copy for
+    `testing/`.
+  - `uring`: `ring.init` says only that it failed; the IPv6 stream, listener and UDP types
+    do not work on a machine without IPv6.
+  - `exec::run`: cannot take an executor that exists and throw what the task threw;
+    nothing starts a task whose frame was made before.
+  - `dns::connector`: one `connect_failed` for every cause; it and `http` take stream
+    sources of the older form only.
 - The other half of NTP's slow start is in the network stack and the hosts, and not taken by
   the PC, with sub-items in `plan/phase-13-precision-time.md`:
   - `stack::ipv6_source_for` gives a link-local source for a global destination while the

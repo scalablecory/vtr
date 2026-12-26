@@ -1,0 +1,301 @@
+// All that one secure connection consists of, in one block of pages (vtr/tls/secure_stream.hpp),
+// and how it ends: the stream's sender may still have a record at the system when the program
+// lets go, so the block goes when that has come back.
+#pragma once
+
+#include <coroutine>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <new>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/buffer/lease.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/detached.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/tls/authenticate.hpp>
+#include <vtr/tls/client.hpp>
+#include <vtr/tls/connect_error.hpp>
+#include <vtr/tls/provider.hpp>
+#include <vtr/tls/record.hpp>
+#include <vtr/tls_stream/stream.hpp>
+#include <vtr/x509/certificate.hpp>
+#include <vtr/x509/error.hpp>
+#include <vtr/x509/hostname.hpp>
+
+namespace vtr::tls::detail {
+
+[[noreturn]] inline void raise_error(connect_error code) {
+  switch (to_errc(code)) {
+  case errc::authentication:
+    raise<authentication_failure>(code);
+  case errc::protocol_violation:
+    raise<protocol_failure>(code);
+  case errc::not_found:
+    raise<state_conflict>(code);
+  case errc::invalid_argument:
+    raise<invalid_argument>(code);
+  case errc::io_failure:
+    raise<io_failure>(code);
+  case errc::no_space:
+    raise<out_of_space>(code);
+  default:
+    raise<connection_failure>(code);
+  }
+}
+
+// A clock that shows less was never set: vtr is younger than that. 2025-01-01, in seconds since
+// 1970.
+inline constexpr std::int64_t before_vtr = 1'735'689'600;
+
+// x509's check of the server's certificate, which keeps why it said no: the alert that a client
+// gets of it is one word for many reasons.
+class remembering_authenticator {
+  using checks = x509_authenticator<default_provider::schemes>;
+
+public:
+  static constexpr std::size_t max_chain = checks::max_chain;
+  explicit remembering_authenticator(std::span<const x509::certificate> trusted) noexcept
+      : checks_(trusted) {}
+
+  [[nodiscard]] result<x509::public_key_view>
+  authenticate(certificate_chain chain, std::string_view host, std::int64_t now) noexcept {
+    // Before the chain is looked at: one that was good then may be good to such a clock.
+    if (now < before_vtr) {
+      why_ = connect_error::clock_not_set;
+      return std::unexpected(alert::internal_error);
+    }
+    auto key = checks_.authenticate(chain, host, now);
+    if (!key)
+      why_ = word_for(checks_.last_error());
+    return key;
+  }
+  // Empty while no certificate was refused.
+  [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
+
+private:
+  static connect_error word_for(x509::error why) noexcept {
+    switch (why) {
+    case x509::error::expired:
+      return connect_error::expired;
+    case x509::error::not_yet_valid:
+      return connect_error::not_yet_valid;
+    case x509::error::host_mismatch:
+      return connect_error::other_name;
+    case x509::error::unknown_issuer:
+      return connect_error::unknown_authority;
+    default:
+      return connect_error::bad_certificate;
+    }
+  }
+  checks checks_;
+  std::optional<connect_error> why_;
+};
+
+// The connection: its buffers, its keys and its stream over `Stream`. It never moves.
+template <io::converted_stream Stream>
+class secure_block {
+public:
+  using client_type = tls::client<default_provider, remembering_authenticator>;
+  using state_type = stream_state<client_type, Stream>;
+
+  // `name` is a host name or an address, of at most x509's longest.
+  secure_block(exec::executor& loop, crypto::hmac_drbg chance, clock_ref clock,
+               std::span<const x509::certificate> trusted, Stream below, std::string_view name,
+               std::span<const std::string_view> alpn) noexcept
+      : loop_(&loop), chance_(std::move(chance)), checks_(trusted),
+        client_({.random = chance_,
+                 .clock = clock,
+                 .authenticator = checks_,
+                 .server_name = keep(name),
+                 .alpn = alpn,
+                 .request_tickets = false},
+                messages_),
+        state_(client_, std::move(below), {.in = in_, .out = out_, .plain = plain_}) {}
+
+  // The frames that the end needs, made while there is still somebody to tell when there are
+  // none. Throws: out_of_space, or what the frames' allocator throws.
+  void prepare_the_end() {
+    end_ = make_detached(give_back(this, state_.quiesce()));
+    if (!end_)
+      raise_error(connect_error::no_memory);
+  }
+  // Gives the block back, now or when the system has let go of what it is sending: at the next
+  // turns of the loop, or with a goodbye on its way within a second.
+  void leave() noexcept {
+    if (!goodbye_)
+      state_.close();
+    // It also keeps net::run from ending before the system has let go.
+    limit_.emplace(*loop_, late_, loop_->now() + time::seconds(1));
+    late_.token().register_callback(link_, [](io::cancel_registration* one) noexcept {
+      static_cast<link*>(one)->block->state_.close();
+    });
+    std::exchange(end_, {}).resume(); // the block may be gone after this
+  }
+  // From here on the end lets a goodbye reach the server.
+  void let_goodbye_out() noexcept { goodbye_ = true; }
+
+  // Shakes hands. False when `stop` came first. Throws: connect_error.
+  task<bool> shake_hands(io::cancel_token stop) {
+    connect_error why{};
+    try {
+      const bool secure = co_await state_.handshake(stop);
+      co_return secure;
+    } catch (const vtr::failure& failed) {
+      why = reason(failed.code());
+    }
+    raise_error(why);
+  }
+
+  [[nodiscard]] state_type& state() noexcept { return state_; }
+  [[nodiscard]] const client_type& client() const noexcept { return client_; }
+  [[nodiscard]] exec::executor& loop() const noexcept { return *loop_; }
+
+  // Ends the block and leaves zeros in its place: what was sent and heard passed through it in
+  // the clear.
+  static void destroy(secure_block* one) noexcept {
+    one->~secure_block();
+    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});
+  }
+  static void free(secure_block* one) noexcept {
+    destroy(one);
+    alloc::pages::deallocate(one, sizeof(secure_block), alignof(secure_block));
+  }
+
+private:
+  struct link : io::cancel_registration {
+    explicit link(secure_block* one) noexcept : block(one) {}
+    secure_block* block;
+  };
+
+  static task<void> give_back(secure_block* self, task<void> quiet) {
+    co_await std::move(quiet);
+    free(self);
+  }
+
+  std::string_view keep(std::string_view name) noexcept {
+    std::memcpy(name_, name.data(), name.size());
+    return {name_, name.size()};
+  }
+
+  // What went wrong in the handshake, from who said so and what was wrong.
+  connect_error reason(errc code) const noexcept {
+    if (const auto refused = checks_.why())
+      return *refused;
+    const auto said = state_.failure();
+    if (!said)
+      return code == errc::no_buffer_space || code == errc::no_descriptors
+                 ? connect_error::no_memory
+                 : connect_error::cut_off;
+    const bool nothing_in_common = *said == alert::protocol_version ||
+                                   *said == alert::insufficient_security ||
+                                   *said == alert::handshake_failure;
+    if (nothing_in_common)
+      return connect_error::no_common_version;
+    if (state_.peer_failed())
+      return connect_error::refused;
+    if (*said == alert::internal_error)
+      return connect_error::no_random_numbers;
+    // Before the server's first message no cipher was chosen: that was no TLS at all.
+    return client_.cipher_suite() == 0 ? connect_error::not_tls : connect_error::broken;
+  }
+
+  exec::executor* loop_;
+  crypto::hmac_drbg chance_;
+  remembering_authenticator checks_;
+  char name_[x509::reference_identity::max_dns_length + 1];
+  client_type client_;
+  state_type state_;
+  bool goodbye_ = false;
+  std::coroutine_handle<> end_;
+  io::cancel_source late_;
+  link link_{this};
+  std::optional<exec::executor::deadline> limit_;
+  // A record as large as they can be, in and out; small writes until they are sealed; and a
+  // message of the handshake in several records, of which a chain of certificates is the largest.
+  std::byte in_[max_record], out_[max_record], plain_[4096], messages_[16384];
+};
+
+// Owns a block, and lets it go as it has to.
+template <io::converted_stream Stream>
+class block_owner {
+public:
+  explicit block_owner(secure_block<Stream>* one) noexcept : block_(one) {}
+  block_owner(block_owner&& other) noexcept : block_(std::exchange(other.block_, nullptr)) {}
+  block_owner& operator=(block_owner&& other) noexcept {
+    if (this != &other) {
+      let_go();
+      block_ = std::exchange(other.block_, nullptr);
+    }
+    return *this;
+  }
+  ~block_owner() { let_go(); }
+  secure_block<Stream>* operator->() const noexcept { return block_; }
+  secure_block<Stream>& operator*() const noexcept { return *block_; }
+
+private:
+  void let_go() noexcept {
+    if (block_ != nullptr)
+      block_->leave();
+  }
+  secure_block<Stream>* block_;
+};
+
+// Throws: connect_error (bad_name, no_random_numbers, no_memory).
+template <io::converted_stream Stream, random::entropy_source Entropy>
+block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
+                               std::span<const x509::certificate> trusted, Stream below,
+                               std::string_view name, std::span<const std::string_view> alpn) {
+  using block = secure_block<Stream>;
+  // The pages come in powers of two.
+  static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");
+  if (!x509::reference_identity::from_host(name) ||
+      name.size() > x509::reference_identity::max_dns_length + 1)
+    raise_error(connect_error::bad_name);
+  auto chance = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
+  if (!chance)
+    raise_error(connect_error::no_random_numbers);
+  void* const room = alloc::pages::allocate(sizeof(block), alignof(block));
+  if (room == nullptr)
+    raise_error(connect_error::no_memory);
+  auto* const made =
+      ::new (room) block(loop, std::move(*chance), clock, trusted, std::move(below), name, alpn);
+  try {
+    made->prepare_the_end();
+  } catch (...) {
+    block::free(made);
+    throw;
+  }
+  return block_owner<Stream>(made);
+}
+
+// secure_stream::finish. A read of what the server still says, and its goodbye.
+template <io::converted_stream Stream>
+task<void> finish(secure_block<Stream>& block, time::duration within) {
+  block.state().shutdown_write();
+  io::cancel_source late;
+  const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within);
+  std::byte dropped[256];
+  for (bool more = true; more;) {
+    try {
+      const auto got = co_await block.state().read(vtr::lease::borrow(dropped), late.token());
+      more = got.status && *got.status != 0;
+    } catch (const vtr::failure&) { // it hung up without a goodbye, which is an end here
+      more = false;
+    }
+  }
+  block.state().close();
+}
+
+} // namespace vtr::tls::detail

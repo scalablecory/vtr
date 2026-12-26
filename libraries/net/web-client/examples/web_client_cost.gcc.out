@@ -1,0 +1,6 @@
+$ web_client_cost
+the client: 376 bytes, an answer: 8
+a secure connection: 59088 bytes
+http, a new connection:      13 bytes, 4... blocks of the pool, 0 larger ones, 5 with new
+http, the one that was kept: 13 bytes, 2... blocks of the pool, 0 larger ones, 0 with new
+https:                       13 bytes, 7... blocks of the pool, 0 larger ones, 21 with new

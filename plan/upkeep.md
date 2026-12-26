@@ -219,6 +219,12 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
 - [ ] `libraries/net/http2/tests/http2_edges_test.cpp` mirrors helpers of
       `http2_connection_test.cpp` (split off at its 1,500-line limit): move the shared ones
       into one test header (11 h2 fixes, 2026-12-25).
+- [ ] Clang 20 left the virtual functions of a class template out of
+      `web_client_memory_test`, which calls the client from a generic lambda ("undefined
+      symbol" for each, with the class's table there); GCC links it. `web-client` has a
+      table of functions instead (`detail/open_answer.hpp`). Two small programs of the same
+      shape, one with coroutines, link: reduce the real one, with virtual functions put
+      back, for a draft in `bug-reports/clang/` (2026-12-26).
 
 ## Slow and load-sensitive tests
 

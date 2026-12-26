@@ -1,0 +1,119 @@
+// The network of this Linux system as one object (decision 0261, A), and the program that
+// runs on it:
+//
+//   int main() try {
+//     net::run([&](auto& net) { return show_trains(net, "Utrecht"); });
+//   } catch (const vtr::failure& e) { // no sockets here, or what show_trains throws
+//     std::fprintf(stderr, "%s\n", e.what());
+//     return 1;
+//   }
+//
+// It is a net::network (vtr/net/network.hpp), whose calls are described there, over io_uring.
+// It also has what an operating system knows: the authorities that it trusts, and the time.
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <utility>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/dns/system_resolver.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/net/run.hpp>
+#include <vtr/random/system.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/uring/net6.hpp>
+#include <vtr/uring/ring.hpp>
+#include <vtr/x509/system_anchors.hpp>
+
+namespace vtr::net {
+
+// Why a Linux system gives no sockets through io_uring. `too_old` and `left_out` are an
+// io_failure, as is `forbidden`; `no_memory` is out_of_space.
+enum class system_error : std::uint8_t {
+  left_out,  // the kernel has no io_uring at all
+  too_old,   // it has one from before Linux 5.11, or without an operation that is needed
+  forbidden, // it has one, and this process may not use it
+  no_memory, // it has one, and no memory or descriptor for another ring
+};
+
+constexpr error_list<system_error, 4> errors_of(system_error) noexcept {
+  using enum system_error;
+  return {"network",
+          {{left_out, "no sockets: this system's kernel has no io_uring (Linux 5.1 brought it)"},
+           {too_old, "no sockets: this system's kernel is too old (they need Linux 5.11)"},
+           {forbidden, "no sockets: io_uring is forbidden here, by a container's rules or by the "
+                       "setting kernel.io_uring_disabled"},
+           {no_memory, "no sockets: there is no memory or descriptor left for io_uring"}}};
+}
+
+// The time of day as the system has it, for tls::clock_ref.
+struct system_time {
+  // Milliseconds since 1970 (UTC).
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept;
+};
+
+// A Linux system's network. It belongs to the thread that made it, does not move, and
+// outlives what is made from it. A machine without IPv6 reaches IPv4 addresses with connect;
+// its listeners and UDP sockets are IPv6 ones, and throw there.
+class system_network {
+public:
+  using endpoint_type = io::ipv6_endpoint;
+  using stream_type = uring::tcp6_stream;
+  using listener_type = uring::tcp6_listener;
+  using socket_type = uring::udp6_socket;
+  using resolver_type = dns::system_resolver;
+
+  // Throws: io_failure (left_out, too_old, forbidden) and out_of_space (no_memory), all
+  // system_error.
+  system_network();
+  system_network(const system_network&) = delete;
+  system_network& operator=(const system_network&) = delete;
+
+  [[nodiscard]] exec::executor& loop() noexcept { return loop_; }
+  // As uring::connect; an IPv6 address on a machine that has none is network_unreachable.
+  task<io::outcome<stream_type>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
+  // As uring::tcp6_listener::listen.
+  listener_type listen(const io::ipv6_endpoint& at) {
+    return listener_type::listen(ring_, at, 128, {.nodelay = true});
+  }
+  // As uring::udp6_socket::bind.
+  socket_type bind(const io::ipv6_endpoint& at) { return socket_type::bind(ring_, at); }
+  [[nodiscard]] random::system_source& entropy() noexcept { return chance_; }
+  // Throws: as dns::system_resolver's constructor (a file that cannot be read).
+  [[nodiscard]] resolver_type resolver() { return resolver_type(ring_, loop_, chance_); }
+
+  // The authorities that this system trusts, read anew by each call, which blocks for a
+  // millisecond or two. Throws: as x509::system_anchors (no list).
+  [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
+  [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+
+  // The ring below, for what this object has no call for: a file, another socket.
+  [[nodiscard]] uring::ring& ring() noexcept { return ring_; }
+
+  // The source of events that the loop polls and waits on.
+  bool poll() noexcept { return ring_.poll(); }
+  void wait(time::instant deadline) noexcept { ring_.wait(deadline); }
+
+private:
+  uring::ring ring_;
+  uring::monotonic_clock clock_;
+  exec::executor loop_{clock_};
+  [[no_unique_address]] random::system_source chance_;
+  [[no_unique_address]] system_time time_;
+  bool has_ipv6_; // found out once, when it is made
+};
+static_assert(network<system_network>);
+
+// Runs a program on this system's network: net::run (vtr/net/run.hpp) with a system_network
+// that it makes. Throws: as system_network's constructor; what launch and its task throw.
+template <std::invocable<system_network&> Launch>
+auto run(Launch&& launch) {
+  system_network net;
+  return run(net, std::forward<Launch>(launch));
+}
+
+} // namespace vtr::net

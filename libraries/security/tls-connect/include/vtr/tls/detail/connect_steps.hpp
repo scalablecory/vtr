@@ -1,0 +1,87 @@
+// The steps of tls::connect (vtr/tls/connect.hpp), each a task of its own, so that what a step
+// needed is gone before the next one waits. Included by that header, after the options.
+#pragma once
+
+namespace vtr::tls::detail {
+
+// Stands for the names as the network finds them: its resolver, some kilobytes, lives only
+// while there is a name to look up.
+template <class Network>
+struct own_names {
+  Network* net;
+};
+
+template <class Network, class Names>
+task<std::optional<typename Network::stream_type>> reach(Network& net, Names& names,
+                                                         std::string_view host, std::uint16_t port,
+                                                         io::cancel_token stop) {
+  return net::connect(net, names, host, port, stop);
+}
+// Out of line, or Clang puts the resolver into the frame that waits for the handshake.
+template <class Network>
+[[gnu::noinline]] task<std::optional<typename Network::stream_type>>
+reach(Network& net, own_names<Network>&, std::string_view host, std::uint16_t port,
+      io::cancel_token stop) {
+  auto names = net.resolver();
+  co_return co_await net::connect(net, names, host, port, stop);
+}
+
+// Throws: connect_error (no_clock).
+template <class Network>
+clock_ref clock_of(Network& net, const time_source& option) {
+  if (option.given())
+    return *option.given();
+  if constexpr (knows_time<Network>)
+    return clock_ref(net.wall_clock());
+  else
+    raise_error(connect_error::no_clock);
+}
+
+template <class Network, class Stream>
+task<std::optional<secure_stream<Stream>>>
+shake_hands_trusting(Network& net, Stream stream, std::string_view name,
+                     std::span<const x509::certificate> trusted, const connect_options& options,
+                     io::cancel_token stop) {
+  auto block = make_block(net.loop(), net.entropy(), clock_of(net, options.clock), trusted,
+                          std::move(stream), name, options.alpn);
+  const bool secure = co_await block->shake_hands(stop);
+  if (!secure)
+    co_return std::nullopt;
+  co_return secure_stream<Stream>(std::move(block));
+}
+
+// Empty when `stop` came first. `options` lives until the task has ended.
+template <class Network, class Stream>
+task<std::optional<secure_stream<Stream>>>
+shake_hands(Network& net, Stream stream, std::string_view name, const connect_options& options,
+            io::cancel_token stop) {
+  if (options.authorities.given())
+    co_return co_await shake_hands_trusting(net, std::move(stream), name,
+                                            *options.authorities.given(), options, stop);
+  if constexpr (knows_authorities<Network>) {
+    const auto known = net.authorities(); // read when the server is there
+    co_return co_await shake_hands_trusting(net, std::move(stream), name, known.certificates(),
+                                            options, stop);
+  } else {
+    raise_error(connect_error::no_authorities);
+  }
+}
+
+template <class Network, class Names>
+task<std::optional<secure_stream<typename Network::stream_type>>>
+connect_and_shake(Network& net, Names& names, std::string_view host, std::uint16_t port,
+                  const connect_options& options, io::cancel_token stop) {
+  auto open = co_await reach(net, names, host, port, stop);
+  if (!open)
+    co_return std::nullopt;
+  co_return co_await shake_hands(net, std::move(*open), host, options, stop);
+}
+
+// The result of a call that was given no token.
+template <class T>
+task<T> never_stopped(task<std::optional<T>> work) {
+  auto made = co_await std::move(work);
+  co_return std::move(*made);
+}
+
+} // namespace vtr::tls::detail

@@ -65,9 +65,13 @@ stack) go together.
         vtr/net/system_network.hpp, chosen in `cmake/vtr.cmake` as `x509-system` is.
         The network part of 12i A1's host type is this, and so is the `netstack` item's
         `net::machine<card_type>`: agree with the Linux lead first (`plan/claims.md`).
-    - [ ] Slice 1: the concept `net::network` with a contract test that each network runs;
-          `net::system_network` and `net::run` on Linux, throwing why there are no
-          sockets. New files only.
+    - [x] Slice 1: the concept `net::network` (`libraries/net/network/`) with a contract
+          test that each network runs; `net::system_network` and `net::run` on Linux
+          (`hal/linux/net-linux/`), throwing why there are no sockets.
+      - [ ] Listeners and UDP sockets on a machine without IPv6: `uring`'s IPv6 types
+            cannot open there. The Linux lead's file.
+      - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
+            network for another system, or a library over the concept, has the headers.
     - [ ] Slice 2: the same on Windows, over `iocp`.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
@@ -84,14 +88,13 @@ stack) go together.
         `libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp`,
         `x509::system_anchors()`, `uri`. New: libraries/net/web-client, namespace
         `vtr::web`.
-    - [ ] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
+    - [x] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
           bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
           fuzzed; a plain connection kept, a TLS one closed after its answer. Its
-          programs: `trains` and `fetch URL`, run against the servers of
-          `examples/https`'s interop test and a public one. Files: new, and `uri`'s (the
-          PC's).
-    - [ ] Its errors: one list of its own, each text saying which step failed and why.
-          Decision 0096 gets the rule for a call with a token (the record's item 7).
+          programs: `trains` and `fetch URL`, run against servers of Python and OpenSSL
+          by name, and by hand against a public one.
+    - [x] Its errors: one list of its own, each text saying which step failed and why.
+          Decision 0096 has the rule for a call with a token.
     - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
     - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
   - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
@@ -110,10 +113,15 @@ stack) go together.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
         `tls-stream`, `dns::connector`, `x509::system_anchors()`. New:
         libraries/security/tls-connect, namespace `vtr::tls`.
-    - [ ] Slice 1: the stream as one object that owns transport, buffers and state, as far
-          as `web::client` needs it.
-    - [ ] The rest: `tls::over(stream, name)`, `finish()`, the mail example; it reads
-          lines, which are the `async-io` item's `io::read_line`.
+    - [x] Slice 1: the stream as one object that owns transport, buffers and state;
+          `tls::connect` and `tls::over(net, stream, name)`, `finish()`, and the mail
+          example (`libraries/security/tls-connect/examples/mail_hello.cpp`).
+    - [ ] Trusting one exact certificate. A device that made its own (`x509-crypto`'s
+          `own_certificate`) is refused also when that certificate is in `.authorities`,
+          because it has no mark of an authority (`tls_connect_test`, "a device's own
+          certificate"). A client of `web::serve`'s kept certificate (slice 4) needs it.
+          Wanted: an option that names the certificate, compared byte for byte in place of
+          the chain, with its dates still checked.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
     - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
@@ -148,6 +156,49 @@ stack) go together.
         by the record's items 12 to 14: naming an expert excuses a program's length and
         nothing else, and no grade changes by it alone.
     - [ ] The `usage-guide` skill and `.claude/rules/readme.md` say the same.
+- [ ] `net-linux` ([guide](../hal/linux/net-linux/USAGE.md)): new with decision 0261.
+      Target example: examples/net_linux_first.cpp, which sends its line in one call.
+      - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
+        breaks 1: wanted `io::write_text(*visitor, "somebody comes\n")`, of the `async-io`
+        item.
+      - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
+        `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
+      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
+        (slice 4 above).
+      - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
+      - Holds 3: the program's functions take any network and any resolver.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
+      decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
+      one line.
+      - "Keeping an https connection for the next request." breaks 3: wanted that it is
+        kept, as a plain one is (B above).
+      - [ ] Keep the connection of an answer without a body: the workaround in
+        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
+        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
+      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
+        told as `cut_off` today. It needs a read beside the write, which `http::client`
+        does not have.
+      - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
+      - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
+        `web::testing::server says(net, "open");` (slice 3 above).
+      - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
+        unpacks an answer from a service that compresses whether asked or not.
+      - Holds 1: a page is one call with its address, and a client is one line.
+      - Holds 2: each failure is thrown with a text that says which step failed.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
+      decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
+      - `out.set_region(0, static_cast<std::uint32_t>(bye.size()));` breaks 1: wanted
+        `io::write_text(mail, "a1 LOGOUT\r\n")`, of the `async-io` item.
+      - `while (const auto line = lines.next(rest)) {` breaks 1: wanted
+        `io::read_line(mail)`, of the same item.
+      - "Trusting one exact certificate" breaks 4: wanted `{.exactly = its_certificate}`
+        (D above).
+      - Holds 2: each reason to refuse a server has a text and a kind of its own.
+      - Holds 3: time limit, authorities, clock and protocols are options with defaults,
+        and the resolver is one argument.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
