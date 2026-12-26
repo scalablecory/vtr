@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <optional>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/oscillator/steadiest.hpp>
 
 using namespace vtr;
@@ -35,6 +36,5 @@ int main() {
   // guide: end
   if (!before)
     std::puts("at the end: cannot tell");
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the choice"), 1;
+  return vtr::end_of_output();
 }

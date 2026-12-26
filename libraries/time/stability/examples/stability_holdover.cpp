@@ -2,6 +2,7 @@
 // one: how far it was ahead, in nanoseconds, a line each second, "-" where one is missing.
 #include <cstdio>
 #include <cstdlib>
+#include <vtr/core/output.hpp>
 #include <vtr/stability/left_alone.hpp>
 
 using namespace vtr;
@@ -26,6 +27,5 @@ int main() {
     std::printf("%4.0f min    %8.2f us     %8.2f us   %d times\n", after.span.seconds() / 60,
                 after.typical.us(), after.worst.us(), int(after.tried));
   // guide: end
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the table"), 1;
+  return vtr::end_of_output();
 }

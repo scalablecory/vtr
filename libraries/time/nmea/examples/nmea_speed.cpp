@@ -2,6 +2,7 @@
 // has no decoder for, and how fast it goes, from one that it has.
 #include <cstdio>
 #include <optional>
+#include <vtr/core/output.hpp>
 #include <vtr/nmea/decode.hpp>
 #include <vtr/nmea/framer.hpp>
 
@@ -49,6 +50,5 @@ int main() {
     framer.feed_all(line, [&any](const nmea::sentence& s) { any = show(s) || any; });
   if (!any)
     return std::puts("no speed came, and no estimate of the errors"), 1;
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the speeds"), 1;
+  return vtr::end_of_output();
 }

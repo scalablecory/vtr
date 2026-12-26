@@ -21,5 +21,5 @@
  {"file": "libraries/time/oscillator/examples/oscillator_first.cpp", "from": "  if (!std::feof(stdin) || now < 0)", "to": "  if (now < 0)", "test": "oscillator_first_runs", "why": "a clock learned from the lines before a broken one passes for the whole week"},
  {"file": "libraries/time/oscillator/examples/oscillator_first.cpp", "from": "  if (!std::feof(stdin) || now < 0)", "to": "  if (!std::feof(stdin))", "test": "oscillator_first_runs", "why": "nothing was learned, and it answers"},
  {"file": "libraries/time/oscillator/examples/oscillator_alone.cpp", "from": "  if (!std::feof(stdin) || last <= 7 * day)", "to": "  if (!std::feof(stdin))", "test": "oscillator_alone_runs", "why": "a picture without a line"},
- {"file": "libraries/time/oscillator/examples/oscillator_alone.cpp", "from": "  if (std::fflush(stdout) != 0) // into a file, on a full disk", "to": "  if (false)", "test": "oscillator_alone_runs", "why": "lost output passes"}
+ {"file": "libraries/time/oscillator/examples/oscillator_alone.cpp", "from": "  return vtr::end_of_output();", "to": "  return 0;", "test": "oscillator_alone_runs", "why": "lost output passes"}
 ]

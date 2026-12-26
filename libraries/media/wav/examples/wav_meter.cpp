@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 #include <span>
+#include <vtr/core/output.hpp>
 #include <vtr/wav/file.hpp>
 
 namespace wav = vtr::wav;
@@ -32,6 +33,5 @@ int main(int argc, char** argv) {
   if (!end)
     std::printf("then it stops: %s\n", describe(end.error()));
   // guide: end
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the numbers"), 1;
+  return vtr::end_of_output();
 }

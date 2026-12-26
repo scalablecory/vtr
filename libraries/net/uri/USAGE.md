@@ -35,6 +35,7 @@ Boost.
 #include <print>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/uri/text.hpp>
 
 namespace uri = vtr::uri;
@@ -66,9 +67,7 @@ int main(int argc, char**) try {
   }
   if (std::ferror(stdin))
     return std::perror("the links cannot be read"), 1;
-  if (std::fflush(stdout) != 0 || std::ferror(stdout))
-    return std::fputs("the answers cannot be written\n", stderr), 1;
-  return good ? 0 : 1;
+  return vtr::end_of_output(good ? 0 : 1);
 } catch (const std::exception& e) { // what `println` throws when a disk is full
   std::fprintf(stderr, "the answers cannot be written: %s\n", e.what());
   return 1;
