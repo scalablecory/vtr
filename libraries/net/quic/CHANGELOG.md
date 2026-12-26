@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Tests: no 1-RTT PTO before the handshake is confirmed (RFC 9002 6.2.1), seen on a client
+  whose HANDSHAKE_DONE is lost (`quic_handshake_test`).
+
 - RFC 9000 9.3.3: after an apparent migration the server validates the previous path
   too, so a copy an off-path attacker forwards no longer holds the connection on the
   attacker's path until that validation fails; with neither path answering, the

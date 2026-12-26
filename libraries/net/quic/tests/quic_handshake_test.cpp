@@ -643,6 +643,89 @@ TEST_CASE("quic handshake: a client with nothing in flight probes until the serv
   CHECK(h.client.state() == conn_state::handshaking);
 }
 
+TEST_CASE("quic handshake: no 1-RTT PTO before the handshake is confirmed, one after "
+          "(RFC 9002 6.2.1)") {
+  harness net;
+  // Everything 1-RTT the server sends is lost (its HANDSHAKE_DONE and its ACKs) but one
+  // datagram `pass` lets through; its Initial and Handshake packets arrive. The server
+  // never acknowledges the client's Finished (it drops its Handshake keys on completing),
+  // so the client's Handshake PTO runs until HANDSHAKE_DONE.
+  bool pass = false;
+  std::vector<std::pair<instant, std::vector<std::byte>>> client_sent;
+  net.tap = [&](dir way, std::vector<std::byte>& datagram) {
+    if (way == dir::to_server) {
+      client_sent.emplace_back(net.now, datagram);
+      return true;
+    }
+    if (pass) {
+      pass = false;
+      return carries(datagram, packet_type::one_rtt);
+    }
+    std::size_t at = 0;
+    while (at < datagram.size()) {
+      header sh;
+      if (parse_header(std::span(datagram).subspan(at), 8, sh) != header_status::ok ||
+          sh.type == packet_type::one_rtt)
+        break;
+      at += sh.length;
+    }
+    datagram.resize(at);
+    return at != 0;
+  };
+  REQUIRE(net.start());
+  stream_id id{};
+  const auto opened = [&] {
+    const auto r = net.client.open_stream(stream_kind::bidi);
+    if (r)
+      id = *r;
+    return r.has_value();
+  };
+  REQUIRE(net.run_until(opened, time::seconds(5)));
+  const std::byte data[100]{};
+  // The datagrams sent after `from` with a 1-RTT packet, and those with a Handshake one.
+  const auto probes_after = [&](instant from) {
+    std::pair<std::size_t, std::size_t> seen{};
+    for (const auto& [at, datagram] : client_sent)
+      if (at > from) {
+        seen.first += carries(datagram, packet_type::one_rtt) ? 1 : 0;
+        seen.second += carries(datagram, packet_type::handshake) ? 1 : 0;
+      }
+    return seen;
+  };
+  REQUIRE(net.client.write(id, data, io::write_option::flush));
+  const instant wrote = net.now; // the Finished and the data go now
+  REQUIRE(net.settle(time::seconds(4)));
+  // Not confirmed, its 1-RTT data unacknowledged: its probes are Handshake packets alone,
+  // backed off. Past the first, the Handshake PTO's base is later than the 1-RTT data's,
+  // so a 1-RTT PTO armed now would come first.
+  REQUIRE(!net.client.handshake_confirmed());
+  const auto [one_rtt, handshake] = probes_after(wrote);
+  CHECK_EQ(one_rtt, 0u);
+  CHECK(handshake >= 4u);
+  CHECK_EQ(net.client.statistics().pto_count, handshake);
+  // Each from the last Handshake packet, twice the gap before: a timer armed from the
+  // 1-RTT data's send time would come early.
+  std::vector<instant> probe_times{wrote};
+  for (const auto& [at, datagram] : client_sent)
+    if (at > wrote)
+      probe_times.push_back(at);
+  for (std::size_t i = 2; i < probe_times.size(); ++i)
+    CHECK(probe_times[i] - probe_times[i - 1] >=
+          (probe_times[i - 1] - probe_times[i - 2]) * 2 - time::milliseconds(1));
+  // One server datagram of 1-RTT (a probe with HANDSHAKE_DONE) confirms the handshake;
+  // new data, unacknowledged, then gets a 1-RTT PTO.
+  pass = true;
+  REQUIRE(net.run_until([&] { return net.client.handshake_confirmed(); }, time::seconds(10)));
+  const std::uint64_t ptos = net.client.statistics().pto_count;
+  REQUIRE(net.client.write(id, data, io::write_option::flush));
+  const instant confirmed_write = net.now;
+  REQUIRE(net.settle(time::seconds(4)));
+  CHECK(net.client.statistics().pto_count > ptos);
+  const auto [one_rtt_late, handshake_late] = probes_after(confirmed_write);
+  CHECK(one_rtt_late >= 2u); // the data, then a probe
+  CHECK_EQ(handshake_late, 0u);
+}
+
 TEST_CASE("quic handshake: a client's PTO backoff is not reset by an ACK before the server "
           "has its address (RFC 9002 6.2.1)") {
   harness h;

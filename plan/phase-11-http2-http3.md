@@ -72,12 +72,13 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         shareable, decision 0063). A time-threshold loss, the PTO reset rules and the
         client's anti-deadlock probe are tested in the connection (`quic_timing_test`,
         `quic_handshake_test`; rows 6, 10 met).
-    - [ ] Row 8: no 1-RTT PTO before the handshake is confirmed is implemented
-          (`set_loss_timer`'s `if (!confirmed_) break;`) but no test sees it: a client's
-          Finished stays in flight until confirmation and arms an earlier Handshake PTO,
-          and a server is confirmed when it completes. A test needs a client whose
-          Handshake space has nothing in flight while 1-RTT data is (the server's ACK of
-          the Finished lost, HANDSHAKE_DONE late), on the harness's tap.
+    - [x] Row 8: no 1-RTT PTO before the handshake is confirmed, tested: a client whose
+          HANDSHAKE_DONE is lost probes with Handshake packets alone, each PTO from its
+          last, though its 1-RTT data went first (once the Finished has been sent again,
+          a 1-RTT PTO would come earlier); after one 1-RTT datagram confirms it, new data
+          gets a 1-RTT PTO ("quic handshake: no 1-RTT PTO before the handshake is
+          confirmed, one after (RFC 9002 6.2.1)"). Both guards' mutants killed
+          (`set_loss_timer`'s and `on_loss_timer`'s).
     - [ ] Row 2: no RTT sample when the largest acknowledged packet was ACK-only (not
           recorded), though an older newly acknowledged packet elicited one (RFC 9002
           5.1 takes the sample): fewer samples, none wrong (README, Known hazards).
@@ -479,8 +480,7 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             gives the credit back at the peer's RESET_STREAM, not at our STOP_SENDING;
             174 takes no sample when the largest acknowledged was ACK-only (`rfc9002.md`
             row 2, above); 166 is listed as not supported (13.2.4's "could").
-      - [ ] `rfc9000.md` row 178: its PTO-per-space and reset parts are covered; no
-            1-RTT PTO before confirmation is the Recovery item's row 8 sub-item above.
+      - [x] `rfc9000.md` row 178: covered with the Recovery item's row 8 case above.
       - [x] The `rfc9113.md` rows but 53: each covered by a case or table entry cited in
             the survey: 88, 89, 91, 93, 96, 112 rows of `http2_connection_test`'s
             malformed-request table, 116 and 122 of its response table, 97 a trailer
