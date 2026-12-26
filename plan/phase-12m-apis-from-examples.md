@@ -1871,6 +1871,14 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - [x] A drive over a block device that neither finds its medium (`find_medium()`)
             nor says that it stays (`medium_stays`) does not compile.
             `sd::high_speed_card` had lacked the first, and only a QEMU run showed it.
+      - [x] A card that was at a PC while the drive was open keeps what the PC wrote
+            (`any_drive_away_test`: at each command of a call, in slots with the wire,
+            without it, and with one tied to ground), also from the user of `volume()`
+            over an `sd::card`. Between two calls an exchange is no failure.
+      - [x] `erase_and_format()` leaves other systems' partitions (`drive_guests_test`),
+            and `erase_whole_disk()` is for who means all of it.
+      - [ ] With a card detect that is tied to ground, the first call after an exchange
+            throws `was_away`, and one that needs no request answers for the old card.
       - [ ] No test compiles a device without either and sees it refused.
       - [ ] `raspberry-pi`'s `card_slot` and the BCM2835's SDHOST cannot tell that a card
             came: the board's wire for it is not read, so `changed()` does not compile

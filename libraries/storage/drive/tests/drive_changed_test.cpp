@@ -226,13 +226,14 @@ TEST_CASE("a card that cannot be used is told once, and its calls say why") {
   r.put(empty);
   greeter who(r);
   std::string said;
-  who.greet = [&]() -> task<void> {
+  static constexpr auto asks = [](rig& on, std::string& why) -> task<void> {
     try {
-      (void)co_await r.on.free_bytes();
+      (void)co_await on.on.free_bytes();
     } catch (const vtr::failure& e) {
-      said += e.what();
+      why += e.what();
     }
   };
+  who.greet = [&] { return asks(r, said); };
   r.go(5000);
   CHECK_EQ(who.told, 1u);
   CHECK(said == describe(drive_error::nothing_known));
