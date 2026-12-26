@@ -222,9 +222,15 @@ parts of the same area, each closed as a batch.
     - [ ] `ip_ping` answers no ping of more than 1472 bytes of data, which comes in
           pieces; the guide says so. With a `reassembler` it would, and the answer has to
           be cut, for which `ip` has no whole-packet function.
-  - [ ] `topology`: this machine, as `topology-linux`'s `discover.cpp` does.
-  - [ ] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
-        line, read with `wav`; needs a recording that may be committed.
+  - [x] `topology`: this machine, as `topology-linux`'s `discover.cpp` does; the machines that
+        are written down moved to "Testing your program".
+    - [ ] On Windows nothing fills a `machine`: it needs a `topology-windows`
+          (`GetLogicalProcessorInformationEx`), which nobody has asked for yet.
+  - [x] `audio-meter`, `signal-resample` and `signal-filter`: a WAV file named on the command
+        line, read with `wav`: how loud it is and what each channel is like, the same at
+        another rate, the same without its hum. No recording is committed: the tests make
+        theirs by a formula and measure the results with code of their own
+        (`tools/usage/example_wav.py`).
   - [ ] `netstack` (the Linux lead's): `curl` over a TAP device.
   - [ ] `mdns` (`avahi-resolve` or `dig` asks) and `linklocal` (Linux as the other machine),
         over a TAP device.

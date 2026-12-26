@@ -8,7 +8,12 @@ vtr_test(NAME topology_plans_test SOURCES tests/topology_plans_test.cpp DEPS top
 vtr_fuzz(NAME topology_parse_fuzz SOURCES fuzz/parse_fuzz.cpp DEPS topology
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME topology_bench SOURCES benchmarks/topology_bench.cpp DEPS topology)
-vtr_example(NAME topology_workers SOURCES examples/topology_workers.cpp DEPS topology
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # asks Linux what machine this is
+  vtr_example(NAME topology_here SOURCES examples/topology_here.cpp examples/place_workers.hpp
+    DEPS topology-linux OUTPUT examples/topology_here.out)
+endif()
+vtr_example(NAME topology_workers
+  SOURCES examples/topology_workers.cpp examples/place_workers.hpp DEPS topology
   OUTPUT examples/topology_workers.out FOOTPRINT topology)
 vtr_example(NAME topology_nodes SOURCES examples/topology_nodes.cpp DEPS topology
   OUTPUT examples/topology_nodes.out)

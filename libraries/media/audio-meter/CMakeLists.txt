@@ -13,8 +13,10 @@ vtr_test(NAME audio_meter_peak_test SOURCES tests/audio_meter_peak_test.cpp DEPS
 vtr_fuzz(NAME audio_meter_fuzz SOURCES fuzz/audio_meter_fuzz.cpp DEPS audio-meter
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME audio_meter_bench SOURCES benchmarks/bench.cpp DEPS audio-meter)
-vtr_example(NAME meter_first SOURCES examples/meter_first.cpp DEPS audio-meter
-  OUTPUT examples/meter_first.out FOOTPRINT audio-meter)
+vtr_example(NAME meter_file SOURCES examples/meter_file.cpp DEPS audio-meter wav
+  OUTPUT examples/meter_file.out DRIVER examples/meter_file.py)
+vtr_example(NAME meter_faults SOURCES examples/meter_faults.cpp DEPS audio-meter
+  OUTPUT examples/meter_faults.out FOOTPRINT audio-meter)
 vtr_example(NAME meter_picture SOURCES examples/meter_picture.cpp DEPS audio-meter
   OUTPUT examples/meter_picture.svg)
 vtr_example(NAME meter_bars SOURCES examples/meter_bars.cpp DEPS audio-meter

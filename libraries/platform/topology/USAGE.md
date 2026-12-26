@@ -1,4 +1,4 @@
-# topology: put each worker where its data is
+# topology: which processors share a core, a cache or memory
 
 A machine with 32 processors has perhaps 16 cores, and two caches that do not know of each
 other. Start 16 workers on the first 16 processors that you find, and on one machine each
@@ -10,18 +10,34 @@ them am I allowed to use at all.
 ## A first program
 
 A server wants one worker to a core, and the workers that share a cache in one group, so
-that a group can share its data. The machine is written down in the program, so you can
-try the plan for a machine that you do not have.
+that a group can share its data. Where do they belong on your machine?
 
-<!-- example: examples/topology_workers.cpp -->
+<!-- example: examples/topology_here.cpp -->
 ```cpp
-// Chooses the processors for a server's workers: one to a core, in groups that share a cache.
+// Where a server's workers belong on the machine that this runs on.
+#include "place_workers.hpp"
+#include <vtr/topology/linux.hpp>
+
+int main() {
+  topo::machine pc;
+  topo::linux_sysfs::discover(pc); // asks Linux, once, at the start
+  std::println("{} of {} processors are ours:", pc.usable().count(), pc.cpu_count);
+  place_workers(pc);
+}
+```
+
+The plan is a function of its own, `examples/place_workers.hpp`:
+
+<!-- example: examples/place_workers.hpp -->
+```cpp
+// The plan of a server for its workers: one to a core, in groups that share a cache.
+#pragma once
 #include <print>
 #include <vtr/topology/topology.hpp>
 
 namespace topo = vtr::topology;
 
-void place_workers(const topo::machine& pc) {
+inline void place_workers(const topo::machine& pc) {
   for (const topo::cpu_group group : pc.groups(pc.one_per_core(), 3)) {
     if (group.cache)
       std::print("  {} MiB of cache for the workers on", group.cache->size >> 20);
@@ -32,39 +48,20 @@ void place_workers(const topo::machine& pc) {
     std::println("");
   }
 }
-
-int main() {
-  // A desktop with 16 cores of two threads, where each half of the cores has its own cache.
-  topo::machine pc = topo::machine::uniform({.packages = 1, .cores = 16, .threads = 2});
-  for (const auto* cpus : {"0-7,16-23", "8-15,24-31"})
-    pc.add_cache({.level = 3, .size = 32 << 20, .shared = *topo::parse_cpu_list(cpus)});
-  std::println("the whole machine:");
-  place_workers(pc);
-
-  pc.allowed = *topo::parse_cpu_list("6-9,20-23");
-  std::println("in a container that has processors 6-9 and 20-23:");
-  place_workers(pc);
-
-  std::println("a small board, of which only the number is known:");
-  place_workers(topo::machine::uniform({.cores = 4}));
-}
 ```
 
-<!-- output: examples/topology_workers.out -->
+What it prints, with `...` for what depends on the machine:
+
+<!-- output: examples/topology_here.out -->
 ```text
-the whole machine:
-  32 MiB of cache for the workers on 0 1 2 3 4 5 6 7
-  32 MiB of cache for the workers on 8 9 10 11 12 13 14 15
-in a container that has processors 6-9 and 20-23:
-  32 MiB of cache for the workers on 6 7 20 21
-  32 MiB of cache for the workers on 8 9
-a small board, of which only the number is known:
-  no level 3 cache is known for the workers on 0 1 2 3
+... of ... processors are ours:
+  ... for the workers on ...
+...
 ```
 
-The container is the interesting one. It has eight processors and only six cores: 22 and
-23 are the second threads of the cores that 6 and 7 are on, which have their workers
-already.
+On a Ryzen 9 5950X, in WSL, it says 32 of 32 processors, and one group: 32 MiB of cache
+for the workers on 0, 2, 4 and so on to 30, since 0 and 1 share a core there. Start it
+with `taskset -c 4-9`, and 6 of 32 are ours, with workers on 4, 6 and 8.
 
 A `machine` is a plain struct that you fill and read: processors with their core, socket
 (`package`) and memory (`node`), caches with the processors that share them, and `allowed`
@@ -75,20 +72,19 @@ each other. `groups` puts each of your workers into one group, with the cache th
 group shares. Those of which no cache is known come last, one group for each socket's
 memory, with no `cache`: whether they share one, nobody said. Link `vtr::topology`.
 
-For the machine that you are on, the component `topology-linux` fills the struct on Linux:
-`topology::linux_sysfs::discover(m)` reads the processors, caches and nodes from `/sys`,
-and sets `allowed` to the list of processors that `taskset` or a container left to the
-process. A container can also be held to a share of the time on all of them:
-`linux_sysfs::cpu_time()` says how much, and more workers than that are too many. Then
-`pin_this_thread(id)` puts a thread on its processor. The plan above does not change, because it never knew where the
-machine came from. The example `examples/multicore-http/main.cpp` of this repository finds
-its processors and pins its threads with these calls.
+The struct is filled by [`topology-linux`](../../../hal/linux/topology-linux/USAGE.md), a
+component of its own: link `vtr::topology-linux` for it. `discover` reads the processors,
+caches and nodes from `/sys`, and sets `allowed` to the list of processors that `taskset`
+or a container left to the process. A container can also be held to a share of the time on
+all of them: `linux_sysfs::cpu_time()` says how much, and more workers than that are too
+many. Then `pin_this_thread(id)` puts a thread on its processor. The example
+`examples/multicore-http/main.cpp` of this repository finds its processors and pins its
+threads with these calls.
 
-A kernel without an operating system fills the struct from its firmware's tables; the
-library `acpi` finds them. For a machine of equal parts `uniform` is enough. It numbers as
-Linux does on a PC, first one thread of every core, then the second ones, and gives each
-socket memory of its own. Any other is written down one processor at a time, here six
-cores whose two threads are neighbours, with a cache for each three cores:
+There is no such call for Windows yet. A kernel without an operating system fills the
+struct from its firmware's tables; the library `acpi` finds them. And a program can write
+a machine down, one processor at a time, here six cores whose two threads are neighbours,
+with a cache for each three cores:
 
 <!-- example: examples/topology_pairs.cpp#neighbours -->
 ```cpp
@@ -259,9 +255,52 @@ means every processor.
 
 ## Testing your program
 
-Give your plan a `const machine&`, as `share_out` does, and it runs for any machine you
-can write down: one core, four sockets, processor 0 missing, a container with one thread
-of each core. No such machine is needed, and no thread is started.
+Give your plan a `const machine&`, as `place_workers` does, and it runs for any machine
+you can write down: one core, four sockets, processor 0 missing, a container with one
+thread of each core. No such machine is needed, and no thread is started. Here is the
+first program's plan on three that are not on your desk:
+
+<!-- example: examples/topology_workers.cpp -->
+```cpp
+// Tries the plan for a server's workers on machines that are not here.
+#include "place_workers.hpp"
+
+int main() {
+  // A desktop with 16 cores of two threads, where each half of the cores has its own cache.
+  topo::machine pc = topo::machine::uniform({.packages = 1, .cores = 16, .threads = 2});
+  for (const auto* cpus : {"0-7,16-23", "8-15,24-31"})
+    pc.add_cache({.level = 3, .size = 32 << 20, .shared = *topo::parse_cpu_list(cpus)});
+  std::println("the whole machine:");
+  place_workers(pc);
+
+  pc.allowed = *topo::parse_cpu_list("6-9,20-23");
+  std::println("in a container that has processors 6-9 and 20-23:");
+  place_workers(pc);
+
+  std::println("a small board, of which only the number is known:");
+  place_workers(topo::machine::uniform({.cores = 4}));
+}
+```
+
+<!-- output: examples/topology_workers.out -->
+```text
+the whole machine:
+  32 MiB of cache for the workers on 0 1 2 3 4 5 6 7
+  32 MiB of cache for the workers on 8 9 10 11 12 13 14 15
+in a container that has processors 6-9 and 20-23:
+  32 MiB of cache for the workers on 6 7 20 21
+  32 MiB of cache for the workers on 8 9
+a small board, of which only the number is known:
+  no level 3 cache is known for the workers on 0 1 2 3
+```
+
+The container is the interesting one. It has eight processors and only six cores: 22 and
+23 are the second threads of the cores that 6 and 7 are on, which have their workers
+already.
+
+For a machine of equal parts `uniform` is enough. It numbers as Linux does on many PCs,
+first one thread of every core, then the second ones, and gives each socket memory of its
+own.
 
 ## Where it stands
 

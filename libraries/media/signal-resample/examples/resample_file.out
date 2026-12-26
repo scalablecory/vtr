@@ -1,0 +1,13 @@
+$ ./resample_file song.wav card.wav 48000
+card.wav: 96000 frames for 88200, and still 2.00 seconds
+$ ./resample_file song.wav speech.wav 16000
+speech.wav: 32000 frames for 88200, and still 2.00 seconds
+           song.wav   card.wav   speech.wav
+  440 Hz   -10.5 dB   -10.5 dB   -10.5 dB
+ 5000 Hz   -14.0 dB   -14.0 dB   -14.0 dB
+13000 Hz   -20.0 dB   -20.0 dB  no room for it
+ 3000 Hz  below -80  below -80  below -80
+$ ./resample_file song.wav new.wav 48
+48: one sample rate is more than 256 times the other
+$ ./resample_file sogn.wav new.wav 48000
+sogn.wav: there is no such file

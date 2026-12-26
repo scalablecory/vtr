@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The usage guide begins with a WAV file that the reader names, freed of its hum
+  (`examples/filter_hum.cpp`); the heartbeat is under "Testing your program".
 - `chain<N>` in `chain.hpp`: sections that keep their state, take any sample, and can be
   changed while a signal runs (decision 0247 item 9). `section_error` is a byte.
 - `time_constant` and `settled_times` in `settling.hpp`: how long filters need to settle.

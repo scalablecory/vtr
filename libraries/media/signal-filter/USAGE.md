@@ -1,68 +1,108 @@
-# signal-filter: take the hum out, a number at a time
+# signal-filter: take the hum out of a recording or a sensor
 
-A sensor reads what you want and what you do not: mains hum, jitter, a slow drift. A
-filter takes the one from the other. This library runs it, a sample at a time, for
-anything that comes as a row of numbers: a heartbeat, a scale, a motor's current. What the
-filter does is said by [`filter-design`](../filter-design/USAGE.md), or by five numbers
-from a tool or a data sheet. For sound, take [`audio`](../audio/USAGE.md), which has
-channels, blocks and more than filters.
+A microphone or a sensor picks up what you want and what you do not: mains hum, jitter, a
+slow drift. A filter takes the one from the other. This library runs it, a sample at a
+time, for anything that comes as a row of numbers: a voice, a heartbeat, a scale, a
+motor's current. What the filter does is said by
+[`filter-design`](../filter-design/USAGE.md), or by five numbers from a tool or a data
+sheet. If sound is all you have, take [`audio`](../audio/USAGE.md), which has channels,
+blocks and more than filters.
 
 ![A heartbeat buried in mains hum, and the same heartbeat after one
 section](examples/filter_picture.svg)
 
 ## A first program
 
-That heartbeat, hum and all, through one filter.
+A recording of yours, made beside a bad cable, and the same without the hum. The file may
+be as long as it likes: it goes through in blocks.
 
-<!-- example: examples/filter_first.cpp -->
+<!-- example: examples/filter_hum.cpp -->
 ```cpp
-// Takes the mains hum out of a heartbeat.
-#include <algorithm>
-#include <cmath>
+// Takes the hum of the mains out of a recording: filter_hum talk.wav clean.wav 50
+#include <array>
 #include <cstdio>
-#include <numbers>
+#include <cstdlib>
+#include <span>
+#include <vector>
 #include <vtr/filter_design/named.hpp>
 #include <vtr/signal_filter/chain.hpp>
+#include <vtr/wav/file.hpp>
 
-// A heart at 75 beats a minute, in millivolts, as an electrode on the skin finds it.
-double heart(double t) {
-  const auto wave = [t = std::fmod(t, 0.8)](double height, double at, double width) {
-    return height * std::exp(-std::pow((t - at) / width, 2));
-  };
-  return wave(0.12, 0.15, 0.03) + wave(1, 0.32, 0.012) - wave(0.2, 0.35, 0.012) +
-         wave(0.25, 0.55, 0.05);
-}
+namespace filter = vtr::signal_filter;
 
-int main() {
-  // Takes out 50 Hz, at 500 samples a second.
-  const auto notch = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
-  if (!notch)
+int main(int argc, char** argv) {
+  if (argc != 4) {
+    std::puts("usage: filter_hum FROM.wav TO.wav 50 (or 60, in America)");
     return 1;
-  vtr::signal_filter::chain clean(*notch);
-
-  double before = 0, after = 0; // how far the signal is from the heart, at worst
-  for (int i = 0; i < 2000; ++i) {
-    const double t = i / 500.0, hum = 0.5 * std::sin(2 * std::numbers::pi * 50 * t);
-    const double shown = clean(heart(t) + hum);
-    if (t > 0.5) { // the filter has settled
-      before = std::max(before, std::fabs(hum));
-      after = std::max(after, std::fabs(shown - heart(t)));
-    }
   }
-  std::printf("off by up to %.2f mV before, %.2f mV after\n", before, after);
+  auto talk = vtr::wav::open(argv[1]);
+  if (!talk) {
+    std::printf("%s: %s\n", argv[1], describe(talk.error()));
+    return 1;
+  }
+
+  // A hum is the pitch of the mains and its multiples: 50, 100, 150 and 200 Hz.
+  std::array<filter::section_coefficients, 4> notches;
+  for (int i = 0; i < 4; ++i) {
+    const double pitch = std::atof(argv[3]) * (i + 1);
+    const auto notch = vtr::filter_design::notch(talk->rate(), {.hz = pitch, .q = pitch / 5});
+    if (!notch) {
+      std::printf("%g Hz: %s\n", pitch, describe(notch.error()));
+      return 1;
+    }
+    notches[i] = *notch;
+  }
+  std::vector channels(talk->channels(), filter::chain(notches)); // each remembers its own past
+
+  const auto saved = vtr::wav::save(argv[2], *talk, {.format = talk->info().encoding},
+                                    [&](std::span<float> block) { // left, right, left, right
+                                      for (std::size_t i = 0; i < block.size(); ++i) {
+                                        auto& clean = channels[i % channels.size()];
+                                        block[i] = static_cast<float>(clean(block[i]));
+                                      }
+                                    });
+  if (!saved) {
+    std::printf("%s: %s\n", argv[2], describe(saved.error()));
+    return 1;
+  }
+  std::printf("%s: %.1f seconds without the hum\n", argv[2], double(saved->frames) / talk->rate());
 }
 ```
 
-<!-- output: examples/filter_first.out -->
+Our `talk.wav` is a voice of three pitches with a hum of four, made by a formula. The
+table is measured in the two files by a script, `examples/filter_hum.py`:
+
+<!-- output: examples/filter_hum.out -->
 ```text
-off by up to 0.48 mV before, 0.08 mV after
+$ ./filter_hum talk.wav clean.wav 50
+clean.wav: 3.0 seconds without the hum
+           talk.wav   clean.wav
+   50 Hz  -26.0 dB   below -70  hum
+  100 Hz  -30.5 dB   below -70  hum
+  150 Hz  -26.0 dB   below -70  hum
+  200 Hz  -40.0 dB   below -70  hum
+  230 Hz  -20.0 dB    -20.0 dB  voice
+  460 Hz  -22.5 dB    -22.5 dB  voice
+ 1840 Hz  -32.0 dB    -32.0 dB  voice
+$ ./filter_hum talk.wav talk.wav 50
+talk.wav: this is the file that is being read: write to another one, and rename it then
+$ ./filter_hum talk.wav clean.wav fifty
+0 Hz: a setting of the filter is out of its range: is its frequency below half the sample rate?
+$ ./filter_hum tlak.wav clean.wav 50
+tlak.wav: there is no such file
 ```
 
-The hum is gone. The 0.08 mV are the price: the filter bends the beat a little too, right
-after its tip. `clean` remembers a little of what went through it, so each signal has a
-chain of its own, and it belongs to one number of samples a second: 500, here. A call
-allocates nothing and throws nothing. Link `vtr::signal-filter`, and `vtr::filter-design`
-for the `notch`.
+The hum is gone and the voice is as loud as it was. A `notch` takes one pitch away, and
+`q` says how sharply: with `pitch / 5`, what is softer by 3 dB or more is a band of 5 Hz.
+A hum with more overtones than four wants more of them. What you lose is what the voice
+had at just those pitches, and in the first fifth of a second some of the hum can still be
+heard.
+
+A `chain` runs its filters one after the other, and remembers a little of what went
+through. So each channel has one of its own, and it belongs to one number of samples a
+second. A call takes a sample and gives a sample, allocates nothing and throws nothing.
+Link `vtr::signal-filter`, `vtr::filter-design` for the `notch`, and `vtr::wav` for the
+files.
 
 (`examples/filter_picture.cpp` draws the picture.)
 
@@ -110,7 +150,7 @@ How much of a tone comes out, at six pitches:
 
 ## Change the filter while it runs
 
-The device has gone on a journey, and the mains hum at 60 Hz now.
+A device that measures a heartbeat has gone on a journey, and the mains hum at 60 Hz now.
 
 <!-- example: examples/filter_heart.cpp#change -->
 ```cpp
@@ -194,6 +234,56 @@ compare a few outputs with the tool's.
 A filter is arithmetic: the same samples give the same output. Two tests find most
 mistakes: a constant 1, which a low-pass brings back to 1 and the notch above too, and a
 tone at the pitch you meant to take out.
+
+To know what a filter does to the signal itself, make one whose true shape you have. This
+is the heartbeat of the picture, at the 500 samples a second of a sensor:
+
+<!-- example: examples/filter_sensor.cpp -->
+```cpp
+// Takes the mains hum out of a heartbeat.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <numbers>
+#include <vtr/filter_design/named.hpp>
+#include <vtr/signal_filter/chain.hpp>
+
+// A heart at 75 beats a minute, in millivolts, as an electrode on the skin finds it.
+double heart(double t) {
+  const auto wave = [t = std::fmod(t, 0.8)](double height, double at, double width) {
+    return height * std::exp(-std::pow((t - at) / width, 2));
+  };
+  return wave(0.12, 0.15, 0.03) + wave(1, 0.32, 0.012) - wave(0.2, 0.35, 0.012) +
+         wave(0.25, 0.55, 0.05);
+}
+
+int main() {
+  // Takes out 50 Hz, at 500 samples a second.
+  const auto notch = vtr::filter_design::notch(500, {.hz = 50, .q = 5});
+  if (!notch)
+    return 1;
+  vtr::signal_filter::chain clean(*notch);
+
+  double before = 0, after = 0; // how far the signal is from the heart, at worst
+  for (int i = 0; i < 2000; ++i) {
+    const double t = i / 500.0, hum = 0.5 * std::sin(2 * std::numbers::pi * 50 * t);
+    const double shown = clean(heart(t) + hum);
+    if (t > 0.5) { // the filter has settled
+      before = std::max(before, std::fabs(hum));
+      after = std::max(after, std::fabs(shown - heart(t)));
+    }
+  }
+  std::printf("off by up to %.2f mV before, %.2f mV after\n", before, after);
+}
+```
+
+<!-- output: examples/filter_sensor.out -->
+```text
+off by up to 0.48 mV before, 0.08 mV after
+```
+
+The hum is gone. The 0.08 mV are the price: the filter bends the beat a little too, right
+after its tip.
 
 ## Where it stands
 

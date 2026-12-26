@@ -7,9 +7,11 @@ vtr_test(NAME signal_filter_test SOURCES tests/section_test.cpp DEPS signal-filt
 vtr_test(NAME signal_filter_chain_test SOURCES tests/signal_filter_chain_test.cpp
   DEPS signal-filter)
 vtr_benchmark(NAME signal_filter_bench SOURCES benchmarks/section_bench.cpp DEPS signal-filter)
-# Two of the examples take their filters from filter-design, which is built on this library.
-vtr_example(NAME filter_first SOURCES examples/filter_first.cpp DEPS filter-design signal-filter
-  OUTPUT examples/filter_first.out FOOTPRINT signal-filter)
+# Three of the examples take their filters from filter-design, which is built on this library.
+vtr_example(NAME filter_hum SOURCES examples/filter_hum.cpp DEPS filter-design signal-filter wav
+  OUTPUT examples/filter_hum.out DRIVER examples/filter_hum.py)
+vtr_example(NAME filter_sensor SOURCES examples/filter_sensor.cpp DEPS filter-design signal-filter
+  OUTPUT examples/filter_sensor.out FOOTPRINT signal-filter)
 vtr_example(NAME filter_picture SOURCES examples/filter_picture.cpp DEPS signal-filter
   OUTPUT examples/filter_picture.svg)
 vtr_example(NAME filter_heart SOURCES examples/filter_heart.cpp DEPS filter-design signal-filter

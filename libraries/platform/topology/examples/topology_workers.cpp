@@ -1,20 +1,5 @@
-// Chooses the processors for a server's workers: one to a core, in groups that share a cache.
-#include <print>
-#include <vtr/topology/topology.hpp>
-
-namespace topo = vtr::topology;
-
-void place_workers(const topo::machine& pc) {
-  for (const topo::cpu_group group : pc.groups(pc.one_per_core(), 3)) {
-    if (group.cache)
-      std::print("  {} MiB of cache for the workers on", group.cache->size >> 20);
-    else
-      std::print("  no level 3 cache is known for the workers on");
-    for (const unsigned id : group.cpus)
-      std::print(" {}", id);
-    std::println("");
-  }
-}
+// Tries the plan for a server's workers on machines that are not here.
+#include "place_workers.hpp"
 
 int main() {
   // A desktop with 16 cores of two threads, where each half of the cores has its own cache.

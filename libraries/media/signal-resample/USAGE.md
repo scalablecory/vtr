@@ -15,9 +15,94 @@ and no allocation, lock or wait, on a board without an operating system too.
 
 ## A first program
 
-A microphone gives 48,000 samples a second, and a speech recognizer wants 16,000.
+A song of yours at the rate that you name: 48,000 for a sound card, 16,000 for a speech
+recognizer.
 
-<!-- example: examples/resample_first.cpp -->
+<!-- example: examples/resample_file.cpp -->
+```cpp
+// Writes a sound file at another sample rate: resample_file song.wav new.wav 48000
+#include <cstdio>
+#include <cstdlib>
+#include <span>
+#include <vtr/signal_resample/resampler.hpp>
+#include <vtr/wav/file.hpp>
+
+namespace wav = vtr::wav;
+
+int failed(const char* what, const char* why) {
+  std::printf("%s: %s\n", what, why);
+  return 1;
+}
+
+int main(int argc, char** argv) {
+  if (argc != 4)
+    return failed("usage", "resample_file FROM.wav TO.wav 48000");
+  const auto song = wav::load(argv[1]);
+  if (!song)
+    return failed(argv[1], describe(song.error()));
+  const double rate = std::atof(argv[3]);
+  if (const auto no = vtr::signal_resample::refused(song->rate, rate))
+    return failed(argv[3], describe(*no));
+  if (song->channels > 2)
+    return failed(argv[1], "it has more than two channels");
+
+  vtr::signal_resample::resampler<2> converter(song->rate, rate, song->channels);
+  wav::sound copy;
+  copy.rate = rate;
+  copy.channels = song->channels;
+  copy.samples.resize(converter.length(song->frames()) * song->channels);
+
+  const auto done = converter.process(song->samples, copy.samples);
+  converter.end(std::span(copy.samples).subspan(done.given * song->channels)); // the last ones
+
+  const auto saved = wav::save(argv[2], copy, {.format = wav::pcm16});
+  if (!saved)
+    return failed(argv[2], describe(saved.error()));
+  std::printf("%s: %zu frames for %zu, and still %.2f seconds\n", argv[2], copy.frames(),
+              song->frames(), copy.seconds());
+}
+```
+
+Our `song.wav` is three pitches from a formula. The table is measured in the three files
+by a script, `examples/resample_file.py`:
+
+<!-- output: examples/resample_file.out -->
+```text
+$ ./resample_file song.wav card.wav 48000
+card.wav: 96000 frames for 88200, and still 2.00 seconds
+$ ./resample_file song.wav speech.wav 16000
+speech.wav: 32000 frames for 88200, and still 2.00 seconds
+           song.wav   card.wav   speech.wav
+  440 Hz   -10.5 dB   -10.5 dB   -10.5 dB
+ 5000 Hz   -14.0 dB   -14.0 dB   -14.0 dB
+13000 Hz   -20.0 dB   -20.0 dB  no room for it
+ 3000 Hz  below -80  below -80  below -80
+$ ./resample_file song.wav new.wav 48
+48: one sample rate is more than 256 times the other
+$ ./resample_file sogn.wav new.wav 48000
+sogn.wav: there is no such file
+```
+
+What was there is as loud as before, and nothing came to it. 16,000 samples a second
+cannot hold a pitch of 13,000 Hz, so that one is taken out.
+
+`resampler<2>` has room for two channels, left and right side by side, or for one.
+`process` reads one block and writes another, and stops when either is used up. It returns
+how many frames it has `taken` and `given`, a frame being a sample for each channel. `end`
+gives those that are still on their way when the song is over, and `length` says before
+the start how many there will be, exactly.
+
+Link `vtr::signal-resample`, and `vtr::wav` for the files. (To have a file at another rate
+in memory, `wav::load(name, {.rate = 48000})` is these steps in one call.)
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Listen to a microphone at a lower rate
+
+A microphone gives 48,000 samples a second, and a speech recognizer wants 16,000. The
+blocks come one at a time, and each goes through as it comes.
+
+<!-- example: examples/resample_whistle.cpp -->
 ```cpp
 // A microphone gives 48000 samples a second, and a program that understands speech wants
 // 16000. Why not take every third sample? Because a whistle would become a voice.
@@ -59,7 +144,7 @@ int main() {
 }
 ```
 
-<!-- output: examples/resample_first.out -->
+<!-- output: examples/resample_whistle.out -->
 ```text
               500 Hz     3000 Hz
 resampled    -6.0 dB  -162.4 dB
@@ -69,14 +154,6 @@ every third  -6.0 dB   -10.5 dB
 Someone whistles at 13,000 Hz while a voice speaks. 16,000 samples a second cannot hold
 that whistle. Take every third sample, and it is still there, at 3,000 Hz, in the middle
 of the voice: this is called aliasing. The resampler takes it out first.
-
-`resampler<1>` is for one channel; `resampler<2>` takes left and right side by side.
-`process` reads one block and writes another, and stops when either is used up. It returns
-how many frames it has `taken` and `given`.
-
-Link `vtr::signal-resample`.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Feed a sound card
 
