@@ -49,7 +49,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 31> errors_of(error) noexcept {
+constexpr error_list<error, 32> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
