@@ -6,23 +6,28 @@ vtr_library(NAME web-client KIND portable
   DEPS core allocators arena coro time async-io buffer pools executor dns uri http tls x509
     network tls-connect
   SOURCES src/answer.cpp src/kept_text.cpp src/place.cpp)
-# On the network of the system that is built for. Each names uring, the sockets of the one
-# there is so far: none is registered where there is no io_uring.
-foreach(t web_client_test web_client_redirect_test web_client_https_test web_client_unasked_test)
-  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-linux uring)
+# On the network of the system that is built for, and some of its sockets without vtr.
+set(plain_sockets tests/plain_sockets_linux.cpp)
+if(WIN32)
+  set(plain_sockets tests/plain_sockets_windows.cpp)
+endif()
+vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
+  DEPS web-client net-system)
+foreach(t web_client_redirect_test web_client_https_test web_client_unasked_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
-vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp
-  DEPS web-client net-linux uring)
+vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp ${plain_sockets}
+  DEPS web-client net-system)
 if(TARGET web_client_memory_test)
   set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
 vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
-  DEPS web-client net-linux uring)
+  DEPS web-client net-system)
 vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux uring x509
   OUTPUT examples/report.out DRIVER examples/report.py)
 vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
-  DEPS web-client net-linux uring OUTPUT examples/web_client_app_test.out)
+  DEPS web-client net-system OUTPUT examples/web_client_app_test.out)
 vtr_example(NAME trains SOURCES examples/trains.cpp examples/small_web.py
   DEPS web-client net-linux uring json
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)

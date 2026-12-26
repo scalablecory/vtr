@@ -12,6 +12,7 @@
 // exec::with_scope, which stops them with the rest.
 #pragma once
 
+#include <array>
 #include <concepts>
 #include <cstddef>
 #include <exception>
@@ -73,6 +74,53 @@ auto run(Network& net, Launch&& launch) {
   exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
   if constexpr (!std::is_void_v<result>)
     return work.handle().promise().take();
+}
+
+namespace detail {
+
+template <class T, class N>
+inline constexpr bool part_of =
+    std::same_as<T, N> || std::same_as<T, typename N::stream_type> ||
+    std::same_as<T, typename N::listener_type> || std::same_as<T, typename N::socket_type> ||
+    std::same_as<T, typename N::resolver_type>;
+template <class T, class N>
+struct needs : std::bool_constant<part_of<T, N>> {};
+template <class T, class N>
+struct needs<const T, N> : needs<T, N> {};
+template <class T, class N>
+struct needs<T*, N> : needs<T, N> {};
+template <class T, class N>
+struct needs<T&, N> : needs<T, N> {};
+template <class T, std::size_t Size, class N>
+struct needs<std::array<T, Size>, N> : needs<T, N> {};
+template <template <class...> class Holder, class... Ts, class N>
+struct needs<Holder<Ts...>, N>
+    : std::bool_constant<part_of<Holder<Ts...>, N> || (needs<Ts, N>::value || ...)> {};
+
+} // namespace detail
+
+// Whether a T cannot be used once the network N is gone: a stream, listener, socket or
+// resolver of it, the network itself, a pointer or reference to one, or a template over one
+// (std::optional, std::vector, std::unique_ptr, tls::secure_stream, web::client).
+//
+// It sees types and not what is in them. A struct or a lambda with such a member, and a
+// std::function or std::any that holds one, pass: what leaves the program in them is as dead.
+template <class T, network N>
+inline constexpr bool needs_network = detail::needs<T, N>::value;
+
+// run() on a Network that is made here and gone at the return: what each system's own
+// `net::run(launch)` calls. The program therefore may not return a part of that network.
+// Throws: as Network's constructor; what launch and its task throw.
+template <network Network, std::invocable<Network&> Launch>
+auto run_on(Launch&& launch) {
+  using given = std::invoke_result_t<Launch&, Network&>;
+  if constexpr (requires { typename detail::task_result<given>::type; })
+    static_assert(!needs_network<typename detail::task_result<given>::type, Network>,
+                  "net::run: the network is gone when this returns, and a stream, listener, "
+                  "socket or resolver of it would be used after that: use it in the program, or "
+                  "make the network yourself and call net::run(net, launch)");
+  Network net;
+  return run(net, std::forward<Launch>(launch));
 }
 
 } // namespace vtr::net

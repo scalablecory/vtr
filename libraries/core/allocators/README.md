@@ -109,6 +109,9 @@ Each header opens with its contract; these lines say only what lives where.
 - `include/vtr/allocators/testing/refuse_nth.hpp`: `refuse_nth`, which refuses exactly the
   n-th request to the default pool, so that a test gives each frame of an operation its
   turn (`vtr_test`'s `REFUSES_NTH`; `coro_refuse_nth_test` tests it).
+- `include/vtr/allocators/testing/refusing_pages.hpp`: a system page source that a test
+  can close (`no_more_pages`), to see what a program does when the machine has no memory
+  left.
 - `examples/playlist.hpp`: the class that two of the examples share.
 
 ## Ownership, cancellation, allocation

@@ -112,8 +112,7 @@ static_assert(network<system_network>);
 // that it makes. Throws: as system_network's constructor; what launch and its task throw.
 template <std::invocable<system_network&> Launch>
 auto run(Launch&& launch) {
-  system_network net;
-  return run(net, std::forward<Launch>(launch));
+  return run_on<system_network>(std::forward<Launch>(launch));
 }
 
 } // namespace vtr::net

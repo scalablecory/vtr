@@ -50,7 +50,8 @@
                 "json", "log", "log-windows", "mdns", "ntp", "pools", "qpack", "quic", "random", "random-windows", "rio", "stability", "sync", "telemetry", "theme", "throw-trace", "throw-trace-windows", "time", "timebase", "tls", "tls-stream",
                 "uri", "web", "web-json", "wide", "wide-text",
                 "audio", "audio-dynamics", "audio-effect", "audio-effect-windows", "audio-meter", "audio-process", "audio-sample", "audio-transition", "contour", "filter-design", "gain-curve", "signal-envelope", "signal-filter", "signal-resample", "wav",
-                "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto", "x509-windows", "dns-windows"]
+                "ethernet", "ip", "netstack", "simulation", "tcp", "udp", "x509", "x509-crypto", "x509-windows", "dns-windows",
+                "net-windows", "network", "tls-connect", "web-client"]
   },
   "windows_unported_tests": {
     "fmath_test": "its references are long doubles, which have no more bits than a double there",
@@ -70,7 +71,7 @@
   },
   "footprint": {
     "_doc": "shared: implementations that use their contract's namespace (a gate counts them as that component). untracked: components a consumer gate cannot tell apart by symbol (the root namespace, the build's own tools).",
-    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "network": "netstack", "random-linux": "random", "random-windows": "random",
+    "shared": {"allocators-hosted": "allocators", "allocators-windows": "allocators", "arena": "allocators", "audio-effect-windows": "audio-effect","dns-linux": "dns", "dns-windows": "dns", "gheap-linux": "gheap", "gheap-windows": "gheap", "log-linux": "log", "log-windows": "log", "net-config": "netstack", "net-config-testing": "netstack", "net-linux": "netstack", "net-windows": "netstack", "network": "netstack", "random-linux": "random", "random-windows": "random",
                "throw-trace-linux": "throw-trace", "throw-trace-windows": "throw-trace", "topology-linux": "topology",
                "tls-connect": "tls", "tls-stream": "tls", "web-client": "web", "web-json": "web", "wide-text": "wide","x509-linux": "x509", "x509-windows": "x509"},
     "untracked": ["core", "buffer", "coro", "pools", "bench", "testing"]

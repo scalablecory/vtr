@@ -2,23 +2,12 @@
 // is there again, wiped. This program's pages come from the test, which can refuse them.
 #include "fixture.hpp"
 #include <algorithm>
-#include <cstdlib>
 #include <vtr/allocators/pages.hpp>
+#include <vtr/allocators/testing/refusing_pages.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace fixture;
-
-namespace {
-bool refuses = false;
-}
-
-namespace vtr::alloc {
-void* take_system_chunks(std::size_t bytes, std::size_t align) noexcept {
-  return refuses ? nullptr : std::aligned_alloc(align, bytes);
-}
-void give_system_chunks(void* chunks, std::size_t) noexcept { std::free(chunks); }
-} // namespace vtr::alloc
 
 namespace {
 
@@ -26,14 +15,14 @@ namespace {
 class all_pages {
 public:
   all_pages() {
-    refuses = true;
+    alloc::testing::no_more_pages = true;
     while (void* const one = alloc::pages::allocate(secure::memory)) {
       REQUIRE(taken_.size() < 10'000);
       taken_.push_back(one);
     }
   }
   ~all_pages() {
-    refuses = false;
+    alloc::testing::no_more_pages = false;
     for (void* const one : taken_)
       alloc::pages::deallocate(one, secure::memory);
   }

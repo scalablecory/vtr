@@ -1,8 +1,14 @@
 // net::run, and net::connect with names that the test makes up, on this system's network. All
 // of it stays on the loopback interface.
+#include <array>
 #include <chrono>
 #include <cstdint>
+#include <functional>
+#include <memory>
+#include <optional>
 #include <string>
+#include <utility>
+#include <vector>
 #include <vtr/dns/resolver.hpp>
 #include <vtr/io/testing/thrown.hpp>
 #include <vtr/net/connect.hpp>
@@ -39,7 +45,8 @@ task<bool> connect_to(net::system_network& net, made_up_names::entry known, std:
 // listens there, unless nobody does.
 std::string connecting(const made_up_names::entry& known, bool listens = true, bool stops = false) {
   net::system_network net;
-  auto door = net.listen({io::ipv6_address::any(), 0});
+  const bool elsewhere = known.address == io::ipv6_address{};
+  auto door = net.listen({elsewhere ? loopback6 : known.address, 0});
   const std::uint16_t port = door.local_endpoint().port();
   if (!listens)
     door.close();
@@ -75,6 +82,30 @@ TEST_CASE("network: run gives what the program returned") {
   CHECK(net::run(net, three) == 3);
   CHECK(net::run(net, [](auto& on) { return three(on); }) == 3); // the same network again
   CHECK(net::run(three) == 3);
+}
+
+TEST_CASE("network: what needs its network is told from what may leave the program") {
+  using net_type = net::system_network;
+  using stream = net_type::stream_type;
+  CHECK(net::needs_network<net_type, net_type>);
+  CHECK(net::needs_network<stream, net_type>);
+  CHECK(net::needs_network<net_type::listener_type, net_type>);
+  CHECK(net::needs_network<net_type::socket_type, net_type>);
+  CHECK(net::needs_network<net_type::resolver_type, net_type>);
+  CHECK(net::needs_network<net_type*, net_type>);
+  CHECK(net::needs_network<const net_type&, net_type>);
+  CHECK(net::needs_network<std::array<stream, 2>, net_type>);
+  CHECK(net::needs_network<std::vector<std::optional<stream>>, net_type>);
+  CHECK(net::needs_network<std::pair<int, std::unique_ptr<stream>>, net_type>);
+  CHECK(!net::needs_network<void, net_type>);
+  CHECK(!net::needs_network<std::string, net_type>);
+  CHECK(!net::needs_network<std::vector<std::optional<int>>, net_type>);
+  // What it cannot see, as its comment says.
+  struct holder {
+    stream inside;
+  };
+  CHECK(!net::needs_network<holder, net_type>);
+  CHECK(!net::needs_network<std::function<void()>, net_type>);
 }
 
 TEST_CASE("network: run throws what the program threw") {

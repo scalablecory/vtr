@@ -1,9 +1,8 @@
 // web::client and web::answer: what a request says, what an answer gives, what a server can do
 // wrong, connections that are kept, and that a call can be stopped at each step.
+#include "plain_sockets.hpp"
 #include "world.hpp"
 #include <chrono>
-#include <sys/socket.h>
-#include <unistd.h>
 #include <vtr/testing/testing.hpp>
 
 using namespace fixture;
@@ -448,36 +447,6 @@ task<std::string> ends_early(world& on, test_client& web) {
   co_return text ? "all of it" : "stopped in the body";
 }
 
-// A port where nobody is accepted: the system takes no more connections there.
-class full_door {
-public:
-  full_door() : door_(::socket(AF_INET6, SOCK_STREAM | SOCK_CLOEXEC, 0)) {
-    sockaddr_in6 at{};
-    at.sin6_family = AF_INET6;
-    at.sin6_addr.s6_addr[15] = 1;
-    socklen_t size = sizeof(at);
-    CHECK(::bind(door_, reinterpret_cast<sockaddr*>(&at), size) == 0);
-    CHECK(::listen(door_, 0) == 0);
-    ::getsockname(door_, reinterpret_cast<sockaddr*>(&at), &size);
-    port = ntohs(at.sin6_port);
-    for (int& each : waiting_) {
-      each = ::socket(AF_INET6, SOCK_STREAM | SOCK_NONBLOCK | SOCK_CLOEXEC, 0);
-      (void)::connect(each, reinterpret_cast<sockaddr*>(&at), size);
-    }
-  }
-  ~full_door() {
-    ::close(door_);
-    for (const int each : waiting_)
-      ::close(each);
-  }
-  full_door(const full_door&) = delete;
-  full_door& operator=(const full_door&) = delete;
-  std::uint16_t port = 0;
-
-private:
-  int door_;
-  int waiting_[3] = {};
-};
 } // namespace
 
 TEST_CASE("web client: stopped at each step, and out of time at each step") {
@@ -490,7 +459,7 @@ TEST_CASE("web client: stopped at each step, and out of time at each step") {
     CHECK_EQ(w.run(ends_early<false>), late);
     w.lookup_hangs = false;
 
-    const full_door nobody; // the connection
+    const silent_door nobody; // the connection
     w.address = "http://lab.example:" + std::to_string(nobody.port) + "/";
     CHECK_EQ(w.run(ends_early<true>), "stopped");
     CHECK_EQ(w.run(ends_early<false>), late);

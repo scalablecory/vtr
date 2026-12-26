@@ -160,8 +160,8 @@ endif()
 # A name in DEPS that stands for the component of the system that is built for: random-system
 # is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
 # is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
-# and 15), and net-system is net-linux, with <vtr/net/system_network.hpp> (decision 0261).
-# vtr::random-system is the target. A build without a system has none.
+# and 15), and net-system is net-linux or net-windows, with <vtr/net/system_network.hpp>
+# (decision 0261). vtr::random-system is the target. A build without a system has none.
 set(VTR_SYSTEM_COMPONENTS random x509 net)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
@@ -388,6 +388,26 @@ function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
 endfunction()
 
+# _vtr_runs_here(OUT component...): whether a program with these DEPS can run where it is
+# built: not one that sets up a ring (it names uring, or net-system, which is over it on
+# Linux) where there is no io_uring.
+function(_vtr_runs_here out)
+  set(${out} TRUE PARENT_SCOPE)
+  if(NOT VTR_URING_RUNS AND ("uring" IN_LIST ARGN OR ("net-system" IN_LIST ARGN AND NOT WIN32)))
+    set(${out} FALSE PARENT_SCOPE)
+  endif()
+endfunction()
+
+# What a test runs on Windows' own network (net-system in its DEPS) is linked with iocp's
+# guard, which ends it before it lets another computer in, and before the firewall asks the
+# person at the screen.
+function(_vtr_guard_network target)
+  if(WIN32 AND "net-system" IN_LIST ARGN)
+    target_sources(${target} PRIVATE
+      ${VTR_ROOT}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
+  endif()
+endfunction()
+
 # Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.
 # ctest gives no command for a test whose executable does not exist yet, so in a fresh tree
 # the label is the only way to know what to build. A selection by label matches it whole
@@ -454,7 +474,9 @@ function(vtr_test)
   if(A_REFUSES_NTH)
     _vtr_refuses_nth(${A_NAME} ${deps} vtr_testing vtr_testing_main)
   endif()
-  if(uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS)
+  _vtr_guard_network(${A_NAME} ${A_DEPS})
+  _vtr_runs_here(runs ${A_DEPS})
+  if(NOT runs)
     return()
   endif()
   # SHARDS N: a binary too slow for one test (over a minute) runs as N ctest tests,
@@ -502,7 +524,9 @@ function(vtr_benchmark)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_bench)
   _vtr_link_common(${A_NAME})
-  if(VTR_BUILD_TESTS AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
+  _vtr_guard_network(${A_NAME} ${A_DEPS})
+  _vtr_runs_here(runs ${A_DEPS})
+  if(VTR_BUILD_TESTS AND runs)
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
     set_tests_properties(${A_NAME}_smoke PROPERTIES LABELS bench-smoke TIMEOUT 120)
     _vtr_build_target(${A_NAME}_smoke ${A_NAME})
@@ -590,7 +614,9 @@ function(vtr_example)
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
-  if((A_RUN OR A_OUTPUT) AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
+  _vtr_runs_here(runs ${A_DEPS})
+  if((A_RUN OR A_OUTPUT) AND runs)
+    _vtr_guard_network(${A_NAME} ${A_DEPS})
     set(command ${A_NAME})
     if(A_OUTPUT)
       set(driver "")
