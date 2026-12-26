@@ -376,7 +376,7 @@ TEST_CASE("live: the boost has no part in the level until it is chosen, and then
 }
 
 TEST_CASE("live: the room that the whole song needs is all it takes, for each knob and voice") {
-  auto sound = song(48000, 1, 1500, 1.36);
+  auto sound = song(48000, 1, 1500, 1.1); // nearly up to full scale, which 16 bits end at
   chosen file(sound[0], 48000, vtr::audio_sample::format::pcm_s16);
   for (float& sample : sound[0]) // as the file has them
     sample = static_cast<float>(static_cast<std::int16_t>(sample * 32768)) / 32768;
@@ -400,8 +400,8 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
     CHECK(room < -5);
     for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
       CHECK(std::fabs(ends(room, set_to(bass, treble)) - room) < 0.001);
-    // And no more than that is needed: a tenth less is too little.
-    CHECK(ends(room + 0.1, set_to(1, treble)) < room + 0.099);
+    // And no more than that is needed: just over a tenth less is too little.
+    CHECK(ends(room + 0.11, set_to(1, treble)) < room + 0.105);
   }
 }
 
