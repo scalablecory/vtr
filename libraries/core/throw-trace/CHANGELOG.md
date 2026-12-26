@@ -24,8 +24,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `place_at` gives a call's file and line as text, `source_at` the text of that line,
   where the table has it, and `inlined_at` the names of the application's functions
   inlined there: web's error page shows them. The table's format is new (`VTL4`).
-- Usage guide unchanged: these two are for a page that names frames its own way; `print`
-  shows what it did.
+
+Usage guide unchanged: `place_at`, `source_at` and `inlined_at` are for a page that names
+frames its own way; `print`, which the guide shows, prints what it did.
+
 - Fix: a throw in a child of `fork()`, or a `find` in a signal handler, could wait for
   ever on Linux: the table's lock was held by a thread that the child does not have, or
   that the signal had interrupted. The table has no lock now. 32 threads that only throw
