@@ -88,9 +88,19 @@ struct server_side {
   std::array<quic::connection, Slots> conn = make_conns(std::make_index_sequence<Slots>{});
   std::array<quic::testing::fake_tls, Slots> tls = make_tls(std::make_index_sequence<Slots>{});
   std::array<quic::connection*, Slots> slots = make_slots(std::make_index_sequence<Slots>{});
+  // A fresh double for each connection a slot takes (a slot is reused).
   static quic::tls_session* make(void* p, std::size_t slot) noexcept {
-    return &static_cast<server_side*>(p)->tls[slot];
+    auto* self = static_cast<server_side*>(p);
+    if (self->used[slot]) {
+      std::destroy_at(&self->tls[slot]);
+      std::construct_at(&self->tls[slot], quic::testing::fake_tls_options{
+                                              .side = quic::role::server,
+                                              .seed = static_cast<std::uint8_t>(9 + slot)});
+    }
+    self->used[slot] = true;
+    return &self->tls[slot];
   }
+  std::array<bool, Slots> used{}; // whether the slot's double has served a connection
 
 private:
   template <std::size_t... I>

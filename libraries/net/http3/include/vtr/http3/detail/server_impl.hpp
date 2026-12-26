@@ -148,6 +148,7 @@ server<Socket, Timers, Handler, Frames>::server(Socket& socket, Timers& timers,
     : timers_(&timers), responses_(&responses), h_(&handler), memory_(&memory), cfg_(&cfg),
       stats_(&stats), driver_(socket, timers, datagrams, driver_stats), frames_(frames) {
   VTR_ASSERT(cfg.valid()); // a contract: the composition's configuration
+  stall_reg_.self = this;
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
@@ -196,6 +197,13 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
     if (e.kind == quic::event_kind::connected) {
       if (state != nullptr)
         close_session(*state);
+      state = nullptr;
+      if (cfg_->max_connections_per_address != 0 &&
+          from_address(c) >= cfg_->max_connections_per_address) [[unlikely]] {
+        ++stats_->address_refusals; // its address holds its share: refused at once
+        c.close(code(error_code::excessive_load));
+        continue;
+      }
       state = open_session(c);
       if (state == nullptr) { // no memory for the connection's state: refused at once
         ++stats_->refused_connections;
@@ -208,6 +216,9 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
       state->h3.on_quic_event(e);
   }
   if (state != nullptr) {
+    // Before the events: a claimed request it resets is reported by poll below.
+    if (state->live && cfg_->stall_timeout != time::duration{}) [[unlikely]]
+      watch_stalls(*state);
     event ev;
     while (state->live && state->h3.poll(ev)) {
       if (ev.kind == event_kind::request)
@@ -216,6 +227,8 @@ void server<Socket, Timers, Handler, Frames>::on_turn(quic::connection& c) noexc
         on_reset(*state, ev.stream);
       else if (ev.kind == event_kind::body)
         wake_reader(*state, ev.stream);
+      else if (ev.kind == event_kind::stalled)
+        stop_run(*state, ev.stream);
       else if (ev.kind == event_kind::closed)
         close_session(*state);
     }
@@ -318,6 +331,13 @@ void server<Socket, Timers, Handler, Frames>::free_session(session& s) noexcept 
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::on_reset(session& s, quic::stream_id id) noexcept {
   ++stats_->peer_resets;
+  stop_run(s, id);
+}
+
+// The response on `id` can no longer go: its handler, if one runs, is stopped (it releases
+// the request at its end), else the request is released now.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::stop_run(session& s, quic::stream_id id) noexcept {
   for (run* r = s.runs; r != nullptr; r = r->next)
     if (r->stream == id) {
       r->gone = true;
@@ -346,6 +366,54 @@ void server<Socket, Timers, Handler, Frames>::wake_reader(session& s, quic::stre
     for (run* r = s.runs; r != nullptr; r = r->next)
       if (r->stream == id && r->pull.reading != nullptr)
         r->pull.reading->request_cancel();
+}
+
+// Resets `s`'s stalled responses (stall_timeouts; a claimed one's handler is stopped when
+// the turn's poll reports it, event_kind::stalled) and arms the timer for its next
+// deadline.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::watch_stalls(session& s) noexcept {
+  const stall_sweep sweep = s.h3.expire_stalled(timers_->now(), cfg_->stall_timeout);
+  if (sweep.expired != 0) {
+    stats_->stall_timeouts += sweep.expired;
+    wake(); // the resets go out
+  }
+  arm_stall(sweep.next);
+}
+
+// The one timer: armed at `at` unless one runs for an earlier time. A timer that fired, or
+// whose stall moved on, only wakes the driver once more (every connection's turn arms the
+// next).
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::arm_stall(time::instant at) noexcept {
+  if (at == time::instant::max())
+    return;
+  const bool running = stall_timer_.has_value() && !stall_source_.requested();
+  if (running && stall_at_ <= at)
+    return;
+  stall_timer_.reset();
+  stall_reg_.unregister();
+  if (stall_source_.requested())
+    stall_source_.reset(); // (fired: its registration went with the call)
+  (void)stall_source_.token().register_callback(stall_reg_, &stall_fired);
+  stall_timer_.emplace(*timers_, stall_source_, at);
+  stall_at_ = at;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::stall_fired(io::cancel_registration* r) noexcept {
+  static_cast<stall_alarm*>(r)->self->wake(); // every connection turns, and sweeps
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+std::size_t
+server<Socket, Timers, Handler, Frames>::from_address(const quic::connection& c) const noexcept {
+  const quic::path_address p = c.peer_address();
+  std::size_t count = 0;
+  for (const session* s = sessions_; s != nullptr; s = s->next)
+    if (s->live && s->quic->peer_address().same_host(p))
+      ++count;
+  return count;
 }
 
 // --- Requests ----------------------------------------------------------------------------

@@ -476,6 +476,8 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | sent a pulled body over `max_body` to a handler that reads it | 413, if no response has begun | `oversized_bodies` | `detail/server_stream.hpp:50` |
 | sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | `detail/server_stream.hpp:71` |
 | took nothing for `write_timeout` (10 s) while a streaming write waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:206` |
+| took none of a response's queued octets for `stall_timeout` (when set) | the stream is reset (H3_REQUEST_CANCELLED), a handler still writing stopped | `stall_timeouts` | `src/response.cpp:317` |
+| connected from an address with `max_connections_per_address` (when set) connections live | the connection closes at its handshake's end (H3_EXCESSIVE_LOAD) | `address_refusals` | `detail/server_impl.hpp:202` |
 | broke a rule of RFC 9114 4.2 or 4.3.1 in a request, or a Content-Length | the stream is reset (H3_MESSAGE_ERROR) | `protocol_answers` | `src/response.cpp:72` |
 | broke the framing or QPACK on any stream, a request's included (RFC 9114 7.1, RFC 9204) | the connection closes with its H3 or QPACK code | | `src/request.cpp:130`, `:137`, `:194`, `:200`, `:449` |
 | asked when the heap refused the server's run record, or a section, its scratch, head, trailers or body | 503 | `refused_requests`, `protocol_answers` | `detail/server_impl.hpp:382`, `src/request.cpp:164`, `:189`, `:239`, `:402`, `:434` |
@@ -752,8 +754,10 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   (`server_connection::shutdown` is never called), so its clients hear nothing until their
   idle timeout; a server cannot be restarted gracefully. Wanted: `serve`'s stop sends
   GOAWAY, lets the requests begun end within a bound, then closes each connection.
-- `if (!co_await out.write(std::string_view(line, static_cast<std::size_t>(n))))` breaks
-  4 a second time: `write_timeout` is armed again at each wait, so a client that takes a
-  little every few seconds holds its request, its task and its slot for as long as it
-  likes, and one address can hold every slot. Wanted: a bound on a response's whole time
-  and a limit of connections per address in `server_config`.
+- `const vtr::http3::server_config config{.server_name = "station"};` breaks 2:
+  `stall_timeout` and
+  `max_connections_per_address` are off unless set, so a first program that does not know
+  to set them lets a client that takes nothing hold its response and one address hold
+  every slot; set, a client that takes a little before each stall deadline is still
+  served for as long as it likes, which many addresses can do to every slot. Wanted:
+  defaults a server is safe with, and a bound on connections no request uses.

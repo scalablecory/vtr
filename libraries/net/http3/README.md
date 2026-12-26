@@ -98,7 +98,12 @@ argument names another `frame_allocator_source`; a refused frame: 503 at once, `
 the driver's and `serve`'s frames are the default pool's); each takes one response buffer
 from the responses pool (none free: 503 at once, `no_response_buffer`). A streaming write
 waits while the stream's queued output is over `write_window`, bounded by `write_timeout`
-(then the stream is reset). The pulled kinds (pulling, streaming, mixed) start at the
+(then the stream is reset). With `stall_timeout` set, a response whose queued octets QUIC
+takes none of for that long is reset (H3_REQUEST_CANCELLED, `stall_timeouts`), each octet
+taken restarting it, from one timer of the server's; with `max_connections_per_address`
+set, a connection one past it from an address whose handshakes have completed is closed
+at its own handshake's end (H3_EXCESSIVE_LOAD, `address_refusals`). The pulled kinds
+(pulling, streaming, mixed) start at the
 request's head; their body reader takes a 4096-octet piece buffer
 (`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
 further than that buffer, and waits for input at most `read_timeout` (408); a body past
@@ -141,7 +146,8 @@ handler's own frames beside it) and a session record per QUIC connection, both o
 heap.
 
 `server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout`
-30 s. Measured on the usage guide's first program (`examples/http3_first.cpp`, with
+30 s; `stall_timeout` and `max_connections_per_address` none (the web hosts set
+`stall_timeout` to HTTP/1.1's `write_timeout`). Measured on the usage guide's first program (`examples/http3_first.cpp`, with
 `tools/frames/frames.py list` and `sizeof`): a streaming request's task frame is 800 bytes
 with GCC 14 and each `response_stream::write` a frame of 272 bytes from the default frame
 pool; with Clang 20 the task's frame is 1744 bytes, the handler's and its writes' frames
@@ -150,9 +156,15 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
 
 ## Known hazards
 
-- **A slow client can hold its slot, and one address every slot.** Nothing bounds a
-  response's whole time or the connections from one address: a client that reads a
-  little every few seconds stays served. Open in phase 11 under the HTTP/3 item.
+- **Many addresses that each keep taking can hold every slot.** `stall_timeout` resets a
+  response that QUIC takes nothing of for that long, and `max_connections_per_address`
+  bounds one address's connections, each once configured (both are off by default); but a
+  client that takes a little before each stall deadline is served for as long as it
+  likes (a bound between writes, as nginx's `send_timeout`, so a long download is never
+  cut), and clients from as many addresses as there are slots, each doing so, hold them
+  all. A connection with no request open, kept alive by the client's PINGs, holds its
+  slot too: QUIC's idle timeout ends only a silent one. What QUIC's own stream buffer
+  holds of a response is not timed (it is bounded by the stream's size).
 - **A stop sends no GOAWAY.** Stopping the server ends its connections without a GOAWAY
   and without finishing the requests in flight. Open in phase 11 under the HTTP/3 item.
 
@@ -179,8 +191,9 @@ What each test checks is in `tests/README.md`.
 - `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.
-- `http3_server_bounds_test` (1 case, the same bench): a 503 the heap refuses releasing
-  its request.
+- `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing
+  its request, the stall deadline (reset at it, never for a client that keeps taking),
+  the connections per address (refused past it, a handshake never done not counted).
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

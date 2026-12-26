@@ -30,6 +30,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   head without `:status`, 100 as the final head) or reset the stream. The known hazard is
   removed (`http3_server_test`, "a streaming handler's status outside 200 to 599 is
   answered 500").
+- Added: `server_config::stall_timeout`, a response whose queued octets QUIC takes none of
+  for that long is reset (H3_REQUEST_CANCELLED), counted in `stall_timeouts`, each octet
+  taken restarting it (`server_connection::expire_stalled`, event_kind::stalled for a
+  claimed request; one server timer); and `server_config::max_connections_per_address`,
+  a connection one past it from one address closed at its handshake's end
+  (H3_EXCESSIVE_LOAD), counted in `address_refusals`, only handshakes done counted. Both
+  off by default. The test client's `read_budget` makes a slow or stalled client. Known
+  hazard narrowed: a slow client can hold its slot, and one address every slot, is now
+  that many addresses that each keep taking can hold every slot.
+  Usage guide: its frictions and the table of what a client gets say what is now.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

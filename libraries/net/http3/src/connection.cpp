@@ -248,7 +248,8 @@ bool server_connection::poll(event& out) noexcept {
     ready_tail_ = nullptr;
   s->ready = nullptr;
   if (s->claimed) { // listed again by drop_claimed, or by note_body
-    out = {s->gone ? event_kind::reset : event_kind::body, s->id};
+    out = {s->gone ? (s->stalled ? event_kind::stalled : event_kind::reset) : event_kind::body,
+           s->id};
     return true;
   }
   s->claimed = true;

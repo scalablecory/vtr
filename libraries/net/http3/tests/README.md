@@ -40,7 +40,17 @@ What each test checks; the README's Verification is the summary.
 - `http3_server_bounds_test`: a 503 at a request's start (its run record, response buffer
   or task frame refused; buffered and awaited) that the heap refuses to send, each take
   refused in turn, releasing the request: the heap back where it was after the stream's
-  end.
+  end. The stall deadline: a client that reads nothing has its response reset at the
+  deadline, not before it and not at a later event (queued after the handler ended, and
+  with the handler still writing, which is stopped), the connection serving on; a client
+  that takes half its window each second against a two-second deadline gets the whole
+  response, and with no deadline a ten-second stall is never cut; `valid` refuses a
+  negative one. The connections per address, over three QUIC slots: a second from the
+  same address (another port) closed at its handshake with H3_EXCESSIVE_LOAD and counted,
+  another address served beside it, the address served again once its first has gone,
+  also while the ended connection's handler still runs (its state held); a client whose
+  handshake never completed (its Initial, then silence) not counted. The stall case
+  measures the heap after a first exchange and finds it there again after the reset.
 - `http3_server_scenario.hpp`: the bench both server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 

@@ -356,17 +356,45 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         streaming handler's status outside 200 to 599 is answered 500": the guide's probe
         (`/42`, `/0`, `/100`) with 199 and 600, the two written forms, and 200 and 599
         served as set, none reset; the three mutants killed (`tests/mutations.json`).
-  - [ ] A client that takes a little of a response every few seconds holds its slot for
-        as long as it likes, and one address can hold every slot: no bound on a
-        response's whole time and no per-address limit (the guide's sceptic, 2026-12-25;
-        a README hazard; filed by the lead, also a 12m friction). Wanted: run-time
-        configured bounds, a response deadline and connections per address, each
-        answered at once when reached; HTTP/2's open item on a response held back by
-        its window is the same family.
+  - [x] A client that takes a little of a response every few seconds holds its slot for
+        as long as it likes, and one address can hold every slot (the guide's sceptic,
+        2026-12-25; a README hazard; filed by the lead, also a 12m friction). Landed:
+        `server_config::stall_timeout` (no default; the web hosts set it to HTTP/1.1's
+        `write_timeout`, as HTTP/2's `window_timeout`), a response whose queued octets
+        QUIC takes none of for that long reset with H3_REQUEST_CANCELLED and counted
+        (`stall_timeouts`), each octet taken restarting it (a bound between writes, as
+        nginx's `send_timeout`, chosen over a bound on the response's whole time, which
+        would cut a long download); and `max_connections_per_address` (no default), a
+        connection one past it from one address closed at its handshake's end with
+        H3_EXCESSIVE_LOAD and counted (`address_refusals`). Only connections whose
+        handshake completed count (RFC 9000 8.1: the address is then validated);
+        counting at the endpoint on Retry-validated Initials, the alternative, would
+        refuse earlier but needs quic's endpoint to know the application's limit.
+        `http3_server_bounds_test`: "reset at its stall deadline", "never cut by the
+        stall deadline", "valid refuses a negative stall deadline", "past its address's
+        limit is closed at its handshake", "does not count while its handler ends",
+        "a handshake never completed does not count against its address". The README
+        hazard narrows to many addresses that each keep taking.
+    - [ ] Many addresses that each take a little before every stall deadline still hold
+          every slot, and a connection with no request open kept alive by PINGs holds
+          its slot (QUIC's idle timeout ends only a silent one); what QUIC's own stream
+          buffer holds of a response is not timed. Wanted: a bound on a connection no
+          request uses, and a minimum rate if the owner wants one (nginx has none).
   - [ ] A stop sends no GOAWAY and does not drain the requests in flight (the guide,
         2026-12-25; a README hazard; filed by the lead). RFC 9114 5.2's level for a
         server's graceful shutdown is quoted before the fix; then GOAWAY with the last
         stream ID served, in-flight requests finished up to a bound, the rest refused.
+        RFC 9114 5.2, SHOULD: "Servers SHOULD send a GOAWAY frame when the closing of a
+        connection is known in advance, even if the advance notice is small"; "Requests
+        or pushes with the indicated identifier or greater are rejected ... by the sender
+        of the GOAWAY"; "Upon sending a GOAWAY frame, the endpoint SHOULD explicitly
+        cancel ... any requests ... that have identifiers greater than or equal to the
+        one indicated"; "Once all accepted requests and pushes have been processed, the
+        endpoint can permit the connection to become idle, or it MAY initiate an
+        immediate closure"; "An endpoint that completes a graceful shutdown SHOULD use the
+        H3_NO_ERROR error code when closing the connection." No MUST binds the server's
+        own shutdown (the MUSTs are on the identifiers: never greater than a previous
+        GOAWAY's, and none new from the receiver).
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

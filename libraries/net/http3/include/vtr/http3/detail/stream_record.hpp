@@ -51,7 +51,13 @@ struct server_connection::stream_record {
   // The peer reset the stream or stopped our sending while claimed: its response is dropped
   // (our side reset), and poll() reports it (event_kind::reset) once.
   bool gone = false;
+  // expire_stalled reset it (with `gone`): poll reports event_kind::stalled, not reset.
+  bool stalled = false;
   bool no_content = false; // respond_head's response carries no content (DATA dropped)
+  // The stall deadline (expire_stalled): octets of `out` QUIC has taken (flush_out), their
+  // count when the deadline last started, and the deadline ({}: none running).
+  std::uint64_t out_taken = 0, stall_mark = 0;
+  time::instant stall_until{};
   bool has_content_length = false;
   std::uint64_t content_length = 0;
   http::request_head head{};

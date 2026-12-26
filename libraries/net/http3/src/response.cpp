@@ -24,13 +24,19 @@ bool server_connection::queue(quic::stream_id id, detail::byte_queue& q,
   return false;
 }
 
-void server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
+std::size_t server_connection::flush(quic::stream_id id, detail::byte_queue& q, bool fin) noexcept {
   if (q.empty())
-    return;
+    return 0;
   const auto w = quic_->write(
       id, q.bytes(), fin ? io::write_option::flush_and_shutdown_write : io::write_option::flush);
-  if (w)
-    q.consume(*w);
+  if (!w)
+    return 0;
+  q.consume(*w);
+  return *w;
+}
+
+void server_connection::flush_out(stream_record& s) noexcept {
+  s.out_taken += flush(s.id, s.out, s.out_fin);
 }
 
 void server_connection::flush_all() noexcept {
@@ -42,7 +48,7 @@ void server_connection::flush_all() noexcept {
   for (stream_record* s = streams_; s != nullptr;) {
     stream_record* next = s->next;
     if (!s->out.empty()) {
-      flush(s->id, s->out, s->out_fin);
+      flush_out(*s);
       maybe_retire(*s);
     }
     s = next;
@@ -209,7 +215,7 @@ bool server_connection::encode_response(stream_record& s, std::uint16_t status,
     (void)s.out.append(body);
   s.out_fin = true;
   s.at = stream_record::phase::answered;
-  flush(s.id, s.out, true);
+  flush_out(s);
   return true;
 }
 
@@ -245,7 +251,7 @@ bool server_connection::respond_head(quic::stream_id stream, std::uint16_t statu
   } else {
     s->at = stream_record::phase::responding;
   }
-  flush(s->id, s->out, s->out_fin);
+  flush_out(*s);
   return true;
 }
 
@@ -271,7 +277,7 @@ bool server_connection::respond_data(quic::stream_id stream, std::span<const std
     s->at = stream_record::phase::answered;
   }
   if (!s->out.empty())
-    flush(s->id, s->out, s->out_fin);
+    flush_out(*s);
   else if (end)
     (void)quic_->write(s->id, {}, io::write_option::flush_and_shutdown_write);
   return true;
@@ -288,13 +294,47 @@ bool server_connection::respond_trailers(quic::stream_id stream,
     return false;
   s->out_fin = true;
   s->at = stream_record::phase::answered;
-  flush(s->id, s->out, true);
+  flush_out(*s);
   return true;
 }
 
 std::size_t server_connection::pending_output(quic::stream_id stream) const noexcept {
   const stream_record* s = find(stream);
   return s != nullptr ? s->out.size() : 0;
+}
+
+stall_sweep server_connection::expire_stalled(time::instant now, time::duration limit) noexcept {
+  stall_sweep sweep;
+  if (closed_)
+    return sweep;
+  for (stream_record* s = streams_; s != nullptr;) {
+    stream_record* const next = s->next;
+    if (s->kind != stream_record::role::request || s->out.empty() || s->gone) {
+      s->stall_until = {}; // nothing waits on QUIC: no deadline
+    } else if (s->stall_until == time::instant{} || s->out_taken != s->stall_mark) {
+      s->stall_mark = s->out_taken; // started, or restarted by progress
+      s->stall_until = now + limit;
+    } else if (now >= s->stall_until) {
+      ++sweep.expired;
+      if (!s->fin_read && !s->stopped) {
+        (void)quic_->stop_sending(s->id, code(error_code::request_cancelled));
+        s->stopped = true;
+      }
+      if (s->claimed) { // the caller's still: reset, kept until release()
+        s->stalled = true;
+        drop_claimed(*s);
+      } else {
+        (void)quic_->reset_stream(s->id, code(error_code::request_cancelled));
+        remove(s);
+      }
+      s = next;
+      continue;
+    }
+    if (s->stall_until != time::instant{} && s->stall_until < sweep.next)
+      sweep.next = s->stall_until;
+    s = next;
+  }
+  return sweep;
 }
 
 bool server_connection::response_ended(quic::stream_id stream) const noexcept {
