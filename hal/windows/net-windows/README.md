@@ -82,9 +82,9 @@ packets.
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; no IPv6, no sockets and another program's layer
   (**by injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_guide_test_runs` and `net_windows_guide_cost_runs`: two programs of
-  `net-linux`'s guide, from the same sources; the second gives the sizes on Windows
-  (`tests/guide_cost.out`).
+- `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
+  `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
+  the last gives the sizes on Windows (`tests/guide_cost.out`).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
   refusal from another computer.

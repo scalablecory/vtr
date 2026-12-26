@@ -16,6 +16,7 @@ enum class error : std::uint8_t {
   request_too_large, // its address and fields are over 8 KiB
   // The way there.
   no_such_name,
+  local_name, // one under .local, which nobody here answers
   names_silent,
   names_failed,
   nobody_answers,
@@ -47,7 +48,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 30> errors_of(error) noexcept {
+constexpr error_list<error, 31> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -57,6 +58,8 @@ constexpr error_list<error, 30> errors_of(error) noexcept {
                        "the client's own to write"},
            {request_too_large, "the address and the fields of the request are over 8 KiB"},
            {no_such_name, "there is no such name"},
+           {local_name, "names under .local are found on the local network, by mDNS, which was "
+                        "not asked"},
            {names_silent, "no name server answered"},
            {names_failed, "the name servers could not say, or none is set"},
            {nobody_answers, "nobody answers there"},
@@ -94,6 +97,7 @@ constexpr errc to_errc(error code) noexcept {
   case request_too_large:
     return errc::invalid_argument;
   case no_such_name:
+  case local_name:
   case no_authorities:
   case no_clock:
   case clock_not_set:

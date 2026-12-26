@@ -25,7 +25,7 @@ void raise_error(error code) {
   case errc::no_space:
     raise<out_of_space>(code);
   case errc::not_found:
-    if (code != error::no_such_name)
+    if (code != error::no_such_name && code != error::local_name)
       raise<state_conflict>(code);
     [[fallthrough]];
   default:
@@ -38,6 +38,7 @@ void raise_as_web_error(const failure& below) {
   using tls_error = tls::connect_error;
   constexpr std::pair<net_error, error> reaching[] = {
       {net_error::no_such_name, error::no_such_name},
+      {net_error::local_name, error::local_name},
       {net_error::names_silent, error::names_silent},
       {net_error::names_failed, error::names_failed},
       {net_error::nobody_answers, error::nobody_answers},

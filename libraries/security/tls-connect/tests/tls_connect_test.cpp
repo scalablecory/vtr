@@ -100,6 +100,7 @@ struct meeting {
   std::string_view host = "server.test";
   manner how = manner::echo;
   bool lookup_hangs = false;
+  dns::status lookup_ends = dns::status::ok;
   seen saw;
 
   using act = std::function<task<std::string>(net::system_network&, made_up_names&, std::uint16_t)>;
@@ -110,7 +111,7 @@ struct meeting {
     if (self.how == manner::absent)
       door.close();
     made_up_names names(net.loop(),
-                        {{std::string(self.host), loopback, dns::status::ok, self.lookup_hangs}});
+                        {{std::string(self.host), loopback, self.lookup_ends, self.lookup_hangs}});
     io::cancel_source over;
     if (self.how != manner::absent)
       net.loop().spawn(
@@ -304,6 +305,14 @@ TEST_CASE("tls connect: each thing that a server can do wrong has a text of its 
            "protocol_failure: it does not speak TLS 1.3, or none of the ciphers known here");
   CHECK_EQ(refusal(manner::refuses), "connection_failure: it refused the secure connection");
   CHECK_EQ(refusal(manner::absent), "connection_failure: nobody answers there");
+  // The steps before a connection have net::connect's texts.
+  meeting unknown;
+  unknown.host = "grinder.local";
+  unknown.lookup_ends = dns::status::local_name;
+  unknown.how = manner::absent;
+  CHECK_EQ(unknown.greeting(unknown.theirs.options()),
+           "connection_failure: names under .local are found on the local network, by mDNS, which "
+           "was not asked");
   // After the handshake: an answer without a goodbye is no whole one.
   meeting one;
   one.how = manner::cut;

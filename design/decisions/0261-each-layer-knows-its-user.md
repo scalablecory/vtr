@@ -85,9 +85,9 @@ Nearly all of it is the same everywhere: a ring, a clock, an executor, entropy, 
   (item 4) and options that all have defaults, except secrets on a machine that has no
   entropy source. It takes no buffer, clock, pool, arena or stats object.
 - **4. A network is one object** and the same calls everywhere: `net::system_network` on
-  Linux and Windows, `net::machine` on a computer without an operating system, the
-  simulated office in a test. A program is written once, over the concept `net::network`,
-  and `net::run` starts it. Opportunity A has the details.
+  Linux and Windows, `net::machine` on a computer without an operating system,
+  `net::testing::made_up_network` in a test. A program is written once, over the concept
+  `net::network`, and `net::run` starts it. Opportunity A has the details.
 - **5. Called like its siblings.** Two finished forms that do the same thing have the same
   calls, so what stands above takes either. A new one copies the calls of its sibling
   before it invents any.
@@ -139,7 +139,7 @@ of every program with a socket, and because the others stand on it.
 | B | `web::client`: a page or an API by its URL | a program that asks a web service |
 | C | `web::serve`: a web server in your own program | a program that wants a page or an API of its own |
 | D | `tls::connect`: a secure stream from a name | who speaks a protocol of their own, or mail, or MQTT |
-| E | `net::testing::office` with web servers in it | who tests any of these programs |
+| E | `net::testing::made_up_network` with servers in it | who tests any of these programs |
 | F | `ntp::time_keeper`: the right time, by name | a device without a clock, a logger |
 | G | names and neighbors (`mdns`) on Linux and Windows | a program that wants to be found |
 
@@ -149,7 +149,7 @@ It is built in slices, each with something to run at its end:
 |---|---|---|---|
 | 1 | on Linux: the network, its concept, and `web::client` for `http` and `https`, with as much of D as that needs | `trains`, and `fetch https://...`, both below | new: network, net-linux, tls-connect, web-client; and `uri`, which has the redirect rules. `uring`, `http` and `tls-stream` are called as they are |
 | 2 | the same on Windows | the same two sources | new: net-windows; `iocp` is the PC's |
-| 3 | E | `trains` against an expired certificate and a server that hangs | the PC's |
+| 3 | E | `trains` against an expired certificate and a server that hangs | new: network-testing; `simulation`'s streams get a cable and a limit, `dns` a status for `.local` |
 | 4 | C over plain HTTP; then `web::https{}` with a certificate of its own | the porch lamp in a browser | new: web-server |
 | 5 | `net::machine`, `platform::pc` | the fridge, booted in QEMU | `net-config` the PC's; `platform::pc` the Linux lead's |
 | 6 | F | the door's log; from here on, HTTPS on a board | a new component; the clock moves by 12i's A2, the Linux lead's |
@@ -211,12 +211,16 @@ int platform::app_main() noexcept {
 
 ```cpp
 // In a test, where an hour takes a moment.
-net::testing::office office;
-auto& lab = office.add_web_server("lab.example");
-office.start([&](auto& net) { return report(net, inside); });
-office.run_for(1_h);
+net::testing::made_up_network net;
+web::testing::server lab(net, "http://lab.example");
+lab.answer("/fridges/3", "");
+net::run(net, [&](auto& net) { return report_for(net, inside, 1_h); });
 assert(lab.requests("/fridges/3") == 60);
 ```
+
+`report_for` gives `report` a token and stops it with `io::within`, as `net-linux`'s guide
+does with the program that watches a thermometer. A program that nobody can stop never
+ends, on a made-up network as on a real one.
 
 - **What the object is.** `net::system_network` holds a ring or a completion port, the
   executor and the system's entropy, and nothing else. It has `loop()`,
@@ -484,23 +488,38 @@ answers a web request.
 
 ```cpp
 int main() {
-  net::testing::office office;
-  auto& trains = office.add_web_server("trains.example", net::testing::https);
-  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
   const auto ask = [](auto& net) { return show_trains(net, "Utrecht"); };
+  net::testing::made_up_network net;
+  web::testing::server trains(net, "https://trains.example");
+  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
+  net::run(net, ask); //   4 min  Leiden
 
-  office.run(ask);              //   4 min  Leiden
   trains.certificate_expired(); // a Sunday morning
-  office.expect_failure(ask, web::error::certificate_expired);
-  trains.hang_after(10);        // ten bytes of the answer, then nothing
-  office.expect_failure(ask, web::error::timed_out);
+  net::testing::expect_failure(net, ask, web::error::certificate_expired);
+
+  trains.works_again();
+  trains.hang_after(10); // ten bytes of the answer, then nothing
+  net::testing::expect_failure(net, ask, web::error::timed_out);
 }
 ```
 
-- **What it knows:** the bad days that real servers have, and an authority that the
-  office's network trusts and nobody else.
-- **Memory:** a test's only. The web server is no part of `net-config-testing`, so that a
-  test of DHCP links no TLS.
+- **What it knows:** the bad days that real servers have, and an authority that this
+  network trusts and nobody else. No check is left out of the client for it.
+- **It is not the office.** An earlier draft put the servers into
+  `net::testing::office`. That one is for who builds on the native stack: a machine that
+  asks for its address, on a cable with routers. A program over `net::run` does not see
+  any of it, would compile and link the whole stack for its test, and could not connect to
+  itself. So `network-testing` is a component of its own, over the simulator's streams; it
+  passes the contract suite of the systems' networks. The office becomes a `net::network`
+  with slice 5's `net::machine`.
+- **A program that waits for what never comes** ends the test program with a panic that
+  says what each server is at. It is certain: no timer is armed and nothing is on its way,
+  so nothing can wake it. It is no exception, which one test could catch, because the
+  tasks that it spawned are known to nobody, and a scope, a lock or an event panics when
+  it is destroyed with somebody waiting in it.
+- **Servers that are no web server** play a list of steps: say, hear, wait, drip, hang up,
+  reset, pull the cable.
+- **Memory:** a test's only. A test of DHCP links none of it, and no TLS.
 - **Not twice:** 12i's B2 tests a server's own routes; this is for a client.
 
 ### F. The right time, by name
@@ -741,4 +760,8 @@ form that has to reach into `detail/`.
   inside the program (`libraries/net/web-client/tests/web_client_small_web_windows.cpp`),
   and both networks pass one contract suite. Partial: an https site whose authority Windows has not
   loaded yet is refused there, as `https://example.com/` was on one PC on 2026-12-26.
+- Slice 3: E's program is `libraries/net/web-client/examples/trains_test.cpp`, and an hour
+  passes in `hal/linux/net-linux/examples/thermometer_test.cpp`; both run on Linux and
+  Windows. Partial: UDP to other machines is lost, a server over TLS is a web server or
+  none, and `tls-connect`'s own test keeps its server.
 - The pages linked under "Outside vtr".

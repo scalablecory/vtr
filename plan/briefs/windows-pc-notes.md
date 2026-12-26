@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A network for tests** (2026-12-26, decision 0261's slice 3,
+  `libraries/net/network-testing`). `net::testing::made_up_network` is a `net::network` with
+  names, a clock, servers with bad days and a cable to pull out; `trains` is tested on it in
+  7 ms, certificates and time-outs included. In your files: `web/fetch.hpp` has a forced
+  `case` for `dns::connect_status::local_name`, and answers as before. In `simulation`, streams
+  can have a limit (`stream_config::capacity`) and run through a `sim::cable`; the default is
+  as it was. What it lacks: `exec::executor` keeps no list of its frames, so a program that
+  waits for ever ends a test program with a panic and not with an exception.
 - **More guides begin with a program that meets something real** (2026-12-26, 12l): `mdns`
   with Avahi, `linklocal` and `ip` with Linux over a TAP or TUN device, the sound libraries
   with a WAV file. `tools/netns/example_net.py` shows a session under `sudo` too. New in `ip`:

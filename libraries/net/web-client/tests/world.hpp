@@ -210,7 +210,8 @@ private:
                                     {"a.wild.test", loopback},
                                     {"::1", loopback},
                                     {"silent.example", {}, dns::status::timed_out},
-                                    {"broken.example", {}, dns::status::server_failure}});
+                                    {"broken.example", {}, dns::status::server_failure},
+                                    {"grinder.local", {}, dns::status::local_name}});
     io::cancel_source over;
     on.loop().spawn(open(w, door, false, over.token()));
     on.loop().spawn(open(w, safe_door, true, over.token()));
