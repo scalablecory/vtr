@@ -2772,6 +2772,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N89.** `tools/browser/look.py` types text into a field (a word `type=SELECTOR=TEXT`);
+  the page tests' runner shows what differs from an expected text and writes the new one
+  when asked (`--accept`); the hook on shell edits lets a relative path under a checkout's
+  build folder through, as its message says. (From the self-review of the website's
+  routes, 2026-12-25.)
 - [ ] **N88.** `tools/netns/example_net.py` types an example's session, the commands of its
   `.out` file, into a shell on a pseudo-terminal and compares: `nc -ul ... &` passed in the
   driver and stops for a person. And `commit_checks.py` asks about tracked files that a

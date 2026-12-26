@@ -105,6 +105,10 @@ web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
   return web::not_found();
 }
 
+std::span<const item> list(store& db) {
+  return {db.items, db.count};
+}
+
 web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted) {
   if (db.count == 8)
     return web::insufficient_storage();
@@ -156,6 +160,7 @@ using api = web::routes<
   web::get<"/theme.css", theme>,
   web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
+  web::get<"/items", list>,
   web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
@@ -315,14 +320,18 @@ else is a compile error, so the type is the handler's documentation. An `item` i
 answered as `application/json` (`{"id":1,"name":"serve"}`), written straight into the
 response's buffer.
 
-**`add`** takes a request body. An `item` parameter on a `POST` route is read from the
-body as JSON, and `add` runs only with a whole, valid item. A body of another media type
-is answered `415 Unsupported Media Type`, and one that is not an `item`, `400 Bad
-Request` with an RFC 9457 problem naming the first bad member as a JSON pointer:
+**`list`** answers `GET /items` with every item, as a JSON array. The span points into
+the store: nothing is copied before the array is written into the response's buffer.
+
+**`add`** answers the same path when the method is `POST`, and takes a request body. An
+`item` parameter on a `POST` route is read from the body as JSON, and `add` runs only with
+a whole, valid item. A body of another media type is answered
+`415 Unsupported Media Type`, and one that is not an `item`, `400 Bad Request` with an RFC
+9457 problem naming the first bad member as a JSON pointer:
 `{"title":"Bad Request","status":400,"detail":"value of the wrong type","pointer":"/name"}`.
-A body larger than the server takes is `413 Content Too Large`. `add` answers `201
-Created` with the item and its new id, or `507 Insufficient Storage` once the store is
-full.
+A body larger than the server takes is `413 Content Too Large`. `add` answers
+`201 Created` with the item and its new id, or `507 Insufficient Storage` once the store
+is full.
 
 **`now`** reads the time from the clock that `web::ntp` disciplines. Each reading says
 where its time comes from, as a value a handler can branch on: on a machine with a

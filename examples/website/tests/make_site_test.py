@@ -130,6 +130,11 @@ class FromTheTree(unittest.TestCase):
         self.assertEqual((len(ways), len(ends)), (1, 1))
         self.assertIn('no rights are granted', ends.pop())
 
+    def test_the_error_page_is_what_the_image_sent_in_a_frame_without_scripts(self):
+        sent = make_site.ROOT / make_site.DOCS / 'error-page-fail.html'
+        self.assertTrue((self.out / 'failure.html').read_bytes() == sent.read_bytes())
+        self.assertRegex(self.page, r'<iframe src="failure.html" [^>]*\bsandbox title="')
+
     def test_the_studio_has_a_way_back_in_the_site_alone(self):
         self.assertEqual((self.out / 'theme-studio/index.html').read_text(),
                          '<header>\n  <h1><a href="../">vtr</a> Theme studio</h1>\n')
@@ -209,6 +214,41 @@ class Refusals(unittest.TestCase):
     def test_the_pieces_of_a_bar(self):
         pieces = re.findall(r'x="([\d.]+)" width="([\d.]+)"', make_site.bar([10, 30, 0.1], 50))
         self.assertEqual(pieces, [('0.00', '19.60'), ('20.00', '59.60'), ('80.00', '0.20')])
+
+
+class Routes(unittest.TestCase):
+    def values(self, *routes):
+        return make_site.routes.values(
+            '\nitem find(store& db, std::uint32_t id) {}\nitem named(std::string_view id) {}\n'
+            'using api = web::routes<\n%s\n>;\n' % ',\n'.join(routes))
+
+    def test_routes_that_two_characters_tell_apart(self):
+        # As web_table_steps_test has it of the compiler: "3,4" for each.
+        told = make_site.routes.told_apart(['/k/aa', '/k/ab', '/k/ba', '/k/bb'])
+        self.assertEqual(told, dict.fromkeys(['/k/aa', '/k/ab', '/k/ba', '/k/bb'], [3, 4]))
+
+    def test_a_comma_and_a_bracket_inside_of_a_string(self):
+        page = self.values('web::get<"/ntp", now, web::accepts<"a>,b">>',
+                           'web::get<"/ntp", page, web::accepts<"c">>',
+                           'web::get<"/i/{id}", find, web::accepts<"d<">>')
+        self.assertEqual(page['route_count'], '3')
+        self.assertIn('<b>now</b> <small><i>a&gt;,b</i></small>', page['lengths'])
+        self.assertIn('<b>find</b> <small>d&lt;</small>', page['lengths'])
+        self.assertIn('<li>the whole path matches: <b>a&gt;,b</b> is answered by '
+                      '<code>now</code>, <b>c</b> by <code>page</code></li>', page['steps'])
+
+    def test_a_table_that_the_section_cannot_show(self):
+        ntp, find = 'web::get<"/ntp", now>, web::post<"/ntp", set>', 'web::get<"/i/{id}", find>'
+        self.values(ntp, find)
+        for routes, why in (((ntp, find, 'web::socket<"/s", s>'), 'kind of route .*socket'),
+                            ((ntp, 'web::get<"/i/{id}", named>'), 'named: a kind of capture'),
+                            ((ntp,), 'no route of hello.cpp has a capture'),
+                            ((find,), 'no route /ntp'),
+                            ((ntp, find, 'web::get<"/ntp", page>', 'web::post<"/ntp", set>'),
+                             '/ntp: routes that neither the method nor the type alone'),
+                            (('web::get<"/ntp", now>', find), '/ntp has one route')):
+            with self.subTest(why), self.assertRaisesRegex(Stale, why):
+                self.values(*routes)
 
 
 class Pictures(unittest.TestCase):

@@ -69,7 +69,8 @@ and refuses a change with neither).
   saw the earlier state would not have thought it (the owner, 2026-12-25).
 - A decision is cited by number, without its status (`plan/rules.md`, "Library
   obligations").
-- First benchmark numbers with the machine and its load.
+- First benchmark numbers with the machine and its load, and the command that gives them,
+  which runs from a checkout.
 
 ## CHANGELOG
 

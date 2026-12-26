@@ -232,6 +232,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   predicates, negotiation; the state of a match.
 - `include/vtr/web/testing/match_cases.hpp`: tables and paths for the matcher, with the
   route and captures each gives, for its hosted test and its image's.
+- `include/vtr/web/testing/table_steps.hpp`: how a table's routes are told apart, read
+  from the tree that the compiler made, for a test or a picture.
 - `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters, then calling
   its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
@@ -409,10 +411,11 @@ in this component.
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Matching, captures, escapes, refusals and `Allow` (40 cases of `web_test`); the matcher
   by itself, its reads within the path, a table's overlaps against all pairs of random
-  ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference
-  (1 case of `web_match_tables_test`), its paths in an image, 32-bit ones too
-  (`web_match_qemu`), and 200 routes at Clang's default limit (`web_large_table_test`);
-  bindings (24 cases of `web_bind_test`); predicates and negotiation (20 cases of
+  ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
+  case of `web_match_tables_test`), its paths in an image, 32-bit ones too
+  (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (24
+  cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of
@@ -462,9 +465,9 @@ threads, under WSL2, not pinned), under the measurement lock (1-minute load 0.90
 | Before | 49.7 | 49.6 | 1.00 | 40.0 | 1.24 |
 
 The hand-written twins did not change, so their 3 to 4% is what two runs differ by.
-Finding a route alone takes 9.4 ns on hello-web's 18 routes (18.9 before) and 32.0 on 200
-(61.3 before), hits in unpredictable order; the other tables, GCC and other kinds of path
-are in decision 0259.
+Finding a route alone takes 9.4 ns on hello-web's 19 routes (18.9 before, on 18) and 32.0
+on 200 (61.3 before), hits in unpredictable order; the other tables, GCC and other kinds
+of path are in decision 0259.
 
 GCC's wall time is not measured: linux-gcc is a debug preset.
 
