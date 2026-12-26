@@ -30,11 +30,11 @@ API:
 - `vtr/audio_meter/frame_peak.hpp`: `frame_peak`, the same peak frame by frame, for a
   limiter.
 
-Examples: `examples/meter_first.cpp` (a bad recording measured),
-`examples/meter_match.cpp` (two songs made equally loud), `examples/meter_live.cpp`
-(loudness while it plays), `examples/meter_bars.cpp` (a level meter in the terminal),
-`examples/meter_refused.cpp` (sounds without a loudness), `examples/meter_picture.cpp`
-(the guide's picture).
+Examples: `examples/meter_file.cpp` (a WAV file measured), `examples/meter_faults.cpp`
+(two channels with a fault each), `examples/meter_match.cpp` (two songs made equally
+loud), `examples/meter_live.cpp` (loudness while it plays), `examples/meter_bars.cpp` (a
+level meter in the terminal), `examples/meter_refused.cpp` (sounds without a loudness),
+`examples/meter_picture.cpp` (the guide's picture).
 
 Untrusted input: samples of any bits; fuzzed by `audio_meter_fuzz`.
 Footprint gate: `audio-meter_footprint`.

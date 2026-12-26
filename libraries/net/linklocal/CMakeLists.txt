@@ -9,7 +9,15 @@ vtr_test(NAME linklocal_stack_test SOURCES tests/linklocal_stack.cpp tests/linkl
          DEPS linklocal netstack executor simulation TIMEOUT 60)
 vtr_example(NAME linklocal_example SOURCES examples/linklocal_example.cpp DEPS linklocal
             OUTPUT examples/linklocal_example.out FOOTPRINT linklocal)
-foreach(example linklocal_first linklocal_neighbors linklocal_cost)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device
+  vtr_example(NAME linklocal_first SOURCES examples/linklocal_first.cpp examples/tap_machine.hpp
+              DEPS linklocal netstack executor uring random-linux
+              OUTPUT examples/linklocal_first.out DRIVER examples/linklocal_first.py)
+  if(TEST linklocal_first_runs) # tools/netns/example_net.py skips it where Linux gives no such
+    set_tests_properties(linklocal_first_runs PROPERTIES SKIP_RETURN_CODE 77) # network
+  endif()
+endif()
+foreach(example linklocal_workshop linklocal_neighbors linklocal_cost)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/workshop.hpp
               DEPS linklocal dhcp netstack executor simulation OUTPUT examples/${example}.out)
 endforeach()

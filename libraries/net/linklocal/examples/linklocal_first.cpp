@@ -1,25 +1,34 @@
-// A machine and a laptop on one cable, with no router and no server: the machine gives itself
-// an address, and the laptop reaches it. The network exists only in this program.
-#include "workshop.hpp"
+// A machine that nobody gives an address takes one that is free, and has it until Ctrl-C. The
+// others on its cable are Linux, at the other end of the TAP device tap0.
+#include "tap_machine.hpp"
 
 #include <cstdio>
-#include <vtr/exec/when_all.hpp>
 #include <vtr/linklocal/agent.hpp>
 #include <vtr/linklocal/arp.hpp>
-#include <vtr/net/device.hpp>
 #include <vtr/net/host_adapters.hpp>
 
 namespace io = vtr::io;
 namespace linklocal = vtr::linklocal;
 
-namespace {
+void tell(const char* what, io::ipv4_address address) {
+  std::printf("%s %s\n", what, io::text(address).c_str());
+  std::fflush(stdout);
+}
 
-using agent = linklocal::agent<vtr::exec::executor, vtr::net::link_local_host_adapter>;
+// Gives each address to the stack, and tells of it.
+struct telling_host : vtr::net::link_local_host_adapter {
+  using link_local_host_adapter::link_local_host_adapter;
+  void bind(io::ipv4_address address) noexcept {
+    link_local_host_adapter::bind(address);
+    tell("this machine is", address);
+  }
+};
+using agent = linklocal::agent<vtr::exec::executor, telling_host>;
 
 template <class Card>
-vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
-                             vtr::random::key secret, io::cancel_token stop) {
-  vtr::net::link_local_host_adapter host(machine);
+vtr::task<int> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::executor& loop,
+                            vtr::random::key secret, io::cancel_token stop) {
+  telling_host host(machine);
   agent own_address(loop, host, {.seed = secret, .mac = machine.mac()});
 
   // When another machine takes the address, choose another one.
@@ -30,29 +39,15 @@ vtr::task<void> machine_life(vtr::net::stack& machine, Card& card, vtr::exec::ex
 
   co_await own_address.run(stop); // and your program beside it, in a vtr::exec::when_all
   machine.set_address_lost_hook(nullptr, nullptr);
+  co_return 0;
 }
-
-vtr::task<void> somebody(workshop& w, io::cancel_source& stop) {
-  while (w.machine.interface().address.is_any())
-    co_await w.loop.sleep_for(vtr::time::milliseconds(100));
-  char text[16] = {};
-  io::format(w.machine.interface().address, text);
-  std::printf("%4.1f s: the machine is %s\n", w.seconds(), text);
-  const bool reached = co_await w.laptop_reaches_machine();
-  std::printf("%4.1f s: the laptop %s it\n", w.seconds(), reached ? "reaches" : "does not reach");
-  stop.request_cancel();
-}
-
-vtr::task<void> both(workshop& w) {
-  io::cancel_source stop;
-  co_await vtr::exec::when_all(
-      stop, machine_life(w.machine, w.card, w.loop, vtr::random::key{1, 2}, stop.token()),
-      somebody(w, stop));
-}
-
-} // namespace
 
 int main() {
-  workshop w;
-  return w.run(both(w)) ? 0 : 1;
+  constexpr io::mac_address mac{{0x02, 0x00, 0x00, 0x00, 0x00, 0x02}};
+  tap_machine machine("tap0", mac);
+  tell("this machine asks for", linklocal::first_candidate(mac));
+  io::cancel_source stop;
+  return machine.run(
+      machine_life(machine.net, machine.card, machine.loop, tap_machine::secret(), stop.token()),
+      stop);
 }

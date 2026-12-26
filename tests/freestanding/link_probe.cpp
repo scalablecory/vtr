@@ -68,6 +68,7 @@
 #include <vtr/io/stream_util.hpp>
 #include <vtr/io/timer.hpp>
 #include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/pieces.hpp>
 #include <vtr/ip/reassembler.hpp>
 #include <vtr/mdns/browse.hpp>
 #include <vtr/mdns/responder.hpp>
@@ -177,9 +178,13 @@ int network_calls() {
       !ethernet::write_frame(frame, {way.mac, mine, ethernet::type_ipv4}, *packet))
     return 24;
   static ip::reassembler<1, 256> pieces;
-  const auto outer = ip::parse(*packet, ip::verify::yes);
-  const auto whole = outer ? pieces.add(*outer, now) : std::nullopt;
-  if (!whole || !udp::parse(*whole, ip::verify::yes))
+  bool heard = false;
+  for (const std::span<std::byte> piece : ip::pieces_of(*packet, 1500, 1)) {
+    const auto outer = ip::parse(piece, ip::verify::yes);
+    const auto whole = outer ? pieces.add(*outer, now) : std::nullopt;
+    heard = whole && udp::parse(*whole, ip::verify::yes);
+  }
+  if (!heard)
     return 25;
   static std::array<std::byte, 256> buffers;
   static tcp::limited_connection connection;

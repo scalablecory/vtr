@@ -20,9 +20,10 @@ anything. It knows no sounds, files or effects; `audio` puts it into a chain.
 API: `vtr/signal_resample/resampler.hpp` (`resampler`, `progress`, `refused`),
 `vtr/signal_resample/error.hpp` (`error`, `describe`).
 
-Examples: `examples/resample_first.cpp` (a microphone for a speech recognizer),
-`examples/resample_card.cpp` (a sound card that asks), `examples/resample_refused.cpp` (rates
-that somebody typed), `examples/resample_picture.cpp` (the guide's picture).
+Examples: `examples/resample_file.cpp` (a WAV file at another rate),
+`examples/resample_whistle.cpp` (a microphone for a speech recognizer),
+`examples/resample_card.cpp` (a sound card that asks), `examples/resample_refused.cpp`
+(rates that somebody typed), `examples/resample_picture.cpp` (the guide's picture).
 
 Untrusted input: samples, and rates from a file; fuzzed by `signal_resample_fuzz`.
 Footprint gate: `signal-resample_footprint`.

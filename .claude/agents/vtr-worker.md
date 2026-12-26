@@ -269,7 +269,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
   what reads a stranger's bytes, a client too) ask the lead for a fresh reader when the
   first tests are green, before mutants, documents and gates; the fixes of findings about
-  lifetimes get a second look by the same reader. For a fast path that may answer before the full one, give the
+  lifetimes get a second look by the same reader. A finding that loses a user's data or
+  hides a failure is repaired in the batch, however low the reader ranked it. For a fast path that may answer before the full one, give the
   reader the list of what may come first, with the test of each.
 - What a design says no stranger can do, and the state that a user's computer is most often
   in (sound plays, a call is on), are tried in the first round that runs at all, with a

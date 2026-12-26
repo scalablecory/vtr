@@ -104,6 +104,10 @@ the one that a real caller has over the one that shows a feature.
 - A call that erases or overwrites stands behind a person's decision, never behind an error:
   `fat`'s log once formatted any card that it could not mount. Run it on a medium that
   another system wrote, on a full one, and with a read that fails once.
+- An example that takes a file never overwrites its input (`std::filesystem::equivalent`,
+  before it opens anything), tells what it cut or left out, and returns non-zero when it
+  failed. Before its guide is written, run it with no file, a directory, an empty file, half
+  a file, a missing one, and the same file under both names.
 - For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
   read is not a missing file, and a pause meant for one failure may serve all. The same for
   each `(void)` and each result dropped: what does it say when something is wrong?
@@ -234,6 +238,10 @@ and wrong. The second reads it against the code:
 > it, what clears it, and what happens when it is already set. In the examples: a refusal
 > ignored, a wait without an end. Findings in order of harm, each with the sentence, the
 > code against it and the right wording.
+
+Give the second reader a list of odd inputs to try as well. In a batch, both readers start on
+a commit after the first program of its kind, not after the last, and their files stay as
+they are until they answer.
 
 The newcomer gets nothing but the guide's path and one of its tasks changed a little:
 
