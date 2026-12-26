@@ -108,8 +108,8 @@ its limit and returns the part that it filled. All writers here do so, and refus
 that is too small.
 
 A ping with more than 1472 bytes of data (`ping -s 2000`) gets no answer: it comes in
-pieces, which `parse_echo` refuses. You can [put them together](#put-the-pieces-together),
-but the answer would have to be cut as well, and this library does not cut packets.
+pieces, which `parse_echo` refuses. [The next program](#packets-in-pieces) puts them
+together, and cuts its answer.
 
 On a board, the packets come from a network driver in place of the file. An Ethernet port
 gives frames, with a packet in each: [ethernet](../ethernet/USAGE.md#answer-a-ping) has
@@ -217,11 +217,99 @@ router says 0 (`icmp::plateau_below(error->quoted_length)` is the usual guess th
 stranger can say anything, so take only what is smaller than what you sent, and nothing
 below 68. Some routers drop such a packet and say nothing at all.
 
-## Put the pieces together
+## Packets in pieces
 
-A packet that does not fit a link is cut into pieces, which come in any order, twice, or
-not all. Give each packet that comes in to a `reassembler`, cut or not, and go on with what
-comes back:
+A packet that does not fit a link is cut, and its pieces come in any order, twice, or not
+all. This one answers pings of any size. What comes in goes through a `reassembler`, cut
+or not, which gives back whole packets:
+
+<!-- example: examples/ip_ping_large.cpp#answer -->
+```cpp
+// Up to four packets at a time whose pieces have not all come, each of any size.
+ip::reassembler<4, 65515> incoming;
+
+// Writes the answer into `room` if `packet` is a ping of our address, or the piece that makes one
+// whole. Empty: there is nothing to answer, or not yet.
+std::span<std::byte> answer_ping(std::span<const std::byte> packet, std::span<std::byte> room) {
+  const auto outer = ip::parse(packet, ip::verify::yes);
+  if (!outer || outer->h.destination != net.address || !net.can_answer(outer->h.source))
+    return {};
+  const auto whole = incoming.add(*outer, now());
+  if (!whole)
+    return {};
+  const auto ping = ip::parse_echo(*whole, ip::verify::yes);
+  if (!ping || !ping->request)
+    return {};
+  const auto answer = ip::write_echo(room, ip::reply_to(*ping), net.address, whole->h.source);
+  return answer.value_or(std::span<std::byte>{}); // the room is as large as any packet
+}
+```
+
+What goes out goes through `pieces_of`. It is a loop over the pieces of a packet, here for
+a device that takes 1500 bytes at a time:
+
+<!-- example: examples/ip_ping_large.cpp#loop -->
+```cpp
+constexpr std::size_t mtu = 1500; // what tun0 takes at a time
+// The number of the next packet that is cut. Who guesses it can slip in a piece of their own.
+auto id = static_cast<std::uint16_t>(std::random_device{}());
+
+static std::array<std::byte, 65535> room;
+for (ssize_t size; (size = read(wire, room.data(), room.size())) > 0;) {
+  const auto packet = std::span(room).first(static_cast<std::size_t>(size));
+  for (const std::span<std::byte> piece : ip::pieces_of(answer_ping(packet, room), mtu, id++))
+    if (write(wire, piece.data(), piece.size()) < 0)
+      std::perror("a piece is lost");
+}
+```
+
+<!-- output: examples/ip_ping_large.out -->
+```text
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./ip_ping_large &
+192.0.2.2 answers pings of any size
+# ping -c 2 -i 0.2 -s 4000 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 4000(4028) bytes of data.
+4008 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+4008 bytes from 192.0.2.2: icmp_seq=2 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms
+# ping -c 1 -s 8000 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 8000(8028) bytes of data.
+8008 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms
+```
+
+An answer that fits is its own only piece, unchanged, and an empty one has none, so the
+loop needs no case for either.
+
+`pieces_of` copies nothing and takes no memory. Each piece lies in the packet itself, and
+its header is written over the end of the piece before. So send a piece before the loop
+goes on: `write` has copied it when it returns. A call that only begins to send, as with a
+network card's ring or `io_uring`, still needs the bytes when the loop writes over them;
+there, copy each piece first.
+
+The number, `id`, is how the other end knows which pieces belong together. Two packets on
+their way to one machine with the same number are mixed up, and a stranger who guesses the
+number can slip in a piece. So the first is random, and the next one counts on.
+
+Cut only what you have written. `pieces_of` clears "don't fragment", which every packet
+from this library's writers has. That is yours to decide, and never a router's. A packet
+with options, or one that is a piece already, is a mistake of the program, and it panics.
+IPv6 packets are not cut by this library.
+
+Send less at once where you have the choice: when one piece is lost, the whole packet is.
+
+The rest of this section is about the pieces that come in. Here they come in an order that
+a network seldom shows:
 
 <!-- example: examples/ip_pieces.cpp#reassembler -->
 ```cpp
@@ -265,10 +353,11 @@ pieces, so the one that was never cut is not among them.
 
 What costs something here is not the pieces but the waiting. The reassembler has all its
 memory inside itself, here four times 4096 bytes and about 180 more for each, and
-allocates nothing. A stranger can send first pieces only, and each holds a place. So when
-all are taken, a sender who has half of them loses his own oldest, and else the oldest of
-all goes. A stranger who writes many source addresses still pushes out the others. Take
-pieces only if you must.
+allocates nothing. The one that answered pings of any size holds 262 KB, so it is a global
+and not on the stack. A stranger can send first pieces only, and each holds a place. So
+when all are taken, a sender who has half of them loses his own oldest, and else the
+oldest of all goes. A stranger who writes many source addresses still pushes out the
+others. Take pieces only if you must.
 
 A piece that would write over other data spoils its packet, and what still comes of it is
 thrown away: programs that took such pieces have been tricked into seeing another packet
@@ -379,9 +468,10 @@ and `ethernet`, and `ip::describe(error)` is its text.
 so is one with odd options. `parse_echo`, `carried_by`, `udp::parse` and `tcp::parse` refuse
 both. Go through one of them and never through `payload` directly.
 
-Underneath are the functions that write one header, `ip::write`, `v6::write`, `icmp::seal`.
-They check nothing: they need room for what they write, and believe `total_length`. You
-need them only for what no whole-packet function covers, as pieces of your own.
+Underneath are the functions that write one header, `ip::write`, `v6::write`,
+`icmp::seal`. They check nothing: they need room for what they write, and believe
+`total_length`. You need them only for what no whole-packet function covers, as a header
+with options.
 
 ## Testing your program
 
@@ -398,12 +488,12 @@ need them.
 
 Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Answer pings, trace a way, or read what a tunnel brings. A test has Linux's own `ping` ask
-the first program on this page; the other examples meet only packets that this library
-wrote. The network stack of this repository uses the parsers and writers of single headers
-underneath, in images that serve web pages; the functions for whole packets and the
-`reassembler` have their own tests, and no image uses them yet. It does not cut packets
-into pieces for you, and it does not route.
+Answer pings, trace a way, or read what a tunnel brings. Tests have Linux's own `ping` ask
+the first two programs on this page; the other examples meet only packets that this
+library wrote. The network stack of this repository uses the parsers and writers of single
+headers underneath, in images that serve web pages; the functions for whole packets and
+the `reassembler` have their own tests, and no image uses them yet. It does not cut IPv6
+packets into pieces for you, and it does not route.
 
 - Held by the release check: `vtr/ip/ipv4.hpp interface_config`.
 - Held by the release check: `tests/ipv6_test.cpp`.

@@ -219,9 +219,11 @@ parts of the same area, each closed as a batch.
         nobody at first: it asks with 42 bytes on a TAP device, and the example wrote its
         answer of 60 into the part that was read. `ethernet_ping` joins both halves, a
         machine that Linux finds and pings.
-    - [ ] `ip_ping` answers no ping of more than 1472 bytes of data, which comes in
-          pieces; the guide says so. With a `reassembler` it would, and the answer has to
-          be cut, for which `ip` has no whole-packet function.
+    - [x] Pings of more than 1472 bytes of data, which come in pieces: `ip_ping_large`,
+          the guide's second program, answers up to 65,507 with a `reassembler` and the
+          new `ip::pieces_of`, which cuts an IPv4 packet in place. The first stays short.
+      - [ ] IPv6 packets are not cut: the first piece needs 8 bytes more in front than the
+            packet has, for the fragment header, so it cannot be done in place alone.
   - [x] `topology`: this machine, as `topology-linux`'s `discover.cpp` does; the machines that
         are written down moved to "Testing your program".
     - [ ] On Windows nothing fills a `machine`: it needs a `topology-windows`

@@ -214,7 +214,7 @@ of [ip](../ip/USAGE.md):
 | `ip::error` | What it is |
 |---|---|
 | `other_protocol` | not a datagram |
-| `fragment` | a piece of one: [put it together](../ip/USAGE.md#put-the-pieces-together) first |
+| `fragment` | a piece of one: [put it together](../ip/USAGE.md#packets-in-pieces) first |
 | `truncated`, `bad_length` | shorter than its header, or than the header says |
 | `bad_checksum` | damaged on the way. Also a sender who left the sum to a device that never made it, as happens between programs on one machine |
 
