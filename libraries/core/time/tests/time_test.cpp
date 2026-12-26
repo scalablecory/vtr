@@ -218,6 +218,27 @@ TEST_CASE("time: clock_ref reads the clock it refers to, once per call") {
   static_assert(std::is_trivially_copyable_v<clock_ref>);
 }
 
+namespace {
+struct fixed_clock { // one that is read without being changed
+  instant now() const noexcept { return instant{3}; }
+};
+instant read(clock_ref clock) { return clock.now(); }
+template <class C>
+concept taken_as_a_clock = requires(C&& c) { read(static_cast<C &&>(c)); };
+} // namespace
+TEST_CASE("time: a function that takes a clock_ref takes the clock as it is, but no temporary") {
+  counting_clock c;
+  c.t = 5;
+  CHECK(read(c) == instant{5});
+  const fixed_clock fixed;
+  CHECK(read(fixed) == instant{3});
+  CHECK(read(clock_ref(c)) == instant{5}); // a clock_ref may be one: it is copied
+  CHECK((taken_as_a_clock<counting_clock&> && taken_as_a_clock<const fixed_clock&>));
+  CHECK((!taken_as_a_clock<counting_clock> && !taken_as_a_clock<fixed_clock>));
+  CHECK(!taken_as_a_clock<const fixed_clock>);
+  CHECK((!taken_as_a_clock<not_a_clock&> && !taken_as_a_clock<throwing_clock&>));
+}
+
 // timer_heap
 
 namespace {

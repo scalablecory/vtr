@@ -13,7 +13,7 @@ struct hand_clock {
 
 int main() {
   hand_clock clock;
-  const egg_timer egg(time::clock_ref(clock), 4_min);
+  const egg_timer egg(clock, 4_min);
 
   clock.at += 4_min - 1_ns;
   const bool too_early = egg.ready();

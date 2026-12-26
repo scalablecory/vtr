@@ -26,7 +26,7 @@ using namespace vtr;
 int main() {
   time::system_clock clock;
   const time::instant start = clock.now();
-  const egg_timer egg(time::clock_ref(clock), 30_ms);
+  const egg_timer egg(clock, 30_ms);
 
   while (!egg.ready())
     clock.sleep_until(clock.now() + egg.left());
@@ -159,34 +159,26 @@ program was held up meanwhile:
 
 <!-- example: examples/time_blink.cpp#turn -->
 ```cpp
-struct lamp : time::timer_node {
-  time::duration every = 1_s; // more than zero
-};
+struct lamp : time::timer_node {};
 
-// Sets the lamp to its first turn after `now`, and leaves out those that are over.
-void next_turn(time::timer_queue<lamp>& due, lamp& light, time::instant now) {
-  const std::int64_t over = (now - light.when).ns / light.every.ns;
-  due.move(light, light.when + light.every * (over + 1));
+void blink(time::timer_queue<lamp>& due, time::instant now) {
+  while (lamp* light = due.pop_expired(now)) {
+    due.repeat(*light, 1_s, now);
+    std::printf("%s: blink, and again at %s\n", time::text(now.since_epoch()).c_str(),
+                time::text(light->when.since_epoch()).c_str());
+  }
 }
 ```
 
 <!-- example: examples/time_blink.cpp#use -->
 ```cpp
-const time::instant start{};
 time::timer_queue<lamp> due;
 lamp porch;
-porch.when = start + 1_s;
+porch.when = time::instant{} + 1_s;
 due.insert(porch);
 
-for (const time::duration at : {1000_ms, 2000_ms, 7300_ms, 8000_ms}) { // when it looks
-  const time::instant now = start + at;
-  while (due.next() <= now) {
-    lamp& light = *due.first();
-    next_turn(due, light, now);
-    std::printf("%s: blink, and again at %s\n", time::text(at).c_str(),
-                time::text(light.when - start).c_str());
-  }
-}
+for (const time::duration at : {1000_ms, 2000_ms, 7300_ms, 8000_ms}) // when the program looks
+  blink(due, time::instant{} + at);
 due.erase(porch);
 ```
 
@@ -306,7 +298,7 @@ struct hand_clock {
 
 int main() {
   hand_clock clock;
-  const egg_timer egg(time::clock_ref(clock), 4_min);
+  const egg_timer egg(clock, 4_min);
 
   clock.at += 4_min - 1_ns;
   const bool too_early = egg.ready();

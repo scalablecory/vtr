@@ -97,6 +97,62 @@ TEST_CASE("time queue: moving one that is not in the queue panics") {
   }));
 }
 
+namespace {
+// When a job that was due at `when` is due again, looked at at `now`.
+std::int64_t again(std::int64_t when, std::int64_t every, std::int64_t now) {
+  timer_queue<job> q;
+  job a(1, when);
+  q.repeat(a, time::nanoseconds(every), time::instant{now});
+  CHECK(q.first() == &a);
+  q.erase(a);
+  return a.when.ns;
+}
+} // namespace
+TEST_CASE("time queue: repeat sets the next turn after now, in step, without those that are over") {
+  CHECK_EQ(again(100, 10, 100), 110); // looked at on time
+  CHECK_EQ(again(100, 10, 101), 110);
+  CHECK_EQ(again(100, 10, 109), 110);
+  CHECK_EQ(again(100, 10, 110), 120); // a turn that is now is over
+  CHECK_EQ(again(100, 10, 157), 160); // held up
+  CHECK_EQ(again(100, 10, 95), 110);  // before its time: the turn after that one
+  CHECK_EQ(again(-7, 10, 0), 3);
+}
+
+TEST_CASE("time queue: repeat holds at both ends of time") {
+  constexpr std::int64_t most = time::instant::max().ns, least = time::instant::min().ns;
+  CHECK_EQ(again(least, 10, most), most); // 2^64 - 1 apart: 5 after a turn, so 5 too far
+  CHECK_EQ(again(most - 25, 10, most - 7), most - 5);
+  CHECK_EQ(again(most - 5, 10, most - 5), most); // never
+  CHECK_EQ(again(0, most, 1), most);
+  CHECK_EQ(again(least, most, 0), most - 1);
+}
+
+TEST_CASE("time queue: repeat takes an entry that is still in, as well as one taken out") {
+  timer_queue<job> q;
+  job a(1, 10), b(2, 12);
+  q.insert(a);
+  q.insert(b);
+  q.repeat(a, 5_ns, time::instant{10});
+  CHECK_EQ(q.size(), 2u);
+  CHECK(q.first() == &b);
+  CHECK(q.pop_expired(time::instant{12}) == &b);
+  q.repeat(b, 1_ns, time::instant{12});
+  CHECK(q.first() == &b);
+  CHECK_EQ(q.size(), 2u);
+  q.erase(a);
+  q.erase(b);
+}
+
+TEST_CASE("time queue: repeating every nothing, or less, panics") {
+  for (const time::duration every : {0_ns, time::nanoseconds(-1)})
+    CHECK(testing::panics([&] {
+      timer_queue<job> q;
+      job a(1, 10);
+      q.repeat(a, every, time::instant{20});
+      survived();
+    }));
+}
+
 TEST_CASE("time text: below a minute, a unit and three decimals of it") {
   static_assert(reads(2500_us, "2.500 ms"));
   CHECK(reads(time::duration::zero(), "0 ns"));
