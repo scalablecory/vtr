@@ -21,13 +21,15 @@
 // and addresses. It does not run out. When the names change, the next start makes a new one
 // with the same key.
 //
-// The port speaks https alone: TLS 1.3, and HTTP/1.1 in it.
+// The port speaks https alone: TLS 1.3, and HTTP/1.1 in it. Who asks it over plain HTTP, as a
+// browser does when `https://` is left out, is told so in a line.
 //
 // Memory: 64 KiB of pages for each connection beside what plain HTTP takes, from its first byte
 // to its last.
 #pragma once
 
 #include <concepts>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <new>
@@ -118,26 +120,73 @@ struct no_time {
 
 inline constexpr std::string_view secure_protocols[] = {"http/1.1"};
 
-// The server's end of one TLS connection over `Stream`: keys, buffers and state, in one block of
+// The transport under TLS, which knows a client that speaks plain HTTP by its first byte: a
+// letter, where a TLS record begins with 0x16. TLS hears then that the client has gone, sends
+// nothing, and closes this, which puts the stream into `plain` in place of closing it.
+template <io::converted_stream Below>
+class first_look : public Below {
+  template <class Read>
+  struct looked_at {
+    first_look* of;
+    Read read;
+    bool await_ready() { return read.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> waits) { return read.await_suspend(waits); }
+    auto await_resume() {
+      auto got = read.await_resume();
+      if (got.status && *got.status != 0 && !std::exchange(of->looked_, true)) {
+        const auto first = std::to_integer<char>(got.buffer.bytes()[0]);
+        of->speaks_plain_ = first >= 'A' && first <= 'Z';
+        if (of->speaks_plain_)
+          got.status = 0;
+      }
+      return got;
+    }
+  };
+
+public:
+  first_look(Below&& below, std::optional<Below>& plain) noexcept
+      : Below(std::move(below)), plain_(&plain) {}
+
+  auto read(vtr::lease room, io::cancel_token stop = {}) {
+    using read_type = decltype(this->Below::read(std::move(room), stop));
+    return looked_at<read_type>{this, this->Below::read(std::move(room), stop)};
+  }
+  void close() noexcept {
+    if (std::exchange(speaks_plain_, false))
+      plain_->emplace(static_cast<Below&&>(*this));
+    else
+      Below::close();
+  }
+
+private:
+  std::optional<Below>* plain_;
+  bool looked_ = false;
+  bool speaks_plain_ = false;
+};
+
+// The server's end of one TLS connection over `Below`: keys, buffers and state, in one block of
 // pages, which is wiped when it goes. It does not move. Before it goes, `state().quiesce()` has
 // ended.
-template <io::converted_stream Stream>
+template <io::converted_stream Below>
 class secure_line {
   using server_type = tls::server<tls::default_provider, own_identity::signer>;
 
 public:
-  using state_type = tls::stream_state<server_type, Stream>;
+  using state_type = tls::stream_state<server_type, first_look<Below>>;
 
-  secure_line(crypto::hmac_drbg& chance, const own_identity& who, Stream below) noexcept
+  secure_line(crypto::hmac_drbg& chance, const own_identity& who, Below below) noexcept
       : server_({.random = chance,
                  .clock = tls::clock_ref(clock_),
                  .certificates = who.chain(),
                  .key = who.key(),
                  .alpn = secure_protocols},
                 messages_),
-        state_(server_, std::move(below), {.in = in_, .out = out_, .plain = plain_}) {}
+        state_(server_, first_look<Below>(std::move(below), no_tls_),
+               {.in = in_, .out = out_, .plain = plain_}) {}
 
   [[nodiscard]] state_type& state() noexcept { return state_; }
+  // The connection of a client that spoke plain HTTP, once `state()` is closed.
+  [[nodiscard]] std::optional<Below>& no_tls() noexcept { return no_tls_; }
 
   static void free(secure_line* one) noexcept {
     one->~secure_line();
@@ -147,6 +196,7 @@ public:
 
 private:
   [[no_unique_address]] no_time clock_;
+  std::optional<Below> no_tls_;
   server_type server_;
   state_type state_;
   // A record as large as they can be, in and out; small writes until they are sealed; and a
@@ -173,6 +223,8 @@ template <class Kept>
 class secure_end {
 public:
   static constexpr std::string_view scheme = "https";
+  // For a client that speaks plain HTTP; empty when there is no buffer.
+  static vtr::lease told_of_https(buffer_pool& from) noexcept { return https_reply(from); }
   explicit secure_end(const https<Kept>& option) noexcept : kept_(option.credentials) {}
 
   // Finds out who the server is, or makes it. `tell` takes a line for the program's user.

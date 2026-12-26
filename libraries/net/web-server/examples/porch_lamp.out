@@ -1,6 +1,12 @@
+$ ./porch_lamp &
 serving on http://127.0.0.1:8080/
-  GET /porch: 200 OK, "off"
-  PUT /porch/on: 204 No Content, ""
-  GET /porch: 200 OK, "on"
-  GET /cellar: 404 Not Found, "Not Found"
-a second one: another program serves on this port already: end that one, or take another port with web::port
+$ curl localhost:8080/porch
+off
+$ curl -X PUT localhost:8080/porch/on
+$ curl localhost:8080/porch
+on
+$ curl localhost:8080/cellar
+Not Found
+$ ./porch_lamp
+another program serves on this port already: end that one, or take another port with web::port
+^C

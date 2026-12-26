@@ -27,5 +27,33 @@ endif()
 # Its client makes the system's resolver, and asks it nothing: the server has an address.
 vtr_test(NAME web_server_system_test SOURCES tests/web_server_system_test.cpp
   DEPS web-server web-client net-system ASKS_NAMES)
-vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp DEPS web-server net-linux uring
-  OUTPUT examples/porch_lamp.out DRIVER examples/porch_lamp.py)
+vtr_fuzz(NAME web_server_kept_file_fuzz SOURCES fuzz/kept_file_fuzz.cpp
+  DEPS web-server crypto random x509 CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
+vtr_benchmark(NAME web_server_bench SOURCES benchmarks/web_server_bench.cpp
+  DEPS web-server net-linux uring)
+# The drivers share session.py.
+vtr_example(NAME porch_lamp SOURCES examples/porch_lamp.cpp examples/porch.hpp examples/session.py
+  DEPS web-server net-linux uring
+  OUTPUT examples/porch_lamp.out DRIVER examples/porch_lamp.py FOOTPRINT web-server)
+vtr_example(NAME porch_lamp_https SOURCES examples/porch_lamp_https.cpp examples/porch.hpp
+  DEPS web-server net-linux uring
+  OUTPUT examples/porch_lamp_https.out DRIVER examples/porch_lamp_https.py)
+vtr_example(NAME kettle SOURCES examples/kettle.cpp DEPS web-server web-json net-linux uring
+  OUTPUT examples/kettle.out DRIVER examples/kettle.py)
+vtr_example(NAME porch_lamp_test SOURCES examples/porch_lamp_test.cpp examples/porch.hpp
+  DEPS web-server network-testing OUTPUT examples/porch_lamp_test.out)
+# A program that does not name web::https links nothing of TLS, of certificates or of the key's
+# file; the one that does shows that these names would be found.
+if(TARGET porch_lamp AND VTR_BUILD_TESTS)
+  set(of_https "vtr::tls::" "vtr::x509::" "vtr::crypto::" "own_identity" "write_secret")
+  list(TRANSFORM of_https PREPEND "--forbid;" OUTPUT_VARIABLE without)
+  list(TRANSFORM of_https PREPEND "--require;" OUTPUT_VARIABLE with)
+  add_test(NAME web_server_plain_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp> ${without})
+  add_test(NAME web_server_https_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:porch_lamp_https> ${with})
+  set_tests_properties(web_server_plain_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp" TIMEOUT 60)
+  set_tests_properties(web_server_https_footprint PROPERTIES
+    LABELS "footprint;build-target:porch_lamp_https" TIMEOUT 60)
+endif()

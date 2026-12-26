@@ -306,8 +306,8 @@ TEST_CASE("web server https: who shakes no hands, or speaks no TLS, costs a conn
         CHECK(on.net.loop().now() - start >= 10_s); // times::head
         CHECK(on.net.loop().now() - start < 11_s);
         for (int i = 0; i < 200; ++i) {
-          const std::string plain = co_await answer_to(on.net, get("/porch"));
-          CHECK(!has(plain, "HTTP"));
+          const std::string noise = co_await answer_to(on.net, "\x01\x02\x03\x04\x05 no TLS");
+          CHECK(!has(noise, "HTTP"));
         }
         on.got.push_back(co_await asks(on, certificate_in(file_of(on.net))));
         on.stop();
@@ -315,6 +315,31 @@ TEST_CASE("web server https: who shakes no hands, or speaks no TLS, costs a conn
       kept);
   REQUIRE(at.got.size() == 1u);
   CHECK_EQ(at.got[0], "off");
+}
+
+TEST_CASE("web server https: who asks over plain HTTP is told to write https, and gets no page") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (int i = 0; i < 200; ++i)
+          on.got.push_back(co_await answer_to(on.net, get("/porch")));
+        caller waits(on.net); // it goes on only when the server hangs up, or it does itself
+        (void)co_await waits.connect();
+        (void)co_await waits.say("G");
+        const std::string told = co_await waits.hear(1_min);
+        CHECK(waits.closed);
+        CHECK(told == on.got[0]);
+        on.got.push_back(co_await asks(on, certificate_in(file_of(on.net))));
+        on.stop();
+      },
+      kept);
+  REQUIRE(at.got.size() == 201u);
+  CHECK_EQ(at.got[0], "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\n"
+                      "Content-Length: 61\r\nConnection: close\r\n\r\n"
+                      "This server speaks https: write https:// before the address.\n");
+  CHECK_EQ(at.got[199], at.got[0]);
+  CHECK_EQ(at.got[200], "off");
 }
 
 TEST_CASE("web server https: over the limit a connection is closed, and the next one is served") {

@@ -142,11 +142,21 @@ stack) go together.
           `kept::value`), so that a browser trusts a device once.
       - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
             a connection waits for ever: TSM-1, the Linux lead's, with a patch.
-      - [ ] Plain HTTP on the https port gets no answer. Wanted: a 400 or a redirect that
-            says `https://`, from the first byte that is not a TLS record.
+      - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
       - [ ] On Windows nobody looks whether others can read a key's file that somebody
             else has made.
       - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+    - [ ] Every nested `co_await` in the tree: Clang places the frame of an awaited callee
+          in its caller's, once per call site, side by side though only one runs at a
+          time. Seen first in `http` (the Linux lead's), whose idle connection takes 12.0
+          KiB with Clang and 6.4 KiB with GCC. Its locals are not the cause.
+          `connection::run` is 5,712 bytes, 136 of them its own: `one_request` 4,344,
+          `send_error` 648 and `finish` 584. `send_error` is in it three times and `send`,
+          536 bytes, five times. GCC's `run` is 216 bytes. To see it:
+          `tools/frames/frames.py list build/linux-clang/vtr/web-server/porch_lamp 'connection.*run' --nested`,
+          with `libraries/net/web-server/examples/porch_lamp.cpp` as the program. A fix to
+          check: one call site for the answers that refuse, or frames of the rare callees
+          that are taken when they run.
     - [ ] HTTP/2, HTTP/3 and the certificate that follows the addresses, out of
           `platforms/web-host/`, with 12i's A1. The Linux lead's files.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
@@ -230,6 +240,17 @@ stack) go together.
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.
       - Holds 2: each failure is thrown with a text that says which step failed.
+      - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-server` ([guide](../libraries/net/web-server/USAGE.md)): new with
+      decision 0261. Target example: examples/porch_lamp_https.cpp, for strangers too.
+      - "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: wanted
+        `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+      - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
+        the connection is closed, as over http (TSM-1).
+      - "Several threads: a second server on the same port, in a thread of its own."
+        breaks 4: wanted `web::threads{4}`.
+      - Holds 1: a server is one call, with the program's own objects.
+      - Holds 3: port, reach, limits, times, https and the key's place are options.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
@@ -1243,8 +1264,8 @@ Each batch of 12l appends its components' items under its own heading below.
       Target example: examples/web_target.cpp (new): the lamps, their switch and their
       changes in thirty lines, with no pool, no `snprintf` and no polling loop.
       - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
-        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
-        executor, at)`.
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(net, home)`,
+        which `web-server` has now (0261, C): the guide's first program is to use it.
       - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
         a result that takes the literal.
       - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted

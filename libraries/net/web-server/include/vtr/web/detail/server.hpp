@@ -342,6 +342,12 @@ private:
         }
         state.close();
         co_await std::move(quiet);
+        if (line->no_tls()) {
+          vtr::lease told = Secured::told_of_https(all_.answers);
+          if (!told.empty() && all_.refusing < most_refusing)
+            co_await refuse(all_, net_->loop(), stream_type(std::move(*line->no_tls())),
+                            std::move(told));
+        }
       } catch (const vtr::out_of_space&) { // for the line itself, or `quiet`
         ++all_.stats.frame_refusals;
       } catch (const std::bad_alloc&) {

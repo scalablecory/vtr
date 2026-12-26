@@ -211,6 +211,19 @@ line certificate_line(std::span<const std::byte> der) noexcept {
       << x509_crypto::fingerprint(der).view();
   return out;
 }
+vtr::lease https_reply(buffer_pool& from) noexcept {
+  static constexpr std::string_view text =
+      "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain\r\nContent-Length: 61\r\n"
+      "Connection: close\r\n\r\n"
+      "This server speaks https: write https:// before the address.\n";
+  static_assert(text.size() - text.find("\r\n\r\n") - 4 == 61);
+  vtr::lease reply = from.try_acquire(0);
+  if (reply.capacity() < text.size())
+    return {};
+  std::ranges::copy(std::as_bytes(std::span(text)),
+                    reply.append(static_cast<std::uint32_t>(text.size())).begin());
+  return reply;
+}
 line readable_line(std::string_view path) noexcept {
   line out;
   const std::string_view shown = path.substr(0, most_of_a_path);

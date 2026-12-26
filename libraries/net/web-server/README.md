@@ -9,6 +9,8 @@ serves a table of `web`'s routes with the program's own objects, on this machine
 until told otherwise, and ends with Ctrl-C after the last answer. It runs on Linux and
 Windows, on a network that a test makes up, and compiles for boards.
 
+[USAGE.md](USAGE.md) shows it in use.
+
 - Port 8080, or `web::port`; for other machines with `web::from_everywhere`.
 - An orderly end, by Ctrl-C, `kill` or the program's token: nobody new, then the requests
   that are open, then the program.
@@ -26,9 +28,13 @@ API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
 [`network-testing`](../network-testing/README.md)'s network.
 
-Examples: `examples/porch_lamp.cpp` (a lamp with three routes).
+Examples: `examples/porch_lamp.cpp` (a lamp with three routes),
+`examples/porch_lamp_https.cpp` (the same for other machines, over https),
+`examples/kettle.cpp` (a server beside the program's own work),
+`examples/porch_lamp_test.cpp` (testing such a program).
 
-Untrusted input: none of its own (requests are parsed by `http`, targets by `uri`, each fuzzed there)
+Untrusted input: the file with the server's key, fuzzed by `web_server_kept_file_fuzz` (requests are parsed by `http`, targets by `uri`, TLS by `tls`, each fuzzed there)
+Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
 
 ## Files
 
@@ -104,7 +110,6 @@ the ones after that are closed.
 ## Not supported
 
 - HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
-- Plain HTTP on the port that speaks https: such a client gets no answer, and no hint.
 - Several threads: a second server on the same port, in a thread of its own.
 
 ## Verification
@@ -116,7 +121,7 @@ the ones after that are closed.
   that only point here, each limit, failures, lines, a machine without other programs.
 - `web_server_end_test` (8 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, and with a handler that takes no notice.
-- `web_server_https_test` (15 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (16 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, readable by
   others; the end during a handshake; clients that speak no TLS.
 - `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
@@ -124,9 +129,14 @@ the ones after that are closed.
   connection; no memory to begin.
 - `web_server_system_test` (2 cases): the system's sockets and files, with `web-client`,
   over http and https.
-- `porch_lamp_runs`: the example, with a taken port and a Ctrl-C.
+- `porch_lamp_runs`, `porch_lamp_https_runs`, `kettle_runs`, asked by curl;
+  `porch_lamp_test_runs`.
+- `web_server_plain_footprint`: without `web::https` nothing of TLS or certificates is
+  linked.
 - `serve_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 
 ## Benchmarks
 
-None yet.
+`web_server_bench`: a page of four bytes over a connection that stays, over one of eight,
+and over a new one, with client and server in one thread. No numbers from a quiet machine
+yet.

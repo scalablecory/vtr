@@ -1,0 +1,70 @@
+"""What the drivers of these examples share: a network of the test's own, in which a server runs
+and a person asks it with curl. Each line is shown as it is typed, with what it says."""
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = next(p for p in pathlib.Path(__file__).resolve().parents if (p / 'tools/netns').is_dir())
+sys.path.insert(0, str(ROOT / 'tools/netns'))
+import netns  # noqa: E402
+
+NAME = os.path.basename(sys.argv[1])
+
+
+def enter(address=None):
+    """A network with the loopback interface, and one that has `address`."""
+    for program in ('curl', 'openssl'):
+        if not shutil.which(program):
+            print('SKIP: no ' + program)
+            sys.exit(77)
+    netns.reexec_in_netns()
+    if address:
+        netns.setup_dummy(addr=address + '/24')
+    else:
+        netns.sh('ip', 'link', 'set', 'lo', 'up')
+
+
+def start(*args):
+    """The server, once it says that it serves."""
+    print(' '.join(['$ ./' + NAME, *args, '&']), flush=True)
+    server = subprocess.Popen(sys.argv[1:] + list(args), stdout=subprocess.PIPE, text=True)
+    line = 'nothing yet'
+    while line and not line.startswith('serving'):
+        line = server.stdout.readline()
+        print(line, end='', flush=True)
+    return server
+
+
+def type_line(line):
+    """Runs a line of a shell, where ./NAME is the example."""
+    print('$ ' + line, flush=True)
+    command = line.replace('./' + NAME, ' '.join(sys.argv[1:]))
+    # Into a pipe curl also writes how far it is, which nobody sees in a terminal.
+    quiet = 'curl() { command curl -sS "$@"; }; '
+    p = subprocess.run(['sh', '-c', quiet + command], stdout=subprocess.PIPE,
+                       stderr=subprocess.STDOUT, text=True, timeout=20)
+    if p.stdout:
+        print(p.stdout.rstrip(), flush=True)
+
+
+def wait_for(address, text):
+    """Asks until the answer has `text` in it."""
+    until = time.monotonic() + 20
+    while text not in subprocess.run(['curl', '-s', address], stdout=subprocess.PIPE, text=True,
+                                     timeout=20).stdout:
+        if time.monotonic() > until:
+            sys.exit('it never says ' + text)
+        time.sleep(0.02)
+
+
+def ctrl_c(server):
+    """Ends it, and shows what it still says."""
+    print('^C', flush=True)
+    server.send_signal(signal.SIGINT)
+    print(server.communicate(timeout=20)[0], end='', flush=True)
+    if server.returncode != 0:
+        sys.exit('it ended with status %d' % server.returncode)

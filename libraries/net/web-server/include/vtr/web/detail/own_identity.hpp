@@ -75,5 +75,7 @@ line certificate_line(std::span<const std::byte> der) noexcept;
 // "house.key holds the server's key, and others on this machine can read it: chmod 600 helps, or
 // another disk if that changes nothing"
 line readable_line(std::string_view path) noexcept;
+// The answer to a client that speaks plain HTTP to a port for https; empty without a buffer.
+vtr::lease https_reply(buffer_pool& from) noexcept;
 
 } // namespace vtr::web::detail
