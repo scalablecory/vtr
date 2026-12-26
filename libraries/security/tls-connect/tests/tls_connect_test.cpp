@@ -777,6 +777,37 @@ TEST_CASE("tls connect: stopped at each step, and out of time at each step") {
   CHECK_EQ(ends_early(manner::mute, false, true), "secure"); // the token came too late
 }
 
+namespace {
+// A network that knows what is wrong with its machine.
+struct troubled_network : net::system_network {
+  std::optional<net::connect_error> told;
+  [[nodiscard]] std::optional<net::connect_error> trouble() const noexcept { return told; }
+};
+// How a connect ends there when the time runs out in the lookup.
+std::string too_late(std::optional<net::connect_error> told_by_machine) {
+  credentials theirs;
+  auto options = theirs.options();
+  options.within = time::milliseconds(5);
+  troubled_network net;
+  net.told = told_by_machine;
+  made_up_names names(net.loop(), {{"server.test", loopback, dns::status::ok, true}});
+  try {
+    net::run(net, [&](auto& on) { return tls::connect(on, names, "server.test", 443, options); });
+  } catch (const vtr::failure& e) {
+    return told(e);
+  }
+  return "secure";
+}
+} // namespace
+
+TEST_CASE("tls connect: out of time, the machine's own trouble is named") {
+  CHECK(too_late(net::connect_error::no_cable).contains("no cable is plugged in"));
+  CHECK(too_late(net::connect_error::no_address).contains("has no address"));
+  // Nor would a name server have helped a server that is silent.
+  CHECK(too_late(net::connect_error::no_name_server).contains("in time"));
+  CHECK(too_late(std::nullopt).contains("in time"));
+}
+
 TEST_CASE("tls connect: a stop before the start") {
   meeting one;
   one.how = manner::silent;

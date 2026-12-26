@@ -108,6 +108,14 @@ task<void> two_peers6(stream6_fixture& f, net::tcp6_stream (&client)[2],
   co_await when_all(stream6_fixture::do_connect(f.n.hosts[2]->net, to, &client[1]),
                     stream6_fixture::do_accept(listener, &server[1]));
 }
+task<void> read_until_the_end(net::tcp6_stream& stream, vtr::lease room, io::error* out) {
+  try {
+    auto got = co_await stream.read(std::move(room));
+    *out = got.status ? io::error{} : got.status.error();
+  } catch (const vtr::failure& f) {
+    *out = f.code();
+  }
+}
 task<void> connect4(net::stack& st, io::ipv4_endpoint to, io::result<net::tcp_stream>* out) {
   try {
     *out = co_await st.tcp_connect(to);
@@ -191,6 +199,40 @@ TEST_CASE("netstack-ipv6: connections from different peers each keep their own a
   for (auto& s : server)
     s.close();
   advance(f.n, milliseconds(10));
+}
+
+TEST_CASE("netstack-ipv6: end_connections ends IPv4 and IPv6 connections, and the listener "
+          "takes new ones") {
+  stream6_fixture f(24);
+  net::stack& ending = f.n.hosts[1]->net;
+  auto listener = ending.tcp6_listen(80);
+  io::result<net::tcp6_stream> server[2] = {std::unexpected(io::error::closed),
+                                            std::unexpected(io::error::closed)};
+  io::result<net::tcp6_stream> client[3] = {std::unexpected(io::error::closed),
+                                            std::unexpected(io::error::closed),
+                                            std::unexpected(io::error::closed)};
+  const io::ipv6_endpoint to[] = {{ending.ipv6_link_local(), 80},
+                                  io::ipv6_endpoint(io::ipv4_endpoint{net::testing::addr(2), 80})};
+  for (std::size_t i = 0; i < 2; ++i)
+    REQUIRE(f.run(
+        both(accept_one(listener, &server[i]), connect6(f.n.hosts[0]->net, to[i], &client[i]))));
+  REQUIRE(server[0].has_value());
+  REQUIRE(server[1].has_value());
+  io::error ended[2]{};
+  for (std::size_t i = 0; i < 2; ++i)
+    f.n.ex.spawn(read_until_the_end(*server[i], f.buffer(), &ended[i]));
+  advance(f.n, milliseconds(1));
+  ending.end_connections();
+  advance(f.n, milliseconds(1));
+  CHECK(ended[0] == io::error::connection_aborted);
+  CHECK(ended[1] == io::error::connection_aborted);
+  ending.end_connections(); // nothing is left to end
+  CHECK(!ending.ipv6_link_local().is_any());
+  io::result<net::tcp6_stream> again = std::unexpected(io::error::closed);
+  REQUIRE(
+      f.run(both(accept_one(listener, &again), connect6(f.n.hosts[0]->net, to[0], &client[2]))));
+  CHECK(again.has_value());
+  CHECK(client[2].has_value());
 }
 
 TEST_CASE("netstack-ipv6: an IPv4 client reaches a tcp6 listener and is seen mapped; "
