@@ -3,6 +3,9 @@
 ## Unreleased
 
 - `chain::turned`: how far a band that is held back is down now, for a display.
+- `changing_sections::changing`: whether filters that were asked for are still on their way,
+  for an effect that is made of more than sections. Usage guide unchanged: only the author
+  of such an effect asks.
 - `config_of`: a `held_band` as `audio-dynamics` takes it, for a cascade of your own.
 
 ## 0.1.0 — 2026-12-24
