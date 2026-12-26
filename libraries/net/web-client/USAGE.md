@@ -214,8 +214,8 @@ co_await measure(web, "https:", "https://www.lab.example/");
 <!-- output: examples/web_client_cost.clang.out -->
 ```text
 $ web_client_cost
-the client: 376 bytes, an answer: 8
-a secure connection: 59088 bytes
+the client: 400 bytes, an answer: 8
+a secure connection: 59040 bytes
 http, a new connection:      13 bytes, 24 blocks of the pool, 0 larger ones, 5 with new
 http, the one that was kept: 13 bytes, 14 blocks of the pool, 0 larger ones, 0 with new
 https:                       13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new

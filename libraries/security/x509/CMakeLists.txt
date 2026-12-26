@@ -48,7 +48,8 @@ if(TARGET x509_distrust_test)
     add_test(NAME x509_distrust_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
       ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_distrust_refused.cpp)
-    set_tests_properties(x509_distrust_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    set_tests_properties(x509_distrust_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_distrust_refused.cpp")
     if(NOT n EQUAL 0)
       set_tests_properties(x509_distrust_refused_${n} PROPERTIES
         PASS_REGULAR_EXPRESSION "whom its system distrusts")

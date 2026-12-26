@@ -65,7 +65,7 @@ goodbye is `connection_reset`. `close`, `abort` and the destructor throw nothing
 
 ## Limits and frames
 
-59,088 bytes for each connection on a 64-bit machine, which are 64 KiB of pages: a record
+59,040 bytes for each connection on a 64-bit machine, which are 64 KiB of pages: a record
 in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshake.
 
 ## Known hazards

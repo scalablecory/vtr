@@ -338,7 +338,7 @@ and a request waits for the first good time, within its limit. Without the two o
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
   that is not read to its end closes its connection.
-- **Memory:** the client is 376 bytes and holds no resolver and no authorities: both are
+- **Memory:** the client is 400 bytes and holds no resolver and no authorities: both are
   made for a connection and go when it stands, so an idle client costs nothing but its
   plain connections, and a changed system file is seen at the next one. An answer is a
   pointer to its request, about 1,780 bytes in the pool, with 16 KiB while a head or a
