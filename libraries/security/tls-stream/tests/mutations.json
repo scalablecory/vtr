@@ -57,8 +57,8 @@
  },
  {
   "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
-  "from": "auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {\n  if (closed_)",
-  "to": "auto stream_state<Conn, Inner, Frames>::shutdown_write() -> void {\n  if (closed_ && false)",
+  "from": "auto stream_state<Conn, Inner, Frames, Hook>::shutdown_write() -> void {\n  if (closed_)",
+  "to": "auto stream_state<Conn, Inner, Frames, Hook>::shutdown_write() -> void {\n  if (closed_ && false)",
   "test": "tls_stream_test",
   "filter": "operations on a closed end throw state_conflict (closed)",
   "why": "shutdown_write() on a closed stream throws state_conflict (closed)"
@@ -94,5 +94,7 @@
   "test": "tls_stream_test",
   "filter": "a read waiting for room in `out` observes its cancel token",
   "why": "a read waiting for room in `out` observes its token"
- }
+ },
+ {"file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp", "from": "      hook_.sealed(w->consumed, q_len_);", "to": "      hook_.sealed(w->consumed, 0);", "test": "tls_stream_test", "filter": "the pump's hook is told each seal", "why": "the pump's hook is told where a seal's records end in `out`"},
+ {"file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp", "from": "      hook_.written(n);", "to": "      hook_.written(0);", "test": "tls_stream_test", "filter": "counts a transport write that takes part", "why": "the pump's hook is told the bytes each transport write took"}
 ]

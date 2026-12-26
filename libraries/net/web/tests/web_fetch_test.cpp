@@ -412,6 +412,52 @@ TEST_CASE("web fetch: a hook hears a get's start with its cause, its connection 
   CHECK(*h.ended_status == web::fetch_status::ok);
 }
 
+namespace {
+// A connector that records the context each connect is given (none_given for none) and
+// connects through the lab's.
+constexpr std::uint32_t none_given = ~std::uint32_t{0};
+struct context_connector {
+  using stream_type = connector_type::stream_type;
+  connector_type* inner;
+  std::vector<std::uint32_t> given;
+  auto connect(const char* host, std::uint16_t port, io::cancel_token stop) {
+    given.push_back(none_given);
+    return inner->connect(host, port, stop);
+  }
+  auto connect(const char* host, std::uint16_t port, io::cancel_token stop, web::cause parent) {
+    given.push_back(parent.id);
+    return inner->connect(host, port, stop);
+  }
+};
+template <class Fetcher>
+task<void> get_through(Fetcher& fetcher, lab& t, web::cause parent, web::fetched* out) {
+  *out = co_await fetcher.get("time.test", 80, "/", t.arena, {}, parent);
+}
+} // namespace
+
+TEST_CASE("web fetch: a reported get gives its connect its own operation, the lookups' parent; "
+          "a get that reports nothing gives none") {
+  lab t;
+  heard h;
+  context_connector connector{&t.connector, {}};
+  web::basic_fetcher<context_connector, exec::executor, web::fetch_hook> hooked{connector, t.sim.ex,
+                                                                                t.client_pool};
+  hooked.report_to(h.hook());
+  web::fetched got;
+  REQUIRE(t.sim.run(get_through(hooked, t, web::cause{12}, &got), seconds(120)));
+  CHECK(got.status == web::fetch_status::ok);
+  // The get's operation (the trace its hook's started gave), not the cause the handler gave.
+  CHECK(connector.given == std::vector<std::uint32_t>{41});
+
+  lab u; // a fresh upstream and pools for the get that reports nothing
+  context_connector unhooked{&u.connector, {}};
+  web::basic_fetcher<context_connector, exec::executor> plain{unhooked, u.sim.ex, u.client_pool};
+  web::fetched plain_got;
+  REQUIRE(u.sim.run(get_through(plain, u, web::cause{12}, &plain_got), seconds(120)));
+  CHECK_EQ(static_cast<int>(plain_got.status), static_cast<int>(web::fetch_status::ok));
+  CHECK(unhooked.given == std::vector<std::uint32_t>{none_given});
+}
+
 TEST_CASE("web fetch: a get that never connects is heard to start and end, with no step") {
   lab t;
   heard h;

@@ -82,7 +82,8 @@ Compliance matrices (`research/protocols/compliance/`): `rfc1035.md`, `rfc8305.m
   beyond it: the order in which a name is looked for.
 - `include/vtr/dns/files_error.hpp`: what keeps one of those two from being made.
 - `include/vtr/dns/connect.hpp`: `connector`, a connection by name, over IPv4 or
-  dual-stack streams; the IPv4 connect's body.
+  dual-stack streams (a connect's optional context goes to its lookups: the operation it
+  is made for); the IPv4 connect's body.
 - `include/vtr/dns/detail/connect_impl.hpp`: the dual-stack connect's bodies: the driver
   of `happy_eyeballs` and its lookup and attempt children.
 - `include/vtr/dns/detail/race.hpp`: the race's children, coroutines the connect starts
@@ -330,14 +331,15 @@ its servers, at every 5 ms; refuses each frame; floods it with forgeries; asks f
 `dns_words_test` (6 cases) checks names copied at the call, limits and the texts of
 outcomes, `dns_hosts_test` (11 cases) hosts files and special names,
 `dns_hosts_table_test` (15 cases) long ones, against the plain search. `dns_connect_test`
-(17 cases) connects by name over IPv4, `dns_connect_dual_test` (25 cases) over dual-stack
-streams, with the races over timed lookups and simulated connections;
-`dns_happy_eyeballs_test` (15 cases) checks the decisions alone, `dns_connect_trace_test`
-(2 cases) what a child's exception records, `dns_resolv_conf_test` the resolv.conf texts.
-`dns_message_fuzz` fuzzes the reader and `parse_response`, `dns_resolv_conf_fuzz` the
-resolv.conf parser, `dns_hosts_fuzz` the hosts reader. The examples run against kernel
-sockets and on the simulated network, `examples/sntp-tool` against dnsmasq and in its twin
-`sntp_sim`. Evidence: `tests/README.md`; mutations: `tests/mutations.json`.
+(18 cases) connects by name over IPv4, `dns_connect_dual_test` (26 cases) over dual-stack
+streams, with the races over timed lookups and simulated connections, and in each a
+connect's context given to its lookups; `dns_happy_eyeballs_test` (15 cases) checks the
+decisions alone, `dns_connect_trace_test` (2 cases) what a child's exception records,
+`dns_resolv_conf_test` the resolv.conf texts. `dns_message_fuzz` fuzzes the reader and
+`parse_response`, `dns_resolv_conf_fuzz` the resolv.conf parser, `dns_hosts_fuzz` the
+hosts reader. The examples run against kernel sockets and on the simulated network,
+`examples/sntp-tool` against dnsmasq and in its twin `sntp_sim`. Evidence:
+`tests/README.md`; mutations: `tests/mutations.json`.
 
 ## Benchmarks
 

@@ -98,6 +98,17 @@ void fill_dhcp(Metrics& out, const Dhcp& dhcp) noexcept {
   out.dhcp->addresses_lost = dhcp.addresses_lost;
 }
 
+// `display` from the zoned display's paint task's counters (canvas::zoned_stats): the mean
+// is frame_ns_total over frames, 0 before the first.
+template <class Metrics, class Display>
+void fill_display(Metrics& out, const Display& display) noexcept {
+  out.display.emplace();
+  out.display->frames = display.frames;
+  out.display->still = display.still;
+  out.display->frame_ns_max = display.frame_ns_max;
+  out.display->frame_ns_mean = display.frames != 0 ? display.frame_ns_total / display.frames : 0;
+}
+
 // `mdns` from the mDNS responder's counters (mdns::responder_stats).
 template <class Metrics, class Mdns>
 void fill_mdns(Metrics& out, const Mdns& mdns) noexcept {

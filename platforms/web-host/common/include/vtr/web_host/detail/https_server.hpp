@@ -277,7 +277,7 @@ vtr::task<void> https_server<Listener, Frames, Reports, Versions, Provider>::run
         sl.state.emplace(*sl.conn, std::move(in),
                          tls::stream_buffers{.in = sl.in, .out = sl.out, .plain = sl.plain}, f);
     if constexpr (followed)
-      shake.conn.follow(state.transport());
+      shake.conn.follow_tls(state);
     {
       io::linked_cancel_source src(stop);
       typename Timers::deadline dl(t, src.source(), t.now() + self.timeout_);

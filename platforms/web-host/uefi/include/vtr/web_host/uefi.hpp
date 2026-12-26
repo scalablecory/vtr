@@ -80,6 +80,7 @@
 #include <vtr/random/generator.hpp>
 #include <vtr/web_host/arena_pages.hpp>
 #include <vtr/web_host/busy_meter.hpp>
+#include <vtr/web_host/host_input.hpp>
 #include <vtr/web_host/machine.hpp>
 
 namespace vtr::web_host {
@@ -337,7 +338,11 @@ vtr::task<void> watch_link(Device& nic, Dhcp& dhcp, io::cancel_token stop) {
 template <class Nic, class Host>
 vtr::task<void> main_task(nic_machine<Nic, Host>& m, vtr::task<void> serving,
                           io::cancel_source& stop) {
+#ifdef VTR_WEB_HOST_EVENT_LOG
+  m.ex.spawn(net::receive_loop(m.stack, m.nic, rx_buffers(), stop.token(), pass_host_input()));
+#else
   m.ex.spawn(net::receive_loop(m.stack, m.nic, rx_buffers(), stop.token()));
+#endif
   m.ex.spawn(m.dhcp.run(stop.token()));
   if (m.link_irq)
     m.ex.spawn(watch_link(m.nic, m.dhcp, stop.token()));

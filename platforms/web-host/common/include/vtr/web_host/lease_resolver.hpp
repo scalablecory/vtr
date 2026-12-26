@@ -29,8 +29,14 @@ public:
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
   // As Resolver::resolve, with the server from the current lease; no_servers without one.
+  // `parent`, when given, is the operation the lookup is for (a web::cause from
+  // dns::connector's context), passed to the report.
   // Throws: what Resolver::resolve throws.
-  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
+  template <class... Parent>
+  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop,
+                                 Parent... parent)
+    requires(sizeof...(Parent) <= 1)
+  {
     const io::ipv4_address server = host_->dns_server();
     if (server != current_) {
       current_ = server;
@@ -40,7 +46,7 @@ public:
     }
     // The lookup is an operation in the event log (decision 0244): its start before, its
     // answer after.
-    auto op = reports_.lookup_started(name, type);
+    auto op = reports_.lookup_started(name, type, parent...);
     dns::result answer;
     if (server == io::ipv4_address{})
       answer.code = dns::status::no_servers;

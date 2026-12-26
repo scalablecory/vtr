@@ -1915,20 +1915,29 @@ line), each part's absence still proven by a footprint gate.
           `parent`); hello.cpp sets NTP to debug through `event_log_levels`, and a twin
           changes it while running; the events twin checks a request with its fetch and
           the fetch's lookup; the twins fail on a ring drop (peak 18 of 64).
-      - [x] A fetch's DNS lookups are the fetch's children: `dns::connector` carries no
-            context from the get to its resolver, so the host's `lookup_parts` (the
-            fetcher's resolvers' dns_hook) takes the fetch that started last as parent;
-            the connector asks every lookup before the get first suspends, both families.
-            No field or code in a hookless fetcher or connector (the UEFI host's size
-            assertions below). Tests: hello_web_events_twin's "a request is an operation,
-            and its upstream fetch and the fetch's lookup ..." and "two fetches at once
-            each have their own lookup as a child ...", hello_web_events6_twin's "both of
-            a dual-stack fetch's lookups, AAAA and A, are the fetch's children".
-        - [ ] The parent rests on an order ("the fetch that started last", right while the
+      - [x] A fetch's DNS lookups are the fetch's children: the host's `lookup_parts` (the
+            fetcher's resolvers' dns_hook) takes the parent the get gave its connect (the
+            sub-item below; it first took the fetch that started last). No field or code
+            in a hookless fetcher or connector (the UEFI host's size assertions below).
+            Tests: hello_web_events_twin's "a request is an operation, and its upstream
+            fetch and the fetch's lookup ..." and "two fetches at once each have their own
+            lookup as a child ...", hello_web_events6_twin's "both of a dual-stack fetch's
+            lookups, AAAA and A, are the fetch's children".
+        - [x] The parent rests on an order ("the fetch that started last", right while the
               connector asks every lookup before the get first suspends): carry the
-              fetch's context through `dns::connector` to its resolver instead, at no
-              cost to a hookless one, so a change of that order cannot give a lookup the
-              wrong parent (the intent review of the display batch, 2026-12-26).
+              fetch's context through `dns::connector` to its resolver instead, at no cost
+              to a hookless one, so a change of that order cannot give a lookup the wrong
+              parent (the intent review of the display batch, 2026-12-26). Landed:
+              `dns::connector::connect(host, port, stop, context)` takes at most one
+              context and gives it to each lookup when the resolver's `resolve` takes it;
+              a reported get passes its own operation (`web::cause`); the host's three
+              resolvers pass it to their report and `dns_hook` to `lookup_parts`; the
+              order and `last_fetch_` are gone. An empty context compiles to the old code
+              (dns_frames' budgets hold for the connects given none). Tests:
+              dns_connect_test's and dns_connect_dual_test's "a context given to the
+              connect goes to ...", web_fetch_test's "a reported get gives its connect its
+              own operation ...", hello_web_lease_resolver's "the operation a lookup is
+              for goes to its report ...", and the twins' cases above.
       - [x] A body route's handler gets its request's cause: the router's call takes the
             cause the host's source holds and gives it to the pull, which sets it for each
             of its dispatches and resets it after (web's router.hpp `dispatch_caused`; a
@@ -2160,22 +2169,47 @@ line), each part's absence still proven by a footprint gate.
               sent ...", "a response larger than the congestion window ..." and "a second
               response that waits ..."; hello_web_h3_twin's "on port 80 a request is its
               connection's ...".
-          - [ ] The acknowledgment is not shown, though the owner called it useful: the
-                end is out before it comes, and a console line cannot change once written.
-                The marks report it (`marks::acknowledged`); a later record ("acked +150
-                ms") or a structured sink could show it.
-            - [ ] Left open in the j3 batch (2026-12-25), with item "Over TLS ..." below:
-                  it needs deliveries to keep watching a request after its end until
-                  `acknowledged` reaches its target, a new record kind or step that log,
-                  the zoned display and `waterfall.js` draw, and a host that cannot know
-                  (a Linux socket) showing none. The lead's constraint: `waterfall.js` has
-                  61 bytes of room under its 3,584 (3,523 now); room is made first by
-                  shrinking what is there, never by raising the budget.
-          - [ ] A request's other steps (reading its body, its handler waiting, streaming
-                its response) are not records: no hook in the logged handler sees them. A
-                held stream's line shows "…" for its whole life. Its connection's line
-                states its version and requests so far after each request ends (decision
-                0244 A2); a request's own steps are still none.
+          - [x] The acknowledgment is shown on the native stack (2026-12-26): after a
+                request's end, a progress record "acked at {elapsed}" of the same
+                operation when the peer's acknowledgment reaches its response's last byte
+                (TLS's: the sealing record's). `net::receive_loop` takes an `after`
+                callable it calls after each frame the stack took (`no_input_hook` by
+                default: no call), and `basic_sim_network<P, After>` the same for a twin;
+                the UEFI image and the Hyper-V virtio-net build with the event log pass
+                `web_host::input_tap` (`host_input.hpp`), which `deliveries` sets only
+                while a sent end waits for its acknowledgment. A Linux socket's host, and
+                any host whose loop is given no tap, shows none (hyperv's netvsc too). The
+                zoned display adds the text to the ended line past a comma ("200, acked at
+                82.000 ms"), and `waterfall.js` draws a tick in the lane at its time
+                (3,551 bytes of 3,584: its header comment shortened). Tests:
+                `hello_web_delivery`'s five acknowledgment cases (first reaching frame,
+                two responses and a reused slot, close before it, no tap, never sent),
+                `hello_web_events_twin`'s "with the receive loop's input tap ..." (the
+                time between a round trip and a round trip plus the client's delayed-ACK
+                bound after the end; none without the tap), `netstack_test`'s "a receive
+                loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
+                operation's end ...", `test_screenshots_dashboard`'s "an ended request's
+                acknowledgment is a tick ...".
+          - [x] A request's steps are quiet statuses (decision 0244 A2), its line's state
+                on the display, which the console and /log leave out (2026-12-26): a
+                streamed request says "streaming" from its start (a held stream's line no
+                longer shows "…" for its life), and a pulling handler's request with a
+                body "reading body" as its handler is called. `logged_handler` tells the
+                events' optional `request_step(op, step)` (`request_step` in
+                `request_log.hpp`; `request_counter` passes it on); events without it
+                compile none of it. Tests: hello_web_events_twin's "a streamed request
+                says it is streaming ...", hello_web_twin's "a posted item's request says
+                it is reading its body ..." (hello.cpp's POST /items, through
+                `web::metrics`' counter). An HTTP/3 request's head names no body framing,
+                so its POST shows no step.
+            - [x] Closed without the change (the lead, 2026-12-26): a buffered handler's
+                  "reading body". Its body is read before the request's operation exists;
+                  the alternative, starting the operation at the head, would change every
+                  server's order to serve the log.
+            - [x] Closed without the change (the lead, 2026-12-26): the handler "waiting".
+                  A waiting record would cost one more record on every awaited request, in
+                  the burst that already filled the ring once; telling a real suspension
+                  apart would need a resume from inside `await_suspend`.
           - [x] HTTP/3's QUIC connections are operations, as the TCP server's are: "QUIC
                 client {peer}" (category net) from the turn after its first Initial to its
                 closing or draining ("closed after {n} requests"), the parent of its QUIC
@@ -2207,9 +2241,20 @@ line), each part's absence still proven by a footprint gate.
                 warning on the console through the routes, `/fail` and the clock's
                 requests), after a wait for the console to send its queue before `/fail`
                 (`wait_settled`), whose lines it must show.
-            - [ ] The console's queue is 64 records fixed in the UEFI host; make it a
-                  run-time option of the host's event-log part, as the owner's run-time
-                  configured limits ask (2026-12-16).
+            - [x] The console's queue is a run-time option of the host's event-log part,
+                  as the owner's run-time configured limits ask (2026-12-16):
+                  `web::event_log_at`'s `console_records` (64 unless set), which its
+                  `valid()` takes from 1 to the most records whose bytes a `size_t` holds;
+                  the UEFI part builds `web_host::console_queue` (common, so tested
+                  hosted) of that many from the page heap, or none with a console line
+                  when the option is not valid. hello_web +233 symbol bytes on kvm-x86_64
+                  (the line and the count; +184 on qemu-aarch64), hello_web_events +234
+                  (+156); hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                  qemu-aarch64. Tests: hello_web_console_queue's 5 cases; hello_web_qemu
+                  boots the default.
+                - [ ] The console line for an option that is not valid is printed by no
+                      test: no image is built with such an option (the queue it builds,
+                      none, is tested hosted).
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its
@@ -2241,27 +2286,46 @@ line), each part's absence still proven by a footprint gate.
                   hello_web_h3_twin's "an HTTP/3 connection is an operation ..." (with a 2
                   KiB client window, `/waterfall.js` ends a round trip after `/`, which
                   ends in the turn that answered it).
-          - [ ] Over TLS the written mark is the TCP stream's when http::connection
-                tells: a record TLS still holds then is not counted, so such an end can
-                come early.
-            - [ ] Left open in the j3 batch (2026-12-25). What tls-stream keeps
-                  (`plain_len_` unsealed, `q_len_` queued ciphertext) does not place a
-                  response's last byte in TCP's sequence space. Counters of plaintext
-                  sealed and taken would, but a look at them comes only with the tap's
-                  frames, which leave during the pump's write, before such a counter
-                  moves, so on an idle connection the end would wait for its close. The
-                  lead's decision for whoever builds it: a pump-write completion hook,
-                  called after each transport write the pump makes returns, as a template
-                  knob on the stream, not plain fields, so a TLS program that does not
-                  tell pays no pointer, counter or test per write (strict pay-for-use
-                  first); the event log reads TCP's written mark when it fires. The end
-                  then lands at the TCP mark of the pump write that carried the response's
-                  last record, so records sealed after it into that same write can delay
-                  it (this over-wait is written into the log's docs with it). Its case:
-                  two pipelined responses that share one pump write, the first's end no
-                  earlier than the TCP mark of the write holding its last byte.
-          - [ ] The tap serves one stack at a time: a connection on a second stack while
-                the tap is on the first ends its request at the answer.
+          - [x] Over TLS a request ends when the TLS record holding its response's last
+                byte is sent: tls-stream's pump hook (`stream_state`'s fourth parameter,
+                `tls::no_pump_hook` by default: no byte, call or branch) is told each seal
+                (`sealed(n, queued)`: the plaintext and where its records end in `out`)
+                and each transport write (`written(taken)`), after it returns, and the
+                event log's `tls_pump_marks` (delivery.hpp; an HTTPS host's slot takes it
+                only with the event log) places the seal holding the response's last byte
+                in the transport's byte stream: at that seal the end's target is that
+                place's TCP sequence number (the written mark plus what the transport has
+                still to take: TCP carries the TLS stream's bytes alone), so a frame TCP
+                sends inside the pump's write ends it too. The lead's decision was the
+                pump-write completion hook as a template knob, with the end at the TCP
+                mark of the pump write that carried the last record; the seal's place is
+                finer, the same hook. What can still delay an end: a seal takes all the
+                plaintext held, so a response sealed into one record with the next's first
+                bytes (pipelined, or HTTP/2's other streams) ends with that record, by at
+                most `plain` (4 KiB) late, never early; the client cannot open the record
+                sooner (delivery.hpp's header comment, the web-host README). The wire is
+                unchanged. hello_minimal and web_app_uefi +0 on kvm-x86_64 and
+                qemu-aarch64; hello_web +871 symbol bytes on kvm-x86_64
+                (`arm_if`'s TLS instantiation 588, `fill_queue` +82; +536 on
+                qemu-aarch64), hello_web_events +809 (+496).
+                Tests: tls_stream_test's "the pump's hook is told each seal ..." and "...
+                counts a transport write that takes part of `out`"; hello_web_delivery's
+                seven cases (two pipelined responses sealed together end no earlier than
+                their seal's TCP place, one sealed apart at its own inside the write
+                carrying both, a part write, a frame sent inside the pump's write, a part
+                seal, a close); hello_web_events_h2_twin's interleaved case (`/` ends with
+                the record it shares with `/big`'s first frames, a round trip later than
+                the TCP mark when told).
+          - [x] Each stack has a tap of its own (2026-12-26): `deliveries` keeps a
+                `stack_tap` per stack a held end was on (from a page-backed pool, made at
+                that stack's first held end and kept until the deliveries go), on its
+                stack while one of its connections is watched, so a connection on a second
+                stack while the first's tap is on ends its request at its own written
+                mark, not at the answer; `hold()` refuses only when a pool does. Test:
+                hello_web_delivery's "connections on two stacks are held at once ..."
+                (each end by its own stack's frame, each tap off with its stack's last
+                end, a slot reused on the other stack). No host of hello-web runs two
+                stacks today (per-core stacks are the user it is for), so no twin case.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
               "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside
               a Web zone saying idle were ended bars, drawn at the alpha a live one nearly
@@ -2316,9 +2380,17 @@ line), each part's absence still proven by a footprint gate.
               streams, the status bar "6 in flight   9% busy   19 served", and the Time
               zone ten whole NTP lines (no "dela…"); dashboard.png shows the operations
               panel. The README's, the showcase's and docs/README.md's captions say so.
-        - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
-              sink's `frame_ns_max` and frame count, read from the image): not yet
-              printed or served.
+        - [x] The frame's cost and rate measured on the kvm-x86_64 image itself: the UEFI
+              host serves the paint task's counters as /metrics' `display` object
+              (`frames`, `still`, `frame_ns_max`, `frame_ns_mean`; `fill_display` from
+              canvas::zoned_stats, only with web::zoned_display and a display), and
+              hello_web_qemu prints them once, from its idle /metrics request, with the
+              rate over the uptime; the image prints no recurring line. One run on
+              kvm-x86_64 (2026-12-26): 419 frames in 21.5 s (19.5 a second), longest
+              6.38 ms, mean 1.96 ms, 0 paints that found nothing. hello_web +689 symbol
+              bytes on kvm-x86_64 (+636 on qemu-aarch64); hello_minimal, web_app_uefi and
+              hello_web_events +0. Tests: hello_web_twin's "/metrics' display object
+              carries the paint task's frames ...", hello_web_qemu's check_display.
         - [ ] Retake the pictures on the live network after the j5 and j6 batch. The
               2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
               under its fetch, a body route's handler under its request, an HTTPS
@@ -2328,8 +2400,15 @@ line), each part's absence still proven by a footprint gate.
               taken from a frame drawn whole, and the browser panel's bars on free
               sub-rows with times kept across the uptime-to-UTC switch. The README's, the
               showcase's and docs/README.md's captions are rewritten with the retake.
+              The 2026-12-26 observation batch changes them too: an HTTPS request's bar
+              ends when the TLS record holding its response's last byte is sent; a
+              request's line on the native stack gains ", acked at T" and its lane a tick
+              at the client's acknowledgment (the display and the browser panel); a
+              streamed request's line says "streaming" and a posted item's "reading body"
+              while they last; and the server panel's /metrics table gains a "display" row
+              (the paint task's frames, longest and mean frame).
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
-          `/waterfall.js`, 3,523 bytes, held to decision 0116's 3,584 by its generated
+          `/waterfall.js`, 3,551 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
           events, which already carry what it needs: each line as the console writes it,
           an operation's mark, id, elapsed time and parent (`vtr/log/console.hpp`). So

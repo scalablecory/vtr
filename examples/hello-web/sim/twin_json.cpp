@@ -14,6 +14,7 @@
 #include <vtr/web/app.hpp>
 
 #include "ipv6_link.hpp"
+#include "logged.hpp"
 #include "read_all.hpp"
 
 using namespace vtr;
@@ -126,6 +127,32 @@ TEST_CASE("hello-web json twin: an item is JSON, and a posted one is answered 20
   CHECK_EQ(made.body, "{\"id\":3,\"name\":\"demo \xc3\xa9 \xf0\x9f\x98\x80\"}");
   CHECK_EQ(t.get("/items/3").body, made.body);
   CHECK_EQ(t.get("/items/4").code, 404);
+}
+
+TEST_CASE("hello-web json twin: a posted item's request says it is reading its body, a quiet "
+          "status before its end; a GET's has none") {
+  twin t;
+  REQUIRE(t.started == 0);
+  CHECK_EQ(t.get("/items/1").code, 200);
+  CHECK_EQ(t.post(R"({"name":"rope"})").code, 201);
+  // Each request's start, then its records: the POST's is the quiet status, then its end.
+  std::vector<std::vector<hello_twin::logged_op>> requests;
+  for (const hello_twin::logged_op& op : hello_twin::logged_ops(t.env.log)) {
+    if (op.what == log::kind::start && op.line.find(" /items") != std::string::npos)
+      requests.push_back({op});
+    else if (!requests.empty() && op.id == requests.back().front().id)
+      requests.back().push_back(op);
+  }
+  CHECK_EQ(requests.size(), 2u);
+  REQUIRE(requests.size() == 2);
+  CHECK_EQ(requests[0].size(), 2u);
+  CHECK(requests[0].back().what == log::kind::done);
+  CHECK_EQ(requests[1].size(), 3u);
+  REQUIRE(requests[1].size() == 3);
+  CHECK(requests[1][1].what == log::kind::progress);
+  CHECK(requests[1][1].quiet);
+  CHECK(requests[1][1].line.ends_with(" reading body"));
+  CHECK(requests[1][2].what == log::kind::done);
 }
 
 TEST_CASE("hello-web json twin: /items lists the items to a GET, takes one with a POST and "

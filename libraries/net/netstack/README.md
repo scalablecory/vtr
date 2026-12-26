@@ -68,7 +68,9 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   of its IPv6 addresses and of routers' name servers (`stack.hpp` includes it).
 - `include/vtr/net/stack_stats.hpp`: `stack_stats`, the stack's counters.
 - `include/vtr/net/device.hpp`: `attach_device` and the receive loops that connect a
-  `packet_device` to a stack (`steered_receive_loop` for per-core stacks);
+  `packet_device` to a stack (`steered_receive_loop` for per-core stacks), and
+  `receive_loop`'s `after`, a callable it calls after each frame the stack took
+  (`no_input_hook` by default: no call);
   `attach_device<Edit>` rewrites each frame before the device takes it (the link-local
   option's ARP broadcast, decision 0112).
 - `include/vtr/net/steering.hpp`: `flow_steering` and `steer`, which say which core's
@@ -669,7 +671,7 @@ connections, listeners or UDP sockets than the composition's `stack_limits`.
 
 ## Verification
 
-- `netstack_test` (71 cases), `netstack_orphan_test` (2), `netstack_ipv4_test`,
+- `netstack_test` (72 cases), `netstack_orphan_test` (2), `netstack_ipv4_test`,
   `netstack_ipv6_test` (with their `_minimal_cubic` builds, the TCP features off),
   `netstack_tso_test` and `netstack_steering_test`: simulated hosts on a shared segment
   (`simulation`'s `vtr/net/testing/sim_network.hpp`) and hosts driven from a raw peer,

@@ -89,6 +89,8 @@ public:
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
+    if (context.env.input != nullptr)
+      events_.deliveries().listen_to(*context.env.input);
   }
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;

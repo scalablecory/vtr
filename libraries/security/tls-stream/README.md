@@ -13,10 +13,14 @@ production use (decision 0045). Decision 0047 amendment 2 records the design.
 [USAGE.md](USAGE.md) shows it in use.
 
 `vtr/tls_stream/stream.hpp`, whose file comment states the buffers, the write options and
-what each read result means: `stream_state<Conn, Inner, Frames>` owns the transport and
-runs the handshake; `stream<Conn, Inner, Frames>` is the `io::byte_stream` handle to it,
-an `io::abortable_stream` when the transport is one, and with `peer_endpoint()` (the
-transport's) when the transport has it.
+what each read result means: `stream_state<Conn, Inner, Frames, Hook>` owns the transport
+and runs the handshake; `stream<Conn, Inner, Frames, Hook>` is the `io::byte_stream`
+handle to it, an `io::abortable_stream` when the transport is one, and with
+`peer_endpoint()` (the transport's) when the transport has it. `Hook`, `no_pump_hook` by
+default (no byte, call or branch), is the pump's hook (`pump_hook`): told each seal of
+written plaintext with where its records end in `out`, and each transport write's bytes
+taken, so an observer can say when a written byte is in the transport (an event log ending
+a request when its response's last record is on the wire) without changing what is sent.
 
 - Writes coalesce into one record while the transport is busy; `flush` and
   `flush_and_shutdown_write` (decision 0027) carry through to the transport, with
@@ -154,7 +158,10 @@ inside the first read or write (the composition runs `handshake()` and bounds it
   closed end, misuse included), between a TLS client and server over ideal and
   partial-write transports; then flush, shutdown and close_notify, coalescing,
   truncation, failed handshakes and a later alert with the kinds they throw, a
-  transport's thrown failure, misuse, small leases and KeyUpdate.
+  transport's thrown failure, misuse, small leases and KeyUpdate; the pump's hook (each
+  seal's place, the bytes each write took, over a busy and a partly accepting transport).
+- `hello_web_delivery`, `hello_web_events_h2_twin` (`examples/hello-web`): the hook's
+  observer, the event log's request ends over TLS.
 - `tls_record_test`: each alert's kind, code, detail and description.
 - `https`, `https_sim`, `https_interop` (`examples/https`): the HTTP server and client
   over it on io_uring and the simulated native stack, and against curl and

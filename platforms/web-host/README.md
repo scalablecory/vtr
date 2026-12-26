@@ -88,7 +88,7 @@ options from the state.
 | `web::test_services{}` | `<vtr/web/test_services.hpp>` | TCP discard (9) and chargen (19), `bulk_sessions` each, on connection slots of their own; on Linux the run refuses to start (exit 1, the reason on stderr) without the right to listen on them | all |
 | `web::ntp("pool.ntp.org")` | `<vtr/web/ntp.hpp>` | the time from NTP (decision 0108 items 8 to 12): up to `.servers` (4) sources from the name as a pool, replaced when unreachable, refused or unselected (`ntp::pool`), polled by `ntp::full_client` on one UDP socket, disciplining `web::wall_clock` (a handler's state, the router's Date); `.holdover_s` (1 day) | all |
 | `web::stability{}` (with `ntp`) | `<vtr/web/stability.hpp>` | the NTP service keeps each slew's offset as a phase sample and ADEV, MDEV and TDEV over eight octave averaging times (decision 0116), which `web::stability_json` answers through the host view | all |
-| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), which `web::metrics_json` answers through the host view | all |
+| `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), and with `zoned_display` and a display the paint task's frames and its longest and mean frame (`fill_display`: UEFI, the only host with a display), which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0244), and the carrier's changes (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
 | `web::zoned_display{config}` | `<vtr/web/zoned_display.hpp>` | with `event_log`, the display drawn as canvas's zoned sink instead of a text grid: a status bar (with the core's busy share: the run loop times its idle waits), a waterfall of the last seconds with a lane per category, zones of evolving operations (an activity ring, then a check or a cross); the console says `display: WxH, zoned, scale S, N lanes, zones W:W:W` | UEFI (no display elsewhere) |
@@ -350,42 +350,50 @@ request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 (`logged_handler` around the application's handler, which asks the servers for the peer:
 `http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
 handler threw; a request an events route streams is reported when its stream ends, with
-its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), HTTP/1.1
-on the HTTPS port named "HTTP/1.1 TLS" (HTTP/2 and HTTP/3 are over TLS alone), the line
+its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), HTTP/1.1 on
+the HTTPS port named "HTTP/1.1 TLS" (HTTP/2 and HTTP/3 are over TLS alone), the line
 fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
 path (`request_line.hpp`); on the native stack a request ends when its response's last
-byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
-a "sending" step when it waits for the window, and each server connection is an operation,
-the parent of its handshake and requests (`delivery.hpp`, decision 0244 A1; a Linux
-socket's request ends at its write); each HTTP/3 connection is one too ("QUIC client
-{peer}", to its closing or draining), the parent of its QUIC handshake and requests, and
-an HTTP/3 request ends when the packet carrying its response's FIN went to the socket, on
-every host (`h3_handshakes.hpp`); each DNS answer of the NTP service's and the
-fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its
-failure (an HTTP/3 connection's too, from its first Initial to its confirmation or close,
-`h3_handshakes.hpp`), the NTP pool's sources added and replaced, each source's state
-change and kiss, each step and slew of the clock, each mDNS state change and before it the
-change of addresses that caused it, as every address the responder now advertises, a line
-each, numbered, with those gained marked, then a line per address lost ("vtr.local
-advertises A (1 of 2)", "vtr.local advertises B (2 of 2, added)", "vtr.local no longer
-advertises C"; "advertises no address" when none is left; all at warning when one was
-lost; the responder's observer, `native_mdns.hpp`), each address a field of its own so
-none is cut, the lines logged whole or not at all (`log::logger::room`), with
-`web::link_local` (UEFI and the twin) each change of the link-local address ("link-local
-address A bound", "given up for a lease", "given up", and a warning for "lost to a
-conflict"), and on UEFI the lease and the carrier. The sinks: on Linux the console on
-stderr, coloured on a terminal unless `NO_COLOR` is set, written without ever blocking the
-server (`fd_out::never_blocking`: a reader that stalls costs dropped lines, counted and
-noted in the log once it reads again; the host ignores SIGPIPE, so a reader that goes
-costs the same); on UEFI the serial console coloured and paced (`log::paced_console`: it
-writes what the UART's FIFO takes and suspends while it is full, so a line never holds the
-only core for its transmit time) behind a queue of its own (`log::queued_sink`, 64
-records from the page heap, sent by its task beside the drain): the drain gives the
-display and the live feed every record at once, and only the console, at 115,200 baud,
-falls behind a burst, dropping its own lines and saying how many ("dropped N records:
-this sink fell behind"); and the GOP display when the firmware gives
-one (`text_grid::log_sink`, with a status line of the address, the time, requests, the
-clock's offset after the last NTP adjustment and the server it was made from, and a recent
+byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`; over
+TLS the last byte of the record holding it, which the TLS stream's pump hook places: a
+response sealed into one record with the next's first bytes ends with that record, the
+client unable to read it sooner), with a "sending" step when it waits for the window, an
+"acked at" record after its end when the peer acknowledges that byte (the UEFI host and a
+twin given an input tap; a Linux socket's kernel takes the acknowledgments), a quiet
+status (the display's state of its line) "streaming" for a streamed request and "reading
+body" for a pulling route's request with a body (`request_step`), and each server
+connection is an operation, the parent of its handshake and requests (`delivery.hpp`,
+decision 0244 A1; a Linux socket's request ends at its write); each HTTP/3 connection is
+one too ("QUIC client {peer}", to its closing or draining), the parent of its QUIC
+handshake and requests, and an HTTP/3 request ends when the packet carrying its response's
+FIN went to the socket, on every host (`h3_handshakes.hpp`); each DNS answer of the NTP
+service's and the fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS
+handshake and its failure (an HTTP/3 connection's too, from its first Initial to its
+confirmation or close, `h3_handshakes.hpp`), the NTP pool's sources added and replaced,
+each source's state change and kiss, each step and slew of the clock, each mDNS state
+change and before it the change of addresses that caused it, as every address the
+responder now advertises, a line each, numbered, with those gained marked, then a line per
+address lost ("vtr.local advertises A (1 of 2)", "vtr.local advertises B (2 of 2, added)",
+"vtr.local no longer advertises C"; "advertises no address" when none is left; all at
+warning when one was lost; the responder's observer, `native_mdns.hpp`), each address a
+field of its own so none is cut, the lines logged whole or not at all
+(`log::logger::room`), with `web::link_local` (UEFI and the twin) each change of the
+link-local address ("link-local address A bound", "given up for a lease", "given up", and
+a warning for "lost to a conflict"), and on UEFI the lease and the carrier. The sinks: on
+Linux the console on stderr, coloured on a terminal unless `NO_COLOR` is set, written
+without ever blocking the server (`fd_out::never_blocking`: a reader that stalls costs
+dropped lines, counted and noted in the log once it reads again; the host ignores SIGPIPE,
+so a reader that goes costs the same); on UEFI the serial console coloured and paced
+(`log::paced_console`: it writes what the UART's FIFO takes and suspends while it is full,
+so a line never holds the only core for its transmit time) behind a queue of its own
+(`log::queued_sink`, the option's `console_records` from the page heap, 64 unless set,
+sent by its task beside the drain; a count the option's `valid()` refuses, 0 or one whose
+bytes a `size_t` cannot hold, gives no queue and a console line that says so): the drain
+gives the display and the live feed every record at once, and only the console, at 115,200
+baud, falls behind a burst, dropping its own lines and saying how many ("dropped N
+records: this sink fell behind"); and the GOP display when the firmware gives one
+(`text_grid::log_sink`, with a status line of the address, the time, requests, the clock's
+offset after the last NTP adjustment and the server it was made from, and a recent
 kiss-o'-death (`status_line.hpp`; the server and the kiss as the grid's columns allow;
 only a host with `web::ntp` keeps them), painted at most once per 50 ms, a bounded pass at
 a time); in the twin a `log::recording_sink` the test reads through `environment::log`.
@@ -419,9 +427,10 @@ when it probes again) and the DHCP exchange (from `dhcp::client`'s `state_change
 start line shows `>` and the operation's number, its steps `~`, its end `<` (`x` failed)
 with the time since the start; a child says `(in #N)`. A request's line leaves the
 console `operation_columns` for the mark, the number and the time. Parents are passed: a
-handler's `web::cause`, the get's `parent`; a fetch's lookups take the fetch that started
-last, since `dns::connector` carries nothing to its resolver and asks every lookup before
-the get first suspends (`host_events::lookup_parts`). With
+handler's `web::cause`, the get's `parent`; a reported get gives its connect its own
+operation, which `dns::connector` passes to its lookups (its context) and the fetcher's
+resolver to its `dns_hook` (`host_events::lookup_parts`), so each of two fetches at once
+is its own lookups' parent. With
 `web::event_log_levels{}.with(category, level)` each category's level is a run-time byte
 too (`log::logger::set_level`; the twin's `environment::set_level`), starting where
 `with` puts it; above the option's compile-time minimum, nothing is in the program.
@@ -510,8 +519,11 @@ an image on this host for a file that calls `run_services` itself.
 - `common/include/vtr/web/log.hpp`: what an application includes for `web::event_log`.
 - `common/include/vtr/web_host/event_log.hpp`: `host_events` (the messages, levels and
   categories).
-- `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`,
-  `web::event_log`, `web::event_log_levels`, and `event_config`.
+- `common/include/vtr/web_host/event_log_option.hpp`: the option, `web::event_log_at`
+  (with `console_records` and `valid()`), `web::event_log`, `web::event_log_levels`, and
+  `event_config`.
+- `common/include/vtr/web_host/console_queue.hpp`: `console_queue`, the UEFI console's
+  queue of the option's records from the page heap.
 - `common/include/vtr/web_host/event_text.hpp`: `lookup_text` (a lookup's status) and
   `utc_text`, texts the event log writes.
 - `common/include/vtr/web_host/display_out.hpp`: `display_out`, the display's sink in a
@@ -521,10 +533,14 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `transmit_tap`, `deliveries`: a connection's operation, and request ends held until
-  the frames carrying their responses' last bytes are sent (decision 0244 A1).
-- `common/include/vtr/web_host/request_log.hpp`: `request_events`, `logged_handler`,
-  `served_handler`.
+  `transmit_tap`, `stack_tap` (one per stack), `tls_pump_marks`, `input_tap`,
+  `deliveries`: a connection's operation,
+  and request ends held until the frames carrying their responses' last bytes are sent
+  (decision 0244 A1); over TLS, the last bytes of the records that seal them (the TLS
+  stream's pump hook); with a receive loop's input tap, held after that until the peer
+  acknowledges them ("acked at").
+- `common/include/vtr/web_host/request_log.hpp`: `request_events`, `request_step`,
+  `logged_handler`, `served_handler`.
 - `common/include/vtr/web_host/reports.hpp`: `no_reports`, `events_reports`,
   `reports_for`, `reports_anything`, `dns_hook`.
 - `common/include/vtr/web_host/rtc_seed.hpp`: `rtc_seed`, `seed_clock`, `report_seed`,
@@ -635,6 +651,9 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
   (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`,
   `host_ipv6.hpp` (`ipv6_console_line`), `host_link_local.hpp`: the UEFI host's parts.
+- `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
+  input tap, which its receive loop calls with the event log and the event log's part
+  listens to for the acknowledgments.
 - `uefi/include/vtr/web_host/uefi_https.hpp`: `image_entropy`, `https_server_for` (the
   image's server, its DRBG and clock), `self_signed_for`, `print_identity` and the HTTPS
   part (its reissue on `address_changed`).
