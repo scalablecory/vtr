@@ -106,7 +106,12 @@ Claude's reading:
     and started Chrome, and failed: with the wide letters of Linux the studio's rows and
     buttons wrapped and moved. They no longer do, both page tests run with wide letters
     too, and a run that fails leaves its logs and pictures of the pages.
-  - [ ] No run has passed yet, and none has shown whether Pages takes the folder.
+  - [x] A run has passed and published (2026-12-25, d01da9165). The next one (2026-12-26)
+    failed in `website_lists_test`, which held a runner's own wide letters to the lines of
+    narrow ones; it measures the letters now.
+  - [ ] Each page test also runs here on a copy of the site whose own fonts are wide,
+    without `?wide`, so that what a runner's fonts break is seen before a publication. And
+    the tests of the page of Contour run in the workflow, those that need no sound first.
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
