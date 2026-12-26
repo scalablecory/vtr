@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- RFC 9002 5.1: an ACK whose largest acknowledged is an ACK-only packet gives its RTT
+  sample. The send times of ACK-only packets sent while something ack-eliciting is in
+  flight are kept, a ring per level in `connection_memory::ack_only` as long as its
+  sent-packet records (`connection_storage` lays them out: 16 bytes an entry, 1,696
+  bytes more for `connection_storage<16, 8192, 4096, 64>` and its connection); one no
+  longer kept is counted in `stats::missed_rtt_samples`. The known hazard "RTT samples
+  only from recorded packets" becomes "RTT samples from the newest ACK-only packets
+  only". A connection_memory built by hand without the rings takes no such samples. The
+  sent-packet records moved from `src/send.cpp` to `src/records.cpp`.
+- Usage guide: the storage sizes (626 KiB by default, 138 KiB for
+  `connection_storage<4, 4096>`).
+
 - Tests: no 1-RTT PTO before the handshake is confirmed (RFC 9002 6.2.1), seen on a client
   whose HANDSHAKE_DONE is lost (`quic_handshake_test`).
 

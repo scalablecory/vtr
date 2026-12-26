@@ -79,10 +79,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           gets a 1-RTT PTO ("quic handshake: no 1-RTT PTO before the handshake is
           confirmed, one after (RFC 9002 6.2.1)"). Both guards' mutants killed
           (`set_loss_timer`'s and `on_loss_timer`'s).
-    - [ ] Row 2: no RTT sample when the largest acknowledged packet was ACK-only (not
-          recorded), though an older newly acknowledged packet elicited one (RFC 9002
-          5.1 takes the sample): fewer samples, none wrong (README, Known hazards).
-          Recording ACK-only packets' send times would close it.
+    - [ ] Row 2: ACK-only packets' send times are kept now (`connection_memory::ack_only`,
+          a ring per level as long as its sent-packet records, 16 bytes an entry; filled
+          only while something ack-eliciting is in flight, emptied up to each new
+          largest acknowledged), so an ACK whose largest is ACK-only gives RFC 9002 5.1's
+          sample (two `quic_timing_test` cases, ten mutations killed). Left: an ACK
+          naming one with more ACK-only packets sent behind it than the ring holds gives
+          no sample, counted in `missed_rtt_samples` (README, Known hazards). Closing it
+          needs a ring that grows (pages from the connection's provider) or a bound
+          proven from the ACK rate; the fixed ring adds 1,696 bytes to a
+          `connection_storage<16, 8192, 4096, 64>` slot with its connection.
   - [x] The real TLS 1.3 adapter: `libraries/security/tls`'s handshake behind
         `quic::tls_session` (CRYPTO per level, secrets per level, the
         quic_transport_parameters extension 0x39, ALPN), once the TLS state machines land;
@@ -478,8 +484,8 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             35 (the side that followed a key update could start one at once, RFC 9001
             6.1), and a repeated RESET_STREAM was told to the application twice. 149
             gives the credit back at the peer's RESET_STREAM, not at our STOP_SENDING;
-            174 takes no sample when the largest acknowledged was ACK-only (`rfc9002.md`
-            row 2, above); 166 is listed as not supported (13.2.4's "could").
+            174 takes its sample from a kept ACK-only largest (`rfc9002.md` row 2, above,
+            for one no longer kept); 166 is listed as not supported (13.2.4's "could").
       - [x] `rfc9000.md` row 178: covered with the Recovery item's row 8 case above.
       - [x] The `rfc9113.md` rows but 53: each covered by a case or table entry cited in
             the survey: 88, 89, 91, 93, 96, 112 rows of `http2_connection_test`'s

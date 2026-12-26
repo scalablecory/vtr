@@ -88,6 +88,8 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   and the timers.
 - `src/send.cpp`: building datagrams (coalescing, padding, amplification and congestion
   limits), acknowledgements, loss detection, the probe timeout and key updates.
+- `src/records.cpp`: the sent-packet records, the ACK-only packets' send times kept for
+  RTT samples, and a lost packet's frames queued again.
 - `src/buffers.cpp`: `send_buffer` and `recv_buffer`, the stream and CRYPTO rings.
 - `src/endpoint.cpp`: the endpoint's routing, Version Negotiation, Retry and stateless
   resets.
@@ -118,8 +120,9 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
 
 ## Limits and frames
 - A connection's memory is its `connection_storage`, fixed when it is made: the default
-  (16 streams of 16 KiB each way, 8 KiB TLS flights, 128 sent-packet records) is 623 KiB
-  on x86-64, `connection_storage<4, 4096>` 135 KiB; the `connection` itself is 26 KiB,
+  (16 streams of 16 KiB each way, 8 KiB TLS flights, 128 sent-packet records of 280 bytes
+  and as many ACK-only send times of 16) is 626 KiB on x86-64,
+  `connection_storage<4, 4096>` 138 KiB; the `connection` itself is 26 KiB,
   a `tls_client_session` 25 KiB and a `tls_server_session` 17 KiB (linux-gcc).
 - The driver's coroutine frames, measured in `quic_first` (`tools/frames/frames.py`):
   `run` 208 bytes with `wait` 728, `send_all` 240 and `send_one` 480 on linux-gcc, 872 in
@@ -177,9 +180,12 @@ Footprint gate: `quic_footprint`, `http_hello_no_quic_footprint`, `http2_hello_n
   connection ID routes is offered to the connection talking to its source address, so a
   server sees its client's stateless reset (RFC 9000 10.3.1): a second scan of the slots,
   and the bytes count toward that connection's received total.
-- **RTT samples only from recorded packets.** An ACK whose largest acknowledged packet was
-  ACK-only (we keep no record of those) gives no RTT sample, where RFC 9002 5.1 takes one
-  when another newly acknowledged packet elicited it: fewer samples, never a wrong one.
+- **RTT samples from the newest ACK-only packets only.** The send times of ACK-only
+  packets are kept, as many per level as its sent-packet records, so an ACK naming one as
+  its largest gives the sample RFC 9002 5.1 takes; but one named after more ACK-only
+  packets than that were sent behind it (a receiver acknowledging at a high rate over a
+  long path) is no longer kept: no sample, counted in `missed_rtt_samples`. Fewer samples,
+  never a wrong one.
 - **A refused Initial is answered.** Every refusal (no slot, or a TLS session refused)
   costs one unpadded Initial with CONNECTION_REFUSED (RFC 9000 5.2.2), smaller than the
   Initial that caused it, so it amplifies nothing.
@@ -210,9 +216,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - One behaviour a case: `quic_streams_test` (20, stream and flow-control frames, lost
   control frames), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
-  `quic_paths_test` (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (13,
-  ACK timing, RTT samples, losses, the PTO, idle and keep-alive, closing) on the virtual
-  clock.
+  `quic_paths_test` (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (15,
+  ACK timing, RTT samples (an ACK-only largest's too), losses, the PTO, idle and
+  keep-alive, closing) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
   decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).

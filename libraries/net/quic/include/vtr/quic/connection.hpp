@@ -120,6 +120,10 @@ struct stats {
       range_overflows = 0;           // a range set was full (a received fragment dropped and its
                                      // packet left unacknowledged, or an acknowledged range resent)
   std::uint64_t persistent_congestions = 0; // RFC 9002 7.6: the window collapsed
+  // ACKs that RFC 9002 5.1 takes an RTT sample from whose largest acknowledged was an
+  // ACK-only packet no longer kept (more were sent after it than connection_memory's
+  // ack_only holds): no sample taken.
+  std::uint64_t missed_rtt_samples = 0;
   std::uint64_t paths_validated = 0, path_failures = 0, migrations = 0;
   std::uint64_t stateless_resets = 0;
 };
@@ -325,6 +329,13 @@ struct sent_packet {
   std::array<sent_frame, max_frames_per_packet> frames{};
 };
 
+// An ACK-only packet's number and send time, kept so that an ACK naming it as its largest
+// gives an RTT sample (RFC 9002 5.1); it holds nothing to resend.
+struct ack_only_packet {
+  std::uint64_t pn = 0;
+  instant time{};
+};
+
 } // namespace detail
 
 // What a connection works in. connection_storage<> lays it out; a composition with other
@@ -332,6 +343,9 @@ struct sent_packet {
 struct connection_memory {
   std::span<detail::stream_slot> streams;
   std::span<detail::sent_packet> sent[level_count];
+  // The newest ACK-only packets sent while an ack-eliciting one was in flight, per level
+  // (empty: none kept, and an ACK whose largest is ACK-only gives no RTT sample).
+  std::span<detail::ack_only_packet> ack_only[level_count];
   std::span<std::byte> crypto_tx[level_count];
   std::span<std::byte> crypto_rx[level_count];
 };
@@ -340,7 +354,8 @@ struct connection_memory {
 // same slots). StreamBuffer: each stream's send ring and receive ring (the receive ring
 // is the stream's flow-control window). CryptoBuffer: each level's CRYPTO rings (a
 // certificate chain must fit the Handshake level). SentPackets: sent-packet records of
-// the application space (Initial and Handshake get a quarter, at least 8).
+// the application space (Initial and Handshake get a quarter, at least 8), and as many
+// ACK-only packets' send times.
 template <std::size_t Streams = 16, std::size_t StreamBuffer = 16384,
           std::size_t CryptoBuffer = 8192, std::size_t SentPackets = 128>
 struct connection_storage {
@@ -352,6 +367,8 @@ struct connection_storage {
   std::array<std::array<std::byte, StreamBuffer>, Streams> tx{}, rx{};
   std::array<detail::sent_packet, small_sent> sent_initial{}, sent_handshake{};
   std::array<detail::sent_packet, SentPackets> sent_app{};
+  std::array<detail::ack_only_packet, small_sent> ack_only_initial{}, ack_only_handshake{};
+  std::array<detail::ack_only_packet, SentPackets> ack_only_app{};
   std::array<std::array<std::byte, CryptoBuffer>, level_count> ctx{}, crx{};
 
   connection_memory memory() noexcept {
@@ -364,6 +381,9 @@ struct connection_storage {
     m.sent[0] = sent_initial;
     m.sent[1] = sent_handshake;
     m.sent[2] = sent_app;
+    m.ack_only[0] = ack_only_initial;
+    m.ack_only[1] = ack_only_handshake;
+    m.ack_only[2] = ack_only_app;
     for (std::size_t l = 0; l < level_count; ++l) {
       m.crypto_tx[l] = ctx[l];
       m.crypto_rx[l] = crx[l];
@@ -553,6 +573,12 @@ private:
     instant last_ack_eliciting{};       // when the last ack-eliciting packet was sent
     instant loss_time = instant::max(); // time-threshold loss deadline (RFC 9002 6.1.2)
     std::uint64_t ack_eliciting_in_flight = 0;
+    // ACK-only packets' send times (from connection_memory), oldest at ack_only_head, in
+    // packet-number order; a full ring drops its oldest. Emptied by an ACK-only packet
+    // sent with nothing ack-eliciting in flight, and up to each new largest
+    // acknowledged: no entry there can give a sample.
+    std::span<detail::ack_only_packet> ack_only;
+    std::size_t ack_only_head = 0, ack_only_count = 0;
     // Receiving.
     range_set<received_ranges> received; // packet numbers to acknowledge
     std::uint64_t floor = 0;             // packets below are treated as duplicates
@@ -750,6 +776,12 @@ private:
   // A free record in level `l`'s ring; when every record is live, the oldest is evicted
   // and its frames sent again (decision 0063).
   detail::sent_packet* slot_for_record(level l, instant now) noexcept;
+  // Keeps an ACK-only packet's send time in `s`'s ack_only ring while something
+  // ack-eliciting is in flight (RFC 9002 5.1).
+  static void note_ack_only(space& s, std::uint64_t pn, instant time) noexcept;
+  // Drops `s`'s ACK-only entries up to `pn` (none below an acknowledged largest can give
+  // a sample); true, with `out_time` its send time, when `pn` was one of them.
+  static bool take_ack_only(space& s, std::uint64_t pn, instant& out_time) noexcept;
 
   // Closing.
   // A connection error: enters closing and owes a CONNECTION_CLOSE with `e` (10.2); a

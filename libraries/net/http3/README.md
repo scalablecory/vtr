@@ -161,7 +161,7 @@ first program (`examples/http3_first.cpp`, with `tools/frames/frames.py list` an
 `response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
 the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
 connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
-`quic::connection` and the TLS session) is 367,856 bytes with GCC 14.
+`quic::connection` and the TLS session) is 369,552 bytes with GCC 14.
 
 ## Known hazards
 

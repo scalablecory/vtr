@@ -310,7 +310,7 @@ waits only for its own bytes. HEAD gets the fields alone, without the handler wr
 row. A client that does not trust the certificate gets no answer
 at all: curl refuses the handshake (exit 60) before a request is sent.
 
-What it costs. The four connection slots are held from the start, each 367,856 bytes with
+What it costs. The four connection slots are held from the start, each 369,552 bytes with
 GCC 14 for this program: a QUIC connection's storage (16 streams' rings of 8 KiB each way,
 its packets in flight), the connection, and the TLS session of its handshake. A fifth
 client, while all four are taken, is sent a Retry; coming back with its token, it takes
