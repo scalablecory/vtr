@@ -14,6 +14,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 Usage guide unchanged: `close` is called as before; only when its closing period starts
 moved.
 
+- Fixed: `quic_hq serve` keeps 64 records of closed connections rather than 32, so its
+  slots and records hold every connection h3spec's QUIC group opens (44, each closing
+  for three PTOs); with 32, `quic_h3spec` saw its last cases refused with
+  CONNECTION_REFUSED in some runs.
+
 - RFC 9002 5.1: an ACK whose largest acknowledged is an ACK-only packet gives its RTT
   sample. The send times of ACK-only packets sent while something ack-eliciting is in
   flight are kept, a ring per level in `connection_memory::ack_only` as long as its

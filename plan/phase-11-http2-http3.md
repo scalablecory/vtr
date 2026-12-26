@@ -441,6 +441,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           (`c.on_timeout(now)` before the close in `server::drain`) is gone;
           `http3_server_stop_test` "closes at its drain deadline" passes without it and
           fails with the old close.
+    - [x] `quic_h3spec` failed some runs on linux-clang, at main as well (ten runs of a
+          clean build: 3, 6, 0, 4, 0, 0, 0, 3, 5 and 0 failed cases), each failed case
+          refused with CONNECTION_REFUSED. h3spec's QUIC group opens a connection for
+          each of its 44 cases in under half a second, and each closes for three PTOs: at
+          every refusal `quic_hq`'s four slots were closing and all 32 records of closed
+          connections held. The endpoint answered its configured limit as designed; the
+          test server's limit was short. `quic_hq` now keeps 64 records, so its slots and
+          records hold all 44 at once (ten runs: 0 failed each). Chosen over freeing a
+          record before its period ends, which RFC 9000 10.2 allows only to an endpoint
+          that keeps late packets from being answered by other means.
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

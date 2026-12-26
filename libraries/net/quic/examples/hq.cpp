@@ -307,9 +307,11 @@ struct server_slots {
   std::vector<std::optional<server_tls>> tls;
   std::vector<connection*> ptrs;
   // Records of closed connections, so a slot whose connection is closing can serve a new
-  // client: h3spec opens a dozen connections that fail their handshake within its
-  // two-second wait, each closing for three PTOs.
-  std::array<closed_connection, 32> closed{};
+  // client. h3spec's QUIC group opens a connection for each of its 44 cases, back to back
+  // in under half a second, and each closes for three PTOs (a second or more before its
+  // first RTT sample): the slots and these records hold all 44 at once, or the endpoint
+  // refuses the last cases with CONNECTION_REFUSED (tools/interop/h3spec.py).
+  std::array<closed_connection, 64> closed{};
   const server_tls::config* cfg = nullptr;
 
   server_slots(const server_tls::config& c, std::size_t count)
