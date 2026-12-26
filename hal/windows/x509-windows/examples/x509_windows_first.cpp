@@ -12,7 +12,7 @@ namespace x509 = vtr::x509;
 
 int main(int argc, char** argv) try {
   const x509::certificate_list trusted = x509::system_anchors();
-  std::printf("%zu authorities are trusted here for servers\n", trusted.certificates().size());
+  std::printf("%zu authorities are trusted here for servers\n", trusted.size());
   if (argc < 2)
     return 0;
   std::ifstream file(argv[1], std::ios::binary);

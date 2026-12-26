@@ -99,8 +99,9 @@ verify_chain_for(std::string_view host, std::span<const x509::bytes> sent,
 
 // The same with a whole list, as `x509::system_anchors` returns it. Then a chain is also
 // refused, as `distrusted`, for a certificate that the system distrusts whoever signed it: on
-// Windows, of the server's own and of those between it and the authority. The spans of the
-// call above cannot tell that.
+// Windows, of the server's own and of those between it and the authority. And an authority that
+// the system trusts only for certificates from before a date counts for those; the spans of the
+// call above cannot tell either.
 template <std::uint32_t Algorithms = algorithms::all, class List>
   requires requires(const List& list, const x509::certificate& cert) {
     std::span<const x509::certificate>(list.certificates());
@@ -110,8 +111,12 @@ template <std::uint32_t Algorithms = algorithms::all, class List>
 verify_chain_for(std::string_view host, std::span<const x509::bytes> sent, const List& trusted,
                  judged_at now) {
   const basic_verifier<Algorithms> signatures;
-  return detail::judge(host, sent, trusted.certificates(), now,
-                       x509::heeding_verifier(signatures, trusted));
+  const x509::trusted_view all(trusted);
+  auto count = all.certificates();
+  if (!sent.empty())
+    if (const auto own = x509::parse(sent[0])) // else verify_chain says what is wrong with it
+      count = all.certificates_for(*own);
+  return detail::judge(host, sent, count, now, x509::heeding_verifier(signatures, trusted));
 }
 
 } // namespace vtr::x509_crypto

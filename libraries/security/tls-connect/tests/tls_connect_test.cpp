@@ -1,6 +1,7 @@
 // tls::connect and tls::over against servers on the loopback interface: what they send, whom
 // they refuse and what they say of it, and that they can be stopped at each step.
 #include "fixture.hpp"
+#include <algorithm>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -331,68 +332,125 @@ TEST_CASE(
   }
 }
 
-TEST_CASE("tls connect: an authority that only the system knows is asked for, once and only then") {
-  using octets = std::vector<std::byte>;
-  struct system : x509::system_trust {
-    octets answer;
-    bool refuses;
-    mutable int asked = 0;
-    mutable std::size_t sent = 0;
-    system(octets with, bool r) : answer(std::move(with)), refuses(r) {}
-    [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override {
-      return refuses;
-    }
-    [[nodiscard]] octets authority_for(std::span<const x509::bytes> chain,
-                                       x509::der::seconds now) const noexcept override {
-      ++asked;
-      sent = chain.size();
-      CHECK(now >= 1'735'689'600);
-      return answer;
-    }
-  };
-  random::system_source chance;
-  const x509_crypto::own_certificate stranger(
-      "other.test", x509_crypto::own_certificate::key::generate(chance), chance);
-  const octets strange(stranger.der().begin(), stranger.der().end());
-  meeting one;
-  const x509::bytes theirs = one.theirs.authorities()[0].der;
-  const octets right(theirs.begin(), theirs.end());
+namespace {
+using octets = std::vector<std::byte>;
 
-  const auto greeted = [&](octets answer, bool knows, bool refuses, std::string_view host) {
+// A system that knows one authority, or none, that its list does not show.
+struct asked_system : x509::system_trust {
+  octets answer;
+  bool refuses;
+  mutable int asked = 0;
+  mutable std::size_t sent = 0;
+  asked_system(octets with, bool r) : answer(std::move(with)), refuses(r) {}
+  [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override { return refuses; }
+  [[nodiscard]] octets authority_for(std::span<const x509::bytes> chain,
+                                     x509::der::seconds now) const noexcept override {
+    ++asked;
+    sent = chain.size();
+    CHECK(now >= 1'735'689'600);
+    return answer;
+  }
+};
+
+// A client whose list has one authority, and how often its system was asked.
+struct asking {
+  meeting one;
+  x509::bytes theirs = one.theirs.authorities()[0].der;
+  octets right{theirs.begin(), theirs.end()};
+  octets answer = right;
+  std::optional<x509::der::seconds> until; // the date of the one in the list
+  bool refuses = false;
+
+  using told_and_asked = std::pair<std::string, int>;
+  told_and_asked greeted(x509::bytes listed, std::string_view host = "server.test") {
     x509::certificate_list list;
-    REQUIRE(list.add(knows ? theirs : x509::bytes(strange)).has_value());
-    auto made = std::make_unique<system>(std::move(answer), refuses);
-    const system& it = *made;
+    REQUIRE((until ? list.add(listed, *until) : list.add(listed)).has_value());
+    auto made = std::make_unique<asked_system>(answer, refuses);
+    const asked_system& it = *made;
     list.keep(std::move(made));
     auto options = one.theirs.options();
     options.authorities = list;
     one.host = host;
     const std::string end = one.greeting(options);
     CHECK_EQ(it.sent > 0, it.asked > 0);
-    return std::pair(end, it.asked);
-  };
-  constexpr std::string_view nobody =
-      "authentication_failure: its certificate is from nobody that is trusted here";
-  using told_and_asked = std::pair<std::string, int>;
-  CHECK(greeted(right, false, false, "server.test") == told_and_asked("hello\n", 1));
-  CHECK(greeted(right, true, false, "server.test") == told_and_asked("hello\n", 0));
-  CHECK(greeted({}, false, false, "server.test") == told_and_asked(nobody, 1));
-  CHECK(greeted(octets(7), false, false, "server.test") == told_and_asked(nobody, 1));
-  CHECK(greeted(strange, false, false, "server.test") == told_and_asked(nobody, 1));
+    return {end, it.asked};
+  }
+};
+
+// `in`, with the bytes of one text in hexadecimal in the place of another's.
+octets changed(octets in, std::string_view from, std::string_view to) {
+  const auto what = tls::testing::detail::bytes_of_hex(from);
+  const auto with = tls::testing::detail::bytes_of_hex(to);
+  const auto at = std::ranges::search(in, what).begin();
+  REQUIRE(at != in.end() && what.size() == with.size());
+  std::ranges::copy(with, at);
+  return in;
+}
+constexpr std::string_view nobody =
+    "authentication_failure: its certificate is from nobody that is trusted here";
+} // namespace
+
+TEST_CASE("tls connect: an authority that only the system knows is asked for, once and only then") {
+  using told_and_asked = asking::told_and_asked;
+  random::system_source chance;
+  const x509_crypto::own_certificate stranger(
+      "other.test", x509_crypto::own_certificate::key::generate(chance), chance);
+  const octets strange(stranger.der().begin(), stranger.der().end());
+  asking a;
+  CHECK(a.greeted(strange) == told_and_asked("hello\n", 1));
+  CHECK(a.greeted(a.theirs) == told_and_asked("hello\n", 0));
+  for (const octets& useless : {octets{}, octets(7), strange}) {
+    a.answer = useless;
+    CHECK(a.greeted(strange) == told_and_asked(nobody, 1));
+  }
+  a.answer = a.right;
   // Nobody is asked about a certificate that is refused for another reason.
-  CHECK(greeted(right, false, false, "lab.example") ==
+  CHECK(a.greeted(strange, "lab.example") ==
         told_and_asked("authentication_failure: its certificate is for another name", 0));
-  const auto inside = one.theirs.clock.ms;
-  one.theirs.clock.ms = 1'830'000'000'000; // 2027
-  CHECK(greeted(right, false, false, "server.test") ==
+  const auto inside = a.one.theirs.clock.ms;
+  a.one.theirs.clock.ms = 1'830'000'000'000; // 2027
+  CHECK(a.greeted(strange) ==
         told_and_asked("authentication_failure: its certificate has expired", 0));
-  one.theirs.clock.ms = 1'750'000'000'000;
-  CHECK(greeted(right, false, false, "server.test") ==
+  a.one.theirs.clock.ms = 1'750'000'000'000;
+  CHECK(a.greeted(strange) ==
         told_and_asked("authentication_failure: its certificate is not valid yet", 0));
-  one.theirs.clock.ms = inside;
-  const auto [refused, asked] = greeted(right, false, true, "server.test");
+  a.one.theirs.clock.ms = inside;
+  a.refuses = true;
+  const auto [refused, asked] = a.greeted(strange);
   CHECK(refused.contains("list of those not to trust"));
   CHECK_EQ(asked, 0);
+}
+
+TEST_CASE("tls connect: the system is asked too when an authority of that name is no help") {
+  using told_and_asked = asking::told_and_asked;
+  asking a;
+  // The end of its dates (270101000000Z) becomes one before the clock's (260201000000Z).
+  const octets expired =
+      changed(a.right, "3237303130313030303030305a", "3236303230313030303030305a");
+  // The authority's key becomes the server's.
+  const octets other_key =
+      changed(a.right,
+              "0f75e9e96a5bff7f4d75cf78cbd28ac9a3a3c1ad61166c45c0c9a94242df2c4e"
+              "5f9959a8f23a77ce255ca6afc6285db374a08f2704ab106843e2db302750a50d",
+              "833eff8d549a09d9ad9d8606a5b452e772189ce16b8d508f9cdbfff9d5b78566"
+              "e82166a00482e232b17240f728522d304d4b207d5b9e0728dd5726cb40a265bd");
+  CHECK(a.greeted(expired) == told_and_asked("hello\n", 1));
+  CHECK(a.greeted(other_key) == told_and_asked("hello\n", 1));
+  a.answer = {};
+  CHECK_EQ(a.greeted(expired).second, 1);
+  CHECK(a.greeted(other_key) ==
+        told_and_asked("authentication_failure: its certificate cannot be accepted", 1));
+}
+
+TEST_CASE("tls connect: an authority counts for certificates that were issued until its date") {
+  using told_and_asked = asking::told_and_asked;
+  asking a;
+  a.answer = {};
+  constexpr x509::der::seconds issued = 1'767'225'600; // the server's notBefore
+  a.until = issued;
+  CHECK(a.greeted(a.theirs) == told_and_asked("hello\n", 0));
+  a.until = issued - 1;
+  CHECK(a.greeted(a.theirs) == told_and_asked(nobody, 1));
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {

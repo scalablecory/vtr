@@ -1,6 +1,7 @@
 // windows_trust::authority_for: with a stand-in for Windows' function, for each thing that it
 // may answer, and with the real one over an engine of the test's own, whose only root lies in
 // memory. The machine's own engine is never asked: it may add an authority to the machine's list.
+#include "engine_in_memory.hpp"
 #include "own_engine.hpp"
 #include "p256_chain.hpp"
 #include "stores_in_memory.hpp"
@@ -175,9 +176,13 @@ TEST_CASE("x509-windows asks: a root that is distrusted, or not for servers, is 
   CHECK(!g.finds_the_root());
   g.root.only_for(szOID_PKIX_KP_SERVER_AUTH);
   CHECK(g.finds_the_root());
-  g.root.ends_in(1);
+  g.root.mark(CERT_DISALLOWED_FILETIME_PROP_ID, {});
   CHECK(g.finds_the_root());
-  g.root.ends_in(-1);
+  // Windows has judged the chain with the names and the date that it knows for this root.
+  g.root.mark(CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID, octets(9));
+  g.root.mark(CERT_NOT_BEFORE_FILETIME_PROP_ID, octets(8));
+  CHECK(g.finds_the_root());
+  g.root.mark(CERT_DISALLOWED_FILETIME_PROP_ID, octets(8));
   CHECK(!g.finds_the_root());
 }
 
@@ -212,23 +217,6 @@ TEST_CASE("x509-windows tests: asking one of the machine's own engines ends the 
     (void)chain_asker{}.get(nullptr, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr);
   }));
 }
-
-namespace {
-// An engine that trusts one store and nothing of the machine's.
-struct own_engine {
-  ::HCERTCHAINENGINE handle = nullptr;
-  explicit own_engine(const store& roots) {
-    ::CERT_CHAIN_ENGINE_CONFIG config{};
-    config.cbSize = sizeof config;
-    config.dwFlags = CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL;
-    config.hExclusiveRoot = roots.get();
-    REQUIRE(::CertCreateCertificateChainEngine(&config, &handle) != 0);
-  }
-  own_engine(const own_engine&) = delete;
-  own_engine& operator=(const own_engine&) = delete;
-  ~own_engine() { ::CertFreeCertificateChainEngine(handle); }
-};
-} // namespace
 
 TEST_CASE("x509-windows asks: the real function finds the root that its engine has") {
   const store trusted = in_memory(), strange = in_memory(), rest = in_memory(), none = in_memory();

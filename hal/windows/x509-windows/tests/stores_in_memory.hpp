@@ -3,6 +3,8 @@
 
 #include "../src/stores.hpp"
 #include <cstddef>
+#include <cstdint>
+#include <cstring>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -43,15 +45,18 @@ struct added {
     ::CERT_ENHKEY_USAGE uses{1, list};
     REQUIRE(::CertSetEnhancedKeyUsage(cert, &uses) != 0);
   }
-  // Its trust ends `days` from now.
-  void ends_in(int days) const {
-    ::FILETIME now;
-    ::GetSystemTimeAsFileTime(&now);
-    ::ULARGE_INTEGER at{{now.dwLowDateTime, now.dwHighDateTime}};
-    at.QuadPart += static_cast<::ULONGLONG>(days * 864'000'000'000LL);
-    ::FILETIME end{at.LowPart, at.HighPart};
-    ::CRYPT_DATA_BLOB blob{sizeof end, reinterpret_cast<BYTE*>(&end)};
-    REQUIRE(::CertSetCertificateContextProperty(cert, CERT_DISALLOWED_FILETIME_PROP_ID, 0, &blob) !=
-            0);
+  // Any of Windows' marks beside it (CERT_..._PROP_ID), as bytes.
+  void mark(::DWORD kind, octets value) const {
+    ::CRYPT_DATA_BLOB blob{static_cast<::DWORD>(value.size()),
+                           reinterpret_cast<BYTE*>(value.data())};
+    REQUIRE(::CertSetCertificateContextProperty(cert, kind, 0, &blob) != 0);
   }
 };
+
+// A time in seconds since 1970 as Windows keeps it.
+inline octets filetime(vtr::x509::der::seconds at) {
+  const auto ticks = static_cast<std::uint64_t>(at + 11'644'473'600) * 10'000'000;
+  octets out(sizeof ticks);
+  std::memcpy(out.data(), &ticks, sizeof ticks);
+  return out;
+}

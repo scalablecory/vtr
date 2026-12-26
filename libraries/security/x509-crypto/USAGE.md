@@ -114,8 +114,9 @@ gives the same kind of list.
   [`tls::connect`](../tls-connect/USAGE.md#on-windows) asks for that.
 
 Give it the list whole, as here, and it also refuses, as `distrusted`, what your system
-distrusts: on Windows that is Microsoft's list. A span of the list's certificates has lost
-it.
+distrusts: on Windows that is Microsoft's list. Windows also trusts some authorities only
+for certificates from before a date, and the list knows which. A span of the list's
+certificates has lost the one, and lacks those authorities.
 
 The name has to be the one that you asked for, never one that the server sent. The time is
 yours, in whole seconds: [what it is worth](../x509/USAGE.md#is-this-the-server-i-asked-for)

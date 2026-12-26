@@ -2,6 +2,7 @@
 #include "hashed.hpp"
 #include "stores_in_memory.hpp"
 #include <cstdio>
+#include <cstring>
 #include <memory>
 #include <span>
 #include <string>
@@ -91,16 +92,6 @@ TEST_CASE("x509-windows: what Windows marks as not for servers is no anchor") {
   CHECK_EQ(found(trusted, none), -1);
 }
 
-TEST_CASE("x509-windows: an authority whose trust has ended is no anchor, before that it is") {
-  const store none = in_memory();
-  for (const auto& [days, count] : {std::pair{-1, -1}, std::pair{1, 1}}) {
-    const store trusted = in_memory();
-    const added cert(trusted, good_root);
-    cert.ends_in(days);
-    CHECK_EQ(found(trusted, none), count);
-  }
-}
-
 TEST_CASE("x509-windows: what is in the untrusted store is no anchor") {
   const store trusted = in_memory(), untrusted = in_memory(), other = in_memory();
   const added good(trusted, good_root), bad(untrusted, good_root), else_where(other, strange_root);
@@ -118,10 +109,17 @@ TEST_CASE("x509-windows: one that x509 does not read costs none of the others, a
 
 TEST_CASE("x509-windows: the limit of certificates holds, at its value and one over") {
   const store trusted = in_memory(), none = in_memory();
-  for (std::size_t i = 0; i < x509::max_pem_certificates; ++i)
-    const added one(trusted, good_root);
-  CHECK_EQ(found(trusted, none), static_cast<int>(x509::max_pem_certificates));
-  const added one_more(trusted, good_root);
+  const added first(trusted, good_root);
+  octets next(first.der().begin(), first.der().end());
+  for (std::size_t i = 1; i <= x509::max_pem_certificates; ++i) {
+    if (i == x509::max_pem_certificates)
+      CHECK_EQ(found(trusted, none), static_cast<int>(x509::max_pem_certificates));
+    // Another certificate each time, by its signature, which nobody checks of a root.
+    std::memcpy(&next[next.size() - 4], &i, 4);
+    REQUIRE(::CertAddEncodedCertificateToStore(
+                trusted.get(), X509_ASN_ENCODING, reinterpret_cast<const BYTE*>(next.data()),
+                static_cast<::DWORD>(next.size()), CERT_STORE_ADD_ALWAYS, nullptr) != 0);
+  }
   CHECK_EQ(found(trusted, none), -2);
 }
 
@@ -221,5 +219,5 @@ TEST_CASE("x509-windows: this Windows' own list is read, and none of it is distr
   CHECK(anchors.distrusts(broken));
   CHECK(anchors.certificates().size() > 5);
   CHECK(anchors.left_out() * 5 <= anchors.certificates().size());
-  std::printf("read: %zu, left out: %zu.\n", anchors.certificates().size(), anchors.left_out());
+  std::printf("read: %zu, left out: %zu.\n", anchors.size(), anchors.left_out());
 }

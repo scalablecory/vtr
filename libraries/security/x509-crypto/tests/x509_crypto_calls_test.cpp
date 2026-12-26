@@ -153,6 +153,22 @@ TEST_CASE("verify_chain_for with a whole list refuses what its system distrusts"
   CHECK_EQ(with("ica"), "distrusted 1");
 }
 
+TEST_CASE("verify_chain_for with a whole list heeds the date that an authority has") {
+  const auto issued = x509::parse(der_of("leaf"))->not_before;
+  const x509::bytes sent[] = {der_of("leaf"), der_of("ica")};
+  const auto until = [&](std::int64_t date) {
+    x509::certificate_list trusted;
+    REQUIRE(trusted.add(der_of("root"), date).has_value());
+    const auto answer = verify_chain_for("example.com", sent, trusted, june);
+    // The certificates alone hold no authority that has a date.
+    CHECK(!verify_chain_for("example.com", sent, trusted.certificates(), june).has_value());
+    CHECK(verify_chain_for("example.com", {}, trusted, june).error().why == x509::error::truncated);
+    return answer ? "ok" : std::string(to_string(answer.error().why));
+  };
+  CHECK_EQ(until(issued), "ok");
+  CHECK_EQ(until(issued - 1), "unknown_issuer");
+}
+
 TEST_CASE("a time in milliseconds or of another clock is none at which to judge") {
   using x509_crypto::whole_seconds_since_1970;
   CHECK(whole_seconds_since_1970<std::chrono::sys_seconds>);

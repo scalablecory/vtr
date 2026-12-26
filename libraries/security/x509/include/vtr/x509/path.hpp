@@ -109,6 +109,13 @@ struct search_input {
 [[nodiscard]] result<void> check_name_constraints(const certificate& ca,
                                                   const certificate& subject);
 
+// The checks of the peer's own certificate that no other certificate can change, which
+// verify_chain makes first: its dates, its usages, its key and its name. When these are good
+// and verify_chain fails, the failure is about the path, and another anchor may mend it.
+[[nodiscard]] result<void> check_leaf(const certificate& leaf, der::seconds now,
+                                      const reference_identity& identity,
+                                      const verify_options& options = {});
+
 // Validates `peer_chain` (DER certificates, the leaf first, as TLS sends them) against
 // `anchors` (parsed with parse_trust_anchor) at `now` (seconds since the Unix epoch, UTC)
 // for `identity`. Up to MaxPeerCerts certificates (more is too_many_certificates). The leaf
@@ -120,8 +127,9 @@ struct search_input {
 //
 // A `verifier` that is a distrusting_verifier is asked about each certificate of the peer. A
 // path holds none that it distrusts, and another path is taken when there is one. When there
-// is none, `distrusted` names the lowest such certificate in the way. The anchors are the
-// caller's to choose: it is not asked about them.
+// is none, and the names lead from the leaf to a distrusted one, the error is `distrusted` and
+// about the nearest such certificate, whatever else is wrong above the leaf. The anchors are
+// the caller's to choose: it is not asked about them.
 template <std::size_t MaxPeerCerts = 8, signature_verifier V>
 [[nodiscard]] result<verified_path<MaxPeerCerts>>
 verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
@@ -166,19 +174,26 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     if (out_failed_at != nullptr)
       *out_failed_at = out.length;
     if constexpr (distrusting_verifier<V>) {
-      // Was that because of one that is distrusted? Then there is a path with it.
-      bool any = false;
-      for (std::size_t i = 1; i < peer_chain.size(); ++i) {
-        any = any || distrusted[i];
-        usable[i] = usable[i] || distrusted[i];
-      }
-      if (any && detail::verify(in, out.peer_index, out.length, out.anchor)) {
-        std::size_t at = 0;
-        while (!distrusted[out.peer_index[at]])
-          ++at;
-        if (out_failed_at != nullptr)
-          *out_failed_at = out.peer_index[at];
-        return std::unexpected(error::distrusted);
+      // Is a distrusted one in the way? By the names alone, nearest first: `queue` holds the
+      // certificates that they lead to.
+      if (!check_leaf(certs[0], now, identity, options))
+        return std::unexpected(r.error());
+      std::array<std::size_t, MaxPeerCerts> queue{};
+      std::array<bool, MaxPeerCerts> queued{true};
+      std::size_t end = 1;
+      for (std::size_t next = 0; next < end; ++next) {
+        for (std::size_t i = 1; i < peer_chain.size(); ++i) {
+          if (queued[i] || !(usable[i] || distrusted[i]) ||
+              !der::equal(certs[queue[next]].issuer, certs[i].subject))
+            continue;
+          if (distrusted[i]) {
+            if (out_failed_at != nullptr)
+              *out_failed_at = i;
+            return std::unexpected(error::distrusted);
+          }
+          queued[i] = true;
+          queue[end++] = i;
+        }
       }
     }
     return std::unexpected(r.error());

@@ -28,14 +28,17 @@ header.
   Windows for the missing one, and Windows then adds it to its list.
 - **Give the list whole,** and not a span of its certificates, to `verify_chain_for` or
   `tls::connect`. It also knows whom Windows distrusts, by Microsoft's list and by what
-  stands under "Untrusted Certificates": a server's own certificate or one above it.
+  stands under "Untrusted Certificates": a server's own certificate or one above it. And
+  some authorities count only for certificates from before a date: `certificates()` leaves
+  those out, so a good server can be unknown to whoever takes that span.
 - **Call it once, when the program starts.** It reads the store anew each time. A program
   that runs for months calls it again now and then.
 - **No list is an exception,** and not an empty list. So is a list of distrusted ones
   that cannot be understood.
-- **Only authorities for servers are in it.** One that Windows trusts for signed programs
-  or e-mail alone is left out, and so is one that it distrusts.
-- **`left_out()` is how many the library could not read.**
+- **Only authorities for servers are in it.** So `certmgr.msc` shows more: also those for
+  signed programs or e-mail alone, and those that Windows no longer trusts.
+- **`left_out()` is how many the library could not read.** It does not count those that
+  Windows does not trust for servers.
 
 Which certificates were withdrawn it does not know. [The rest that it leaves
 out](README.md#not-supported).
@@ -63,7 +66,7 @@ namespace x509 = vtr::x509;
 
 int main(int argc, char** argv) try {
   const x509::certificate_list trusted = x509::system_anchors();
-  std::printf("%zu authorities are trusted here for servers\n", trusted.certificates().size());
+  std::printf("%zu authorities are trusted here for servers\n", trusted.size());
   if (argc < 2)
     return 0;
   std::ifstream file(argv[1], std::ios::binary);

@@ -10,7 +10,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   certificate allows; `own_certificate` and `fingerprint` (`own_certificate.hpp`), a
   device's certificate in one call.
 - New: `verify_chain_for` takes a whole `certificate_list`, and then also refuses what the
-  system that it came from distrusts (`error::distrusted`).
+  system that it came from distrusts (`error::distrusted`), and heeds the date that an
+  authority has.
 - A usage guide (`USAGE.md`) and three examples whose output is tested.
 - Fix: a certificate whose issuer's Ed25519 key has small order (32 zero bytes, for one) is
   refused; anybody could sign under such a key. `verify` is `[[nodiscard]]`.

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <cstring>
 #include <memory>
 #include <new>
 #include <span>
@@ -16,6 +17,8 @@ namespace vtr::x509 {
 namespace windows {
 
 namespace {
+
+constexpr der::seconds from_1601_to_1970 = 11'644'473'600; // Windows counts from 1601
 
 // Whether a list of purposes has the one of a server, or the one that stands for all.
 bool names_servers(const ::CERT_ENHKEY_USAGE& uses) {
@@ -43,20 +46,64 @@ bool for_servers(::PCCERT_CONTEXT cert) {
   return names_servers(*uses);
 }
 
-// Windows can end its trust from a day on. It may do so for some purposes only, and this
-// takes it for all of them.
-bool trust_has_ended(::PCCERT_CONTEXT cert) {
-  ::FILETIME end{}, now{};
-  ::DWORD size = sizeof end;
-  if (::CertGetCertificateContextProperty(cert, CERT_DISALLOWED_FILETIME_PROP_ID, &end, &size) == 0)
-    return false;
-  ::GetSystemTimeAsFileTime(&now);
-  return ::CompareFileTime(&end, &now) <= 0;
+// The value that Windows has written beside a certificate, or nothing. One without a byte is
+// the same as none to Windows, and it is met on real roots. One that is there and cannot be
+// had is one byte, which stands for no date and for no list.
+std::vector<std::byte> mark_of(::PCCERT_CONTEXT cert, ::DWORD kind) {
+  ::DWORD size = 0;
+  if (::CertGetCertificateContextProperty(cert, kind, nullptr, &size) == 0 || size == 0)
+    return {};
+  std::vector<std::byte> value(size);
+  const bool got = ::CertGetCertificateContextProperty(cert, kind, value.data(), &size) != 0;
+  value.resize(got ? size : 1);
+  return value;
 }
 
-bool is_in(::HCERTSTORE store, ::PCCERT_CONTEXT cert) {
+// The end of Windows' trust in an authority. Its date does not matter: asked for a server,
+// Windows refuses such a chain also before that day.
+bool trust_has_ended(::PCCERT_CONTEXT cert) {
+  return !mark_of(cert, CERT_DISALLOWED_FILETIME_PROP_ID).empty();
+}
+
+constexpr der::seconds never = INT64_MIN, whenever = INT64_MAX;
+
+// Until when a server's certificate must have been issued for Windows to trust `cert` for it.
+der::seconds issued_until(::PCCERT_CONTEXT cert) {
+  const std::vector<std::byte> date = mark_of(cert, CERT_NOT_BEFORE_FILETIME_PROP_ID);
+  if (date.empty())
+    return whenever;
+  // The purposes that the date is for; it is for all when they are missing or cannot be read.
+  // Windows does not take the purpose that stands for all as one of them.
+  const std::vector<std::byte> encoded = mark_of(cert, CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID);
+  ::DWORD size = 0;
+  const auto decode = [&](void* into) {
+    return ::CryptDecodeObject(X509_ASN_ENCODING, X509_ENHANCED_KEY_USAGE,
+                               reinterpret_cast<const ::BYTE*>(encoded.data()),
+                               static_cast<::DWORD>(encoded.size()), 0, into, &size) != 0;
+  };
+  if (!encoded.empty() && decode(nullptr)) {
+    std::vector<std::uint64_t> room(size / 8 + 1); // aligned for the pointers in it
+    if (decode(room.data())) {
+      const auto& uses = *reinterpret_cast<const ::CERT_ENHKEY_USAGE*>(room.data());
+      bool of_servers = false;
+      for (::DWORD i = 0; i < uses.cUsageIdentifier; ++i)
+        of_servers = of_servers ||
+                     std::string_view(uses.rgpszUsageIdentifier[i]) == szOID_PKIX_KP_SERVER_AUTH;
+      if (!of_servers)
+        return whenever;
+    }
+  }
+  ::FILETIME at;
+  if (date.size() != sizeof at)
+    return never;
+  std::memcpy(&at, date.data(), sizeof at);
+  const std::uint64_t ticks = (std::uint64_t{at.dwHighDateTime} << 32) | at.dwLowDateTime;
+  return static_cast<der::seconds>(ticks / 10'000'000) - from_1601_to_1970;
+}
+
+bool is_in(::HCERTSTORE store, ::DWORD by, const void* what) {
   const ::PCCERT_CONTEXT found =
-      ::CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, CERT_FIND_EXISTING, cert, nullptr);
+      ::CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, by, what, nullptr);
   if (found == nullptr)
     return false;
   ::CertFreeCertificateContext(found);
@@ -76,6 +123,11 @@ struct walk {
   }
   bool next() noexcept {
     at = ::CertEnumCertificatesInStore(store, at);
+    return at != nullptr;
+  }
+  // The same over those that CertFindCertificateInStore finds.
+  bool next(::DWORD by, const void* what) noexcept {
+    at = ::CertFindCertificateInStore(store, X509_ASN_ENCODING, 0, by, what, at);
     return at != nullptr;
   }
 };
@@ -108,9 +160,25 @@ bytes der_of(::PCCERT_CONTEXT cert) noexcept {
   return std::as_bytes(std::span(cert->pbCertEncoded, cert->cbCertEncoded));
 }
 
-// Whether a root of Windows' is an authority for servers here.
+// Whether a root of Windows' is an authority for servers here, for some at least.
 bool is_anchor(::PCCERT_CONTEXT root, const distrusted& untrusted) {
   return for_servers(root) && !trust_has_ended(root) && !untrusted.names(der_of(root));
+}
+
+// Until when a server's certificate must have been issued for a root in the list to count for
+// it; `never` for a root that the list leaves out. A store can have the same root twice, each
+// with marks of its own: the strictest count.
+der::seconds listed_until(::HCERTSTORE trusted, ::PCCERT_CONTEXT root,
+                          const distrusted& untrusted) {
+  der::seconds until = whenever;
+  for (walk each(trusted); each.next(CERT_FIND_EXISTING, root);) {
+    // One that Windows trusts for some names only is left to Windows, which is asked for it.
+    if (!is_anchor(each.at, untrusted) ||
+        !mark_of(each.at, CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID).empty())
+      return never;
+    until = std::min(until, issued_until(each.at));
+  }
+  return until;
 }
 
 ::PCCERT_CONTEXT context_of(bytes der) noexcept {
@@ -121,7 +189,7 @@ bool is_anchor(::PCCERT_CONTEXT root, const distrusted& untrusted) {
 
 // Seconds since 1970 as Windows counts. The years are those that a certificate can name.
 ::FILETIME filetime_of(der::seconds now) noexcept {
-  constexpr der::seconds year_10000 = 253'402'300'800, from_1601_to_1970 = 11'644'473'600;
+  constexpr der::seconds year_10000 = 253'402'300'800;
   const auto at =
       static_cast<std::uint64_t>(std::clamp<der::seconds>(now, 0, year_10000) + from_1601_to_1970) *
       10'000'000;
@@ -228,18 +296,21 @@ bool distrusted::names(bytes der) const noexcept {
                                      static_cast<::DWORD>(der.size()));
   if (cert == nullptr)
     return true;
-  bool found = is_in(untrusted_.get(), cert);
-  if (!found && !lists_.empty()) {
-    for (const ::DWORD kind : {::DWORD{CERT_SUBJECT_PUBLIC_KEY_MD5_HASH_PROP_ID},
-                               ::DWORD{CERT_SIGNATURE_HASH_PROP_ID}}) {
-      std::byte room[64];
-      ::DWORD size = sizeof room;
-      if (::CertGetCertificateContextProperty(cert, kind, room, &size) != 0) {
-        for (const distrust_list& list : lists_)
-          found = found || list.names(std::span(room).first(size));
-      } else if (kind != CERT_SIGNATURE_HASH_PROP_ID || !has_no_hash(::GetLastError())) {
-        found = true;
-      }
+  bool found = is_in(untrusted_.get(), CERT_FIND_EXISTING, cert);
+  for (const ::DWORD kind :
+       {::DWORD{CERT_SUBJECT_PUBLIC_KEY_MD5_HASH_PROP_ID}, ::DWORD{CERT_SIGNATURE_HASH_PROP_ID}}) {
+    std::byte room[64];
+    ::DWORD size = sizeof room;
+    if (::CertGetCertificateContextProperty(cert, kind, room, &size) != 0) {
+      for (const distrust_list& list : lists_)
+        found = found || list.names(std::span(room).first(size));
+      // An ECDSA signature has a second form that anybody can compute, and which is as good.
+      // So the store is searched by what is signed too, not only for the same bytes.
+      const ::CRYPT_HASH_BLOB hash{size, reinterpret_cast<::BYTE*>(room)};
+      if (kind == CERT_SIGNATURE_HASH_PROP_ID)
+        found = found || is_in(untrusted_.get(), CERT_FIND_SIGNATURE_HASH, &hash);
+    } else if (kind != CERT_SIGNATURE_HASH_PROP_ID || !has_no_hash(::GetLastError())) {
+      found = true;
     }
   }
   ::CertFreeCertificateContext(cert);
@@ -250,14 +321,15 @@ certificate_list anchors_of(::HCERTSTORE trusted, const distrusted& untrusted) {
   certificate_list found;
   for (walk each(trusted); each.next();) {
     const bytes der = der_of(each.at);
-    if (!is_anchor(each.at, untrusted))
+    const der::seconds until = listed_until(trusted, each.at, untrusted);
+    if (until == never)
       continue;
-    if (found.certificates().size() == max_pem_certificates)
+    if (found.size() == max_pem_certificates)
       raise<out_of_space>(anchors_error::too_large);
-    if (!found.add(der))
+    if (!(until == whenever ? found.add(der) : found.add(der, until)))
       found.leave_one_out();
   }
-  if (found.certificates().empty())
+  if (found.size() == 0)
     raise<state_conflict>(anchors_error::no_list);
   return found;
 }

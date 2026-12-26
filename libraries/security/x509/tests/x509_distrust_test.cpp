@@ -150,25 +150,87 @@ TEST_CASE("distrust: one above it, wherever the server puts it") {
   CHECK_EQ(judge({"leaf2", "ica", "ica2"}, {"root"}, {"ica2"}), "distrusted 2");
   // Of two, the lower one in the path is named, which came later here.
   CHECK_EQ(judge({"leaf2", "ica", "ica2"}, {"root"}, {"ica", "ica2"}), "distrusted 2");
+  // Also where the way over it leads to nobody who is trusted, or to an expired one.
+  CHECK_EQ(judge({"leaf", "ica"}, {}, {"ica"}), "distrusted 1");
+  CHECK_EQ(judge({"leaf2", "ica", "ica2"}, {}, {"ica"}), "distrusted 1");
+  CHECK_EQ(judge({"leaf", "ica"}, {"root_expired"}, {"ica"}), "distrusted 1");
+  // Not when the server's own certificate is refused already.
+  CHECK_EQ(judge({"leaf_expired", "ica"}, {"root"}, {"ica"}), "expired 0");
 }
 
 TEST_CASE("distrust: one that is in no path is not the reason, and does no harm") {
   CHECK_EQ(judge({"leaf", "ica", "root384"}, {"root"}, {"root384"}), "ok");
   CHECK_EQ(judge({"leaf", "ica", "root384"}, {}, {"root384"}), "unknown_issuer 1");
   CHECK_EQ(judge({"leaf", "root384"}, {"root"}, {"root384"}), "unknown_issuer 0");
-  // Trusted by nobody and distrusted at once: nobody knows it, which is what is said.
-  CHECK_EQ(judge({"leaf", "ica"}, {}, {"ica"}), "unknown_issuer 0");
+  // Certificates that name each other in a ring end the search too.
+  CHECK_EQ(judge({"leaf_under_loop", "loop0", "loop1", "loop2"}, {}, {}, now).substr(0, 10),
+           "unknown_is");
 }
 
-TEST_CASE("distrust: a chain that fails for another reason is searched once") {
+TEST_CASE("distrust: a chain that fails is searched once") {
   const std::vector<bytes> chain = {der_of("leaf"), der_of("ica")};
   refusing nobody, ica;
   ica.refused.push_back(der_of("ica"));
   CHECK(!verify_chain(chain, {}, now, reference_identity::none(), nobody).has_value());
   CHECK_EQ(nobody.calls, 1u);
-  // The first search does not come to the signature, and the second does.
   CHECK(!verify_chain(chain, {}, now, reference_identity::none(), ica).has_value());
-  CHECK_EQ(ica.calls, 1u);
+  CHECK_EQ(ica.calls, 0u);
+}
+
+TEST_CASE(
+    "distrust: an authority with a date counts for certificates that were issued until then") {
+  const auto leaf = *parse(der_of("leaf"));
+  const auto subjects = [](std::span<const certificate> some) {
+    std::string out;
+    for (const certificate& one : some)
+      for (const char* name : {"root", "root384", "root_rsa", "root_ed25519", "root_v1"})
+        if (der::equal(one.der, der_of(name)))
+          out += std::string(name) + " ";
+    return out;
+  };
+  certificate_list list;
+  // Added in no order: those with a date stand last, latest first.
+  REQUIRE(list.add(der_of("root384"), leaf.not_before - 1).has_value());
+  REQUIRE(list.add(der_of("root")).has_value());
+  REQUIRE(list.add(der_of("root_rsa"), leaf.not_before).has_value());
+  REQUIRE(list.add(der_of("root_ed25519"), leaf.not_before - 2).has_value());
+  REQUIRE(list.add(der_of("root_v1")).has_value());
+  CHECK(!list.add(der_of("leaf").first(9), leaf.not_before).has_value());
+  CHECK_EQ(list.size(), 5u);
+  // Whoever asks for the certificates alone gets those that need no date.
+  CHECK_EQ(subjects(list.certificates()), "root root_v1 ");
+  REQUIRE(list.encoded().size() == 2);
+  CHECK(der::equal(list.encoded()[1], der_of("root_v1")));
+  const trusted_view view(list);
+  CHECK_EQ(subjects(view.certificates()), "root root_v1 ");
+  const auto counting = [&](der::seconds issued) {
+    certificate server;
+    server.not_before = issued;
+    return subjects(view.certificates_for(server));
+  };
+  CHECK_EQ(counting(leaf.not_before + 1), "root root_v1 ");
+  CHECK_EQ(counting(leaf.not_before), "root root_v1 root_rsa ");
+  CHECK_EQ(counting(leaf.not_before - 1), "root root_v1 root_rsa root384 ");
+  CHECK_EQ(counting(leaf.not_before - 2), "root root_v1 root_rsa root384 root_ed25519 ");
+  // A span has no dates, and an empty list nobody.
+  CHECK_EQ(trusted_view(list.certificates()).certificates_for(leaf).size(), 2u);
+  const certificate_list none;
+  CHECK(trusted_view(none).certificates_for(leaf).empty() && none.certificates().empty());
+}
+
+TEST_CASE("distrust: check_leaf judges what no other certificate can change") {
+  const auto check = [](const char* name, der::seconds at_time = now,
+                        std::string_view host = "example.com") {
+    const auto got =
+        check_leaf(*parse(der_of(name)), at_time, *reference_identity::from_host(host));
+    return got ? "ok" : std::string(to_string(got.error()));
+  };
+  CHECK_EQ(check("leaf"), "ok");
+  CHECK_EQ(check("leaf", now, "other.test"), "host_mismatch");
+  CHECK_EQ(check("leaf_expired"), "expired");
+  CHECK_EQ(check("leaf_not_yet_valid"), "not_yet_valid");
+  CHECK_EQ(check("leaf_eku_client"), "extended_key_usage");
+  CHECK_EQ(check("leaf_ku_no_digital_signature"), "key_usage");
 }
 
 TEST_CASE("distrust: a list of certificates answers as its system does, and moves with it") {

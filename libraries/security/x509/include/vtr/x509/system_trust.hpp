@@ -62,16 +62,35 @@ class trusted_view {
 public:
   trusted_view() = default;
   trusted_view(std::span<const certificate> authorities) noexcept : authorities_(authorities) {}
+  // The last of `authorities` are trusted only for certificates that were issued at a date or
+  // before, which `issued_until` has for each of them, latest first. `system` may be null.
+  trusted_view(std::span<const certificate> authorities, std::span<const der::seconds> issued_until,
+               const system_trust* system) noexcept
+      : authorities_(authorities), until_(issued_until), system_(system) {}
   template <class List>
     requires requires(const List& list) {
       { list.certificates() } -> std::same_as<std::span<const certificate>>;
     }
-  trusted_view(const List& list) noexcept : authorities_(list.certificates()) {
-    if constexpr (requires { list.system(); })
-      system_ = list.system();
+  trusted_view(const List& list) noexcept {
+    if constexpr (requires { trusted_view(list.trusted()); })
+      *this = list.trusted();
+    else
+      authorities_ = list.certificates();
   }
 
-  [[nodiscard]] std::span<const certificate> certificates() const noexcept { return authorities_; }
+  // Those that are trusted whatever a certificate's date is.
+  [[nodiscard]] std::span<const certificate> certificates() const noexcept {
+    return authorities_.first(authorities_.size() - until_.size());
+  }
+  // Those that are trusted for this certificate of a server: only its own date of issue counts,
+  // not that of one between it and the authority.
+  [[nodiscard]] std::span<const certificate>
+  certificates_for(const certificate& server) const noexcept {
+    std::size_t dated = 0;
+    while (dated < until_.size() && server.not_before <= until_[dated])
+      ++dated;
+    return authorities_.first(authorities_.size() - until_.size() + dated);
+  }
   [[nodiscard]] const system_trust* system() const noexcept { return system_; }
   [[nodiscard]] bool distrusts(const certificate& cert) const noexcept {
     return system_ != nullptr && system_->distrusts(cert);
@@ -79,6 +98,7 @@ public:
 
 private:
   std::span<const certificate> authorities_;
+  std::span<const der::seconds> until_;
   const system_trust* system_ = nullptr;
 };
 

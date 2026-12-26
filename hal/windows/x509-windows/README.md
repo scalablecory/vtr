@@ -13,7 +13,10 @@ headers. It checks nothing about a server itself.
 - `x509::system_anchors()` reads the user's store of root certificates, which shows the
   machine's and the company's too.
 - Left out are those that Windows distrusts, those that are not for servers by their own
-  word or by Windows' mark, and those whose trust Windows has ended.
+  word or by Windows' mark, those whose trust Windows has ended, and those that it trusts
+  for some names only.
+- One that Windows trusts only for certificates from before a date counts for those alone
+  ([the table](#what-windows-writes-beside-a-root)).
 - The list also says whether a certificate that a server sends is one that Windows
   distrusts: from the store of untrusted ones, from Microsoft's list in the registry, and
   from lists that an administrator put into the store.
@@ -37,6 +40,31 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   `distrusted`, a store and the lists; `windows_trust`, what the list keeps of both; for
   the tests too.
 - `src/system_anchors.cpp`: all of it, over CryptoAPI (`crypt32`) and the registry.
+- `tests/x509_windows_compare.cpp`: a program to run by hand. It says of each root of this
+  Windows whether it is in the list and what Windows says of it, and fails when the two
+  differ. It changes nothing: Windows is asked about copies in memory.
+
+## What Windows writes beside a root
+
+Some roots carry marks, which no document explains in full. So chains of our own were
+tried (2026-12-26, Windows 11), each in an engine that trusted one root in memory and was
+asked for a server:
+
+| beside the root | Windows | the list |
+|---|---|---|
+| nothing | trusts | has it |
+| a date (`CERT_NOT_BEFORE_FILETIME_PROP_ID`), for servers or without a purpose | trusts a server's certificate that was issued in that second or before; the date of one between it and the root does not matter | the same |
+| the same, for other purposes only, or for the one that stands for all | trusts | has it |
+| the same, with purposes that cannot be read | heeds the date | the same |
+| an end (`CERT_DISALLOWED_FILETIME_PROP_ID`), whatever its date, its purposes and the server's date | refuses at once, also before the end | leaves it out |
+| a date or an end of 0 bytes | trusts | has it |
+| an end of another size than a date | trusts | leaves it out |
+| names (`CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID`) | trusts for those names | leaves it out, and `tls::connect` asks Windows |
+| the same root twice, one of them marked | goes by the first in the store | goes by the strictest |
+
+Another certificate with the same name and key as a marked root is a root of its own, for
+Windows and here. The date is the one that the server's certificate gives itself. When it
+is false or lies in the future, the authority made it so: nobody else can sign one.
 
 ## Ownership, cancellation, allocation
 
@@ -61,10 +89,10 @@ locks. A program that holds an old list asks again at the next connection.
 - `out_of_space` (`anchors_error::too_large`): over `x509::max_pem_certificates`.
 - `std::bad_alloc`.
 
-Certificates that cannot be read are a number, `certificate_list::left_out()`. A
-certificate whose purposes Windows does not tell is not trusted, and one that Windows
-cannot read is distrusted. An authority that is not found, for want of memory too, is no
-failure: the server stays unknown.
+Certificates that cannot be read are a number, `certificate_list::left_out()`. Those that
+Windows does not trust for servers are not in it. A certificate whose purposes Windows
+does not tell is not trusted, and one that Windows cannot read is distrusted. An authority
+that is not found, for want of memory too, is no failure: the server stays unknown.
 
 ## Limits and frames
 
@@ -83,9 +111,8 @@ failure: the server stays unknown.
 
 ## Not supported
 
-- Authorities that Windows trusts only for certificates from before a date
-  (`CERT_NOT_BEFORE_FILETIME_PROP_ID`): they count in full.
-- An end of trust for some purposes only: it counts for all.
+- Authorities that Windows trusts for some names only: `verify_chain_for` does not know
+  them, and `tls::connect` leaves such a server to Windows.
 - Withdrawn certificates.
 - A newer list of distrusted certificates than this Windows has: nothing is fetched.
   Where an administrator has switched its updates off, there may be none.
@@ -94,10 +121,15 @@ failure: the server stays unknown.
 
 All on Windows (decision 0210 item 5), in the `windows-clang` preset.
 
-- `x509_windows_test` (13 cases): over stores in memory and lists of our own making, what
+- `x509_windows_test` (12 cases): over stores in memory and lists of our own making, what
   is left out and what is distrusted, by key and by signature, with hashes that OpenSSL
   and Python computed; damaged and unknown lists; the registry; and this Windows' own
   list.
+- `x509_windows_marks_test` (3 cases): each row of the table above, with what Windows says
+  of the same chain; the same root twice; and distrusted certificates with the other form
+  of their ECDSA signature, which anybody can compute.
+- `x509_windows_compare`, by hand (2026-12-26, one PC): of 66 roots 49 are listed, 7 of
+  them with a date for servers, and none differs from what Windows says.
 - `x509_windows_asking_test` (6 cases): each answer that Windows may give, by a stand-in,
   and its real function over an engine of the test's own.
 - `x509_windows_first`: the guide's program.

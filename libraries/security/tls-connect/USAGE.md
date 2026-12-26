@@ -133,8 +133,8 @@ holds with a list from `x509::system_anchors()` in `.authorities`; a span of its
 certificates has lost it.
 
 - **Windows may add an authority to its list.** It brings only some of those that it
-  trusts. When a server's is missing, Windows is asked for it, and keeps it for all
-  programs, as after any program that asks.
+  trusts. When a server's is missing or no longer good, Windows is asked for it, and keeps
+  it for all programs, as after any program that asks.
 - **That holds up everything else on the loop,** by up to about 60 ms for a program's
   first such server and 1 to 4 ms for later ones. A program that serves people while it
   connects to strangers should know it.

@@ -157,10 +157,19 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
     `system_anchors`: passing it over would believe somebody whom Windows refuses. A span
     of the list's certificates does not carry this.
   - **An authority that the list lacks** is asked of Windows by `tls::connect` and
-    `tls::over`, only after `unknown_issuer`, once for each handshake, with requests, AIA
-    and revocation off. What Windows names is believed only as one more root: `x509`
-    checks the chain against it again. `verify_chain_for` does not ask, because it reads
-    only its arguments.
+    `tls::over`, once for each handshake, with requests, AIA and revocation off. It is
+    asked when the path fails and nothing is wrong with the server's own certificate: an
+    authority of the right name that is expired, or has another key, must not hide the
+    good one. What Windows names is believed only as one more root: `x509` checks the
+    chain against it again. `verify_chain_for` does not ask, because it reads only its
+    arguments.
+  - **An authority can have a date** until which a server's certificate must have been
+    issued. The list keeps it beside the certificate, and `certificates()` shows only
+    those without one, so that who does not know of dates trusts too few and never too
+    many. `x509-windows` reads it from Windows' marks, as its README's table says;
+    Mozilla's lists have such dates too, and `x509-linux` does not read them.
+  - **An authority for some names only** is not in the list. Rules for names beside a root
+    would be a second kind of name constraint, and Windows judges it when it is asked.
   - **That authority is not kept.** Keeping it needs a lock or a rule about threads, and a
     rule for when Windows stops trusting it. Without, a program that holds a list from
     before pays 1 to 4 ms again for each connection to such a server; one that lets

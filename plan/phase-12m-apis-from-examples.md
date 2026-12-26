@@ -3235,13 +3235,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Microsoft's own list of distrusted certificates is read (2026-12-26). Its entries
         of 16 bytes are the MD5 of the public key's bits, the longer ones the hash of the
         signed part in the signature's own algorithm.
-      - [ ] A defect (found 2026-12-26, by comparing 66 roots of one PC with what Windows
-            says of each): the end of an authority's trust is read also where its mark is
-            empty, so two that Windows trusts for servers are left out and not counted.
+      - [x] A defect (found 2026-12-26, by comparing 66 roots of one PC with what Windows
+            says of each): the end of an authority's trust was read also where its mark is
+            empty, so two that Windows trusts for servers were left out and not counted.
             And the date beside an authority, from which on Windows does not trust new
-            certificates of its, is ignored: five that are in the list have one for
-            servers. Both are mended in one commit, since the first alone would believe
-            more than Windows does.
+            certificates of its, was ignored: five that were in the list have one for
+            servers. Both mended in one commit; `x509_windows_compare` now finds no
+            difference on that PC.
+      - [ ] `x509-linux` does not read the dates that Mozilla has beside some authorities
+            (its distrust-after), which the usual bundle of PEM does not carry. The list
+            can hold them (`certificate_list::add` with a date).
       - "Not reviewed for production use" breaks 4: as for `crypto`.
       - Holds 1: one call without options.
       - Holds 2: its failure is an exception with a sentence, and never an empty list.

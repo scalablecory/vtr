@@ -72,7 +72,8 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 - **The network outlives a stream by a second.** A program that has a loop of its own, and
   not `net::run`, turns it until its timers are gone.
-- **Windows is asked on the loop's thread.** For a server whose authority the list lacks
+- **Windows is asked on the loop's thread.** For a server that no authority of the list
+  vouches for, while nothing is wrong with the server's own certificate,
   that takes up to about 60 ms the first time in a program and 1 to 4 ms later, in which
   nothing else on the loop goes on. A hostile server gets one such question for each
   connection.
@@ -85,9 +86,10 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (18 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (20 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
-  device's own, one that a system distrusts, one whose authority only the system knows; a
+  device's own, one that a system distrusts; one whose authority only the system knows, or
+  is in the list expired, with another key or with a date; a
   clock that was never set; each thing that a server can do wrong; what a bare network
   lacks; a stop and the time limit at each step; streams that go while they send.
 - `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.

@@ -34,8 +34,9 @@ private:
   ::HCERTSTORE handle_;
 };
 
-// What this Windows refuses whoever signed it: the certificates of a store, and what the lists
-// name that are in the store or beside it. As they were when it was made.
+// What this Windows refuses whoever signed it: the certificates of a store, also with another
+// signature that is as good, and what the lists name that are in the store or beside it. As
+// they were when it was made.
 class distrusted {
 public:
   // `untrusted` may be closed afterwards. `list` is what the registry holds, empty for none.
@@ -73,7 +74,8 @@ public:
     return untrusted_.names(cert.der);
   }
   // The end of the one chain that Windows finds without any fault and without a network, unless
-  // `untrusted` names that end or Windows marks it as anchors_of leaves it out.
+  // `untrusted` names that end, it is not for servers or its trust has ended. Windows itself
+  // has then heeded the names and the date that it knows for this authority.
   [[nodiscard]] std::vector<std::byte> authority_for(std::span<const bytes> sent,
                                                      der::seconds now) const noexcept override;
 
@@ -87,8 +89,9 @@ private:
 [[nodiscard]] std::vector<std::byte> read_registry(::HKEY root, const wchar_t* key,
                                                    const wchar_t* value);
 
-// The certificates of `trusted` that are for servers and that `untrusted` does not name.
-// Throws as system_anchors does, but for `unreadable`.
+// The certificates of `trusted` that are for servers and that `untrusted` does not name, each
+// with the date that Windows has beside it; without those whose trust has ended or is for some
+// names only. The README has the table. Throws as system_anchors does, but for `unreadable`.
 [[nodiscard]] certificate_list anchors_of(::HCERTSTORE trusted, const distrusted& untrusted);
 
 } // namespace vtr::x509::windows

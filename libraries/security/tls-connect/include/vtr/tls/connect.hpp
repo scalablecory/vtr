@@ -43,7 +43,8 @@ concept owned_certificates = requires(const List& list) {
 
 // Whom to believe, as an option: the certificates of a list or of a span, which live until the
 // call has ended. Without any, those that the network's system trusts. Of a system's list that
-// the program keeps, give the list: its span no longer knows whom the system distrusts.
+// the program keeps, give the list: its span no longer knows whom the system distrusts, and
+// lacks the authorities that count only for certificates from before a date.
 class trust {
 public:
   trust() noexcept = default;
