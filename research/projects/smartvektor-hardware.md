@@ -24,8 +24,13 @@ two independent tone controls, or silently substitute the ZO FS sound target.
 
 The original production circuit, the patent embodiment, the ZO2 revisions and the
 ZO FS cannot be treated as one interchangeable device. Record a target/profile ID
-with each reference curve, measurement and preset mapping. The owner's exact
-second-unit revision remains 2.2 or 2.3, not resolved by the published 2.3 review.
+with each reference curve, measurement and preset mapping.
+
+**The reference is the unit of the 2012 review.** The owner (2026-12-25): "these
+measurements come from the ZO1 version 2.3 --- the one i adore. the sterile version was
+the ZO2", and "the ZO2 added treble support". That replaces the earlier reading, here and
+in the ad-hoc plan, that the 2.3 was the second and cleaner unit. The names in the table
+above are its sources' own: the guide filed there as the 2.3's calls that model "ZO2".
 
 ## Measurement evidence inspected
 
@@ -68,8 +73,7 @@ termination/setup statement. Independent review caught it and the source text
 was re-read; the 75 ohm setup above replaces that erroneous "load not given" claim.
 
 Plot digitization may later provide approximate fitting anchors with explicit
-pixel/axis uncertainty. It is not raw complex-response data, a phase measurement
-or an original-ZO measurement. Do not freeze exact default coefficients from it.
+pixel/axis uncertainty. It is not raw complex-response data or a phase measurement. Do not freeze exact default coefficients from it.
 
 ## Hardware numbers cannot yet calibrate coloration
 

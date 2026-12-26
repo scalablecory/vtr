@@ -186,7 +186,7 @@ The order is the close-out's ("Limitations and recommended order of further work
   - [ ] Contour as strong as the ZO. The owner (2026-12-25), on two songs with the bass at 5
         dB: "i can't tell much difference from simple boost and contour -- it is very
         subtle", and "hold isn't what i was looking for -- i was looking for what made
-        smartvektor sound so great to me." Their own measurements of a ZO 2.3 peak at 8.5,
+        smartvektor sound so great to me." Their own measurements of "the ZO1 version 2.3 --- the one i adore" peak at 8.5,
         11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`, "Measurement evidence
         inspected"); our knob ends at 5.5. The owner compares filters of those curves by
         ear now. Then: a knob over the measured range, the peak sliding as measured, fitted
