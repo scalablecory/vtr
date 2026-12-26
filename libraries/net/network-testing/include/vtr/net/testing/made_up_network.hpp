@@ -42,7 +42,8 @@ struct made_up_config {
   std::uint64_t seed = 1;                          // of every random number in it
   time::duration one_way = time::milliseconds(10); // from this machine to another
   // Bytes arrive in pieces of random sizes, as they may on every network: for a program that
-  // reads a message with one read.
+  // reads a message with one read. How small they are differs between connections, so a short
+  // message is cut with some seeds only.
   bool in_pieces = false;
   [[nodiscard]] bool valid() const noexcept { return one_way > time::duration::zero(); }
 };

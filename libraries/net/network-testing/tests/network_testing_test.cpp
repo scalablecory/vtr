@@ -104,6 +104,7 @@ TEST_CASE("network-testing: what is no name, or this machine, makes no machine")
   };
   CHECK(refused(""));
   CHECK(refused("a..example"));
+  CHECK(refused("two words"));
   CHECK(refused("::1"));
   CHECK(refused("127.0.0.1"));
   CHECK(!refused("lab.example"));
@@ -167,9 +168,25 @@ TEST_CASE("network-testing: the machine's connections to itself need no cable") 
   const auto itself = [&](auto& on) -> task<bool> {
     net::testing::connection<made_up_network> both;
     co_await net::testing::connect_to_itself(on, net::testing::loopback6, &both);
-    co_return both.from.peer_endpoint() == both.to.local_endpoint();
+    (void)co_await both.from.write(text_lease("hello"));
+    std::array<std::byte, 9> room;
+    const auto got = co_await io::within(
+        on.loop(), 1_s, [&](auto stop) { return both.to.read(lease::borrow(room), stop); });
+    const bool heard = got.status && *got.status == 5;
+    co_return heard&& both.from.peer_endpoint() == both.to.local_endpoint();
   };
   CHECK(net::run(net, itself));
+}
+
+TEST_CASE("network-testing: a listener that closes resets who was not accepted") {
+  made_up_network net;
+  const auto early = [](auto& on) -> task<void> {
+    auto door = on.listen({net::testing::loopback6, 80});
+    auto caller = co_await on.connect({net::testing::loopback6, 80});
+    door.close();
+    (void)co_await read_all(*caller);
+  };
+  expect_failure(net, early, errc::connection_reset);
 }
 
 TEST_CASE("network-testing: listening is for this machine's own addresses") {
@@ -193,25 +210,31 @@ TEST_CASE("network-testing: the same seed gives the same numbers, another one ot
 
 TEST_CASE("network-testing: bytes can arrive in pieces") {
   const std::string long_text(5000, 'x');
-  const auto pieces = [&](made_up_config how) {
+  const auto pieces_of = [](made_up_config how, const std::string& text) {
     made_up_network net(how);
-    server lab(net, "lab.example", 7000, {step::says(long_text), step::hangs_up()});
+    server lab(net, "lab.example", 7000, {step::says(text), step::hangs_up()});
     std::vector<std::size_t> sizes = net::run(net, [](auto& on) { return reads(on); });
     std::size_t sum = 0;
     for (const std::size_t each : sizes)
       sum += each;
-    CHECK_EQ(sum, long_text.size());
+    CHECK_EQ(sum, text.size());
     return sizes;
   };
+  const auto pieces = [&](made_up_config how) { return pieces_of(how, long_text); };
   CHECK_EQ(pieces({}).size(), 2u); // reads() takes 4096 bytes at a time
-  CHECK(pieces({.in_pieces = true}).size() > 40);
+  CHECK(pieces({.in_pieces = true}).size() > 39);
+  int cut = 0; // a line of five bytes, with a hundred seeds
+  for (unsigned seed = 1; seed <= 100; ++seed)
+    cut += pieces_of({.seed = seed, .in_pieces = true}, "21.5\n").size() > 1 ? 1 : 0;
+  CHECK(cut > 10);
+  CHECK(cut < 90);
   CHECK(pieces({.in_pieces = true}) == pieces({.in_pieces = true}));
   CHECK(pieces({.in_pieces = true}) != pieces({.seed = 2, .in_pieces = true}));
 }
 
 TEST_CASE("network-testing: the date is the test's, and goes on with the time") {
   made_up_network net;
-  CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'200'000u); // 2026-07-01 12:00:00
+  CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'200'000u); // noon on 1 July 2026
   net::run(net, [](auto& on) { return rest(on, 90_s); });
   CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'290'000u);
   net.set_date(2036, 2, 29);
@@ -249,11 +272,12 @@ TEST_CASE("network-testing: a datagram to another machine is lost") {
   const auto sends = [](auto& on, io::ipv6_address to) -> task<bool> {
     auto socket = on.bind({{}, 0});
     std::array<std::byte, 64> room;
-    (void)co_await socket.send_to(text_lease("hello"), {to, 53});
+    const auto sent = co_await socket.send_to(text_lease("hello"), {to, 53});
+    CHECK(sent.status.has_value());
     const auto got = co_await io::within(
         on.loop(), 1_h, [&](auto stop) { return socket.receive_from(lease::borrow(room), stop); });
-    co_return got.status.has_value();
+    co_return !got.status && got.status.error() == io::error::timed_out;
   };
   const auto lab = net.address_of("lab.example");
-  CHECK(!net::run(net, [&](auto& on) { return sends(on, lab); }));
+  CHECK(net::run(net, [&](auto& on) { return sends(on, lab); })); // and nobody says so
 }

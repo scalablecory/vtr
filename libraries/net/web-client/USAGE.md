@@ -343,9 +343,11 @@ strange: unknown: what it answered is not HTTP as this client understands it
 cut:     unknown: it took too long
 ```
 
-`requests()` has what came to the server. Link `vtr::network-testing` in the test. A program
-without a time limit that waits for a silent server ends the whole test program, with a line
-that says whom it waits for.
+`requests()` has what came to the server. Link `vtr::network-testing` in the test. A
+program without a time limit that waits for a silent server ends the whole test program,
+with a line that says whom it waits for. The [guide of
+net-linux](../../../hal/linux/net-linux/USAGE.md#testing-your-program) says why, and has
+servers that speak no HTTP and a test that lasts an hour.
 
 ## Where it stands
 
@@ -364,8 +366,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   makes a connection and a handshake. Wanted: it is kept, as a plain one is.
 - "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory
   whole. Wanted: `web.post(address, file)`.
-- "ends the whole test program" breaks 4: the other tests do not run. Wanted: that one test
-  fails.
 - "HTTP/2, proxies, cookies, compressed answers," breaks 4: a service that compresses
   whether asked or not cannot be read.
   Wanted: `text()` unpacks them.

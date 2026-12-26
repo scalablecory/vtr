@@ -62,6 +62,8 @@ TEST_CASE("network-testing: a server plays its steps to each connection") {
   CHECK_EQ(lab.connections(), 3u);
   CHECK_EQ(lab.heard(1), "?\n");
   CHECK_EQ(lab.heard(7), "");
+  lab.plays({step::says("a")}); // and after its last step it is silent
+  CHECK_EQ(net::run(net, [](auto& on) { return ask_for(on, 5_s); }), "a (late)");
 }
 
 TEST_CASE("network-testing: a step that hears waits behind what an earlier one took") {

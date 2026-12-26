@@ -26,7 +26,7 @@ API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `field
 
 Examples: `examples/trains.cpp` (a web service that speaks JSON), `examples/fetch.cpp` (a
 body of any length), `examples/report.cpp` (a server with an authority of one's own),
-`examples/web_client_app_test.cpp` (testing a program that uses it),
+`examples/trains_test.cpp` and `examples/web_client_app_test.cpp` (testing such programs),
 `examples/web_client_cost.cpp` (what a request takes).
 
 Untrusted input: none of its own (answers are parsed by `http`, addresses and redirects by `uri`, TLS by `tls` and `x509`, each fuzzed there)
@@ -100,11 +100,14 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
   authorities.
 - `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
   heads or bits of a chunk without end, and connections that are too old.
+- `web_client_made_up_test` (12 cases): the client on `network-testing`'s network, against
+  its web server: certificates, silence, cut answers, dates.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and
   OpenSSL, by name, with an authority that the system there trusts, or does not.
-- `web_client_app_test_runs`, `web_client_cost_runs`: the other examples.
+- `trains_test_runs`, `web_client_app_test_runs`, `web_client_cost_runs`: the other
+  examples.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

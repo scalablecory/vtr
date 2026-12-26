@@ -16,6 +16,8 @@ vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
 foreach(t web_client_redirect_test web_client_unasked_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
+vtr_test(NAME web_client_made_up_test SOURCES tests/web_client_made_up_test.cpp
+  DEPS web-client network-testing)
 # These two also take the network's own resolver, for addresses that it answers by itself.
 vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
   DEPS web-client net-system ASKS_NAMES)
@@ -36,7 +38,7 @@ set(small_web examples/small_web.py)
 if(WIN32)
   list(APPEND small_web tests/web_client_small_web_windows.cpp)
 endif()
-vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
+vtr_example(NAME trains SOURCES examples/trains.cpp examples/trains.hpp ${small_web}
   DEPS web-client net-system json ASKS_NAMES
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
 vtr_example(NAME trains_test SOURCES examples/trains_test.cpp

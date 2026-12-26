@@ -11,5 +11,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is gone then, no longer compiles, and the message says what to give back instead.
 - `web::error::local_name`: a name under `.local`, which this network does not ask anybody
   for, is told apart from one that does not exist.
+- The guide tests its programs on a network that the test makes up, with a web server of a
+  few lines (`network-testing`).
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

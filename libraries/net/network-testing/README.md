@@ -11,8 +11,9 @@ A network that a test makes up, for a program that is written over
 system's network otherwise. What such a program calls works there: connections, listeners,
 UDP on its own machine, names, https, random numbers, the time of day. For a program that
 sets up a network itself, on the native stack (DHCP, routers, mDNS), the test network is
-[`net-config-testing`](../net-config-testing/README.md)'s office. The guides of `network`
-and `web-client` show it in use, under "Testing your program".
+[`net-config-testing`](../net-config-testing/README.md)'s office. The guides of
+[`net-linux`](../../../hal/linux/net-linux/USAGE.md#testing-your-program) and
+[`web-client`](../web-client/USAGE.md#testing-your-program) show it in use.
 
 - Machines with a name, that refuse, are silent, or have servers.
 - A server that plays a list of steps: right or wrong bytes, waits, a byte a second, a
@@ -26,7 +27,10 @@ API: `vtr/net/testing/made_up_network.hpp` (`made_up_network`),
 `vtr/net/testing/server.hpp` (`server`, `step`), `vtr/net/testing/expect_failure.hpp`
 (`expect_failure`), `vtr/web/testing/server.hpp` (`web::testing::server`).
 
+Example: `examples/many_seeds.cpp` (finds a bug that shows with some seeds only).
+
 Untrusted input: none
+Footprint gate: `network-testing_footprint`
 
 ## Files
 - `include/vtr/net/testing/made_up_network.hpp`: `made_up_network` and its config.
@@ -77,13 +81,17 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - A path that loses, reorders or delays: its streams are the simulator's, without TCP.
 
 ## Verification
-- `network_testing_test` (14 cases): the contract suite that the systems' networks pass
-  (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left out;
-  machines, names, the cable, the date, the seed, and the texts of `expect_failure`.
+- `network_testing_test` (15 cases): the contract suite that the systems' networks pass
+  (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left
+  out; machines, names, the cable, the date, the seed, and the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
-- `web-client`'s examples `trains_test` and `web_client_app_test` run its client against the
-  web server.
+- `web-client`'s `web_client_made_up_test`: the web server, with the client that it is
+  for; its examples `trains_test` and `web_client_app_test`, and `net-linux`'s
+  `net_app_test` and `thermometer_test`, use both servers.
+- `many_seeds_runs`: the example.
+- Mutations: `tests/mutations.json`.
 
 ## Benchmarks
-None yet.
+`network_testing_bench`: a network with one connection, one with a handshake over TLS, and
+an hour's wait. No numbers from a quiet machine yet.

@@ -58,11 +58,13 @@ task<io::outcome<made_up_stream>> network_state::connect(io::ipv6_endpoint to,
         to.address() == io::ipv6_address{} ? io::ipv6_address::loopback() : to.address();
     const io::ipv6_endpoint own(own_towards(other), free_port());
     const io::ipv6_endpoint peer(other, to.port());
-    auto [near_end, far_end] =
-        sim::make_stream_pair(devices, {.latency = one_way,
-                                        .max_chunk = how.in_pieces ? 100u : 0u,
-                                        .capacity = pipe_bytes,
-                                        .through = here ? nullptr : &cable});
+    // The simulator cuts what is longer than a chunk, so each connection has a chunk of its own,
+    // from 1 byte up: a message of a few bytes is cut on some.
+    const std::uint32_t chunk = how.in_pieces ? 1u << world.random().below(8) : 0;
+    auto [near_end, far_end] = sim::make_stream_pair(devices, {.latency = one_way,
+                                                               .max_chunk = chunk,
+                                                               .capacity = pipe_bytes,
+                                                               .through = here ? nullptr : &cable});
     made_up_stream mine(std::move(near_end), own, peer);
     found->arrived.push_back({std::move(far_end), peer, own});
     // An event of its own: who accepts is resumed there, not inside this coroutine.
@@ -144,7 +146,7 @@ std::int64_t network_state::unix_seconds() const noexcept {
 }
 test_authority& network_state::authority() {
   if (!signs)
-    signs.emplace(how.seed, "made_up_network");
+    signs.emplace(how.seed, "made_up_network " + std::to_string(how.seed));
   return *signs;
 }
 

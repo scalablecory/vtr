@@ -77,11 +77,9 @@ stack) go together.
           from the same sources. The concept says, and the contract suite tests on each
           system, that bytes already received win over a cancel that comes after the read
           began.
-      - [ ] A name under `.local` that no resolver here answers reads "there is no such
-            name", on both systems: `dns::connector` folds `status::local_name` into
-            `name_not_found`. Wanted: a status of its own there and in the errors of
-            `network`, `tls-connect` and `web-client`, with a text that says that such
-            names are found on the link.
+      - [x] A name under `.local` that no resolver here answers has a status of its own in
+            `dns::connector` and in the errors of `network`, `tls-connect` and
+            `web-client`, with a text that says that such names are found on the link.
       - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
             Windows itself trusts, those whose authority is not in the store yet, and
             trust some that it distrusts. Next after the merge, before anything else of
@@ -101,8 +99,10 @@ stack) go together.
               own list, as for every program that asks.
         - [ ] A root that Windows knows only over the network stays refused: asking for it
               would send a request to Microsoft from inside that call.
-    - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
-          a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
+    - [x] A server that misbehaves on demand in `net::testing` (a list of steps: these
+          bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
+      - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
+            network UDP reaches this machine alone.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
           limit.
@@ -154,10 +154,21 @@ stack) go together.
           the chain, with its dates still checked.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
-    - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
-          own (`libraries/net/net-config-testing/`, the PC's).
-    - [ ] Slice 3: its web server and the bad days of one: an expired certificate, silence
-          in the middle of an answer, a connection that is cut. In web-client's testing/.
+    - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
+          up, with names, a clock, a date, a cable and an authority of its own
+          (`libraries/net/network-testing/`). It passes the contract suite of the systems'
+          networks. The office stays for programs on the native stack.
+      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [ ] A program that waits for what never comes ends the whole test program, and the
+            tests after it do not run. An exception needs a way to destroy tasks that
+            wait: `exec::executor` keeps no list of the frames that it spawned, and
+            `exec::task_scope` and `sync`'s lists panic when they go with a waiter.
+      - [ ] First numbers of `network_testing_bench`, on a quiet machine.
+    - [x] Slice 3: its web server and the bad days of one (`web::testing::server`): an
+          expired certificate, silence in the middle of an answer, a connection that is
+          cut.
+      - [ ] A server over TLS that plays steps and is no web server:
+            `libraries/security/tls-connect/examples/lamp_app_test.cpp` keeps its own.
   - [ ] F. The time by name (record, "F. The right time, by name"): what the `ntp` item
         asks for as `client.query(name)` and `disciplined_clock`, and 12i's A1 as one NTP
         part for both native hosts. Under it:
@@ -199,8 +210,7 @@ stack) go together.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
-      decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
-      one line.
+      decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
       - "Keeping an https connection for the next request." breaks 3: wanted that it is
         kept, as a plain one is (B above).
       - [ ] Keep the connection of an answer without a body: the workaround in
@@ -210,8 +220,6 @@ stack) go together.
         told as `cut_off` today. It needs a read beside the write, which `http::client`
         does not have.
       - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
-      - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
-        `web::testing::server says(net, "open");` (slice 3 above).
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.

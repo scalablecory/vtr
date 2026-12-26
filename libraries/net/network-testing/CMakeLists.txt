@@ -11,3 +11,7 @@ vtr_library(NAME network-testing KIND portable
 foreach(t network_testing_test network_testing_server_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS network-testing)
 endforeach()
+vtr_benchmark(NAME network_testing_bench SOURCES benchmarks/network_testing_bench.cpp
+  DEPS network-testing)
+vtr_example(NAME many_seeds SOURCES examples/many_seeds.cpp DEPS network-testing
+  OUTPUT examples/many_seeds.out FOOTPRINT network-testing)

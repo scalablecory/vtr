@@ -117,7 +117,8 @@ host& network_state::add(std::string_view name) {
   } else if (const auto six = io::parse_ipv6(name)) {
     (six->is_v4_mapped() ? made.four : made.six) = *six;
   } else if (const dns::host_text copy(name);
-             copy.c_str() == nullptr || !checked.assign(copy.c_str())) {
+             copy.c_str() == nullptr || !checked.assign(copy.c_str()) ||
+             name.find_first_of(" /?#@:") != std::string_view::npos) { // DNS would take these
     vtr::raise<vtr::invalid_argument>();
   } else {
     const auto number = static_cast<std::uint16_t>(hosts.size() + 1);
