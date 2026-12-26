@@ -8,6 +8,8 @@ curl: (60) SSL certificate problem: self...signed certificate
 $ openssl s_client -connect 10.0.0.7:8080 </dev/null 2>/dev/null | openssl x509 >porch.pem
 $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
+$ fg
+./porch_lamp_https 10.0.0.7
 ^C
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
@@ -16,4 +18,6 @@ $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
 $ ls -l porch.key | cut -c1-10
 -rw-------
+$ fg
+./porch_lamp_https 10.0.0.7
 ^C

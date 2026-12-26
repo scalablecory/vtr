@@ -4,8 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- New: `leaf_profile::more_dns_names`, further host names for the certificate that `issue`
-  makes.
+- New: `issue_for_names`, `issue` for a server that has several host names.
 Usage guide unchanged: its device has one name.
 - New: `read_pem` and `certificate_list` (`pem.hpp`), PEM files with one certificate or
   many, whose errors have a line and a sentence; fuzzed by `x509_pem_fuzz`. The system's

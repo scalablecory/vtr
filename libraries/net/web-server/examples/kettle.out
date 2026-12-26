@@ -8,5 +8,7 @@ $ curl localhost:8080/kettle
 {"celsius":23,"wanted":23}
 $ curl -X PUT --json '{"wanted": 120}' localhost:8080/kettle
 Unprocessable Content
+$ fg
+./kettle
 ^C
 off, at 23 degrees

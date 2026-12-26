@@ -13,9 +13,10 @@ enum class serve_error : std::uint8_t {
   port_refused, // state_conflict: the system keeps it for others, as Linux does those under 1024
   bad_limits,   // invalid_argument: web::limits that are not valid()
   bad_times,    // invalid_argument: web::times that are not valid()
+  no_name,      // invalid_argument: a text in web::called that no client can ask for
 };
 
-constexpr error_list<serve_error, 4> errors_of(serve_error) noexcept {
+constexpr error_list<serve_error, 5> errors_of(serve_error) noexcept {
   using enum serve_error;
   return {
       "web server",
@@ -25,7 +26,8 @@ constexpr error_list<serve_error, 4> errors_of(serve_error) noexcept {
                       "1024 are often kept for programs with more rights, 8080 is not"},
        {bad_limits, "a limit in web::limits is zero, or a size there is too large (1 GiB is the "
                     "most, but for bodies)"},
-       {bad_times, "a time in web::times is zero or less"}}};
+       {bad_times, "a time in web::times is zero or less"},
+       {no_name, "web::called takes names as house.example, without http://, a port or a path"}}};
 }
 constexpr errc to_errc(serve_error code) noexcept {
   switch (code) {
@@ -35,6 +37,7 @@ constexpr errc to_errc(serve_error code) noexcept {
     return errc::address_unavailable;
   case serve_error::bad_limits:
   case serve_error::bad_times:
+  case serve_error::no_name:
     break;
   }
   return errc::invalid_argument;

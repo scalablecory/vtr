@@ -1,6 +1,9 @@
 // system_network::ctrl_c, with signals that this process sends to itself.
 #include <csignal>
+#include <cstdio>
+#include <string_view>
 #include <tuple>
+#include <unistd.h>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/system_network.hpp>
@@ -44,6 +47,11 @@ heard waited(Then then) {
   return net::run([&](auto& net) { return wait_twice(net, then); });
 }
 
+task<void> tell_it(system_network& net, std::string_view line) {
+  net.tell(line);
+  co_return;
+}
+
 } // namespace
 
 TEST_CASE("net linux: everybody who waits hears of Ctrl-C, and the next one ends the program") {
@@ -75,6 +83,36 @@ TEST_CASE("net linux: a Ctrl-C that came as nobody waited any more is not kept f
   const heard next = waited([](io::cancel_source& stop) { stop.request_cancel(); });
   CHECK(!next.first);
   CHECK(!next.second);
+}
+
+TEST_CASE("net linux: a line for a pipe whose reader has gone does not end the program") {
+  // SIGPIPE's own action would end this process.
+  REQUIRE(handler_of(SIGPIPE) == SIG_DFL);
+  int ends[2];
+  REQUIRE(::pipe(ends) == 0);
+  std::fflush(stdout);
+  const int console = ::dup(STDOUT_FILENO);
+  REQUIRE(console >= 0);
+  (void)::dup2(ends[1], STDOUT_FILENO);
+  const auto tell = [](std::string_view line) {
+    net::run([line](auto& net) { return tell_it(net, line); });
+  };
+  tell("one");
+  char got[16] = {};
+  CHECK_EQ(::read(ends[0], got, sizeof got), 4);
+  CHECK_EQ(std::string_view(got), "one\n");
+  (void)::close(ends[0]);
+  tell("two");
+  std::clearerr(stdout);
+  (void)::dup2(console, STDOUT_FILENO);
+  (void)::close(console);
+  (void)::close(ends[1]);
+  // Neither blocked nor left pending for later.
+  ::sigset_t blocked, pending;
+  (void)::pthread_sigmask(SIG_SETMASK, nullptr, &blocked);
+  (void)::sigpending(&pending);
+  CHECK_EQ(::sigismember(&blocked, SIGPIPE), 0);
+  CHECK_EQ(::sigismember(&pending, SIGPIPE), 0);
 }
 
 TEST_CASE("net linux: signals that are ignored, or the program's own, stay so") {

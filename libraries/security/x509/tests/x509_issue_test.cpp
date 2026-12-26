@@ -68,23 +68,31 @@ std::span<const std::byte> spki() {
   return p256_spki(std::span<const std::byte, 65>(std::as_bytes(std::span(generator))), spki_buf);
 }
 
-std::vector<std::byte> issued(const leaf_profile& p, std::size_t room = 1024) {
-  std::vector<std::byte> out(room);
+using names_type = std::span<const std::string_view>;
+
+// With `more` through issue_for_names.
+std::span<const std::byte> issue_into(std::span<std::byte> out, const leaf_profile& p,
+                                      std::optional<names_type> more) {
   const auto sig = fake_signature();
-  const auto cert = issue(p, spki(), [&](bytes) { return std::span<const std::byte>(sig); }, out);
+  const auto sign = [&](bytes) { return std::span<const std::byte>(sig); };
+  return more ? issue_for_names(p, *more, spki(), sign, out) : issue(p, spki(), sign, out);
+}
+
+std::vector<std::byte> issued(const leaf_profile& p, std::size_t room = 1024,
+                              std::optional<names_type> more = {}) {
+  std::vector<std::byte> out(room);
+  const auto cert = issue_into(out, p, more);
   return {cert.begin(), cert.end()};
 }
 
 enum class thrown { none, out_of_space, invalid_argument, other };
-using issue_fn = void (*)(const leaf_profile&, std::span<std::byte>);
-thrown throws_of(const leaf_profile& p, std::size_t room) {
+using issue_fn = std::span<const std::byte> (*)(std::span<std::byte>, const leaf_profile&,
+                                                std::optional<names_type>);
+thrown throws_of(const leaf_profile& p, std::size_t room, std::optional<names_type> more = {}) {
   std::vector<std::byte> out(room);
-  volatile issue_fn call = [](const leaf_profile& q, std::span<std::byte> o) {
-    const auto sig = fake_signature();
-    (void)issue(q, spki(), [&](bytes) { return std::span<const std::byte>(sig); }, o);
-  };
+  volatile issue_fn call = &issue_into;
   try {
-    call(p, out);
+    (void)call(out, p, more);
   } catch (const vtr::out_of_space& e) {
     return e.code() == vtr::errc::no_space ? thrown::out_of_space : thrown::other;
   } catch (const vtr::invalid_argument& e) {
@@ -166,8 +174,8 @@ TEST_CASE("issue: the leaf parses with every field of the profile") {
 TEST_CASE("issue: further names stand after the first, each a host name") {
   leaf_profile p = profile();
   const std::string_view more[] = {"attic.example", "10-1.example"};
-  p.more_dns_names = more;
-  const auto der = issued(p);
+  const auto der = issued(p, 1024, more);
+  CHECK(der::equal(issued(p, 1024, names_type()), issued(p))); // none: as issue() has it
   auto cert = parse(der);
   REQUIRE(cert.has_value());
   const auto names = names_of(*cert);
@@ -178,19 +186,18 @@ TEST_CASE("issue: further names stand after the first, each a host name") {
   CHECK(names[2].first == name_type::dns_name);
   CHECK(der::equal(names[3].second, v4));
   CHECK(match_host(*cert, *reference_identity::from_host("attic.example")).has_value());
-  // As many octets as the comment of `more_dns_names` says.
+  // As many octets as the comment of issue_for_names says.
   CHECK(der.size() <= leaf_bound(p.dns_name.size(), 2, p.common_name.size()) + 4 + 13 + 4 + 12);
   // Alone they make a subjectAltName too.
   p.dns_name = {};
   p.ip_addresses = {};
-  const auto alone_der = issued(p);
+  const auto alone_der = issued(p, 1024, more);
   auto alone = parse(alone_der);
   REQUIRE(alone.has_value());
   CHECK_EQ(names_of(*alone).size(), 2u);
   for (const std::string_view bad : {"", "*.example", "10.0.0.7", "a b"}) {
     const std::string_view with_bad[] = {"attic.example", bad};
-    p.more_dns_names = with_bad;
-    CHECK_EQ(throws_of(p, 1024), thrown::invalid_argument);
+    CHECK_EQ(throws_of(p, 1024, with_bad), thrown::invalid_argument);
   }
 }
 
@@ -327,7 +334,8 @@ thrown throws_when_signed_with(const Sig& answer) {
   static const Sig* given;
   given = &answer;
   std::vector<std::byte> out(1024);
-  volatile issue_fn call = [](const leaf_profile& q, std::span<std::byte> o) {
+  using signed_fn = void (*)(const leaf_profile&, std::span<std::byte>);
+  volatile signed_fn call = [](const leaf_profile& q, std::span<std::byte> o) {
     (void)issue(q, spki(), [](bytes) { return *given; }, o);
   };
   try {

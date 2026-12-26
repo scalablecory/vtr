@@ -69,7 +69,7 @@ concept identity_place = requires(Place& place, kept_identity value) {
 };
 
 struct kept_nowhere {};
-// The path outlives the start of the server.
+// The path outlives the server.
 struct kept_in_file {
   std::string_view path;
 };
@@ -80,7 +80,10 @@ struct kept_in_place {
 };
 
 // Where the server's key and certificate stay. The file is for one server.
-constexpr kept_in_file kept_in(std::string_view path) noexcept { return {path}; }
+template <detail::lasting_text Path>
+constexpr kept_in_file kept_in(Path&& path) noexcept {
+  return {path};
+}
 template <identity_place Place>
 constexpr kept_in_place<Place> kept_in(Place& place) noexcept {
   return {&place};

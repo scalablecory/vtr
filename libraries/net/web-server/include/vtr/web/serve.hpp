@@ -75,6 +75,12 @@ template <std::size_t N>
 void take_names(serving& all, const called<N>& option) noexcept {
   all.names = option.names;
 }
+template <class Option>
+void look_at_names(const Option&) noexcept {}
+template <std::size_t N>
+void look_at_names(const called<N>& option) {
+  check_names(option.names);
+}
 template <class T>
 inline constexpr bool is_tells = false;
 template <class T>
@@ -166,6 +172,8 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
 
   const auto& security = secured_with(options);
   using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
+  if constexpr (std::same_as<security_type, in_the_clear>) // a certificate's names have more rules
+    std::apply([](const auto&... each) { (look_at_names(each), ...); }, options);
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type> it(
       net, app, told_by<Option...>::make(options), security, option_of<port>(options).number,
       everybody, option_of<limits>(options), option_of<times>(options), arenas);
@@ -176,10 +184,10 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
 
 } // namespace detail
 
-// Serves `Api` until it is stopped (the header comment). `args` are the program's state objects,
-// as they stand (`home`, not a copy), options, and at most one token.
-// Throws, before it serves: state_conflict (serve_error::port_taken, port_refused);
-// invalid_argument (bad_limits, bad_times); what the network's `listen` throws; out_of_space.
+// Serves `Api` until it is stopped (the header comment). `args` are the program's state objects, as
+// they stand (`home`, not a copy), options, and at most one token. Throws, before it serves:
+// state_conflict (serve_error::port_taken, port_refused); invalid_argument (bad_limits, bad_times,
+// no_name); what the network's `listen` throws; out_of_space.
 template <class Api, net::network Network, class... Args>
 task<void> serve(Network& net, Args&&... args) {
   static_assert(

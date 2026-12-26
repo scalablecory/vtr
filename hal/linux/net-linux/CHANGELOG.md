@@ -17,5 +17,6 @@ Usage guide unchanged: `web::kept_in` is how a program uses them.
 - The guide tests its programs on a network that the test makes up (`network-testing`),
   one of them for an hour of its time.
 - `system_network::ctrl_c`, which waits for Ctrl-C or `kill`, and `tell`, which prints a line
-  for the person at the console.
+  for the person at the console. A line for a pipe whose reader has gone is lost, and does not
+  end the program.
 - Known hazard (README): Two networks in one program are two loops.

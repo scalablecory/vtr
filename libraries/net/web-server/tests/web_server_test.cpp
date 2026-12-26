@@ -110,6 +110,45 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
   refused(web::times{.last_answers = 0_s - 1_s}, web::serve_error::bad_times);
 }
 
+TEST_CASE("web server: what is no name in web::called is refused before it listens") {
+  made_up_network net;
+  house home;
+  for (const char* const no_name : {"", "http://house.example", "house.example:8080", "house/lamp",
+                                    "house.example.", "*.example", "my house",
+                                    "k\xc3\xbc"
+                                    "che"})
+    expect_failure(
+        net,
+        [&](auto& on) {
+          return web::serve<lamp_api>(on, home, web::called{"house.example", no_name});
+        },
+        web::serve_error::no_name);
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        on.stop();
+        co_return;
+      },
+      web::called{"House-1.example", "10.0.0.7", "fe80::1", "[fe80::1]", "my_house"});
+  CHECK_EQ(at.net.told().size(), 1u); // that it serves
+}
+
+namespace {
+template <class Text>
+concept name_taken = requires(Text&& text) { web::called{static_cast<Text &&>(text)}; };
+} // namespace
+
+TEST_CASE("web server: a name that is made in the call, and gone after it, does not compile") {
+  CHECK(!name_taken<std::string>);
+  CHECK(!name_taken<const std::string>);
+  CHECK(name_taken<std::string&>);
+  CHECK(name_taken<const std::string&>);
+  CHECK(name_taken<std::string_view>);
+  CHECK(name_taken<const char*>);
+  CHECK(name_taken<const char (&)[6]>);
+}
+
 TEST_CASE("web server: a name that only points to this machine is refused, unless it is allowed") {
   scene at;
   play(

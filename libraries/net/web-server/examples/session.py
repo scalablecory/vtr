@@ -32,6 +32,7 @@ def start(*args):
     """The server, once it says that it serves."""
     print(' '.join(['$ ./' + NAME, *args, '&']), flush=True)
     server = subprocess.Popen(sys.argv[1:] + list(args), stdout=subprocess.PIPE, text=True)
+    server.typed = ' '.join(['./' + NAME, *args])
     line = 'nothing yet'
     while line and not line.startswith('serving'):
         line = server.stdout.readline()
@@ -62,8 +63,9 @@ def wait_for(address, text):
 
 
 def ctrl_c(server):
-    """Ends it, and shows what it still says."""
-    print('^C', flush=True)
+    """Ends it, and shows what it still says. The shell gives Ctrl-C to a program that it runs
+    beside only after `fg`, and names that program then."""
+    print('$ fg\n' + server.typed + '\n^C', flush=True)
     server.send_signal(signal.SIGINT)
     print(server.communicate(timeout=20)[0], end='', flush=True)
     if server.returncode != 0:

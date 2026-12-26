@@ -193,6 +193,21 @@ line waiting_line(unsigned running) noexcept {
   return out;
 }
 
+void check_names(std::span<const std::string_view> names) {
+  for (const std::string_view name : names) {
+    // One colon is a port, or a scheme's; an IPv6 address has two at least.
+    const auto colons = std::ranges::count(name, ':');
+    const bool good = !name.empty() && !name.ends_with('.') && colons != 1 &&
+                      std::ranges::all_of(name, [](char c) {
+                        const char low = lower(c);
+                        return (low >= 'a' && low <= 'z') || (c >= '0' && c <= '9') ||
+                               std::string_view("-._:[]").contains(c);
+                      });
+    if (!good)
+      raise<invalid_argument>(serve_error::no_name);
+  }
+}
+
 void raise_no_listener(const failure& below, std::uint16_t port) {
   if (below.code() == errc::address_in_use)
     raise<state_conflict>(serve_error::port_taken);

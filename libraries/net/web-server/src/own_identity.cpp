@@ -178,14 +178,13 @@ void own_identity::make(std::span<const std::string_view> names, random::entropy
       host_count != 0 && hosts[0].size() <= most_common_name ? hosts[0] : "localhost";
   bool too_long = false;
   try {
-    set_size(x509::issue(
+    set_size(x509::issue_for_names(
                  {.serial = serial,
                   .common_name = shown,
                   .dns_name = "localhost",
-                  .more_dns_names = std::span(hosts).first(host_count),
                   .ip_addresses = std::span(as_spans).first(address_count),
                   .subject_key_id = std::span(id).first<20>()},
-                 public_key,
+                 std::span(hosts).first(host_count), public_key,
                  [&](std::span<const std::byte> text) { return signer_->sign(chance, text); },
                  certificate_)
                  .size());

@@ -100,6 +100,17 @@ TEST_CASE("web server https: the kept one is the same after a restart, and nothi
   CHECK_EQ(at.net.told()[0], at.net.told()[2]);
 }
 
+template <class Path>
+concept path_taken = requires(Path&& path) { web::kept_in(static_cast<Path &&>(path)); };
+
+TEST_CASE(
+    "web server https: a path that is made in the call, and gone after it, does not compile") {
+  CHECK(!path_taken<std::string>);
+  CHECK(path_taken<std::string&>);
+  CHECK(path_taken<std::string_view>);
+  CHECK(path_taken<const char*>);
+}
+
 TEST_CASE("web server https: its names are localhost, the loopback addresses and those called") {
   scene at;
   play(at, ask_once, kept);

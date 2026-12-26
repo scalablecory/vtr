@@ -42,9 +42,6 @@ struct leaf_profile {
   std::string_view common_name;
   // The subjectAltName dNSName (a host name, as valid_dns_name); empty: none.
   std::string_view dns_name;
-  // Further dNSNames, after `dns_name`, each by the same rule and none empty. leaf_bound counts
-  // none: each adds 4 octets and its own.
-  std::span<const std::string_view> more_dns_names = {};
   // The subjectAltName iPAddress entries, 4 (IPv4) or 16 (IPv6) octets each, in order.
   std::span<const std::span<const std::byte>> ip_addresses;
   // The subjectKeyIdentifier: RFC 7093 method 1 (the leftmost 160 bits of the SHA-256 of
@@ -90,6 +87,10 @@ namespace detail {
 // Checks `profile` and writes its TBSCertificate at the start of `out`; returns it.
 std::span<const std::byte> write_tbs(const leaf_profile& profile, std::span<const std::byte> spki,
                                      std::span<std::byte> out);
+std::span<const std::byte> write_tbs_for_names(const leaf_profile& profile,
+                                               std::span<const std::string_view> more_names,
+                                               std::span<const std::byte> spki,
+                                               std::span<std::byte> out);
 // With the TBSCertificate of `tbs_size` octets at the start of `out`: moves it behind the
 // Certificate's header and writes the signature algorithm and `signature` after it;
 // returns the certificate.
@@ -120,6 +121,19 @@ template <class Sign>
 std::span<const std::byte> issue(const leaf_profile& profile, std::span<const std::byte> spki,
                                  Sign&& sign, std::span<std::byte> out) {
   const std::span<const std::byte> tbs = detail::write_tbs(profile, spki, out);
+  const auto signature = sign(tbs);
+  return detail::wrap_certificate(tbs.size(), detail::signature_bytes(signature), out);
+}
+
+// issue() for a server with several names: `more_names` are dNSNames after the profile's
+// `dns_name`, each by the same rule and none empty. leaf_bound counts none of them: each adds
+// 4 octets and its own. Throws: as issue().
+template <class Sign>
+std::span<const std::byte>
+issue_for_names(const leaf_profile& profile, std::span<const std::string_view> more_names,
+                std::span<const std::byte> spki, Sign&& sign, std::span<std::byte> out) {
+  const std::span<const std::byte> tbs =
+      detail::write_tbs_for_names(profile, more_names, spki, out);
   const auto signature = sign(tbs);
   return detail::wrap_certificate(tbs.size(), detail::signature_bytes(signature), out);
 }

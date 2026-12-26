@@ -80,8 +80,9 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   busy server; the unspecified address.
 - `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
-- `net_linux_console_test` (4 cases): Ctrl-C and `kill` heard by all who wait, given back
-  afterwards, and left alone where they are ignored or the program's own.
+- `net_linux_console_test` (5 cases): Ctrl-C and `kill` heard by all who wait, given back
+  afterwards, and left alone where they are ignored or the program's own; a line for a pipe
+  whose reader has gone.
 - `net_linux_secret_file_test` (4 cases): a file that is written, read and replaced for
   its user alone, what an interrupted write leaves, and what cannot be done.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one

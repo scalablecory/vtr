@@ -9,4 +9,6 @@ $ curl localhost:8080/cellar
 Not Found
 $ ./porch_lamp
 another program serves on this port already: end that one, or take another port with web::port
+$ fg
+./porch_lamp
 ^C

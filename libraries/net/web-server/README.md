@@ -117,11 +117,11 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (14 cases), on a network that the test makes up: who is served, names
+- `web_server_test` (16 cases), on a network that the test makes up: who is served, names
   that only point here, each limit, failures, lines, a machine without other programs.
 - `web_server_end_test` (8 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, and with a handler that takes no notice.
-- `web_server_https_test` (16 cases): who believes the certificate; a kept one after a
+- `web_server_https_test` (17 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, readable by
   others; the end during a handshake; clients that speak no TLS.
 - `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,

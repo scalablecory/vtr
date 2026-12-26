@@ -79,6 +79,8 @@ $ curl localhost:8080/cellar
 Not Found
 $ ./porch_lamp
 another program serves on this port already: end that one, or take another port with web::port
+$ fg
+./porch_lamp
 ^C
 ```
 
@@ -133,6 +135,8 @@ curl: (60) SSL certificate problem: self...signed certificate
 $ openssl s_client -connect 10.0.0.7:8080 </dev/null 2>/dev/null | openssl x509 >porch.pem
 $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
+$ fg
+./porch_lamp_https 10.0.0.7
 ^C
 $ ./porch_lamp_https 10.0.0.7 &
 its certificate is its own, so browsers ask before they trust it: SHA-256 ...
@@ -141,6 +145,8 @@ $ curl --cacert porch.pem https://10.0.0.7:8080/porch
 off
 $ ls -l porch.key | cut -c1-10
 -rw-------
+$ fg
+./porch_lamp_https 10.0.0.7
 ^C
 ```
 
@@ -153,18 +159,23 @@ $ ls -l porch.key | cut -c1-10
   administrators can read. Back it up, or remove it to begin anew; then the browsers ask
   again.
 - **`web::called` names the server** as people write it: a name, or this machine's
-  address. With other names at the next start the certificate is made anew, and the key
-  stays.
+  address. With other names at the next start the key stays, but the certificate is made
+  anew, and browsers ask once more.
+- **Set `web::limits` here.** Without them a crowd can fill the machine's memory, at 64
+  KiB and more for each connection over https.
 - **A program that asks this server** trusts the certificate and nobody else with
   `web::client web(net, {.exactly = ...})` ([web-client](../web-client/USAGE.md)).
 
 **With `web::from_everywhere` it is everybody.** There is no password: whoever reaches the
 port may switch the lamp. In a home behind a router that is your family and your guests;
-on a machine with a public address it is the world. Nor does the server look any longer at
-how it was reached. For this machine alone it answers to `localhost`, to `127.0.0.1` and
-`[::1]` and to the names in `web::called`, and refuses a change that the page of another
-website asks for. For everybody it answers to every name, and any page that somebody in
-the house has open can switch the lamp too.
+on a machine with a public address it is the world.
+
+Two checks also end with it. A server for this machine alone answers to `localhost`, to
+addresses such as `127.0.0.1` and `[::1]`, and to the names in `web::called`; and it
+refuses a change that a page of another website asks for. A server for everybody answers
+to every name and every website's page. So change nothing in a GET or a POST without a
+check of your own: any page can make the browser of somebody in the house send those. For
+a PUT, as here, a browser asks the server first, and gets no leave.
 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).
@@ -172,7 +183,8 @@ place of [`kept`](../../storage/kept/USAGE.md).
 ## Go on with your own work meanwhile
 
 A kettle warms its water whether or not somebody asks. Both run in the same thread, and
-the first one to end ends the other:
+the first one to end ends the other. This is the middle of
+[`kettle.cpp`](examples/kettle.cpp):
 
 <!-- example: examples/kettle.cpp#beside -->
 ```cpp
@@ -204,13 +216,16 @@ $ curl localhost:8080/kettle
 {"celsius":23,"wanted":23}
 $ curl -X PUT --json '{"wanted": 120}' localhost:8080/kettle
 Unprocessable Content
+$ fg
+./kettle
 ^C
 off, at 23 degrees
 ```
 
 `web::serve` returns when Ctrl-C has been pressed and the last answer is out, so the line
-behind `net::run` is the place to save something. To end the server from your program,
-cancel the `stop` that you gave it.
+behind `net::run` is the place to save something. To end the server from your program, let
+the work beside it return: `when_any` then stops the server through `stop`, and the open
+requests still get their answers. The options and `stop` can stand in any order.
 
 **One thread serves all.** A handler that computes for a second holds up everybody for
 that second. One that waits, for a file or another server, is a coroutine and holds up
@@ -246,8 +261,8 @@ get a line with it: `GET /porch failed: the lamp does not answer`. `web::tells{.
 these lines in place of the console.
 
 When memory runs out a request gets a 503, or its connection is closed, and nobody waits.
-Over https that is not yet so everywhere: without memory for one small piece of its sender
-the program can end, or that connection hang.
+Over https that is not yet so: a machine whose memory is full can end the program, or
+leave a connection that never ends. `web::limits` keeps clients from filling it.
 
 **The end.** Ctrl-C, or `kill` on Linux, lets nobody new in, answers the requests that are
 open, for up to five seconds, and closes the rest. A second Ctrl-C ends the program at
