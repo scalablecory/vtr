@@ -82,6 +82,16 @@ it to I/O. The first makes thorough testing trivial, and leaves the project free
 experiment with I/O APIs without touching the protocol. Behaviour is tested against real
 peers, such as curl.
 
+## Each layer knows its user
+
+DNS is the example the owner holds up: "i think the DNS API we have is really nice." The
+same is wanted elsewhere: "a compositional layer that takes fine-grained protocol work and
+exposes it with a refined mondern easy to consume API. the underlying layers also need to
+look beautiful, but they may then have a different target consumer. it's important for each
+library to understand its user." (2026-12-26.) Unconfirmed reading: most programs start at
+the finished layer; the fine-grained one stays public, for people who bring their own I/O,
+memory or policy, and is judged by what they need, not by how short its first program is.
+
 ## Async code
 
 What the owner looks at first: where it allocates, how large the coroutine object is, and
