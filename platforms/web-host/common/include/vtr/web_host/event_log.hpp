@@ -396,15 +396,15 @@ public:
     return type == dns::type_a ? "A" : (type == dns::type_aaaa ? "AAAA" : "?");
   }
 
-  // A request is an operation (decision 0244): its start names the peer (a mapped IPv4
-  // address as IPv4), the method, the target and the version, and its end repeats them
-  // with the status, so the end alone is the whole request line; both fitted to the console
-  // (request_line.hpp). The end is done for 1xx to 3xx (info) and 4xx (notice), failed for
-  // 5xx (warning) and for a throw (error, "threw: 500"). The console adds the elapsed time.
-  // On a connection the events follow (`conn`, delivery.hpp), a request is its child, and its
-  // end waits until its response's last byte is sent when the transport tells it, the same
-  // end as above (request_delivered), its elapsed time the sent response's; a response that
-  // waits to be sent adds a progress record, "sending" and the status (request_sending).
+  // A request is an operation (decision 0244): its start names the peer (a mapped IPv4 address as
+  // IPv4), the method, the target and the version, and its end repeats them with the status, so the
+  // end alone is the whole request line; both fitted to the console (request_line.hpp). HTTP/1.1 on
+  // the HTTPS port is "HTTP/1.1 TLS" (version_shown). The end is done for 1xx to 3xx (info) and 4xx
+  // (notice), failed for 5xx (warning) and for a throw (error, "threw: 500"). The console adds the
+  // elapsed time. On a connection the events follow (`conn`, delivery.hpp), a request is its child,
+  // and its end waits until its response's last byte is sent when the transport tells it, the same
+  // end as above (request_delivered), its elapsed time the sent response's; a response that waits
+  // to be sent adds a progress record, "sending" and the status (request_sending).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer,
@@ -413,7 +413,7 @@ public:
     const log::op_id parent{conn != nullptr ? conn->op.id : 0};
     if (conn != nullptr)
       ++conn->requests;
-    fitted_request(head, peer, 0,
+    fitted_request(head, peer, conn, 0,
                    [&](const auto& who, std::string_view method, std::string_view target,
                        std::string_view version) {
                      op = lg_.template start<log::cat::http, "{peer} {method} {target} {version}">(
@@ -426,7 +426,7 @@ public:
                std::uint32_t stream = 0) noexcept {
     if (conn != nullptr && conn->holds() && op.open()) {
       if (held_request* held = deliveries_.hold(*conn, stream)) {
-        fitted_request(head, peer, request_status_columns,
+        fitted_request(head, peer, conn, request_status_columns,
                        [&](const auto&, std::string_view method, std::string_view target,
                            std::string_view version) { held->keep(method, target, version); });
         held->peer = peer;
@@ -437,19 +437,20 @@ public:
     }
     ++requests_;
     fitted_request(
-        head, peer, request_status_columns,
+        head, peer, conn, request_status_columns,
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) { request_end(op, who, method, target, version, status); });
     connection_status(conn, head.version_text());
   }
   // A connection's line after each of its requests ends: its version and requests so far, a
-  // status (decision 0244 amendment A2: shown on the display, not the console or /log).
+  // status (decision 0244 amendment A2: shown on the display, not the console or /log). The
+  // line's label says HTTPS, so `version`, as version_shown has it, goes without its " TLS".
   void connection_status(connection_watch* conn, std::string_view version) noexcept {
     if (conn == nullptr || conn->op.id == 0)
       return;
     auto op = resumed<log::cat::net>(conn->op);
-    op.template status<"{version} · {n} {noun}">(version, conn->requests,
-                                                 requests_noun(conn->requests));
+    op.template status<"{version} · {n} {noun}">(version.substr(0, version.find(' ')),
+                                                 conn->requests, requests_noun(conn->requests));
     conn->op = parts_of(std::move(op));
   }
   // `conn`'s HTTP/1.1 response written whole, or its HTTP/2 stream `stream`'s; then a held
@@ -475,10 +476,10 @@ public:
     connection_status(&conn, held.version());
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
-                      const connection_watch* /*conn*/ = nullptr) noexcept {
+                      const connection_watch* conn = nullptr) noexcept {
     ++requests_;
     fitted_request(
-        head, peer, request_threw_columns,
+        head, peer, conn, request_threw_columns,
         [&](const auto& who, std::string_view method, std::string_view target,
             std::string_view version) {
           op.template failed<log::level::error, "{peer} {method} {target} {version} threw: 500">(
@@ -519,6 +520,7 @@ public:
     else
       op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer);
     conn.op = parts_of(std::move(op));
+    conn.secure = secure;
   }
   void connection_ended(connection_watch& conn) noexcept {
     deliveries_.closed(conn);
@@ -853,12 +855,21 @@ private:
   static constexpr log::message_text lost_text{"{name}.local no longer advertises {addr}"};
   // The link-local line (link_local): the address and what happened to it (describe).
   static constexpr log::message_text link_local_text{"link-local address {addr} {change}"};
+  // The version as a request's line names it: HTTP/1.x on the HTTPS port says TLS, so it
+  // reads apart from the plaintext one (HTTP/2 and HTTP/3 are served over TLS alone).
+  [[nodiscard]] static std::string_view version_shown(const http::request_head& head,
+                                                      const connection_watch* conn) noexcept {
+    if (conn == nullptr || !conn->secure || head.version_major != 1)
+      return head.version_text();
+    return head.version_minor == 0 ? "HTTP/1.0 TLS" : "HTTP/1.1 TLS";
+  }
   // A request's fields fitted to the console (request_line.hpp's fitted_request).
   template <class Emit>
   static void fitted_request(const http::request_head& head, const io::ipv6_address& peer,
-                             std::size_t outcome_columns, const Emit& emit) noexcept {
-    web_host::fitted_request(head.method, head.target, head.version_text(), peer, outcome_columns,
-                             emit);
+                             const connection_watch* conn, std::size_t outcome_columns,
+                             const Emit& emit) noexcept {
+    web_host::fitted_request(head.method, head.target, version_shown(head, conn), peer,
+                             outcome_columns, emit);
   }
 
   // A record in category ntp at L whose first field is `server`'s address (IPv4 when

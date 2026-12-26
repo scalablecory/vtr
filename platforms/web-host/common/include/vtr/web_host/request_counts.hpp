@@ -85,10 +85,13 @@ public:
   {
     inner_->response_written(conn, stream);
   }
-  void request_failed(op_type& op, const http::request_head& head,
-                      const io::ipv6_address& peer) noexcept {
+  void request_failed(op_type& op, const http::request_head& head, const io::ipv6_address& peer,
+                      const connection_watch* conn = nullptr) noexcept {
     counts_.count(head.version_major, 500);
-    inner_->request_failed(op, head, peer);
+    if constexpr (requires { inner_->request_failed(op, head, peer, conn); })
+      inner_->request_failed(op, head, peer, conn);
+    else
+      inner_->request_failed(op, head, peer);
   }
   [[nodiscard]] const request_counts& counts() const noexcept { return counts_; }
 
