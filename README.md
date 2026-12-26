@@ -15,6 +15,8 @@ web server, a theme made from one color, and a bass boost to hear on a song.
 
 ## What is in it
 
+[libraries/README.md](libraries/README.md) lists every library. By area:
+
 - [Networking](libraries/net/README.md): Ethernet, TCP/IP, DHCP, DNS, mDNS, NTP, QUIC,
   HTTP/1.1 to HTTP/3, and a web framework on top.
 - [Security](libraries/security/README.md): cryptography, certificates and TLS 1.3.
