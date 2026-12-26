@@ -1,11 +1,13 @@
 // windows_trust::authority_for: with a stand-in for Windows' function, for each thing that it
 // may answer, and with the real one over an engine of the test's own, whose only root lies in
 // memory. The machine's own engine is never asked: it may add an authority to the machine's list.
+#include "own_engine.hpp"
 #include "p256_chain.hpp"
 #include "stores_in_memory.hpp"
 #include <cstdint>
 #include <string_view>
 #include <utility>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/x509/testing/made_list.hpp>
 
@@ -191,6 +193,24 @@ TEST_CASE("x509-windows asks: nothing sent, or nothing that Windows can read") {
   const x509::bytes with_broken[] = {f.server.der(), broken, f.middle.der()};
   CHECK(!windows.authority_for(with_broken, in_2027).empty());
   CHECK_EQ(f.plays.beside, 1);
+}
+
+TEST_CASE("x509-windows tests: asking one of the machine's own engines ends the program") {
+  using x509::testing::may_ask_for_a_chain;
+  CHECK(!may_ask_for_a_chain(nullptr));
+  CHECK(!may_ask_for_a_chain(HCCE_LOCAL_MACHINE));
+  CHECK(!may_ask_for_a_chain(HCCE_SERIAL_LOCAL_MACHINE));
+  int own = 0;
+  CHECK(may_ask_for_a_chain(&own));
+  // Without a certificate, so that Windows would refuse the call should it get that far.
+  CHECK(vtr::testing::panics([] {
+    (void)::CertGetCertificateChain(nullptr, nullptr, nullptr, nullptr, nullptr, 0, nullptr,
+                                    nullptr);
+  }));
+  // The library's call goes the same way.
+  CHECK(vtr::testing::panics([] {
+    (void)chain_asker{}.get(nullptr, nullptr, nullptr, nullptr, nullptr, 0, nullptr, nullptr);
+  }));
 }
 
 namespace {
