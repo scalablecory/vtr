@@ -118,6 +118,10 @@ private:
     co_return io::completion<std::size_t>{into.size(), std::move(buffer)};
   }
   task<io::completion<std::size_t>> write(std::uint64_t lba, vtr::lease data) {
+    // GCC without optimization goes one deeper into the stack with each await that ends at once,
+    // and a format writes thousands of times.
+    if (writes % 64 == 0)
+      co_await timers_->yield();
     const std::span<const std::byte> from = data.bytes();
     answer(lba, from.size() / disk::block_size);
     for (std::size_t i = 0; i < from.size() / disk::block_size; ++i)
@@ -202,7 +206,9 @@ struct place {
   outcome_of<T> run(task<T> work) {
     outcome_of<T> out;
     REQUIRE(start_detached(watch(std::move(work), out)));
-    REQUIRE(out.done); // the bay answers at once
+    while (!out.done && loop.run_ready(1) > 0) {
+    }
+    REQUIRE(out.done); // the bay answers at once, or in its next turn
     return out;
   }
 };
