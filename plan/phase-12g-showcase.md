@@ -2296,8 +2296,16 @@ line), each part's absence still proven by a footprint gate.
                 seal, a close); hello_web_events_h2_twin's interleaved case (`/` ends with
                 the record it shares with `/big`'s first frames, a round trip later than
                 the TCP mark when told).
-          - [ ] The tap serves one stack at a time: a connection on a second stack while
-                the tap is on the first ends its request at the answer.
+          - [x] Each stack has a tap of its own (2026-12-26): `deliveries` keeps a
+                `stack_tap` per stack a held end was on (from a page-backed pool, made at
+                that stack's first held end and kept until the deliveries go), on its
+                stack while one of its connections is watched, so a connection on a second
+                stack while the first's tap is on ends its request at its own written
+                mark, not at the answer; `hold()` refuses only when a pool does. Test:
+                hello_web_delivery's "connections on two stacks are held at once ..."
+                (each end by its own stack's frame, each tap off with its stack's last
+                end, a slot reused on the other stack). No host of hello-web runs two
+                stacks today (per-core stacks are the user it is for), so no twin case.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
               "closed after 1 request" (`requests_noun`); the two "live" HTTP bars beside
               a Web zone saying idle were ended bars, drawn at the alpha a live one nearly

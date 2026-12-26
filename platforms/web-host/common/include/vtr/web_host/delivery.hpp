@@ -14,33 +14,36 @@
 //                       made for the connection (with_connection).
 //   held_request        one held end: the request's operation and what its end repeats (the
 //                       fitted request line and the status), from a page-backed pool.
-//   transmit_tap        the function put before the stack's transmit function while an end
-//                       waits (net::stack::swap_transmitter).
+//   transmit_tap        the function put before a stack's transmit function while an end on
+//                       one of its connections waits (net::stack::swap_transmitter).
+//   stack_tap           a stack's transmit_tap in the deliveries, one per stack (a host with
+//                       two, or per-core stacks, has a tap on each).
 //   input_tap           what the host's receive loop calls after each frame
 //                       (net::receive_loop's `after`), set while a sent end waits for its
 //                       acknowledgment.
-//   deliveries<Events>  the event log's (host_events'): the pool, the tap, the watched
+//   deliveries<Events>  the event log's (host_events'): the pools, the taps, the watched
 //                       connections and the ends' bookkeeping.
 //
 // Which bytes are the response's: the HTTP/1.1 server tells when it has written a response whole
 // (http::connection's response_written hook, through logged_handler), and the end's target is the
 // transport's written mark then. Its sent mark moves only as the stack hands a segment to its
-// transmit function, so while a connection holds an end not yet sent the tap is on that stack and
-// each frame it passes on reads the watched connections' marks again: the end comes with the frame
-// that carries the target's byte, and the stack itself holds nothing for it (a program without the
-// event log links none of this). With no end waiting the tap is off. Only connections whose server
-// tells (connection_watch::responses_told: HTTP/1.1, over TCP or TLS, and HTTP/2) hold ends. HTTP/2
-// interleaves its streams' bytes, so its server tells each stream's id, at its handler's call and
-// after the flush that carried its last frame (http2's server.hpp, "Told"): the held end with that
-// stream (held_request::stream) alone takes the written mark then. A connection that closes ends
-// its held requests then, and a pool that refuses a record ends the request at once. Over TLS the
-// server's write puts the response in the TLS stream, not yet in TCP: the stream's pump hook
-// (tls_pump_marks) places the end of the records that seal its last byte in the transport's byte
-// stream, and once that seal is made the end's target is that place's TCP sequence number, which
-// the sent mark reaches only after the transport took them. A seal takes all the plaintext held, so
-// a response sealed with the start of the next (pipelined, or another HTTP/2 stream's frames) ends
-// when that seal's records have gone: late by at most what the seal held after it (`plain`,
-// tls_plain_size), never early.
+// transmit function, so while a connection holds an end not yet sent its stack's tap is on that
+// stack and each frame it passes on reads the watched connections' marks again: the end comes with
+// the frame that carries the target's byte, and the stack itself holds nothing for it (a program
+// without the event log links none of this). Each stack has a tap of its own (stack_tap, made at
+// its first held end and kept), so connections on two stacks are held at once; a stack with no end
+// waiting has its tap off. Only connections whose server tells (connection_watch::responses_told:
+// HTTP/1.1, over TCP or TLS, and HTTP/2) hold ends. HTTP/2 interleaves its streams' bytes, so its
+// server tells each stream's id, at its handler's call and after the flush that carried its last
+// frame (http2's server.hpp, "Told"): the held end with that stream (held_request::stream) alone
+// takes the written mark then. A connection that closes ends its held requests then, and a pool
+// that refuses a record ends the request at once. Over TLS the server's write puts the response in
+// the TLS stream, not yet in TCP: the stream's pump hook (tls_pump_marks) places the end of the
+// records that seal its last byte in the transport's byte stream, and once that seal is made the
+// end's target is that place's TCP sequence number, which the sent mark reaches only after the
+// transport took them. A seal takes all the plaintext held, so a response sealed with the start of
+// the next (pipelined, or another HTTP/2 stream's frames) ends when that seal's records have gone:
+// late by at most what the seal held after it (`plain`, tls_plain_size), never early.
 //
 // The acknowledgment: on a host whose receive loop calls an input_tap (listen_to), a sent end
 // stays held until the peer acknowledges its target's byte (the transport's acknowledged
@@ -181,8 +184,18 @@ struct transmit_tap {
   void* next_ctx = nullptr;                    // its context
   void (*sent)(void* sink) noexcept = nullptr; // deliveries' check, after each frame
   void* sink = nullptr;                        // the deliveries
-  void* stack = nullptr;                       // the stack it is put on; null: on none
+  void* stack = nullptr;                       // the stack it goes on (stack_tap: its own)
   void (*swap)(transmit_tap& tap, bool on) noexcept = nullptr; // for that stack's type
+};
+
+// A stack's tap in deliveries (one per stack a held end's connection sends on, kept until
+// the deliveries go): on its stack while `watched`, the number of its watched connections,
+// is not zero. `tap.stack` names its stack throughout.
+struct stack_tap {
+  transmit_tap tap;
+  std::size_t watched = 0;    // its stack's connections in the watched list
+  stack_tap* next = nullptr;  // deliveries' list of taps
+  pool_ptr<stack_tap> self{}; // its slot in deliveries' pool
 };
 
 // What a host's receive loop calls after each frame its stack took (the header comment): the
@@ -316,6 +329,7 @@ private:
   void* stack_ = nullptr;             // the stack that sends its bytes (its owner())
   marks_fn marks_ = nullptr;          // reads its marks; null: not followed
   swap_fn swap_ = nullptr;            // swap_transmitter_of for its stack's type
+  stack_tap* tap_ = nullptr;          // its stack's tap in the deliveries; set by hold()
   held_request* held_ = nullptr;      // the ends it holds (newest first); deliveries' to change
   held_request* acking_ = nullptr;    // the sent ends awaiting their acknowledgment; likewise
   connection_watch* next_ = nullptr;  // deliveries' list of the connections it watches
@@ -343,22 +357,28 @@ public:
   // From now on a sent end on a stack's connection waits for its acknowledgment, which
   // `tap` (the host's receive loop's: it must outlive this) reports (the header comment).
   void listen_to(input_tap& tap) noexcept { input_ = &tap; }
-  // The tap comes out of its stack if a connection is still watched (its stack still runs).
+  // Each tap comes out of its stack if a connection is still watched there (its stack still
+  // runs).
   ~deliveries() {
-    if (tap_.stack != nullptr)
-      tap_.swap(tap_, false);
+    while (taps_ != nullptr) {
+      stack_tap& tap = *taps_;
+      taps_ = tap.next;
+      if (tap.watched != 0)
+        tap.tap.swap(tap.tap, false);
+      pool_ptr<stack_tap> slot = std::move(tap.self);
+      slot.reset();
+    }
     if (input_ != nullptr)
       input_->fn = nullptr;
   }
 
   // A record for an end `conn` holds, linked to it until its response is written (written;
-  // an HTTP/2 request's, `stream`'s); null when the connection's transport is closed, its
-  // stack is not the one the tap is on now, or the pool refused (the caller ends the request
-  // at once). The caller fills the rest.
+  // an HTTP/2 request's, `stream`'s); null when the connection's transport is closed or a
+  // pool refused (its record, or its stack's first tap), and the caller ends the request at
+  // once. The caller fills the rest.
   [[nodiscard]] held_request* hold(connection_watch& conn, std::uint32_t stream = 0) noexcept {
-    // A connection followed with follow_told needs no tap, so any stack's tap is no bar.
-    if (!conn.marks() ||
-        (conn.stack_ != nullptr && tap_.stack != nullptr && tap_.stack != conn.stack_))
+    // A connection followed with follow_told needs no tap.
+    if (!conn.marks() || (conn.stack_ != nullptr && !tap_for(conn)))
       return nullptr;
     pool_ptr<held_request> slot = pool_.acquire();
     if (!slot)
@@ -451,8 +471,13 @@ public:
     }
   }
 
-  // Whether the tap is on a stack now (a connection is watched).
-  [[nodiscard]] bool tapping() const noexcept { return tap_.stack != nullptr; }
+  // Whether a tap is on a stack now (a connection is watched).
+  [[nodiscard]] bool tapping() const noexcept {
+    for (const stack_tap* tap = taps_; tap != nullptr; tap = tap->next)
+      if (tap->watched != 0)
+        return true;
+    return false;
+  }
 
   // Ends held now (records in use).
   [[nodiscard]] std::size_t held() const noexcept { return pool_.live(); }
@@ -493,24 +518,46 @@ private:
     if (conn.held_ != nullptr || conn.acking_ != nullptr)
       watch(conn);
   }
-  // Links `conn` into the watched list, the tap put on its stack first when none was.
+  // `conn`'s stack's tap, made (off its stack) when its stack has none yet: false when the
+  // pool refuses it.
+  bool tap_for(connection_watch& conn) noexcept {
+    if (conn.tap_ != nullptr && conn.tap_->tap.stack == conn.stack_)
+      return true;
+    for (stack_tap* tap = taps_; tap != nullptr; tap = tap->next)
+      if (tap->tap.stack == conn.stack_) {
+        conn.tap_ = tap;
+        return true;
+      }
+    pool_ptr<stack_tap> slot = taps_pool_.acquire();
+    if (!slot)
+      return false;
+    stack_tap& tap = *slot;
+    tap.self = std::move(slot);
+    tap.tap.stack = conn.stack_;
+    tap.tap.swap = conn.swap_;
+    tap.tap.sink = this;
+    tap.tap.sent = [](void* sink) noexcept { static_cast<deliveries*>(sink)->sent(); };
+    tap.next = taps_;
+    taps_ = &tap;
+    conn.tap_ = &tap;
+    return true;
+  }
+  // Links `conn` into the watched list, its stack's tap put on the stack first when none of
+  // its connections was watched.
   void watch(connection_watch& conn) noexcept {
     if (conn.link_ != nullptr || conn.swap_ == nullptr)
       return;
-    if (tap_.stack == nullptr) {
-      tap_.stack = conn.stack_;
-      tap_.swap = conn.swap_;
-      tap_.sink = this;
-      tap_.sent = [](void* sink) noexcept { static_cast<deliveries*>(sink)->sent(); };
-      tap_.swap(tap_, true);
-    }
+    VTR_ASSERT(conn.tap_ != nullptr); // hold() found it
+    if (conn.tap_->watched++ == 0)
+      conn.tap_->tap.swap(conn.tap_->tap, true);
     conn.next_ = watching_;
     if (watching_ != nullptr)
       watching_->link_ = &conn.next_;
     conn.link_ = &watching_;
     watching_ = &conn;
   }
-  // Takes `conn` out of the list, and the tap off its stack when the list is empty.
+  // Takes `conn` out of the list, and its stack's tap off the stack when it was the last of
+  // that stack's watched connections.
   void unwatch(connection_watch& conn) noexcept {
     if (conn.link_ == nullptr)
       return;
@@ -519,10 +566,8 @@ private:
       conn.next_->link_ = conn.link_;
     conn.link_ = nullptr;
     conn.next_ = nullptr;
-    if (watching_ == nullptr) {
-      tap_.swap(tap_, false);
-      tap_.stack = nullptr;
-    }
+    if (--conn.tap_->watched == 0)
+      conn.tap_->tap.swap(conn.tap_->tap, false);
   }
   // The stack sent a frame: every watched connection's marks are read again.
   void sent() noexcept {
@@ -617,7 +662,8 @@ private:
 
   Events* events_;
   object_pool<held_request> pool_;       // the held ends' records, from pages on demand
-  transmit_tap tap_{};                   // on a stack while watching_ is not empty
+  object_pool<stack_tap> taps_pool_;     // the stacks' taps, from pages on demand
+  stack_tap* taps_ = nullptr;            // one per stack a held end was on; tap_for
   connection_watch* watching_ = nullptr; // connections holding armed ends; watch, unwatch
   input_tap* input_ = nullptr;           // listen_to's; null: ends wait for no acknowledgment
   std::size_t acking_ = 0;               // ends awaiting their acknowledgment, on any connection

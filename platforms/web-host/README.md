@@ -527,7 +527,8 @@ an image on this host for a file that calls `run_services` itself.
   `fitted_request` and the console's widths: a request line's method and path shortened to
   fit.
 - `common/include/vtr/web_host/delivery.hpp`: `connection_watch`, `held_request`,
-  `transmit_tap`, `tls_pump_marks`, `input_tap`, `deliveries`: a connection's operation,
+  `transmit_tap`, `stack_tap` (one per stack), `tls_pump_marks`, `input_tap`,
+  `deliveries`: a connection's operation,
   and request ends held until the frames carrying their responses' last bytes are sent
   (decision 0244 A1); over TLS, the last bytes of the records that seal them (the TLS
   stream's pump hook); with a receive loop's input tap, held after that until the peer

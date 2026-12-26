@@ -340,3 +340,69 @@ TEST_CASE("hello-web delivery: a response its connection ends before sending is 
   CHECK(f.input.fn == nullptr);
   CHECK_EQ(f.ends.held(), 0u);
 }
+
+TEST_CASE("hello-web delivery: connections on two stacks are held at once, each end at its "
+          "own stack's frame, and each stack's tap comes off with its last end") {
+  fake_stack first_stack, second_stack;
+  const fake_stack::transmit_fn first_own = first_stack.fn, second_own = second_stack.fn;
+  fake_tcp first{.stack = &first_stack, .now = {.written = 100, .sent = 100}};
+  fake_tcp second{.stack = &second_stack, .now = {.written = 500, .sent = 500}};
+  events seen;
+  web_host::deliveries<events> ends{seen};
+  connection_watch a, b;
+  a.follow(first);
+  a.responses_told();
+  b.follow(second);
+  b.responses_told();
+  // A response on the first stack waits for its frame: the first stack's tap goes on.
+  held_request* held_a = ends.hold(a);
+  REQUIRE(held_a != nullptr);
+  held_a->status = 200;
+  first.now.written = 160;
+  ends.written(a);
+  CHECK(first_stack.fn != first_own);
+  // One on the second stack meanwhile is held too (not ended at its answer), its stack tapped.
+  held_request* held_b = ends.hold(b);
+  REQUIRE(held_b != nullptr);
+  held_b->status = 201;
+  second.now.written = 540;
+  ends.written(b);
+  CHECK(seen.delivered.empty());
+  CHECK(second_stack.fn != second_own);
+  // The second stack's frame ends the second's request alone, and its tap comes off.
+  second.now.sent = 540;
+  second_stack.transmit();
+  CHECK(seen.delivered == std::vector<std::uint16_t>{201});
+  CHECK(second_stack.fn == second_own);
+  CHECK(first_stack.fn != first_own);
+  // Then the first's, by its own stack's frame.
+  first.now.sent = 160;
+  first_stack.transmit();
+  CHECK(seen.delivered == (std::vector<std::uint16_t>{201, 200}));
+  CHECK(first_stack.fn == first_own);
+  CHECK(!ends.tapping());
+  // Each stack's tap is kept and goes on again for its next end.
+  held_request* again = ends.hold(b);
+  REQUIRE(again != nullptr);
+  again->status = 202;
+  second.now.written = 600;
+  ends.written(b);
+  CHECK(second_stack.fn != second_own);
+  CHECK(first_stack.fn == first_own);
+  ends.closed(a);
+  ends.closed(b);
+  CHECK(seen.delivered == (std::vector<std::uint16_t>{201, 200, 202}));
+  CHECK(second_stack.fn == second_own);
+  CHECK_EQ(ends.held(), 0u);
+  // A connection slot reused on the other stack takes that stack's tap, not its last one's.
+  a.follow(second);
+  held_request* reused = ends.hold(a);
+  REQUIRE(reused != nullptr);
+  reused->status = 203;
+  second.now.written = 700;
+  ends.written(a);
+  CHECK(second_stack.fn != second_own);
+  CHECK(first_stack.fn == first_own);
+  ends.closed(a);
+  CHECK(second_stack.fn == second_own);
+}
