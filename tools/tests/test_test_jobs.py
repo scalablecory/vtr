@@ -174,8 +174,8 @@ class Check(unittest.TestCase):
                 patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'planned_steps', return_value=0), \
                 patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
-                patch.object(check, 'find_test', side_effect=lambda _, n: (['/x'],
-                                                                          self.TESTS[n])), \
+                patch.object(check, 'find_tests', return_value={
+                    n: (['/x'], props) for n, props in self.TESTS.items()}), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check, 'keep_failed', side_effect=lambda log: log), \
                 patch.object(check, 'run', side_effect=run), \

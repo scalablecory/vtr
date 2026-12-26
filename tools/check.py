@@ -461,19 +461,24 @@ def stale_steps(preset, targets, build_dir=None):
     return stale
 
 
-def ctest_info(preset, name):
-    """(command list, properties dict) of ctest test `name`, or None."""
+def ctest_infos(preset, names):
+    """{name: (command list, properties dict)} of those of `names` that ctest lists, from one
+    listing: it holds every test of the tree, and asked for once a name it took 0.4 s each."""
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
-        return None
+        return {}
+    wanted, found, programs = set(names), {}, None
     for t in json.loads(p.stdout).get('tests', []):
-        if t['name'] == name:
-            props = {pr['name']: pr['value'] for pr in t.get('properties', [])}
-            command = t.get('command') or \
-                ctest_file_command(os.path.join(ROOT, 'build', preset), name)
-            return command, props
-    return None
+        if t['name'] in wanted:
+            command = t.get('command')
+            if not command:
+                programs = programs if programs is not None else ctest_file_commands(
+                    os.path.join(ROOT, 'build', preset))
+                command = programs.get(t['name'], [])
+            found[t['name']] = command, {pr['name']: pr['value']
+                                         for pr in t.get('properties', [])}
+    return found
 
 
 _CTEST_ADD = re.compile(r'^add_test\((?:\[=\[(.*?)\]=\]|"([^"]*)") "([^"]*)"', re.M)
@@ -647,15 +652,16 @@ def build_revision(args, targets):
     return 0
 
 
-def find_test(preset, name):
-    """ctest_info of `name`, configuring again once if it is not known (a test added since
-    the last configure); prints similar names and returns None when it does not exist."""
-    info = ctest_info(preset, name)
-    if info is None:
-        info = ctest_info(preset, name) if configure(preset) else None
-    if info is None:
-        tell_unknown([preset], name)
-    return info
+def find_tests(preset, names):
+    """ctest_infos of `names`, configuring again once if one is not known (a test added since
+    the last configure); prints names like one that does not exist, which is left out."""
+    infos = ctest_infos(preset, names)
+    if len(infos) < len(names) and configure(preset):
+        infos = ctest_infos(preset, names)
+    for name in names:
+        if name not in infos:
+            tell_unknown([preset], name)
+    return infos
 
 
 def nearest(name, names):
@@ -1018,10 +1024,10 @@ def test_preset(args, preset, several=None):
         if not names:
             print('[FAIL] nothing to run: none of these is a test of %s' % preset)
             return 1
-    infos = [(n, info) for n, info in ((n, find_test(preset, n)) for n in names) if info]
+    infos = find_tests(preset, names)
     if len(infos) < len(names):
         return 1
-    status = run_found(args, preset, infos, fresh, several)
+    status = run_found(args, preset, [(n, infos[n]) for n in names], fresh, several)
     # What did not run comes last, after the others' results.
     if others:
         print('[skip] not run, no test of %s: %s' % (preset, '; '.join(others)))

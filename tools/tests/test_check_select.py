@@ -55,8 +55,8 @@ class Select(unittest.TestCase):
                 patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
                 patch.object(check.cmake_tests, 'test_dirs', return_value=DIRS), \
                 patch.object(check, 'run', side_effect=configure), \
-                patch.object(check, 'find_test',
-                             side_effect=lambda p, n: ([], {}) if n in names[0] else None), \
+                patch.object(check, 'find_tests', side_effect=lambda p, wanted: {
+                    n: ([], {}) for n in wanted if n in names[0]}), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
