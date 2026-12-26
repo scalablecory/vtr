@@ -318,6 +318,9 @@ the owner.
             - [x] No program without rights decides what runs with an administrator's: a
                   DLL beside `contour.exe` did at first. It installs while a sound plays,
                   too.
+            - [x] `contour status` says before an installation which outputs can have it,
+                  and if not, why. The question names the second card of the same model,
+                  what the certificate is trusted for, and what a power cut then leaves.
             - [ ] The two empty keys of the effect that stay under the output.
             - [ ] `audio_service.cpp`, the pause of Windows' audio service, has no test
                   but those in the virtual machine, and no mutation.

@@ -15,13 +15,18 @@ constexpr const char* what_it_does =
     "\n"
     "- More bass and treble for what programs play there through Windows. A program that\n"
     "  takes the sound card for itself passes it by. Copy-protected films were not tried.\n"
-    "- It becomes a part of the sound card's driver. All sound stops for some seconds. A\n"
-    "  program that plays then may stay silent until you close it and open it again.\n"
+    "- It becomes a part of the sound card's driver. A second card of the same model gets\n"
+    "  it too, and there Windows chooses the volume anew.\n"
+    "- All sound stops for some seconds. A program that plays then may stay silent until\n"
+    "  you close it and open it again.\n"
     "- To Windows the output is a new one then. Its volume stays; other settings of it\n"
     "  may be lost, and it may have to be chosen again. Removing Contour does the same.\n"
     "- Windows' own effects for this output are off until Contour is removed.\n"
-    "- Windows wants a signature. A certificate is made on this computer, trusted for\n"
-    "  some seconds, and deleted.\n"
+    "- Windows wants a signature. A certificate is made on this computer, and its key is\n"
+    "  deleted, so that nobody can sign anything else with it. Then the computer trusts\n"
+    "  it for some seconds as the maker of any program or driver. If the power goes in\n"
+    "  just these seconds, it stays trusted until you install or remove Contour the next\n"
+    "  time, or until it ends after a day.\n"
     "- So far this was tried in a virtual machine only, not with a real sound card.\n";
 constexpr const char* how_to_undo =
     "\n"
@@ -87,16 +92,30 @@ string restart_of(computer& on) {
   return on.last_trouble().wants_restart ? "Windows asks for a restart to finish this.\n" : "";
 }
 
+// Why Contour cannot be added to an output, without a full stop.
+string reason(const vtr::failure& e) {
+  if (e.is(install_error::makers_effects))
+    return "this sound card has effects of its maker's, and with Contour beside them one of the "
+           "two could not be heard";
+  if (e.is(install_error::other_card))
+    return "Contour goes onto sound cards and USB devices. Bluetooth and virtual outputs were not "
+           "tried";
+  return e.what();
+}
+// Whether the effect could play what the output plays: a reason, or nothing.
+string cannot_be_heard(const fx::output& at) {
+  if (at.format.rate != 0) {
+    const fx::running<contour_effect> trial(at.format.form());
+    if (const auto* why = trial.refused())
+      return string("Contour could not be heard here: ") + describe(*why);
+  }
+  return {};
+}
+
 answer refused(const vtr::failure& e, computer& on) {
   if (e.is(install_error::installed))
     return {1, "Contour is on an output already, and it can be on one at a time. Remove it there "
                "first: \"contour remove\".\n"};
-  if (e.is(install_error::makers_effects))
-    return {1, "Nothing was changed: this sound card has effects of its maker's, and with Contour "
-               "beside them one of the two could not be heard.\n"};
-  if (e.is(install_error::other_card))
-    return {1, "Nothing was changed: Contour goes onto sound cards and USB devices. Bluetooth and "
-               "virtual outputs were not tried.\n"};
   if (e.is(install_error::windows))
     return {1, "It did not work, and all of it was taken back. " + where(on) + restart_of(on)};
   if (e.is(install_error::not_heard))
@@ -105,20 +124,31 @@ answer refused(const vtr::failure& e, computer& on) {
   if (e.is(install_error::left_over))
     return {1, "Something of Contour could not be removed. " + where(on) +
                    "Restart the computer, and then type \"contour remove\".\n"};
-  return {1, string("Nothing was changed: ") + e.what() + ".\n"};
+  return {1, "Nothing was changed: " + reason(e) + ".\n"};
 }
 constexpr const char* not_wanted = "Nothing was changed.\n";
 } // namespace
 
+string prospect(const fx::output& at, computer& on) {
+  string why;
+  bool beside = false;
+  try {
+    beside = on.look(at).makers_effects;
+    why = cannot_be_heard(at);
+  } catch (const vtr::failure& e) {
+    why = reason(e);
+  }
+  if (!why.empty())
+    return "Contour cannot be added here: " + why + ".";
+  return string("Contour can be added here.") +
+         (beside ? " The sound card's own effects stay on beside it." : "");
+}
+
 answer install(const fx::output& at, bool asks, computer& on) {
   try {
     const fx::install_look look = on.look(at);
-    if (at.format.rate != 0) {
-      const fx::running<contour_effect> trial(at.format.form());
-      if (const auto* why = trial.refused())
-        return {1, string("Nothing was changed: Contour could not be heard here: ") +
-                       describe(*why) + ".\n"};
-    }
+    if (const string why = cannot_be_heard(at); !why.empty())
+      return {1, "Nothing was changed: " + why + ".\n"};
     const bool may = on.may();
     if (asks) {
       on.say("Contour will be added to this output of Windows:\n\n  " + at.name + "\n" +

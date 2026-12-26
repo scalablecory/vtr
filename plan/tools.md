@@ -2771,6 +2771,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N85.** `winvm.py run` says its parts with their minutes before it begins and does
+  the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
+  (From the self-review of Contour's installer, 2026-12-25.)
 - [ ] **N84.** `trace_names.py --dump IMAGE` prints the line table (function, file, line,
   source, level), and `check.py test --skip-missing` serves one list of names that some
   presets do not register (`*_linux`, `*_qemu`). (From the self-review of the error page,

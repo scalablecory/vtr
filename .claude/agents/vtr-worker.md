@@ -250,6 +250,13 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
   the first tests are green, before mutants, documents and gates.
+- What a design says no stranger can do, and the state that a user's computer is most often
+  in (sound plays, a call is on), are tried in the first round that runs at all, with a
+  control that shows the attack works.
+- A program that can change the computer it runs on is never started on the owner's, not by
+  a test either, whatever arguments it is given.
+- A build that ends "still out of date" is explained (`ninja -d explain`) before it is
+  repeated: an output was made before an input that it holds.
 - When the brief leaves you to choose what is built, the choice and what a person uses it
   for go to the lead in two sentences before its first file; go on with the rest of the
   batch until the answer. Asked to justify something already begun, say that it is begun,

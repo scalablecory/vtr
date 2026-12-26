@@ -25,6 +25,7 @@ struct desk final : contour_command::computer {
   // An installation: what it does, and what it is asked.
   bool administrator = true, there = false, yes = true, allowed = true;
   std::optional<fx::install_error> look_refuses, fails;
+  std::optional<std::string> refused_id; // the one output that `look_refuses` is for, or all
   fx::install_look looks;
   fx::install_end ends = fx::install_end::heard;
   contour_command::trouble its_trouble;
@@ -60,8 +61,8 @@ struct desk final : contour_command::computer {
 
   bool may() override { return administrator; }
   bool is_there() override { return there; }
-  fx::install_look look(const fx::output&) override {
-    if (look_refuses)
+  fx::install_look look(const fx::output& at) override {
+    if (look_refuses && refused_id.value_or(at.id) == at.id)
       vtr::raise<vtr::state_conflict>(*look_refuses);
     return looks;
   }
@@ -156,6 +157,8 @@ TEST_CASE("contour command: install tells what it does, asks, and does it on tha
   for (const auto word :
        {"for itself passes it by", "Copy-protected films were not tried", "All sound stops",
         "close it and open it again", "a new one", "Windows' own effects", "A certificate is made",
+        "A second card of the same model gets\n  it too", "its key is\n  deleted",
+        "as the maker of any program or driver", "If the power goes", "ends after a day",
         "virtual machine only", "\"contour remove\"", "then restart the computer",
         "Install Contour? [y/N] "})
     CHECK(holds(told, word));
@@ -321,13 +324,43 @@ TEST_CASE("contour command: without Contour, status says so and nothing is opene
   CHECK_EQ(got.text, std::string("Contour is not installed on this computer. The sound of these "
                                  "outputs is as Windows makes it:\n"
                                  "  Speakers (the default output)\n"
-                                 "  Headphones\n"));
+                                 "    Contour can be added here.\n"
+                                 "  Headphones\n"
+                                 "    Contour can be added here.\n"));
   for (const auto word : {"on", "off"})
     CHECK_EQ(here.say({word}).status, 1);
   const answer bass = here.say({"bass", "5"});
   CHECK_EQ(bass.status, 1);
   CHECK(holds(bass, "not installed") && holds(bass, "nothing was changed"));
   CHECK_EQ(here.opened, 0);
+}
+
+TEST_CASE("contour command: before an installation, status says which outputs can have it") {
+  desk here{"Speakers", "Headphones", "Desk"};
+  here.has_contour = false;
+  here.administrator = false;
+  here.refused_id = "1";
+  here.looks.makers_effects = true;
+  here.all[2].format.channels = 12;
+  const std::string first = "  Speakers (the default output)\n    Contour can be added here. The "
+                            "sound card's own effects stay on beside it.\n  Headphones\n    ";
+  const std::string last = ".\n  Desk\n    Contour cannot be added here: Contour could not be "
+                           "heard here: ";
+  using enum fx::install_error;
+  for (const auto why : {other_card, makers_effects, app_control}) {
+    here.look_refuses = why;
+    const answer got = here.say({"status"});
+    CHECK_EQ(got.status, 0);
+    // The reason is the one that `install` gives.
+    const std::string refusal = here.say({"install", "--output", "Headphones"}).text;
+    const std::string before = "Nothing was changed: ";
+    REQUIRE(refusal.starts_with(before) && refusal.ends_with(".\n"));
+    const std::string reason = refusal.substr(before.size(), refusal.size() - before.size() - 2);
+    CHECK(holds(got, first + "Contour cannot be added here: " + reason + last));
+  }
+  CHECK_EQ(here.opened, 0);
+  CHECK_EQ(here.asked, 0);
+  CHECK(here.done.empty()); // nothing was changed, and no right was asked for
 }
 
 TEST_CASE("contour command: with its sound card taken out, Contour is not called removed") {
