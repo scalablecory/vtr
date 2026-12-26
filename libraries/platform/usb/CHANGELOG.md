@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `usb::stick::medium_sign()` and `timers()`, by which a drive's `changed()` tells a stick
+  that is plugged in (decision 0262). A card that is exchanged in a reader is not told.
 - `usb::sockets` (`vtr/usb/sockets.hpp`): every device in every socket of a controller,
   directly or behind hubs in a row, offered to the program's takers. Hubs are served by
   the library. `usb::stick` (`vtr/usb/stick.hpp`) is a taker and a block device, whichever

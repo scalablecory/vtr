@@ -1,6 +1,7 @@
 // Compiled only in the freestanding profile: every member of a FAT and an exFAT volume, of their
 // check and repair, of a drive with either, and of a kept value on blocks and in flash, which are
 // templates that no compiled library instantiates, on the preset's pointer width.
+#include <vtr/any_drive/any_drive.hpp>
 #include <vtr/block/legacy.hpp>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/exfat/check.hpp>
@@ -28,6 +29,8 @@ template class vtr::fat::drive<vtr::block::memory_device<8, 64>>;
 template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::fat::drive_system<>>;
 template class vtr::exfat::drive<vtr::block::memory_device<8, 64>>;
 template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::exfat::drive_system>;
+
+template class vtr::any_drive<vtr::block::memory_device<8, 64>>;
 
 template class vtr::fat::volume<device, 4>;
 template class vtr::exfat::volume<device, 16>;

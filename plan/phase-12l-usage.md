@@ -859,8 +859,8 @@ parts of the same area, each closed as a batch.
         what keeps the security libraries from "shippable" (the alternative: grade the
         interface alone, and state the review beside it).
 - [x] Batch 7, storage: `block`, `partition`, `fat`, `exfat`, `sd`, `sdio`, `flash`,
-      `spi-nor`, and later `kept` and `drive`.
-  - [x] Grades: all ten are informed demos, each with a 12m item.
+      `spi-nor`, and later `kept`, `drive` and `any-drive`.
+  - [x] Grades: all eleven are informed demos, each with a 12m item.
   - [x] Alternatives today, for the last six. `block`: a file with `fsync` and `rename`, or
         SQLite, and for testing `kill -9`, which was measured: 200 kills of a program that
         never flushes lost nothing, where the disk in memory lost the score in 423 of 1000

@@ -99,50 +99,51 @@ TEST_CASE("a refused frame does not make a drive write that was opened for readi
 
 TEST_CASE("a refused frame leaves the files as they were or changed, and the next call works") {
   for (const call& each : calls)
-    for (const bool open : {false, true})
-      for (const bool marked : {false, true})
-        // `leave`: nothing more is written, and an open drive is closed at once.
-        for (const auto& [count, leave] :
-             {std::pair{std::size_t{1}, false}, std::pair{refuse_nth::every_later, false},
-              std::pair{refuse_nth::every_later, true}}) {
-          std::string trouble;
-          std::size_t frame = 1;
-          const auto check = [&](bool holds, const char* what) {
-            if (!holds && trouble.size() < 300)
-              trouble += "frame " + std::to_string(frame) + ": " + what + "; ";
-          };
-          for (;; ++frame) {
-            card one(prepared(marked));
-            slot in;
-            in.put(one);
-            test_drive on(in, {.ours = ours});
-            if (open)
-              REQUIRE(run(in, on.open()).ok());
-            bool refused = false;
-            const auto got = run(in, refused_at(on, each, frame, count, refused));
-            if (!refused) {
-              check(got.ok(), "it failed without a refusal");
-              break;
-            }
-            // A drive that a call opened may have done its work before the refusal.
-            check(got.ok() || (got.kind == thrown::out_of_space), "another failure");
-            const std::string_view name = each.name;
-            // close()'s own frame is the first: without it, it did nothing.
-            const bool stays = open && (name != "close" || frame == 1);
-            check(on.is_open() == stays || (name == "open" && got.ok()), "open or closed");
-            if (!leave)
-              check(run(in, on.append(ours, "three\n")).ok(), "the next call fails");
-            check(run(in, on.close()).ok(), "it cannot be closed");
-            const std::string log = loaded(one, ours), kept = loaded(one, settings);
-            const std::string end = leave ? "" : "three\n";
-            check(log == "one\n" + end || log == "one\ntwo\n" + end, "the lines");
-            check(kept == "20 degrees\n" || kept == "21 degrees\n", "the settings");
-            bare_volume v(one);
-            // A drive that the refusal closed leaves the volume marked, for the next one to repair.
-            if (stays || !leave)
-              check(v.mount(true) && v.faults() == 0, "the volume");
+    // Not open and marked: open() has repaired it, and the calls find a sound one.
+    for (const auto& [open, marked] :
+         {std::pair{false, false}, std::pair{false, true}, std::pair{true, false}})
+      // `leave`: nothing more is written, and an open drive is closed at once.
+      for (const auto& [count, leave] :
+           {std::pair{std::size_t{1}, false}, std::pair{refuse_nth::every_later, false},
+            std::pair{refuse_nth::every_later, true}}) {
+        std::string trouble;
+        std::size_t frame = 1;
+        const auto check = [&](bool holds, const char* what) {
+          if (!holds && trouble.size() < 300)
+            trouble += "frame " + std::to_string(frame) + ": " + what + "; ";
+        };
+        for (;; ++frame) {
+          card one(prepared(marked));
+          slot in;
+          in.put(one);
+          test_drive on(in, {.ours = ours});
+          if (open)
+            REQUIRE(run(in, on.open()).ok());
+          bool refused = false;
+          const auto got = run(in, refused_at(on, each, frame, count, refused));
+          if (!refused) {
+            check(got.ok(), "it failed without a refusal");
+            break;
           }
-          CHECK_EQ(std::string(each.name) + ": " + trouble, std::string(each.name) + ": ");
-          CHECK(frame > 1); // the call's own frame at least
+          // A drive that a call opened may have done its work before the refusal.
+          check(got.ok() || (got.kind == thrown::out_of_space), "another failure");
+          const std::string_view name = each.name;
+          // close()'s own frame is the first: without it, it did nothing.
+          const bool stays = open && (name != "close" || frame == 1);
+          check(on.is_open() == stays || (name == "open" && got.ok()), "open or closed");
+          if (!leave)
+            check(run(in, on.append(ours, "three\n")).ok(), "the next call fails");
+          check(run(in, on.close()).ok(), "it cannot be closed");
+          const std::string log = loaded(one, ours), kept = loaded(one, settings);
+          const std::string end = leave ? "" : "three\n";
+          check(log == "one\n" + end || log == "one\ntwo\n" + end, "the lines");
+          check(kept == "20 degrees\n" || kept == "21 degrees\n", "the settings");
+          bare_volume v(one);
+          // A drive that the refusal closed leaves the volume marked, for the next one to repair.
+          if (stays || !leave)
+            check(v.mount(true) && v.faults() == 0, "the volume");
         }
+        CHECK_EQ(std::string(each.name) + ": " + trouble, std::string(each.name) + ": ");
+        CHECK(frame > 1); // the call's own frame at least
+      }
 }

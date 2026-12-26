@@ -1,0 +1,14 @@
+# Changelog: any-drive
+
+Versions follow [decision
+0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and
+unlicensed (decision 0001).
+
+## 0.1.0
+
+- New: `any_drive`, one object with the calls of a drive (`vtr/drive/drive.hpp`) for a
+  card with FAT or with exFAT: each call looks which of the two is there (decision 0262).
+  `erase_and_format()` makes FAT up to 32 GB and exFAT above, and `last_repair()` says in
+  one form what either repair changed. Hazards, by the README's titles: "On a disk with
+  both, a new file name moves the program", "A code of a volume is of its own file
+  system", "The next card on a drive that is held open".

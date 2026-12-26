@@ -307,9 +307,18 @@ auto basic_drive<D, System, Clock>::mount_again() -> task<cause> {
   co_return failed;
 }
 
-// Chooses the blocks and takes the memory.
+// Whether the options and the partition's type leave it as one that could be meant.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::find_volume() -> task<cause> {
+bool basic_drive<D, System, Clock>::may_be_meant(
+    const partition::partition_info& part) const noexcept {
+  return partition_.empty() ? !detail::starts_a_pc(part) : detail::has_name(part, partition_);
+}
+
+// Chooses the blocks and takes the memory. For look(), with another `System`, it chooses none, and
+// counts the volumes in `out_there`.
+template <io::block_device D, class System, class Clock>
+template <class Other>
+auto basic_drive<D, System, Clock>::find_volume(volumes_there* out_there) -> task<cause> {
   std::expected<partition::table<>, partition::error> found;
   for (bool looked = false;;) {
     window_.take_all();
@@ -335,21 +344,21 @@ auto basic_drive<D, System, Clock>::find_volume() -> task<cause> {
   }
   if (!found)
     co_return found.error();
+  if constexpr (!std::is_void_v<Other>) {
+    auto counting = count_volumes<Other>(*found, *out_there);
+    co_return co_await std::move(counting);
+  }
   if (found->k == partition::kind::none)
     co_return partition_.empty() ? cause{} : cause(error::no_such_partition);
 
   const partition::partition_info* chosen = nullptr;
   for (const partition::partition_info& part : found->partitions()) {
-    if (!partition_.empty()) {
-      if (!detail::has_name(part, partition_))
-        continue;
-    } else {
-      if (detail::starts_a_pc(part))
-        continue;
-      const auto fits = co_await begins_volume(part);
-      if (!fits)
-        co_return fits.error();
-      if (!*fits)
+    if (!may_be_meant(part))
+      continue;
+    if (partition_.empty()) {
+      if (const cause failed = co_await read_first_block(part.first))
+        co_return failed;
+      if (!System::begins_volume(first_block(), window_.geometry().block_size, part.count))
         continue;
     }
     if (chosen != nullptr)
@@ -379,14 +388,56 @@ auto basic_drive<D, System, Clock>::find_medium() -> task<cause> {
   co_return cause{};
 }
 
+// Reads the block to where first_block() is.
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::begins_volume(const partition::partition_info& part)
-    -> task<step_result<bool>> {
-  const std::uint32_t size = window_.geometry().block_size;
-  const auto got = co_await window_.read_blocks(part.first, 1, vtr::lease::borrow(sectors()));
-  if (!got.status)
-    co_return std::unexpected(device_failure(got.status.error()));
-  co_return System::begins_volume(got.buffer.bytes(), size, part.count);
+auto basic_drive<D, System, Clock>::read_first_block(std::uint64_t at) -> task<cause> {
+  const auto got = co_await window_.read_blocks(at, 1, vtr::lease::borrow(sectors()));
+  co_return got.status ? cause{} : device_failure(got.status.error());
+}
+
+// Counts the volumes of this file system and of `Other` among what could be meant.
+template <io::block_device D, class System, class Clock>
+template <class Other>
+auto basic_drive<D, System, Clock>::count_volumes(const partition::table<>& found,
+                                                  volumes_there& out_there) -> task<cause> {
+  const io::block_geometry shape = window_.geometry();
+  out_there.bytes = shape.block_count * shape.block_size;
+  const auto count = [&](std::uint64_t blocks) {
+    out_there.own += System::begins_volume(first_block(), shape.block_size, blocks);
+    out_there.other += Other::begins_volume(first_block(), shape.block_size, blocks);
+  };
+  if (found.k == partition::kind::none) {
+    if (!partition_.empty())
+      co_return cause{};
+    if (const cause failed = co_await read_first_block(0))
+      co_return failed;
+    count(shape.block_count);
+    co_return cause{};
+  }
+  for (const partition::partition_info& part : found.partitions()) {
+    if (!may_be_meant(part))
+      continue;
+    if (const cause failed = co_await read_first_block(part.first))
+      co_return failed;
+    count(part.count);
+    if (!partition_.empty()) // it is formatted alone
+      out_there.bytes = part.count * shape.block_size;
+  }
+  co_return cause{};
+}
+
+template <io::block_device D, class System, class Clock>
+template <class Other>
+task<volumes_there> basic_drive<D, System, Clock>::look() {
+  co_await turns_.wait();
+  call now(*this);
+  now.opened = true; // for the memory, however it ends
+  drop();
+  volumes_there there;
+  const cause failed = co_await find_volume<Other>(&there);
+  if (failed && !says_other_contents(failed))
+    detail::raise_cause(failed);
+  co_return there;
 }
 
 template <io::block_device D, class System, class Clock>

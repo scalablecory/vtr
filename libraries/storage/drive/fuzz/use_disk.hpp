@@ -1,14 +1,16 @@
 // What drive_fuzz and drive_exfat_fuzz do with a stranger's disk. Whatever it holds, each call
 // ends, with a value or with a vtr failure, and:
-//  - holds() and load() on a closed drive write nothing;
+//  - what only reads (holds(), load(), read(), list(), free_bytes()) writes nothing on a closed
+//    drive, and gives no more than was asked for;
 //  - after a keep() that returned, load() gives its bytes, and what is on the disk before it does
 //    not matter: a file beside, a table, a volume that needs a repair;
 //  - after an append() that returned, the file ends with its bytes;
-//  - the same after erase_and_format(), which then has to work.
+//  - the same after erase_and_format(), which then has to work, and so do directories.
 #pragma once
 
 #include <algorithm>
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -16,6 +18,7 @@
 #include <vector>
 #include <vtr/block/memory_device.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/drive/listing.hpp>
 #include <vtr/exec/run.hpp>
 
 namespace vtr::drive::fuzzing {
@@ -82,8 +85,20 @@ void use_disk(std::span<std::byte> media) {
   const bool read = returned(disk, drive.load(path, memory), &found);
   if (returned(disk, drive.holds(path), &there) && read && found)
     check(there);
+  listing files;
+  std::uint64_t free = 0;
+  if (returned(disk, drive.list("/", {.at_most = 50}), &files))
+    check(files.size() <= 50);
+  if (returned(disk, drive.read(path, 3, memory), &found) && found)
+    check(found->size() <= memory.size());
+  if (returned(disk, drive.free_bytes(), &free))
+    check(free <= media.size());
   check(std::equal(before.begin(), before.end(), media.begin()));
 
+  (void)returned(disk, drive.make_directory("/logs/May"));
+  (void)returned(disk, drive.list("/logs"), &files);
+  (void)returned(disk, drive.remove("/logs/May"), &there);
+  (void)returned(disk, drive.remove(path), &there);
   keep_and_append(disk, drive, memory);
   // On a drive that stays open, too.
   if (returned(disk, drive.open())) {
@@ -95,6 +110,10 @@ void use_disk(std::span<std::byte> media) {
     check(returned(disk, drive.keep(path, kept)));
     check(returned(disk, drive.load(path, memory), &found));
     check(found && *found == kept);
+    check(returned(disk, drive.make_directory("/logs/May")));
+    check(returned(disk, drive.list("/logs"), &files) && files.size() == 1 && files.is_whole());
+    check(returned(disk, drive.remove("/logs/May"), &there) && there);
+    check(returned(disk, drive.holds("/logs/May"), &there) && !there);
   }
 }
 

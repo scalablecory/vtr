@@ -64,8 +64,8 @@ if(VTR_BUILD_TESTS AND NOT CMAKE_CXX_FLAGS AND drive_frames_key AND TARGET drive
 endif()
 vtr_example(NAME drive_first SOURCES examples/drive_first.cpp DEPS drive block fat exfat executor
   OUTPUT examples/drive_first.out)
-vtr_example(NAME drive_either SOURCES examples/drive_either.cpp
-  DEPS drive block fat exfat partition executor OUTPUT examples/drive_either.out)
+vtr_example(NAME drive_days SOURCES examples/drive_days.cpp DEPS drive block fat executor
+  OUTPUT examples/drive_days.out)
 vtr_example(NAME drive_choose SOURCES examples/drive_choose.cpp DEPS drive block fat executor
   OUTPUT examples/drive_choose.out)
 vtr_benchmark(NAME drive_bench SOURCES benchmarks/drive_bench.cpp DEPS drive block fat executor)

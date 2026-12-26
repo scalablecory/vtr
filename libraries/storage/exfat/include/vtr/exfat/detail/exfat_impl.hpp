@@ -383,6 +383,9 @@ volume<D, CacheSectors>::read(file& f, std::uint64_t offset, vtr::lease l) {
   while (done < left) {
     const std::uint64_t pos = offset + done;
     if (pos >= valid) { // past the valid data: zeros, no I/O
+      // A length that the volume has no room for is damage (7.6.7), and would give zeros for days.
+      if (clusters_for(f.size) > l_.cluster_count)
+        co_return out{std::unexpected(error::corrupt), std::move(l)};
       const auto n = static_cast<std::uint32_t>(left - done);
       std::memset(l.append(n).data(), 0, n);
       done += n;

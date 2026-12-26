@@ -89,6 +89,12 @@ struct list_options {
   std::size_t at_most = SIZE_MAX;
 };
 
+// What look() found, for any_drive.
+struct volumes_there {
+  unsigned own = 0, other = 0; // volumes that could be meant, by their first block
+  std::uint64_t bytes = 0;     // the size of what a new volume would take
+};
+
 // `System` is the file system: fat/drive.hpp has one, and says what each member is. `Clock` gives
 // the dates of files, or is no_clock.
 template <io::block_device D, class System, class Clock = no_clock>
@@ -169,8 +175,13 @@ public:
   // knows that the wire is missing.
   task<bool> changed(io::cancel_token stop);
 
-  // For any_drive only: its changed() told this medium.
+  // For any_drive only. Its changed() told this medium; whether that is another one than this drive
+  // is open on; and what is on the medium, of this file system and of `Other`, another `System`.
+  // look() closes the drive without a write, and throws what the device and the memory do.
   void told_of(std::uint32_t sign) noexcept { seen_.told_of(sign); }
+  [[nodiscard]] bool is_replaced() const noexcept { return seen_.replaced; }
+  template <class Other>
+  task<volumes_there> look();
 
   // Waits until no call runs, for a program that may have to stop meanwhile. Gives false when
   // `stop` was requested first, at the latest when the call that runs then has ended.
@@ -345,9 +356,17 @@ private:
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
   [[gnu::noinline]] task<cause> settle();
-  [[gnu::noinline]] task<cause> find_volume();
+  template <class Other = void>
+  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr);
   [[gnu::noinline]] task<cause> find_medium();
-  [[gnu::noinline]] task<step_result<bool>> begins_volume(const partition::partition_info& part);
+  bool may_be_meant(const partition::partition_info& part) const noexcept;
+  [[gnu::noinline]] task<cause> read_first_block(std::uint64_t at);
+  std::span<const std::byte> first_block() const noexcept {
+    return sectors().first(window_.geometry().block_size);
+  }
+  template <class Other>
+  [[gnu::noinline]] task<cause> count_volumes(const partition::table<>& found,
+                                              volumes_there& out_there);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
   [[gnu::noinline]] task<cause> format_volume(typename System::format_options how);

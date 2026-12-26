@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
+  than the volume has gives `corrupt`. It gave zeros to that length, up to 2^64 bytes, so
+  a program that read to the end did not come back.
 - New: `volume::free_bytes()`, the free space, counted.
 - New: `next(cursor, entry)`, into an object of the caller's.
 - `format` writes the up-case table that the specification recommends, as other systems

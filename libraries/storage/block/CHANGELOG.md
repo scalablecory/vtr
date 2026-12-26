@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- `medium_stays` of `memory_device`, and of a `slice` over such a device: nobody can take
+  the medium out, so a `fat::drive` takes it without `find_medium()` (decision 0262).
 - `memory_device` keeps no more than `io::block_device` promises, so a program's test may
   fail where it passed. A flush covers the writes that had completed, not those in flight;
   a flush that fails loses some of what it covered, and the next one succeeds

@@ -213,9 +213,9 @@ entry was half written. For a log that has to be exact, give each line a checksu
 recorder [below](#record-for-hours-and-lose-the-power) does. A file from `keep` is not
 affected.
 
-One call at a time: a second one while the first runs stops the program. Let coroutines
-take turns with a `vtr::sync::mutex`. The guide of [`fat`](../fat/USAGE.md#keep-files-on-a-card)
-shows more of a drive: it is the same one.
+Several coroutines can use one drive: a call waits until those before it have ended. The
+guide of [`drive`](../drive/USAGE.md) shows more: directories, parts of a file, dates from
+a clock and the free space.
 
 ## Take the card that somebody puts in
 
