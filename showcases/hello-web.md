@@ -302,11 +302,13 @@ option changes nothing; an image without it keeps text-grid's line log, and one 
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
 log record becomes one event named for its level (an error line's `err`, amendment A4: an
 event named `error` would also reach the browser's `onerror`), its data the line as the
-console prints it, ANSI colours included, which the page's log panel
-([log.js](../examples/hello-web/log.js), at `/log.js`) turns into coloured text. The host
-keeps one ring of recent lines, formatted once, and each open stream reads it at its own
-pace: the logger never waits for a stream, and a stream that falls a ring's length behind
-is told how many lines it missed (a `dropped` event) and goes on from the oldest line the
+console prints it. The page's log panel ([log.js](../examples/hello-web/log.js), at
+`/log.js`) colours each part of a line from the theme's properties in `/theme.css`: the
+time faint, the level and a warning's or error's message in the level's colour, the
+category in its lane's, an operation's mark in the colour of how it ended. The host keeps
+one ring of recent lines, formatted once, and each open stream reads it at its own pace:
+the logger never waits for a stream, and a stream that falls a ring's length behind is
+told how many lines it missed (a `dropped` event) and goes on from the oldest line the
 ring still holds. Each line's event carries its sequence number as its `id`, so a browser
 that reconnects sends the last one it read (`Last-Event-ID`) and the stream resumes after
 it instead of repeating the ring. The page's operations panel

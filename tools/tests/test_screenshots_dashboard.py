@@ -45,8 +45,12 @@ EMPTY = {'/ntp': {'time': {}, 'system': {}, 'sources': []},
 # The operations panel's colours, the theme's property names (colors.cpp's css_sheet): each
 # lane's own, so a test can tell which lane a pixel is drawn in.
 LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000']
+# The log's own (log.js): the time, the levels' and the operations' marks.
+LOG_INK = {'text-faint': '#555555', 'info-text': '#0000aa', 'warning-text': '#aaaa00',
+           'danger-text': '#aa0000', 'success-text': '#00aa00'}
 THEME = (':root{color-scheme:light dark;--track:#202020;--text:#ffffff;--text-soft:#888888;'
          + ''.join('--lane-%d:%s;' % (n, ink) for n, ink in enumerate(LANE_INK))
+         + ''.join('--%s:%s;' % role for role in LOG_INK.items())
          + '}\n').encode()
 # /log's lines as the console writes them (vtr/log/console.hpp): an HTTP request still
 # live, a DNS lookup it started that ended in 14 ms, an NTP query that failed, an event.
@@ -355,6 +359,53 @@ class DashboardTest(unittest.TestCase):
         http, dns, net = 'rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(255, 0, 255)'
         self.assertEqual(hovered, [[40, net], [41, http], [42, dns], [45, net], [46, http]])
         self.assertEqual(kept, hovered)
+
+    def test_the_log_colours_each_part_of_a_line_from_the_themes_properties(self):
+        # Lines as /log sends them, the console's SGR codes in them (vtr/log/console.hpp):
+        # an info start, a warning's failure, an error, a cancelled end and a done one, and a
+        # line of no category the page knows. Each span's colour is the property's, never the
+        # SGR palette's.
+        sgr = lambda code, text: '\x1b[%dm%s\x1b[0m' % (code, text)
+        lines = ('info ' + '+3.000 ' + sgr(37, 'I') + ' ' + sgr(36, 'dns') + '  ' +
+                 sgr(97, '>') + ' #4 lookup a.test',
+                 'warning +3.010 ' + sgr(93, 'W') + ' ' + sgr(94, 'ntp') + '  ' + sgr(91, 'x') +
+                 ' #5 (20 ms) ' + sgr(93, 'no reply'),
+                 'err +3.020 ' + sgr(91, 'E') + ' ' + sgr(37, 'http') + ' ' +
+                 sgr(91, 'GET /fail threw: 500'),
+                 'info +3.030 ' + sgr(37, 'I') + ' ' + sgr(96, 'mdns') + ' ' + sgr(93, '<') +
+                 ' #6 (2 s) cancelled',
+                 'info +3.040 ' + sgr(37, 'I') + ' ' + sgr(36, 'dns') + '  ' + sgr(92, '<') +
+                 ' #4 (40 ms) a.test → 10.0.0.9',
+                 'info +3.050 ' + sgr(37, 'I') + ' ' + sgr(95, 'shop') + ' order 7')
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({log: document.getElementById('l').textContent"
+                                ".includes('order 7')})", 10)
+                spans = page.evaluate(
+                    "[...document.querySelectorAll('#l div')].slice(-6).map(d => [...d.children]"
+                    ".filter(s => s.textContent.trim()).map(s => [s.textContent.trim(), "
+                    "getComputedStyle(s).color]))")
+        rgb = lambda ink: 'rgb(%d, %d, %d)' % tuple(int(ink[n:n + 2], 16) for n in (1, 3, 5))
+        faint, text = rgb(LOG_INK['text-faint']), 'rgb(255, 255, 255)'
+        warn, danger = rgb(LOG_INK['warning-text']), rgb(LOG_INK['danger-text'])
+        dns, ntp, http, mdns = (rgb(LANE_INK[n]) for n in (2, 6, 0, 4))
+        self.assertEqual(spans[0][:4], [['+3.000', faint], ['I', text], ['dns', dns],
+                                        ['>', text]])
+        self.assertEqual(spans[1][:4], [['+3.010', faint], ['W', warn], ['ntp', ntp],
+                                        ['x', danger]])
+        self.assertEqual(spans[1][-1], ['no reply', warn])  # a warning's message
+        self.assertEqual(spans[2][1:], [['E', danger], ['http', http],
+                                        ['GET /fail threw: 500', danger]])
+        self.assertEqual(spans[3][2:4], [['mdns', mdns], ['<', warn]])  # cancelled
+        self.assertEqual(spans[4][3], ['<', rgb(LOG_INK['success-text'])])  # done
+        # An info's message has no colour of its own: the page's text (the stand-in's theme
+        # gives the body none, so black).
+        self.assertEqual(spans[4][-1][1], 'rgb(0, 0, 0)')
+        self.assertEqual(spans[5][2], ['shop', 'rgb(136, 136, 136)'])  # no lane: text-soft
 
     def test_the_page_tags_its_requests_and_its_zones_mark_its_own_rows_you(self):
         # Every request the page's script makes carries the page's tag, /log's and each fetch's;

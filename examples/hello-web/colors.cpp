@@ -87,10 +87,12 @@ constexpr std::string_view page_rules =
     "@media(max-width:600px){header,main{padding:20px 16px}section{padding:18px}"
     ".charts{flex-direction:column}#v td{font-size:11px}#v th{font-size:8px}}";
 
-// The properties the page uses, and only those.
+// The properties the page uses, and only those: log.js colours a line's level and its
+// operation's end with the statuses' text colours.
 constexpr std::string_view properties =
     theme::css_sheet<colors, ground, surface, border, text, text_soft, text_faint, accent,
-                     on_accent, accent_text, second, track, lane>;
+                     on_accent, accent_text, second, info_text, success_text, warning_text,
+                     danger_text, track, lane>;
 
 constexpr auto sheet = [] {
   std::array<char, properties.size() + 1 + page_rules.size()> out{};
