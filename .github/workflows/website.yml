@@ -39,6 +39,15 @@ jobs:
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
       - run: tools/check.py test theme_studio_page_test,theme_studio_page_test_wide,theme_studio_keys_test -p wasm
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      # Everybody can read these at the run, the whole log only who is signed in.
+      - name: Say what failed
+        if: ${{ failure() }}
+        run: |
+          for log in build/logs/*.failed-*.log; do
+            [ -e "$log" ] || continue
+            text=$(tail -n 25 "$log" | cut -c1-400 | sed 's/%/%25/g' | awk '{ printf "%s%%0A", $0 }')
+            echo "::error title=$(basename "$log")::$text"
+          done
       # What only this machine can show: how the pages look with its fonts. The pages send no
       # report, so run_page.py waits its five seconds and says that they failed.
       - name: Take pictures of the pages
