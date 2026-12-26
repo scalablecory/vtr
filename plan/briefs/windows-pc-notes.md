@@ -20,6 +20,12 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **29,696 bytes of `.rodata` for one line in hello-web.** `struct api : web::routes<...> {};`
+  in place of `using api = web::routes<...>;` shortens every type name that holds the table;
+  `.text` stays the same (kvm-x86_64, measured at cbbd0acbe by the PC for the study
+  `research/projects/routing/handler-types.md`). It is your file: take it, or say that the PC
+  may. What quotes `hello.cpp` changes with it, and so may the website's
+  `examples/website/routes.py`.
 - **`web::client` for Linux programs** (2026-12-26, decision 0261's slice 1): new components
   `network`, `net-linux`, `tls-connect` and `web-client`, and `uri::follow_redirect`. Nothing
   of yours changed, and hello_web is the same to the byte. A fresh reader found two faults in
