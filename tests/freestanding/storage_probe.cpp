@@ -4,6 +4,7 @@
 #include <vtr/any_drive/any_drive.hpp>
 #include <vtr/block/legacy.hpp>
 #include <vtr/block/memory_device.hpp>
+#include <vtr/exec/executor.hpp>
 #include <vtr/exfat/check.hpp>
 #include <vtr/exfat/drive.hpp>
 #include <vtr/exfat/exfat.hpp>
@@ -22,15 +23,27 @@ struct settings {
 };
 } // namespace
 
+namespace storage_probe {
+// A slot that tells of its cards: changed() compiles over no other. It has a name outside this
+// file, or GCC calls each member of a drive over it unused.
+struct slot : vtr::block::memory_device<8, 64> {
+  using memory_device::memory_device;
+  std::optional<std::uint32_t> medium_sign() const noexcept { return sign; }
+  vtr::exec::executor& timers() const noexcept { return *loop; }
+  vtr::exec::executor* loop = nullptr;
+  std::uint32_t sign = 0;
+};
+} // namespace storage_probe
+using storage_probe::slot;
+
 template class vtr::kept::kept_value<settings, blocks>;
 template class vtr::kept::kept_value<settings, flash>;
 
-template class vtr::fat::drive<vtr::block::memory_device<8, 64>>;
-template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::fat::drive_system<>>;
-template class vtr::exfat::drive<vtr::block::memory_device<8, 64>>;
-template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::exfat::drive_system>;
-
-template class vtr::any_drive<vtr::block::memory_device<8, 64>>;
+template class vtr::fat::drive<slot>;
+template class vtr::drive::basic_drive<slot, vtr::fat::drive_system<>>;
+template class vtr::exfat::drive<slot>;
+template class vtr::drive::basic_drive<slot, vtr::exfat::drive_system>;
+template class vtr::any_drive<slot>;
 
 template class vtr::fat::volume<device, 4>;
 template class vtr::exfat::volume<device, 16>;

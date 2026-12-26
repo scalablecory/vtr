@@ -1,12 +1,11 @@
 # any-drive: keep files on whatever card somebody puts in
 
-The gate of an orchard writes down when it opens and closes. The people who work there
-bring the cards: a small one with FAT, a large one with exFAT, one that has a camera's
-films on it, one straight from the shop. They pull a card out when they feel like it, and
-read it on a PC.
+Your machine writes to a memory card or a stick, and other people bring it: a small one
+with FAT, a large one with exFAT, one that has a camera's films on it, one straight from
+the shop. They pull it out when they feel like it, and read it on a PC.
 
-`vtr::any_drive` takes the card that is there. Adding a line is one call, and the line is
-on the card when the call returns.
+`vtr::any_drive` takes what is there. Adding a line is one call, and the line is on the
+card when the call returns.
 
 Under Linux or Windows let the system mount the card, and use plain files: that is less
 code. If you hand out the cards yourself, take [the drive of one file
@@ -14,7 +13,82 @@ system](../drive/USAGE.md): the calls are the same, and the program is smaller.
 
 ## A first program
 
-Two coroutines share one drive. One waits for the gate, the other for the people:
+A museum's guest book writes to the card of the day:
+
+<!-- example: examples/drive_guests.cpp -->
+```cpp
+// A museum's guest book. In the morning somebody puts a card in, and nobody asks of which kind it
+// is: the cards of two days are here, pieces of memory.
+#include <cstddef>
+#include <cstdio>
+#include <string_view>
+#include <vector>
+#include <vtr/any_drive/any_drive.hpp>
+#include <vtr/block/memory_device.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/exec/run.hpp>
+
+using card_type = vtr::block::memory_device<>;
+
+constexpr const char* book = "/guest-book.txt"; // a name that no other program gives a file
+
+vtr::task<void> sign(card_type& card, std::string_view guest) {
+  vtr::any_drive drive(card, {.ours = book});
+  try {
+    co_await drive.append(book, guest); // a line at the end
+
+    for (const auto& file : co_await drive.list("/"))
+      std::printf("%.*s: %u bytes\n", static_cast<int>(file.name.size()), file.name.data(),
+                  static_cast<unsigned>(file.size));
+  } catch (const vtr::failure& e) {
+    std::printf("not written: %s\n", e.what());
+  }
+}
+
+int main() {
+  std::vector<std::byte> first(1 << 20), second(1 << 20), third(1 << 20);
+  card_type monday({.volatile_cache = false}, first, {}, {});
+  card_type tuesday({.volatile_cache = false}, second, {}, {});
+  card_type wednesday({.volatile_cache = false}, third, {}, {}); // nobody has formatted it
+
+  vtr::fat::drive small(monday);
+  vtr::exfat::drive large(tuesday);
+  vtr::exec::run(small.erase_and_format(), monday); // as the cards come from the shop
+  vtr::exec::run(large.erase_and_format(), tuesday);
+
+  vtr::exec::run(sign(monday, "Ada: we liked the clocks\n"), monday);
+  vtr::exec::run(sign(tuesday, "Tom: more dinosaurs please\n"), tuesday);
+  vtr::exec::run(sign(wednesday, "Eve: lovely\n"), wednesday);
+}
+```
+
+<!-- output: examples/drive_guests.out -->
+```text
+guest-book.txt: 25 bytes
+guest-book.txt: 27 bytes
+not written: nothing known is on this disk: see that it is the right one
+```
+
+- **`append`** adds to the end of a file, and makes the file when there is none.
+- **`list`** gives the names, sizes and dates in a directory.
+- **`.ours`** names a file by which the drive knows your card. A card that was pulled out
+  during a write has to be repaired; when that file is on it, the drive does so without a
+  question. Without `.ours`, or on a card that does not have the file yet, the write may
+  have been somebody's film, so the calls throw until a person has said `repair()`.
+
+A drive also replaces a whole file (`keep`), reads one (`load`, or `read` for a part of
+it), makes directories and removes files, as [drive](../drive/USAGE.md) shows.
+
+Link `vtr::any-drive`, `vtr::block` and `vtr::executor`, and on Linux
+`vtr_allocators_hosted_pages` for the memory.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Greet each card that somebody puts in
+
+The gate of an orchard writes down when it opens and closes, and the people who work there
+change its cards. Two coroutines share one drive. One waits for the gate, the other for
+the people:
 
 <!-- example: examples/drive_any.cpp#gate -->
 ```cpp
@@ -83,25 +157,24 @@ not a card for the gate: nothing known is on this disk: see that it is the right
 At eight somebody puts in a card with FAT, and at one another person one with exFAT. The
 last card is new, and has no file system at all.
 
-- **`append`** adds to the end of a file, and makes the file when there is none. When it
-  throws, the lines stay in the program for the next try. After a failure in the middle
-  some of them may be on the card already, and then they are there twice.
+- **When `append` throws**, the lines stay in the program for the next try. After a
+  failure in the middle some of them may be on the card already, and then they are there
+  twice.
 - **`changed`** waits until a card is put in, and tells each one once, at most half a
   second later. It works while other calls run, and needs a device that can tell: a slot
   with a card detect wire, or a USB stick. For another device it does not compile.
-- **`list`** gives the names, sizes and dates in a directory, and **`free_bytes`** the
-  room that is left.
+- **An `append` of nothing** makes the `.ours` file. `greet` does it at once, so that a
+  card is the gate's before the first line, and a pull during that line needs no person.
 - **The two coroutines need no lock.** A call waits until the ones before it have ended.
 
-**`.ours` names a file by which the drive knows your card.** A card that was pulled out
-during a write has to be repaired; when that file is on it, the drive does so without a
-question. Without `.ours`, or on a card that does not have the file yet, the write may
-have been somebody's film, so the calls throw until a person has said `repair()`. That is
-why `greet` makes the file at once, with an `append` of nothing.
+### Hold a card for longer
 
-Link `vtr::any-drive`, and on Linux `vtr_allocators_hosted_pages` for the memory.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+Each call looks for the card, uses it, and lets go of it, so that it may be pulled out
+between two calls. A program that writes often says `co_await drive.open()` first and
+`co_await drive.close()` before the card goes. A card that is exchanged meanwhile is no
+trouble for a program that waits in `changed`: the next call goes to the new card, and the
+drive stays open on that one. Without `changed`, the first call after the exchange throws,
+and the next one takes the new card.
 
 ## Say what is wrong with a card, and put it right
 
@@ -157,16 +230,7 @@ vtr::task<void> make_new(auto& drive) {
   may be missing at the end of a file, `files_unsure` that a file may have bytes at its
   end that are not its own.
 
-## Hold a card for longer
-
-Each call looks for the card, uses it, and lets go of it, so that it may be pulled out
-between two calls. A program that writes often says `co_await drive.open()` first and
-`co_await drive.close()` before the card goes. A card that is exchanged meanwhile is no
-trouble for a program that waits in `changed`: the next call goes to the new card, and the
-drive stays open on that one. Without `changed`, the first call after the exchange throws,
-and the next one takes the new card.
-
-## What it costs
+### What it costs
 
 A call on a drive that is not open reads two blocks more than the drive of one file system
 does. An open drive holds the memory of the file system that is there, 8 KB for FAT and 16

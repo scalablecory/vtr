@@ -24,7 +24,8 @@ while (co_await drive.changed(stop))
   co_await drive.append("/orchard-gate.csv", "a card was put in\n");
 ```
 
-Examples: `examples/drive_any.cpp` (a gate that writes, and people who change its cards),
+Examples: `examples/drive_guests.cpp` (a line on each day's card),
+`examples/drive_any.cpp` (a gate that writes, and people who change its cards),
 `examples/drive_mixed.cpp` (what is said of each kind of card, repair and erase).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `any_drive_fuzz`.
