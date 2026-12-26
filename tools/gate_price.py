@@ -7,7 +7,8 @@ mostly of tests. So a step that this checkout never ran is priced by the others'
 that it ran once by their later ones, and one that it ran more often by its own. It is a rough
 price, by how busy the machine is and what ccache holds: over 27 first gates of a checkout half
 were within 30 %, and the others from a quarter of the real time to 1.6 times it; over 20 second
-ones half were within 20 %."""
+ones half were within 20 %. The two that were run to see were cold ones of 10 and 26 minutes,
+priced at 4 and 13: with 3 jobs beside other workers, the price is too low."""
 import os
 import statistics
 import sys
@@ -98,6 +99,10 @@ def line(times, steps):
         text += ', %d of them guessed from other components' % guessed
     if unknown:
         text += ', and %s, never timed' % gate_reach.list_some(unknown, 4)
+    first = sum(not times.own.get(s) for s in steps) - len(unknown)
+    if first:
+        text += '; %d of them run here for the first time, which has taken up to 4 times as ' \
+                'long' % first
     return text
 
 

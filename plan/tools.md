@@ -2867,13 +2867,18 @@ Done:
   it takes the times of the repository's other checkouts. Half of 27 first gates in the
   records here were within 30 % of it, from a quarter of the time to 1.6 times it, and
   half of 20 second ones within 20 %. Real ones of `arena`: cold 4 min 1 s against 10 min
-  4 s (at a load of 28, with a changed tool), warm 3 min 58 s against 3 min 28 s. And
+  4 s (at a load of 28, with a changed tool), warm 3 min 58 s against 3 min 28 s; and
+  `fat` cold 13 min 26 s against 25 min 36 s. The line says when steps run here for the
+  first time, and that this has taken up to 4 times as long. And
   `check.py test --dependents A,B` runs the tests of other components that are built from
   these, as `affected-tests` finds them: 24 tests of `fat`'s users in 22 s; 620 of `ip`'s,
   likely 49 minutes, are refused without `--yes`, in 13 s. (From the self-review of the
   coroutine lifetimes, 2026-12-26; tools batch 16.)
-  - [ ] Its build is priced as if ccache held nothing: 4 minutes for `fat`'s users,
-        which took 22 s with their tests.
+  - [ ] A cold gate that is priced under 20 minutes can take longer and is not stopped, as
+        that of `fat`: one other checkout had timed its steps (linux-asan 230 s, here 600
+        s). The price does not know the load, the jobs or what ccache holds.
+  - [ ] The build of `--dependents` is priced as if ccache held nothing: 4 minutes for
+        `fat`'s users, which took 22 s with their tests.
 - [x] **N108.** Small ones of the gate: `check.py test` looks a list of names up with one
   ctest listing, not one for each: 120 tests in 45 s, not 160 s, and `--plan` of them in
   1.6 s, not 52 s. (They ran side by side already, each in a ctest of its own for its log,

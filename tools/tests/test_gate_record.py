@@ -336,7 +336,8 @@ class Estimate(unittest.TestCase):
         self.assertEqual(self.sum('tests p new'), (50, 50, 50, []))
         self.assertEqual(self.line('tests p a', 'tests p new'), 'estimate: likely 100.0 s '
                          '(90.0 s to 110.0 s) for 2 steps, 1 of them guessed from other '
-                         'components')
+                         'components; 2 of them run here for the first time, which has taken up '
+                         'to 4 times as long')
         # After its first, which held a build from nothing, the others' later ones.
         self.took(('tests p a', 90))
         self.assertEqual(self.sum('tests p a'), (2, 90, 2, []))
