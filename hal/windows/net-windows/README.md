@@ -55,7 +55,9 @@ packets.
 
 - **Two networks in one program are two loops.** What is made from one cannot be awaited
   on the other.
-- **A refusal from another computer takes two seconds**, because Windows goes on asking.
+- **A refusal from another computer is slow**, because Windows goes on asking. We expect
+  about two seconds, which is what a refusal took on the loopback interface before
+  `system_network` turned the repeats off there; it is not measured between two computers.
   Give the connection a limit.
 - **Windows' firewall asks about a listener that others can reach.** The person at the screen
   sees a question; one on `::1` or 127.0.0.1 has none.
@@ -76,7 +78,8 @@ packets.
   computer refuses at once; no IPv6, no sockets and another program's layer (**by injection
   only**).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
-- **Not tested**: a machine with a real layered service provider, or without IPv6.
+- **Not tested**: a machine with a real layered service provider, or without IPv6; a
+  refusal from another computer.
 
 ## Benchmarks
 

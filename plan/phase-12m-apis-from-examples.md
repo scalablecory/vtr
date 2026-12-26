@@ -3154,6 +3154,22 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
         an authority that it trusts and does not have yet. A decision first: it asks
         Microsoft's server, so it blocks, and tells it something.
+        - What is known (Microsoft's pages on `CertGetCertificateChain` and
+          `CERT_CHAIN_PARA`, read 2026-12-26; nothing was tried). vtr calls no such
+          function: `system_anchors()` lists two stores, with no flag to set, and checks
+          chains itself. So nothing is fetched for us, and nothing of ours waits for it.
+        - `CertGetCertificateChain` does fetch: third-party roots, their lists and missing
+          intermediates come from the network unless the caller sets
+          `CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL` or
+          `CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE`. "Most roots should be in a
+          crypt32.dll resource", and those need no request.
+        - What it costs: a request inside a call that blocks. On the executor's thread it
+          stops every connection of the program, so it needs a thread of its own and
+          `iocp`'s doorbell. Its limit, `dwUrlRetrievalTimeout`, is documented for
+          revocation alone; no page read gives one for a root.
+        - Not known: whether the root is in the store afterwards, for `system_anchors()`
+          to find, and how long the call takes. Finding out changes the machine's store,
+          so only in a virtual machine.
       - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
         wanted that date beside the certificate, and `verify_chain` that heeds it.
       - "Not reviewed for production use" breaks 4: as for `crypto`.
