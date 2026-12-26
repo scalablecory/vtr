@@ -149,13 +149,13 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
   of four tones with each position of the switch and other settings of the knobs, and what
   the chart, the knobs and the button say then, where the two peaks stand, a dragged peak,
-  that the level stays, what is saved and how loud, a song that does not come, files that
-  are none, a slow computer, and browsers that lack something.
+  that only the treble moves the level, what is saved and how loud, a song that does not
+  come, files that are none, a slow computer, and browsers that lack something.
 - `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
-  page at first, switched off, with a song, at yellow, at red and with a refusal: the
-  numbers of its text against those of its pictures, the contrast of its texts and
-  pictures in light and dark, that no word is cut off or on another from 320 to 1280
-  pixels wide, its links, each stop of the Tab key, and what a screen reader gets.
+  page at first, switched off, with a song, at yellow, with both knobs at their ends and
+  with a refusal: the numbers of its text against those of its pictures, the contrast of
+  its texts and pictures in light and dark, that no word is cut off or on another from 320
+  to 1280 pixels wide, its links, each stop of the Tab key, and what a screen reader gets.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.

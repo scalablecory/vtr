@@ -55,12 +55,9 @@ public:
   // The pitch in the bass that is raised the most, or `nullopt` when none is. To a hundredth of a
   // semitone.
   [[nodiscard]] std::optional<double> top_hz() const noexcept { return top(10, 300); }
-  // The same for the treble, up to 20 kHz or what the rate has: that end, if it still rises there.
+  // The same for the treble, up to 20 kHz or what the rate has.
   [[nodiscard]] std::optional<double> treble_top_hz() const noexcept {
-    const double high = std::min(20000.0, 0.49 * rate_);
-    if (const auto found = top(2000, high); found || db(high) < 0.05)
-      return found;
-    return high;
+    return top(2000, std::min(20000.0, 0.49 * rate_));
   }
   // An ordinary boost as strong as this at 60 Hz, with the same treble.
   [[nodiscard]] ordinary plain() const noexcept {
