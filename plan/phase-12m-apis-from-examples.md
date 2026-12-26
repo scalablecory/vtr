@@ -74,6 +74,24 @@ stack) go together.
             network for another system, or a library over the concept, has the headers.
     - [ ] Slice 2: the same on Windows, over `iocp`. The concept says, and the contract suite
           tests on each system, that bytes already received win over a cancel.
+      - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
+            Windows itself trusts, those whose authority is not in the store yet, and
+            trust some that it distrusts. Next after the merge, before anything else of
+            0261, in this order (the lead, 2026-12-26); what is known is under the
+            `x509-windows` item.
+        - [ ] Every certificate of a verified path, the server's too, is looked up in
+              Windows' lists of distrusted ones, without a request. A kind of hash that we
+              do not know is a failure and never passed over. Its parser is fuzzed, and
+              the vectors are of a list of our own making.
+        - [ ] The missing authority: when our verifier says `unknown_issuer`, Windows is
+              asked with `CertGetCertificateChain`, AIA and revocation off, at first
+              without a request. Only a root with a clean status counts, and one that no
+              list names. Then a second connect to the same address, within what is left
+              of the limit, verifies from nothing with that root added. At most 16 roots,
+              for the network object's life. One question at a time, on a thread made at
+              the first one, which may outlive the network, and `main`, touching nothing
+              that has gone: a fresh reader's part. `tls::over` cannot connect again, and
+              its guide says so.
     - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
           a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
@@ -3176,6 +3194,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
         - Not known: whether the root is in the store afterwards, for `system_anchors()`
           to find, and how long the call takes. Finding out changes the machine's store,
           so only in a virtual machine.
+      - "Microsoft's list of distrusted certificates is not read" breaks 4 (found
+        2026-12-26): on the machine looked at the store Disallowed was empty, while
+        `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate
+        of a chain is looked up in both, before it is trusted. Not tried: which hashes the
+        list's entries are.
       - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
         wanted that date beside the certificate, and `verify_chain` that heeds it.
       - "Not reviewed for production use" breaks 4: as for `crypto`.
