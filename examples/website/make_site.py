@@ -28,14 +28,19 @@ import lists  # noqa: E402
 import measured  # noqa: E402
 import opening  # noqa: E402
 import routes  # noqa: E402
+import sample  # noqa: E402
 import song  # noqa: E402
+import tree  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
 STUDIO_HEAD = '<link rel="stylesheet" href="studio.css">\n'  # what with_way looks for
 STUDIO_BODY = '<body>\n'
-LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
+LANES, ZONES = 8, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
+# The waterfall's QR corner, in unscaled pixels: hello-web's display_look (scan_code), which
+# the console's "display:" line ends with as ", code W" (screen_text.py's zoned_code).
+CODE = 160
 
 
 def pixels(path):
@@ -113,7 +118,7 @@ class Screen:
 
     def find_lanes(self, reader, rgb, scale):
         """The place of each lane: the runs of rows with the mark of "now" at their end."""
-        x = self.width - (reader.L['margin'] + reader.L['lane_counts']) * scale - scale
+        x = self.width - (CODE + reader.L['margin'] + reader.L['lane_counts']) * scale - scale
         top = reader.LANE_TOP * scale
         end = top + LANES * reader.L['lane_pitch'] * scale
         dark = [y for y in range(top, end + 1)
@@ -227,9 +232,9 @@ def options(program, screen, groups):
         number = len(list_of)
         code.append('    <span class="option" data-line="%d" data-places="%s">%s</span>' % (
             number, ';'.join('%d,%d,%d,%d' % place for place in places),
-            html.escape(inner, quote=False)))
+            tree.code(inner)))
         list_of.append('<dt><code>%s</code></dt><dd id="line-%d">%s</dd>' % (
-            html.escape(inner.rstrip(','), quote=False), number, said))
+            tree.code(inner.rstrip(',')), number, said))
     if known:
         raise Stale('hello.cpp no longer has ' + ', '.join(known))
     return '\n'.join(code), main.count('\n') + 1, '\n'.join(list_of)
@@ -259,24 +264,12 @@ def icon(sheet):
                wide + 8, ink, path))
 
 
-def excerpt(program):
-    """The few lines of hello.cpp that the first page shows: a whole handler, and the beginning of
-    app_main up to HTTP/3, with a mark where lines are left out."""
-    handler, = one(r'\n(std::string_view hello\(\) \{\n.*?\n\}\n)', program, 'the handler hello',
-                   re.S)
-    main, = one(r'\n(int vtr::platform::app_main\(\) noexcept \{\n.*?\n    web::h3\{\},\n)',
-                program, 'the lines of app_main up to web::h3{}', re.S)
-    cut = '<i>%s…</i>'
-    return (html.escape(handler, quote=False) + cut % '' + '\n' +
-            html.escape(main, quote=False) + cut % '    ')
-
-
 def first_values(hello):
     """What the names in the first page stand for: some of HELLO, those of hello-web's page, and
     its own."""
     return {name: hello[name] for name in ('address', 'repository', 'width', 'height',
                                            'boot_speed', 'request_speed')} | {
-        'excerpt': excerpt(read('examples/hello-web/hello.cpp')),
+        'sample': sample.listing(),
         'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
     }
 

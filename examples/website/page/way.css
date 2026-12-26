@@ -13,7 +13,7 @@ nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
 .site a { color: inherit; text-underline-offset: 0.18em; }
 .site :focus-visible { outline-color: var(--on-accent); }
 
-@media (max-width: 62rem) {
+@media (max-width: 76rem) {
   /* Two lines: the wordmark, the notice and the source, then the pages. */
   nav a:not(.home, .told, .source) { order: 1; }
   .top nav::after, .site nav::after { content: ""; flex-basis: 100%; }
@@ -24,4 +24,10 @@ nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
   nav span { display: none; }
   .site { padding-inline: 14px; }
 }
-@media (max-width: 21rem) { .told svg { display: none; } nav { column-gap: 0.5em; } } /* the narrowest telephones */
+@media (max-width: 24.5rem) { /* the narrowest: the six links in two lines of three, whatever the letters */
+  nav { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; }
+  nav .told { grid-column: 2 / -1; justify-self: end; }
+  nav a:not(.home, .told) { order: 0; }
+  nav a:not(.source) span { display: inline; }
+  .top nav::after, .site nav::after { content: none; }
+}

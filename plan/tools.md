@@ -2480,7 +2480,12 @@ Done:
 - [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
   show a given record kind, and how many console lines a request makes; with a
   display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
-  console filter. (12g j observe, 2026-12-26.)
+  console filter. (12g j observe, 2026-12-26.) The feed to `/log` carries an aside marker
+  too, so log.js filters by the flag, not by matching words. (12g j extras, 2026-12-26.)
+- [ ] **J29.** `check.py gate --base REV`: names which failures the merge base has too, so
+  main's failing tests are told from the branch's at once; and `commit_checks.py` reminds
+  of an image's kvm-x86_64 test list when a commit changes code the image links. (12g j
+  extras, 2026-12-26: three failures, all main's, found only at the closing gate.)
 
 ## K. README image and screenshots
 
@@ -2556,6 +2561,13 @@ Done:
   2026-12-18.)
 - [ ] **K12.** `screenshots.py --dashboard-only --hold S` boots the image and keeps it up
   for probing. (From the dashboard screenshot self-review, 2026-12-18.)
+- [ ] **K13.** A per-frame report of a GIF trial (bytes a frame, what changed in it) with
+  the budget projected, so a held page's cost is known before a second trial; and
+  `make_site_test --docs DIR` over a trial's frames, with `make_site.py` reading the lane
+  count and the QR corner from the console's `display:` line instead of copies. (12g j
+  extras, 2026-12-26: five GIF trials, a reader fixed after the locked retake.)
+- [ ] **K14.** A theme-recipe trial script: each recipe's least differences under the
+  four visions and its contrasts, without a probe per guess. (12g j extras, 2026-12-26.)
 
 Done:
 
@@ -2822,6 +2834,16 @@ Done:
   are known stand in `tools/usage/careless_known.json` with their reasons and count for
   nothing, until one is repaired and still listed; "a full disk" says which file was lost,
   or `stdout`. (12m end-of-output, 2026-12-26.)
+- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+  names and prints the README's size table, or says that the table is old; and a gate
+  says when a test is far past its usual time ("still running, usually 1 s"). (12m
+  any-drive, 2026-12-26.)
+- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  one sheet; and a gate's note on changed files names the exact mutation entries to run.
+  (12q runner-letters, 2026-12-26.)
+- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
+  deleted them and brought about 900 files), and its text says what it deletes. (12o
+  third color, 2026-12-26.)
 - [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
   second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
   `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
@@ -2842,10 +2864,13 @@ Done:
   header, and the gate runs those of a `testing/` header, the images' included. A changed
   contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
   coro's second batch, 2026-12-26.)
-- [ ] **N111.** Small ones for pages: the comparison of places as a function in
-  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
-  console's errors when a page gives no report; and `precheck` names every component that
-  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
+- [ ] **N111.** Small ones for pages. (From the self-review of Contour's movement,
+  2026-12-26.)
+  - [x] The comparison of places is a function, `pushes` in `tools/browser/page.js`: given
+    the controls and what each is about, it says what else moved.
+  - [ ] `website_contour_looks_test` still has a comparison of its own.
+  - [ ] `run_page.py` prints the console's errors when a page gives no report.
+  - [ ] `precheck` names every component that the branch changed.
 - [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
   of careless.py's second part, 2026-12-26.)
   - [x] It runs the tests that a test's fixtures require and builds what is missing (five

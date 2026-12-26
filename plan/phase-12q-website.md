@@ -121,8 +121,12 @@ Claude's reading:
   something to read where scripts or WebAssembly are off.
   - [ ] No person has used it with a screen reader or on a telephone, and no browser but
     Chromium's has shown it.
-  - [ ] Reduced motion and a browser without scripts are in the page's source, and no test
-    runs a browser set so.
+  - [x] Reduced motion and pages without scripts each have a test: `website_calm_test`
+    starts the browser for a person who asks for less motion, and `website_bare_test`
+    opens the pages in a frame that runs no script.
+    - [ ] The browser itself was not started without scripts: the switch that was
+      tried (`--blink-settings=scriptEnabled=false`) did nothing in Edge, so the frame's
+      sandbox turns them off.
 - [ ] Publishing: a GitHub Actions workflow that builds and checks the site and hands it to
   GitHub Pages, its actions pinned by commit, started by hand until the owner says
   otherwise. `.github/workflows/website.yml` is written, and the lines for the owner are in
@@ -138,9 +142,32 @@ Claude's reading:
     words under Contour's curve touched in the runner's letters, some pixels wider than any
     here. A narrow window has a shorter word now, the test asks for 16 pixels between them,
     and a run that fails says what failed where everybody can read it.
-  - [ ] Each page test also runs here on a copy of the site whose own fonts are wide,
-    without `?wide`, so that what a runner's fonts break is seen before a publication. And
-    the tests of the page of Contour run in the workflow, those that need no sound first.
+  - [x] Each page test also runs here in the letters of GitHub's runner
+    (`tools/browser/letters.js`, the tests with `_runner` after their name), in place of
+    `?wide`. With the page as it was before ba8dff9d5 the new test gives the runner's own
+    line of 2026-12-26: "windows: 28, wrong: 320 they are on each other". The tests of the
+    page of Contour run in the workflow, those without a sound first, and
+    `examples/website/check_site.py` runs here what the workflow runs, from one list.
+    - [ ] Which font a runner takes for each name comes from its public list of packages
+      and Chrome's defaults. Nobody has read it on a runner; `logs-and-pictures` of a
+      failed run would show it.
+    - [ ] Verdana's letters, which `?wide` had, are wider still. Two rules that only they
+      need (the room at the right of Contour's chart on a telephone, the studio's room for
+      the words on the second color) have no test that sees them go.
+    - [ ] The steps `contour`, `settings` and `sound` have not run on a runner. Until each
+      has passed there once they stop no publication (`UNTRIED` in `check_site.py`).
+  - [x] What a visitor presses moves nothing else on the page: the first page's sliders
+    and buttons, hello-web's lines, paths and examples, at ten widths and in both kinds of
+    letters (`pushes` in `tools/browser/page.js`); Contour's have a test of their own.
+    - [ ] On Contour's page a refusal, a visitor's own file (its name) and one that cannot
+      be played still push down what is below them.
+    - [ ] From a fresh reader of the pages (2026-12-26), not changed. Texts: the boards'
+      "changed since" does not say since what, and RISC-V RV32 is "a stand-in" and "not a
+      stand-in"; Contour's "as strong at 60 Hz" does not say as what. The first page's
+      curve has thin lines that its legend does not name. On a telephone Contour's "29 Hz"
+      covers the red dot, and its table of numbers is cut without a sign that it scrolls.
+    - [ ] The same for the theme studio's controls: with its new look (another worker,
+      from 2026-12-26).
 - [x] A short decision record, 0258, a proposal until the owner accepts it: where the
   sources live (the site is a composition: nothing depends on it), what is read from the
   tree, and how it is published.
@@ -156,7 +183,42 @@ Claude's reading:
   - [ ] A tier runs the site's and the studio's page tests when the theme and color
     libraries, `hal/wasm`, hello-web's program or the pages change. No tier runs the wasm
     preset today, so such a change can break the public site with every tier green.
-    `tools/ci/` is asked of the Linux lead first (`plan/briefs/windows-pc-notes.md`).
+    `tools/ci/` is asked of the Linux lead first (`plan/briefs/windows-pc-notes.md`). A
+    stage for the outer tier, as a patch that was not tried (it goes before `STAGES`, with
+    `('site', stage_site)` in `STAGES` and `'site'` at the end of `OUTER` and
+    `LAST_LINE`):
+
+    ```python
+    SITE = ('examples/website/', 'examples/theme-studio/', 'examples/contour-wav/',
+            'examples/hello-web/', 'hal/wasm/', 'libraries/core/fmath/',
+            'libraries/core/charconv/', 'libraries/media/color/', 'libraries/media/theme/',
+            'libraries/media/contour/', 'libraries/media/wav/', 'libraries/USAGE.md',
+            'platforms/support/', 'tools/browser/', 'cmake/vtr-wasm.cmake')
+
+
+    def stage_site(dl, dry):
+        """The website's tests, when what its pages are made of changed."""
+        stages = Ledger('stages')
+        base, why = tidy_base(stages, 'site', "run of the site's tests")
+        changed = changed_since(base)
+        if changed is None:
+            return 'git cannot diff' if dry else Result('FAIL', 'git cannot diff')
+        # A guide has its first program on the page of the libraries.
+        touched = [f for f in changed if f.startswith(SITE) or f.endswith('/USAGE.md')]
+        if dry:
+            return len(touched)
+        if touched:
+            log = fresh_log('site')
+            rc, late = run_cmd([sys.executable, 'examples/website/check_site.py'], log, dl.left())
+            if late or rc:
+                return Result('left' if late else 'FAIL', 'the website', log, excerpt(log))
+        record_tidy_base(stages, 'site')
+        return Result('ok' if touched else 'clean', '%d files of the site changed since %s (%s)'
+                      % (len(touched), (base or '')[:10], why))
+    ```
+
+    All of it took 154 s here, three tests at a time at a load of 22. Without a browser
+    the page tests are skips, and the stage says `ok`.
   - [x] A chosen chip in the studio is as wide as before it was chosen (its bold text
     moved the chips after it).
 - [x] The live pieces are the studio and the first page's slider, and no more are added. A
@@ -380,7 +442,25 @@ Claude's reading:
   - What the first page loads before a visitor scrolls: 457 KB, where it was 919; the
     studio's module (524) and Contour's (61) come when their section is near.
   - `website_page_test` is `website_first_test` and `website_hello_test` now.
-  - [ ] The owner's remarks on it.
+  - [ ] The owner's remarks on it. On hello-web's part (2026-12-26): "in the main static
+    app page it says "There is no operating system under it." bold that sentence. it is
+    exciting. for the code sample, make a compacted version that shows including something
+    low-level and clearly "no-OS" level, the items put route, and a condensed web::run
+    line. it's OK if the example scrolls a little and leaves out a lot. the current sample
+    just isn't very great. then the text description can say something in the spirit of
+    "**There is no operating system under it.** You add the components to your
+    application."" And: "i don't want the GIF to change; that's the thing --- i want the
+    sample to represent something of what they see there but it doesn't need to be
+    complete." On a first version, which also had the line that asks the firmware for the
+    screen: "front page: leave out the gop.hpp bit. it feels too forced. the rest is great
+    though." On the text under the heading: "lets not oversell what it hasn't done yet
+    (booting on physical hardware) -- do still change the line as appropriate though."
+    - [x] The sample is hello-web itself, condensed (`examples/website/sample.py`): its
+      pieces stand in `hello.cpp`, and no site is made when one is gone. The text says
+      that the app boots in a virtual machine, and so do the other pages' summaries.
+    - Claude's reading: "the items put route" is `web::post<"/items", add>`, the program's
+      own; it has no PUT. The heading "down to the bare machine" stays: the sentence under
+      it says that the machine is a virtual one.
   - [ ] The workflow has not run with it: whether the first page's layout and the way over
     the studio hold with a runner's fonts is shown by the wide letters here alone.
 - [x] The root README is the project's front door, and the showing is the site's. The

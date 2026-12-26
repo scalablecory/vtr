@@ -24,6 +24,12 @@ def one(pattern, text, what, flags=0):
     return found.groups()
 
 
+def code(text):
+    """TEXT, which is code, as HTML that a narrow line breaks after a "::", "(", "_" or "/", and not
+    in the middle of a name."""
+    return re.sub(r'(::|\(|_|(?<=\w)/)(?=\w)', r'\1<wbr>', html.escape(text, quote=False))
+
+
 def prose(markdown):
     """MARKDOWN's bold and code as HTML, its lines joined, and of a link its words."""
     text = html.escape(' '.join(markdown.split()), quote=False)

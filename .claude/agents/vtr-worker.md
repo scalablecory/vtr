@@ -29,15 +29,11 @@ the lead's messages are lost with it. This file stays.
 - **More changes between tests.** Build all items of the brief against fast, targeted
   tests, a new mutation entry run beside the test that kills it (seconds; until then the
   commit does not say that a case is covered); reruns of older entries, footprints and
-  repeats run once, at the end. A new entry's run that takes minutes, not seconds, waits
-  for the end too. The cheap checks of each image an item changes run with the item: its
-  kvm-x86_64 test list (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a
-  minute: the footprint and name-size budgets, the QEMU cases), so a budget an item breaks
-  fails beside its change, not in the closing gate. So does the gate: one call that names
-  all components, since each call repeats the deps step (100 s and more). With more than
-  four, gate each group as it is finished with `--only lint,tests,release`, and in the
-  closing call whatever changed since. A component in which only tests changed that nothing
-  else includes: `--only lint,release`, and its tests on one compiler. A header under
+  repeats run once, at the end. So does the gate: one call that names all components,
+  since each call repeats the deps step (100 s and more). With more than four, gate each
+  group as it is finished with `--only lint,tests,release`, and in the closing call
+  whatever changed since. A component in which only tests changed that nothing else
+  includes: `--only lint,release`, and its tests on one compiler. A header under
   `include/.../testing/` is included by others: run the tests that
   `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
   preset in its `[INCOMPLETE]` line, the images above all.
@@ -49,6 +45,15 @@ the lead's messages are lost with it. This file stays.
   written while mutations and fuzzing run, not before.
 - **The gate's presets are built side by side** before it. It runs `precheck`'s checks
   first, says how long it will take, and tests no component twice on the same files.
+- **What waits for the closing pass:** a new entry whose run takes minutes (every QEMU
+  oracle), and an entry `--check-spec` reports stale: update its quote and say in the
+  commit message that it has not run. "Its tests green" below means the item's tests, not
+  its mutation entries.
+- **What runs with each item:** the kvm-x86_64 test list of each image the item changes
+  (`check.py gate NAME --presets kvm-x86_64 --only tests`, about a minute: the footprint
+  and name-size budgets, the QEMU cases), so a budget an item breaks fails beside its
+  change. Run it once before the first item too: a failure there is main's, and the report
+  says so.
 - **A finished item is committed** before the next one begins, its tests green, also when
   one gate comes at the end for all: until then only the working tree holds it.
 - **A size assertion that has to be raised is a question to the design.** Move the bytes to
@@ -205,7 +210,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   will use is built and checked in one of them first), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   After a change of a type, a name or a signature in a header, `tools/mutate.py --touched`
-  names the mutation entries that it broke (exit 3: it could not try them all).
+  names the mutation entries that it broke (exit 3: it could not try them all). After a
+  changed default or a new refusal of a library, grep `platforms/` and `examples/` for its
+  callers and boot their images: no component's gate does. A repair found on the way in a
+  component outside the brief gets a branch of its own when it can be merged alone.
   Gate netstack and quic each alone. `check.py gate` prints its price first and, over 20
   minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
   takes two to three times as long as priced. When no component's own code changed (a batch
@@ -316,7 +324,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
   is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A
+  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
+  is compared with what the tree says is done, the owner's own words too ("lets not oversell
+  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
   remark that a sentence is unclear is answered first with "can it go?". Text that answers
   what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
   nothing) and their answers, read by somebody else before the code.
@@ -555,8 +565,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
-  it found to the committed corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` puts
+  what covers something new in the place of the committed corpus and deletes seeds, named
+  ones too: `git status` before the commit, and put those back. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.
