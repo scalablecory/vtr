@@ -282,6 +282,29 @@ TEST_CASE("hello-web h3 twin: an HTTP/3 connection is an operation, the parent o
   CHECK_EQ(closed->id, conn->id);
 }
 
+TEST_CASE("hello-web h3 twin: each QUIC connection counts its own requests, the slot of an "
+          "earlier one taken by a later one") {
+  h3_twin host;
+  REQUIRE(host.fetch_all({get("/"), get("/items/1")}).size() == 2);
+  (void)host.sim.run_until([] { return false; }, seconds(2)); // its slot is free again
+  REQUIRE(host.fetch_all({get("/")}).size() == 1);
+  (void)host.sim.run_until([] { return false; }, seconds(2));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(host.env.log);
+  std::vector<std::uint32_t> conns;
+  std::vector<std::string> ends;
+  for (const hello_twin::logged_op& op : ops)
+    if (op.what == log::kind::start && op.line.starts_with("I net > QUIC client 10.0.0.4"))
+      conns.push_back(op.id);
+  REQUIRE(conns.size() == 2);
+  for (const std::uint32_t id : conns)
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == log::kind::done && op.id == id)
+        ends.push_back(op.line.substr(0, op.line.rfind(' ', op.line.rfind(' ') - 1)));
+  REQUIRE(ends.size() == 2);
+  CHECK_EQ(ends[0], "I net closed after 2 requests"sv);
+  CHECK_EQ(ends[1], "I net closed after 1 request"sv);
+}
+
 TEST_CASE("hello-web h3 twin: an HTTP/3 handshake the client refuses ends with the client's "
           "alert") {
   h3_twin host;

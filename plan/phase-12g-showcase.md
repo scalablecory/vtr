@@ -2181,9 +2181,13 @@ line), each part's absence still proven by a footprint gate.
                 rest of the 2026-12-25 batch (items j2, j3 and j4 of it): hello_minimal
                 and web_app_uefi +0 on kvm-x86_64 and qemu-aarch64, hello_web +3,574
                 symbol bytes on kvm-x86_64 (+3,535 on qemu-aarch64), hello_web_events +75
-                (+12); `hello_web.efi` 1,817,088 to 1,822,720 bytes. Test:
+                (+12); `hello_web.efi` 1,817,088 to 1,822,720 bytes. Tests:
                 hello_web_h3_twin's "an HTTP/3 connection is an operation, the parent of
-                its handshake and of its requests ...".
+                its handshake and of its requests ..." and "each QUIC connection counts
+                its own requests ...". hello_web_qemu waits for the console to settle
+                before `/fail` (`wait_settled`): the routes' burst, with these
+                connections' lines, left the image's log ring a backlog behind which
+                `/fail`'s line was dropped.
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its

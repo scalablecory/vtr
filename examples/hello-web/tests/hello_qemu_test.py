@@ -559,6 +559,27 @@ def read_log(addr, tls, count):
         c.close()
 
 
+# The console is settled once it writes nothing new for SETTLED_S; it is waited for at most
+# SETTLE_WAIT_S (a console that never settles goes on; the line checks then judge).
+SETTLED_S = 0.5
+SETTLE_WAIT_S = 10
+
+
+def wait_settled(out, quiet_s, wait_s):
+    """Waits until the plain console has grown by nothing for QUIET_S, at most WAIT_S: the
+    image's log ring has written its backlog. Whether it settled."""
+    deadline = time.monotonic() + wait_s
+    size, since = len(hello_lab.plain(out)), time.monotonic()
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        now = len(hello_lab.plain(out))
+        if now != size:
+            size, since = now, time.monotonic()
+        elif time.monotonic() - since >= quiet_s:
+            return True
+    return False
+
+
 def check_fail(addr, error_page):
     """For /fail and /fail/plain: GET it then GET /items/0 on one connection, then GET / on
     a new one: why it is wrong, or None. With `error_page` (hello.cpp passes
@@ -1354,6 +1375,9 @@ def scenario_whole(run):
     """Every step of the docstring, with what the other options add to them."""
     args = run.args
     run.check_routes()
+    # The routes' burst leaves the image's log ring a backlog the serial console drains
+    # slowly; /fail's lines, which LOG_LINES needs, would be dropped behind it.
+    wait_settled(run.out, SETTLED_S, SETTLE_WAIT_S)
     must(check_fail(run.addr, args.error_page))
     synced = time.monotonic()
     for scheme in run.schemes:

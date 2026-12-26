@@ -534,8 +534,10 @@ public:
     conn.secure = secure;
   }
   // An HTTP/3 connection (h3_handshakes.hpp), from its first Initial to its close: as a TCP
-  // one, "QUIC client 10.0.0.4", ended by connection_ended.
+  // one, "QUIC client 10.0.0.4", ended by connection_ended. `conn` is its slot's, which
+  // follows the slot's connections in turn: its count starts again.
   void quic_connection_started(connection_watch& conn, const io::ipv6_address& peer) noexcept {
+    conn.requests = 0;
     log::operation<logger_type, log::level::info, log::cat::net> op;
     if (peer.is_v4_mapped())
       op = lg_.template start<log::cat::net, "QUIC client {peer}">(peer.v4());

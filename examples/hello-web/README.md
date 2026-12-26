@@ -316,7 +316,7 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 16 cases; its client in `sim/h3_client.hpp`):
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 17 cases; its client in `sim/h3_client.hpp`):
   hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
@@ -327,7 +327,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   operation to its confirmation, and one the client refuses to its alert; the QUIC
   connection an operation, the parent of its handshake and requests, each request ending
   when its response's FIN went (with a 2 KiB client window `/waterfall.js` a round trip
-  after `/`), and closed after 2 requests; a `/log` stream
+  after `/`), and closed after 2 requests; a later connection in the same slot counting
+  its own requests; a `/log` stream
   over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
   read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
   its first request's origin before the response's HEADERS; with a router's advertisement,
