@@ -1,5 +1,5 @@
 open:    open
 broken:  unknown
-silent:  unknown: it took too long
-strange: unknown: what it answered is not HTTP as this client understands it
 chatty:  unknown: its answer is longer than the program takes
+strange: unknown: what it answered is not HTTP as this client understands it
+cut:     unknown: it took too long

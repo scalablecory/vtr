@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-network-testing VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+# Hosted-only, as `simulation` is, and a component of its own so that no program links that.
+vtr_library(NAME network-testing KIND portable
+  DEPS core coro time buffer random async-io executor dns http network simulation crypto x509 tls
+       tls-stream tls-connect
+  SOURCES src/made_up_network.cpp src/made_up_ports.cpp src/server.cpp src/test_authority.cpp
+          src/web_server.cpp)
+vtr_test(NAME network_testing_test SOURCES tests/network_testing_test.cpp DEPS network-testing)

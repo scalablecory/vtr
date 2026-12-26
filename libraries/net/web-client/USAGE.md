@@ -14,20 +14,11 @@ them yet.
 
 ## A first program
 
-The next trains from a station. The service speaks JSON.
+The next trains from a station. The service speaks JSON. What asks it stands in a header,
+so that a test can have it too:
 
-<!-- example: examples/trains.cpp -->
+<!-- example: examples/trains.hpp#program -->
 ```cpp
-// The next trains from a station, as a web service gives them.
-#include <cstdio>
-#include <print>
-#include <string>
-#include <vector>
-#include <vtr/json/json.hpp>
-#include <vtr/net/system_network.hpp>
-#include <vtr/uri/text.hpp>
-#include <vtr/web/client.hpp>
-
 using namespace vtr;
 using namespace vtr::literals;
 
@@ -52,6 +43,15 @@ task<void> show_trains(auto& net, std::string_view station) {
   else
     std::println("{}", json::explain(text, trains.error()));
 }
+```
+
+<!-- example: examples/trains.cpp -->
+```cpp
+// Shows the next trains from a station.
+#include "trains.hpp"
+
+#include <cstdio>
+#include <vtr/net/system_network.hpp>
 
 int main(int argc, char** argv) try {
   if (argc != 2)
@@ -259,15 +259,55 @@ machine.
 
 ## Testing your program
 
-Let the function take the client. A test then gives it one whose names are made up, and
-answers itself:
+The first program again, on a network that the test makes up, with a server that has a name,
+a certificate and bad days. Nothing leaves the test, and its time is a number: the ten
+seconds that the program waits pass at once.
+
+<!-- example: examples/trains_test.cpp -->
+```cpp
+// The test of trains.hpp: its server on a good day and on bad ones, on a network that the test
+// makes up. Nothing leaves the program, and the ten seconds pass at once.
+#include "trains.hpp"
+
+#include <vtr/net/testing/made_up_network.hpp>
+#include <vtr/web/testing/server.hpp>
+
+int main() {
+  const auto ask = [](auto& net) { return show_trains(net, "Utrecht"); };
+  net::testing::made_up_network net;
+  web::testing::server trains(net, "https://trains.example");
+  trains.answer("/next?from=Utrecht", R"([{"to": "Leiden", "minutes": 4}])");
+  net::run(net, ask);
+
+  trains.certificate_expired();
+  net::testing::expect_failure(net, ask, web::error::certificate_expired);
+
+  trains.works_again();
+  trains.hang_after(10); // bytes of its answer
+  net::testing::expect_failure(net, ask, web::error::timed_out);
+}
+```
+
+<!-- output: examples/trains_test.out -->
+```text
+  4 min  Leiden
+```
+
+Nothing in the program knows of the test. The certificate is checked as everywhere, against
+an authority that only this network trusts, and on the network's own date. When a failure is
+another one than expected, the test ends with both and the network's time, as `expected the
+failure "it took too long", and it was "its certificate is for another name", after 0.06 s`.
+
+A server answers by path, with a status and fields if you like, and can `refuse_connections`,
+`hang_up_after` some bytes or `drip` them. What no such word is for, it does step by step:
 
 <!-- example: examples/web_client_app_test.cpp#app -->
 ```cpp
-// The program's own function. It takes the client, so that a test can give it one.
-task<std::string> door_state(auto& web, std::string_view address) {
+// The program's own function.
+task<std::string> door_state(auto& net) {
+  web::client web(net);
   try {
-    auto answer = co_await web.get(address, {.within = 200_ms});
+    auto answer = co_await web.get("https://door.example/state", {.within = 5_s});
     if (!answer.ok())
       co_return "unknown";
     co_return std::string(co_await answer.text(16));
@@ -277,52 +317,35 @@ task<std::string> door_state(auto& web, std::string_view address) {
 }
 ```
 
-<!-- example: examples/web_client_app_test.cpp#server -->
-```cpp
-// Takes one request, and says `text`.
-task<void> say(auto& net, auto& door, std::string text) {
-  auto caller = co_await door.accept();
-  std::byte request[1024];
-  (void)co_await caller->read(lease::borrow(request));
-  auto out = lease::borrow(std::as_writable_bytes(std::span(text)));
-  out.set_region(0, static_cast<std::uint32_t>(text.size()));
-  co_await io::write_all(*caller, std::move(out), {}, io::write_option::flush);
-  co_await net.loop().sleep_for(300_ms); // longer than the program waits
-}
-
-task<std::string> door_state_when(auto& net, std::string text) {
-  constexpr auto here = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
-  auto door = net.listen({here, 0});
-  net.loop().spawn(say(net, door, std::move(text)));
-  net::testing::made_up_names names(net.loop(), {{"door.example", here}});
-  web::client web(net, names);
-  const auto port = std::to_string(door.local_endpoint().port());
-  const std::string state = co_await door_state(web, "http://door.example:" + port + "/state");
-  co_await net.loop().sleep_for(400_ms); // `say` still uses the door
-  co_return state;
-}
-```
-
 <!-- example: examples/web_client_app_test.cpp#cases -->
 ```cpp
-const auto when = [](std::string text) {
-  return net::run([&](auto& net) { return door_state_when(net, text); });
-};
-std::println("open:    {}", when("HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nopen"));
-std::println("broken:  {}", when("HTTP/1.1 500 Oh\r\nContent-Length: 0\r\n\r\n"));
-std::println("silent:  {}", when(""));
-std::println("strange: {}", when("what do you want?\r\n\r\n"));
-std::println("chatty:  {}", when("HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\n"));
+const auto ask = [](auto& net) { return door_state(net); };
+net::testing::made_up_network net;
+web::testing::server door(net, "https://door.example");
+door.answer("/state", "open");
+std::println("open:    {}", net::run(net, ask));
+door.answer("/state", "", 500);
+std::println("broken:  {}", net::run(net, ask));
+door.answer("/state", std::string(9000, 'x'));
+std::println("chatty:  {}", net::run(net, ask));
+door.plays("/state", {step::says("what do you want?\r\n\r\n")});
+std::println("strange: {}", net::run(net, ask));
+door.plays("/state", {step::says("HTTP/1.1 200 OK\r\n"), step::unplugs()});
+std::println("cut:     {}", net::run(net, ask));
 ```
 
 <!-- output: examples/web_client_app_test.out -->
 ```text
 open:    open
 broken:  unknown
-silent:  unknown: it took too long
-strange: unknown: what it answered is not HTTP as this client understands it
 chatty:  unknown: its answer is longer than the program takes
+strange: unknown: what it answered is not HTTP as this client understands it
+cut:     unknown: it took too long
 ```
+
+`requests()` has what came to the server. Link `vtr::network-testing` in the test. A program
+without a time limit that waits for a silent server ends the whole test program, with a line
+that says whom it waits for.
 
 ## Where it stands
 
@@ -341,8 +364,8 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   makes a connection and a handshake. Wanted: it is kept, as a plain one is.
 - "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory
   whole. Wanted: `web.post(address, file)`.
-- `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: a test writes a
-  small server by hand. Wanted: `web::testing::server says(net, "open");`.
+- "ends the whole test program" breaks 4: the other tests do not run. Wanted: that one test
+  fails.
 - "HTTP/2, proxies, cookies, compressed answers," breaks 4: a service that compresses
   whether asked or not cannot be read.
   Wanted: `text()` unpacks them.
