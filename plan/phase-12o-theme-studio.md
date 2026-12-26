@@ -198,6 +198,10 @@ Claude's reading:
     gamut has, also in sRGB's, P3's and Rec. 2020's decimals; behind the gap beside blue it
     goes on to what a screen shows without a visible difference, as the picker does. Themes
     of nearly pure blues have purer hover and pressed colors (2026-12-25);
+  - [ ] the way over that gap is tried for every color that is cut, whatever its hue: `derive`
+    with `check` takes about 8 % longer (1.15 s before and 1.23 s now for 4,000 themes, GCC
+    14 -O2, three runs each, on a machine in use). `theme_bench`'s table in the README is
+    from before: measure it in a quiet window, and look for a cheap test for a gap;
   - [ ] `max_chroma` (`vtr/color/gamut_edge.hpp`) is named for the largest chroma and returns
     the first exit, as its comments say now: `first_exit_chroma` would be true. The Linux
     lead has claimed the header.
