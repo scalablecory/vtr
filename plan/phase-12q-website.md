@@ -212,11 +212,45 @@ Claude's reading:
   then one byte, then one comparison (decision 0259, whose "For the website" has a text
   and a drawing). It is no trie any more: the owner asked for ways that are not one, and
   this one won.
-- [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
+- [x] Contour on a file: "Add to the github pages site: a page that lets a user select a
   .wav file and it outputs a .wav with contour applied. all client-side with wasm."
   Claude's reading: the file never leaves the browser; the result is what
   `examples/contour-wav` writes for the same settings; a whole album's file works without
   a copy of it in memory; the knobs are Contour's own.
+
+  On the first rough page (the owner, 2026-12-25): "have it show a chart of the frequency
+  curve. also, contour is more than a simple frequency boost -- care should be taken to
+  describe what makes it unique in its design. also, once i drop a .wav, it would be great
+  if you can open up a media player in the page that will play my WAV, and a checkbox that
+  lets the user switch live between the original and with contour applied. the original
+  would be volume-matched." And on what matched means (the owner, 2026-12-25): "'equally
+  loud' would be based on the mid-point. basically i want to make sure it shows off the
+  bass/treble boost rather than e.g. the bass being so much louder, it just seems quiet
+  compared to the original." Claude's reading: 1 kHz is as loud with Contour as without, and
+  where the result would be cut off both are turned down alike.
+
+  On what the page has to say (the owner, 2026-12-25): "'shaped the way one analog circuit
+  would shape them' doesn't say anything much." and "is 'hold itself back' part of the
+  original smartvektor patent, what made it more than a simple boost?" Then: "great, lets
+  make sure the contour page mentions what makes it more than a simple frequency boost.
+  what makes it more is truly the only important thing about contour that makes it
+  interesting." And: "also think about how you might be able to visualize this, since the
+  current charts look just like a simple frequency boost." Claude's reading: what differs
+  is measured against an ordinary boost and a common bass knob, and where they are alike
+  the page says so; the picture under the headline has all settings of the knob at once,
+  Contour's top leaning and the ordinary boost's upright; the player has the ordinary
+  boost as a third choice; `hold` is named as our own addition.
+  - [ ] `contour_listen`, the guide's example for a listener, still compares by loudness
+    (LUFS), against the owner's rule above: match it at the middle too.
+  - The owner on when it lands (2026-12-25): "the contour page still isn't in this, when
+    will all of it get merged into one?" It is a page of the site, linked from the others.
+    Its looks are tested, and a fresh reader has read it.
+  - [ ] Heard in headless Edge alone: no Firefox, no Safari, no telephone, and no person
+    has listened to it.
+  - [ ] Found by the fresh reader: a visitor without a WAV file has nothing to play. A
+    short made-up song in the page would let them compare.
+  - [ ] Also the reader's: the ordinary boost's picture is narrower than Contour's, which
+    makes its hump look steeper than it is.
 - [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
   the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
   a handler throws, and not only its picture here; the text version for `curl` stays.

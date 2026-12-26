@@ -15,7 +15,7 @@
  {"file": "hal/wasm/page/module.js", "from": "    if (read < text.length) throw", "to": "    if (read < 0) throw", "test": "wasm_probe_test", "preset": "wasm", "why": "text that does not fit is cut off"},
  {"file": "hal/wasm/page/module.js", "from": "    if (!response.ok) throw", "to": "    if (false) throw", "test": "wasm_probe_test", "preset": "wasm", "why": "a missing file is compiled"},
  {"file": "hal/wasm/page/module.js", "from": "    if (typeof known !== \"function\") throw", "to": "    if (false) throw", "test": "wasm_probe_test", "preset": "wasm", "why": "a call of a name that is not there stops the module"},
- {"file": "hal/wasm/page/module.js", "from": "this.#exports.memory.buffer, at >>> 0, length)", "to": "this.#exports.memory.buffer, 0, length)", "test": "wasm_moon_test", "preset": "wasm", "why": "bytes reads from another place"},
+ {"file": "hal/wasm/page/module.js", "from": "Uint8ClampedArray(this.#exports.memory.buffer, at >>> 0, length)", "to": "Uint8ClampedArray(this.#exports.memory.buffer, 0, length)", "test": "wasm_moon_test", "preset": "wasm", "why": "bytes reads from another place"},
  {"file": "hal/wasm/page/module.js", "from": ", at >>> 0, length).slice();", "to": ", at >>> 0, length);", "test": "wasm_probe_test", "preset": "wasm", "why": "the page's bytes change with the module's memory"},
  {"file": "hal/wasm/page/module.js", "from": "    return this.call(name, written, ...numbers);", "to": "    return this.call(name, text.length, ...numbers);", "test": "wasm_probe_test", "preset": "wasm", "why": "a module counts bytes, a page UTF-16 units"},
  {"file": "hal/wasm/examples/greeting.cpp", "from": "  if (name.empty() || ", "to": "  if (", "test": "wasm_greeting_test", "preset": "wasm", "why": "no name is greeted as one"}

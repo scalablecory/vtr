@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>What the worker makes of files, good and bad</title>
+<script type="module">
+// The lines with "result" are read by same_as_page_test.py, which has contour_wav make each file.
+import { part, report } from "/_test/page.js";
+import { wav } from "./sounds.js";
+
+const lines = [];
+const line = (name, value) => lines.push(`${name}: ${value}`);
+const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
+  .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+// What the worker says of a file, its messages in one object.
+const ask = (file, [strength, bass, treble, hold] = [1, 5, 4, false], more = { save: true }) => new Promise((done, failed) => {
+  const worker = new Worker("/worker.js", { type: "module" }), all = {};
+  worker.onerror = ({ message }) => failed(new Error(message));
+  worker.onmessage = ({ data }) => {
+    Object.assign(all, data);
+    if (!data.result && !data.refused && !data.failed && (more.save || !("peak" in data))) return;
+    worker.terminate();
+    done(all);
+  };
+  worker.postMessage({ file, strength, bass, treble, hold, ...more });
+});
+
+await part("same as the command", async () => {
+  for (const [format, rate, channels, frames, tidy, ...knobs] of [
+    ["u8", 11025, 1, 5001, true, 1, 5, 4, false],
+    ["s16", 44100, 2, 44100, true, 1, 5, 4, false],
+    ["s16", 44100, 2, 44100, true, 1, 5, 4, true],
+    ["s16", 44100, 2, 44100, true, 0, 5, 4, true],
+    ["s16", 48000, 1, 30000, false, 0.35, -11.7, 0.5, false],
+    ["s24", 48000, 1, 255, true, 1, 5.5, 6.4, false],
+    ["s24", 96000, 2, 960000, false, 0.7, 3.2, 1.6, true], // more than a piece of the worker's
+    ["s32", 192000, 2, 100000, true, 1, 5, 4, false],
+    ["f32", 44100, 2, 44100, true, 0.5, 5, 7, false],
+    ["f64", 10000, 6, 12000, false, 1, 0, 2.5, false],
+    ["s16", 32000, 32, 9000, true, 1, 5, 4, true],
+  ]) {
+    const bytes = wav({ format, rate, channels, frames, tidy });
+    const { result, turned, form, refused, failed } = await ask(new Blob([bytes]), knobs);
+    const [strength, bass, treble, hold] = knobs;
+    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}`,
+         result ? `input ${await hash(bytes)}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
+    // As the page does it: first only the peaks, and to save it with the peak that is known.
+    const looked = await ask(new Blob([bytes]), knobs, { save: false });
+    const again = await ask(new Blob([bytes]), knobs, { save: true, peak: looked.peak });
+    line("  in two steps", `peak ${looked.peak.toFixed(3)}, of the file ${looked.filePeak.toFixed(3)}, nothing saved: ${!looked.result}, then the same: ${await hash(await again.result.arrayBuffer()) === await hash(await result.arrayBuffer())}`);
+  }
+});
+
+await part("refused", async () => {
+  const good = wav({ format: "s16", rate: 8000, channels: 1, frames: 16000 });
+  const changed = (rate, change) => {
+    const bytes = wav({ format: "s16", rate, channels: 1, frames: rate * 2 });
+    change(new DataView(bytes.buffer), bytes);
+    return bytes;
+  };
+  const put = (at, words) => (_, bytes) => bytes.set(new TextEncoder().encode(words), at);
+  const whole = changed(10000, () => {});
+  for (const [name, bytes] of Object.entries({
+    "empty": new Uint8Array(0),
+    "a word": new TextEncoder().encode("hi"),
+    "a picture": new Uint8Array(500).fill(0x89),
+    "a header alone": whole.slice(0, 30),
+    "half of the sound": whole.slice(0, 20044),
+    "8000 Hz": good,
+    "200000 Hz": changed(200000, () => {}),
+    "33 channels": wav({ format: "s16", rate: 10000, channels: 33, frames: 10 }),
+    "no frames": wav({ format: "s16", rate: 10000, channels: 2, frames: 0 }),
+    "compressed": changed(10000, (view) => view.setUint16(20, 0x55, true)),
+    "large kind": changed(10000, put(0, "RF64")),
+    "no format": changed(10000, put(12, "junk")),
+    "not finished": changed(10000, (view) => { view.setUint32(4, 0xffffffff, true); view.setUint32(40, 0xffffffff, true); }),
+    "a sample that is no number": (() => {
+      const bytes = wav({ format: "f32", rate: 10000, channels: 1, frames: 5000 });
+      new DataView(bytes.buffer).setUint32(44 + 4 * 4000, 0x7fc00000, true);
+      return bytes;
+    })(),
+    "names cut off": wav({ format: "s16", rate: 10000, channels: 1, frames: 5000, tidy: false }).slice(0, -4),
+  })) {
+    const { refused, failed, result } = await ask(new Blob([bytes]));
+    line(name, refused ?? failed ?? `read, ${result.size} bytes`);
+  }
+});
+
+await part("forgiven", async () => {
+  const odd = wav({ format: "s24", rate: 10000, channels: 1, frames: 5001 });
+  const whole = await hash(await (await ask(new Blob([odd]))).result.arrayBuffer());
+  for (const [name, parts] of Object.entries({
+    "the last pad byte is missing": [odd.slice(0, -1)], "more after the end": [odd, new Uint8Array(300)],
+  })) {
+    const { result } = await ask(new Blob(parts));
+    line(`${name}, and the result is the same`, whole === await hash(await result.arrayBuffer()));
+  }
+});
+await report(true, lines.join("\n") + "\n");
+</script>

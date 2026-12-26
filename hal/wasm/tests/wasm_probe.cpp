@@ -33,6 +33,18 @@ VTR_WASM_EXPORT(echo) unsigned echo(unsigned length) {
 }
 VTR_WASM_EXPORT(constructed) int constructed() { return counted::runs; }
 
+// Writes `count` bytes at `to` that depend on `seed`, and answers with a number of its own.
+VTR_WASM_IMPORT(fill) double page_fill(void* to, unsigned count, double seed);
+// What the page answered, and the sum of what it wrote into three bytes of eight.
+VTR_WASM_EXPORT(filled) double filled(double seed) {
+  std::memset(block, 1, 8);
+  const double answer = page_fill(block + 2, 3, seed);
+  int sum = 0;
+  for (int i = 0; i < 8; ++i)
+    sum += block[i];
+  return answer * 1000 + sum;
+}
+
 // The C memory functions through pointers, so that the compiler calls them: the number of the
 // first that is wrong, or 0.
 VTR_WASM_EXPORT(memory_fault) int memory_fault() {

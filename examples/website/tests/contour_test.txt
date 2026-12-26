@@ -1,0 +1,53 @@
+before a file: +5.0 dB at 60 Hz, +4.0 dB at 16 kHz, 100 %, a player: false, to save: false
+  the chart: How much louder each pitch gets: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz
+  all settings: Contour at all settings of the bass knob. From 0 to +5.5 dB its peak slides from 114 Hz to 43 Hz. Now it is at 49 Hz. An ordinary boost at all settings. Its peak stands at 60 Hz.
+  by how loud it is: How much the bass at 60 Hz is raised. Not held back: +5.0 dB, however loud it is, as by an ordinary boost. Held back: +5.0 dB while it is soft, less from about −31 dB on, and −1.0 dB where it is loud.
+  the knob under it: +4.9 dB at 60 Hz, the other one: +4.9 dB at 60 Hz
+  drag its top to 60 Hz: +4.0 dB at 60 Hz. Now it is at 60 Hz.
+  and to 120 Hz: 0.0 dB at 60 Hz. Now it is at 114 Hz. Contour's top moved to the right: true, the ordinary one's not at all: true
+  no top: Now it has none, since the bass is not raised. A dot: false, in the chart: false
+  in the chart: its top at 49 Hz
+a file: Tones.wav, 0:30, stereo, 44,100 Hz, 0:00 / 0:30
+  the level: Untick both to hear the song as it is. The middle, 1,000 Hz, is equally loud each time: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the highest notes as much as Contour does.
+  plays by itself: false
+Enter on Play: the button now says Pause
+the switch: Contour: false; with it 60, 1000 and 10,000 Hz were louder by 5.0, 0.0, 2.9 dB
+the ordinary boost: Contour: false; louder by 5.0, 0.0, 2.3 dB; its line in the chart: true
+  and back: the boost: false, its line: false; louder by 5.0, 0.0, 2.9 dB
+  the dot of the song: it is there: true
+less bass: −6.0 dB at 60 Hz; heard -6.0, 0.0, 3.0 dB
+  the chart: How much louder each pitch gets: −6.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz
+half of it: 1000 Hz is off by less than 0.1 dB: true
+half the volume: 1000 Hz -12 dB
+the place: 0:2x of 0:30, still playing: true
+Space on it: the button now says Play
+the first setting: +5.0 dB at 60 Hz, 100 %, held: false
+a loud bass: Untick both to hear the song as it is. The middle, 1,000 Hz, is equally loud each time: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the highest notes as much as Contour does. The song plays 1.8 dB softer than in the file, whichever you hear, or its loudest places would be cut off.
+  held, before it plays: Play the song to see it at work
+  its level: Untick both to hear the song as it is. The middle, 1,000 Hz, is equally loud each time: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the highest notes as much as Contour does. The song plays 1.3 dB softer than in the file, whichever you hear, or its loudest places would be cut off.
+  while it plays: Held back by 6.0 dB now
+  the dot: as low as a loud bass: true, by its loudness -4 dB
+  the chart: How much louder each pitch gets: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz. While the bass is loud, −1.0 dB at 60 Hz
+  paused: the dot is there: false
+to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 4.4 dB, or the loudest places would be cut off. 4548b6f9
+  held: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 3.9 dB, or the loudest places would be cut off. f0d176ff
+  no strength: the file as it was: true
+  downloads: My song-contour.wav, My song-contour.wav, My song-contour.wav
+a long one: +4.0 dB at 16 kHz, the most is 4.4
+  at work: how far: true, the key is on Stop: true
+  stopped: at work: false, the key is on Save: true, saved: false
+64 bits: Your browser does not play this kind of WAV file. You can still save it with Contour. A player: false
+  to save: Saved as exact-contour.wav, 144.1 KB, 24 bits. 0502288a
+no WAV: This is not a WAV file, whatever its name says. Save the music as WAV in an audio program, and choose that. A player: false, to save: false
+  over the page: the browser leaves it to the page: true, the frame shows it: true
+dropped: Tief.WAVE, 0:00, mono, 11,025 Hz, +2.7 dB at 4.4 kHz, refused: false
+  to save: Saved as Tief-contour.wav, 10 KB, 16 bits. All of it is turned down by 4.2 dB, or the loudest places would be cut off. d050f9e5
+a slow computer: played at 192000, then 48000 Hz; from where it was: true, playing: true, the first one is quiet: true
+  a slower one: This computer is too slow to play it with Contour. You can still save it with Contour. A player: false
+without AudioWorklet: This browser cannot play it with Contour. You can still save it with Contour. A player: false
+  to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 4.3 dB, or the loudest places would be cut off. 67a022ed
+without module workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
+without workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
+without WebAssembly: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
+asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/contour_pictures.js /vtr/site.css
+kept: cookies 0, entries 0, databases 0

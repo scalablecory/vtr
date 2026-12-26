@@ -2,6 +2,7 @@
 a visitor that asks as a browser does; and how a browser is found, started and ended
 (browser.py), with scripts that stand in for one. Mutations: browser_mutations.json."""
 import contextlib
+import http.client
 import importlib
 import io
 import json
@@ -131,6 +132,22 @@ class ServerTest(Tree):
             with mock.patch.object(run_page, 'MOST_REPORT', 5):
                 post(site + '/_test/report', {'passed': True, 'text': ''})
         self.assertIsNone(self.run_with(visit)[0])
+
+    def test_a_connection_is_used_again_but_not_after_a_body_that_was_not_read(self):
+        got = []
+
+        def visit(site):
+            link = http.client.HTTPConnection(site.removeprefix('http://'), timeout=10)
+            for method, path, body in [('GET', '/_test/frame', None), ('GET', '/a.html', None),
+                                       ('POST', '/elsewhere', b'GET / HTTP/1.1\r\n\r\n')]:
+                link.request(method, path, body)
+                answer = link.getresponse()
+                answer.read()
+                got.append((answer.status, link.sock is not None))
+            link.close()
+        self.file('a.html')
+        self.run_with(visit)
+        self.assertEqual(got, [(200, True), (200, True), (404, False)])
 
     def test_the_frame_has_not_loaded_before_the_report(self):
         order = []

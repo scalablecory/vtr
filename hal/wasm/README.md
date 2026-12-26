@@ -11,6 +11,9 @@ gives C++ nothing of the browser: a page passes the module what it needs. How to
 [USAGE.md](USAGE.md).
 
 - `VTR_WASM_EXPORT(name)`: a function that the page calls, with numbers.
+- `VTR_WASM_IMPORT(name)`: a function of the page's that the module calls, one of those
+  given to `Module.load`. It answers at once: the module cannot wait for the page.
+- `view` in JavaScript: the module's memory, where such a function finds or puts bytes.
 - `text_buffer`: UTF-8 both ways, through one buffer of a fixed size, which
   `VTR_WASM_TEXT` shows to the page.
 - `Module.load`, `call`, `tell` and `ask` in JavaScript, without a tool that generates

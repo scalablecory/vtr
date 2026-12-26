@@ -1,4 +1,5 @@
 #include "app.hpp"
+#include "config.hpp"
 #include "meter.hpp"
 #include <cstdio>
 #include <cstdlib>

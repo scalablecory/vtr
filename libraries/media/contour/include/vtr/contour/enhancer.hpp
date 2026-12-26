@@ -207,6 +207,34 @@ inline std::expected<controls, error> knobs_for(double rate, double bass_db,
 }
 
 namespace detail {
+// `most_treble` is `most_treble_at(rate)`; the rate is one that `prepare` takes, and the
+// knobs are numbers.
+inline std::array<signal_filter::section_coefficients, 4>
+filters_for(double rate, double most_treble, const enhancer& how) noexcept {
+  auto made = *prepare(rate, knobs_for(rate, most_treble, how.bass_db, how.treble_db));
+  const double middle = filter_design::response_db(
+      std::span<const signal_filter::section_coefficients>(made), rate, middle_hz);
+  const double up = audio::decibels(-middle).factor();
+  for (double* one : {&made[0].b0, &made[0].b1, &made[0].b2})
+    *one *= up;
+  return made;
+}
+} // namespace detail
+
+// The four filters of an `enhancer`, for a cascade of the program's own (audio-process): as
+// `prepare` gives them for the knobs, and raised so that 1000 Hz stays as loud as it was.
+// `hold` is not in them. `invalid_rate` as `prepare`, and `invalid_control` for a knob that is
+// no number.
+inline std::expected<std::array<signal_filter::section_coefficients, 4>, error>
+filters_for(double rate, const enhancer& how) noexcept {
+  if (how.bass_db != how.bass_db || how.treble_db != how.treble_db)
+    return std::unexpected(error::invalid_control);
+  if (const auto made = prepare(rate); !made)
+    return std::unexpected(made.error());
+  return detail::filters_for(rate, detail::most_treble_at(rate), how);
+}
+
+namespace detail {
 // What runs in a chain; the calls are those of `audio::described`.
 template <unsigned Room>
 class running_enhancer {
@@ -245,6 +273,10 @@ public:
     if (holds_)
       bass_.settle();
   }
+  // How far `hold` turns the bass down now, 0 or less.
+  [[nodiscard]] audio::decibels turned() const noexcept {
+    return holds_ ? bass_.turned() : audio::decibels(0);
+  }
 
 private:
   using filters = std::array<signal_filter::section_coefficients, 4>;
@@ -260,14 +292,7 @@ private:
     return made;
   }
   [[nodiscard]] filters design(const enhancer& how) const noexcept {
-    // The rate has been tried, and the knobs are within 0 and 1.
-    auto made = *prepare(rate_, knobs_for(rate_, most_treble_, how.bass_db, how.treble_db));
-    const double middle = filter_design::response_db(
-        std::span<const signal_filter::section_coefficients>(made), rate_, middle_hz);
-    const double up = audio::decibels(-middle).factor();
-    for (double* one : {&made[0].b0, &made[0].b1, &made[0].b2})
-      *one *= up;
-    return made;
+    return filters_for(rate_, most_treble_, how);
   }
 
   enhancer asked_{}; // the last setting that was taken

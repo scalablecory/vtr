@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `chain::turned`: how far a band that is held back is down now, for a display.
+- `config_of`: a `held_band` as `audio-dynamics` takes it, for a cascade of your own.
+
 ## 0.1.0 — 2026-12-24
 
 Experimental. The first version (decision 0247 items 1, 12, 13, 16, 17 and 19): filters, a

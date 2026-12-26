@@ -20,8 +20,10 @@ export class Module {
     this.#exports = exports;
   }
 
-  // Loads and starts the module at `url`. Rejects with what fetch or the browser says.
-  static async load(url) {
+  // Loads and starts the module at `url`. Rejects with what fetch or the browser says. `page` has
+  // the functions that the module calls (VTR_WASM_IMPORT), by name: each gets the module's
+  // numbers, and an error that it throws stops the module.
+  static async load(url, page = {}) {
     const response = await fetch(url);
     if (!response.ok) throw new Error(`${url}: status ${response.status}`);
     let memory = null;
@@ -32,7 +34,7 @@ export class Module {
     };
     // Not instantiateStreaming, which needs a server that knows the type of a .wasm file.
     const { instance } = await WebAssembly.instantiate(await response.arrayBuffer(), {
-      vtr: { panic },
+      vtr: { panic }, page,
     });
     memory = instance.exports.memory;
     const module = new Module(instance.exports);
@@ -71,6 +73,12 @@ export class Module {
   // A copy of `length` bytes of the module's memory at `at`, which an export returned.
   bytes(at, length) {
     return new Uint8ClampedArray(this.#exports.memory.buffer, at >>> 0, length).slice();
+  }
+
+  // The memory itself, for a function of the page's that the module gave the place: what is
+  // written there the module has. Good until the next call or return.
+  view(at, length) {
+    return new Uint8Array(this.#exports.memory.buffer, at >>> 0, length);
   }
 
   // Made anew for each use: a view dies when the module's memory grows.
