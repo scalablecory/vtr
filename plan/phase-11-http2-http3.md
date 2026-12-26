@@ -492,6 +492,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             2^31-1, but reaching it takes 2^30 requests and `connection` has no way to
             start its IDs high; a test needs such a constructor argument or a
             test-only hook.
+      - [x] The `rfc9114.md` rows but 123 and 132: each covered by a case or table entry
+            cited in the survey, in `http3_connection_test`'s 4.2 and 4.3.1 tables (61,
+            62, 70, 71, 79, 80) and the new `http3_streams_test` (10, 11, 21, 23, 30, 31,
+            35, 43, 45, 50 to 53, 83, 84, 101, 135, 139; the connection test was near its
+            limit). One failed and was fixed: a reset untyped unidirectional stream (31),
+            and a reset request stream nobody claimed, were never freed, so a peer that
+            reset as many as the stream limit could open no more; `on_peer_reset` now
+            reads the reset and resets an unclaimed request's sending side
+            (H3_REQUEST_CANCELLED). Row 80: `parse_length` refuses 10^19 to 2^64 - 1
+            too (19 digits at most), past any body a server takes.
     - [ ] Code or a decision first, then the test: `rfc9113.md` 142 (resets the peer
           makes us send, CVE-2025-8671, do not spend `reset_budget`), 107 (`:path` "*"
           with a method other than OPTIONS is not refused), 109 (`:authority` with
@@ -520,9 +530,19 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             by the application's timer ("quic idle: a keep-alive PING keeps a quiet
             connection open (10.1.2)"). The alternative, a config keep-alive interval,
             would put a timer and its field in every connection.
-    - [ ] Matrix rows the surveys contradict: `rfc9114.md` (the matrix) row 10 claims
-          leading and trailing whitespace in values covered, but its cited case sends
-          only LF; row 15, CONNECT (above).
+      - [x] `rfc9114.md` 59, 72, 73, 76 and 32: TE's trailers is compared without case, in
+            a head and in trailers; `:scheme` and `:authority` follow RFC 3986's syntax
+            (`detail::scheme_syntax`, `detail::authority_syntax`), userinfo in an http or
+            https `:authority` and a `:path` neither path-absolute nor "*" are malformed,
+            and "*" is OPTIONS' alone (the matrix's new row 47); a CONNECT of `:method`
+            and `:authority` alone reaches the handler, which answers it as any request
+            (the matrix's row 15 now says so, and row 18's extended CONNECT says why it is
+            refused); refused, ended and reset unidirectional streams give their credit
+            back (the fix above). `http2` refuses "*" and userinfo but has neither the
+            case-blind TE nor the scheme and authority syntax checks.
+    - [x] Matrix rows the surveys contradicted: `rfc9114.md` (the matrix) row 10 now cites
+          cases that send CR, NUL, a leading SP and a trailing HTAB, and SP and HTAB
+          inside a value served; row 15, CONNECT (above).
     - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
           and the error files; the qpack-02, -03 and -06 directories are not run.
     - [x] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158), which cited `quic_h3spec`

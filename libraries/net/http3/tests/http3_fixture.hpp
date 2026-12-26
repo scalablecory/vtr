@@ -331,6 +331,33 @@ struct fixture {
     }
     return got;
   }
+
+  // Each octet of `bytes` on `id` in a STREAM frame of its own, the link settled between
+  // them, so the server reads it an octet at a time; `end` after the last.
+  void trickle(stream_id id, const std::vector<std::byte>& bytes, bool end = false) {
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+      send(id, {bytes[i]}, end && i + 1 == bytes.size());
+      settle(vtr::time::milliseconds(20));
+    }
+  }
 };
+
+// Answers every request 200 with its path as the body and an x-method field.
+inline void echo_path(fixture& fx) {
+  fx.handler = [&fx](stream_id id) {
+    const auto* head = fx.server->request_head(id);
+    REQUIRE(head != nullptr);
+    const vtr::http::field extra[] = {{"x-method", head->method}};
+    CHECK(fx.server->respond(id, 200, extra, text(head->target)));
+  };
+}
+
+// Whether the server closed the connection with `e`, as an application error.
+inline bool closed_with(fixture& fx, h3::error_code e) {
+  const bool done = fx.run([&] { return fx.server->closed(); });
+  return done && fx.server->close_code() == e &&
+         fx.net.server.close_reason().code == static_cast<std::uint64_t>(e) &&
+         fx.net.server.close_reason().app;
+}
 
 } // namespace http3_fixture

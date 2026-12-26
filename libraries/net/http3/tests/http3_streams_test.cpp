@@ -1,0 +1,548 @@
+// The HTTP/3 server connection against what other implementations' suites send it
+// (research/protocols/compliance/surveys/rfc9114.md): frames and stream types cut at every
+// octet, empty and over-long frames, untyped streams, request streams with empty DATA and
+// trailers, blocked sections with data or an end behind them, and a second shutdown.
+#include <string>
+#include <vector>
+
+#include "http3_fixture.hpp"
+
+using namespace http3_fixture;
+
+namespace {
+
+using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+
+// The server's decoder stream after its type octet.
+std::vector<std::byte> decoder_instructions(fixture& fx) {
+  const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
+  if (!d)
+    return {};
+  const auto& bytes = fx.received[*d];
+  return {bytes.begin() + 1, bytes.end()};
+}
+
+// The client's encoder takes the server's dynamic table (4096 octets, 16 blocked streams).
+void use_dynamic_table(fixture& fx) {
+  std::byte setup[16];
+  const std::size_t n = fx.enc->configure(setup, 4096, 16);
+  fx.send(fx.encoder_stream, std::vector<std::byte>(setup, setup + n));
+}
+
+std::size_t goaways_sent(fixture& fx) {
+  std::size_t n = 0;
+  if (const auto c = fx.server_stream(h3::stream_type::control))
+    for (const got_frame& f : fx.frames(*c, 1))
+      n += f.type == h3::frame_type::goaway ? 1 : 0;
+  return n;
+}
+
+} // namespace
+
+TEST_CASE("http3 server: a SETTINGS read an octet at a time applies as if whole") {
+  fixture fx;
+  REQUIRE(fx.start(false));
+  const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+  // A two-octet capacity and an unknown pair, so a cut falls inside a pair and a varint.
+  const auto bytes = cat(
+      {varint(h3::stream_type::control),
+       frame(h3::frame_type::settings,
+             cat({varint(0x01), varint(300), varint(0x21), varint(7), varint(0x07), varint(9)}))});
+  fx.trickle(control, bytes);
+  REQUIRE(fx.run([&] { return fx.server->peer_settings_received(); }));
+  CHECK(!fx.server->closed());
+  CHECK_EQ(fx.server->peer_settings().qpack_max_table_capacity, 300u);
+  CHECK_EQ(fx.server->peer_settings().qpack_blocked_streams, 9u);
+}
+
+TEST_CASE("http3 server: an over-long SETTINGS of unknown pairs is read pair by pair") {
+  fixture fx;
+  REQUIRE(fx.start(false));
+  const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+  std::vector<std::byte> pairs;
+  for (std::uint64_t i = 0; i < 2000; ++i) { // reserved identifiers 0x1f * N + 0x21
+    const auto pair = cat({varint(0x1f * i + 0x21), varint(i)});
+    pairs.insert(pairs.end(), pair.begin(), pair.end());
+  }
+  pairs = cat({pairs, varint(0x01), varint(512)});
+  REQUIRE(pairs.size() > 8192); // past the connection's stream buffer: never held whole
+  fx.send(control, cat({varint(h3::stream_type::control), frame(h3::frame_type::settings, pairs)}));
+  REQUIRE(fx.run([&] { return fx.server->peer_settings_received() || fx.server->closed(); }));
+  CHECK(!fx.server->closed());
+  CHECK_EQ(fx.server->peer_settings().qpack_max_table_capacity, 512u);
+}
+
+TEST_CASE("http3 server: GOAWAY and MAX_PUSH_ID read an octet at a time are applied once") {
+  // Each is applied: the frame after it, with a larger identifier, is H3_ID_ERROR.
+  const std::uint64_t types[] = {h3::frame_type::goaway, h3::frame_type::max_push_id};
+  for (const std::uint64_t type : types) {
+    const bool goaway = type == h3::frame_type::goaway;
+    for (const bool after : {false, true}) {
+      fixture fx;
+      REQUIRE(fx.start(false));
+      const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+      fx.send(control,
+              cat({varint(h3::stream_type::control), frame(h3::frame_type::settings, {})}));
+      fx.trickle(control, frame(type, varint(goaway ? 400 : 4000))); // two-octet varints
+      fx.settle();
+      CHECK(!fx.server->closed());
+      if (!after)
+        continue; // the twin: the trickled frame alone passes
+      // A GOAWAY may not grow; a MAX_PUSH_ID may not shrink (RFC 9114 7.2.6, 7.2.7).
+      fx.send(control, frame(type, varint(goaway ? 404 : 3999)));
+      CHECK(closed_with(fx, h3::error_code::id_error));
+    }
+  }
+}
+
+TEST_CASE("http3 server: GOAWAY, MAX_PUSH_ID and CANCEL_PUSH with no payload are "
+          "H3_FRAME_ERROR") {
+  const std::uint64_t types[] = {h3::frame_type::goaway, h3::frame_type::max_push_id,
+                                 h3::frame_type::cancel_push};
+  for (const std::uint64_t type : types) {
+    fixture fx;
+    REQUIRE(fx.start(false));
+    const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+    fx.send(control, cat({varint(h3::stream_type::control), frame(h3::frame_type::settings, {}),
+                          frame(type, {})}));
+    CHECK(closed_with(fx, h3::error_code::frame_error));
+  }
+}
+
+TEST_CASE("http3 server: a stream type cut across reads is assembled") {
+  // A control stream's type in two octets (0x40 0x00: zero, not minimally encoded, 6.2 does
+  // not ask for the shortest form), then its SETTINGS.
+  {
+    fixture fx;
+    REQUIRE(fx.start(false));
+    const stream_id control = fx.open(vtr::quic::stream_kind::uni);
+    fx.trickle(control, {std::byte{0x40}, std::byte{0x00}});
+    fx.send(control, frame(h3::frame_type::settings, cat({varint(0x01), varint(64)})));
+    REQUIRE(fx.run([&] { return fx.server->peer_settings_received(); }));
+    CHECK_EQ(fx.server->peer_settings().qpack_max_table_capacity, 64u);
+  }
+  // A reserved type in two octets (0x1f * 2 + 0x21 = 0x5f), refused once whole.
+  {
+    fixture fx;
+    REQUIRE(fx.start());
+    const stream_id odd = fx.open(vtr::quic::stream_kind::uni);
+    fx.trickle(odd, varint(0x5f));
+    REQUIRE(fx.run([&] { return fx.stop_code.count(odd) != 0; }));
+    CHECK_EQ(fx.stop_code[odd], h3::code(h3::error_code::stream_creation_error));
+    CHECK_EQ(fx.server->statistics().refused_streams, 1u);
+    CHECK(!fx.server->closed());
+  }
+}
+
+TEST_CASE("http3 server: a unidirectional stream that ends or is reset before its type is "
+          "tolerated") {
+  for (const bool reset : {false, true}) {
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    for (int round = 0; round < 6; ++round) { // more than max_streams_uni's 8 less the three
+      const auto opened = fx.net.client.open_stream(vtr::quic::stream_kind::uni);
+      CHECK_EQ(opened.has_value() ? -1 : round + (reset ? 100 : 0), -1);
+      if (!opened)
+        break;
+      const stream_id id = *opened;
+      if (reset)
+        (void)fx.net.client.reset_stream(id, 0x101);
+      else
+        fx.send(id, {}, true);
+      fx.settle();
+      CHECK(!fx.server->closed());
+    }
+    const stream_id id = fx.get("/after");
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(fx.read_response(id).body, std::string("/after"));
+  }
+}
+
+TEST_CASE("http3 server: refused unidirectional streams give their credit back") {
+  // An unknown type, refused with STOP_SENDING; the peer ends the stream after it (with
+  // FIN, or a reset as RFC 9000 3.5 asks), more rounds than the uni stream limit leaves.
+  for (const bool reset : {false, true}) {
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    for (int round = 0; round < 8; ++round) {
+      const auto opened = fx.net.client.open_stream(vtr::quic::stream_kind::uni);
+      CHECK_EQ(opened.has_value() ? -1 : round + (reset ? 100 : 0), -1);
+      if (!opened)
+        break;
+      const stream_id id = *opened;
+      fx.send(id, cat({varint(0x21), text("ignored")}));
+      REQUIRE(fx.run([&] { return fx.stop_code.count(id) != 0; }));
+      if (reset)
+        (void)fx.net.client.reset_stream(id, h3::code(h3::error_code::stream_creation_error));
+      else
+        fx.send(id, text("more"), true);
+      fx.settle();
+    }
+    CHECK_EQ(fx.server->statistics().refused_streams, 8u);
+    const stream_id id = fx.get("/after");
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(fx.read_response(id).body, std::string("/after"));
+  }
+}
+
+TEST_CASE("http3 server: request streams the peer resets give their credit back") {
+  // More rounds than max_streams_bidi (12): each reset stream must be freed for the next.
+  for (const bool head : {false, true}) { // reset with nothing sent, or after a cut HEADERS
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    for (int round = 0; round < 16; ++round) {
+      const auto opened = fx.net.client.open_stream(vtr::quic::stream_kind::bidi);
+      CHECK_EQ(opened.has_value() ? -1 : round + (head ? 100 : 0), -1);
+      if (!opened)
+        break;
+      const stream_id id = *opened;
+      if (head) {
+        auto part = fx.headers(
+            id, {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}});
+        part.resize(part.size() / 2);
+        fx.send(id, part);
+        fx.settle(vtr::time::milliseconds(20));
+      }
+      (void)fx.net.client.reset_stream(id, h3::code(h3::error_code::request_cancelled));
+      fx.settle();
+      CHECK(!fx.server->closed());
+    }
+    const stream_id id = fx.get("/after");
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(fx.read_response(id).body, std::string("/after"));
+  }
+}
+
+TEST_CASE("http3 server: the peer's QPACK stream reset is H3_CLOSED_CRITICAL_STREAM") {
+  for (const bool encoder : {true, false}) {
+    for (const bool data : {false, true}) { // reset right after the type, or after data
+      fixture fx;
+      REQUIRE(fx.start());
+      const stream_id id = encoder ? fx.encoder_stream : fx.decoder_stream;
+      if (data && encoder) {
+        use_dynamic_table(fx);
+        fx.settle();
+      }
+      if (data && !encoder) {
+        fx.send(id, {std::byte{0x41}}); // a Stream Cancellation for stream 1: no state to clear
+        fx.settle();
+      }
+      REQUIRE(!fx.server->closed());
+      (void)fx.net.client.reset_stream(id, 0x101);
+      CHECK(closed_with(fx, h3::error_code::closed_critical_stream));
+    }
+  }
+}
+
+TEST_CASE("http3 server: MAX_PUSH_ID on a request stream is H3_FRAME_UNEXPECTED") {
+  fixture fx;
+  REQUIRE(fx.start());
+  echo_path(fx);
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(
+      id,
+      cat({fx.headers(
+               id, {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}}),
+           frame(h3::frame_type::max_push_id, varint(4))}),
+      true);
+  CHECK(closed_with(fx, h3::error_code::frame_unexpected));
+}
+
+TEST_CASE("http3 server: two Content-Length values are malformed though the body matches one") {
+  for (const bool first : {false, true}) { // the body as long as the second value, or the first
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id,
+            cat({fx.headers(id, {{":method", "POST"},
+                                 {":scheme", "https"},
+                                 {":authority", "x"},
+                                 {":path", "/"},
+                                 {"content-length", first ? "3" : "2"},
+                                 {"content-length", first ? "2" : "3"}}),
+                 frame(h3::frame_type::data, text("abc"))}),
+            true);
+    REQUIRE(fx.run([&] { return fx.reset_code.count(id) != 0 || fx.fin[id]; }));
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+    CHECK(fx.offered.empty());
+  }
+}
+
+TEST_CASE("http3 server: Content-Length or Host given twice with one value is one field") {
+  // The refusing side, values that differ, is in http3_connection_test's 4.2 and 4.3.1 table.
+  fixture fx;
+  REQUIRE(fx.start());
+  std::string body, host;
+  std::uint64_t length = 0;
+  fx.handler = [&](stream_id id) {
+    const auto* head = fx.server->request_head(id);
+    REQUIRE(head != nullptr);
+    body = as_text(fx.server->request_body(id));
+    length = head->content_length;
+    host = std::string(head->host);
+    CHECK(fx.server->respond(id, 204, {}, {}));
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id,
+          cat({fx.headers(id, {{":method", "POST"},
+                               {":scheme", "https"},
+                               {":path", "/"},
+                               {"host", "h"},
+                               {"host", "h"},
+                               {"content-length", "2"},
+                               {"content-length", "2"}}),
+               frame(h3::frame_type::data, text("ab"))}),
+          true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(body, std::string("ab"));
+  CHECK_EQ(length, 2u);
+  CHECK_EQ(host, std::string("h"));
+  CHECK_EQ(fx.server->statistics().stream_errors, 0u);
+}
+
+TEST_CASE("http3 server: a zero-length DATA frame is accepted and adds nothing") {
+  fixture fx;
+  REQUIRE(fx.start());
+  std::string body = "unset";
+  fx.handler = [&](stream_id id) {
+    body = as_text(fx.server->request_body(id));
+    CHECK(fx.server->respond(id, 204, {}, {}));
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(id,
+          cat({fx.headers(id, {{":method", "POST"},
+                               {":scheme", "https"},
+                               {":authority", "x"},
+                               {":path", "/"},
+                               {"content-length", "2"}}),
+               frame(h3::frame_type::data, {}), frame(h3::frame_type::data, text("ab")),
+               frame(h3::frame_type::data, {})}),
+          true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(body, std::string("ab"));
+  CHECK_EQ(fx.server->statistics().stream_errors, 0u);
+}
+
+TEST_CASE("http3 server: trailers straight after the head, or an empty trailer section, end "
+          "the request") {
+  for (const bool empty : {false, true}) {
+    fixture fx;
+    REQUIRE(fx.start());
+    std::size_t trailers = 99;
+    std::string checksum;
+    fx.handler = [&](stream_id id) {
+      const auto* head = fx.server->request_head(id);
+      REQUIRE(head != nullptr);
+      trailers = head->trailers().size();
+      for (const vtr::http::field& f : head->trailers())
+        if (f.name == "x-checksum")
+          checksum = std::string(f.value);
+      CHECK(fx.server->respond(id, 204, {}, {}));
+    };
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    const auto head = fx.headers(
+        id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}});
+    // An empty section is its prefix alone: Required Insert Count 0, Delta Base 0.
+    const auto tail = empty ? frame(h3::frame_type::headers, {std::byte{0}, std::byte{0}})
+                            : fx.headers(id, {{"x-checksum", "abc"}});
+    fx.send(id, cat({head, tail}), true);
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(trailers, empty ? 0u : 1u);
+    CHECK_EQ(checksum, std::string(empty ? "" : "abc"));
+    CHECK_EQ(fx.read_response(id).status, std::string("204"));
+  }
+}
+
+TEST_CASE("http3 server: DATA short of the Content-Length, then trailers, is H3_MESSAGE_ERROR") {
+  for (const char* sent : {"abc", "abcde"}) { // short, and the twin that matches
+    fixture fx;
+    REQUIRE(fx.start());
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id,
+            cat({fx.headers(id, {{":method", "POST"},
+                                 {":scheme", "https"},
+                                 {":authority", "x"},
+                                 {":path", "/"},
+                                 {"content-length", "5"}}),
+                 frame(h3::frame_type::data, text(sent)), fx.headers(id, {{"x-t", "1"}})}),
+            true);
+    REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) != 0; }));
+    if (std::string_view(sent).size() == 5) {
+      CHECK_EQ(fx.read_response(id).status, std::string("200"));
+      continue;
+    }
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+    CHECK(fx.offered.empty());
+  }
+}
+
+TEST_CASE("http3 server: a Content-Length in the trailers does not frame the body") {
+  fixture fx;
+  REQUIRE(fx.start());
+  std::string body, trailer;
+  fx.handler = [&](stream_id id) {
+    const auto* head = fx.server->request_head(id);
+    REQUIRE(head != nullptr);
+    body = as_text(fx.server->request_body(id));
+    for (const vtr::http::field& f : head->trailers())
+      if (f.name == "content-length")
+        trailer = std::string(f.value);
+    CHECK(fx.server->respond(id, 204, {}, {}));
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  fx.send(
+      id,
+      cat({fx.headers(
+               id,
+               {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}}),
+           frame(h3::frame_type::data, text("abc")), fx.headers(id, {{"content-length", "10"}})}),
+      true);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(body, std::string("abc"));
+  CHECK_EQ(trailer, std::string("10")); // kept as an ordinary trailer field
+  CHECK_EQ(fx.server->statistics().stream_errors, 0u);
+  CHECK_EQ(fx.read_response(id).status, std::string("204"));
+}
+
+TEST_CASE("http3 server: a head blocked on QPACK holds the DATA behind it, in order") {
+  fixture fx;
+  REQUIRE(fx.start());
+  use_dynamic_table(fx);
+  std::string body;
+  fx.handler = [&](stream_id id) {
+    body = as_text(fx.server->request_body(id));
+    CHECK(fx.server->respond(id, 204, {}, {}));
+  };
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  std::vector<std::byte> ins;
+  const auto sec = fx.section(id,
+                              {{":method", "POST"},
+                               {":scheme", "https"},
+                               {":authority", "blocked.example"},
+                               {":path", "/b"},
+                               {"content-length", "9"}},
+                              &ins);
+  REQUIRE(!ins.empty());
+  fx.send(id, cat({frame(h3::frame_type::headers, sec), frame(h3::frame_type::data, text("one")),
+                   frame(h3::frame_type::data, text("two"))}));
+  fx.settle();
+  fx.send(id, frame(h3::frame_type::data, text("333")), true);
+  fx.settle();
+  REQUIRE(fx.server->statistics().blocked == 1u);
+  CHECK(fx.offered.empty());
+  fx.send(fx.encoder_stream, ins);
+  REQUIRE(fx.run([&] { return fx.fin[id]; }));
+  CHECK_EQ(body, std::string("onetwo333"));
+  CHECK_EQ(fx.read_response(id).status, std::string("204"));
+}
+
+TEST_CASE("http3 server: a blocked request whose stream ended has its Content-Length checked "
+          "once decoded") {
+  for (const char* length : {"4", "3"}) { // wrong, and the twin that matches "abc"
+    fixture fx;
+    REQUIRE(fx.start());
+    use_dynamic_table(fx);
+    echo_path(fx);
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    std::vector<std::byte> ins;
+    const auto sec = fx.section(id,
+                                {{":method", "POST"},
+                                 {":scheme", "https"},
+                                 {":authority", "ended.example"},
+                                 {":path", "/e"},
+                                 {"content-length", length}},
+                                &ins);
+    REQUIRE(!ins.empty());
+    fx.send(id,
+            cat({frame(h3::frame_type::headers, sec), frame(h3::frame_type::data, text("abc"))}),
+            true);
+    fx.settle();
+    REQUIRE(fx.server->statistics().blocked == 1u);
+    fx.send(fx.encoder_stream, ins);
+    REQUIRE(fx.run([&] { return fx.fin[id] || fx.reset_code.count(id) != 0; }));
+    if (std::string_view(length) == "3") {
+      CHECK_EQ(fx.read_response(id).body, std::string("/e"));
+      continue;
+    }
+    CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
+    CHECK(fx.offered.empty());
+  }
+}
+
+TEST_CASE("http3 server: one insert unblocks several streams, each decoded and acknowledged") {
+  fixture fx;
+  REQUIRE(fx.start());
+  use_dynamic_table(fx);
+  echo_path(fx);
+  // Three sections referencing the same new entry: only the first writes instructions.
+  std::vector<std::byte> ins;
+  std::vector<stream_id> ids;
+  for (const char* path : {"/1", "/2", "/3"}) {
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    std::vector<std::byte> more;
+    const auto sec = fx.section(
+        id,
+        {{":method", "GET"}, {":scheme", "https"}, {":authority", "many.example"}, {":path", path}},
+        &more);
+    ins.insert(ins.end(), more.begin(), more.end());
+    fx.send(id, frame(h3::frame_type::headers, sec), true);
+    ids.push_back(id);
+  }
+  fx.settle();
+  REQUIRE(fx.server->statistics().blocked == 3u);
+  CHECK(fx.offered.empty());
+  fx.send(fx.encoder_stream, ins);
+  REQUIRE(fx.run([&] { return fx.fin[ids[0]] && fx.fin[ids[1]] && fx.fin[ids[2]]; }));
+  CHECK_EQ(fx.read_response(ids[1]).body, std::string("/2"));
+  // Each section is acknowledged: the client's encoder has none left outstanding.
+  REQUIRE(fx.run([&] {
+    const auto d = decoder_instructions(fx);
+    const auto used = fx.enc->on_decoder_stream(d);
+    return used && *used == d.size() && fx.enc->unacknowledged() == 0;
+  }));
+}
+
+TEST_CASE("http3 server: a cancelled section gets no Section Acknowledgment once its inserts "
+          "arrive") {
+  fixture fx;
+  REQUIRE(fx.start());
+  use_dynamic_table(fx);
+  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+  std::vector<std::byte> ins;
+  const auto sec = fx.section(
+      id,
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "gone.example"}, {":path", "/"}},
+      &ins);
+  fx.send(id, frame(h3::frame_type::headers, sec));
+  fx.settle();
+  REQUIRE(fx.server->statistics().blocked == 1u);
+  (void)fx.net.client.reset_stream(id, h3::code(h3::error_code::request_cancelled));
+  fx.settle();
+  fx.send(fx.encoder_stream, ins);
+  fx.settle();
+  // Stream Cancellation (01, the stream ID), then Insert Count Increment (00) for the
+  // inserts no section acknowledges; never a Section Acknowledgment (1, RFC 9204 4.4.1).
+  std::byte cancel[10];
+  const std::size_t len = qp::decoder::stream_cancellation(cancel, id);
+  const auto d = decoder_instructions(fx);
+  REQUIRE(d.size() > len);
+  CHECK(std::vector<std::byte>(d.begin(), d.begin() + static_cast<std::ptrdiff_t>(len)) ==
+        std::vector<std::byte>(cancel, cancel + len));
+  CHECK_EQ(static_cast<unsigned>(d[len]) & 0xc0u, 0x00u);
+  CHECK(!fx.server->closed());
+}
+
+TEST_CASE("http3 server: a second shutdown sends no second GOAWAY") {
+  fixture fx;
+  REQUIRE(fx.start());
+  fx.server->shutdown();
+  REQUIRE(fx.run([&] { return goaways_sent(fx) == 1; }));
+  fx.server->shutdown();
+  fx.settle();
+  CHECK_EQ(goaways_sent(fx), 1u);
+}

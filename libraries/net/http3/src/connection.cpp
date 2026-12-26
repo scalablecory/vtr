@@ -528,6 +528,10 @@ void server_connection::decoder_bytes(std::span<const std::byte> in) noexcept {
 }
 
 void server_connection::on_peer_reset(quic::stream_id id) noexcept {
+  // The reset read: QUIC frees the stream's receiving side only then, and gives its credit
+  // back to the peer (RFC 9000 4.6), whatever the record below does.
+  bool fin = false;
+  (void)quic_->read(id, {}, fin);
   stream_record* s = find(id);
   if (s == nullptr)
     return;
@@ -540,10 +544,15 @@ void server_connection::on_peer_reset(quic::stream_id id) noexcept {
     std::byte out[qpack::decoder::max_instruction_size];
     write_decoder_stream({out, qpack::decoder::stream_cancellation(out, id)});
   }
-  if (s->claimed)
+  if (s->claimed) {
     drop_claimed(*s);
-  else
-    remove(s);
+    return;
+  }
+  // An unclaimed request has no response begun: its sending side ends with the reset too, or
+  // QUIC never frees the stream (RFC 9114 4.1.1: H3_REQUEST_CANCELLED, the request dropped).
+  if (s->kind == stream_record::role::request)
+    (void)quic_->reset_stream(id, code(error_code::request_cancelled));
+  remove(s);
 }
 
 void server_connection::shutdown() noexcept {

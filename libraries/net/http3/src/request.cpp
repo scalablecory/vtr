@@ -287,8 +287,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
       return head_result::malformed; // unknown, repeated, :status or :protocol
     }
   }
-  if (!has_method || !detail::token(method) || !detail::visible(authority) ||
-      !detail::visible(path) || !detail::visible(scheme))
+  if (!has_method || !detail::token(method) || !detail::visible(path))
     return head_result::malformed;
   if (method == "CONNECT") {
     if (has_scheme || has_path || authority.empty()) // 4.4
@@ -296,6 +295,13 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
   } else if (!has_scheme || !has_path || path.empty()) {
     return head_result::malformed;
   }
+  // 4.3.1: :scheme and :authority as RFC 3986 writes them; for http and https no userinfo
+  // and a :path that is path-absolute, or "*" (RFC 9110 7.1: OPTIONS alone).
+  const bool web = scheme == "http" || scheme == "https";
+  if ((has_scheme && !detail::scheme_syntax(scheme)) || !detail::authority_syntax(authority) ||
+      (web && authority.find('@') != std::string_view::npos) ||
+      (path == "*" && method != "OPTIONS") || (web && path != "*" && path.front() != '/'))
+    return head_result::malformed;
   std::size_t count = 0, cookies = 0, cookie_bytes = 0;
   bool has_host = false;
   for (std::size_t i = at; i < lines.size(); ++i) {
@@ -303,7 +309,7 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     if (pseudo(x.name) || !detail::valid_name(x.name) || !detail::valid_value(x.value) ||
         detail::connection_specific(x.name))
       return head_result::malformed;
-    if (x.name == "te" && x.value != "trailers")
+    if (x.name == "te" && !detail::equal_any_case(x.value, "trailers")) // a token: any case
       return head_result::malformed;
     if (x.name == "content-length") {
       std::uint64_t v = 0;
@@ -328,9 +334,8 @@ server_connection::build_head(stream_record& s, std::span<const qpack::field_lin
     return head_result::malformed; // 8.3.1 of RFC 9113, as 4.3.1 here: they must agree
   // 4.3.1: a scheme whose authority is mandatory (http, https) names it by :authority or
   // Host, and whichever is present is not empty.
-  if (method != "CONNECT" && (scheme == "http" || scheme == "https") &&
-      ((!has_authority && !has_host) || (has_authority && authority.empty()) ||
-       (has_host && host.empty())))
+  if (web && ((!has_authority && !has_host) || (has_authority && authority.empty()) ||
+              (has_host && host.empty())))
     return head_result::malformed;
   // The joined Cookie, into the arena (the copy below copies the view's bytes again).
   if (cookies > 1) {
@@ -390,7 +395,8 @@ bool server_connection::keep_trailers(stream_record& s, std::span<const qpack::f
   std::size_t count = 0;
   for (const qpack::field_line& x : lines) {
     if (!detail::valid_name(x.name) || !detail::valid_value(x.value) ||
-        detail::connection_specific(x.name) || (x.name == "te" && x.value != "trailers")) {
+        detail::connection_specific(x.name) ||
+        (x.name == "te" && !detail::equal_any_case(x.value, "trailers"))) {
       stream_error(s, error_code::message_error);
       return false;
     }

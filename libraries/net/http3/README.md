@@ -188,10 +188,12 @@ answered, and nothing waits on memory.
 What each test checks is in `tests/README.md`.
 
 - `http3_frame_test` (4 cases): the frame reader at every cut, SETTINGS.
-- `http3_connection_test` (32 cases), `http3_steps_test` (12 cases) and
-  `http3_pulled_test` (11 cases), over quic's in-memory harness: streams, frames, every
-  4.2 and 4.3.1 refusal, QPACK both ways, responses whole and in steps, pulled bodies, the
-  heap refusing each take, a lossy link.
+- `http3_connection_test` (34 cases), `http3_streams_test` (21 cases), `http3_steps_test`
+  (12 cases) and `http3_pulled_test` (11 cases), over quic's in-memory harness: streams,
+  frames, every 4.2 and 4.3.1 refusal and its accepted edge, what other implementations'
+  suites send (frames cut at every octet, empty and over-long ones, streams reset or ended
+  before their type and their credit given back), QPACK both ways, responses whole and in
+  steps, pulled bodies, the heap refusing each take, a lossy link.
 - `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
   503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
   back-pressure and its timeout, resets, stop, a lossy link.

@@ -8,14 +8,31 @@ What each test checks; the README's Verification is the summary.
   written and applied once each with HTTP/2's reserved identifiers refused, one-integer
   payloads.
 - `http3_connection_test` (a scripted client): the streams and SETTINGS; GET, HEAD, 204
-  and POST bodies; Cookie crumbs; every 4.2 and 4.3.1 refusal, an http(s) request without
-  an authority among them, and Host standing for :authority; request trailers kept,
+  and POST bodies; Cookie crumbs; every 4.2 and 4.3.1 refusal (CR, NUL and whitespace at a
+  value's ends, empty and non-token names, Host twice, an empty :path, :scheme and
+  :authority outside RFC 3986's syntax, userinfo with https, an asterisk :path without
+  OPTIONS, a Content-Length twice or past 64 bits), an http(s) request without an
+  authority among them, and the accepted side of each (TE's trailers in any case, OPTIONS
+  *, an IP literal, a scheme's digits and "+-.", userinfo with another scheme, a
+  CONNECT), a percent-encoding cut by an exact-size authority's end, and Host standing for
+  :authority; request trailers kept,
   refused (4.2, 4.3), past the limit and with the heap refusing each take; frame order on
   request and control streams; stream types; critical streams closed; QPACK both ways with
   a blocked section, its limit, bad instructions, Insert Count Increment and Stream
   Cancellation; 413, 431, GOAWAY and abandon; the heap refusing each take in turn; ten
   requests over a lossy, reordering link at three seeds; `config::valid` and the
   constructor's panic.
+- `http3_streams_test` (the survey's rows,
+  `research/protocols/compliance/surveys/rfc9114.md`): SETTINGS, GOAWAY, MAX_PUSH_ID and a
+  stream type read an octet at a time; 2000 unknown SETTINGS pairs; one-integer frames
+  with no payload; streams ended, reset or refused before or at their type, and request
+  streams reset, each more often than the stream limit, their credit given back; the QPACK
+  streams reset; MAX_PUSH_ID on a request stream; zero-length DATA; trailers straight
+  after the head and an empty trailer section; DATA short of the Content-Length before
+  trailers; a Content-Length in the trailers; two Content-Lengths with one value, and two
+  values with a body matching either; a blocked head with DATA and the stream's end behind
+  it; one insert unblocking three streams; no Section Acknowledgment for a cancelled
+  section; a second shutdown.
 - `http3_steps_test`: a response in steps, lowercased, its declared length and a caller's
   never, HEAD, steps out of order, the heap refused, back-pressure, claimed requests and
   release; trailers after the DATA, none, after a response without content, and refused

@@ -49,6 +49,19 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   returns once every QUIC slot has ended. The known hazard "A stop sends no GOAWAY" is
   removed (`http3_server_stop_test`). The test client keeps the server's GOAWAY
   identifiers (`goaways`).
+- Fixed: a request head's :scheme and :authority are checked against RFC 3986's syntax,
+  an http or https :authority with userinfo and a :path that is neither path-absolute nor
+  "*" are malformed, and "*" is OPTIONS' alone (RFC 9114 4.3.1; RFC 9110 7.1); TE's
+  trailers is compared without case, in a head and in trailers (RFC 9110 10.1.4). Before,
+  these were checked only as visible ASCII, and "Trailers" was refused.
+- Fixed: a stream the peer resets is freed, so its credit goes back to the peer (RFC 9000
+  4.6): the reset is read, and an unclaimed request's sending side is reset in turn
+  (H3_REQUEST_CANCELLED). Before, a reset untyped unidirectional stream or request stream
+  was held until the connection's end, and a peer that reset as many as the stream limit
+  could open no more (`http3_streams_test`).
+- Added: `http3_streams_test`, the survey's rows other implementations' suites send. The
+  connection test's `echo_path` and `closed_with` moved to `tests/http3_fixture.hpp`, with
+  a `trickle` that sends a stream an octet at a time.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's
