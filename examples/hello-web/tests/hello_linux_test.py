@@ -205,35 +205,42 @@ def get(port, path, tls=None, field='Date', name='vtr.local', host='127.0.0.1', 
 # 0107 item 10), as hello_qemu_test.py's PAGE_NAMED checks the image's (change both). /fail
 # is a coroutine that awaits ship, a coroutine whose call to take() raises a vtr::failure,
 # which fail wraps in its own order_failed (std::throw_with_nested, decision 0107 item 8).
-# The page shows order_failed first, its awaited frames fail's (the application's), then
-# the router's through to the detached task that runs the connection (the platform's);
-# then the raise under "caused by": vtr::raise's frame first (the platform's), the
-# application's take() and ship() starred in their spans; after the machine frames, the
-# coroutine it left first, ship's, then one line for the awaited frames the trace above
-# holds too, and the legend. /fail/plain throws the application's own exception from a
-# plain function, fail_plain(), the first frame and the application's.
-APP = r'<span class="app">  #%s \* 0x[0-9a-f]+ %s</span>$'
-LEGEND = "</span>  (* the application's frames; the others are the platform's)\n"
+# The page's layout shades the application's calls, each with its place and source line. Its
+# text shows order_failed first, its awaited frames fail's (the application's), then the
+# router's through to the detached task that runs the connection (the platform's); then the
+# raise, the root cause: vtr::raise's frame first (the platform's), the application's take()
+# and ship() starred; after the machine frames, the coroutine it left first, ship's, then
+# one line for those the trace above holds too. /fail/plain throws the application's own
+# exception from a plain function, fail_plain(), the first frame and the application's.
+SHADED = (r'<div class="app"><b>%s\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b>'
+          r'<code>%s</code></div>\n')
+CALLED = r'^  #%s \* 0x[0-9a-f]+ %s at hello\.cpp:\d+\n       %s$'
+AWAITED = r'^  #\d+ \* 0x[0-9a-f]+ %s\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n'
+RAISED = r'vtr::raise&lt;vtr::state_conflict&gt;\(vtr::errc::out_of_range\);'
 FAIL_PAGES = [
     ('/fail', ('<title>500 Internal Server Error</title>',
+               '<h1>the order could not ship</h1>\n<p><b>order_failed</b> <i>thrown from</i> '
+               '<b>fail(...)</b> at <b>hello.cpp:',
                'exception: order_failed\nwhat: the order could not ship\n',
-               'caused by: vtr::state_conflict\ncode: out of range\nwhat: out of range\n',
-               re.compile(r'^<span class="platform">  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
+               'thrown while handling this, the root cause:\nexception: vtr::state_conflict\n'
+               'what: out of range\ncode: out of range\nthrown from: take(...) at hello.cpp:',
+               re.compile(SHADED % ('take', RAISED) + SHADED % ('ship', r'take\(db, 9\);') +
+                          r'<p class="by">awaited by</p>\n'
+                          r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '),
+               re.compile(r'^  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
                           r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
-               re.compile(r'^' + APP % ('1', r'take\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
-               re.compile(r'^' + APP % ('2', r'ship\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
-               re.compile(r'^' + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
+               re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
+               re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
+               re.compile(AWAITED % 'fail' +
                           r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body'
                           r'\(\.\.\.\) \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                           r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
-                          r'</span>caused by: vtr::state_conflict\n', re.M),
-               re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
-                          r'  \([1-9]\d* awaited frames as above\)\n'
-                          + re.escape(LEGEND), re.M))),
+                          r'\nthrown while handling this, the root cause:\n', re.M),
+               re.compile(AWAITED % 'ship' +
+                          r'  \(from here the same [1-9]\d* coroutines as above\)$', re.M))),
     ('/fail/plain', ('<title>500 Internal Server Error</title>', 'exception: oops',
-                     re.compile(r'^trace \(the throw first\):\n<span class="platform">'
-                                + APP % ('0', r'fail_plain\(\)\+0x[0-9a-f]+'), re.M),
-                     LEGEND)),
+                     "calls, the latest first (*: the application's own code):\n  #0 * 0x",
+                     re.compile(CALLED % ('0', r'fail_plain\(\)', r'throw oops\{\};'), re.M))),
 ]
 
 

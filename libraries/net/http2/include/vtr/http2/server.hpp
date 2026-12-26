@@ -149,10 +149,19 @@ struct server_config {
   // such deadline (a peer that sends a frame before each read_timeout keeps its request
   // open). The handler's own time, after END_STREAM, is not counted.
   time::duration request_timeout{};
+  // How long a response may wait for flow-control window (RFC 9113 5.2, 6.9: the peer's
+  // stream or connection window closed) with no DATA of it sent: past it the stream is reset
+  // (RST_STREAM CANCEL) and its buffers go back, counted in window_timeouts; a streaming
+  // handler still writing is stopped, its writes refused; the connection's other streams go
+  // on. Each DATA frame of the stream sent restarts it, so a response of any length whose
+  // window keeps reopening is never cut: a bound on a stall, not on the whole response
+  // (HTTP/1.1's write_timeout on one send). Zero: no such deadline (a client that never
+  // reopens a window, and sends a frame before each read_timeout, holds the response).
+  time::duration window_timeout{};
 
   // Refuses a protocol config that is not valid, a timeout or accept backoff that is not
-  // positive (a backoff of 0 would spin on a failing accept), a negative linger or
-  // request_timeout, and no
+  // positive (a backoff of 0 would spin on a failing accept), a negative linger,
+  // request_timeout or window_timeout, and no
   // request buffers (every request with a body would be refused). serve() returns at once
   // and a server_connection closes its stream at once (counted in invalid_config) when the
   // config is not valid. A server_connection whose handler's always_fields are not a
@@ -161,7 +170,7 @@ struct server_config {
     const time::duration zero{};
     return protocol.valid() && idle_timeout > zero && read_timeout > zero && write_timeout > zero &&
            linger >= zero && accept_backoff > zero && max_request_buffers > 0 &&
-           request_timeout >= zero;
+           request_timeout >= zero && window_timeout >= zero;
   }
 };
 
@@ -173,7 +182,7 @@ struct server_stats {
       too_large = 0,           // answered 431: fields over the limits
       arena_refusals = 0,      // answered 503: the request arena's memory refused
       body_too_large = 0,      // answered 413
-      no_response_buffer = 0,  // answered 503 without a body
+      no_response_buffer = 0,  // answered 503 without a body; a streamed one reset after its head
       oversized_heads = 0,     // fields too large or HTTP/2 cannot carry: 500 (trailers: reset)
       invalid_status = 0,      // handler statuses outside 200-599: answered 500
       timeouts = 0, accept_errors = 0, rejected_connections = 0;
@@ -194,6 +203,9 @@ struct server_stats {
   std::uint64_t parked = 0, parked_resets = 0;
   // Requests still arriving when server_config::request_timeout passed.
   std::uint64_t request_timeouts = 0;
+  // Streams reset because their response waited for window past
+  // server_config::window_timeout.
+  std::uint64_t window_timeouts = 0;
   std::uint64_t active = 0;
   http2::stats protocol; // every connection's core counts here
   // serve()'s failure path: each connection's end wakes an accept out of descriptors.
@@ -402,6 +414,10 @@ private:
     // When the request must have ended (server_config::request_timeout); zero: no deadline
     // (none configured, the request ended at its HEADERS, or it already passed).
     time::instant request_until{};
+    // When the response must have sent more DATA (server_config::window_timeout), set by
+    // arm_windows while it waits for window, cleared by each DATA frame of it sent
+    // (fill_output); zero: no deadline.
+    time::instant window_until{};
     bool request_done = false; // END_STREAM received
     bool answered = false;     // a response went out (an error answer, the rest dropped)
     bool sent = false;         // its response ended while its task still ran (tasked kinds)
@@ -600,8 +616,16 @@ private:
   // When a request's deadline has passed, ends each request whose deadline passed
   // (server_config::request_timeout's contract) and sets next_request_until_ to the earliest
   // left. A buffered one waits for room in out_ for its 408 (it is tried again after the
-  // flush).
+  // flush). A response's window deadline (window_until) that passed resets its stream
+  // (server_config::window_timeout's contract) first.
   [[gnu::cold, gnu::noinline]] void expire_requests() noexcept;
+  // Before the loop waits to read (nothing left that the windows let it send): starts the
+  // window deadline of each stream whose response still has bytes to send, and puts the
+  // earliest into next_request_until_. Called only with window_timeout set.
+  [[gnu::cold, gnu::noinline]] void arm_windows() noexcept;
+  // A response that waited for window past its deadline: its stream reset (CANCEL), a
+  // handler still writing it stopped, its buffers given back.
+  [[gnu::cold, gnu::noinline]] void window_expired(stream_ctx& c) noexcept;
   // Counts the conn_pool buffers held now into stats.buffers_peak (after each acquire).
   void note_buffers() noexcept;
   // The output buffer again after a read; false (counted in no_buffer) when the pool is dry.
@@ -621,8 +645,9 @@ private:
   Storage storage_{};
   connection* c_ = nullptr;
   vtr::lease in_, out_; // out_ is empty while a read waits
-  // The earliest request_until of the streams still arriving; zero when none has one. Set
-  // by on_request, recomputed by expire_requests.
+  // The earliest request_until of the streams still arriving, and window_until of the
+  // responses waiting for window; zero when none has one. Set by on_request and
+  // arm_windows, recomputed by expire_requests.
   time::instant next_request_until_{};
   slots ctx_;
   // The awaited kind's wake-up: the read to cancel when a handler ends, the loop to resume

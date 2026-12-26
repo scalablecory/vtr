@@ -8,6 +8,10 @@
   primary pool slots in images and destructor-managed bounded entries on Linux.
 - Amended (2026-12-21, phase 12g (b)): item 1 reaches the streaming kind's failures before
   its head too; they had kept the bare 500.
+- Amended (2026-12-25, phase 12q): item 3's page says first what was thrown and while
+  handling what, then the calls that led there, the application's with file, line and
+  source line; it goes on past one response buffer. Item 4 gets two switches at run time
+  (`shown`, `source_lines`) and a page compiled without source lines.
 - Date: 2026-12-14
 - Phase: 12d
 - Governs: `libraries/core/throw-trace/`, `libraries/core/core/`, `libraries/net/http/`,

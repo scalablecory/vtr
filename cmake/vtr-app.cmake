@@ -18,6 +18,8 @@
 # symbols exported (-rdynamic), so the page's trace names the program's own functions
 # (web_host::hosted_symbols: the table first, the exported symbols for the rest); a twin
 # test that shows them sets ENABLE_EXPORTS on its executable and calls vtr_trace_names.
+# After the names come the place of each call in the SOURCES and, unless the page is
+# web::error_page_without_source, the text of its line.
 # Without it the program has none of the capture, no table and exports nothing of its own.
 # EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
 # each build gets the event log's components (log and sync, the live log's feed; log-linux on

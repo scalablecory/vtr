@@ -36,6 +36,8 @@ browser engine to render it as a reader sees it.
   verifies). Version 10.2.1 on the development machine (2026-12-15). Licence: MIT.
 - **3. A headless browser renders the error page**: Playwright's
   `chrome-headless-shell` (in `~/.cache/ms-playwright`), else `firefox --headless`.
+  `tools/screenshots/error_pages.py`, which retakes that page's pictures alone, takes the
+  browser that `tools/browser/` finds: Edge under WSL, or Playwright's.
 - **4. Dev tools only**: none of them is run by a ctest test or linked into anything;
   `tools/tests/test_screenshots*.py` run on fixtures and skip the one case that needs an
   optimizer when none is installed.

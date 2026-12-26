@@ -4,6 +4,35 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: a server's stream error on a stream the peer opened whose response has not
+  ended (open, or half closed by the peer) spends `config::reset_budget` as the peer's own
+  reset does (MadeYouReset, CVE-2025-8671): a peer that makes us reset its requests is
+  ended with ENHANCE_YOUR_CALM past the budget, counted in `stats::rapid_resets`. A reset
+  on a stream already answered, a refused stream and a client's resets spend nothing.
+- Fixed: a request whose `:path` is "*" with a method other than OPTIONS, and one whose
+  `:authority` holds userinfo for http, https or CONNECT, are malformed, a stream error
+  (RFC 9113 8.3.1); both were accepted.
+Usage guide unchanged: the reset budget and the request checks are below what its
+examples and failure table show.
+- Tests: `http2_edges_test` (10 cases) for the survey rows other suites test, beside new
+  rows of `http2_connection_test`'s request and response tables and a PING-order case in
+  `http2_window_test`.
+- Added: `server_config::window_timeout`, a deadline for a response waiting for
+  flow-control window with no DATA of it sent, with no default (zero: none). Past it the
+  stream is reset (RST_STREAM CANCEL), a streaming handler still writing stopped, the
+  buffers given back, counted in `server_stats::window_timeouts`; each DATA frame sent
+  restarts it, so it bounds a stall and not a whole response. The web hosts set it to
+  HTTP/1.1's `write_timeout`; the usage guide's example sets it. Known hazards: "A
+  response held back by its stream's window has no deadline" removed; "No window deadline
+  unless one is configured" and "A slow reader of a response is bounded per window update
+  only" named.
+- Fixed: a streaming handler's write that finds no `resp_pool` buffer is answered at once
+  and counted in `server_stats::no_response_buffer`: 503 when the handler returns, if the
+  head has not gone out, else the stream reset (INTERNAL_ERROR) while the handler still
+  runs. Before, the stream was neither ended nor reset and the client waited for
+  `read_timeout`. Known hazard removed: "A streamed write that finds no response buffer is
+  not answered". The usage guide's failure table and its "Where it stands" follow.
+
 - The usage guide's station answers HEAD as GET without a body (RFC 9110 9.1), and its
   comments say what a write's false means on every server: the handler is shared with
   `http3`'s guide (`libraries/net/http3/examples/station.hpp`).

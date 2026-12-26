@@ -265,8 +265,9 @@ must preserve the production operation and completion rules it claims to model.
   `footprint.py report`), at the first build. A task touching web-host or another shared
   composition header diffs hello_minimal first, then hello_web when the change reaches an
   API `hello.cpp` uses. Name an image as a +0 target only after `nm` shows it does not
-  select what changes; when the feature is on by default, say how much hello_minimal may
-  grow, or that the worker measures it before the rest and asks. A change on the boot
+  select what changes, and name the items the +0 covers: a correctness fix in a path the
+  image runs (a body reader's RFC answer) grows it; when the feature is on by default, say
+  how much hello_minimal may grow, or that the worker measures it before the rest and asks. A change on the boot
   path (providers, the page heap) asks for the cost "measured and explained", not "+0 or
   near it".
 - Files the task will grow that sit at their ratchet entry (`tools/size/exceptions.json`,

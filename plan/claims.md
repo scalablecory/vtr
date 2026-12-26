@@ -233,11 +233,8 @@ Claude's reading, the protocol both leads follow:
   guides, hello-web's source and the README. The next free decision number is 0260.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
-  pages site"): `src/error_page.cpp` and its tests, what `README.md` and `USAGE.md` of `web`
-  say of it, the two pictures `error-page-fail*.png` of hello-web with their captions, and
-  the size table. Nothing else of `web`, no call changes, and the text version stays. It has
-  begun, since the owner asked for it by name; if you are in that file now, say so here and
-  the PC waits with the merge.
+  pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
+  `errors.hpp` and `throw-trace`'s line table.
 - **PC lead, the router's trie, in your `libraries/net/web`** (2026-12-25, the owner to the
   PC's lead: "ask a sub-agent to look at optimizing the trie implementation. i think it
   should treat it more as a string than a URL that it needs to split by path. i want it to

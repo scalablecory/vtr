@@ -74,15 +74,18 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   forms are `web-json`'s `vtr/web/time_json.hpp`.
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
-  standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
-  trace of its throw (throw-trace), then the coroutines that awaited the one it left,
-  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3); with symbols that
-  class frames (an image's), the application's frames starred and shaded and the
-  platform's muted, under a legend (item 10a); then each cause of a
-  `std::throw_with_nested` nest, up to three, under "caused by" with its own trace, the
-  outer frames it shares with the trace above said in one line (item 8). Opt-in: without
-  one nothing of it is linked; a program that passes one links throw-trace's capture
-  (`vtr_app(... TRACES)`), or fails to link.
+  standard 500 page (HTML or text by Accept, escaped). It says first what was thrown, and
+  within that what it was thrown while handling, up to three causes of a
+  `std::throw_with_nested` nest with the root cause named (decision 0107 item 8); then,
+  for each exception, the calls that led to it and the coroutines that awaited the one it
+  left (throw-trace, items 1 to 3), those of the first thrown first, what two share said
+  once. With symbols that class frames, the application's calls are shaded, each with its
+  file, line and source line, and the platform's are folded (item 10a). At the end is all
+  of it as text with addresses, the application's calls starred, which is also the answer
+  to a client that asks for text. Opt-in: without one nothing of it is linked; a program
+  that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
+  Its `shown` and `source_lines` switch the page and the source lines at run time;
+  `basic_error_page_without_source` is the page in a program that holds no source line.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -228,10 +231,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `frame_origin`,
-  `no_symbols`, `basic_error_page`.
-- `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
-  when the symbols describe their image, the trace and its awaited frames, each frame's
-  class when the symbols give one, the causes with the frames they share elided).
+  `no_symbols`, `basic_error_page`, `basic_error_page_without_source`.
+- `src/error_page.cpp`: the default error page: the layout and its style, the text (which
+  the layout has at its end), escaping, the `image:` line when the symbols describe their
+  image, each call's class, place and source line when they give them, the causes, the
+  calls that two traces share said once.
 
 ## Ownership, cancellation, allocation
 
@@ -394,7 +398,7 @@ Each test and what it covers is in [`tests/README.md`](tests/README.md).
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
-  `web_h2_test`); error pages (27 cases of `web_error_test`); fetching by name.
+  `web_h2_test`); error pages (36 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.

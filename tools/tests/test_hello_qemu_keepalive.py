@@ -15,26 +15,38 @@ hello = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(hello)
 CONNECTION = hello.http.client.HTTPConnection
 IMAGE = 'image: build ' + 'a' * 40 + ' at 0x' + '0' * 16 + '\n'
+RAISED = 'vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);'
+CALLS = "calls, the latest first (*: the application's own code):\n"
+# A page as short as the checks allow, each of their fragments in it once.
 PAGES = {
-    '/fail': ('<title>500 Internal Server Error</title><style>\n' + IMAGE +
+    '/fail': ('<title>500 Internal Server Error</title>\n'
+              '<h1>the order could not ship</h1>\n<p><b>order_failed</b> <i>thrown from</i> '
+              '<b>fail(...)</b> at <b>hello.cpp:4</b></p>\n'
+              '<section><p>It was thrown while handling this, the root cause:</p>\n'
+              '<h2>out of range</h2>\n<p><b>vtr::state_conflict</b> <i>thrown from</i> '
+              '<b>take(...)</b> at <b>hello.cpp:1</b></p></section>\n'
+              '<div class="app"><b>take(...)</b> at <b>hello.cpp:1</b><code>' + RAISED +
+              '</code></div>\n'
+              '<div class="app"><b>ship(...)</b> at <b>hello.cpp:2</b><code>take(db, 9);</code>'
+              '</div>\n<p class="by">awaited by</p>\n'
+              '<div class="app"><b>fail(...)</b>, which begins at <b>hello.cpp:3</b></div>\n'
+              '<details><summary>2 platform coroutines</summary>\n'
               'exception: order_failed\nwhat: the order could not ship\n'
-              'trace (the throw first):\n<span class="platform">'
-              '  #0 0x1 vtr::raise&lt;...&gt;(...)+0x1\n'
-              '<span class="app">  #1 * 0x2 take(...)+0x1</span>\n'
-              '<span class="app">  #2 * 0x3 ship(...)+0x1</span>\n'
-              '<span class="app">  #3 * 0x4 fail(...) (awaited)</span>\n'
+              'thrown from: fail(...) at hello.cpp:4\n' + IMAGE +
+              '  #3 * 0x4 fail(...), which begins at hello.cpp:3 (awaited)\n'
               '  #4 0x5 vtr::web::router&lt;...&gt;::pull_body(...) (awaited)\n'
               '  #5 0x6 vtr::detail::run_detached(...) (awaited)\n'
-              '</span>caused by: vtr::state_conflict\ncode: out of range\n'
-              'what: out of range\ntrace (the throw first):\n<span class="platform">\n'
-              '<span class="app">  #3 * 0x4 ship(...) (awaited)</span>\n'
-              '  (3 awaited frames as above)\n'
-              "</span>  (* the application's frames; the others are the platform's)\n"),
-    '/fail/plain': ('<title>500 Internal Server Error</title><style>\n' + IMAGE +
-                    'exception: oops\nwhat: &lt;oops&gt; &amp; &quot;why&quot;\n'
-                    'trace (the throw first):\n<span class="platform">'
-                    '<span class="app">  #0 * 0x1 fail_plain()+0x1</span>\n'
-                    "</span>  (* the application's frames; the others are the platform's)\n"),
+              '\nthrown while handling this, the root cause:\nexception: vtr::state_conflict\n'
+              'what: out of range\ncode: out of range\nthrown from: take(...) at hello.cpp:1\n' +
+              CALLS + '  #0 0x1 vtr::raise&lt;...&gt;(...)+0x1\n'
+              '  #1 * 0x2 take(...) at hello.cpp:1\n       ' + RAISED + '\n'
+              '  #2 * 0x3 ship(...) at hello.cpp:2\n       take(db, 9);\n'
+              '  #3 * 0x4 ship(...), which begins at hello.cpp:5 (awaited)\n'
+              '  (from here the same 3 coroutines as above)\n'),
+    '/fail/plain': ('<title>500 Internal Server Error</title>\n'
+                    '<h1>&lt;oops&gt; &amp; &quot;why&quot;</h1>\n<p><b>oops</b> </p>\n' + IMAGE +
+                    'exception: oops\nwhat: &lt;oops&gt; &amp; &quot;why&quot;\n' + CALLS +
+                    '  #0 * 0x1 fail_plain() at hello.cpp:6\n       throw oops{};\n'),
 }
 
 
