@@ -70,7 +70,8 @@ until the controller completes it. Each send has a deadline (`tx_limit`, as CDC-
 it the slot's own cancel source cancels the transfer, and the slot and its lease come back
 only at the transfer's terminal completion. Cancelling a receive cancels its transfer.
 Destroying the coroutine that waits for one panics, where `io::packet_device`'s contract
-lets it be abandoned: cancel it, then await it.
+lets it be abandoned: cancel it, then await it. Destroying the device before `idle()`
+panics too.
 `stop()` (and a disconnect, and `detach()`) refuses new sends and receives (below) and
 cancels every transfer of the device's (`run()`'s read and its register requests too);
 each completes, and returns its lease, when the host completes it, after which `idle()` is

@@ -5,7 +5,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - Fixed: a coroutine destroyed while its request ran left the controller with the address
-  of freed memory, which the completion then resumed. It panics now.
+  of freed memory, which the completion then resumed. It panics now, and so does a card
+  destroyed while a request of it runs.
   Usage guide unchanged: no call of it changes.
 - New: `find_medium()` of `card` and of `high_speed_card`, another name for `init()`, by
   which a `fat::drive` looks for the card (decision 0245). Without it a drive says that no

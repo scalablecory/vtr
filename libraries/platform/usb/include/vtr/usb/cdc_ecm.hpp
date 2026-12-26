@@ -66,6 +66,7 @@
 #include <optional>
 #include <span>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
@@ -158,6 +159,11 @@ public:
   }
   ecm_device(const ecm_device&) = delete;
   ecm_device& operator=(const ecm_device&) = delete;
+  // Not before every receive, send and run() has ended: detach() ends them, stop the rest.
+  ~ecm_device() {
+    if (in_flight() != 0) [[unlikely]]
+      vtr::panic("usb: an ECM device was destroyed while a transfer ran (await detach() first)");
+  }
 
   // Brings up function `f` of enumerated device `d` (which, like this object, stays where
   // it is while the device runs). `scratch`: at least 256 bytes, for the string

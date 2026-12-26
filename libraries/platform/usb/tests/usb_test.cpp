@@ -334,6 +334,21 @@ TEST_CASE("usb: destroying a coroutine panics while its ECM receive runs, not be
   }
 }
 
+TEST_CASE("usb: destroying an ECM device panics while its receive runs") {
+  ecm_fixture f;
+  REQUIRE(f.ok);
+  io::completion<std::size_t> r{};
+  io::testing::caught thrown;
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    auto waiting = io::testing::receive_caught(f.e, f.b.pool.try_acquire(), &r, &thrown);
+    waiting.handle().resume();
+    std::destroy_at(&f.e);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("usb: an ECM device was destroyed while a transfer ran"));
+}
+
 TEST_CASE("usb: transfers wait for a free channel and cancel while waiting or running") {
   bench b({}, 1);
   b.hc.set_port_reset(true);
@@ -891,6 +906,21 @@ TEST_CASE("usb: a hub powers its ports and a device behind it enumerates") {
   CHECK(!x.hm.port_[2].c_connection); // and the connection change before the reset
   // Power-on (10 x 2 ms) and the device's 100 ms were waited for.
   CHECK(x.b.w.now() - t0 >= time::milliseconds(120));
+}
+
+TEST_CASE("usb: destroying a hub panics while a request of it runs") {
+  hub_bench x;
+  io::result<void> r = std::unexpected(io::error::closed);
+  REQUIRE(x.b.run(hub_up(x, r)));
+  REQUIRE(r.has_value());
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    auto asking = x.h.port_status(1, {});
+    asking.handle().resume();
+    std::destroy_at(&x.h);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("usb: a hub was destroyed while a request ran"));
 }
 
 TEST_CASE("usb: ECM behind a hub passes the packet contract's transmit and receive") {

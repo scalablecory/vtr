@@ -42,7 +42,7 @@
    "vtr::usb::msc::disk<>::start": 192,
    "vtr::usb::msc::disk<>::status": 384,
    "vtr::usb::msc::disk<>::sync": 1792,
-   "vtr::usb::msc::disk<>::write": 3584
+   "vtr::usb::msc::disk<>::write": 3712
   }
  }
 }

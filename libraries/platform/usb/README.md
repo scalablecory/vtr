@@ -168,7 +168,9 @@ it; the completion still comes, with `canceled`, once the controller no longer t
 buffer (cancellation is not reclamation). A coroutine that is destroyed while its transfer
 runs panics, a read of a stick and an ECM receive included: cancel it, then await it. The
 contract of `io::packet_device` lets such a receive be abandoned, with the buffer kept
-until the device is done with it; the ECM driver does not do that. Cancel callbacks only
+until the device is done with it; the ECM driver does not do that. An ECM device, a stick,
+a disk, a keyboard or a hub destroyed while a request of it runs panics too. A transfer
+begun after `shutdown()` needs one more `poll()` to complete. Cancel callbacks only
 mark the transfer; completions are delivered from `poll()`, never from inside `submit` or
 a cancel callback. A transfer that failed keeps its pipe until its completion has run, so
 the driver can cancel what waits behind it before any of that starts;
@@ -499,17 +501,17 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (51 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (52 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (12 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
-of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and `kernel_guides_note_qemu`
-(`platforms/aarch64-kernel`) type on the two for a Pi. The cases of each test, and which
-mutation spec is its, are in `tests/README.md`.
+of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
+`kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases
+of each test, and which mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

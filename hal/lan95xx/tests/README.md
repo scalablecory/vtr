@@ -16,7 +16,7 @@ the function model (`vtr/lan95xx/testing/sim_lan95xx.hpp`):
   reads, stalled register requests, half duplex, no cable;
 - the packet contract at 64- and 512-byte packets;
 - a coroutine destroyed before, during and after its receive, which panics during it
-  alone;
+  alone, and the device destroyed during one, which panics;
 - RX framing: FCS and status trimmed, error summary, runts, lengths the transfer does not
   hold, trailing bytes, transfers that fill the request, a device that sends no
   zero-length packet;

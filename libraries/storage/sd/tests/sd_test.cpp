@@ -17,6 +17,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <memory>
 #include <vector>
 
 using namespace vtr;
@@ -470,6 +471,20 @@ TEST_CASE("sd: destroying a coroutine panics while its request runs, not before 
     CHECK_EQ(aborted, when == given_up::running);
     CHECK_EQ(text.contains("sd: a coroutine was destroyed while its request ran"), aborted);
   }
+}
+
+TEST_CASE("sd: destroying a card panics while a request of it runs") {
+  fixture f;
+  REQUIRE(f.up);
+  f.host.hang = true;
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    auto waiting = f.card.init({});
+    waiting.handle().resume();
+    std::destroy_at(&f.card);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("sd: a card was destroyed while a request ran"));
 }
 
 TEST_CASE("sd: a second request while one runs is refused with no_buffer_space") {

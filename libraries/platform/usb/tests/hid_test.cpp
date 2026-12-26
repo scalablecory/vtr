@@ -1,13 +1,16 @@
 // usb::hid::keyboard over the simulated host with the boot keyboard model
 // (vtr/usb/testing/sim_keyboard.hpp): discovery, reports to events, refused requests, halted
 // endpoints and cancellation.
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <string>
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/enumerate.hpp>
 #include <vtr/usb/hid_keyboard.hpp>
@@ -322,6 +325,20 @@ TEST_CASE("hid: a halted endpoint is cleared and the keyboard reads on") {
   CHECK_EQ(f.kbd.stats().halts, 1u);
   CHECK_EQ(f.hc.toggle_mismatches, 0u); // DATA0 on both sides after the clear
   CHECK_EQ(f.typed(), "gh");
+}
+
+TEST_CASE("hid: destroying a keyboard panics while run() reads it") {
+  fixture f;
+  REQUIRE(f.started.has_value());
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    auto reading = fixture::run_kbd(f.kbd, {});
+    reading.handle().resume();
+    f.hc.poll();
+    std::destroy_at(&f.kbd);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("usb: a keyboard was destroyed while run() read it"));
 }
 
 TEST_CASE("hid: an endpoint of more than 64 bytes is not taken") {

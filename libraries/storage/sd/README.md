@@ -63,8 +63,8 @@ the blocks that did arrive trimmed off. Cancellation asks the controller to stop
 request (it completes with `canceled` once the controller let go of the buffer), then
 the card is brought back to the transfer state with CMD13 and CMD12. Destroying the
 coroutine that waits for a request panics while the request runs, since the controller
-still has its address: cancel it, then await it. Nothing but the
-coroutine frames is allocated.
+still has its address: cancel it, then await it. So does destroying the card then. Nothing
+but the coroutine frames is allocated.
 
 ### Errors
 

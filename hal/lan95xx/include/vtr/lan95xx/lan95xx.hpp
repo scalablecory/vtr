@@ -181,6 +181,11 @@ public:
   }
   device(const device&) = delete;
   device& operator=(const device&) = delete;
+  // Not before idle(): after stop() or detach().
+  ~device() {
+    if (!idle()) [[unlikely]]
+      vtr::panic("lan95xx: a device was destroyed while a transfer ran (await detach() first)");
+  }
 
   // Brings up function `f` of enumerated device `d` (which, like this object, stays where
   // it is while the device runs). `scratch`: at least 64 bytes, kept for the register

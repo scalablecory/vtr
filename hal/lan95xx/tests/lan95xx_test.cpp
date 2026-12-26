@@ -115,6 +115,7 @@ struct fixture {
 
   // packet contract
   using device_type = nic_t;
+  static constexpr bool refuses_abandoned_receive = true;
   nic_t& device() { return nic; }
   std::size_t buffers_free() const noexcept { return pool.available(); }
   // The adapter is unplugged: its transfers fail with not_connected from now on.
@@ -848,6 +849,21 @@ TEST_CASE("lan95xx: destroying a coroutine panics while its receive runs, not be
     CHECK_EQ(aborted, when == given_up::running);
     CHECK_EQ(text.contains("usb: a coroutine was destroyed while its transfer ran"), aborted);
   }
+}
+
+TEST_CASE("lan95xx: destroying the device panics while its receive runs") {
+  fixture f;
+  REQUIRE(f.ok);
+  io::completion<std::size_t> out{};
+  io::testing::caught thrown;
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    auto waiting = io::testing::receive_caught(f.nic, f.pool.try_acquire(), &out, &thrown);
+    waiting.handle().resume();
+    std::destroy_at(&f.nic);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("lan95xx: a device was destroyed while a transfer ran"));
 }
 
 // --- link ----------------------------------------------------------------------------------
