@@ -178,14 +178,16 @@ On the Windows PC (`uname -r` says `microsoft`):
   main brings new guide and page rules. After each commit that changes a library, run
   `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
-  Gate netstack alone: its three presets take about 9 minutes, so with other components
-  the gate passes the 20-minute tier. Gate quic alone too: its interop cases take about 11
-  minutes of linux-gcc's step, the whole gate about 20. A retake of screenshots or a GIF
-  that you will commit comes after trial frames read with `screen_text` show what the item
-  claims, and after every item of the batch that draws into the pictures (a page, a status
-  bar, a caption's subject, a source file whose line numbers they show): a retake taken
-  earlier is taken again. The pictures' readers
-  are the showcase, the root README, `readme_image.py` and the website
+  Gate netstack and quic each alone, and price every gate first with
+  `tools/ci/cost.py estimate`: netstack took 21 minutes (a cold linux-asan build 6 of
+  them; keep linux-asan built in the background while developing), quic 23 (its interop
+  cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
+  writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
+  gate. A retake of screenshots or a GIF that you will commit comes after trial frames
+  read with `screen_text` show what the item claims, and after every item of the batch
+  that draws into the pictures (a page, a status bar, a caption's subject, a source file
+  whose line numbers they show): a retake taken earlier is taken again. The pictures'
+  readers are the showcase, the root README, `readme_image.py` and the website
   (`examples/website`'s `make_site.py`, its `lines.toml` rows and caption checks): a
   retake updates and tests each. Before the first trial, a GIF's byte budget is worked out
   from the last GIF's bytes per frame and the frames the run needs. After changing a
