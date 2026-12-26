@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The guide's first program holds back a note of the reader's own recording. The steady
+  tone that it had is `examples/band_steady.cpp`, under "Testing your program".
 - `describe(error)`: each error in words, for the person who runs the program.
 - `workspace<Channels, Groups>`: the storage of a band in one object (decision 0247 item
   19). `bind` takes it as it takes a `workspace_view`.

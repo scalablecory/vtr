@@ -67,3 +67,9 @@ A ring-drop warning in an image's console ("dropped N records on core") is a fau
 explain, not a timing condition, even when main's console shows it too: it means every
 sink lost records. A test fix that waits for a log line to arrive goes to the lead as a
 design question before it is committed.
+
+A new event-log record per request or per connection states which outputs show it (the
+console, `/log`, the display) and how many console lines it adds per request; the same
+measure applies to every record the batch adds or declines. A test that needs a
+display-only record reads it from `/log` or the display, not the console: a console check
+asserts that the console's reader should see the line.

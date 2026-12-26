@@ -5,7 +5,8 @@
 //
 //   op = lookup_started(name, type)             a lookup begins (decision 0244: an
 //                                               operation; `op`, the token it returns, is
-//                                               kept until its end, the next line)
+//                                               kept until its end, the next line); a
+//                                               get's lookup adds its cause (dns_hook)
 //   answered(op, name, type, answer)            a lookup's answer (dns::result)
 //   op = handshake_started(peer)                a TLS handshake begins
 //   handshake(op, server_name, alpn)            a TLS handshake that completed
@@ -308,17 +309,25 @@ inline constexpr bool reports_events = requires(const Reports& reports) { report
 
 // The fetcher's resolver's report (the header comment): unset, nothing is reported.
 // A lookup's operation crosses it as the token's parts (operation_parts), which the lookup
-// keeps from lookup_started to answered.
+// keeps from lookup_started to answered. A lookup a get asks for carries the get's
+// operation (`parent`, a web::cause the connector passed on: dns::connector's context), the
+// lookup's parent in the log; one without has parent 0, no parent.
 struct dns_hook {
   void* context = nullptr;
-  operation_parts (*started_fn)(void* context, const char* name,
-                                std::uint16_t type) noexcept = nullptr;
+  operation_parts (*started_fn)(void* context, const char* name, std::uint16_t type,
+                                std::uint32_t parent) noexcept = nullptr;
   void (*answered_fn)(void* context, const operation_parts& op, const char* name,
                       std::uint16_t type, const dns::result& answer) noexcept = nullptr;
 
   [[nodiscard]] operation_parts lookup_started(const char* name,
                                                std::uint16_t type) const noexcept {
-    return started_fn != nullptr ? started_fn(context, name, type) : operation_parts{};
+    return started_fn != nullptr ? started_fn(context, name, type, 0) : operation_parts{};
+  }
+  // `Cause` is web::cause (a template, so this header does not include web's).
+  template <class Cause>
+  [[nodiscard]] operation_parts lookup_started(const char* name, std::uint16_t type,
+                                               Cause parent) const noexcept {
+    return started_fn != nullptr ? started_fn(context, name, type, parent.id) : operation_parts{};
   }
   void answered(const operation_parts& op, const char* name, std::uint16_t type,
                 const dns::result& answer) const noexcept {
@@ -330,8 +339,8 @@ struct dns_hook {
   template <class Events>
   static dns_hook to(Events& events) noexcept {
     return {&events,
-            [](void* self, const char* name, std::uint16_t type) noexcept {
-              return static_cast<Events*>(self)->lookup_parts(name, type);
+            [](void* self, const char* name, std::uint16_t type, std::uint32_t parent) noexcept {
+              return static_cast<Events*>(self)->lookup_parts(name, type, parent);
             },
             [](void* self, const operation_parts& op, const char* name, std::uint16_t type,
                const dns::result& answer) noexcept {

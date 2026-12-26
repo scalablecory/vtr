@@ -275,7 +275,9 @@ must preserve the production operation and completion rules it claims to model.
   and explained", not "+0 or near it".
 - For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
   the wire must not change for the observer; any per-write state behind a static knob
-  (pay-for-use); and which libraries outside the batch's list it may change for it.
+  (pay-for-use); and which libraries outside the batch's list it may change for it. A
+  brief that adds event-log records names each record's readers (console, `/log`,
+  display).
 - Files the task will grow that sit at their ratchet entry (`tools/size/exceptions.json`,
   `tools/lint/ratchet.json` `header-bodies`): "split first, as a move". A split brief
   names the linux-gcc executables to compare as well as the clang images

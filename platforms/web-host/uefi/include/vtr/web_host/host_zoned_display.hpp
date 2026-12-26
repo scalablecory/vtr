@@ -105,6 +105,10 @@ public:
   }
   // Whether open found a display.
   [[nodiscard]] bool opened() const noexcept { return sink_ != nullptr; }
+  // The paint task's counters (/metrics' display), or null without a display.
+  [[nodiscard]] const canvas::zoned_stats* stats() const noexcept {
+    return sink_ != nullptr ? &sink_->stats() : nullptr;
+  }
   // The columns to format the status line in (with a display): the bar's, and room for the
   // requests' count, which without_requests then takes out.
   [[nodiscard]] std::uint32_t columns() const noexcept {

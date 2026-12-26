@@ -10,5 +10,8 @@
  {"file": "tools/netns/example_net.py", "from": "        if not said:", "to": "        if False:", "why": "a program that ended is waited for in vain", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
  {"file": "tools/netns/example_net.py", "from": "            wait_until(lambda name=name: _flags(name) & IFF_RUNNING, name + ' does not run')", "to": "            _flags(name)", "why": "what Linux sends before the device runs is lost", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
  {"file": "tools/netns/example_net.py", "from": "        if time.monotonic() > end:", "to": "        if time.monotonic() > end + 3600:", "why": "a wait has no end", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
- {"file": "tools/netns/example_net.py", "from": "        program.kill()", "to": "        program.poll()", "why": "a program outlives its driver", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"}
+ {"file": "tools/netns/example_net.py", "from": "        program.kill()", "to": "        program.poll()", "why": "a program outlives its driver", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
+ {"file": "tools/netns/example_net.py", "from": "    if not sudo:", "to": "    if True:", "why": "a reader's own network has no line that makes one", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
+ {"file": "tools/netns/example_net.py", "from": "line.startswith(('ip ', './'))", "to": "line.startswith('ip ')", "why": "the example needs root for its device", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"},
+ {"file": "tools/netns/example_net.py", "from": "netns.reexec_in_netns(mount=sudo)", "to": "netns.reexec_in_netns(mount=False)", "why": "Avahi's daemon needs a /run of its own", "cmd": "python3 -m unittest -q -f tools/tests/test_example_net.py"}
 ]

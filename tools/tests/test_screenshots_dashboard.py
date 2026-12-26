@@ -318,6 +318,17 @@ class DashboardTest(unittest.TestCase):
                                'c.test', 'bars[2].map(b => b.row)')
         self.assertEqual(rows, [0, 1, 0])
 
+    def test_an_ended_requests_acknowledgment_is_a_tick_in_its_lane_at_its_time(self):
+        # The acknowledgment comes after the end (event_log.hpp's request_acked); another
+        # progress of an operation the panel does not hold draws nothing.
+        ticks = self.operations(('info +3.000 I http > #41 GET / HTTP/1.1',
+                                 'info +3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
+                                 'info +3.090 I http ~ #41 acked at 90.000 ms',
+                                 'info +3.100 I http ~ #44 sending 200',
+                                 'info +3.200 I mdns vtr.local announced'),
+                                'announced', 'bars[0].filter(b => b.tick).map(b => b.s)')
+        self.assertEqual(ticks, [3.09])
+
     def test_bars_keep_their_place_when_the_times_go_from_uptime_to_utc(self):
         # A lookup started at uptime 3 s ends at 10:20:30.50 UTC (NTP synchronized between):
         # its bar is as long as the time the page saw pass, not ten hours, and a lookup

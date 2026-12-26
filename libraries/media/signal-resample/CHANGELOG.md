@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The usage guide begins with a WAV file that the reader names, written at another rate
+  (`examples/resample_file.cpp`).
 - `resampler` takes a row of its table as it is where a frame's place is that row's own, as
   every place is between two rates of which one is 2, 4 or 8 times the other: a third fewer
   instructions from 192,000 to 48,000.

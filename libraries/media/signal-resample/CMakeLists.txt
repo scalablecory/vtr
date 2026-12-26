@@ -10,8 +10,10 @@ vtr_fuzz(NAME signal_resample_fuzz SOURCES fuzz/signal_resample_fuzz.cpp DEPS si
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME signal_resample_bench SOURCES benchmarks/signal_resample_bench.cpp
   DEPS signal-resample)
-vtr_example(NAME resample_first SOURCES examples/resample_first.cpp DEPS signal-resample
-  OUTPUT examples/resample_first.out FOOTPRINT signal-resample)
+vtr_example(NAME resample_file SOURCES examples/resample_file.cpp DEPS signal-resample wav
+  OUTPUT examples/resample_file.out DRIVER examples/resample_file.py)
+vtr_example(NAME resample_whistle SOURCES examples/resample_whistle.cpp DEPS signal-resample
+  OUTPUT examples/resample_whistle.out FOOTPRINT signal-resample)
 vtr_example(NAME resample_card SOURCES examples/resample_card.cpp DEPS signal-resample
   OUTPUT examples/resample_card.out)
 vtr_example(NAME resample_picture SOURCES examples/resample_picture.cpp DEPS signal-resample

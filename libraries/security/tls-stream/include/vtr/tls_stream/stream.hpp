@@ -87,6 +87,20 @@
 // Frames: the state's coroutines (read, write, handshake, the pump) take their frames
 // from `Frames` (decision 0040); the pump's starter frame from the default pool.
 // One read and one write may be in flight at once, as on any byte_stream.
+//
+// The pump's hook (`Hook`, no_pump_hook by default, which costs no byte, call or branch):
+// an observer that wants to know when written plaintext has gone to the transport (an
+// event log ending a request when its response's last byte is on the wire) is told of two
+// things: `sealed(n, queued)` after the pump seals `n` more bytes of `plain` into records,
+// which end at byte `queued` of `out`, and `written(taken)` after each transport write the
+// pump makes returns, having taken `taken` bytes from the front of `out`. Counting what
+// was taken, the hook places each seal's last byte in the transport's byte stream: the
+// written plaintext up to a seal's end is in the transport once the bytes taken reach
+// that place (plaintext written and not yet sealed is held_plaintext()). A seal covers what
+// `plain` held then, so a byte's place is the end of its seal's records, never before it.
+// Other bytes queued in `out` (a KeyUpdate, an alert) count as taken bytes too. The hook
+// is called on the pump's coroutine, between its transport writes; it must not throw,
+// resume a coroutine or destroy the state.
 #pragma once
 
 #include <algorithm>
@@ -130,7 +144,17 @@ struct stream_buffers {
   std::span<std::byte> plain;
 };
 
-template <stream_connection Conn, io::converted_stream Inner, class Frames>
+// The pump's hook that observes nothing (the file comment, "The pump's hook").
+struct no_pump_hook {};
+
+// What a pump hook offers (the file comment): told of each seal and each transport write.
+template <class H>
+concept pump_hook = std::same_as<H, no_pump_hook> || requires(H& hook, std::size_t n) {
+  { hook.sealed(n, n) } noexcept;
+  { hook.written(n) } noexcept;
+};
+
+template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
 class stream_state;
 
 namespace detail {
@@ -262,10 +286,10 @@ inline void wake(std::coroutine_handle<>& slot) noexcept {
 
 // The byte_stream: a handle to a stream_state. Its operations are the state's (below).
 template <stream_connection Conn, io::converted_stream Inner,
-          class Frames = vtr::alloc::default_pool>
+          class Frames = vtr::alloc::default_pool, pump_hook Hook = no_pump_hook>
 class stream {
 public:
-  using state_type = stream_state<Conn, Inner, Frames>;
+  using state_type = stream_state<Conn, Inner, Frames, Hook>;
   using op_type = detail::raising_op<state_type, io::completion<std::size_t>>;
   stream() noexcept = default;
   // `state` must outlive the handle.
@@ -318,9 +342,10 @@ private:
 };
 
 // The state of one TLS stream: the transport, the connection's records in flight and the
-// pump (the file comment). Its bodies are in detail/stream_state.hpp.
+// pump (the file comment). Its bodies are in detail/stream_state.hpp. `Hook`: the pump's
+// hook (the file comment).
 template <stream_connection Conn, io::converted_stream Inner,
-          class Frames = vtr::alloc::default_pool>
+          class Frames = vtr::alloc::default_pool, pump_hook Hook = no_pump_hook>
 class stream_state {
 public:
   using op_type = detail::raising_op<stream_state, io::completion<std::size_t>>;
@@ -350,9 +375,17 @@ public:
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
 
   // A handle; several may exist, but one read and one write at a time over all of them.
-  [[nodiscard]] tls::stream<Conn, Inner, Frames> handle() noexcept {
-    return tls::stream<Conn, Inner, Frames>(*this);
+  [[nodiscard]] tls::stream<Conn, Inner, Frames, Hook> handle() noexcept {
+    return tls::stream<Conn, Inner, Frames, Hook>(*this);
   }
+  // The pump's hook (the file comment), for its observer to set up before the first write.
+  [[nodiscard]] Hook& hook() noexcept
+    requires(!std::same_as<Hook, no_pump_hook>)
+  {
+    return hook_;
+  }
+  // Plaintext written and not yet sealed into records (`plain`'s bytes held).
+  [[nodiscard]] std::size_t held_plaintext() const noexcept { return plain_len_; }
   [[nodiscard]] Conn& connection() noexcept { return *conn_; }
   [[nodiscard]] Inner& transport() noexcept { return inner_; }
   // The alert that ended the connection (sent, or with peer_failed() received); nullopt
@@ -445,6 +478,8 @@ private:
   Inner inner_;
   std::span<std::byte> in_, q_, plain_;
   [[no_unique_address]] vtr::alloc::held_allocator<Frames> frames_;
+  static constexpr bool hooked = !std::same_as<Hook, no_pump_hook>;
+  [[no_unique_address]] Hook hook_{}; // told by fill_queue and the pump (the file comment)
   // `in`: bytes held; the application data opened in place (offset, length) and the
   // record's bytes to drop once it has been read.
   std::size_t in_len_ = 0, pend_off_ = 0, pend_len_ = 0, held_ = 0;

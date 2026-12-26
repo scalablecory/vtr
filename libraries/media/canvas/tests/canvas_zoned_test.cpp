@@ -243,6 +243,33 @@ TEST_CASE("zoned: an operation's status is its line's state, as a progress is") 
   connection.done<"closed">();
 }
 
+TEST_CASE("zoned: a progress after an operation's end adds to what the end said, past a comma, "
+          "and the line stays ended") {
+  screen s;
+  auto get = s.lg.start<log::cat::http, "GET /">();
+  s.paint();
+  get.done<"GET / {code}">(std::uint16_t{200});
+  const log::op_parts parts{.id = get.id().value, .parent = 0, .started = time::instant{}};
+  auto later = s.lg.resume<log::level::info, log::cat::http>(parts);
+  later.progress<"acked at {t}">(time::milliseconds(82));
+  (void)later.release();
+  s.paint();
+  CHECK(s.foot(0).state == line_state::done);
+  CHECK_EQ(text(s.foot(0).text), "200, acked at 82.000 ms");
+  CHECK_EQ(s.sink.stats().orphans, 0u);
+  // One whose state is long already keeps what fits, then an ellipsis.
+  auto put = s.lg.start<log::cat::http, "PUT /">();
+  put.done<"{why}">(std::string_view("a state of forty-four bytes, near the room"));
+  auto again = s.lg.resume<log::level::info, log::cat::http>(
+      log::op_parts{.id = put.id().value, .parent = 0, .started = time::instant{}});
+  again.progress<"acked at {t}">(time::milliseconds(82));
+  (void)again.release();
+  s.paint();
+  const std::string shown = text(s.foot(0).text);
+  CHECK(shown.starts_with("a state of forty-four bytes, near the room, a"));
+  CHECK(shown.ends_with("\xe2\x80\xa6"));
+}
+
 TEST_CASE("zoned: an end that repeats its start's text shows only what it adds; one that "
           "starts otherwise shows whole") {
   screen s;

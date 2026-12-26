@@ -6,14 +6,14 @@
 // The screen, top to bottom: a status bar (the host's text at the left, the operations in flight
 // and served at the right); a waterfall of the last `window` (4 s), a lane per subsystem (a lane is
 // a log category), each operation a bar from its start to its end that grows while it is open; then
-// zones, bands (full-width, or side by side in a row) each holding some lanes' operations as
-// lines that evolve: an activity
-// ring while live, a check when done, a cross when failed, a dash when cancelled, a "?" when its
-// end was lost, a dot for a one-shot event; its start time, category, label (the start's message),
-// current state (the last progress's message, then the end's, less the label when the message
-// starts with it), and its duration, ticking while live. The newest lines fill a zone from its
-// foot; a live line older than those is pinned at the foot until it ends, so nothing in flight
-// scrolls away. Statuses differ in shape and lightness, never only in hue.
+// zones, bands (full-width, or side by side in a row) each holding some lanes' operations as lines
+// that evolve: an activity ring while live, a check when done, a cross when failed, a dash when
+// cancelled, a "?" when its end was lost, a dot for a one-shot event; its start time, category,
+// label (the start's message), current state (the last progress's message, then the end's, less the
+// label when the message starts with it, and a progress after the end added past a comma: a sent
+// response's acknowledgment), and its duration, ticking while live. The newest lines fill a zone
+// from its foot; a live line older than those is pinned at the foot until it ends, so nothing in
+// flight scrolls away. Statuses differ in shape and lightness, never only in hue.
 //
 // A drop warning (log::kind::drops, decision 0244 item 9: a core's ring lost records)
 // makes every open line and bar "unknown": its end may be among the lost records. An end

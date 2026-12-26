@@ -97,8 +97,9 @@ ARP replies seen broadcast by a third NIC, another host's probe for the candidat
 client's probe series while the agent probes; a stop, and `lost()`, at each 100 ms on a
 quiet link and past a taken candidate: `tests/linklocal_sweep_test.cpp`, 2 cases). No year
 of simulated time: a bound agent has no timer. `linklocal_example_runs`: a claim past a
-taken address. Mutations: `tests/mutations.json`. The hosts' fallback runs in the
-hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
+taken address. `linklocal_first_runs`: Linux has the first candidate, on a TAP device, and
+pings the address that the agent takes instead. Mutations: `tests/mutations.json`. The
+hosts' fallback runs in the hello-web twin (`examples/hello-web/sim/twin_link_local.cpp`).
 
 ## Benchmarks
 `linklocal_bench`: a whole claim through the engine, and the ARP rewrite on a frame that

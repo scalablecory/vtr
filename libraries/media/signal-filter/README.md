@@ -28,7 +28,8 @@ API: `vtr/signal_filter/chain.hpp` (`chain`), `vtr/signal_filter/settling.hpp`
 (`section_coefficients`, `section_state`, `validate`, `advance`, `evaluate`, `finite`,
 `section_history`, `record`, `project_state`, `section_error`).
 
-Examples: `examples/filter_first.cpp` (hum taken out of a heartbeat),
+Examples: `examples/filter_hum.cpp` (hum taken out of a WAV file),
+`examples/filter_sensor.cpp` (and out of a heartbeat),
 `examples/filter_steep.cpp` (two sections in a row), `examples/filter_heart.cpp` (another
 filter while the signal runs), `examples/filter_switch.cpp` (the same by hand, and its
 step), `examples/filter_refused.cpp` (what is refused), `examples/filter_picture.cpp` (the
