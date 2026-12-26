@@ -109,6 +109,13 @@ gives the same kind of list.
   TLS it is your task.
 - **It does not ask whether a certificate was withdrawn.** One whose key was stolen
   yesterday is good here until it expires.
+- **It asks nobody for an authority.** It reads what you give it and nothing else. On
+  Windows a list can lack one that Windows would find:
+  [`tls::connect`](../tls-connect/USAGE.md#on-windows) asks for that.
+
+Give it the list whole, as here, and it also refuses, as `distrusted`, what your system
+distrusts: on Windows that is Microsoft's list. A span of the list's certificates has lost
+it.
 
 The name has to be the one that you asked for, never one that the server sent. The time is
 yours, in whole seconds: [what it is worth](../x509/USAGE.md#is-this-the-server-i-asked-for)

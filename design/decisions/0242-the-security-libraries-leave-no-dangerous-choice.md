@@ -150,6 +150,23 @@ P-256 signer, `x509::parse` and `issue`, and no path validation, so what changes
   With nothing left it throws `state_conflict` (`not_found`): a list of nobody would look
   like a server that is not believed. It reads no environment variable, because whoever
   sets `SSL_CERT_FILE` would choose whom a program trusts. A path is an argument.
+  - **On Windows the list also knows whom the system distrusts:** the store of untrusted
+    certificates, the lists in it, and Microsoft's list in the registry.
+    `verify_chain_for` and `tls::connect` ask about the server's certificate and each one
+    above it. A list that is damaged, or whose kind of hash is unknown, is a failure of
+    `system_anchors`: passing it over would believe somebody whom Windows refuses. A span
+    of the list's certificates does not carry this.
+  - **An authority that the list lacks** is asked of Windows by `tls::connect` and
+    `tls::over`, only after `unknown_issuer`, once for each handshake, with requests, AIA
+    and revocation off. What Windows names is believed only as one more root: `x509`
+    checks the chain against it again. `verify_chain_for` does not ask, because it reads
+    only its arguments.
+  - **That authority is not kept.** Keeping it needs a lock or a rule about threads, and a
+    rule for when Windows stops trusting it. Without, a program that holds a list from
+    before pays 1 to 4 ms again for each connection to such a server; one that lets
+    `tls::connect` read the list each time finds it there, since Windows added it.
+  - **An authority that only Microsoft's servers have stays unknown.** Asking for it sends
+    a request from inside a call that blocks.
 - **16. `certificate::dns_names()`** is a range of `std::string_view`.
 
 ### Who owns the memory

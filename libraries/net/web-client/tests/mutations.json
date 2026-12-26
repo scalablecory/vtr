@@ -385,5 +385,6 @@
   "why": "a request that is too large is refused only when the server is there"
  },
  {"file": "libraries/net/web-client/include/vtr/web/answer.hpp", "from": "using lives_on_network = void;", "to": "using lives_anywhere = void;", "test": "web_client_test", "filter": "do not leave a program", "why": "net::run gives back an answer whose connection is gone"},
- {"file": "libraries/net/web-client/include/vtr/web/client.hpp", "from": "using lives_on_network = void;", "to": "using lives_anywhere = void;", "test": "web_client_test", "filter": "do not leave a program", "why": "net::run gives back a client whose network is gone"}
+ {"file": "libraries/net/web-client/include/vtr/web/client.hpp", "from": "using lives_on_network = void;", "to": "using lives_anywhere = void;", "test": "web_client_test", "filter": "do not leave a program", "why": "net::run gives back a client whose network is gone"},
+ {"file": "libraries/net/web-client/src/answer.cpp", "from": "      {tls_error::distrusted, error::certificate_distrusted},", "to": "      {tls_error::distrusted, error::certificate_refused},", "test": "web_client_https_test", "filter": "that is not good is told", "why": "nobody hears that the system distrusts the server"}
 ]

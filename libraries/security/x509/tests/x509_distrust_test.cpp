@@ -160,6 +160,17 @@ TEST_CASE("distrust: one that is in no path is not the reason, and does no harm"
   CHECK_EQ(judge({"leaf", "ica"}, {}, {"ica"}), "unknown_issuer 0");
 }
 
+TEST_CASE("distrust: a chain that fails for another reason is searched once") {
+  const std::vector<bytes> chain = {der_of("leaf"), der_of("ica")};
+  refusing nobody, ica;
+  ica.refused.push_back(der_of("ica"));
+  CHECK(!verify_chain(chain, {}, now, reference_identity::none(), nobody).has_value());
+  CHECK_EQ(nobody.calls, 1u);
+  // The first search does not come to the signature, and the second does.
+  CHECK(!verify_chain(chain, {}, now, reference_identity::none(), ica).has_value());
+  CHECK_EQ(ica.calls, 1u);
+}
+
 TEST_CASE("distrust: a list of certificates answers as its system does, and moves with it") {
   const auto cert = *parse_trust_anchor(der_of("root"));
   certificate_list list;

@@ -7,9 +7,7 @@ What you get reads and writes like any stream. For web pages and services take
 [web-client](../../net/web-client/USAGE.md), which stands on this. With OpenSSL you write
 these steps yourself, and forgetting the one that checks the name goes unnoticed.
 
-It runs on Linux with io_uring and on Windows. On Windows some servers that Windows itself
-trusts are refused: "its certificate is from nobody that is trusted here". Windows loads
-some authorities only when its own check needs them, and nobody asks for them here yet.
+It runs on Linux with io_uring and [on Windows](#on-windows).
 
 ## A first program
 
@@ -127,14 +125,30 @@ Each has a default:
 open already, after STARTTLS or through a proxy, becomes secure with
 `tls::over(net, std::move(stream), "imap.example")`.
 
+### On Windows
+
+Without `.authorities` both calls trust whom Windows trusts, and refuse as `distrusted`
+what Windows distrusts: a server's own certificate or one that vouches for it. The same
+holds with a list from `x509::system_anchors()` in `.authorities`; a span of its
+certificates has lost it.
+
+- **Windows may add an authority to its list.** It brings only some of those that it
+  trusts. When a server's is missing, Windows is asked for it, and keeps it for all
+  programs, as after any program that asks.
+- **That holds up everything else on the loop,** by up to about 60 ms for a program's
+  first such server and 1 to 4 ms for later ones. A program that serves people while it
+  connects to strangers should know it.
+- **Nobody asks Microsoft.** A server whose authority Windows would have to fetch stays an
+  `unknown_authority`, though a browser opens it.
+
 ## When it goes wrong
 
 Until there is a connection you see a `net::connect_error`, then a `tls::connect_error`,
 each with a text for people. By kind:
 
 - `vtr::authentication_failure`: the certificate is `expired`, `not_yet_valid`, for an
-  `other_name`, from an `unknown_authority`, or a `bad_certificate`. There is no option
-  that accepts it all the same.
+  `other_name`, from an `unknown_authority`, `distrusted` by the system, or a
+  `bad_certificate`. There is no option that accepts it all the same.
 - `vtr::connection_failure`: no such name, nobody there, `cut_off`, `refused`,
   `timed_out`.
 - `vtr::protocol_failure`: `not_tls`, or `no_common_version`: only TLS 1.3 is spoken here,
@@ -220,5 +234,7 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   `co_await io::write_text(mail, "a1 LOGOUT\r\n");`.
 - `while (const auto line = lines.next(rest)) {` breaks 1: reading lines takes two buffers
   and two loops. Wanted: `while (const auto line = co_await io::read_line(mail))`.
+- "Nobody asks Microsoft." breaks 4: on Windows a few good servers are refused. Wanted: it
+  is asked, beside the loop.
 - "Trusting one exact certificate" breaks 4: a device's own certificate cannot be
   accepted. Wanted: `{.exactly = its_certificate}`.

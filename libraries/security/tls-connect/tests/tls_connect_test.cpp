@@ -382,6 +382,14 @@ TEST_CASE("tls connect: an authority that only the system knows is asked for, on
   // Nobody is asked about a certificate that is refused for another reason.
   CHECK(greeted(right, false, false, "lab.example") ==
         told_and_asked("authentication_failure: its certificate is for another name", 0));
+  const auto inside = one.theirs.clock.ms;
+  one.theirs.clock.ms = 1'830'000'000'000; // 2027
+  CHECK(greeted(right, false, false, "server.test") ==
+        told_and_asked("authentication_failure: its certificate has expired", 0));
+  one.theirs.clock.ms = 1'750'000'000'000;
+  CHECK(greeted(right, false, false, "server.test") ==
+        told_and_asked("authentication_failure: its certificate is not valid yet", 0));
+  one.theirs.clock.ms = inside;
   const auto [refused, asked] = greeted(right, false, true, "server.test");
   CHECK(refused.contains("list of those not to trust"));
   CHECK_EQ(asked, 0);

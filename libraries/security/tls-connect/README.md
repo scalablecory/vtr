@@ -16,7 +16,10 @@ is for clients. A server, or a program that places each buffer itself, uses `tls
 - `tls::over(net, stream, name)`: over a connection that is open already.
 - One time limit for all of it, and a token that stops it at each step.
 - A text for each reason to refuse a server: expired, not yet valid, for another name,
-  from nobody that is trusted. There is no option that turns the check off.
+  from nobody that is trusted, distrusted by the system. There is no option that turns the
+  check off.
+- A list that comes from a system also says whom the system distrusts, and finds an
+  authority that it did not show (`x509::system_trust`; today `x509-windows`).
 
 API: `vtr/tls/connect.hpp` (`connect`, `over`, `connect_options`, `trust`,
 `time_source`), `vtr/tls/connect_error.hpp` (`connect_error`), `vtr/tls/secure_stream.hpp`
@@ -69,6 +72,10 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 - **The network outlives a stream by a second.** A program that has a loop of its own, and
   not `net::run`, turns it until its timers are gone.
+- **Windows is asked on the loop's thread.** For a server whose authority the list lacks
+  that takes up to about 60 ms the first time in a program and 1 to 4 ms later, in which
+  nothing else on the loop goes on. A hostile server gets one such question for each
+  connection.
 
 ## Not supported
 
@@ -78,11 +85,11 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (16 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (18 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
-  device's own; a clock that was never set; each thing that a server can do wrong; what a
-  bare network lacks; a stop and the time limit at each step; streams that go while they
-  send.
+  device's own, one that a system distrusts, one whose authority only the system knows; a
+  clock that was never set; each thing that a server can do wrong; what a bare network
+  lacks; a stop and the time limit at each step; streams that go while they send.
 - `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.

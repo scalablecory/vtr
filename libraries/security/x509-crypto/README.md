@@ -112,10 +112,11 @@ address, or for several names: `x509::issue`.
   each of 14 issuer and subject pairs verifies with its algorithm and no other; another
   key, a changed byte of text or signature, a cut or longer signature are refused.
   OpenSSL's libcrypto is asked the same where it is found (in tests only, decision 0045).
-- `x509_crypto_calls_test` (16 cases): `verify_chain_for` over names, times and chains with
-  the number in each refusal; `signed_by` over a bill that OpenSSL signed with a key of
-  each kind, and certificates for ten combinations of uses and purposes
-  (`tools/x509-certs/documents.py`); `own_certificate` and `fingerprint` against OpenSSL's.
+- `x509_crypto_calls_test` (17 cases): `verify_chain_for` over names, times and chains
+  with the number in each refusal, and with a list whose system distrusts one; `signed_by`
+  over a bill that OpenSSL signed with a key of each kind, and certificates for ten
+  combinations of uses and purposes (`tools/x509-certs/documents.py`); `own_certificate`
+  and `fingerprint` against OpenSSL's.
 - x509's own tests use this verifier for every real signature (`x509_path_test`,
   `x509_limbo_test`), and `x509_crypto_verify_fuzz` fuzzes pairs of certificates.
 - `x509_crypto_dropped_*`: a dropped answer draws a warning. `x509_crypto_refused_*`: a

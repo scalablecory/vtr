@@ -7,6 +7,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: `read_pem` and `certificate_list` (`pem.hpp`), PEM files with one certificate or
   many, whose errors have a line and a sentence; fuzzed by `x509_pem_fuzz`. The system's
   own list comes in the same type from `x509-linux` and `x509-windows` (`system_anchors`).
+- New: `distrust_list` (`distrust_list.hpp`), Windows' list of distrusted certificates,
+  fuzzed by `x509_distrust_fuzz`; `system_trust` (`system_trust.hpp`), what a system knows
+  beside its list of authorities, which a `certificate_list` can carry; and
+  `error::distrusted`, by which `verify_chain` refuses a path with such a certificate when
+  its verifier has `distrusts`.
 - New: `certificate::dns_names()`, a range of `std::string_view`.
 - New: `verify_chain` says which certificate its error is about, through a last argument
   that is left out as before by whoever does not ask.

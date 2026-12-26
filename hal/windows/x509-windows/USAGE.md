@@ -5,7 +5,7 @@ list of those authorities. This small library reads that list for
 [`x509`](../../../libraries/security/x509/USAGE.md).
 
 **With Windows' own TLS you need nothing of this:** WinHTTP and Schannel check a server
-themselves, and fetch an authority that is still missing, which this library does not. To
+themselves, and fetch from Microsoft an authority that this computer does not have. To
 look at the list, start `certmgr.msc`. For anything that matters, take Windows' own today:
 [nobody outside has examined these
 libraries](../../../libraries/security/x509/USAGE.md).
@@ -24,13 +24,17 @@ header.
 - **A good server can be unknown here.** Windows brings only some authorities, and loads
   another when its own check first needs it. A server that is `unknown_issuer` here and
   fine in a browser is most often this.
+  [`tls::connect`](../../../libraries/security/tls-connect/USAGE.md#on-windows) asks
+  Windows for the missing one, and Windows then adds it to its list.
+- **Give the list whole,** and not a span of its certificates, to `verify_chain_for` or
+  `tls::connect`. It also knows whom Windows distrusts, by Microsoft's list and by what
+  stands under "Untrusted Certificates": a server's own certificate or one above it.
 - **Call it once, when the program starts.** It reads the store anew each time. A program
   that runs for months calls it again now and then.
-- **No list is an exception,** and not an empty list.
+- **No list is an exception,** and not an empty list. So is a list of distrusted ones
+  that cannot be understood.
 - **Only authorities for servers are in it.** One that Windows trusts for signed programs
-  or e-mail alone is left out, and so is what stands under "Untrusted Certificates".
-- **Microsoft's own list of distrusted certificates is not read.** Windows keeps it
-  elsewhere, and a program with Windows' own TLS has its protection.
+  or e-mail alone is left out, and so is one that it distrusts.
 - **`left_out()` is how many the library could not read.**
 
 Which certificates were withdrawn it does not know. [The rest that it leaves
@@ -102,6 +106,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "Not reviewed for production use" breaks 4: whom a program believes matters. Wanted: a
   review by people who do this for a living.
 - "A good server can be unknown here" breaks 4: a user meets it with a server that works
-  everywhere else. Wanted: that Windows is asked for the one that is missing.
-- "Microsoft's own list of distrusted certificates is not read" breaks 4: a certificate
-  that Windows warns of is believed here. Wanted: each one of a chain is looked up in it.
+  everywhere else. `tls::connect` has Windows look on this computer. Wanted: also what
+  only Microsoft's servers have.

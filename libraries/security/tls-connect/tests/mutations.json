@@ -111,5 +111,10 @@
   "test": "tls_connect_test",
   "filter": "stopped at each step",
   "why": "a connection that took too long looks like one that was stopped"
- }
+ },
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "path.error() == x509::error::unknown_issuer && trusted_", "to": "trusted_", "test": "tls_connect_test", "filter": "only the system knows", "why": "the system is asked about a certificate that is refused anyway"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "        path = check(std::span(&*root, 1));", "to": "        (void)root;", "test": "tls_connect_test", "filter": "only the system knows", "why": "an authority that only the system knows is not believed"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "        path = check(std::span(&*root, 1));", "to": "        path.emplace();", "test": "tls_connect_test", "filter": "only the system knows", "why": "whatever the system answers is believed without a check"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "      return connect_error::distrusted;", "to": "      return connect_error::bad_certificate;", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "nobody hears that the system distrusts the server"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    x509::heeding_verifier heeds(signatures, trusted_);", "to": "    const x509::trusted_view nobody;\n    x509::heeding_verifier heeds(signatures, nobody);", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "a server that the system distrusts is believed"}
 ]
