@@ -114,20 +114,16 @@ std::string_view note(const http::request& asked) {
 struct noting_api : web::routes<web::get<"/porch", porch>, web::get<"/think", think>,
                                 web::events<"/news", news>, web::put<"/note", note>> {};
 
-// `ask` at a fresh server.
+// A scene in which `request` is asked while memory is short.
 template <class Shortage>
-void ask_fresh(const std::string& request, Shortage& shortage, seen& all) {
-  made_up_network net;
-  house home;
-  home.loop = &net.loop();
-  together(
-      net, [&](io::cancel_token stop) { return web::serve<noting_api>(net, home, stop); },
-      [&](io::cancel_source& stop) -> task<void> {
-        (void)co_await net.loop().sleep_for(1_ms);
-        co_await ask(net, request, shortage, all);
-        stop.request_cancel();
-      });
-}
+struct short_scene : scene {
+  std::string request;
+  seen* all;
+  Shortage shortage;
+  template <class... How>
+  short_scene(std::string what, seen& where, How... how)
+      : request(std::move(what)), all(&where), shortage{how...} {}
+};
 
 void refuses_each(std::size_t count) {
   for (const std::string& request : requests()) {
@@ -135,9 +131,13 @@ void refuses_each(std::size_t count) {
     bool more = true;
     for (std::size_t n = 1; more; ++n) {
       REQUIRE(n < too_many_steps);
-      refused_block shortage{n, count};
-      ask_fresh(request, shortage, all);
-      more = shortage.reached;
+      short_scene<refused_block> at(request, all, n, count);
+      play<noting_api>(at, [](short_scene<refused_block>& on) -> task<void> {
+        (void)co_await on.sleep(1_ms);
+        co_await ask(on.net, on.request, on.shortage, *on.all);
+        on.stop();
+      });
+      more = at.shortage.reached;
     }
     CHECK(all.answered >= 1);
     CHECK(all.refused + all.closed >= 1);
@@ -157,21 +157,17 @@ TEST_CASE("web server: a pool that stays empty from any step on is told at once"
 TEST_CASE("web server: without a page for its buffers a request is refused, and later served") {
   for (const std::string& request : requests()) {
     // Another connection stays open and keeps the buffer that the pool has.
-    made_up_network net;
-    house home;
-    home.loop = &net.loop();
     seen all;
-    no_pages shortage;
-    together(
-        net, [&](io::cancel_token stop) { return web::serve<noting_api>(net, home, stop); },
-        [&](io::cancel_source& stop) -> task<void> {
-          caller other(net);
-          REQUIRE(co_await other.connect());
-          (void)co_await other.say(get("/porch"));
-          CHECK(has(co_await other.hear(), "\r\n\r\noff"));
-          co_await ask(net, request, shortage, all);
-          stop.request_cancel();
-        });
+    short_scene<no_pages> at(request, all);
+    play<noting_api>(at, [](short_scene<no_pages>& on) -> task<void> {
+      caller other(on.net);
+      (void)co_await other.connect();
+      (void)co_await other.say(get("/porch"));
+      const std::string first = co_await other.hear();
+      CHECK(has(first, "\r\n\r\noff"));
+      co_await ask(on.net, on.request, on.shortage, *on.all);
+      on.stop();
+    });
     CHECK_EQ(all.refused + all.closed, 1);
   }
 }

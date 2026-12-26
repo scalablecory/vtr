@@ -5,8 +5,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME web-server KIND portable
   DEPS core arena charconv coro time async-io buffer pools executor http network web
   SOURCES src/serving.cpp)
-foreach(t web_server_test web_server_end_test)
-  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing)
+foreach(t web_server_test web_server_end_test web_server_clients_test web_server_caller_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 # Its page source is one that the test empties, so it is a program of its own.
 vtr_test(NAME web_server_memory_test SOURCES tests/web_server_memory_test.cpp

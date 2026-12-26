@@ -9,44 +9,36 @@ using namespace lamp_house;
 using net::testing::expect_failure;
 
 TEST_CASE("web server: the table is served on port 8080, and the program's user is told where") {
-  made_up_network net;
-  house home;
-  std::string before, change, after;
-  together(
-      net, [&](io::cancel_token stop) { return web::serve<lamp_api>(net, home, stop); },
-      [&](io::cancel_source& stop) -> task<void> {
-        before = co_await answer_to(net, get("/porch", "localhost:8080"));
-        change = co_await answer_to(net, "PUT /porch/on HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n");
-        after = co_await answer_to(net, get("/porch", "[::1]:8080"));
-        stop.request_cancel();
-      });
-  CHECK(before.starts_with("HTTP/1.1 200 OK\r\n"));
-  CHECK(before.ends_with("\r\n\r\noff"));
-  CHECK(has(before, "\r\nDate: Wed, 01 Jul 2026 12:00:00 GMT\r\n"));
-  CHECK(change.starts_with("HTTP/1.1 204"));
-  CHECK(after.ends_with("\r\n\r\non"));
-  REQUIRE(net.told().size() == 1u);
-  CHECK_EQ(net.told()[0], "serving on http://127.0.0.1:8080/");
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    const std::string before = co_await answer_to(on.net, get("/porch", "localhost:8080"));
+    CHECK(before.starts_with("HTTP/1.1 200 OK\r\n"));
+    CHECK(before.ends_with("\r\n\r\noff"));
+    CHECK(has(before, "\r\nDate: Wed, 01 Jul 2026 12:00:00 GMT\r\n"));
+    const std::string change =
+        co_await answer_to(on.net, "PUT /porch/on HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n");
+    CHECK(change.starts_with("HTTP/1.1 204"));
+    const std::string after = co_await answer_to(on.net, get("/porch", "[::1]:8080"));
+    CHECK(after.ends_with("\r\n\r\non"));
+    on.stop();
+  });
+  REQUIRE(at.net.told().size() == 1u);
+  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/");
 }
 
 TEST_CASE("web server: another port, for other machines, and lines for somebody else") {
-  made_up_network net;
-  house home;
-  std::string there;
+  scene at;
   std::vector<std::string> lines;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(
-            net, stop, web::from_everywhere{}, web::port{80}, home,
-            web::tells{[&](std::string_view line) noexcept { lines.emplace_back(line); }});
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        on.got.push_back(co_await answer_to(on.net, get("/porch", "house.example"), 80));
+        on.stop();
       },
-      [&](io::cancel_source& stop) -> task<void> {
-        there = co_await answer_to(net, get("/porch", "house.example"), 80);
-        stop.request_cancel();
-      });
-  CHECK(there.ends_with("\r\n\r\noff"));
-  CHECK(net.told().empty());
+      web::from_everywhere{}, web::port{80},
+      web::tells{[&](std::string_view line) noexcept { lines.emplace_back(line); }});
+  CHECK(at.got.at(0).ends_with("\r\n\r\noff"));
+  CHECK(at.net.told().empty());
   REQUIRE(lines.size() == 1u);
   CHECK_EQ(lines[0], "serving on http://127.0.0.1:80/ and for other machines");
 }
@@ -61,27 +53,21 @@ struct machine : made_up_network {
 } // namespace
 
 TEST_CASE("web server: a machine that is the program alone serves everybody, and tells when") {
-  machine net;
-  house home;
-  std::string answer;
-  net.after(5_s, [&] {
-    net.now = io::ipv6_address::mapped(io::ipv4_address::from_octets(192, 0, 2, 7));
-  });
+  scene_on<machine> at;
+  machine& net = at.net;
+  const auto first = io::ipv6_address::mapped(io::ipv4_address::from_octets(192, 0, 2, 7));
+  net.after(5_s, [&] { net.now = first; });
   net.after(10_s, [&] { net.now = {}; }); // the cable is out, and in again
-  net.after(15_s, [&] {
-    net.now = io::ipv6_address::mapped(io::ipv4_address::from_octets(192, 0, 2, 7));
-  });
+  net.after(15_s, [&] { net.now = first; });
   net.after(20_s,
             [&] { net.now = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 7); });
-  const auto client = [&](io::cancel_source& stop) -> task<void> {
-    CHECK(net.told().empty());
-    (void)co_await net.loop().sleep_for(30_s);
-    answer = co_await answer_to(net, get("/porch", "lamp.example"));
-    stop.request_cancel();
-  };
-  const auto server = [&](io::cancel_token stop) { return web::serve<lamp_api>(net, home, stop); };
-  net::run(net, [&](auto&) { return both(server, client); });
-  CHECK(answer.starts_with("HTTP/1.1 200"));
+  play(at, [](scene_on<machine>& on) -> task<void> {
+    CHECK(on.net.told().empty());
+    (void)co_await on.sleep(30_s);
+    on.got.push_back(co_await answer_to(on.net, get("/porch", "lamp.example")));
+    on.stop();
+  });
+  CHECK(at.got.at(0).starts_with("HTTP/1.1 200"));
   REQUIRE(net.told().size() == 2u);
   CHECK_EQ(net.told()[0], "serving on http://192.0.2.7:8080/");
   CHECK_EQ(net.told()[1], "serving on http://[2001:db8::7]:8080/");
@@ -116,6 +102,7 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
   refused(web::limits{.receive_bytes = 0}, web::serve_error::bad_limits);
   refused(web::limits{.receive_bytes = web::limits::most_bytes + 1}, web::serve_error::bad_limits);
   refused(web::limits{.header_bytes = web::limits::most_bytes + 1}, web::serve_error::bad_limits);
+  refused(web::limits{.body_bytes = ~std::uint64_t{0}}, web::serve_error::bad_limits);
   refused(web::times{.silence = 0_s}, web::serve_error::bad_times);
   refused(web::times{.head = 0_s}, web::serve_error::bad_times);
   refused(web::times{.body = 0_s}, web::serve_error::bad_times);
@@ -124,77 +111,85 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
 }
 
 TEST_CASE("web server: a name that only points to this machine is refused, unless it is allowed") {
-  made_up_network net;
-  house home;
-  std::vector<std::string> answers;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(net, home, web::called{"porch.example", "house.local"}, stop);
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        for (const char* host :
+             {"evil.example", "evil.example:8080", "localhost.evil.example", "1.2.3.4.evil.example",
+              "xlocalhost", "porch.example.evil.example",
+              // from here on it is served
+              "localhost", "localhost:8080", "LocalHost:8080", "localhost.", "127.0.0.1",
+              "127.0.0.1:8080", "[::1]", "[::1]:8080", "10.0.0.7", "[fe80::1]:8080",
+              "porch.example", "Porch.Example:81", "house.local", "house.local:8080"})
+          on.got.push_back(co_await answer_to(on.net, get("/porch", host)));
+        on.stop();
       },
-      [&](io::cancel_source& stop) -> task<void> {
-        for (const char* host : {"evil.example", "localhost.evil.example", "1.2.3.4.evil.example",
-                                 "xlocalhost", "LocalHost:8080", "localhost.", "10.0.0.7",
-                                 "[fe80::1]:8080", "Porch.Example:81", "house.local"})
-          answers.push_back(co_await answer_to(net, get("/porch", host)));
-        stop.request_cancel();
-      });
-  REQUIRE(answers.size() == 10u);
-  for (std::size_t i = 0; i < answers.size(); ++i)
-    CHECK_EQ(answers[i].substr(0, 12), i < 4 ? "HTTP/1.1 421" : "HTTP/1.1 200");
-  CHECK(has(answers[0], "web::called"));
+      web::called{"porch.example", "house.local"});
+  REQUIRE(at.got.size() == 20u);
+  for (std::size_t i = 0; i < at.got.size(); ++i)
+    CHECK_EQ(at.got[i].substr(0, 12), i < 6 ? "HTTP/1.1 421" : "HTTP/1.1 200");
+  CHECK(has(at.got[0], "web::called"));
 }
 
+namespace {
+std::string put_from(std::string_view origin) {
+  return "PUT /porch/on HTTP/1.1\r\nHost: localhost:8080\r\nOrigin: " + std::string(origin) +
+         "\r\n\r\n";
+}
+} // namespace
+
 TEST_CASE("web server: a page of another website cannot change anything here") {
-  made_up_network net;
-  house home;
-  const auto put = [&](std::string_view origin) {
-    return answer_to(net, "PUT /porch/on HTTP/1.1\r\nHost: localhost:8080\r\nOrigin: " +
-                              std::string(origin) + "\r\n\r\n");
-  };
-  std::vector<std::string> answers;
-  bool untouched = false;
-  std::string read;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(net, home, web::called{"app.example"}, stop);
-      },
-      [&](io::cancel_source& stop) -> task<void> {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
         for (const char* origin : {"https://evil.example", "null", "http://localhost.evil.example",
                                    "http://203.0.113.5", "http://127.evil.example"})
-          answers.push_back(co_await put(origin));
-        untouched = !home.lamp;
-        for (const char* origin : {"http://localhost:3000", "http://127.0.0.1:8080",
-                                   "http://[::1]:81", "https://app.example"})
-          answers.push_back(co_await put(origin));
-        read = co_await answer_to(net, "GET /porch HTTP/1.1\r\nHost: localhost\r\n"
+          on.got.push_back(co_await answer_to(on.net, put_from(origin)));
+        CHECK(!on.home.lamp);
+        for (const char* origin : {"http://localhost", "http://localhost:3000", "http://127.0.0.1",
+                                   "http://127.0.0.1:8080", "http://[::1]", "http://[::1]:81",
+                                   "https://app.example", "https://App.Example:444"})
+          on.got.push_back(co_await answer_to(on.net, put_from(origin)));
+        const std::string read =
+            co_await answer_to(on.net, "GET /porch HTTP/1.1\r\nHost: localhost\r\n"
                                        "Origin: https://evil.example\r\n\r\n");
-        stop.request_cancel();
-      });
-  CHECK(untouched);
-  REQUIRE(answers.size() == 9u);
-  for (std::size_t i = 0; i < answers.size(); ++i)
-    CHECK_EQ(answers[i].substr(0, 12), i < 5 ? "HTTP/1.1 403" : "HTTP/1.1 204");
-  CHECK(read.starts_with("HTTP/1.1 200")); // which the browser does not show to that page
+        CHECK(read.starts_with("HTTP/1.1 200")); // which the browser does not show to that page
+        on.stop();
+      },
+      web::called{"app.example"});
+  REQUIRE(at.got.size() == 13u);
+  for (std::size_t i = 0; i < at.got.size(); ++i)
+    CHECK_EQ(at.got[i].substr(0, 12), i < 5 ? "HTTP/1.1 403" : "HTTP/1.1 204");
+}
+
+TEST_CASE("web server: one for everybody refuses no name and no website") {
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        const std::string named = co_await answer_to(on.net, get("/porch", "any.example"));
+        CHECK(named.starts_with("HTTP/1.1 200"));
+        const std::string put = co_await answer_to(on.net, put_from("https://any.example"));
+        CHECK(put.starts_with("HTTP/1.1 204"));
+        on.stop();
+      },
+      web::from_everywhere{});
 }
 
 TEST_CASE("web server: a handler that throws is a 500, a line for the user, and no more") {
-  made_up_network net;
-  house home;
-  std::string failed, next;
-  together(
-      net, [&](io::cancel_token stop) { return web::serve<lamp_api>(net, home, stop); },
-      [&](io::cancel_source& stop) -> task<void> {
-        failed = co_await answer_to(net, get("/broken"));
-        next = co_await answer_to(net, get("/porch"));
-        stop.request_cancel();
-      });
-  CHECK(failed.starts_with("HTTP/1.1 500"));
-  CHECK(!has(failed, "timed out"));
-  CHECK(next.starts_with("HTTP/1.1 200"));
-  REQUIRE(net.told().size() == 2u);
-  CHECK_EQ(net.told()[1], "GET /broken failed: timed out");
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    const std::string failed = co_await answer_to(on.net, get("/broken"));
+    CHECK(failed.starts_with("HTTP/1.1 500"));
+    CHECK(!has(failed, "timed out"));
+    const std::string next = co_await answer_to(on.net, get("/porch"));
+    CHECK(next.starts_with("HTTP/1.1 200"));
+    on.stop();
+  });
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[1], "GET /broken failed: timed out");
 }
 
 TEST_CASE("web server: a failure's line has no query, no second line, and room for the reason") {
@@ -212,105 +207,91 @@ TEST_CASE("web server: a failure's line has no query, no second line, and room f
 }
 
 TEST_CASE("web server: many failures get one line a second, which counts the others") {
-  made_up_network net;
-  house home;
-  together(
-      net, [&](io::cancel_token stop) { return web::serve<lamp_api>(net, home, stop); },
-      [&](io::cancel_source& stop) -> task<void> {
-        std::string all;
-        for (int i = 0; i < 50; ++i)
-          all += get("/broken");
-        caller one(net);
-        (void)co_await one.connect();
-        for (int round = 0; round < 3; ++round) {
-          (void)co_await one.say(all);
-          (void)co_await one.hear(2_s);
-        }
-        stop.request_cancel();
-      });
-  REQUIRE(net.told().size() == 4u);
-  CHECK_EQ(net.told()[1], "GET /broken failed: timed out");
-  CHECK_EQ(net.told()[2], "GET /broken failed (and 49 more before): timed out");
-  CHECK_EQ(net.told()[3], "GET /broken failed (and 49 more before): timed out");
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    std::string all;
+    for (int i = 0; i < 50; ++i)
+      all += get("/broken");
+    caller one(on.net);
+    (void)co_await one.connect();
+    for (int round = 0; round < 3; ++round) {
+      (void)co_await one.say(all);
+      (void)co_await one.hear(2_s);
+    }
+    on.stop();
+  });
+  REQUIRE(at.net.told().size() == 4u);
+  CHECK_EQ(at.net.told()[1], "GET /broken failed: timed out");
+  CHECK_EQ(at.net.told()[2], "GET /broken failed (and 49 more before): timed out");
+  CHECK_EQ(at.net.told()[3], "GET /broken failed (and 49 more before): timed out");
 }
 
 TEST_CASE("web server: over the limit of requests is 503, and the connection stays") {
-  made_up_network net;
-  house home{.loop = &net.loop()};
-  std::string busy, later;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(net, home, web::limits{.requests = 2}, stop);
-      },
-      [&](io::cancel_source& stop) -> task<void> {
-        caller first(net), second(net), third(net);
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller first(on.net), second(on.net), third(on.net);
         for (caller* each : {&first, &second, &third})
           (void)co_await each->connect();
         (void)co_await first.say(get("/think"));
         (void)co_await second.say(get("/think"));
         (void)co_await third.say(get("/porch"));
-        busy = co_await third.hear(1_s);
-        (void)co_await net.loop().sleep_for(2_s);
+        const std::string busy = co_await third.hear(1_s);
+        CHECK(busy.starts_with("HTTP/1.1 503"));
+        CHECK(has(busy, "\r\nRetry-After: 1\r\n"));
+        (void)co_await on.sleep(2_s);
         (void)co_await third.say(get("/porch"));
-        later = co_await third.hear(1_s);
+        const std::string later = co_await third.hear(1_s);
+        CHECK(later.starts_with("HTTP/1.1 200"));
         CHECK(!third.closed);
-        stop.request_cancel();
-      });
-  CHECK(busy.starts_with("HTTP/1.1 503"));
-  CHECK(has(busy, "\r\nRetry-After: 1\r\n"));
-  CHECK(later.starts_with("HTTP/1.1 200"));
-  CHECK_EQ(home.most_thinking, 2);
+        on.stop();
+      },
+      web::limits{.requests = 2});
+  CHECK_EQ(at.home.most_thinking, 2);
 }
 
 TEST_CASE("web server: over the limit of connections is 503 and closed, until one has gone") {
-  made_up_network net;
-  house home;
-  std::string busy, later;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(net, home, web::limits{.connections = 1}, stop);
-      },
-      [&](io::cancel_source& stop) -> task<void> {
-        caller first(net), second(net);
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        caller first(on.net), second(on.net);
         (void)co_await first.connect();
         (void)co_await second.connect();
         (void)co_await second.say(get("/porch"));
-        busy = co_await second.hear();
+        const std::string busy = co_await second.hear();
+        CHECK(busy.starts_with("HTTP/1.1 503"));
         CHECK(second.closed);
         first.hang_up();
-        (void)co_await net.loop().sleep_for(1_s);
-        later = co_await answer_to(net, get("/porch"));
-        stop.request_cancel();
-      });
-  CHECK(busy.starts_with("HTTP/1.1 503"));
-  CHECK(later.starts_with("HTTP/1.1 200"));
+        (void)co_await on.sleep(1_s);
+        const std::string later = co_await answer_to(on.net, get("/porch"));
+        CHECK(later.starts_with("HTTP/1.1 200"));
+        on.stop();
+      },
+      web::limits{.connections = 1});
 }
 
+namespace {
+std::string with_field_of(std::size_t size) {
+  return "GET /porch HTTP/1.1\r\nHost: localhost\r\nX: " + std::string(size, 'x') + "\r\n\r\n";
+}
+} // namespace
+
 TEST_CASE("web server: the sizes of a request are the program's to choose") {
-  made_up_network net;
-  house home;
-  std::string long_head, long_body, fits;
-  together(
-      net,
-      [&](io::cancel_token stop) {
-        return web::serve<lamp_api>(
-            net, home, web::limits{.header_bytes = 20'000, .body_bytes = 10, .receive_bytes = 1000},
-            stop);
+  scene at;
+  play(
+      at,
+      [](scene& on) -> task<void> {
+        const std::string fits = co_await answer_to(on.net, with_field_of(19'000));
+        CHECK(fits.starts_with("HTTP/1.1 200"));
+        const std::string long_head = co_await answer_to(on.net, with_field_of(21'000));
+        CHECK(long_head.starts_with("HTTP/1.1 431"));
+        const std::string long_body =
+            co_await answer_to(on.net, "PUT /porch/on HTTP/1.1\r\nHost: localhost\r\n"
+                                       "Content-Length: 11\r\n\r\n12345678901");
+        CHECK(long_body.starts_with("HTTP/1.1 413"));
+        on.stop();
       },
-      [&](io::cancel_source& stop) -> task<void> {
-        const auto with = [](std::size_t size) {
-          return "GET /porch HTTP/1.1\r\nHost: localhost\r\nX: " + std::string(size, 'x') +
-                 "\r\n\r\n";
-        };
-        fits = co_await answer_to(net, with(19'000));
-        long_head = co_await answer_to(net, with(21'000));
-        long_body = co_await answer_to(net, "PUT /porch/on HTTP/1.1\r\nHost: localhost\r\n"
-                                            "Content-Length: 11\r\n\r\n12345678901");
-        stop.request_cancel();
-      });
-  CHECK(fits.starts_with("HTTP/1.1 200"));
-  CHECK(long_head.starts_with("HTTP/1.1 431"));
-  CHECK(long_body.starts_with("HTTP/1.1 413"));
+      web::limits{.header_bytes = 20'000, .body_bytes = 10, .receive_bytes = 1000});
 }

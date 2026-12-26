@@ -267,24 +267,36 @@ TEST_CASE("network-testing: expect_failure names both failures, the time and the
            "std::exception, after 0 s (seed 1)");
 }
 
+namespace {
+// After a second: the keys, or, with a source, the end of the wait for them.
+task<void> press_or_stop(made_up_network& net, io::cancel_source* stop) {
+  (void)co_await net.loop().sleep_for(1_s);
+  if (stop == nullptr)
+    net.press_ctrl_c();
+  else
+    stop->request_cancel();
+}
+task<void> two_wait(made_up_network& net) {
+  net.tell("before");
+  const auto before = net.loop().now();
+  const auto [first, second, pressed] =
+      co_await when_all(net.ctrl_c(), net.ctrl_c(), press_or_stop(net, nullptr));
+  CHECK(first);
+  CHECK(second);
+  CHECK(net.loop().now() - before >= 1_s);
+  net.tell("after");
+}
+task<void> one_is_stopped(made_up_network& net) {
+  io::cancel_source stop;
+  const auto [heard, stopped] =
+      co_await when_all(net.ctrl_c(stop.token()), press_or_stop(net, &stop));
+  CHECK(!heard);
+}
+} // namespace
+
 TEST_CASE("network-testing: Ctrl-C reaches all who wait for it, and what a program tells is kept") {
   made_up_network net;
-  int heard = 0;
-  const auto waits = [&]() -> task<void> {
-    const bool pressed = co_await net.ctrl_c();
-    heard += pressed ? 1 : 0;
-  };
-  const auto presses = [&]() -> task<void> {
-    (void)co_await net.loop().sleep_for(1_s);
-    CHECK_EQ(heard, 0);
-    net.press_ctrl_c();
-  };
-  net::run(net, [&](auto& on) -> task<void> {
-    on.tell("before");
-    co_await when_all(waits(), waits(), presses());
-    on.tell("after");
-  });
-  CHECK_EQ(heard, 2);
+  net::run(net, two_wait);
   REQUIRE(net.told().size() == 2u);
   CHECK_EQ(net.told()[0], "before");
   CHECK_EQ(net.told()[1], "after");
@@ -292,15 +304,7 @@ TEST_CASE("network-testing: Ctrl-C reaches all who wait for it, and what a progr
 
 TEST_CASE("network-testing: a wait for Ctrl-C can be stopped, and nobody waits after it") {
   made_up_network net;
-  io::cancel_source stop;
-  bool heard = true;
-  const auto waits = [&]() -> task<void> { heard = co_await net.ctrl_c(stop.token()); };
-  const auto stops = [&]() -> task<void> {
-    (void)co_await net.loop().sleep_for(1_s);
-    stop.request_cancel();
-  };
-  net::run(net, [&](auto&) -> task<void> { co_await when_all(waits(), stops()); });
-  CHECK(!heard);
+  net::run(net, one_is_stopped);
   // A test that presses the keys of a program that does not listen has a mistake.
   const auto [panicked, text] = testing::panics_with([&] { net.press_ctrl_c(); });
   CHECK(panicked);

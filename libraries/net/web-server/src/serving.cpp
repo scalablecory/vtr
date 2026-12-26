@@ -121,10 +121,13 @@ const refusal* visit::admit(const http::request_head& head) noexcept {
 }
 void visit::streams() noexcept {
   streams_ = true;
+  ++all->streaming;
   if (all->ending.requested())
     hard.source().request_cancel();
 }
 void visit::answered() noexcept {
+  if (streams_)
+    --all->streaming;
   if (counted_)
     --all->running;
   counted_ = false;

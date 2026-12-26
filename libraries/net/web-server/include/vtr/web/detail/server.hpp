@@ -187,8 +187,8 @@ private:
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();
-    if (all_.running != 0)
-      tell(ending_line(all_.running, by_key_).view());
+    if (const unsigned awaited = all_.running - all_.streaming; awaited != 0)
+      tell(ending_line(awaited, by_key_).view());
     if (all_.connections != 0)
       (void)co_await loop.sleep_for(all_.last_answers, all_.gone.token());
     all_.cut.request_cancel();

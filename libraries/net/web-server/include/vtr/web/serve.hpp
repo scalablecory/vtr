@@ -27,6 +27,9 @@
 // handler's stop token says so. Then `serve` returns. It cannot return before the last handler
 // has, for that uses the program's state: a handler that waits for something without its token
 // holds the end up, and the server says so. A second Ctrl-C ends the program at once.
+// Without a console: on Linux the SIGTERM of `kill` and of a service manager is a Ctrl-C, the
+// second one too; a Windows service and a board have the program's token alone, and what does
+// not listen to it there ends with the process or the power.
 //
 // What does not end it. A client that is slow, silent, wrong or gone costs its own connection.
 // A handler that throws is a 500 for its client and a line for the program's user, with the

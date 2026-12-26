@@ -1,5 +1,6 @@
 // system_network::ctrl_c, with signals that this process sends to itself.
 #include <csignal>
+#include <tuple>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/system_network.hpp>
@@ -22,19 +23,20 @@ struct heard {
   handler meanwhile = SIG_ERR, after_one = SIG_ERR; // SIGINT's
 };
 
+template <class Then>
+task<void> act(io::cancel_source& stop, Then& then, heard& out) {
+  out.meanwhile = handler_of(SIGINT);
+  then(stop);
+  out.after_one = handler_of(SIGINT);
+  co_return;
+}
 // Two calls wait; then `then` happens.
 template <class Then>
 task<heard> wait_twice(system_network& net, Then then) {
   heard out;
   io::cancel_source stop;
-  const auto wait = [&](bool& result) -> task<void> { result = co_await net.ctrl_c(stop.token()); };
-  const auto act = [&]() -> task<void> {
-    out.meanwhile = handler_of(SIGINT);
-    then(stop);
-    out.after_one = handler_of(SIGINT);
-    co_return;
-  };
-  co_await when_all(wait(out.first), wait(out.second), act());
+  std::tie(out.first, out.second, std::ignore) =
+      co_await when_all(net.ctrl_c(stop.token()), net.ctrl_c(stop.token()), act(stop, then, out));
   co_return out;
 }
 template <class Then>

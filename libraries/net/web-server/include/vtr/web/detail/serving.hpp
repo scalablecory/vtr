@@ -47,6 +47,7 @@ struct serving {
 
   unsigned connections = 0; // open now
   unsigned running = 0;     // requests that are with a handler, or whose answer is on its way
+  unsigned streaming = 0;   // those among them that send a stream, which the end cuts off
   unsigned refusing = 0;    // connections over the limit that are still read
 
   // Whether a failure gets its line now: one does each second, so that a client that makes many

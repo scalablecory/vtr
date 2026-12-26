@@ -31,6 +31,9 @@ inline constexpr unsigned no_limit = ~0u;
 
 // How much work is let in. Nothing bounds the connections and the requests unless it is said
 // here: then a server that is asked for more than this machine has memory for refuses, or ends.
+// The two are the levels of one limit, soft and hard, for a connection has one request at a
+// time: with {.connections = 1200, .requests = 1000} number 1001 is told to come back, and at
+// 1200 nobody is let in.
 struct limits {
   using serve_option = void;
   // At the same time. A connection over the limit is answered with 503 and closed.

@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
@@ -121,20 +122,43 @@ inline task<std::string> answer_to(made_up_network& net, std::string text,
   co_return co_await one.hear();
 }
 
+inline task<void> when_both(task<void> one, task<void> other) {
+  co_await when_all(std::move(one), std::move(other));
+}
+
 inline bool has(std::string_view text, std::string_view part) {
   return text.find(part) != std::string_view::npos;
 }
 
-// Runs a server, `server(token)`, and its client, `client(source)`, which ends the server with
-// the source or a Ctrl-C. Both outlive the run.
-template <class Server, class Client>
-task<void> both(const Server& server, const Client& client) {
-  io::cancel_source stop;
-  co_await when_all(server(stop.token()), client(stop));
+// A network with a house on it, and what a client there saw.
+template <class Network>
+struct scene_on {
+  Network net;
+  house home{.loop = &net.loop()};
+  std::vector<std::string> got; // answers
+  time::instant stopped, ended; // when the client stopped the server, and when that ended
+  io::cancel_source* token = nullptr;
+
+  void stop() {
+    stopped = net.loop().now();
+    token->request_cancel();
+  }
+  auto sleep(time::duration time) { return net.loop().sleep_for(time); }
+};
+using scene = scene_on<made_up_network>;
+
+template <class Api, class Scene, class... Option>
+task<void> serve_house(Scene& on, const Option&... option) {
+  co_await web::serve<Api>(on.net, on.home, option..., on.token->token());
+  on.ended = on.net.loop().now();
 }
-template <class Server, class Client>
-void together(made_up_network& net, const Server& server, const Client& client) {
-  net::run(net, [&](auto&) { return both(server, client); });
+// Serves the scene's house until `client`, which runs beside the server, stops it, by the scene
+// or by a Ctrl-C.
+template <class Api = lamp_api, class Scene, class... Option>
+void play(Scene& on, task<void> (*client)(std::type_identity_t<Scene>&), const Option&... option) {
+  io::cancel_source stop;
+  on.token = &stop;
+  net::run(on.net, [&](auto&) { return when_both(serve_house<Api>(on, option...), client(on)); });
 }
 
 } // namespace lamp_house

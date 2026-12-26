@@ -14,11 +14,13 @@ Windows, on a network that a test makes up, and compiles for boards.
   that are open, then the program.
 - Limits at run time: connections, requests, the sizes of a request, and every wait.
 - A line for the person at the console: where it serves, which handler failed and why.
+- A test calls the API in one line, without a port of the system.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
-`vtr/web/serve_error.hpp` (`serve_error`).
+`vtr/web/serve_error.hpp` (`serve_error`); for tests `vtr/web/testing/caller.hpp`
+(`web::testing::caller`), over [`network-testing`](../network-testing/README.md)'s network.
 
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes).
 
@@ -29,6 +31,7 @@ Untrusted input: none of its own (requests are parsed by `http`, targets by `uri
 - `include/vtr/web/serve.hpp`: the call, and what it promises.
 - `include/vtr/web/serve_options.hpp`: what it can be told.
 - `include/vtr/web/serve_error.hpp`: why it does not start.
+- `include/vtr/web/testing/caller.hpp`: calls an API in a test.
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
   connections, whom it refuses, its lines.
@@ -81,7 +84,10 @@ the ones after that are closed.
 
 ## Verification
 
-- `web_server_test` (13 cases), on a network that the test makes up: who is served, names
+- `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
+  read, that send a hundred requests in one piece, or no HTTP.
+- `web_server_caller_test` (4 cases): `web::testing::caller`.
+- `web_server_test` (14 cases), on a network that the test makes up: who is served, names
   that only point here, each limit, failures, lines, a machine without other programs.
 - `web_server_end_test` (8 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, and with a handler that takes no notice.

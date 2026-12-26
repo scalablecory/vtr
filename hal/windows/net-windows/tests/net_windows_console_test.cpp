@@ -3,6 +3,7 @@
 // window.
 #include <cstdlib>
 #include <string>
+#include <tuple>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/system_network.hpp>
@@ -28,19 +29,19 @@ struct heard {
   bool first = false, second = false;
 };
 
+task<void> press(DWORD key, int times, io::cancel_source& stop) {
+  for (int i = 0; i < times; ++i)
+    CHECK(::GenerateConsoleCtrlEvent(key, 0) != 0);
+  if (times == 0)
+    stop.request_cancel();
+  co_return;
+}
 // Two calls wait; then the key is pressed, `times` times, or the calls are stopped.
 task<heard> wait_twice(system_network& net, DWORD key, int times) {
   heard out;
   io::cancel_source stop;
-  const auto wait = [&](bool& result) -> task<void> { result = co_await net.ctrl_c(stop.token()); };
-  const auto act = [&]() -> task<void> {
-    for (int i = 0; i < times; ++i)
-      CHECK(::GenerateConsoleCtrlEvent(key, 0) != 0);
-    if (times == 0)
-      stop.request_cancel();
-    co_return;
-  };
-  co_await when_all(wait(out.first), wait(out.second), act());
+  std::tie(out.first, out.second, std::ignore) = co_await when_all(
+      net.ctrl_c(stop.token()), net.ctrl_c(stop.token()), press(key, times, stop));
   if (times > 1) // the second ends the program, on the thread that Windows calls the handler on
     (void)co_await net.loop().sleep_for(10_s);
   co_return out;
