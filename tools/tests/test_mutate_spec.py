@@ -317,6 +317,22 @@ class TestRegistration(unittest.TestCase):
                 self.assertEqual(problems('t', condition), [])  # found: no word of it
         # What is empty in a configure too, and a variable of the tree's own, are no guess.
         self.assertNotIn('does not know', problems('gone', 'OURS')[0])
+        # Nor is one whose branches add no test, whichever is taken.
+        whole = text
+        for body, said in (('target_link_options(t PRIVATE x)', False),
+                           ('message(STATUS "old")', False),
+                           ('foreach(i 1 2)\nadd_definitions(-D${i})\nendforeach()', False),
+                           ('if(OURS)\nelse()\nadd_definitions(-D)\nendif()', False),
+                           ('foreach(i 1 2)\nadd_test(NAME v${i} COMMAND v)\nendforeach()', True),
+                           ('if(OURS)\nelse()\nset(x 1)\nendif()', True),
+                           ('if(OURS)\nset(x 1)\nendif()', True),
+                           ('own()', True),
+                           ('macro(more)\nendmacro()', True),
+                           ('else()\nset(x 1)', True)):
+            with self.subTest(body):
+                text = 'macro(own)\nendmacro()\n' + whole.replace(
+                    'add_test(NAME v COMMAND v)', body)
+                self.assertEqual('does not know MSVC' in problems('gone', 'MSVC')[0], said)
 
     def test_a_cmd_entry_is_not_looked_up(self):
         p = spec.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)

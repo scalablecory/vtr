@@ -350,7 +350,10 @@ class Interp:
         for name, payload, line in nodes:
             if name == 'if':
                 branches, else_body = payload
+                matters = self.acts([n for _, body in branches for n in body] + else_body)
                 for cond, body in branches:
+                    if matters:
+                        self._note_unknown(cond)
                     if self.condition(cond):
                         self.run(body)
                         break
@@ -415,13 +418,31 @@ class Interp:
         finally:
             self.scope = saved
 
+    def acts(self, nodes):
+        """Whether running `nodes` could change which tests there are: they hold a command that
+        this reader follows. Link options do not, nor does an error, which leaves no test."""
+        for name, payload, _ in nodes:
+            if name == 'if':
+                branches, else_body = payload
+                if self.acts(else_body) or any(self.acts(body) for _, body in branches):
+                    return True
+            elif name == 'foreach':
+                if self.acts(payload[1]):
+                    return True
+            elif name != 'message' and (name in ('function', 'macro') or name in self.functions or
+                                        hasattr(self, 'c_' + name)):
+                return True
+        return False
+
     # -- conditions
-    def condition(self, raw):
+    def _note_unknown(self, raw):
         for a in raw:
             if a.kind == 'u':
                 self._known(a.text, raw)
             for m in _VAR_REF.finditer(a.text) if a.kind != 'b' else ():
                 self._known(m.group(2), raw)
+
+    def condition(self, raw):
         items = []
         for a in raw:
             if a.kind == 'u' and a.text in ('(', ')'):
