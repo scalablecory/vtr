@@ -173,6 +173,18 @@ Claude's reading:
   bass/treble boost rather than e.g. the bass being so much louder, it just seems quiet
   compared to the original." Claude's reading: 1 kHz is as loud with Contour as without, and
   where the result would be cut off both are turned down alike.
+
+  On what the page has to say (the owner, 2026-12-25): "'shaped the way one analog circuit
+  would shape them' doesn't say anything much." and "is 'hold itself back' part of the
+  original smartvektor patent, what made it more than a simple boost?" Then: "great, lets
+  make sure the contour page mentions what makes it more than a simple frequency boost.
+  what makes it more is truly the only important thing about contour that makes it
+  interesting." And: "also think about how you might be able to visualize this, since the
+  current charts look just like a simple frequency boost." Claude's reading: what differs
+  is measured against an ordinary boost and a common bass knob, and where they are alike
+  the page says so; the picture under the headline has all settings of the knob at once,
+  Contour's top leaning and the ordinary boost's upright; the player has the ordinary
+  boost as a third choice; `hold` is named as our own addition.
   - [ ] `contour_listen`, the guide's example for a listener, still compares by loudness
     (LUFS), against the owner's rule above: match it at the middle too.
   - [ ] The page is rough and waits for the owner's remarks. After them: tests of its

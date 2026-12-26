@@ -37,7 +37,7 @@ async function play(rate, count, now, height, before) {
   await context.audioWorklet.addModule("/player.js");
   const node = new AudioWorkletNode(context, "contour", {
     channelCount: count, channelCountMode: "explicit", outputChannelCount: [count],
-    processorOptions: { bytes, on: true, ...now },
+    processorOptions: { bytes, voice: "contour", ...now },
   });
   node.port.onmessage = ({ data }) => said.push(data);
   const source = new AudioBufferSourceNode(context, { buffer: song(context, count, height) });
@@ -49,13 +49,15 @@ async function play(rate, count, now, height, before) {
 }
 
 await part("the same samples", async () => {
-  for (const [rate, count, strength, bass, treble, hold, height] of [
-    [44100, 2, 1, 5, 4, false, 0.25], [96000, 1, 0.35, -4, 2.5, true, 0.5], [48000, 2, 1, 5, 4, true, 1.36],
+  for (const [rate, count, strength, bass, treble, hold, height, voice] of [
+    [44100, 2, 1, 5, 4, false, 0.25, "contour"], [96000, 1, 0.35, -4, 2.5, true, 0.5, "contour"],
+    [48000, 2, 1, 5, 4, true, 1.36, "contour"], [48000, 2, 1, 5, 4, false, 0.25, "boost"],
+    [48000, 2, 1, 5, 4, false, 0.25, "original"],
   ]) {
-    const { heard, said } = await play(rate, count, { strength, bass, treble, hold }, height);
-    const last = said.at(-1) ?? { held: 0, room: 0 };
-    lines.push(`${rate} Hz, channels ${count}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}, height ${height}: `
-      + `held ${last.held?.toFixed(1)}, room ${last.room?.toFixed(1)}${last.failed ?? ""}, samples ${crc(heard)}`);
+    const { heard, said } = await play(rate, count, { strength, bass, treble, hold, voice }, height);
+    const last = said.at(-1);
+    lines.push(`${voice}, ${rate} Hz, channels ${count}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}, height ${height}: `
+      + `held ${last.held?.toFixed(1)}, room ${last.room?.toFixed(1)}, loud ${last.loud?.toFixed(1)}${last.failed ?? ""}, samples ${crc(heard)}`);
   }
 });
 await part("a fault", async () => {

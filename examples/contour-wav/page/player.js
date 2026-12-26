@@ -2,12 +2,13 @@
 // (live_module.cpp) on what the page plays.
 //
 //   new AudioWorkletNode(context, "contour", { channelCount, channelCountMode: "explicit",
-//     processorOptions: { bytes, strength, bass, treble, hold, on } })      bytes: the module
+//     processorOptions: { bytes, strength, bass, treble, hold, voice } })   bytes: the module
 //   in   { strength, bass, treble, hold }    the knobs, hold being true or false
-//        { on }                              with Contour, or the song as it is
+//        { voice }                           what is heard: one of VOICES
 //        { room }                            how far the whole song needs to be turned down, in dB
-//   out  { held, room }                      in dB, when they have changed: how far the bass is
-//                                            held back, and how far both sounds are turned down
+//   out  { held, room, loud }                in dB, when they have changed: how far the bass is
+//                                            held back, how far all sounds are turned down, and
+//                                            how loud the bass of the song itself is
 //        { failed }                          a fault of this program; the song goes on as it is
 //        { slow: true }                      this machine has no time for it; so does the song
 //
@@ -18,13 +19,14 @@
 // moment (live.hpp). So the player finds out how long a block takes here, and does no more at once
 // than fits in a third of the time: on a slow machine a knob is heard later.
 const BLOCK = 128;
+const VOICES = ["original", "contour", "boost"]; // as `wav_app::voice` counts them (live.hpp)
 const SHARE = 1 / 3; // of the time, for the work of a turned knob
 const TOO_DEAR = 0.3; // of the time, for one block: with the least work of a turn it is 0.9
 
 registerProcessor("contour", class extends AudioWorkletProcessor {
   #exports = null;
   #channels;
-  #said = { held: 0, room: 0 };
+  #said = { held: 0, room: 0, loud: -100 };
   #blocks = 0;
   #spent = { ms: 10, blocks: 100 }; // how long blocks took lately; at first, a guess of a slow machine
   #most = 2; // blocks of the memory at once, for `play`
@@ -41,7 +43,7 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
       this.#exports._initialize();
       if (!this.#exports.start(sampleRate, channelCount, now.strength, now.bass, now.treble, now.hold))
         throw new Error(`no player for ${sampleRate} Hz, ${channelCount} channels`);
-      this.#exports.with_contour(now.on);
+      this.#exports.hear(VOICES.indexOf(now.voice));
     });
     this.port.onmessage = ({ data }) => this.#try(() => this.#hear(data));
   }
@@ -55,9 +57,9 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
       this.port.postMessage({ failed: String(error) });
     }
   }
-  #hear({ strength, bass, treble, hold, on, room }) {
+  #hear({ strength, bass, treble, hold, voice, room }) {
     if (strength !== undefined) this.#exports.set(strength, bass, treble, hold);
-    if (on !== undefined) this.#exports.with_contour(on);
+    if (voice !== undefined) this.#exports.hear(VOICES.indexOf(voice));
     if (room !== undefined) this.#exports.make_room(room);
   }
 
@@ -93,8 +95,8 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
     this.port.postMessage({ slow: true });
   }
   #say() {
-    const now = { held: this.#exports.held_db(), room: this.#exports.room_db() };
-    if (Math.abs(now.held - this.#said.held) < 0.02 && now.room === this.#said.room) return;
+    const now = { held: this.#exports.held_db(), room: this.#exports.room_db(), loud: Math.max(this.#exports.bass_db(), -100) };
+    if (Math.abs(now.held - this.#said.held) < 0.02 && now.room === this.#said.room && Math.abs(now.loud - this.#said.loud) < 0.1) return;
     this.#said = now;
     this.port.postMessage(now);
   }

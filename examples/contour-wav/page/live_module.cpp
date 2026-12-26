@@ -36,7 +36,12 @@ int start(double rate, unsigned channels, double strength, double bass_db, doubl
 VTR_WASM_EXPORT(set) int set(double strength, double bass_db, double treble_db, int hold) {
   return playing().set(turned(strength, bass_db, treble_db, hold));
 }
-VTR_WASM_EXPORT(with_contour) void with_contour(int on) { playing().with_contour(on != 0); }
+// A `wav_app::voice`: 0 the song as it is, 1 with Contour, 2 with the ordinary boost.
+VTR_WASM_EXPORT(hear) void hear(unsigned which) {
+  VTR_ASSERT(which <= 2);
+  playing().hear(static_cast<wav_app::voice>(which));
+}
+VTR_WASM_EXPORT(bass_db) double bass_db() { return playing().bass_db(); }
 VTR_WASM_EXPORT(make_room) void make_room(double db) { playing().make_room(db); }
 VTR_WASM_EXPORT(room_db) double room_db() { return playing().room_db(); }
 VTR_WASM_EXPORT(held_db) double held_db() { return playing().held_db(); }
@@ -59,6 +64,16 @@ int shape_of(double rate, double strength, double bass_db, double treble_db) {
   shape = wav_app::curve::of(rate, turned(strength, bass_db, treble_db, 0));
   return shape.has_value();
 }
+// The pitch in the bass that is raised the most, 0 when none is.
+VTR_WASM_EXPORT(top_hz) double top_hz() {
+  VTR_ASSERT(shape.has_value());
+  return shape->top_hz().value_or(0);
+}
+// How far `hold` turns down a bass that is so loud, 0 or less.
+VTR_WASM_EXPORT(held_at) double held_at(double loud_db) {
+  VTR_ASSERT(shape.has_value());
+  return shape->held_at(loud_db);
+}
 // How far the player has to turn the song down for these knobs, for `make_room`.
 VTR_WASM_EXPORT(room_for) double room_for(double file_peak, double peak) {
   VTR_ASSERT(shape.has_value());
@@ -73,4 +88,11 @@ VTR_WASM_EXPORT(draw) void draw(unsigned pitches, double held_db) {
   VTR_ASSERT(shape && pitches <= std::size(points) / 2);
   for (unsigned i = 0; i < pitches; ++i)
     points[2 * i + 1] = shape->db(points[2 * i], held_db);
+}
+// The same for the ordinary boost that is as strong.
+VTR_WASM_EXPORT(draw_boost) void draw_boost(unsigned pitches) {
+  VTR_ASSERT(shape && pitches <= std::size(points) / 2);
+  const auto boost = shape->plain();
+  for (unsigned i = 0; i < pitches; ++i)
+    points[2 * i + 1] = boost.db(points[2 * i]);
 }

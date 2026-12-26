@@ -173,12 +173,21 @@ bass treble   30 Hz  60 Hz 120 Hz 400 Hz  1 kHz  3 kHz  8 kHz 16 kHz
    5      4    +4.2   +5.0   +3.1   +0.4   +0.0   +0.4   +2.2   +4.0
 ```
 
-The knobs change the shape of the curve and not only its height, since both are variable
-resistors around the one amplifier of the circuit:
+What makes it more than a boost is what happens as you turn. An ordinary boost,
+`peak(60_Hz, 5_dB)`, stands at its pitch and grows. Contour's bass is a hill whose top
+slides deeper as it grows, from 114 Hz where 60 Hz gets nothing down to 43 Hz at the most:
 
-- The bass is a hill. With 5 dB at 60 Hz its top is near 50 Hz, and at 20 Hz 2.1 dB are
-  left. With less bass the top moves up, from 43 Hz at the most to 114 Hz where 60 Hz gets
-  nothing.
+- From 0 to 5 dB at 60 Hz, 30 Hz rises by 7.9 dB. The ordinary boost gives it 2.4, and a
+  bass knob of the common kind, `low_shelf(100_Hz, ...)`, 5.6.
+- At 0 the deepest bass is taken away, 7 dB at 20 Hz, so a part of that rise is it coming
+  back.
+- At one setting, left alone, it is close to the ordinary boost: less than 1 dB apart from
+  60 Hz to 1 kHz. And the shelf gives more at the very bottom: with 5 dB at 60 Hz it gives
+  20 Hz 5.7 dB, and Contour 2.1.
+- The deepest notes come later than the rest: 30 Hz by 5.2 ms, where the ordinary boost
+  has it 0.1 ms early. From 60 Hz up the two are alike. It does not come from the knob: at
+  0 dB it is 5.0 ms. The patent says that such a shift makes music sound louder and more
+  spacious; nobody has tested that here.
 - More treble begins higher and rises more steeply.
 - The voices stay: whatever is turned, 1000 Hz comes out as loud as it went in.
 
@@ -211,7 +220,8 @@ now and then: `sound.turned<vtr::contour::enhancer>()` is how far the bass is do
 or less.
 
 Without `hold` Contour is a filter: it adds no tone that was not there, and does not make
-soft and loud more alike.
+soft and loud more alike. `hold` is this library's own addition and not the patent's: loud
+music has bass enough, and no filter that stands still can know.
 
 These numbers are a first proposal. For others, leave `hold` off and put a
 [`hold_back`](../audio-dynamics/USAGE.md) of your own behind the enhancer, or two: one for
@@ -306,9 +316,11 @@ silence.
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Two knobs in decibels, in one line, while the music plays or for a whole file. The circuit's
-idea is from a patent and its parts are assumed: this is no copy of a product. How the two
-knobs should sound is a question for ears, and it is open.
+Two knobs in decibels, in one line, while the music plays or for a whole file. The circuit
+is from a patent of Paul G. Berg, now expired, which was behind DigiZoid's ZO headphone
+amplifiers ([its application](https://patents.google.com/patent/US20090290728A1/en) draws
+it). It names no values for the parts, so they are assumed: this is no copy of a product.
+How the two knobs should sound is a question for ears, and it is open.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 

@@ -11,13 +11,23 @@ const TOP = 9, BOTTOM = -12; // decibels
 const NAMED = [30, 60, 120, 400, 1000, 3000, 8000, 16000]; // for the table
 const at = (i) => LOW * (HIGH / LOW) ** (i / (POINTS - 1));
 export const decibels = (value) => `${value > 0.04 ? "+" : value < -0.04 ? "\u2212" : ""}${Math.abs(value).toFixed(1)}`;
-const pitch = (hz) => `${(hz < 100 ? Math.round(hz) : Number(hz.toPrecision(2))).toLocaleString("en")} Hz`;
+const pitch = (hz) => `${(hz < 200 ? Math.round(hz) : Number(hz.toPrecision(2))).toLocaleString("en")} Hz`;
 const $ = (id) => document.getElementById(id);
+
+// What `draw(count)`, a function of the module, says for each of the pitches, in dB.
+export function heights(module, pitches, draw) {
+  const at = module.call("points_at"), size = 16 * pitches.length;
+  const points = () => new Float64Array(module.view(at, size).buffer, at, size / 8);
+  points().set(pitches.flatMap((hz) => [hz, 0]));
+  draw(pitches.length);
+  return [...points()].filter((_, i) => i % 2);
+}
 
 export class Chart {
   #module;
   #now = null;
   #held = 0;
+  #beside = false;
   #line = []; // in dB, for each `at`
   #pointer = null; // the place of the mouse, from 0 to 1
   #size = { width: 0, height: 0, left: 0, right: 0, top: 0, bottom: 0 };
@@ -52,6 +62,12 @@ export class Chart {
   room({ filePeak, peak }) {
     return this.#module.call("room_for", filePeak, peak);
   }
+  // Whether the ordinary boost is heard, which then has a line of its own.
+  beside(shown) {
+    if (this.#beside === shown) return;
+    this.#beside = shown;
+    this.#draw();
+  }
   hold(held) {
     if (this.#held === held) return;
     this.#held = held;
@@ -59,11 +75,7 @@ export class Chart {
   }
 
   #heights(held, pitches) {
-    const at = this.#module.call("points_at"), size = 16 * pitches.length;
-    const points = () => new Float64Array(this.#module.view(at, size).buffer, at, size / 8);
-    points().set(pitches.flatMap((hz) => [hz, 0]));
-    this.#module.call("draw", pitches.length, held);
-    return [...points()].filter((_, i) => i % 2);
+    return heights(this.#module, pitches, (count) => this.#module.call("draw", count, held));
   }
   #x(hz) {
     const { width, left, right } = this.#size;
@@ -104,6 +116,18 @@ export class Chart {
     const all = Array.from({ length: POINTS }, (_, i) => at(i)), { hold } = this.#now;
     this.#line = this.#heights(this.#held, all);
     $("line").setAttribute("d", `M${this.#places(this.#line).join(" ")}`);
+    $("beside").setAttribute("d", this.#beside
+      ? `M${this.#places(heights(this.#module, all, (count) => this.#module.call("draw_boost", count))).join(" ")}` : "");
+    const top = hold ? 0 : this.#module.call("top_hz"); // while it holds, the hill sinks and rises
+    $("summit").toggleAttribute("hidden", !top);
+    if (top) {
+      const x = this.#x(top), y = this.#y(this.#heights(0, [top])[0]);
+      $("summit-dot").setAttribute("cx", x);
+      $("summit-dot").setAttribute("cy", y);
+      $("summit-says").setAttribute("x", x);
+      $("summit-says").setAttribute("y", y - 14);
+      $("summit-says").textContent = pitch(top);
+    }
     $("between").toggleAttribute("hidden", !hold);
     if (hold) { // the ways that the line can go
       const most = this.#module.call("most_held_db"), low = this.#size.height - this.#size.bottom - 5;

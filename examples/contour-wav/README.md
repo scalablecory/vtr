@@ -98,8 +98,9 @@ of Contour uses it. The file never leaves the browser.
 - `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, turns the sound
   down as little as it must to fit, and has a sentence for each file that it cannot take.
   `page/worker.js` runs it beside the page and reads the file piece by piece.
-- `page/live.hpp` plays a sound through Contour, with a switch between the song as it is
-  and with Contour, both equally loud at 1 kHz. `page/player.js` runs it in the browser's
+- `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
+  with Contour, and with an ordinary boost as strong (`page/ordinary.hpp`: a peak at 60 Hz
+  and a shelf), all equally loud at 1 kHz. `page/player.js` runs it in the browser's
   audio thread. It measures how long a block takes there and does no more at once than
   fits in a third of the time: on a slow computer a turned knob is heard later, and
   nothing crackles. When not even the least work fits, it says so, and the song goes on as

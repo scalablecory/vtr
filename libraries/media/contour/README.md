@@ -4,11 +4,13 @@ Status: experimental (0.1.0).
 
 Names: target `vtr::contour`, include `<vtr/contour/...>`, namespace `vtr::contour`.
 
-The project's audio enhancement engine: a bass and a treble boost around an untouched
-middle, as an effect for `audio`'s chains or as filter sections for `audio-process`, and a
-band of `audio-dynamics` to hold the bass back if you choose it. It is inspired by
-DigiZoid's SmartVektor patents and the ZO product line (Paul Berg), and it is no measurement
-or copy of either. [USAGE.md](USAGE.md) shows it in use.
+The project's audio enhancement engine: a bass boost whose top slides deeper as it is
+turned up, a treble boost, and an untouched middle between them, as an effect for
+`audio`'s chains or as filter sections for `audio-process`. The circuit is from the
+application of a patent of Paul G. Berg, now expired, which was behind DigiZoid's ZO
+headphone amplifiers; its parts are assumed, and this is no measurement or copy of a
+product. A band of `audio-dynamics` that holds the bass back is our own addition.
+[USAGE.md](USAGE.md) shows it in use.
 
 - `enhancer`: two knobs in decibels, at 60 Hz and at 16 kHz against 1 kHz, that turn while
   it plays, and `hold` for a bass that is loud already. The middle stays as loud as it was.

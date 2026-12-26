@@ -95,6 +95,28 @@ const tones = (seconds, bass, rate = 44100) => {
 await until(() => /16,000/.test($("chart").getAttribute("aria-label")), "the chart"); // it is drawn with a frame of the screen
 say("before a file", `${words("bass-says")}, ${words("treble-says")}, ${words("strength-says")}, a player: ${seen("player")}, to save: ${seen("save-it")}`);
 say("  the chart", $("chart").getAttribute("aria-label"));
+const says = (id) => $(id).getAttribute("aria-label");
+await until(() => /slides/.test(says("lean")) && /stands/.test(says("still")) && /However|however/.test(says("lift")), "the pictures");
+say("  all settings", `${says("lean")} ${says("still")}`);
+say("  by how loud it is", says("lift"));
+// The tops, where they are drawn, in pixels from the pitch at which the ordinary one stands.
+const dots = () => ["lean", "still"].map((id) => Math.round($(id).querySelector(".mark")?.getAttribute("cx") ?? NaN));
+const [leans, stands] = dots();
+await press("turn", "ArrowLeft");
+say("  the knob under it", `${words("turn-says")}, the other one: ${words("bass-says")}`);
+$("lean").setPointerCapture = () => {}; // which takes a real finger only
+const box = $("lean").getBoundingClientRect();
+const point = (name, x) => $("lean").dispatchEvent(new page.PointerEvent(name, { clientX: box.left + x, clientY: box.top + 80, buttons: 1, button: name === "pointerdown" ? 0 : -1, bubbles: true }));
+const grids = [...$("lean").querySelectorAll(".grid")].map((one) => Number(/^M([\d.]+) /.exec(one.getAttribute("d"))[1])); // 20, 60, 120 Hz ...
+point("pointerdown", grids[1]);
+say("  drag its top to 60 Hz", `${words("bass-says")}. ${/Now.*/.exec(says("lean"))[0]}`);
+point("pointermove", grids[2]);
+say("  and to 120 Hz", `${words("bass-says")}. ${/Now.*/.exec(says("lean"))[0]} Contour's top moved to the right: ${dots()[0] > leans + 50}, the ordinary one's not at all: ${dots()[1] === stands}`);
+turn("bass", -8);
+say("  no top", `${/Now.*/.exec(says("lean"))[0]} A dot: ${$("lean").querySelector(".mark") !== null}, in the chart: ${page.getComputedStyle($("summit")).display !== "none"}`); // checkVisibility says yes of a hidden <g>
+$("reset").click();
+await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
+say("  in the chart", `its top at ${$("summit-says").textContent}`);
 
 choose(file("Tones.wav", tones(30, 0.05)));
 await settled();
@@ -114,7 +136,14 @@ await press("with", "Space");
 await rest(1000);
 const original = tell();
 say("the switch", `Contour: ${$("with").checked}; with it 60, 1000 and 10,000 Hz were louder by ${change(contour, original)} dB`);
+await press("plain", "Space");
+await rest(1000);
+const line = () => $("beside").getAttribute("d") !== "";
+say("the ordinary boost", `Contour: ${$("with").checked}; louder by ${change(tell(), original)} dB; its line in the chart: ${line()}`);
 await press("with", "Space");
+await rest(1000);
+say("  and back", `the boost: ${$("plain").checked}, its line: ${line()}; louder by ${change(tell(), original)} dB`);
+say("  the dot of the song", `it is there: ${!$("playing").hasAttribute("hidden")}`);
 turn("bass", -6);
 await rest(1100); // 0.75 s of it are what `tell` looks at
 say("less bass", `${words("bass-says")}; heard ${change(tell(), original)} dB`);
@@ -149,9 +178,15 @@ await press("play", "Enter");
 await until(() => /^Held back by [3-6]/.test(words("held")), "the bass to be held back");
 await rest(800);
 say("  while it plays", words("held"));
+// The dot against the thick line, whose ends are a soft and a loud bass.
+const [soft, ...others] = $("lift").querySelector(".way").getAttribute("d").slice(1).match(/[\d.]+ [\d.]+/g).map((one) => one.split(" ").map(Number)), loud = others.at(-1);
+const now = ["cx", "cy"].map((name) => Number($("playing").getAttribute(name)));
+say("  the dot", `as low as a loud bass: ${Math.abs(now[1] - loud[1]) < 2 && loud[1] > soft[1] + 50}, by its loudness ${(-50 * (loud[0] - now[0]) / (loud[0] - soft[0])).toFixed(0)} dB`);
 say("  the chart", $("chart").getAttribute("aria-label"));
 await press("play", "Enter");
 await until(() => words("held").startsWith("Play"), "the pause");
+await rest(200); // for what the audio thread may still say
+say("  paused", `the dot is there: ${!$("playing").hasAttribute("hidden")}`);
 
 turn("hold", false);
 const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });

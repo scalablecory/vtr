@@ -4,6 +4,7 @@
 // "hold". A worker (contour/worker.js) goes through the whole file, once for the highest samples and
 // once more to save it. Nothing is sent, and nothing is kept when the page is left.
 import { Chart, decibels } from "./contour_chart.js";
+import { Lift, Travel } from "./contour_pictures.js";
 
 const $ = (id) => document.getElementById(id);
 const knobs = { strength: $("strength"), bass: $("bass"), treble: $("treble"), hold: $("hold") };
@@ -11,7 +12,7 @@ const REST = 300; // milliseconds after the last turn of a knob
 const SLOWER = 48000; // the rate for a computer that is too slow for a higher one
 const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
-let file = null, form = null, chart = null;
+let file = null, form = null, chart = null, travel = null, lift = null;
 let peaks = new Map(); // of this file, what the worker found, by the knobs as a text
 let looking = null, waiting = 0, saving = null; // the two workers, and the timer before the first
 let sound = null; // the player: { audio, context, node, volume, url }
@@ -42,8 +43,15 @@ function label() {
     $(`${name}-says`).textContent = words;
     knobs[name].setAttribute("aria-valuetext", words);
   }
-  chart?.set({ rate, ...now });
+  for (const picture of [chart, travel, lift]) picture?.set({ rate, ...now });
+  $("turn").value = now.bass; // the same knob, under the picture
+  $("turn-says").textContent = says.bass;
+  $("turn").setAttribute("aria-valuetext", says.bass);
   if (!now.hold || !$("held").textContent) held(0);
+}
+function turnBass(db) {
+  knobs.bass.value = db;
+  turn();
 }
 function held(db) {
   chart?.hold(db);
@@ -118,7 +126,7 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
   if (number !== song) return context.close();
   const node = new AudioWorkletNode(context, "contour", {
     channelCount: channels, channelCountMode: "explicit", outputChannelCount: [channels],
-    processorOptions: { bytes, on: $("with").checked, ...turned() },
+    processorOptions: { bytes, voice: voice(), ...turned() },
   });
   const volume = new GainNode(context, { gain: loudness() });
   context.createMediaElementSource(audio).connect(node).connect(volume).connect(context.destination);
@@ -131,6 +139,7 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
     else {
       if (knobs.hold.checked) held(data.held);
       level(data.room);
+      if (!audio.paused) lift?.now(data);
     }
   };
   audio.onplay = audio.onpause = audio.onended = playing;
@@ -153,7 +162,15 @@ function playing() {
   $("play-says").textContent = plays ? "Pause" : "Play";
   clearTimeout(rest);
   if (sound && !plays) rest = setTimeout(() => sound?.context.suspend(), 500);
-  if (!plays) held(0);
+  if (plays) return;
+  held(0);
+  lift?.now(null);
+}
+// What is heard, as player.js names it.
+const voice = () => ($("plain").checked ? "boost" : $("with").checked ? "contour" : "original");
+function speak() {
+  chart?.beside($("plain").checked);
+  sound?.node.port.postMessage({ voice: voice() });
 }
 function place() {
   if (!sound || !Number.isFinite(sound.audio.duration)) return;
@@ -164,11 +181,11 @@ function place() {
   $("time").textContent = `${clock(currentTime)} / ${clock(duration)}`;
   slider.setAttribute("aria-valuetext", `${clock(currentTime)} of ${clock(duration)}`);
 }
-// How far both are turned down; the audio thread has the last word.
+// How far all are turned down; the audio thread has the last word.
 function level(room) {
   const known = peaks.has(key());
-  $("level").textContent = "The voices are equally loud with Contour and without: what you hear change is the bass and the treble. "
-    + (room < -0.04 ? `Both play ${Math.abs(room).toFixed(1)} dB softer than the file, or its loudest places would be cut off with Contour.`
+  $("level").textContent = "The voices are equally loud either way: what you hear change is the bass and the treble. The ordinary boost gives 60 Hz and the very top as much as Contour does. "
+    + (room < -0.04 ? `The song plays ${Math.abs(room).toFixed(1)} dB softer than in the file, whichever you hear, or its loudest places would be cut off.`
       : known ? "Nothing is turned down." : "");
 }
 function makeRoom() {
@@ -303,7 +320,13 @@ $("play").addEventListener("click", async () => {
   await context.resume();
   await audio.play().catch(() => {}); // it was paused again at once
 });
-$("with").addEventListener("change", () => sound?.node.port.postMessage({ on: $("with").checked }));
+for (const [one, other] of [["with", "plain"], ["plain", "with"]]) {
+  $(one).addEventListener("change", () => {
+    if ($(one).checked) $(other).checked = false;
+    speak();
+  });
+}
+$("turn").addEventListener("input", () => turnBass($("turn").value));
 $("place").addEventListener("input", () => {
   if (!sound) return;
   sound.audio.currentTime = Number($("place").value);
@@ -337,10 +360,11 @@ function runsHere() {
 }
 if (runsHere()) {
   label();
-  Chart.load().then((made) => {
-    chart = made;
-    $("tool").hidden = false;
+  Promise.all([Chart.load(), Travel.load(turnBass), Lift.load()]).then((made) => {
+    [chart, travel, lift] = made;
+    for (const id of ["tool", "travel", "lift-it"]) $(id).hidden = false;
     label();
+    speak(); // a browser may keep the boxes as they were when the page is loaded again
   }, (error) => {
     console.error(error);
     $("none").hidden = false;

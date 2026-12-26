@@ -15,6 +15,7 @@ namespace {
 using wav_app::curve;
 using wav_app::knobs;
 using wav_app::live;
+using wav_app::voice;
 constexpr std::size_t block = live::block;
 
 double db(double factor) { return 20 * std::log10(factor); }
@@ -132,11 +133,15 @@ TEST_CASE("live: a tone of 1000 Hz is as loud with Contour as without, in the so
             sound[0][i] += loud_bass[0][i];
           auto with = player_of(rate, 1, how), without = player_of(rate, 1, how);
           REQUIRE(with && without);
-          without->with_contour(false);
+          without->hear(voice::original);
           const auto heard = play(*with, sound), as_it_is = play(*without, sound);
           CHECK_EQ(hold, with->held_db() < -2);
-          off = std::max(off, std::fabs(db(height(heard, rate, 1000, blocks / 2) /
-                                           height(as_it_is, rate, 1000, blocks / 2))));
+          auto boost = player_of(rate, 1, how);
+          REQUIRE(boost);
+          boost->hear(voice::boost);
+          for (const auto& one : {heard, play(*boost, sound)})
+            off = std::max(off, std::fabs(db(height(one, rate, 1000, blocks / 2) /
+                                             height(as_it_is, rate, 1000, blocks / 2))));
         }
   std::printf("in the sound it is off by %.3f dB at most\n", off);
   CHECK(off < 0.1);
@@ -157,6 +162,85 @@ TEST_CASE("curve: it says what the player does to a tone, held back or not") {
           CHECK_EQ(player->room_db(), 0.0);
           CHECK(std::fabs(got - shape->db(hz, player->held_db())) < 0.05);
         }
+}
+
+TEST_CASE("curve: the top slides deeper as the bass knob goes up, and none is there far down") {
+  double last = 300;
+  for (double bass = 0; bass <= 5.5; bass += 0.5) {
+    const auto shape = curve::of(48000, set_to(1, bass, 4));
+    REQUIRE(shape);
+    const auto top = shape->top_hz();
+    REQUIRE(top);
+    CHECK(*top < last - 1);
+    for (const double beside : {0.99, 1.01, 0.9, 1.1, 0.4, 2.5})
+      CHECK(shape->db(*top * beside, 0) < shape->db(*top, 0));
+    last = *top;
+    if (bass == 0)
+      CHECK(*top > 112 && *top < 116);
+  }
+  CHECK(last > 42 && last < 44);
+  for (const knobs& how :
+       {set_to(1, -5, 4), set_to(1, -11.7, 0.5), set_to(0, 5, 4), set_to(0.005, 5, 4)})
+    CHECK(!curve::of(48000, how)->top_hz());
+}
+
+TEST_CASE("boost: as strong as Contour at 60 Hz and in the treble, and its top stands still") {
+  double off = 0;
+  for (const double rate : rates)
+    for (const double strength : {0.0, 0.4, 1.0})
+      for (const auto& [bass, treble] : {std::pair{5.0, 4.0}, {-11.7, 0.5}, {5.5, 7.2}}) {
+        const auto shape = curve::of(rate, set_to(strength, bass, treble));
+        REQUIRE(shape);
+        const auto boost = shape->plain();
+        for (const double hz : {60.0, 1000.0, vtr::contour::treble_hz(rate)})
+          off = std::max(off, std::fabs(boost.db(hz) - shape->db(hz, 0)));
+      }
+  std::printf("the boost is off by %.2g dB at most\n", off);
+  CHECK(off < 1e-3);
+  for (const double bass : {1.0, 3.0, 5.0}) {
+    const auto boost = curve::of(48000, set_to(1, bass, 4))->plain();
+    CHECK(boost.db(57) < boost.db(60) && boost.db(63) < boost.db(60));
+  }
+}
+
+TEST_CASE("live: the boost is what its curve says, and the knobs turn it too") {
+  for (const double rate : {44100.0, 192000.0})
+    for (const double hz : {30.0, 60.0, 250.0, 15000.0}) {
+      auto player = player_of(rate, 1, set_to(1, 5, 4, true)); // `hold` is not its own
+      REQUIRE(player);
+      const auto second = static_cast<std::size_t>(rate / block);
+      player->hear(voice::boost);
+      const auto heard = play(*player, tone(rate, 2 * second, hz, 0.4), [&](std::size_t n) {
+        if (n == second)
+          CHECK(player->set(set_to(0.8, -3, 2, true)));
+      });
+      CHECK_EQ(player->room_db(), 0.0);
+      const channels early{
+          {heard[0].begin(), heard[0].begin() + static_cast<std::ptrdiff_t>(second * block)}};
+      for (const auto& [sound, how] :
+           {std::pair{early, set_to(1, 5, 4)}, {heard, set_to(0.8, -3, 2)}})
+        CHECK(std::fabs(db(height(sound, rate, hz, second / 2) / 0.4) -
+                        curve::of(rate, how)->plain().db(hz)) < 0.05);
+    }
+}
+
+TEST_CASE("curve: how far a steady bass is held is what the player holds it") {
+  double off = 0;
+  for (const double strength : {0.4, 1.0})
+    for (const double bass : {-4.0, 2.0, 5.0})
+      for (const double loud : {-45.0, -32.0, -28.0, -24.0, -20.0, -6.0}) {
+        const knobs how = set_to(strength, bass, 4, true);
+        auto player = player_of(48000, 1, how);
+        REQUIRE(player);
+        (void)play(*player, tone(48000, 750, 60, factor(loud)));
+        off = std::max(off, std::fabs(curve::of(48000, how)->held_at(loud) - player->held_db()));
+        CHECK(std::fabs(player->bass_db() - loud) < 0.3);
+      }
+  std::printf("what is held is off by %.2f dB at most\n", off);
+  CHECK(off < 0.15);
+  const auto shape = curve::of(48000, set_to(1, 5, 4, true));
+  CHECK_EQ(shape->held_at(-60), 0.0);
+  CHECK(std::fabs(shape->db(60, shape->held_at(0)) + 1) < 0.05); // 5 dB, less the most
 }
 
 TEST_CASE("live: the sound is the chain's, to the bit, and a little later") {
@@ -189,7 +273,7 @@ TEST_CASE("live: without Contour it is the song itself, to the bit") {
   const auto sound = song(44100, 2, 100, 0.25);
   auto player = player_of(44100, 2, set_to(1, 5, 4));
   REQUIRE(player);
-  player->with_contour(false);
+  player->hear(voice::original);
   const auto heard = play(*player, sound);
   const std::size_t late = player->delay() * block, begun = late + 1000; // after 20 ms
   bool same = true;
@@ -213,15 +297,20 @@ TEST_CASE("live: nothing is cut off, whatever is turned while it plays") {
     double lowest = 0;
     const auto heard = play(*player, sound, [&](std::size_t n) {
       lowest = std::min(lowest, player->room_db());
-      if (n % 50 == 0)
-        CHECK(player->set(set_to(any(0, 1), any(-12, 6), any(0, 7), any(0, 1) > 0.5)));
+      if (n % 50 == 0) {
+        const double strength = any(0, 1), bass = any(-12, 6), treble = any(0, 7);
+        CHECK(player->set(set_to(strength, bass, treble, any(0, 1) > 0.5)));
+      }
       if (n % 70 == 0)
-        player->with_contour(any(0, 1) > 0.5);
+        player->hear(static_cast<voice>(any(0, 2.99)));
       if (n % 300 == 0)
         player->make_room(0); // the page was wrong
     });
     CHECK(highest(heard) <= 1);
-    CHECK(highest(heard) > 0.99); // and it is not turned down more than that
+    // And it is not turned down more than the loudest of the three needs, which may be one that is
+    // not heard just then.
+    std::printf("the highest at %.0f Hz: %.3f\n", rate, highest(heard));
+    CHECK(highest(heard) > 0.9);
     CHECK(lowest < -3);
   }
 }
@@ -232,9 +321,11 @@ TEST_CASE("live: the switch does not change how far the sound is turned down") {
   auto stays = player_of(44100, 1, how), turns = player_of(44100, 1, how),
        never = player_of(44100, 1, how);
   REQUIRE(stays && turns && never);
-  never->with_contour(false);
+  never->hear(voice::original);
   (void)play(*stays, sound);
-  (void)play(*turns, sound, [&](std::size_t n) { turns->with_contour(n / 40 % 2 != 0); });
+  (void)play(*turns, sound, [&](std::size_t n) {
+    turns->hear(n / 40 % 2 != 0 ? voice::contour : voice::original);
+  });
   const auto original = play(*never, sound);
   CHECK(stays->room_db() < -1);
   CHECK_EQ(stays->room_db(), turns->room_db());
@@ -243,6 +334,26 @@ TEST_CASE("live: the switch does not change how far the sound is turned down") {
   const double deep = 44100.0 / 734; // the square wave's pitch
   const double lower = height(original, 44100, deep, 300) / height(sound, 44100, deep, 300);
   CHECK(std::fabs(db(lower) - never->room_db()) < 0.05);
+}
+
+TEST_CASE("live: the boost has no part in the level until it is chosen, and then keeps it") {
+  // A bass that grows so slowly that `hold` keeps it below full scale all the time.
+  auto grows = tone(48000, 1125, 60, 0.7);
+  for (std::size_t i = 0; i < grows[0].size(); ++i)
+    grows[0][i] *= static_cast<float>(i) / static_cast<float>(grows[0].size());
+  const auto stays = tone(48000, 375, 60, 0.7);
+  auto player = player_of(48000, 1, set_to(1, 5, 4, true));
+  REQUIRE(player);
+  player->hear(voice::contour);
+  (void)play(*player, grows);
+  CHECK_EQ(player->room_db(), 0.0);
+  player->hear(voice::boost);
+  CHECK(highest(play(*player, stays)) <= 1);
+  const double room = player->room_db();
+  CHECK(room < -1.8 && room > -2.1); // 0.7 and 5 dB are 1.9 dB too much
+  player->hear(voice::contour);
+  (void)play(*player, stays);
+  CHECK_EQ(player->room_db(), room); // so the two can be compared at one level
 }
 
 TEST_CASE("live: the room that the whole song needs is all it takes") {
@@ -314,7 +425,7 @@ TEST_CASE("live: the switch and the knobs make no click") {
   const double calm = roughness(play(*still, sound)[0]);
   const auto heard = play(*turned, sound, [&](std::size_t n) {
     if (n % 100 == 50)
-      turned->with_contour(n % 200 > 100);
+      turned->hear(static_cast<voice>(n / 100 % 3));
     if (n % 130 == 65)
       CHECK(turned->set(set_to(static_cast<double>(n % 3) / 2, n % 260 > 130 ? -8 : 5,
                                static_cast<double>(n % 5) + 1, n % 2 != 0)));
@@ -454,12 +565,16 @@ TEST_CASE("live: the browser's audio thread gives the same samples") {
     knobs how;
     double height;
     std::uint32_t crc;
+    voice which = voice::contour;
   };
   for (const made& one : {made{44100, 2, set_to(1, 5, 4), 0.25, 0x63387fef},
                           made{96000, 1, set_to(0.35, -4, 2.5, true), 0.5, 0xb6f0e04e},
-                          made{48000, 2, set_to(1, 5, 4, true), 1.36, 0xa3e20e28}}) {
+                          made{48000, 2, set_to(1, 5, 4, true), 1.36, 0xa3e20e28},
+                          made{48000, 2, set_to(1, 5, 4), 0.25, 0x79378fe8, voice::boost},
+                          made{48000, 2, set_to(1, 5, 4), 0.25, 0xcbe5a913, voice::original}}) {
     auto player = player_of(one.rate, one.count, one.how);
     REQUIRE(player);
+    player->hear(one.which);
     const auto heard = play(*player, song(one.rate, one.count, 1000, one.height));
     std::uint32_t crc = vtr::crc32_init;
     for (const auto& channel : heard)
