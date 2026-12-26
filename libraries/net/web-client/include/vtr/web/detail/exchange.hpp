@@ -9,16 +9,20 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <expected>
 #include <new>
 #include <optional>
 #include <span>
 #include <string_view>
 #include <utility>
 #include <vtr/allocators/pool.hpp>
+#include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/http/client.hpp>
 #include <vtr/io/cancel.hpp>
+#include <vtr/io/error.hpp>
+#include <vtr/io/within.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -29,6 +33,7 @@
 #include <vtr/web/detail/open_answer.hpp>
 #include <vtr/web/detail/place.hpp>
 #include <vtr/web/detail/wire.hpp>
+#include <vtr/x509/hostname.hpp>
 
 namespace vtr::web::detail {
 
@@ -64,11 +69,15 @@ struct common {
     if (kept.add(name))
       place.emplace(std::move(kept), port, net->loop().now(), std::move(stream));
   }
+  // Every request begins with it. No timer does it while the program asks for nothing.
+  void close_old() noexcept {
+    for (auto& each : idle)
+      if (each && net->loop().now() - each->since > idle_for)
+        each.reset();
+  }
   std::optional<stream_type> take(std::string_view name, std::uint16_t port) noexcept {
     std::optional<stream_type> found;
     for (auto& each : idle) {
-      if (each && net->loop().now() - each->since > idle_for)
-        each.reset();
       if (!found && each && each->port == port && each->name.view() == name) {
         found.emplace(std::move(each->stream));
         each.reset();
@@ -93,24 +102,26 @@ class exchange final : public open_answer {
 
   static constexpr std::uint32_t buffer_bytes = 16384;
   static constexpr int max_redirects = 10;
-  static constexpr time::duration silence = time::seconds(30); // of a server in its body
   static constexpr std::string_view protocols[] = {"http/1.1"};
 
 public:
-  exchange(common_type& shared, time::duration limit) noexcept
-      : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()) {
-    config_.lim.max_head = buffer_bytes;
-    config_.max_request_head = 8192; // the text of request_too_large says it
+  exchange(common_type& shared, time::duration limit, time::duration silence) noexcept
+      : open_answer(own, shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()),
+        silence_(std::max(silence, time::milliseconds(1))) {
+    // The buffer and head_memory are the limits, as http does not say when its own is passed:
+    // that one is over what a full buffer of the shortest fields counts.
+    config_.lim.max_head = buffer_bytes * 64;
+    config_.max_request_head = max_request_head;
     // The program's own limit ends each of these steps.
     config_.write_timeout = config_.head_timeout = std::max(within, time::milliseconds(1));
   }
 
   // In memory of its own, until `go`. Throws: web::error (no_memory).
-  static exchange* make(common_type& shared, time::duration limit) {
+  static exchange* make(common_type& shared, time::duration limit, time::duration silence) {
     void* const room = alloc::default_pool::allocate<sizeof(exchange), alignof(exchange)>();
     if (room == nullptr)
       raise_error(error::no_memory);
-    return ::new (room) exchange(shared, limit);
+    return ::new (room) exchange(shared, limit, silence);
   }
 
   // Asks, and asks again where the server says, until there is the head of an answer. False
@@ -125,12 +136,16 @@ public:
     shared_->host.clear();
     going_along fields;
     for (int redirects = 0;; ++redirects) {
-      there_ = place_of(address, words);
+      const auto image = image_of(what.fields, fields, words);
+      const auto found = where(what.method, image);
+      if (!found) // an address that a server gave is its fault, and `host` still names it
+        raise_error(redirects == 0 || found.error() == error::no_memory ? found.error()
+                                                                        : error::bad_redirect);
+      there_ = *found;
       shared_->host.clear();
       if (!shared_->host.add(there_.name))
         raise_error(error::no_memory);
-      const http::prepared_request request{what.method, there_.target,
-                                           image_of(what.fields, fields, words)};
+      const http::prepared_request request{what.method, there_.target, image};
       const bool answered = co_await ask_there(request, what.body, stop);
       if (!answered)
         co_return false;
@@ -179,8 +194,12 @@ private:
     if (finished)
       co_return std::nullopt;
     if (!broken && !stop.requested()) {
-      time_.stop = stop;
-      const auto got = co_await http_->read();
+      // http's own limit is for each read of the wire: a server that sends a byte of its
+      // framing now and then stays within that one for hours.
+      const auto got = co_await io::within(*loop, silence_, stop, [this](io::cancel_token end) {
+        time_.stop = end;
+        return http_->read();
+      });
       time_.stop = {};
       if (got && !got->empty())
         co_return *got;
@@ -193,6 +212,19 @@ private:
     if (!stop.requested())
       raise_error(*broken);
     co_return std::nullopt;
+  }
+
+  // The parts of `address`, when somebody can be asked there with this method and these fields.
+  std::expected<place, error> where(std::string_view method, const http::prepared_view& image) {
+    const auto found = place_of(address, words);
+    if (!found)
+      return found;
+    if constexpr (WithTls)
+      if (found->secure && !x509::reference_identity::from_host(found->name))
+        return std::unexpected(error::bad_address); // no certificate can be for it
+    if (head_bytes(method, *found, image) > max_request_head)
+      return std::unexpected(error::request_too_large);
+    return found;
   }
 
   static error why_not(uri::redirect_refusal said) noexcept {
@@ -226,13 +258,19 @@ private:
   task<bool> ask_there(const http::prepared_request& request, std::string_view body,
                        io::cancel_token stop) {
     finished = false;
+    shared_->close_old();
     // The server may close a kept connection just when it is used again. Only what does no harm
     // twice is sent on one, as nobody knows then whether it arrived.
     bool kept = false;
     if (!there_.secure && is_safe(request.method) && body.empty()) {
-      if (auto idle = shared_->take(there_.name, there_.port)) {
+      while (!kept) {
+        auto idle = shared_->take(there_.name, there_.port);
+        if (!idle)
+          break;
         wire_.open(std::move(*idle));
-        kept = true;
+        kept = co_await only_waits();
+        if (!kept)
+          hang_up();
       }
     }
     while (true) {
@@ -242,9 +280,11 @@ private:
           co_return false;
       }
       const auto failed = co_await talk(request, body, stop);
-      if (!failed)
+      // It hung up before it saw the request, or says that it waited long enough for one.
+      const bool was_dead =
+          kept && (failed ? !wire_.marks.heard && *failed == error::cut_off : head.status == 408);
+      if (!failed && !was_dead)
         break;
-      const bool was_dead = kept && !wire_.marks.heard && *failed == error::cut_off;
       hang_up();
       if (stop.requested())
         co_return false;
@@ -252,9 +292,26 @@ private:
         raise_error(*failed);
       kept = false;
     }
+    // Its connection is not kept: http drops what came behind such a head and does not say so,
+    // and the rest of it would be the next answer (plan 12m, "keep the connection of an answer
+    // without a body").
     if (head.body == http::response_framing::none)
-      end_well();
+      end_well(false);
     co_return true;
+  }
+
+  // Whether the server has been silent on a kept connection, and has not hung up: what it said
+  // unasked would be taken for the answer to the next request (RFC 9112 9.2). A read that is
+  // stopped at the loop's next turn. What arrives after it and before the request is out looks
+  // like a quick answer: HTTP/1.1 has nothing that says which request an answer is for, and
+  // only a 408 is known for what it is.
+  [[gnu::noinline]] task<bool> only_waits() {
+    std::byte unasked[1];
+    const auto got = co_await io::within(*loop, time::duration{}, [&](io::cancel_token end) {
+      return wire_.read(vtr::lease::borrow(unasked), end);
+    });
+    wire_.marks = {};
+    co_return !got.status && got.status.error() == io::error::timed_out;
   }
 
   // Opens the wire. False when `stop` came first. Throws: what net::connect and tls::connect do.
@@ -319,13 +376,23 @@ private:
     if (!sent)
       co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
     heads.reset();
+    head_room.limit();
     const auto came = co_await http_->receive(heads);
     time_.stop = {};
     if (!came)
-      co_return why(came.error());
+      co_return why_no_head(came.error());
+    head_room.lift();
     keep_head(**came);
-    config_.read_timeout = silence;
+    config_.read_timeout = silence_;
     co_return std::nullopt;
+  }
+
+  // http has one code for a head that is none and for an arena that refuses, and another for a
+  // head that does not fit the buffer.
+  [[nodiscard]] error why_no_head(errc code) const noexcept {
+    if (head_room.is_over || code == errc::message_too_long)
+      return error::head_too_long;
+    return head_room.is_refused ? error::no_memory : why(code);
   }
 
   // Out of line, or Clang puts its 3 KiB into the frame that waits for the answer.
@@ -343,9 +410,9 @@ private:
   }
 
   // The answer is whole: its connection waits for another request, or is told goodbye.
-  void end_well() noexcept {
+  void end_well(bool may_keep = true) noexcept {
     finished = true;
-    const bool again = http_->reusable() && !wire_.is_secure();
+    const bool again = may_keep && http_->reusable() && !wire_.is_secure();
     http_.reset();
     if (again)
       shared_->keep(there_.name, there_.port, wire_.take_plain());
@@ -360,6 +427,7 @@ private:
   common_type* shared_;
   place there_; // whom it is asking, for what
   stoppable_time time_;
+  time::duration silence_; // the longest wait for a piece of the body
   http::client_config config_;
   http::client_stats stats_;
   paged_buffer_pool<> buffers_{buffer_bytes};

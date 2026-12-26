@@ -33,12 +33,14 @@ inline std::string told(const vtr::failure& e) {
 }
 
 // What a server does then.
-enum class then { listens, hangs_up, sleeps };
-// What it says to one request.
+enum class then { listens, hangs_up, sleeps, drips };
+// What it says to one request, and what more a while later without being asked.
 struct reply {
   std::string bytes;
   then after = then::listens;
+  std::string later = {};
 };
+inline constexpr time::duration a_while = time::milliseconds(20);
 inline reply ok(std::string_view body) {
   return {"HTTP/1.1 200 OK\r\nContent-Length: " + std::to_string(body.size()) + "\r\n\r\n" +
           std::string(body)};
@@ -152,6 +154,14 @@ private:
         const reply said = w.answer(w.heard.back());
         if (!said.bytes.empty())
           co_await peer.say(said.bytes);
+        if (!said.later.empty()) {
+          (void)co_await w.net->loop().sleep_for(a_while, stop);
+          co_await peer.say(said.later);
+        }
+        while (said.after == then::drips && !stop.requested()) {
+          co_await peer.say("x");
+          (void)co_await w.net->loop().sleep_for(time::milliseconds(5), stop);
+        }
         if (said.after == then::hangs_up)
           co_return;
         if (said.after == then::sleeps)

@@ -33,7 +33,8 @@ enum class error : std::uint8_t {
   cut_off,
   timed_out,
   not_http,
-  too_long, // over the limit that `text` was given
+  head_too_long, // with the 1xx heads before it
+  too_long,      // over the limit that `text` was given
   // Where the server sent the client.
   too_many_redirects,
   insecure_redirect,
@@ -46,7 +47,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 29> errors_of(error) noexcept {
+constexpr error_list<error, 30> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -70,11 +71,12 @@ constexpr error_list<error, 29> errors_of(error) noexcept {
            {broken_tls, "its secure connection is damaged or breaks the rules of TLS"},
            {cut_off, "it hung up before its answer was whole"},
            {timed_out, "it took too long"},
-           {not_http, "what it answered is not HTTP, or has a head over 16 KiB"},
+           {not_http, "what it answered is not HTTP as this client understands it"},
+           {head_too_long, "the head of its answer, with any that came before it, is over 16 KiB"},
            {too_long, "its answer is longer than the program takes"},
            {too_many_redirects, "it was one redirect after another, more than ten"},
            {insecure_redirect, "it redirects from https to http, which is not followed"},
-           {bad_redirect, "it redirects to what is not a web address"},
+           {bad_redirect, "it redirects to what is not a web address, or to one that is too long"},
            {no_authorities, "https needs the authorities to trust: this network knows none, and "
                             "the client's option `authorities` was not given"},
            {no_clock, "https needs the time, to check a certificate: this network does not know "
@@ -112,6 +114,7 @@ constexpr errc to_errc(error code) noexcept {
   case no_common_tls:
   case broken_tls:
   case not_http:
+  case head_too_long:
   case too_many_redirects:
   case insecure_redirect:
   case bad_redirect:

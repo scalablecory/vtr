@@ -324,14 +324,16 @@ and a request waits for the first good time, within its limit. Without the two o
   "no" is an answer. A request asks for content; without it the next line has nothing to
   work on.
 - **What it knows:** both address families, tried at once (RFC 8305); the certificate's
-  chain, name and dates, and that a clock from 1970 is the reason when all of them are
-  "not yet valid"; that a kept connection may have been closed by the server meanwhile,
-  and a GET may then be sent again but a POST may not; up to ten redirects, never from
-  `https` to `http`, and that `Authorization` does not go to another origin.
+  chain, name and dates, and that no date can be checked by a clock that shows a time
+  before vtr existed; that a kept connection may have been closed by the server meanwhile,
+  or hold what nobody asked for, and a GET may then be sent anew but a POST may not; up to
+  ten redirects, never from `https` to `http`, and that `Authorization` does not go to
+  another origin.
 - **What bounds it.** `.within` (30 s unless told) covers everything until the head is
-  there. After it, a server that is silent for 30 s ends the `read()`; the whole of a
-  streamed body has no limit, for it may be a film. `text()` has both a size and the
-  `.within` of the request again, for all of it.
+  there. After it, a `read()` waits for its piece at most `.silence` (30 s unless told),
+  whatever else than the body comes meanwhile; the whole of a streamed body has no limit,
+  for it may be a film. `text()` has both a size and the `.within` of the request again,
+  for all of it.
 - **What an answer is:** `status()`, `ok()` for 200 to 299, `reason()`, `field(name)`,
   `text(limit)` (1 MiB unless told; more is thrown, not cut), `read()`. A `text()` on an
   answer that is about to go does not compile, since the view would outlive it. An answer
@@ -339,7 +341,7 @@ and a request waits for the first good time, within its limit. Without the two o
 - **Memory:** the client is 376 bytes and holds no resolver and no authorities: both are
   made for a connection and go when it stands, so an idle client costs nothing but its
   plain connections, and a changed system file is seen at the next one. An answer is a
-  pointer to its request, about 1,760 bytes in the pool, with 16 KiB while a head or a
+  pointer to its request, about 1,780 bytes in the pool, with 16 KiB while a head or a
   body comes and two such buffers while a request goes out. A TLS connection takes 64 KiB
   of pages, too much for one that is idle (item 9). So the first version closes an HTTPS
   connection after its answer and keeps only plain ones; it keeps both once an idle

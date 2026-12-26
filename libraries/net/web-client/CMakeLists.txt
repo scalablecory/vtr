@@ -8,7 +8,7 @@ vtr_library(NAME web-client KIND portable
   SOURCES src/answer.cpp src/kept_text.cpp src/place.cpp)
 # On the network of the system that is built for. Each names uring, the sockets of the one
 # there is so far: none is registered where there is no io_uring.
-foreach(t web_client_test web_client_redirect_test web_client_https_test)
+foreach(t web_client_test web_client_redirect_test web_client_https_test web_client_unasked_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-linux uring)
 endforeach()
 vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp

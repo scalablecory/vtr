@@ -50,7 +50,8 @@ The network outlives the client, and the client its answers. A call reads what i
 until its task has ended. An answer owns its request's memory: an object of the default
 pool, one or two pages for texts, and a buffer of 16 KiB while the head or the body comes,
 two while a request goes out. https adds the block of `tls-connect`. An idle client holds
-up to four plain connections and no buffer.
+up to four plain connections and no buffer; they are closed by a later request or with the
+client, for there is no timer.
 
 A token stops a call at every step: the lookup, the connection, the handshake, the head,
 and the body in `read` and `text`. The connection is closed then.
@@ -64,15 +65,20 @@ status than 200, a 404 or a 500, is a value.
 
 ## Limits and frames
 
-Ten redirects; four idle connections, 30 seconds each; 8 KiB for the address and fields of
-a request, 16 KiB for the head of an answer; 1 MiB for `text` unless told; 30 seconds of
-silence in a body. `examples/web_client_cost.cpp` counts the allocations.
+Ten redirects; four idle connections, none used after 30 seconds; 8 KiB for the address
+and fields of a request; 16 KiB for the head of an answer with all 1xx heads before it,
+each field counting 32 bytes more; 1 MiB for `text` unless told; 30 seconds for each next
+piece of a body unless told. `examples/web_client_cost.cpp` counts the allocations.
 
 ## Known hazards
 
 - **An address from a stranger reaches your own network.** The client goes where the
   address and its redirects say, also to 127.0.0.1 or a router. A server that fetches
   addresses for others checks them first, with a resolver of its own.
+- **A kept connection trusts its server a little.** Before one is used again the client
+  looks whether the server said something unasked. What arrives in the moment between that
+  look and the request is taken for the answer: HTTP/1.1 cannot tell them apart, but for a
+  408. That server sent the earlier answer too, over plain http.
 
 ## Not supported
 
@@ -82,13 +88,16 @@ silence in a body. `examples/web_client_cost.cpp` counts the allocations.
 
 ## Verification
 
-- `web_client_test` (23 cases), against a server on the loopback interface: requests as they
-  go out, addresses, methods and fields that are refused, bodies in each framing, limits, each
-  failure and its text, a stop and the time limit at each step, connections that are kept.
+- `web_client_test` (24 cases), against a server on the loopback interface: requests as
+  they go out, addresses, methods and fields that are refused, bodies in each framing,
+  limits, each failure and its text, a stop and the time limit at each step, connections
+  that are kept.
 - `web_client_redirect_test` (11 cases): which are followed and how, and what does not go to
   another origin.
 - `web_client_https_test` (4 cases): certificates that are refused, a network without
   authorities.
+- `web_client_unasked_test` (7 cases): a server that says more than it was asked, sends
+  heads or bits of a chunk without end, and connections that are too old.
 - `web_client_memory_test` (2 cases): each size of block refused in turn; no socket left.
 - `network_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 - `trains_runs`, `fetch_runs`, `report_runs`: the examples against servers of Python and

@@ -7,6 +7,7 @@
 
 namespace vtr::tls {
 
+// Each has its text below, which reads well behind the name of the server.
 enum class connect_error : std::uint8_t {
   // Its certificate.
   expired,

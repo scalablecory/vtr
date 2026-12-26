@@ -212,6 +212,24 @@ TEST_CASE("tls connect: a certificate out of its dates") {
                       "checked"); // 1970
 }
 
+TEST_CASE("tls connect: a clock that was never set is told before the chain is looked at") {
+  using std::chrono::seconds;
+  using std::chrono::sys_days;
+  using std::chrono::year;
+  const auto at = [](sys_days day) {
+    credentials theirs;
+    tls::detail::remembering_authenticator checks(theirs.authorities());
+    const auto key =
+        checks.authenticate({}, "server.test", seconds(day.time_since_epoch()).count());
+    CHECK(!key.has_value());
+    return checks.why();
+  };
+  // A certificate of those years would be good to the first two clocks.
+  CHECK(at(year(2010) / 6 / 1) == tls::connect_error::clock_not_set);
+  CHECK(at(year(2024) / 12 / 31) == tls::connect_error::clock_not_set);
+  CHECK(at(year(2025) / 1 / 1) == tls::connect_error::bad_certificate); // there is none
+}
+
 TEST_CASE("tls connect: a certificate for another name") {
   meeting one;
   one.host = "other.test";

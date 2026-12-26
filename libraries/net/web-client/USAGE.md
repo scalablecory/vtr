@@ -184,12 +184,14 @@ A request and its body leave in one write as long as both fit into 16 KiB, so a 
 report is one packet. A longer body follows its head.
 
 A POST is never sent twice by the client. When it throws after the connection was made,
-nobody knows whether the server has done what it asked for.
+nobody knows whether the server has done what it asked for. A server can send it on to
+another one with a redirect (307 or 308): the body goes there too, a password in a field
+does not.
 
 **The time limit.** `.within` covers everything until the head of the answer is there: the
 lookup, the connection, the handshake and all redirects. It is 30 seconds unless you say
-otherwise. `text()` has the same time again. A `read()` ends when the server says nothing
-for 30 seconds; a whole film has no limit.
+otherwise. `text()` has the same time again. A `read()` waits at most 30 seconds for the
+next piece, or as long as you say with `.silence`; a whole film has no limit.
 
 With an `io::cancel_token` as the last argument a call can be stopped at any of these
 steps, and gives a `std::optional` that is then empty.
@@ -211,9 +213,9 @@ co_await measure(web, "https:", "https://www.lab.example/");
 $ web_client_cost
 the client: 376 bytes, an answer: 8
 a secure connection: 59088 bytes
-http, a new connection:      13 bytes, 22 blocks of the pool, 0 larger ones, 5 with new
-http, the one that was kept: 13 bytes, 11 blocks of the pool, 0 larger ones, 0 with new
-https:                       13 bytes, 36 blocks of the pool, 0 larger ones, 21 with new
+http, a new connection:      13 bytes, 24 blocks of the pool, 0 larger ones, 5 with new
+http, the one that was kept: 13 bytes, 14 blocks of the pool, 0 larger ones, 0 with new
+https:                       13 bytes, 38 blocks of the pool, 0 larger ones, 21 with new
 ```
 
 That is Clang; GCC joins fewer coroutines into one frame and takes about twice as many
@@ -222,8 +224,11 @@ two while a request goes out. A secure connection is 64 KiB of pages beside them
 back when its answer has been read. The calls of `new` are the system's files: its name
 servers, and for https its list of authorities, which are read anew for each connection.
 
-An idle client holds no buffer, and up to four plain connections for 30 seconds. A
-connection over https is closed after its answer, so the next request shakes hands again.
+An idle client holds no buffer, and up to four plain connections. A request uses one that
+is at most 30 seconds old and closes those that are older, so they stay open while your
+program asks for nothing; they go with the client. A connection over https is closed after
+its answer, so the next request shakes hands again. So is a plain one after an answer
+without a body, as to a HEAD.
 
 ## When it goes wrong
 
@@ -308,7 +313,7 @@ std::println("chatty:  {}", when("HTTP/1.1 200 OK\r\nContent-Length: 9000\r\n\r\
 open:    open
 broken:  unknown
 silent:  unknown: it took too long
-strange: unknown: what it answered is not HTTP, or has a head over 16 KiB
+strange: unknown: what it answered is not HTTP as this client understands it
 chatty:  unknown: its answer is longer than the program takes
 ```
 

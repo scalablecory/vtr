@@ -44,8 +44,11 @@ Footprint gate: `tls-connect_footprint`
 
 A `secure_stream` owns one block of pages with the transport, the keys, the buffers and
 the frames that its end needs. Moving it moves a pointer. When it goes it hangs up. A send
-that the system still has ends by itself within a second, and the block goes back then; the
-network has to outlive that, as `net::run` sees to.
+that the system still has ends by itself within a second, and the block goes back then,
+wiped; the network has to outlive that, as `net::run` sees to.
+
+No certificate is accepted while the clock shows a time before 2025, when vtr did not
+exist: such a clock was never set, and an old certificate would be good to it.
 
 A token that is given to `connect` or `over` stops them at every step, and they give an
 empty `std::optional`. Reads and writes take one too, as `tls-stream` has them.
@@ -75,11 +78,12 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (15 cases), against servers on the loopback interface: a word there and
-  back; ALPN; a certificate out of its dates, for another name, from nobody, a device's own;
-  each thing that a server can do wrong; what a bare network lacks; a stop and the time
-  limit at each step; streams that go while they send.
-- `tls_connect_memory_test` (1 case): no memory left.
+- `tls_connect_test` (16 cases), against servers on the loopback interface: a word there
+  and back; ALPN; a certificate out of its dates, for another name, from nobody, a
+  device's own; a clock that was never set; each thing that a server can do wrong; what a
+  bare network lacks; a stop and the time limit at each step; streams that go while they
+  send.
+- `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.
 

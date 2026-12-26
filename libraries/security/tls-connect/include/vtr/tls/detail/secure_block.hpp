@@ -17,6 +17,7 @@
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
@@ -70,21 +71,26 @@ public:
 
   [[nodiscard]] result<x509::public_key_view>
   authenticate(certificate_chain chain, std::string_view host, std::int64_t now) noexcept {
+    // Before the chain is looked at: one that was good then may be good to such a clock.
+    if (now < before_vtr) {
+      why_ = connect_error::clock_not_set;
+      return std::unexpected(alert::internal_error);
+    }
     auto key = checks_.authenticate(chain, host, now);
     if (!key)
-      why_ = word_for(checks_.last_error(), now);
+      why_ = word_for(checks_.last_error());
     return key;
   }
   // Empty while no certificate was refused.
   [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
 
 private:
-  static connect_error word_for(x509::error why, std::int64_t now) noexcept {
+  static connect_error word_for(x509::error why) noexcept {
     switch (why) {
     case x509::error::expired:
       return connect_error::expired;
     case x509::error::not_yet_valid:
-      return now < before_vtr ? connect_error::clock_not_set : connect_error::not_yet_valid;
+      return connect_error::not_yet_valid;
     case x509::error::host_mismatch:
       return connect_error::other_name;
     case x509::error::unknown_issuer:
@@ -156,8 +162,14 @@ public:
   [[nodiscard]] const client_type& client() const noexcept { return client_; }
   [[nodiscard]] exec::executor& loop() const noexcept { return *loop_; }
 
-  static void free(secure_block* one) noexcept {
+  // Ends the block and leaves zeros in its place: what was sent and heard passed through it in
+  // the clear.
+  static void destroy(secure_block* one) noexcept {
     one->~secure_block();
+    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});
+  }
+  static void free(secure_block* one) noexcept {
+    destroy(one);
     alloc::pages::deallocate(one, sizeof(secure_block), alignof(secure_block));
   }
 

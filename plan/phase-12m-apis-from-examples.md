@@ -173,6 +173,12 @@ stack) go together.
       one line.
       - "Keeping an https connection for the next request." breaks 3: wanted that it is
         kept, as a plain one is (B above).
+      - [ ] Keep the connection of an answer without a body: the workaround in
+        `detail/exchange.hpp`, `end_well(false)`, goes when `http::client` tells that
+        bytes came behind such a head (`plan/briefs/windows-pc-notes.md`, "Known gaps").
+      - [ ] Read an answer that comes while a large body goes out: a 413 with a hang-up is
+        told as `cut_off` today. It needs a read beside the write, which `http::client`
+        does not have.
       - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
       - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
         `web::testing::server says(net, "open");` (slice 3 above).

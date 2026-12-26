@@ -166,12 +166,29 @@ TEST_CASE("web client: a field that would be another line, or is the client's, i
                              {"host", "lab.example"},
                              {"Content-Length", "3"},
                              {"Transfer-Encoding", "chunked"},
-                             {"Connection", "close"}};
+                             {"Connection", "close"},
+                             {"X-A", "a\x01"},
+                             {"X-A", "a\x7f"},
+                             {"X-A", "\x1b[2J"},
+                             {"te", "trailers"},
+                             {"Upgrade", "websocket"},
+                             {"Expect", "100-continue"},
+                             {"Trailer", "X-A"},
+                             {"Keep-Alive", "timeout=5"},
+                             {"Proxy-Connection", "keep-alive"}};
   for (const http::field& each : bad) {
     w.options.extra = std::span<const http::field>(&each, 1);
     CHECK_EQ(w.ask_for("/"), refused);
     CHECK_EQ(w.connections, 0);
   }
+}
+
+TEST_CASE("web client: a field's value may hold tabs, spaces and more than ASCII") {
+  world w;
+  const http::field fine{"X-A", "a\tb \xc3\xa9"};
+  w.options.extra = std::span<const http::field>(&fine, 1);
+  CHECK_EQ(w.ask_for("/"), "200 OK: hello");
+  CHECK(w.heard[0].contains("X-A: a\tb \xc3\xa9\r\n"));
 }
 
 TEST_CASE("web client: what is no web address or method is refused before anything is sent") {
@@ -182,12 +199,13 @@ TEST_CASE("web client: what is no web address or method is refused before anythi
   for (const std::string_view address :
        {"", "lab.example", "www.lab.example/a", "ftp://lab.example/", "file:///etc/passwd",
         "http:///a", "http://", "http://lab.example:0/", "http://lab.example:99999/",
-        "http://lab.example/a b", "http://lab.example/\r\nX-Admin: yes", "javascript:alert(1)"}) {
+        "http://lab.example/a b", "http://lab.example/\r\nX-Admin: yes", "javascript:alert(1)",
+        "http://%6cab.example/", "http://[fe80::1%25eth0]/", "https://a_b.example/"}) {
     CHECK_EQ(w.ask_for(address), refused);
     CHECK_EQ(w.host, "");
     CHECK(w.asked.empty());
   }
-  for (const std::string_view method : {"", "GET /x HTTP/1.1\r\nX:", "G T", "CONNECT"}) {
+  for (const std::string_view method : {"", "GET /x HTTP/1.1\r\nX:", "G T", "CONNECT", "TRACE"}) {
     w.method = method;
     CHECK_EQ(w.ask_for("/"), "invalid_argument: that is not a method that this client can send");
     CHECK_EQ(w.connections, 0);
@@ -196,6 +214,7 @@ TEST_CASE("web client: what is no web address or method is refused before anythi
   constexpr std::string_view large =
       "invalid_argument: the address and the fields of the request are over 8 KiB";
   CHECK_EQ(w.ask_for("/" + std::string(8200, 'a')), large);
+  CHECK_EQ(w.connections, 0);
   CHECK_EQ(w.ask_for("/" + std::string(7900, 'a')), "200 OK: hello");
   const std::string value(8200, 'b');
   const http::field much{"X-A", value};
@@ -359,7 +378,7 @@ TEST_CASE("web client: each thing that can go wrong has a text of its own") {
   };
   constexpr std::string_view cut = "connection_failure: it hung up before its answer was whole";
   constexpr std::string_view not_http =
-      "protocol_failure: what it answered is not HTTP, or has a head over 16 KiB";
+      "protocol_failure: what it answered is not HTTP as this client understands it";
   CHECK_EQ(says(""), cut);
   CHECK_EQ(says("HTTP/1.1 200 OK\r\nContent-Le"), cut);
   CHECK_EQ(says("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhello"), cut);
@@ -367,7 +386,9 @@ TEST_CASE("web client: each thing that can go wrong has a text of its own") {
   CHECK_EQ(says("220 mail.example ESMTP\r\n\r\n", then::listens), not_http);
   CHECK_EQ(says("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n", then::listens),
            not_http);
-  CHECK_EQ(says("HTTP/1.1 200 OK\r\nX: " + std::string(20'000, 'x'), then::listens), not_http);
+  CHECK_EQ(
+      says("HTTP/1.1 200 OK\r\nX: " + std::string(20'000, 'x'), then::listens),
+      "protocol_failure: the head of its answer, with any that came before it, is over 16 KiB");
   CHECK_EQ(
       says("HTTP/1.1 200 OK\r\nContent-Length: 0\r\nX: " + std::string(15'000, 'x') + "\r\n\r\n",
            then::listens),
@@ -613,6 +634,7 @@ TEST_CASE("web client: idle connections are few, and not old") {
              for (auto& each : shared.idle)
                if (each && each->name.view() == "c")
                  each->since = each->since - common::idle_for;
+             shared.close_old();
              CHECK(!shared.take("c", 80).has_value());
              CHECK(shared.take("d", 80).has_value());
              CHECK(shared.take("e", 80).has_value());

@@ -2,8 +2,9 @@
 // another (vtr/web/client.hpp). No I/O.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
-#include <optional>
+#include <expected>
 #include <span>
 #include <string_view>
 #include <vtr/arena/arena.hpp>
@@ -22,12 +23,20 @@ struct place {
   std::string_view target; // the path, "/" for none, and the query
 };
 
-// `address` taken apart. A name and password in it, and its fragment, are in none of the parts:
-// they are not sent. Throws: invalid_argument (bad_address), out_of_space (no_memory).
-[[nodiscard]] place place_of(std::string_view address, alloc::arena& words);
+// `address` taken apart, or bad_address or no_memory: a server gives addresses too. A name and
+// password in it, and its fragment, are in none of the parts: they are not sent. A host with an
+// escape (%6c) is none: whoever looks it up, and whoever compares origins, sees the same name.
+[[nodiscard]] std::expected<place, error> place_of(std::string_view address,
+                                                   alloc::arena& words) noexcept;
 
-// Whether a client can ask with this method: a token (RFC 9110 9.1), and not CONNECT, whose
-// answer is a tunnel.
+// The most that the head of a request may be.
+inline constexpr std::size_t max_request_head = 8192;
+// How large it is at most with these parts, with the length of a body.
+[[nodiscard]] std::size_t head_bytes(std::string_view method, const place& to,
+                                     const http::prepared_view& image) noexcept;
+
+// Whether a client can ask with this method: a token (RFC 9110 9.1), and neither CONNECT, whose
+// answer is a tunnel, nor TRACE, which has no body and repeats secrets (9.3.8).
 [[nodiscard]] bool is_method(std::string_view text) noexcept;
 // Whether a request with this method can be sent twice without harm (RFC 9110 9.2.1): one whose
 // connection turned out to be dead then is.
@@ -48,8 +57,10 @@ struct going_along {
   bool body = true;        // else none that describes a body
 };
 
-// The program's fields as they are sent, in `words`. Throws: invalid_argument (bad_field,
-// request_too_large), out_of_space (no_memory).
+// The program's fields as they are sent, in `words`. Refused are those that the client writes
+// itself, those that are about the connection and not the request (RFC 9110 7.6.1), Expect and
+// Trailer, which promise what the client does not do, and values with control characters
+// (5.5). Throws: invalid_argument (bad_field, request_too_large), out_of_space (no_memory).
 [[nodiscard]] http::prepared_view image_of(std::span<const http::field> fields, going_along which,
                                            alloc::arena& words);
 

@@ -14,10 +14,15 @@
 //
 // Redirects: ten at most, and never from https to http. Once one led to another origin, only
 // those of the program's fields go along that say what it can read and what the body is: no
-// Authorization, no Cookie, no field that this library does not know.
+// Authorization, no Cookie, no field that this library does not know. A body goes along
+// wherever the server sends it with a 307 or 308, to another origin too: a secret in it goes
+// there as well.
 //
-// Connections: a plain one is kept for the next GET or HEAD to the same server, four at most and
-// 30 seconds each. A secure one is closed after its answer.
+// Connections: a plain one is kept after an answer with a body, for the next GET or HEAD to the
+// same server: four at most, and none that is older than 30 seconds is used. Each request closes
+// those that are, so that they stay for as long as the program asks for nothing. One on which
+// the server has hung up or said something meanwhile is replaced. A secure one is closed after
+// its answer.
 //
 // With a token of the program's own the call gives a std::optional, which is empty when it was
 // stopped:
@@ -63,8 +68,12 @@ private:
 // The options of one request.
 struct request_options {
   time::duration within = time::seconds(30); // until the head of the answer is there
-  // Fields that go with it, as {{"Accept", "text/plain"}}. Host, Connection, Content-Length and
-  // Transfer-Encoding are the client's.
+  // The longest wait for each next piece of the body. More than usual is for a server that
+  // answers a little at a time.
+  time::duration silence = time::seconds(30);
+  // Fields that go with it, as {{"Accept", "text/plain"}}. Refused as the client's own: Host,
+  // Connection, Content-Length and Transfer-Encoding, and what goes with these (TE, Trailer,
+  // Upgrade, Expect, Keep-Alive, Proxy-Connection).
   fields extra = {};
 };
 
@@ -86,8 +95,8 @@ struct client_options {
 //   connection_failure (no_such_name, names_silent, names_failed, nobody_answers, refused,
 //     cut_off, timed_out);
 //   authentication_failure for a certificate;
-//   protocol_failure (not_tls, no_common_tls, broken_tls, not_http, too_many_redirects,
-//     insecure_redirect, bad_redirect);
+//   protocol_failure (not_tls, no_common_tls, broken_tls, not_http, head_too_long,
+//     too_many_redirects, insecure_redirect, bad_redirect);
 //   state_conflict (no_authorities, no_clock, clock_not_set), io_failure (no_random_numbers) and
 //     out_of_space (no_memory) for what this machine lacks;
 // out_of_space (errc::no_space) when there is not even memory to start the call; and what the
@@ -125,7 +134,7 @@ public:
     return request("POST", address, body, options, stop);
   }
 
-  // With any other method: "PUT", "DELETE", "HEAD".
+  // With any other method: "PUT", "DELETE", "HEAD". CONNECT and TRACE are not sent.
   task<answer> request(std::string_view method, std::string_view address, std::string_view body,
                        request_options options = {}) {
     return never_stopped(request(method, address, body, options, {}));
@@ -134,7 +143,7 @@ public:
                                       std::string_view body, request_options options,
                                       io::cancel_token stop) {
     try {
-      auto* const made = exchange_type::make(common_, options.within);
+      auto* const made = exchange_type::make(common_, options.within, options.silence);
       answer out(made);
       const detail::asked_for what{method, address, body, options.extra.all()};
       const bool answered =

@@ -200,10 +200,16 @@ TEST_CASE("web client: never from https to http, and to nothing else") {
   }),
            "protocol_failure: it redirects from https to http, which is not followed");
   CHECK_EQ(w.heard.size(), std::size_t{1});
-  for (const char* to : {"file:///etc/passwd", "javascript:alert(1)", "http://", "http://a b/"}) {
+  // It is the server's fault, and the client still says which one.
+  for (const std::string& to :
+       {std::string("file:///etc/passwd"), std::string("javascript:alert(1)"),
+        std::string("http://"), std::string("http://a b/"), std::string("http://%6cab.example/"),
+        std::string("https://a_b.example/"), "/" + std::string(9'000, 'x')}) {
     leads(w, 302, to);
-    CHECK_EQ(w.ask_for("/from"), "protocol_failure: it redirects to what is not a web address");
+    CHECK_EQ(w.ask_for("/from"), "protocol_failure: it redirects to what is not a web address, or "
+                                 "to one that is too long");
     CHECK_EQ(w.heard.size(), std::size_t{1});
+    CHECK_EQ(w.host, "lab.example");
   }
 }
 

@@ -9,19 +9,27 @@
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
-  "from": "      why_ = word_for(checks_.last_error(), now);",
-  "to": "      (void)word_for(checks_.last_error(), now);",
+  "from": "      why_ = word_for(checks_.last_error());",
+  "to": "      (void)word_for(checks_.last_error());",
   "test": "tls_connect_test",
   "filter": "a certificate out of its dates",
   "why": "why a certificate was refused is forgotten"
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
-  "from": "      return now < before_vtr ? connect_error::clock_not_set : connect_error::not_yet_valid;",
-  "to": "      return now < 0 ? connect_error::clock_not_set : connect_error::not_yet_valid;",
+  "from": "    if (now < before_vtr) {",
+  "to": "    if (now < before_vtr && false) {",
   "test": "tls_connect_test",
-  "filter": "a certificate out of its dates",
-  "why": "a clock that was never set is blamed on the certificate"
+  "filter": "a clock that was never set",
+  "why": "an old certificate is good to a clock that was never set"
+ },
+ {
+  "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",
+  "from": "    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
+  "to": "    if (false)\n      crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_block)});",
+  "test": "tls_connect_memory_test",
+  "filter": "leaves nothing",
+  "why": "what was sent and heard stays in memory that others get"
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp",

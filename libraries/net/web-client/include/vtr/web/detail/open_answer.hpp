@@ -25,6 +25,41 @@ namespace vtr::web::detail {
 // The error for the code with which http or the stream under it ended.
 [[nodiscard]] error error_for(errc code) noexcept;
 
+// The memory for the heads of one answer: also a server that sends one 1xx head after another
+// gets no more of it. An alloc::allocator over default_heap.
+class head_memory {
+public:
+  // 16 KiB of heads, each field counted with its entry, in blocks that may be half empty, and a
+  // page: what is within that always fits, and what does not fit is over it.
+  static constexpr std::size_t most = std::size_t{2} * 16384 + alloc::page_bytes;
+
+  void* allocate(std::size_t bytes, std::size_t align) noexcept {
+    if (bytes > left_) {
+      is_over = true;
+      return nullptr;
+    }
+    void* const block = alloc::default_heap.allocate(bytes, align);
+    if (block == nullptr)
+      is_refused = true;
+    else
+      left_ -= bytes;
+    return block;
+  }
+  void deallocate(void* block, std::size_t bytes, std::size_t align) noexcept {
+    alloc::default_heap.deallocate(block, bytes, align);
+  }
+  // From here on `most`, whatever was taken before.
+  void limit() noexcept { *this = {}; }
+  // The head is there: what follows, its trailers, has a limit of http's own.
+  void lift() noexcept { left_ = static_cast<std::size_t>(-1); }
+
+  bool is_over = false;    // the heads were too large
+  bool is_refused = false; // the heap had nothing left
+
+private:
+  std::size_t left_ = most;
+};
+
 // One request, from its address to the end of its answer.
 class open_answer {
 public:
@@ -62,8 +97,9 @@ public:
   time::duration within; // the request's, for `text` again
   // The addresses, one behind the other as redirects come, and the texts of the request.
   alloc::standalone_arena words{alloc::default_heap};
-  alloc::standalone_arena heads{alloc::default_heap}; // the latest answer's head and trailers
-  std::string_view address;                           // the one asked last, in `words`
+  head_memory head_room;
+  alloc::standalone_arena heads{head_room}; // the latest answer's head and trailers
+  std::string_view address;                 // the one asked last, in `words`
   http::response_head head;
   std::string_view reason;     // in `heads`
   bool finished = false;       // the body was read to its end
