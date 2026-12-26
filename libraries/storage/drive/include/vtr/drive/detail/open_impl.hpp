@@ -194,8 +194,11 @@ task<bool> basic_drive<D, System, Clock>::changed(io::cancel_token stop) {
 
 template <io::block_device D, class System, class Clock>
 auto basic_drive<D, System, Clock>::begin(call& now, mender mends, bool goes_on) -> task<cause> {
-  if (open_)
-    co_return co_await (this->*held_)(goes_on);
+  if (open_) {
+    // In two steps: GCC fails on an await of a call through a pointer to a member.
+    task<cause> looking = (this->*held_)(goes_on);
+    co_return co_await std::move(looking);
+  }
   now.opened = true;
   co_return co_await open_volume(mends == nullptr, mends, repairs::ours);
 }
@@ -376,8 +379,10 @@ auto basic_drive<D, System, Clock>::open_volume(bool read_only, mender mends, re
       else if (!*ours)
         failed = error::needs_repair;
     }
-    if (!failed)
-      failed = co_await (this->*mends)();
+    if (!failed) {
+      task<cause> mending = (this->*mends)(); // in two steps, as in begin()
+      failed = co_await std::move(mending);
+    }
   }
   if (failed)
     drop();

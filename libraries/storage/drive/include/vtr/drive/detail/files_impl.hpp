@@ -509,7 +509,9 @@ auto basic_drive<D, System, Clock>::cut(typename System::file& file, std::uint64
 }
 
 template <io::block_device D, class System, class Clock>
-auto basic_drive<D, System, Clock>::make_file(std::string_view path) -> task<cause> {
+auto basic_drive<D, System, Clock>::make_file(std::string_view path) -> task<cause>
+  requires requires(volume_type& volume) { volume.create(path); }
+{
   const auto made = co_await volume_.create(path);
   co_return made ? cause{} : why(made.error());
 }

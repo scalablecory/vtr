@@ -460,7 +460,8 @@ private:
   // `empty`: also cuts one that is there to no bytes.
   [[gnu::noinline]] task<step_result<typename System::file>> open_or_make(std::string_view path,
                                                                           bool empty = false);
-  [[gnu::noinline]] task<cause> make_file(std::string_view path);
+  [[gnu::noinline]] task<cause> make_file(std::string_view path)
+    requires requires(volume_type& volume) { volume.create(path); };
   [[gnu::noinline]] task<cause> cut(typename System::file& file, std::uint64_t size);
   [[gnu::noinline]] task<cause> remove_file(std::string_view path);
   [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
