@@ -6,5 +6,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `web::client`, which asks a web server by its address over http and https,
   and `web::answer` (decision 0261).
+- It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
 - Known hazard (README): An address from a stranger reaches your own network.
 - Known hazard (README): A kept connection trusts its server a little.

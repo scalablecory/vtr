@@ -3167,6 +3167,12 @@ does not follow. Not `color`, `theme` and `text-grid`.
           stops every connection of the program, so it needs a thread of its own and
           `iocp`'s doorbell. Its limit, `dwUrlRetrievalTimeout`, is documented for
           revocation alone; no page read gives one for a root.
+        - It is no rare case. On the first Windows 11 machine tried, `fetch
+          https://example.com/` ended with "its certificate is from nobody that is trusted
+          here" (2026-12-26). Its chain leads to SSL.com TLS ECC Root CA 2022, or by a
+          cross-signature to AAA Certificate Services; the store of roots had neither.
+          OpenSSL on Linux accepts the same chain. So `web::client` on Windows refuses
+          sites that a browser opens there.
         - Not known: whether the root is in the store afterwards, for `system_anchors()`
           to find, and how long the call takes. Finding out changes the machine's store,
           so only in a virtual machine.

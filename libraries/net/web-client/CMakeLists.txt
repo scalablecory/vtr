@@ -28,10 +28,15 @@ vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux ur
   OUTPUT examples/report.out DRIVER examples/report.py)
 vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
   DEPS web-client net-system OUTPUT examples/web_client_app_test.out)
-vtr_example(NAME trains SOURCES examples/trains.cpp examples/small_web.py
-  DEPS web-client net-linux uring json
+# Their servers: on Linux small_web.py's, on Windows in the program, as small_web.py says.
+set(small_web examples/small_web.py)
+if(WIN32)
+  list(APPEND small_web tests/small_web_windows.cpp)
+endif()
+vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
+  DEPS web-client net-system json
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
-vtr_example(NAME fetch SOURCES examples/fetch.cpp DEPS web-client net-linux uring
+vtr_example(NAME fetch SOURCES examples/fetch.cpp ${small_web} DEPS web-client net-system
   OUTPUT examples/fetch.out DRIVER examples/fetch.py)
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
 # GCC makes one for each read, so there the last digit depends on how the bytes arrive.

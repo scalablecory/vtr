@@ -8,4 +8,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::run`, which starts a program on it (decision 0261), with `net-linux`'s names.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A refusal from another computer is slow.
+- Known hazard (README): A good https server can be refused.
 - Known hazard (README): Windows' firewall asks about a listener that others can reach.

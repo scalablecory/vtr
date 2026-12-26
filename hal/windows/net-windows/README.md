@@ -59,6 +59,10 @@ packets.
   about two seconds, which is what a refusal took on the loopback interface before
   `system_network` turned the repeats off there; it is not measured between two computers.
   Give the connection a limit.
+- **A good https server can be refused**, as from nobody that is trusted, although a
+  browser on the same machine opens it. `authorities()` has only the authorities that
+  Windows has loaded so far, and Windows loads others when its own check needs them
+  (`x509-windows`).
 - **Windows' firewall asks about a listener that others can reach.** The person at the screen
   sees a question; one on `::1` or 127.0.0.1 has none.
 

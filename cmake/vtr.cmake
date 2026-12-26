@@ -648,6 +648,7 @@ function(vtr_example)
   if(A_FOOTPRINT AND NOT WIN32) # a Windows program has no symbol table: nothing to check
     set(also "")
     foreach(d IN LISTS A_DEPS)
+      _vtr_component(${d} d) # the manifest has net-linux, not net-system
       list(APPEND also --also ${d})
     endforeach()
     add_test(NAME ${A_FOOTPRINT}_footprint COMMAND ${Python3_EXECUTABLE}
