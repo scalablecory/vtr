@@ -79,5 +79,6 @@ int main(int argc, char** argv) {
     }
     show(*tree);
   }
-  return std::fflush(stdout) == 0 ? 0 : 1;
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
 }

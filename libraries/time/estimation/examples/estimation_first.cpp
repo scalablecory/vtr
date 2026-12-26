@@ -44,5 +44,6 @@ int main(int argc, char** argv) {
   const double sure = 2 * std::sqrt(level.predict_variance(empty)) / std::fabs(level.slope());
   std::printf("loses %.1f litres an hour; empty at hour %.0f, give or take %.0f\n", -level.slope(),
               empty, sure);
-  return std::fflush(stdout) == 0 ? 0 : 1;
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
 }

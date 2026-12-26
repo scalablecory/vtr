@@ -240,7 +240,7 @@ server greets, and gives up after ten seconds, whatever it is waiting for then:
 <!-- example: examples/dns_banner.cpp#banner -->
 ```cpp
 vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buffer_pool& buffers,
-                            const char* host, std::uint16_t port, int seconds) {
+                            const char* host, std::uint16_t port, int seconds, bool& greeted) {
   io::cancel_source stop;
   vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));
 
@@ -271,7 +271,8 @@ vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buf
   const std::string line(text.substr(0, text.find_first_of("\r\n")));
   if (!line.empty())
     std::printf("it says: %s\n", line.c_str());
-  if (cut && !text.contains('\n'))
+  greeted = text.contains('\n');
+  if (cut && !greeted)
     std::printf("no whole line: %s\n", cut);
 }
 ```

@@ -1,67 +1,87 @@
 #!/usr/bin/env python3
-"""Runs an example that takes a file as a careless reader does: with no name, a directory, an
-empty file, half a file, a missing one, and one file under both names.
+"""Runs an example as a careless reader does: with no name, a directory, an empty or a missing
+file, half of one, and with a disk that is full.
 
     tools/usage/careless.py filter_hum json_first       (build them first)
-    tools/usage/careless.py --all                       every example whose test gives it a file
+    tools/usage/careless.py --all                       every example that reads its command line
 
 What good input is comes from the example's own test: it runs once with a stand-in that notes
-each command line, and the files that it names, before it starts the example. Each kind of
-command line that succeeded is run again as it was, and then with bad input, each time in a
-directory that goes away, without a network. A line for each says:
+each command line, the files that it names, and what comes through a pipe. Each kind of command
+line that succeeded is run again as it was, and then carelessly, each time in a directory that
+goes away: the only one that it can write in, without a network. A line for each says:
 
     bad   half of talk.wav           status 0     talk.wav changed   clean.wav: 1.5 seconds
 
-`bad` is a signal, a run without an end, an input that a refusal or an example that only reads
-has changed, an old output that a refusal has changed, a refusal that says nothing, and success
-with a directory, a missing file, no name at all or an output that is the input. `look` is a
-success with an empty or a half file: only a reader can tell whether the last column says
-enough. `untested` is a command line that does not succeed again here (it wants a network, or
-what its test made elsewhere), so that a refusal of bad input would say nothing.
+What is tried (tools/usage/careless_trials.py):
+  files     no name at all; a directory, an empty file, half of one and none for each; an output
+            in a folder that is not there; the input as the output, by its name, as ./name and
+            by a link; all of them as ./name, and in another folder
+  words     one too many; an empty one; `1,5` and `10x` for a number
+  a pipe    empty, half, without its last line end, a line of 5000 characters, in two pieces
+  output    /dev/full; a limit on a file's size, as on a full disk; the same command twice, and
+            after the full disk
+  its own   files that it finds or makes without being told (a key, a box): empty, half, a
+            directory, as the input; somebody else's file, and the input, by the name of one
+            that it makes
 
-Not tried: files that the example finds without being told their names, and what a driver writes
-into a pipe. Exits 1 when a line is `bad`, or when an example that was named is not tested."""
+`bad` is a signal, a run without an end, a file that a refusal or an example that only reads has
+changed, a refusal that says nothing, success with what is not there, with a directory, or with
+`1,5` read as 1, output lost with success, half a file left behind by a full disk, and a good
+command that fails or writes something else when it is spelled otherwise, comes in pieces, or
+comes after a failure. `look` is what only a reader can judge, by the last column: a success with
+half of a file, a refusal that left files, a second run that wrote something else. `untested` is a
+command line that does not succeed again here (it wants a network, or what its test made
+elsewhere), so that a refusal of bad input would say nothing.
+
+Not tried: a path inside a word (--in=FILE), a directory as an input, files in directories below
+its own that the example finds by itself, a line of input that answers what the example said, and
+two runs at once. An example that is meant to replace its input is called `bad` for it. The run of
+the test itself is as free as any run of it. Exits 1 when a line is `bad`, when an example that
+was named is not tested, or when something still ran at the end."""
 import argparse
+import contextlib
 import ctypes
+import io
 import json
+import multiprocessing
 import os
 import pathlib
 import re
-import resource
 import shutil
 import signal
 import subprocess
 import sys
+import stat
 import tempfile
+import threading
+import time
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from careless_trials import (  # noqa: E402
+    CLOCK, MARK, PR_SET_PDEATHSIG, Good, Trial, alone, end, left, left_running, run, trials,
+    verdict)
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-LIMIT = 5  # seconds for a run; an example that serves until it is stopped takes them all
 KINDS = 4  # kinds of command line that are repeated for one example
+JOBS = 3  # examples at a time
 DIRECTORY = 64 << 20  # bytes of a working directory that are copied
-WRITTEN = 256 << 20  # bytes that a run may write into one file, what it says included
-PR_SET_PDEATHSIG = 1  # linux/prctl.h
-
-
-def content(path):
-    """What a path holds, to compare with later: None when it is gone."""
-    if path.is_dir():
-        return 'a directory'
-    return path.read_bytes() if path.exists() else None
 
 
 def copy_directory(source, target):
-    """Copies the plain files beside an example's input, when the directory is a small one that a
-    driver made: a build directory is not."""
+    """Copies the directories and plain files beside an example's input, when the directory is one
+    that a driver made: a build directory is not. Returns whether they are too much for that."""
     target.mkdir()
     if ROOT in [source, *source.parents]:
-        return
-    files = [p for p in source.rglob('*') if p.is_file() and not p.is_symlink()]
-    if sum(p.stat().st_size for p in files) > DIRECTORY:
-        return
-    for p in files:
+        return False
+    paths = [p for p in source.rglob('*') if not p.is_symlink()]
+    if sum(p.stat().st_size for p in paths if p.is_file()) > DIRECTORY:
+        return True
+    for p in paths:
         to = target / p.relative_to(source)
-        to.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copy(p, to)
+        (to if p.is_dir() else to.parent).mkdir(parents=True, exist_ok=True)
+        if p.is_file():
+            shutil.copy(p, to)
+    return False
 
 
 def inside(word, taken):
@@ -83,12 +103,31 @@ def end_with_parent():
     ctypes.CDLL(None).prctl(PR_SET_PDEATHSIG, signal.SIGKILL)
 
 
+def pass_on(process, heard):
+    """Passes standard input on to the example as it comes, and keeps it."""
+    while part := os.read(0, 1 << 16):
+        heard.append(part)
+        try:
+            process.stdin.write(part)
+            process.stdin.flush()
+        except OSError:  # it reads no more
+            return
+    with contextlib.suppress(OSError):
+        process.stdin.close()
+
+
+def written(path):
+    """What changes when a file is written, with the same bytes too."""
+    about = path.stat()
+    return about.st_mtime_ns, about.st_size, about.st_ino
+
+
 def stand_in(notes, program, args):
     """Takes the example's place in its test: notes the command line and its files, then runs
     the example. Returns its status."""
     note = pathlib.Path(tempfile.mkdtemp(dir=notes))
     here = pathlib.Path.cwd()
-    copy_directory(here, note / 'files')
+    too_much = copy_directory(here, note / 'files')
     words, inputs, taken = list(args), [], {}
     for i, word in enumerate(args):
         path = pathlib.Path(word)
@@ -99,23 +138,32 @@ def stand_in(notes, program, args):
             shutil.copy(path, to)
             if words[i] not in inputs:
                 inputs.append(words[i])
-    piped = pathlib.Path('/proc/self/fd/0').resolve()
-    if piped.is_file():
-        shutil.copy(piped, note / 'files' / piped.name)
-        piped = piped.name
-    else:
-        piped = None
-    before = {name: content(note / 'files' / name) for name in inputs}
+    source, stdin = pathlib.Path('/proc/self/fd/0'), None
+    if stat.S_ISREG(os.fstat(0).st_mode):  # opened again: it may have no name any more
+        stdin = source.resolve().name if source.resolve().is_file() else 'what-came'
+        with open(source, 'rb') as whole, open(note / 'files' / stdin, 'wb') as to:
+            whole.seek(os.lseek(0, 0, os.SEEK_CUR))
+            shutil.copyfileobj(whole, to)
+    piped = source.is_fifo()
+    before = {i: written(here / word) for i, word in enumerate(args) if words[i] in inputs}
     order = len(os.listdir(notes))
-    text = {'program': program, 'words': words, 'inputs': inputs, 'stdin': piped,
-            'outputs': [], 'changes': [], 'status': None, 'order': order}
+    text = {'program': program, 'words': words, 'inputs': inputs, 'stdin': stdin, 'piped': piped,
+            'outputs': [], 'changes': [], 'status': None, 'order': order, 'too_much': too_much}
     (note / 'note.json').write_text(json.dumps(text))  # stays so when the driver kills it
-    status = subprocess.run([program, *args], check=False, preexec_fn=end_with_parent).returncode
+    process = subprocess.Popen([program, *args], preexec_fn=end_with_parent,
+                               stdin=subprocess.PIPE if piped else None)
+    heard = []
+    if piped:
+        threading.Thread(target=pass_on, args=(process, heard), daemon=True).start()
+    status = process.wait()
+    if heard:
+        text['stdin'] = 'what-came'
+        (note / 'files' / 'what-came').write_bytes(b''.join(heard))
     changes, outputs = [], []
     for i, word in enumerate(args):
         path = here / word
         if words[i] in inputs:
-            if path.exists() and content(path) != before[words[i]] and words[i] not in changes:
+            if path.exists() and written(path) != before[i] and words[i] not in changes:
                 changes.append(words[i])
         elif word and path.is_file():
             words[i] = inside(word, taken)
@@ -130,17 +178,17 @@ def stand_in(notes, program, args):
 
 
 def kinds(notes, good=(0,)):
-    """The noted command lines that took a file and ended with a status in `good`, one of each
-    kind."""
+    """The noted command lines that ended with a status in `good`, one of each kind."""
     found = {}
     lines = []
     for path in pathlib.Path(notes).glob('*/note.json'):
         lines.append({**json.loads(path.read_text()), 'files': path.parent / 'files'})
     for line in sorted(lines, key=lambda n: n['order']):
-        if line['status'] not in good or not (line['inputs'] or line['stdin']):
+        if line['status'] not in good:
             continue
         shape = tuple('<' if w in line['inputs'] else '>' if os.path.normpath(w)
-                      in line['outputs'] else w if w.isalpha() else '.' for w in line['words'])
+                      in line['outputs'] else w if re.fullmatch('-{0,2}[A-Za-z][A-Za-z-]*', w)
+                      else '.' for w in line['words'])
         found.setdefault((shape, bool(line['stdin'])), line)
     return list(found.values())
 
@@ -149,119 +197,6 @@ def without(line, name):
     """The command line without one of its inputs."""
     return {**line, 'words': [w for w in line['words'] if w != name],
             'inputs': [n for n in line['inputs'] if n != name]}
-
-
-def trials(line):
-    """(what is wrong, its kind, the words, the file for standard input, what to do to the
-    files) for each careless run of a command line."""
-    words, files = line['words'], line['inputs']
-
-    def instead(old, new):
-        return [new if w == old or os.path.normpath(w) == old else w for w in words]
-
-    def folder(name):
-        def change(root):
-            (root / name).unlink()
-            (root / name).mkdir()
-        return change
-
-    def shorter(name, part):
-        def change(root):
-            whole = (root / name).read_bytes()
-            (root / name).write_bytes(whole[:int(len(whole) * part)])
-        return change
-
-    def nothing(root):  # a name that the example takes by default is not there either
-        shutil.rmtree(root)
-        root.mkdir()
-
-    if files:
-        yield 'no name', 'none', [], None, nothing
-    for name in files + ([line['stdin']] if line['stdin'] else []):
-        # Programs that read lines take a directory on standard input for an empty file.
-        yield ('a directory for ' + name, 'directory' if name in files else 'empty', words,
-               line['stdin'], folder(name))
-        yield 'an empty ' + name, 'empty', words, line['stdin'], shorter(name, 0)
-        yield 'half of ' + name, 'half', words, line['stdin'], shorter(name, 0.5)
-        if name in files:
-            yield ('no file ' + name, 'missing', instead(name, 'no-such-file'), line['stdin'],
-                   None)
-    for output in line['outputs']:
-        for name in files:
-            yield 'both are ' + name, 'same', instead(output, name), line['stdin'], None
-            yield 'and as ./' + name, 'same', instead(output, './' + name), line['stdin'], None
-            yield ('and by a link', 'same', instead(output, 'another-name'), line['stdin'],
-                   lambda root, name=name: (root / 'another-name').symlink_to(root / name))
-
-
-def verdict(kind, status, changed, by_design, said):
-    """`bad`, `look` or `ok` for one run; `status` is None for one that did not end."""
-    if status is None:
-        return 'look' if kind == 'none' else 'bad'
-    if status < 0 or 'Sanitizer: ' in said or (changed and (status != 0 or not by_design)):
-        return 'bad'
-    if status != 0:  # with an exception's own text, `std::bad_alloc`, nobody finds the file
-        return 'ok' if said and not said.startswith('std::') else 'bad'
-    return 'look' if kind in ('empty', 'half') else 'bad'
-
-
-def alone():
-    """The words before a command that leave it no network but its own, or none where the system
-    does not allow that."""
-    words = ['unshare', '--map-root-user', '--net']
-    if shutil.which('unshare') and subprocess.run(
-            [*words, 'true'], stderr=subprocess.DEVNULL, check=False).returncode == 0:
-        return words
-    return []
-
-
-def end(process):
-    """Ends what a command started and left behind, and then the command."""
-    try:
-        os.killpg(process.pid, signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    process.wait()
-
-
-def bounded():
-    """In a new process: no file grows without an end, and no program is told of a crash. (A limit
-    of 1 skips the one in `core_pattern`, a limit of 0 does not; WSL's held a dying process for
-    seconds.)"""
-    resource.setrlimit(resource.RLIMIT_FSIZE, (WRITTEN, WRITTEN))
-    resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
-
-
-def run(line, trial, prefix):
-    """Runs one trial; (status, None for a run without an end; what changed; what it said)."""
-    _, _, words, stdin, change = trial
-    with tempfile.TemporaryDirectory() as directory:
-        root, home = pathlib.Path(directory) / 'files', pathlib.Path(directory) / 'home'
-        shutil.copytree(line['files'], root)
-        home.mkdir()
-        if change:
-            change(root)
-        watched = line['inputs'] + [n for n in line['outputs'] if (root / n).exists()]
-        before = {n: content(root / n) for n in watched}
-        # The shell opens a directory for standard input too; reading it then fails.
-        fd = os.open(root / stdin if stdin else os.devnull, os.O_RDONLY)
-        with open(pathlib.Path(directory) / 'said', 'w+b') as out:
-            process = subprocess.Popen(
-                [*prefix, line['program'], *words], cwd=root, stdin=fd, stdout=out,
-                stderr=subprocess.STDOUT, start_new_session=True, preexec_fn=bounded,
-                env={**os.environ, 'HOME': str(home), 'TMPDIR': str(home)})
-            os.close(fd)
-            try:
-                status = process.wait(timeout=LIMIT)
-            except subprocess.TimeoutExpired:
-                status = None
-            end(process)
-            out.seek(max(0, out.seek(0, os.SEEK_END) - (1 << 20)))
-            said = out.read()
-        changed = [n for n in watched if content(root / n) != before[n]]
-    said = '\n'.join(s for s in said.decode('utf-8', 'replace').splitlines()
-                     if any(c.isalnum() for c in s))
-    return status, changed, said
 
 
 def tests(preset):
@@ -279,14 +214,15 @@ def tests(preset):
 
 
 def takes_words():
-    """The examples in the tree whose source reads its command line or standard input."""
-    out = subprocess.run(['git', 'grep', '-lE', r'\bargv\b|std::cin|stdin|STDIN_FILENO', '--',
+    """The examples in the tree whose source reads its command line, standard input or a file."""
+    out = subprocess.run(['git', 'grep', '-lE',
+                          r'\bargv\b|std::cin|stdin|STDIN_FILENO|fstream|\bfopen\(', '--',
                           '*/examples/*.cpp'], cwd=ROOT, capture_output=True, text=True,
                          check=True)
     return {pathlib.Path(p).stem for p in out.stdout.split()}
 
 
-def note_lines(name, command, where, directory):
+def note_lines(name, command, where, directory, prefix):
     """Runs an example's test with the stand-in in the example's place. Returns the notes."""
     notes = pathlib.Path(directory) / 'notes'
     notes.mkdir()
@@ -296,9 +232,15 @@ def note_lines(name, command, where, directory):
         sys.executable, os.path.abspath(__file__), notes, program))
     shim.chmod(0o755)
     test = [str(shim) if w == program else w for w in command]
-    process = subprocess.Popen(test, cwd=where, stdin=subprocess.DEVNULL,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                               start_new_session=True)
+    home = pathlib.Path(directory) / 'home'
+    home.mkdir()
+    # Processes of its own, so that nothing of it is left; its files are its own affair, as in
+    # any run of the test.
+    cage = ['unshare', '--map-current-user', '--pid', '--fork', '--kill-child', '--mount-proc']
+    process = subprocess.Popen([*(cage if prefix else []), *test], cwd=where,
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, start_new_session=True,
+                               env={**os.environ, 'HOME': str(home)})
     try:
         if process.wait(timeout=30) != 0:
             print('%s: its test fails with the stand-in in its place' % name)
@@ -308,23 +250,42 @@ def note_lines(name, command, where, directory):
     return notes
 
 
-def good_line(line, prefix):
+def good_line(line, prefix, directory):
     """The command line, or that without one file that its test shows refused, when it succeeds
-    in a trial's directory. Prints what it did to a file that was there. None when it fails."""
-    for tried in [line, *(without(line, n) for n in line['inputs'])]:
-        if not (tried['inputs'] or tried['stdin']):
-            continue
-        whole = 'as in its test', 'good', tried['words'], tried['stdin'], None
-        status, changed, said = run(tried, whole, prefix)
+    in a trial's directory, and what it does there. Prints what it did to a file that was there.
+    None when it fails."""
+    for tried in [line, *(without(line, n) for n in line['inputs'] if len(line['words']) > 1)]:
+        whole = Trial('as in its test', 'good', tried['words'], tried['stdin'])
+        after = pathlib.Path(tempfile.mkdtemp(dir=directory)) / 'after'
+        result = run(tried, whole, prefix, after)
         if tried is line:
-            first = 'no end' if status is None else 'status %d' % status, said
-        if status == 0:
-            if changed:
-                print('  %-4s  %-28s %-9s %s changed' % ('look', whole[0], 'status 0',
-                                                         ', '.join(changed)))
-            return tried
-    print('  untested: here it ends with %s: %s' % (first[0], (first[1].splitlines() or [''])[-1]))
+            first = ('no end' if result.status is None else 'status %d' % result.status,
+                     result.said)
+        if result.status == 0:
+            if result.changed:
+                print('  %-4s  %-28s %-9s %s changed' % ('look', whole.what, 'status 0',
+                                                         ', '.join(result.changed)))
+            again = run(tried, whole, prefix)
+            return tried, Good(result.out, result.files, result.read, result.passing, after,
+                               again.out == result.out, again.files == result.files)
+    print('  untested: here it ends with %s: %s%s' % (
+        first[0], (first[1].splitlines() or [''])[-1],
+        ' (without the files beside it, more than %d MiB)' % (DIRECTORY >> 20)
+        if line['too_much'] else ''))
     return None
+
+
+def one(line, trial, prefix, good):
+    """Runs one trial: (what is said of it, what it did). A difference that is only the time of
+    day is none."""
+    result = run(line, trial, prefix, names=good.files)
+    judged = verdict(trial, result, good, line)
+    if judged == 'bad' and trial.kind in ('pieces', 'path') and result.status == 0:
+        time.sleep(CLOCK)
+        later = run(line, Trial('', '', line['words'], line['stdin']), prefix)
+        if (later.out, later.files) != (good.out, good.files):
+            judged = 'look'
+    return judged, result
 
 
 def example(name, command, where, prefix):
@@ -334,7 +295,7 @@ def example(name, command, where, prefix):
         return 1
     bad, tried = 0, False
     with tempfile.TemporaryDirectory() as directory:
-        notes = note_lines(name, command, where, directory)
+        notes = note_lines(name, command, where, directory, prefix)
         # A test that expects another status shows a file that is refused among good ones.
         expected = [int(b) for a, b in zip(command, command[1:]) if a == '--status']
         found = kinds(notes, (0, *expected))
@@ -343,20 +304,28 @@ def example(name, command, where, prefix):
         for noted in found[:KINDS]:
             shown = ' '.join(noted['words']) + (' < ' + noted['stdin'] if noted['stdin'] else '')
             print('%s %s' % (name, shown.strip()))
-            line = good_line(noted, prefix)
-            for trial in trials(line) if line else ():
+            line, good = good_line(noted, prefix, directory) or (None, None)
+            for trial in trials(line, good, prefix) if line else ():
                 tried = True
-                status, changed, said = run(line, trial, prefix)
-                result = verdict(trial[1], status, changed, set(changed) <=
-                                 set(line['changes'] + line['outputs']), said)
-                bad += result == 'bad'
+                judged, result = one(line, trial, prefix, good)
+                bad += judged == 'bad'
+                status = result.status
                 state = ('no end' if status is None else signal.Signals(-status).name
                          if status < 0 else 'status %d' % status)
-                last = re.sub(r'\s+', ' ', said.splitlines()[-1] if said else '(says nothing)')
+                last = result.said.splitlines()[-1] if result.said else '(says nothing)'
+                files = [', '.join(names) + what for names, what in (
+                    (result.changed, ' changed'), (left(trial, result, good), ' left')) if names]
                 print('  %-4s  %-28s %-9s %s %s' % (
-                    result, trial[0], state,
-                    ', '.join(changed) + ' changed' if changed else '', last[:100]))
+                    judged, trial.what, state, ', '.join(files),
+                    re.sub(r'\s+', ' ', last)[:100]))
     return bad if tried else None
+
+
+def in_turn(job):
+    """One example, in a process of its own: (what it printed, how many are bad or None)."""
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        count = example(*job)
+    return out.getvalue(), count
 
 
 def main(argv):
@@ -364,8 +333,9 @@ def main(argv):
         return stand_in(argv[1], argv[2], argv[3:])
     parser = argparse.ArgumentParser(description=__doc__.split('\n\n', maxsplit=1)[0])
     parser.add_argument('names', nargs='*', metavar='NAME')
-    parser.add_argument('--all', action='store_true', help='every example that takes a file')
+    parser.add_argument('--all', action='store_true', help='every example that takes words')
     parser.add_argument('-p', '--preset', default='linux-gcc')
+    parser.add_argument('-j', '--jobs', type=int, default=JOBS, help='examples at a time')
     options = parser.parse_args(argv)
     if bool(options.names) == options.all:
         parser.error('name an example, or --all')
@@ -373,24 +343,28 @@ def main(argv):
     names = options.names or sorted(takes_words() & known.keys())
     prefix = alone()
     if not prefix:
-        print('careless: no network namespace here; the examples see the real network')
-    bad, untested = 0, []
-    for name in names:
-        if name not in known:
-            print('%s: no test %s_runs in %s' % (name, name, options.preset))
-            bad += 1
-            continue
-        count = example(name, *known[name], prefix)
-        if count is None:
-            untested.append(name)
-        else:
-            bad += count
+        print('careless: no namespaces here; the examples see the real network and the files')
+    os.environ[MARK] = str(os.getpid())
+    unknown = [n for n in names if n not in known]
+    for name in unknown:
+        print('%s: no test %s_runs in %s' % (name, name, options.preset))
+    bad, untested = len(unknown), []
+    jobs = [(n, *known[n], prefix) for n in names if n in known]
+    with multiprocessing.Pool(options.jobs) as pool:
+        for job, (text, count) in zip(jobs, pool.imap(in_turn, jobs)):
+            print(text, end='', flush=True)
+            if count is None:
+                untested.append(job[0])
+            else:
+                bad += count
     if untested:
-        print('not tested, for want of a command line with a file that succeeds here:',
-              ' '.join(untested))
+        print('not tested, for want of a command line that succeeds here:', ' '.join(untested))
+    left = left_running(os.environ[MARK])
+    if left:
+        print('careless: still running at the end, and ended now:', ' '.join(left))
     print('careless: %d bad' % bad)
     # A name that was asked for and could not be tried is no pass.
-    return 1 if bad or (options.names and untested) else 0
+    return 1 if bad or left or (options.names and untested) else 0
 
 
 if __name__ == '__main__':

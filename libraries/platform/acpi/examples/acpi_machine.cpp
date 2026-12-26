@@ -73,5 +73,6 @@ int main(int argc, char** argv) {
   if (const acpi::mcfg_window pci = pc.mcfg(); pci.base != 0)
     std::println("PCI: buses {} to {}, their registers from {:#x}", pci.first_bus, pci.last_bus,
                  pci.base);
-  return std::fflush(stdout) == 0 ? 0 : 1;
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
 }

@@ -50,7 +50,8 @@ int main() {
     const bool go_on = receiver.take({buffer, static_cast<std::size_t>(got)});
     if (!go_on)
       std::puts("554 refused");
-    std::fflush(stdout); // the sender waits for the answer
+    if (std::fflush(stdout) != 0) // the sender waits for the answer
+      return std::perror("answering"), 1;
     if (!go_on)
       return 0;
   }

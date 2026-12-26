@@ -120,7 +120,8 @@ for (let wide = 320; wide <= 1400; wide += 40) {
     [shot.height > 900 * 0.6, "the screen is too high"],
     [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
-    [words.some((one, i) => i && one.left < words[i - 1].right), "they are on each other"],
+    // With room to spare: another system's letters are some pixels wider.
+    [words.some((one, i) => i && one.left < words[i - 1].right + 16), "they are on each other, or nearly"],
     [!beside && !(slider > box(find(".running")).bottom && slider < box(find(".running + p")).top), "the slider is not between the claim and what explains it"],
     [wide > 1000 && !beside, "the slider is not beside its words"],
     [wide > 1000 && Math.max(...heights) > 1.6 * Math.min(...heights), `the previews are not equals: ${heights}`],

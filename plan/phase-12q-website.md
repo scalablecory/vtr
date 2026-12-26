@@ -109,6 +109,10 @@ Claude's reading:
   - [x] A run has passed and published (2026-12-25, d01da9165). The next one (2026-12-26)
     failed in `website_lists_test`, which held a runner's own wide letters to the lines of
     narrow ones; it measures the letters now.
+  - [x] The run of 2026-12-26 on 966ebfad3 failed in `website_first_test`: at 320 pixels the
+    words under Contour's curve touched in the runner's letters, some pixels wider than any
+    here. A narrow window has a shorter word now, the test asks for 16 pixels between them,
+    and a run that fails says what failed where everybody can read it.
   - [ ] Each page test also runs here on a copy of the site whose own fonts are wide,
     without `?wide`, so that what a runner's fonts break is seen before a publication. And
     the tests of the page of Contour run in the workflow, those that need no sound first.

@@ -9,7 +9,8 @@
 #include <vtr/core/failure.hpp>
 
 std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
-  if (file.size() < 24 || vtr::load_be32(file, 0) != 0x89504e47) // 0x89 and "PNG"
+  if (file.size() < 24 || vtr::load_be32(file, 0) != 0x89504e47 || // 0x89 and "PNG"
+      vtr::load_be32(file, 12) != 0x49484452)                      // "IHDR", where the size is
     vtr::raise<vtr::malformed_data>();
   return {vtr::load_be32(file, 16), vtr::load_be32(file, 20)};
 }
@@ -36,5 +37,7 @@ int main(int argc, char** argv) {
       failed = 1;
     }
   }
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the sizes"), 1;
   return failed;
 }

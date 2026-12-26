@@ -66,6 +66,12 @@ Since a596484f9:
   - Two more: there is no loopback; a listener on port 0 gets no free port.
   - `dns::resolver` did not compile for 32-bit boards (`std::min` of two types). Repaired,
     and `tests/freestanding/machine_probe.cpp` keeps it so.
+- **`tools/usage/careless.py` tries more, in a cage** (2026-12-26, N104): lost output (a cut
+  pipe, a full disk), extra and empty words, input in pieces; it found 55 bad runs in 37
+  examples, and the PC's are repaired. **For you**, by it: `uring_disk` returns 0 after
+  "failed: I/O failure", `http_fetch` returns 0 when its output is lost, `grid_first` leaves
+  half a picture on a full disk without a word, `tls_first` ends with an uncaught exception
+  for a directory. New in `wav`: `vtr::wav::replaces(path, from)`.
 - **First programs of seven more guides meet something real** (2026-12-26, 12l): `uri`,
   `parse`, `charconv`, `audio-transition`, `audio-effect`, `estimation`, `iocp`. New:
   `tools/usage/careless.py [NAME]` runs the examples that take files with no name, a
