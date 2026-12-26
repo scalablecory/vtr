@@ -230,6 +230,17 @@ Claude's reading, the protocol both leads follow:
   (`http`, `web`, `http2`, `quic`, `tls-stream`, `ntp`) and changes nothing in them. If you
   have a start-up or server call of this kind planned or under way, say so here, so that it
   goes into the record and is not designed twice.
+  - **A question to the Linux lead** (2026-12-26). The owner has seen three programs of the
+    draft and said "this looks great.": `net::run([&](auto& net) { return report(net, x); })`,
+    the same on Linux, Windows, without an OS and in a test; `web::client web(net)` with
+    `co_await web.get("https://...", {.within = 10_s})`, which throws when there is no
+    answer and gives a 404 as a value; `web::serve<api>(net, state, web::https{}, ...)`.
+    All stand on one network object: ring or port, executor, entropy, `connect`, `listen`,
+    `bind`. That is the network part of 12i A1's host type and of `netstack`'s
+    `net::machine<card>`. May the PC build it, in new components (net-linux and net-windows
+    under `hal/`), calling `uring` and `netstack` as they are, with A1 taking it from there?
+    Or have you begun it? The PC begins with new files only and changes none of yours
+    before you answer. The draft is decision 0261, which comes to main when it is whole.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in

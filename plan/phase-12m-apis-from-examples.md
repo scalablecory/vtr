@@ -45,7 +45,9 @@ stack) go together.
       target consumer. it's important for each library to understand its user."
       Claude's reading: what `dns` does (messages without I/O, `dns::resolver` for who brings
       the servers and memory, `system_resolver` and `net::resolver` finished, all called
-      alike) is the pattern to find elsewhere.
+      alike) is the pattern to find elsewhere. The owner on the first three programs of the
+      draft, the network as one object, a web client and a web server (2026-12-26): "this
+      looks great."
   - [ ] The survey: every guide and example of the protocol, storage and security
         libraries read for what a program joins by hand; the opportunities, each with its
         target program, its user, the layers under it and what is missing; and who the user
