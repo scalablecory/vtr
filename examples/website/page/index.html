@@ -66,12 +66,12 @@
     request then goes by its length, looks at that character, and compares the path once. Only a
     path that is none of these is held against routes such as {{varied}}, up to the part that
     varies.</p>
-  <p>Finding a route in this table takes 9.5 ns on an AMD Ryzen 9 5950X. And a route that is there
+  <p>Finding a route in this table takes {{route_time}} on an {{route_machine}}. And a route that is there
     twice is a compile error: “{{refused}}”.</p>
   <div class="pair">
     <div>
       <pre><code>{{routes}}</code></pre>
-      <p class="try-path"><label for="path">The way of a path</label>
+      <p class="try-path"><label for="path">Try a path</label>
         <input id="path" value="{{example}}" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" readonly></p>
       <ol id="steps" role="status">{{steps}}</ol>
     </div>

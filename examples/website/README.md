@@ -53,6 +53,9 @@ the build says what and makes nothing.
 - **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
   refused; take another expression, or say why it is not seen.
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
+- **A new route in hello-web, or a changed one:** nothing to do. When the router
+  takes routes apart in another way, `routes.py` has to follow; no test says so yet.
+- **A new measurement of the router:** `TIME` and `MACHINE` in `routes.py`.
 
 The page's own sentences are checked by nobody but their readers: read them again when
 hello-web changes.
@@ -71,8 +74,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
   libraries with their first programs, and the boards.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
+- `page/routes.js`: the steps of a path that is typed in the routes' section.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
-  and `tree.py` is what both use to read the tree.
+  `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
 
 ## Tests

@@ -162,10 +162,13 @@ Claude's reading:
   the record's rule; it is not the compiler's own table yet.
   - [ ] What the owner says of it.
   - [ ] The compiler's table: a program for the host prints it, and a test compares it with
-    the page's, once the router's code is on main. The site's own build cannot make it,
-    because the page heap refuses a target of 32 bits.
-  - [ ] The time on the page (9.5 ns) is a prototype's, and the record does not name its
-    processor: take both from the finished router's measurement.
+    the page's. Both are drafted, and wait for the router's code on main and for a public
+    way to read the table: the tree is in the web library's `detail/`, which nothing
+    outside of it may include, so the library needs a header for it in its `testing/`.
+    The site's own build cannot make the table, because the page heap refuses a target of
+    32 bits.
+  - [ ] The time on the page (9.5 ns, `TIME` in `routes.py`) is a prototype's: take it from
+    the finished router's measurement.
   - [ ] A typed path with an escape (`/%6eow`) or a character outside ASCII: the page takes
     it as it is typed, the server decodes it and counts bytes.
   - [ ] Its page tests, mutations and a fresh reader; the website's README.

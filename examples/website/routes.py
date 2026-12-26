@@ -11,6 +11,8 @@ import tree
 METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete_': 'DELETE',
            'events': 'GET'}  # web/routes.hpp and web/events.hpp
 EXAMPLE = '/ntp'
+# The time of a match on this table, with Clang 20: decision 0259's figure for the prototype.
+TIME, MACHINE = '9.5 ns', 'AMD Ryzen 9 5950X'
 
 
 def split(text):
@@ -124,8 +126,10 @@ def values(program):
     picture, fixed, varied = rows(program, routes)
     if not varied:
         raise tree.Stale('no route of hello.cpp has a capture, and the page names one')
-    refused, = tree.one(r'"web: (two routes match the same requests, [^("]+?) \(', tree.read(
-        'libraries/net/web/include/vtr/web/detail/table.hpp'), "the compiler's words on two routes")
+    headers = sorted((tree.ROOT / 'libraries/net/web/include/vtr/web/detail').glob('*.hpp'))
+    refused, = tree.one(r'"web: (two routes match the same requests, [^("]+?) \(',
+                        '\n'.join(path.read_text(encoding='utf-8') for path in headers),
+                        "the compiler's words on two routes")
     return {
         'routes': 'using api = web::routes&lt;\n%s\n&gt;;' % '\n'.join(
             '  <span class="route">%s%s</span>' % (
@@ -133,5 +137,5 @@ def values(program):
             for i, (text, *_) in enumerate(routes, 1)),
         'lengths': picture, 'route_count': str(len(routes)), 'example': EXAMPLE,
         'steps': example(fixed), 'varied': '<code>%s</code>' % html.escape(varied[0]),
-        'refused': refused,
+        'refused': refused, 'route_time': TIME, 'route_machine': MACHINE,
     }
