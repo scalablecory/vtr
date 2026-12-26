@@ -225,9 +225,9 @@ def end(process):
 
 
 def bounded():
-    """In a new process: no file grows without an end, and a crash is not dumped. A program that
-    takes dumps (WSL's) can hold the process for longer than LIMIT; the limit 1 keeps it out,
-    where 0 does not (core(5))."""
+    """In a new process: no file grows without an end, and no program is told of a crash. (A limit
+    of 1 skips the one in `core_pattern`, a limit of 0 does not; WSL's held a dying process for
+    seconds.)"""
     resource.setrlimit(resource.RLIMIT_FSIZE, (WRITTEN, WRITTEN))
     resource.setrlimit(resource.RLIMIT_CORE, (1, 1))
 
