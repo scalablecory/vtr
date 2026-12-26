@@ -141,6 +141,13 @@ class Run(unittest.TestCase):
                 self.run_all([test('a')], 2, None)
             self.assertEqual(leave.call_count, left)
 
+    def test_no_wait_for_a_test_is_without_an_end(self):
+        # A signal that comes just before such a wait is not heard: a few of a thousand
+        # interrupts, so the test below cannot show it.
+        with patch.object(test_jobs, 'wait', wraps=test_jobs.wait) as waits:
+            self.run_all([test('a')], 2, lambda _: (0, '', 1.0))
+        self.assertEqual([c.args[1] for c in waits.call_args_list], [1])
+
     def test_an_interrupt_ends_it_without_waiting_for_the_tests(self):
         code = ('import sys, time; sys.path.insert(0, %r); import test_jobs\n'
                 'def run(t):\n    print("up", flush=True)\n    time.sleep(60)\n'
