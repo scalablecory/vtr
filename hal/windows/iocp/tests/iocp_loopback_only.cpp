@@ -3,7 +3,8 @@
 // bound, or a TCP socket listening, on any address but loopback opens a port to the network
 // and makes Windows' firewall ask the person at the screen. An outgoing TCP socket may be
 // bound to any address: it accepts nothing. A bind to an address that no machine has goes
-// to Windows, which refuses it.
+// to Windows, which refuses it. And a UDP socket may be bound to port 0 of any address, as
+// one that asks a name server is.
 //
 // Winsock's functions are called through import pointers, which the linker takes from here
 // instead of ws2_32's import library; so this sees every call in the program, the library's
@@ -33,6 +34,19 @@ bool is_nobodys(const ::sockaddr* at, int size) {
          (::ntohl(reinterpret_cast<const ::sockaddr_in*>(at)->sin_addr.s_addr) >> 8) == 0xc00002;
 }
 
+// Port 0 of every address: how a socket is bound that asks a name server and takes its
+// answer. A port that the program names would be open to who knows it.
+bool is_a_clients(const ::sockaddr* at, int size) {
+  if (at->sa_family == AF_INET && size >= static_cast<int>(sizeof(::sockaddr_in))) {
+    const auto* v4 = reinterpret_cast<const ::sockaddr_in*>(at);
+    return v4->sin_port == 0 && v4->sin_addr.s_addr == INADDR_ANY;
+  }
+  if (at->sa_family != AF_INET6 || size < static_cast<int>(sizeof(::sockaddr_in6)))
+    return false;
+  const auto* v6 = reinterpret_cast<const ::sockaddr_in6*>(at);
+  return v6->sin6_port == 0 && IN6_IS_ADDR_UNSPECIFIED(&v6->sin6_addr);
+}
+
 template <class F>
 F winsock(const char* name) {
   return reinterpret_cast<F>(
@@ -46,12 +60,28 @@ int refusal = 0;
 // The next sockets to refuse, and with what error (refuse_sockets).
 int sockets_to_refuse = 0;
 int socket_refusal = 0;
+// Whether this machine is to look like one without IPv6 (without_ipv6).
+bool no_ipv6 = false;
 
+} // namespace
+
+namespace vtr::iocp::testing {
+bool may_bind_datagrams(const void* address, int size) noexcept { // declared in fixtures.hpp
+  const auto* at = static_cast<const ::sockaddr*>(address);
+  return is_loopback(at, size) || is_nobodys(at, size) || is_a_clients(at, size);
+}
+} // namespace vtr::iocp::testing
+
+namespace {
 SOCKET WSAAPI checked_socket(int family, int type, int protocol, LPWSAPROTOCOL_INFOW info,
                              GROUP group, DWORD flags) {
   if (sockets_to_refuse > 0) {
     --sockets_to_refuse;
     ::WSASetLastError(socket_refusal);
+    return INVALID_SOCKET;
+  }
+  if (no_ipv6 && family == AF_INET6) {
+    ::WSASetLastError(WSAEAFNOSUPPORT);
     return INVALID_SOCKET;
   }
   static const auto real = winsock<decltype(&::WSASocketW)>("WSASocketW");
@@ -71,7 +101,7 @@ int WSAAPI checked_bind(SOCKET socket, const ::sockaddr* at, int size) {
   const bool stream =
       ::getsockopt(socket, SOL_SOCKET, SO_TYPE, reinterpret_cast<char*>(&type), &length) == 0 &&
       type == SOCK_STREAM;
-  if (!stream && !is_loopback(at, size) && !is_nobodys(at, size))
+  if (!stream && !vtr::iocp::testing::may_bind_datagrams(at, size))
     vtr::panic("a test bound a datagram socket to an address other than loopback");
   static const auto real = winsock<decltype(&::bind)>("bind");
   return real(socket, at, size);
@@ -98,6 +128,7 @@ void refuse_sockets(int count, int error) noexcept { // declared in fixtures.hpp
   socket_refusal = error;
   sockets_to_refuse = count;
 }
+void without_ipv6(bool now) noexcept { no_ipv6 = now; } // declared in fixtures.hpp
 } // namespace vtr::iocp::testing
 
 extern "C" {

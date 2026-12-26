@@ -6,6 +6,8 @@
 #include <vtr/io/gather.hpp>
 #include <vtr/iocp/net.hpp>
 
+#include <mstcpip.h>
+
 namespace vtr::iocp {
 
 namespace {
@@ -290,6 +292,16 @@ struct connect_ops : ops_base {
   static result_type fail(io::error e, vtr::lease&&) noexcept { return std::unexpected(e); }
 };
 
+// Has Windows send this socket's first packet once. A Windows from before 10 version 1607
+// does not know the option, and a connect works without it.
+void ask_once(native_socket socket) noexcept {
+  ::TCP_INITIAL_RTO_PARAMETERS once{TCP_INITIAL_RTO_UNSPECIFIED_RTT,
+                                    TCP_INITIAL_RTO_NO_SYN_RETRANSMISSIONS};
+  DWORD size = 0;
+  (void)::WSAIoctl(socket, SIO_TCP_INITIAL_RTO, &once, sizeof once, nullptr, 0, &size, nullptr,
+                   nullptr);
+}
+
 // connect, for the coroutines below; returns the socket or a value.
 template <io::endpoint E>
 vtr::task<io::outcome<basic_tcp_stream<E>>> open_stream(port& p, E to, io::cancel_token t,
@@ -297,6 +309,8 @@ vtr::task<io::outcome<basic_tcp_stream<E>>> open_stream(port& p, E to, io::cance
   socket_handle socket = new_socket(p, is_v6<E>, SOCK_STREAM, o.registered_io);
   if (o.nodelay)
     raise_unless(set_option(socket.socket(), IPPROTO_TCP, TCP_NODELAY, on));
+  if (o.single_try)
+    ask_once(socket.socket());
   // ConnectEx takes only a bound socket.
   bind_or_raise(socket.socket(), to_native(E{}), true);
   auto done = co_await io::slot_awaiter<detail::raising<connect_ops>>(

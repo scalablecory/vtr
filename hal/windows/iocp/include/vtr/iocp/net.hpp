@@ -136,6 +136,11 @@ struct tcp_options {
   // Sockets made for Registered I/O (WSA_FLAG_REGISTERED_IO), a listener's accepted ones
   // too: vtr::rio takes such a stream over. This stream's own transfers fail on it.
   bool registered_io = false;
+  // connect asks once: refused is refused at once, and an address that says nothing is given
+  // up at the first packet's limit, a second or so. For an address of this computer, on the
+  // way to which nothing is lost. Without it Windows asks again for two seconds when refused,
+  // which reaches a Windows server whose backlog was full for a moment.
+  bool single_try = false;
 };
 
 // What the accept policy takes; the options are the listener's.
@@ -207,7 +212,8 @@ using tcp6_listener = basic_tcp_listener<io::ipv6_endpoint>;
 // host_unreachable, connection_reset); invalid_argument (address_unavailable); out_of_space
 // when Windows finds no port of ours in several tries; state_conflict (address_in_use) when
 // the one it found was last used with this peer moments ago; io_failure for the rest. Windows
-// tries a refused connection three times, so connection_refused takes about two seconds.
+// goes on trying a refused connection, so connection_refused takes about two seconds
+// (tcp_options::single_try).
 vtr::task<io::outcome<tcp_stream>> connect(port& on, io::ipv4_endpoint to,
                                            io::cancel_token token = {}, tcp_options options = {});
 vtr::task<io::outcome<tcp6_stream>> connect(port& on, io::ipv6_endpoint to,

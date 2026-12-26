@@ -532,7 +532,7 @@ to nobody, without a limit: connection refused after ... s
 ```
 
 - **Nobody listens there.** `connect` throws a `vtr::connection_failure`, after two
-  seconds, because Windows tries three times. A machine that does not answer at all can
+  seconds, because Windows goes on trying. A machine that does not answer at all can
   take longer. Give each connection a limit, and it is a value without a stream when the
   time is up:
 

@@ -18,6 +18,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - A bind to any port that Windows refuses is tried up to 8 times: Windows refuses one now
   and then with most ports free. Refused every time, it throws `out_of_space`.
 - A port destroyed before a socket with an operation panics; it waited for good.
+- `tcp_options::single_try`: a connection that is refused says so at once, for an address of
+  the same computer.
+- A port whose operations Windows does not give back within five seconds of the last socket's
+  end panics and says so; it waited for good.
 - `doorbell`: another thread wakes the port's (decision 0214).
 - `monotonic_clock` asks Windows for the counter's frequency once and scales by a
   multiplication. Where the frequency does not divide 2^32 * 1e9 it is behind the exact time

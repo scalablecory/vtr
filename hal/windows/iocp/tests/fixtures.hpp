@@ -20,6 +20,10 @@ namespace vtr::iocp::testing {
 int refuse_binds(int count, int error, int after = 0) noexcept;
 // The next `count` sockets are refused with `error` in the same way; there too.
 void refuse_sockets(int count, int error) noexcept;
+// From now on, or no longer, IPv6 sockets are refused as on a machine without IPv6; there too.
+void without_ipv6(bool now) noexcept;
+// Whether the guard there lets a UDP socket be bound to `address`, a sockaddr of `size` bytes.
+bool may_bind_datagrams(const void* address, int size) noexcept;
 
 inline void print(const io::testing::report& r) {
   if (!r.ok())

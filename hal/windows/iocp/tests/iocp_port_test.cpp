@@ -113,14 +113,37 @@ ipv4_endpoint nobody(port& p) {
 }
 } // namespace
 
+namespace {
+template <class E>
+bool lets_bind(const E& at) {
+  const iocp::socket_address native = iocp::to_native(at);
+  return may_bind_datagrams(native.bytes.data(), native.size);
+}
+// Addresses that no machine here has: Windows refuses them, should a bind get that far.
+constexpr io::ipv4_address far4 = io::ipv4_address::from_octets(198, 51, 100, 7);
+constexpr io::ipv6_address far6 = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 7);
+} // namespace
+
+// Asked of the guard alone: a guard that is wrong here would open the port.
+TEST_CASE("iocp tests: off loopback, a UDP socket may only be bound to port 0 of any address") {
+  CHECK(lets_bind(ipv4_endpoint({}, 0)));
+  CHECK(lets_bind(ipv6_endpoint({}, 0)));
+  CHECK(!lets_bind(ipv4_endpoint({}, 5353)));
+  CHECK(!lets_bind(ipv6_endpoint({}, 5353)));
+  CHECK(!lets_bind(ipv4_endpoint(far4, 0)));
+  CHECK(!lets_bind(ipv6_endpoint(far6, 0)));
+  CHECK(!lets_bind(ipv6_endpoint(io::ipv6_address::mapped({}), 0)));
+  CHECK(lets_bind(ipv4_endpoint(io::ipv4_address::from_octets(127, 9, 8, 7), 53)));
+}
+
 TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test program") {
   CHECK(vtr::testing::panics([] {
     port p;
-    (void)iocp::udp_socket::bind(p, {});
+    (void)iocp::udp_socket::bind(p, {far4, 0});
   }));
   CHECK(vtr::testing::panics([] {
     port p;
-    (void)iocp::udp6_socket::bind(p, {});
+    (void)iocp::udp6_socket::bind(p, {far6, 0});
   }));
   CHECK(vtr::testing::panics([] {
     port p;
@@ -365,6 +388,28 @@ TEST_CASE("iocp: a connect to a port nobody listens on throws connection_refused
   CHECK(a.threw == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
 }
 
+namespace {
+template <class E>
+task<void> connect_once(port& p, E to, caught* threw) {
+  try {
+    (void)co_await iocp::connect(p, to, {}, {.single_try = true});
+  } catch (const vtr::failure& e) {
+    *threw = {kind_of(e), e.code()};
+  }
+}
+} // namespace
+
+TEST_CASE("iocp: a connect that asks once is refused at once") {
+  port p;
+  const auto start = now();
+  caught threw4{}, threw6{};
+  CHECK(drive(p, connect_once(p, nobody(p), &threw4)));
+  CHECK(drive(p, connect_once(p, ipv6_endpoint(nobody(p)), &threw6)));
+  CHECK(threw4 == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
+  CHECK(threw6 == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
+  CHECK(now() - start < time::milliseconds(400)); // a second try comes after 500
+}
+
 // --- addresses and options ----------------------------------------------------------------
 
 TEST_CASE("iocp: a datagram carries its source and the address it was sent to") {
@@ -512,6 +557,16 @@ TEST_CASE("iocp: a port destroyed before a socket with an operation panics; it w
     *listener = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
     start_detached(accept_into(*listener, new iocp::tcp_stream));
   }));
+}
+
+TEST_CASE("iocp: a port that Windows does not let go panics after five seconds and says why") {
+  const auto start = now();
+  const auto [panicked, text] = vtr::testing::panics_with([] {
+    port p;
+    p.packet_due(); // as of a packet that never comes
+  });
+  CHECK(panicked && text.contains("does not let go of it"));
+  CHECK(now() - start < time::seconds(20));
 }
 
 namespace {

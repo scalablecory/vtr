@@ -261,15 +261,26 @@ void port::close() noexcept {
     ::WSACleanup();
 }
 
+// How long ~port waits for what Windows has to give back.
+constexpr time::duration let_go_within = time::seconds(5);
+
 port::~port() {
   // An operation of a socket that is still open may never end: a panic says so, where the
   // wait below would last for good.
   table_.for_each_live([](const op_slot& s) { VTR_ASSERT(s.payload.owner == nullptr); });
   // Windows never writes into a buffer after the port and its slots are gone. Every
   // operation is on its way to an end: its socket is closed. So is every packet that a
-  // source which is gone could not take back.
-  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)
-    wait(time::instant::max());
+  // source which is gone could not take back. Windows cancels the operations of a socket that
+  // is closed and queues their packets, in microseconds. A driver that does not would keep the
+  // program from ending, without a word: the bound says why, and the memory is not given back
+  // while Windows may write to it.
+  const time::instant limit = monotonic_clock{}.now() + let_go_within;
+  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0) {
+    if (monotonic_clock{}.now() >= limit)
+      vtr::panic("iocp: Windows still holds an operation of a socket closed five seconds ago; a "
+                 "network driver or filter does not let go of it");
+    wait(limit);
+  }
   close();
 }
 

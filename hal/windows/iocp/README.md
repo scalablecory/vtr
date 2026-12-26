@@ -117,8 +117,8 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 
 - **A canceled large send ends the write side.** Windows does not say how much of it went
   out, so later writes throw `state_conflict` (`closed`). Close the stream.
-- **A refused connection takes two seconds**, because Windows tries three times. Use a
-  deadline.
+- **A refused connection takes two seconds**, because Windows goes on trying. Use a
+  deadline, and `tcp_options::single_try` for an address of the same computer.
 - **With `report_unreachable`, one peer's port unreachable ends another peer's receive.**
   On a UDP socket that serves many peers, a message about a datagram sent to one of them
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that
