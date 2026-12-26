@@ -95,6 +95,11 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
+    handlers becoming functor types. then those types can be annotated. this moves things
+    into the types rather than into a big `web::get<...` statement." The PC writes a study
+    with a prototype off main and changes nothing in `web` or hello-web. What the owner
+    picks comes here as a proposal before anybody builds it.
   - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
     two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
