@@ -166,7 +166,7 @@ knows, unless the program names another allocator. Nothing else is allocated.
   Of a DHCP server's list only the first, because `dhcp::lease_info` has one.
 - A host name has 63 characters at most.
 - `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
-  are of 4 KiB): 38,752 bytes, and 203 pages at rest, of which the card's receive ring of
+  are of 4 KiB): 38,800 bytes, and 203 pages at rest, of which the card's receive ring of
   256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
   stay in the pools until the next. The same parts put together by hand take 37,560 bytes
   and the same pages; `fridge_cost_qemu` and `fridge_cost_by_hand_qemu` hold both under

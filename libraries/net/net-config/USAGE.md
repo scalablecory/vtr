@@ -591,7 +591,7 @@ frames sent:    15 in the first minute
 ```
 
 - **A machine is large**, for it holds the stack's tables: make it a `static` in `main`.
-  Against the same parts put together by hand it adds 1,192 bytes and no page of memory.
+  Against the same parts put together by hand it adds 1,240 bytes and no page of memory.
 - **The other objects are large for a local variable of a coroutine**, whose frame then
   holds them. On a small chip make them where your other long-lived objects are.
 - **Where is it allocating?** For coroutine frames, from the default pool, and one buffer

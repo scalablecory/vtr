@@ -829,8 +829,8 @@ form that has to reach into `detail/`.
   (`fridge_qemu`, `fridge_cable_qemu`, `fridge_server_qemu`), and `net::machine` passes
   the networks' contract there (`fridge_network_contract_qemu`) and on simulated cables
   (`net_machine_test`). Against the same parts put together by hand
-  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,192 bytes
-  larger, the image's code 34,476 bytes, and the pages the same: 203 of 4 KiB at rest, 231
+  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,240 bytes
+  larger, the image's code 36,016 bytes, and the pages the same: 203 of 4 KiB at rest, 231
   at a report's peak, 227 between two. hello-web's images do not change by a byte.
   Partial: the board is made by hand (`platform::pc` is the Linux lead's), one kind of
   card was tried, and no real computer has booted it.
