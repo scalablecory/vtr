@@ -29,6 +29,13 @@ The evidence behind the Verification summary in `../README.md`. The mutations ar
   out, against `endian.hpp`, for each bit of each size, with signs, and of a part of an
   array. `core_bytes_refused.cpp` is compiled only: a wrong length, a bool and a length
   that only the running program knows are each refused with their text.
+- `core_output_test.cpp`: `end_of_output` in a child process whose stdout takes
+  everything, is not open for writing, is a pipe that nobody reads, or is `/dev/full`
+  (Linux): the status in each case, given and by default, the message with the system's
+  reason, and the other one when only the stream's error flag is left (no buffer, or a
+  flush that failed in the middle and a stdout that works again after it); a program that
+  printed nothing; `std::cout`. `core_output_refused.cpp` is compiled only: it compiles as
+  a hosted program, and with `-ffreestanding` there is no `end_of_output`.
 - `core_raise_footprint` (`core_raise_probe.cpp`, an object built with each preset's
   flags): each form of `raise` is no larger than a copy of its throw, so a program pays
   nothing in `raise` for a feature it does not use (decision 0105: a throw's trace is

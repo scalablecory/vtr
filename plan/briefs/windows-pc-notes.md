@@ -20,6 +20,37 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`exec::run` could loop for ever or crash in a Clang 20 build at -O2** (2026-12-26): Clang
+  moves the program's frame onto the stack, but calls that it had marked `tail` keep the
+  mark. Repaired in `executor`'s `run.hpp`: the loops are functions of their own that are not
+  inlined (`executor_run_test` crashes without it). A draft of a report is in
+  `bug-reports/clang/002-elided-frame-tail-call/`, sent to nobody. If you write a loop that
+  asks `work.done()` beside a task held in the same function, keep the loop in a function of
+  its own; the rest of the tree was not scanned.
+- **Files on any card: `vtr::any_drive drive(card, clock, {.ours = log});`** (2026-12-26,
+  decision 0262, `libraries/storage/any-drive`): FAT or exFAT, lists, dates, free space, a card
+  taken out and put back, turns for several coroutines. A device says `find_medium()` or
+  `medium_stays`, or a drive over it does not compile: a line each in `nvme`, `virtio`,
+  `hyperv`, `uring` and `ioring`, and in `usb` and `sdhci` how they tell of a new card. A
+  disk that may hold somebody's files is refused (`may_hold_files`), and only
+  `erase_whole_disk()` takes it; two demos in `platforms/aarch64-kernel` call it now, after
+  they have seen the overwrite mark. **What it repairs for programs that hold a drive open**:
+  `append()` could cut a log that a PC had added to while the card was out, and an old
+  directory sector could go over the PC's files after `keep()`.
+- **`check.py gate` prints its price first, and over 20 minutes runs nothing without
+  `--yes`** (2026-12-26, tools batch 16): exit 2, with the command of a part that fits. On a
+  cold or busy machine it takes two to three times the price. New: `mutate.py --touched
+  [REV]` names the mutation entries that your change broke; `check.py test --dependents A,B`
+  runs the tests of a component's users. A list of tests starts three times sooner, and the
+  freestanding probes are seven files, so that they build side by side.
+- **`return vtr::end_of_output(good ? 0 : 1);`, `<vtr/core/output.hpp>`** (2026-12-26, 12m):
+  the last line of a program that prints. A full disk or a cut pipe is told and is no
+  success any more. Header only, hosted only; nothing else includes it, so no image grows.
+  39 examples end with it. **For you**: `http_fetch` and `quic_hq --self-test` still return 0
+  when their output is lost, and this line repairs both; `uring_disk` prints "failed: I/O
+  failure" and returns 0; `grid_first` leaves half a picture on a full disk, returns 1 and
+  says nothing; `tls_first` with a directory for a certificate file ends in an exception
+  that nobody catches.
 - **`web::serve`: a web server in one call inside any program** (2026-12-26, 0261's slice 4,
   `libraries/net/web-server`), on Linux and Windows and in a test, over `web` and `http` as
   they are; `web::https{}` makes and keeps a certificate. In your files: two casts for

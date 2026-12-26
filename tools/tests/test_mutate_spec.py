@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 TOOLS = Path(__file__).resolve().parents[1]
 ROOT = TOOLS.parent
@@ -291,6 +292,27 @@ class TestRegistration(unittest.TestCase):
         # What names no test of the preset needs no reading of it.
         self.assertEqual(check()[0], 0)
 
+    def test_several_presets_are_read_side_by_side_with_the_same_answers(self):
+        Path(self.root, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+            {'name': p, 'cacheVariables': {'HAS': p}} for p in ('linux-gcc', 'other')]}))
+        Path(self.root, 'CMakeLists.txt').write_text('add_test(NAME ${HAS}_t COMMAND t)\n')
+        entries = [entry(test='other_t'), entry(test='other_t', preset='other'),
+                   entry(test='gone', preset='gone')]
+        for e in entries:
+            del e['cmd']
+        Path(self.root, 's.json').write_text(json.dumps(entries + [entry(preset='not_read')]))
+        out, tables = io.StringIO(), spec.ctest_tables(self.root)
+        # What a process of its own reads is no call here.
+        with contextlib.redirect_stdout(out), unittest.mock.patch.object(
+                spec.cmake_tests, 'interpret', wraps=spec.cmake_tests.interpret) as here:
+            self.assertEqual(spec.check_specs(['s.json'], self.root, tables), 1)
+        self.assertEqual(here.call_count, 0)
+        self.assertEqual(set(tables.cache), {'linux-gcc', 'other', 'gone'})
+        self.assertIn('s.json#0', out.getvalue())
+        self.assertNotIn('s.json#1', out.getvalue())
+        self.assertEqual(out.getvalue().count('the tests of gone cannot be read'), 1)
+        self.assertIn('[UNREAD] the tests of gone', out.getvalue())
+
     def test_a_condition_on_a_variable_the_reader_does_not_know_is_named(self):
         Path(self.root, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
             {'name': p, 'cacheVariables': {'CMAKE_CXX_COMPILER': c}}
@@ -317,6 +339,22 @@ class TestRegistration(unittest.TestCase):
                 self.assertEqual(problems('t', condition), [])  # found: no word of it
         # What is empty in a configure too, and a variable of the tree's own, are no guess.
         self.assertNotIn('does not know', problems('gone', 'OURS')[0])
+        # Nor is one whose branches add no test, whichever is taken.
+        whole = text
+        for body, said in (('target_link_options(t PRIVATE x)', False),
+                           ('message(STATUS "old")', False),
+                           ('foreach(i 1 2)\nadd_definitions(-D${i})\nendforeach()', False),
+                           ('if(OURS)\nelse()\nadd_definitions(-D)\nendif()', False),
+                           ('foreach(i 1 2)\nadd_test(NAME v${i} COMMAND v)\nendforeach()', True),
+                           ('if(OURS)\nelse()\nset(x 1)\nendif()', True),
+                           ('if(OURS)\nset(x 1)\nendif()', True),
+                           ('own()', True),
+                           ('macro(more)\nendmacro()', True),
+                           ('else()\nset(x 1)', True)):
+            with self.subTest(body):
+                text = 'macro(own)\nendmacro()\n' + whole.replace(
+                    'add_test(NAME v COMMAND v)', body)
+                self.assertEqual('does not know MSVC' in problems('gone', 'MSVC')[0], said)
 
     def test_a_cmd_entry_is_not_looked_up(self):
         p = spec.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)

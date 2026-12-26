@@ -41,6 +41,7 @@ A server reads its settings from a file that somebody writes by hand.
 #include <print>
 #include <sstream>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/json/json.hpp>
 
 namespace json = vtr::json;
@@ -70,8 +71,7 @@ int main(int argc, char** argv) {
     return 1;
   }
   std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the settings"), 1;
+  return vtr::end_of_output();
 }
 ```
 

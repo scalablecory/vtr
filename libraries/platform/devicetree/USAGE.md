@@ -27,6 +27,7 @@ an image as it stands, on the pointer that a boot loader passes.
 #include <print>
 #include <span>
 #include <vector>
+#include <vtr/core/output.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
@@ -78,9 +79,7 @@ int main(int argc, char** argv) {
                                {.address = 0x8'0000, .size = 0x20'0000})) // where the program lies
       good = false;
   }
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
-  return good ? 0 : 1;
+  return vtr::end_of_output(good ? 0 : 1);
 }
 ```
 
@@ -117,7 +116,8 @@ README.md
 ```
 
 Try your own: Linux on a Raspberry Pi keeps the tree that it booted with in
-`/sys/firmware/fdt`, for root to read. Link `vtr::devicetree`.
+`/sys/firmware/fdt`, for root to read. Link `vtr::devicetree`, and `vtr::core` for the
+last line, which an image does not have.
 
 `at` checks the whole tree once and returns it, or says what is wrong with it. If you have
 the bytes and know how many, `parse(bytes)` does the same. After that you hold nodes,

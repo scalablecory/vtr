@@ -3,6 +3,7 @@
 // Reads the lines of oscillator_first.cpp, for two weeks.
 #include <cstdio>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/oscillator/crystal.hpp>
 
 using namespace vtr;
@@ -74,6 +75,5 @@ int main() {
               "%.0f ms</text>\n"
               "<text x=\"150\" y=\"250\">kept at last week's rate</text></g>\n</svg>\n",
               at_last * 1e3);
-  if (std::fflush(stdout) != 0) // into a file, on a full disk
-    return std::perror("the picture"), 1;
+  return vtr::end_of_output();
 }

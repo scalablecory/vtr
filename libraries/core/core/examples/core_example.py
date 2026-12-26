@@ -8,6 +8,7 @@ import sys
 import zlib
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+import example_trouble  # noqa: E402
 from example_wav import COMMAND, folder, show  # noqa: E402
 
 
@@ -35,3 +36,4 @@ with folder():
         status = subprocess.run(COMMAND + [name], stdout=subprocess.DEVNULL).returncode
         if (status == 0) != (name == 'cat.png'):
             sys.exit('%s: exit status %d' % (name, status))
+    example_trouble.reports_lost_output(COMMAND + ['cat.png'])

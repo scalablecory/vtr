@@ -8,7 +8,7 @@
 // contour_page_test say, with the native tests beside them (examples/contour-wav/page/tests); here
 // it is that the page plays, turns and hands them on. The keys are real ones, since a browser plays
 // nothing before a person has touched the page.
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 import { wav } from "/_sounds/sounds.js";
 
@@ -17,7 +17,8 @@ const say = (name, value) => lines.push(`${name}: ${value}`);
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
 const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
-const words = (id) => $(id).textContent.trim().replace(/\s+/g, " "), seen = (id) => $(id).checkVisibility();
+await letters(page);
+const words = (id) => $(id).textContent.trim().replace(/\s+/g, " "), seen = (id) => $(id).checkVisibility({ visibilityProperty: true });
 const browser = await connect();
 const press = async (id, key) => {
   $(id).focus();
@@ -116,7 +117,7 @@ const chart = () => $("chart").getAttribute("aria-label");
 await until(() => /peak is/.test(chart() ?? "") && $("summit").querySelector("text").textContent, "the chart"); // it is drawn with a frame of the screen
 const lamps = () => ["yellow", "orange", "red"].filter((id) => $(id).getAttribute("aria-pressed") === "true").join(" ") || "none";
 const knobs = () => `bass ${words("bass-says")}, treble ${words("treble-says")}, lit: ${lamps()}`;
-say("before a file", `${knobs()}, a player: ${seen("player")}, to save: ${seen("save-it")}, the page says that it plays quieter: ${seen("quieter")}`);
+say("before a file", `${knobs()}, a player: ${seen("player")}, to save: ${!$("save").disabled}, the page says that it plays quieter: ${seen("quieter")}`);
 say("  the chart", chart());
 // The places of the two tops, in pixels, and where they are said to stand.
 const top = (id) => {
@@ -411,7 +412,7 @@ page.fetch = get;
 say("  no demo song", `${words("name")} is still there: ${seen("player")}; ${offers()}`);
 
 choose(file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 }));
-await until(() => seen("save-it"), "a long one");
+await until(() => !$("save").disabled, "a long one");
 await press("save", "Enter");
 await until(() => $("progress").value > 0.05, "some of it");
 say("a long one at work", `how far: ${/^\d+ %/.test(words("far"))}, the key is on Stop: ${doc.activeElement === $("stop")}`);
@@ -425,7 +426,7 @@ say("  to save", (await saved()).words);
 
 choose(file("photo.wav", new TextEncoder().encode("GIF89a and more")));
 await until(() => seen("refused"), "a refusal");
-say("no WAV", `${words("refused")} A player: ${seen("player")}, to save: ${seen("save-it")}`);
+say("no WAV", `${words("refused")} A player: ${seen("player")}, to save: ${!$("save").disabled}`);
 turn("treble", 0.5);
 drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 }));
 await settled();

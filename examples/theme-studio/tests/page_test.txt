@@ -1,4 +1,3 @@
-the letters are those of the address: true
 in a lower window: the field and the snippet in sight: true, the field lower: true
 the field has its height again: true
 first: Everything here can be read and told apart, does not compile: false

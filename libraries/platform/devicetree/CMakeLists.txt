@@ -13,14 +13,14 @@ if(TARGET devicetree_test)
 endif()
 # The examples read the seed trees that describe whole boards.
 set(boards ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
-vtr_example(NAME devicetree_board SOURCES examples/devicetree_board.cpp DEPS devicetree
+vtr_example(NAME devicetree_board SOURCES examples/devicetree_board.cpp DEPS devicetree core
   OUTPUT examples/devicetree_board.out STATUS 1 FOOTPRINT devicetree # README.md is no tree
   ARGS ${boards}/qemu_raspi4b ${boards}/qemu_zcu102 ${boards}/qemu_virt
        ${CMAKE_CURRENT_LIST_DIR}/README.md)
-vtr_example(NAME devicetree_driver SOURCES examples/devicetree_driver.cpp DEPS devicetree
+vtr_example(NAME devicetree_driver SOURCES examples/devicetree_driver.cpp DEPS devicetree core
   OUTPUT examples/devicetree_driver.out
   ARGS ${boards}/qemu_raspi3b ${boards}/qemu_raspi4b ${boards}/qemu_virt ${boards}/qemu_zcu102)
-vtr_example(NAME devicetree_damaged SOURCES examples/devicetree_damaged.cpp DEPS devicetree
+vtr_example(NAME devicetree_damaged SOURCES examples/devicetree_damaged.cpp DEPS devicetree core
   OUTPUT examples/devicetree_damaged.out ARGS ${boards}/qemu_raspi4b)
 vtr_example(NAME devicetree_image SOURCES examples/devicetree_image.cpp DEPS devicetree
   BOARD aarch64)

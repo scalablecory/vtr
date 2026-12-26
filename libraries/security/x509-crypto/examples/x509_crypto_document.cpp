@@ -6,6 +6,7 @@
 #include <print>
 #include <sstream>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/x509-crypto/signed_by.hpp>
 #include <vtr/x509/pem.hpp>
 
@@ -41,9 +42,5 @@ int main(int argc, char** argv) {
   const auto answer = vtr::x509_crypto::signed_by(sender, *bill, *signature);
   std::println("{}: {}", argv[2], answer ? "signed" : describe(answer.error()));
   // guide: end
-  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
-    std::println(stderr, "the answer cannot be written");
-    return 2;
-  }
-  return answer ? 0 : 1;
+  return vtr::end_of_output(answer ? 0 : 1, 2);
 }

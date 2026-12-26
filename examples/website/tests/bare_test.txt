@@ -1,0 +1,42 @@
+/vtr/:
+  scripts ran: false
+  it says: none
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none
+/vtr/hello-web.html:
+  scripts ran: false
+  it says: none
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none
+/vtr/theme-studio/:
+  scripts ran: false
+  it says: The studio runs the theme library in your browser, and needs JavaScript for it.
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none
+/vtr/contour.html:
+  scripts ran: false
+  it says: Your browser does the work here, with a script and a WebAssembly module, and scripts are turned off in it. Turn them on for this page to use it.
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none
+/vtr/libraries.html:
+  scripts ran: false
+  it says: none
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none
+/vtr/boards.html:
+  scripts ran: false
+  it says: none
+  what does nothing when it is used: none
+  it asks for what it cannot do: none
+  the way to the others: true
+  wider than the window at: none

@@ -10,24 +10,30 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
       --contour ${CMAKE_BINARY_DIR}/vtr/contour-wav/site
     DEPENDS theme_studio_site contour_page_site)
   if(VTR_BUILD_TESTS)
-    # A folder's address gives its index.html, as on GitHub Pages. With ?wide the page has the
-    # wide letters of another system (tools/browser/page.js).
-    foreach(address first_test.html first_test.html?wide hello_test.html hello_test.html?wide
-        keys_test.html lists_test.html
-        lists_test.html?wide contour_test.html contour_looks_test.html
-        contour_looks_test.html?wide)
-      string(REPLACE ".html" "" page ${address})
-      string(REPLACE "?" "_" name ${page})
-      string(REPLACE "?wide" "" page ${page})
-      add_test(NAME website_${name} COMMAND ${Python3_EXECUTABLE}
-        ${VTR_ROOT}/tools/browser/run_page.py --mount /vtr ${root}/vtr
-        --mount /vtr/ ${root}/vtr/index.html
-        --mount /vtr/theme-studio/ ${root}/vtr/theme-studio/index.html
-        --mount /_sounds ${VTR_ROOT}/examples/contour-wav/page/tests
-        --mount / ${CMAKE_CURRENT_SOURCE_DIR}/tests
-        --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/${page}.txt ${address})
-      set_tests_properties(website_${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
-        LABELS build-target:website)
+    # A folder's address gives its index.html, as on GitHub Pages. With ?runner the page has the
+    # letters of GitHub's runner (tools/browser/page.js).
+    foreach(page first_test hello_test keys_test lists_test contour_looks_test contour_test bare_test
+        calm_test)
+      foreach(more "" runner)
+        set(name website_${page})
+        set(address ${page}.html)
+        if(more)
+          string(APPEND name _${more})
+          string(APPEND address ?${more})
+        endif()
+        if(page STREQUAL "calm_test")
+          set(address --calm ${address})
+        endif()
+        add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE}
+          ${VTR_ROOT}/tools/browser/run_page.py --mount /vtr ${root}/vtr
+          --mount /vtr/ ${root}/vtr/index.html
+          --mount /vtr/theme-studio/ ${root}/vtr/theme-studio/index.html
+          --mount /_sounds ${VTR_ROOT}/examples/contour-wav/page/tests
+          --mount / ${CMAKE_CURRENT_SOURCE_DIR}/tests
+          --expect ${CMAKE_CURRENT_SOURCE_DIR}/tests/${page}.txt ${address})
+        set_tests_properties(${name} PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 120
+          LABELS build-target:website)
+      endforeach()
     endforeach()
   endif()
   return()
@@ -41,8 +47,11 @@ if(VTR_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/make_site_test.py)
   add_test(NAME website_lists_make_test COMMAND ${Python3_EXECUTABLE}
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/lists_make_test.py)
-  set_tests_properties(website_make_test website_lists_make_test PROPERTIES TIMEOUT 60
-    LABELS build-nothing)
+  # The list of the tests before a publication, against the workflow that publishes.
+  add_test(NAME website_check_test COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_site_test.py)
+  set_tests_properties(website_make_test website_lists_make_test website_check_test
+    PROPERTIES TIMEOUT 60 LABELS build-nothing)
   # The compiler's own table of hello-web's routes against its page's. The program includes
   # hello.cpp; hello_web_sim has its dependencies and a host's headers.
   if(TARGET hello_web_sim)

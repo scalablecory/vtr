@@ -4,7 +4,7 @@
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
 <iframe id="page" src="/vtr/hello-web.html"></iframe>
 <script type="module">
-import { letters, report, until } from "/_test/page.js";
+import { letters, pushes, report, until } from "/_test/page.js";
 import { looks, texts } from "./contrast.js";
 
 const lines = [];
@@ -18,7 +18,6 @@ const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
 
-say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // ---- the program and its screen
 const options = all("button.option");
 const option = (starts) => options.find((each) => each.textContent.startsWith(starts));
@@ -104,10 +103,22 @@ option("web::h3{}").click();
 await drawn();
 find("#program").scrollIntoView({ block: "end" });
 await drawn();
-say("a line there", `its words come after it: ${option("web::h3{}").nextElementSibling === find("#answer")}, with the rows: ${find("#answer samp").checkVisibility()}, the screen in sight: ${find("#glass").getBoundingClientRect().top >= 0}`);
+const sheet = () => find("#say").getBoundingClientRect();
+say("a line there", `its words at the bottom of the window: ${Math.abs(sheet().bottom - page.innerHeight) < 1}, with the rows: ${find("#answer samp").checkVisibility()}, the screen in sight: ${find("#glass").getBoundingClientRect().top >= 0}`);
+find("#sizes").scrollIntoView();
+await until(() => !find("#say").checkVisibility(), "the words to go with the program");
+find("#program").scrollIntoView();
+await until(() => find("#say").checkVisibility(), "the words to come back");
 frame.style.width = "1280px";
 await drawn();
-say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
+say("wide again", `under the screen: ${Math.abs(sheet().top - find("#glass").getBoundingClientRect().bottom) < 1}, without the rows: ${!find("#answer samp").checkVisibility()}, a button to close them: ${find("#close").checkVisibility()}`);
+frame.style.width = "390px";
+await drawn();
+find("#close").click();
+say("closed", `answer: "${find("#answer").textContent}", the keyboard is on the line: ${doc.activeElement === option("web::h3{}")}`);
+option("web::h3{}").click();
+frame.style.width = "1280px";
+await drawn();
 
 // ---- the server's error page, in its frame: shown, without scripts, lower than the window; and,
 // in a frame that can be looked into, its folds open and it asks for nothing
@@ -128,6 +139,7 @@ await drawn();
 const inside = document.createElement("iframe");
 inside.src = "/vtr/failure.html";
 await new Promise((done) => { inside.onload = done; document.body.append(inside); });
+await letters(inside.contentWindow);
 const fold = inside.contentDocument.querySelector("details"), before = fold.open;
 fold.firstElementChild.click();
 say("the error page", `refused: ${refused.join(" ")}, scripts: ${thrown.sandbox.contains("allow-scripts")}, limited at 1280 and 390: ${heights}, "${inside.contentDocument.querySelector("h1").textContent}", a fold opens: ${!before && fold.open}, asks for: ${inside.contentWindow.performance.getEntriesByType("resource").length}`);
@@ -159,18 +171,19 @@ for (const high of [600, 700, 900, 1100])
     frame.style.height = `${high}px`;
     await drawn();
     windows += 1;
-    for (const line of [options[0], option("web::h3{}"), options.at(-1)]) {
-      line.scrollIntoView({ block: "center" });
+    for (const [line, block] of [[options[0], "center"], [option("web::h3{}"), "end"], [options.at(-1), "center"]]) {
+      line.scrollIntoView({ block });
       line.click();
       await drawn();
       const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
-      const stacked = line.nextElementSibling === find("#answer"), words = find("#answer .part, #answer").getBoundingClientRect();
+      const stacked = page.getComputedStyle(find("#say")).position === "fixed", words = find("#answer .part, #answer").getBoundingClientRect();
       forms_seen.add(stacked ? "one column" : "two columns");
       const hit = doc.elementFromPoint(at.left + 20, at.top + 5);
       const wrong = [
         [glass.top < -1 || glass.bottom > high + 1, "the screen is cut"],
         [glass.height > high * (stacked ? 0.41 : 0.73), "the screen is too high"],
         [!line.contains(hit), "the line is covered"],
+        [stacked && at.bottom > sheet().top, "the words lie over the line"],
         [words.top > high - 20, "the words are not seen"],
         [doc.documentElement.scrollWidth > wide, "wider than the window"],
       ].filter(([is]) => is).map(([, what]) => what);
@@ -180,6 +193,41 @@ for (const high of [600, 700, 900, 1100])
   }
 say("windows", `${windows}, ${[...forms_seen].sort().join(" and ")}, wrong: ${bad.join("; ")}`);
 frame.removeAttribute("style");
+await drawn();
+const needless = [];
+for (const high of [860, 870, 880, 890, 900, 910]) {
+  frame.style.height = `${high}px`;
+  for (const line of options) {
+    page.scrollTo({ top: 0, behavior: "instant" });
+    line.click();
+    if (page.scrollY && sheet().bottom + page.scrollY <= page.innerHeight) needless.push(`${high} ${line.textContent.slice(0, 14)}`);
+    line.click();
+  }
+}
+frame.removeAttribute("style");
+say("a line whose words are in sight moves the window", needless.join(", "));
+
+// ---- whatever is pressed or typed, the rest of the page stays where it is
+const paths = [...all("#lengths tr[data-path]").map((each) => each.dataset.path), "asdf", "/items/x", "/é", ""];
+const pushed = await pushes(frame, [
+  ["Pause", "#pause", () => find("#pause").click()], ["Play", "#pause", () => find("#pause").click()],
+  ...options.map((each) => [each.textContent.slice(0, 16), "#say", () => each.click()]),
+  ["the last again", "#say", () => options.at(-1).click()],
+  ...["/ntp", "", "/items/x"].map((path) => [`the path "${path}"`, "#steps", () => go(path)]),
+  ...all(".examples button").map((each) => [`the example ${each.textContent}`, "#steps", () => each.click()]),
+]);
+say("pressing moves", pushed.join(" | "));
+const cut = [];
+for (const wide of [1920, 1280, 1040, 960, 700, 480, 404, 390, 360, 320]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  for (const path of paths) {
+    go(path);
+    if (find("#steps").scrollHeight > find("#steps").clientHeight) cut.push(`${wide} ${path}`);
+  }
+}
+frame.removeAttribute("style");
+say("steps that have to be scrolled", cut.join(", "));
 
 // ---- what it asks for, and keeps
 const asked = page.performance.getEntriesByType("resource").map(({ name }) => name);

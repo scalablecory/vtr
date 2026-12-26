@@ -112,19 +112,36 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_first_page_has_a_piece_of_the_program_and_says_where_it_is_cut(self):
         program = (make_site.ROOT / 'examples/hello-web/hello.cpp').read_text(encoding='utf-8')
-        piece = re.search(r'<pre><code>(.*?)</code>', self.first, re.S)[1]
-        self.assertTrue(piece.endswith('<i>    …</i>'))
-        handler, main = [html.unescape(text) for text in re.split(r'<i> *…</i>\n?', piece)[:2]]
-        for text in (handler, main):
-            self.assertIn('\n' + text, program)
-        self.assertEqual(handler.split('\n')[0], 'std::string_view hello() {')
-        self.assertTrue(handler.endswith('\n}\n'))
-        self.assertTrue(main.startswith('int vtr::platform::app_main()'))
-        self.assertTrue(main.endswith('    web::h3{},\n'))
-        for changed in (program.replace(' hello() {', ' hi() {'),
-                        program.replace('    web::h3{},\n', '')):
-            with self.assertRaisesRegex(Stale, 'not found: the (handler|lines)'):
-                make_site.excerpt(changed)
+        shown = re.search(r'<pre class="sample"><code>(.*?)</code>', self.first, re.S)[1]
+        self.assertEqual(re.findall('<i>(.*?)</i>', shown), ['// hello.cpp', '…', '…'])
+        lines = html.unescape(re.sub(r'</?i>', '', shown)).split('\n')
+        self.assertNotIn('¦', shown)
+        self.assertLessEqual(len(lines), 22)
+        for line in ('using api = web::routes<', '  web::post<"/items", add>, …>;',
+                     '    return db.items[id];', 'int vtr::platform::app_main() noexcept {',
+                     '    web::zoned_display{hello_web::display_look});'):
+            self.assertIn(line, lines)
+        # What is between two marks is the program's, word for word.
+        words = ''.join(program.split())
+        for line in lines[1:]:
+            for piece in re.split(r'…,?>?;?', line):
+                for word in piece.split():
+                    self.assertIn(word.removesuffix(');'), words)
+        # A line that went, one that says something else, and two in another order.
+        for old, new in (('  web::post<"/items", add>,\n', ''), ('    web::https{},\n', ''),
+                         ('return web::not_found();', 'return web::unavailable(1);'),
+                         ('    web::mdns("vtr"),\n', '    web::mdns("hello"),\n'),
+                         ('    web::h3{},\n', '')):
+            self.assertEqual(program.count(old), 1)
+            with self.assertRaisesRegex(Stale, 'hello.cpp no longer has '):
+                make_site.sample.listing(program.replace(old, new))
+        moved = program.replace('    web::https{},\n', '').replace(
+            '    web::h3{},\n', '    web::h3{},\n    web::https{},\n')
+        with self.assertRaisesRegex(Stale, 'no longer has web::h3'):
+            make_site.sample.listing(moved)
+        # Spaces and line ends are the page's own.
+        self.assertEqual(make_site.sample.listing(program.replace('\n  web::get', ' web::get')),
+                         shown)
 
     def test_the_disclaimer_is_there_once_and_the_marker_leads_to_it(self):
         text = ' '.join(re.sub(r'<[^>]+>', '', self.first).split())
