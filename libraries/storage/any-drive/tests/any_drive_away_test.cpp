@@ -100,13 +100,19 @@ contents fresh(bool exfat) {
   return card;
 }
 
+// The wire of a slot: there is none; it tells each card; or it is tied to ground, says that a card
+// is in at all times, and the board does not know that it is so.
+enum class slot_kind : unsigned { no_wire, wire, tied };
+constexpr slot_kind all_slots[] = {slot_kind::no_wire, slot_kind::wire, slot_kind::tied};
+
 // The slot with a card in it, and a drive for the card.
 struct rig {
-  rig(const contents& start, bool wire) {
+  rig(const contents& start, slot_kind wire) : says_so(wire == slot_kind::wire) {
     put(start);
-    if (!wire)
+    if (wire == slot_kind::no_wire)
       host.inserted.reset();
   }
+  bool says_so;
   sd::testing::sim_card inside{{.blocks = blocks}};
   sd::testing::sim_host host{inside};
   sim::world world;
@@ -129,7 +135,7 @@ struct rig {
     work(pc);
     put(taken);
     inside.power_cycle();
-    if (host.inserted)
+    if (says_so)
       ++*host.inserted;
   }
   template <class T>
@@ -156,9 +162,9 @@ struct rig {
 
 } // namespace
 
-TEST_CASE("a card that was at a PC keeps what the PC wrote, and the next call says it was away") {
+TEST_CASE("a card that was at a PC keeps what the PC wrote, and the next call goes on with it") {
   for (const bool exfat : {false, true})
-    for (const bool wire : {false, true})
+    for (const slot_kind wire : all_slots)
       for (const bool keeps : {false, true}) {
         rig r(fresh(exfat), wire);
         REQUIRE(r.run(r.on.open()).ok());
@@ -173,9 +179,12 @@ TEST_CASE("a card that was at a PC keeps what the PC wrote, and the next call sa
           pc.add_photos();
         });
         const auto first = r.run(r.on.append(log_path, "two\n"));
-        CHECK(first.was_away);
-        CHECK(!r.on.is_open());
-        CHECK(r.run(r.on.append(log_path, "two\n")).ok());
+        // A wire that says nothing: the call finds out in the middle.
+        CHECK_EQ(first.ok(), wire != slot_kind::tied);
+        CHECK_EQ(first.was_away, !first.ok());
+        CHECK_EQ(r.on.is_open(), first.ok());
+        if (!first.ok())
+          CHECK(r.run(r.on.append(log_path, "two\n")).ok());
         contents after = r.bytes();
         desk pc{after};
         CHECK_EQ(pc.text(log_path), "one\n" + std::string(note) + "two\n");
@@ -185,7 +194,7 @@ TEST_CASE("a card that was at a PC keeps what the PC wrote, and the next call sa
 }
 
 TEST_CASE("no call answers from what it read before the card was away") {
-  for (const bool wire : {false, true})
+  for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire})
     for (int call = 0; call < 5; ++call) {
       rig r(fresh(false), wire);
       REQUIRE(r.run(r.on.open()).ok());
@@ -196,24 +205,58 @@ TEST_CASE("no call answers from what it read before the card was away") {
         REQUIRE(pc.run(pc.on.keep(log_path, "other\n")).ok());
       });
       if (call == 0)
-        CHECK(r.run(r.on.list("/")).was_away);
+        CHECK(r.run(r.on.list("/")).ok());
       else if (call == 1)
-        CHECK(r.run(r.on.holds(log_path)).was_away);
+        CHECK(r.run(r.on.holds(log_path)).value == true);
       else if (call == 2)
-        CHECK(r.run(r.on.close()).was_away);
-      else if (call == 3) // these two are asked for the card that is there
+        CHECK(r.run(r.on.close()).ok()); // nothing was lost
+      else if (call == 3)
         CHECK(r.run(r.on.open()).ok());
       else
         CHECK(r.run(r.on.repair()).ok());
-      CHECK_EQ(r.on.is_open(), call > 2);
+      CHECK_EQ(r.on.is_open(), call != 2);
       CHECK_EQ(r.text(log_path), "other\n");
+    }
+}
+
+TEST_CASE("a file that is read in parts is not put together from two cards") {
+  for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire}) {
+    rig r(fresh(false), wire);
+    REQUIRE(r.run(r.on.keep("/PHOTO1.JPG", photo)).ok());
+    REQUIRE(r.run(r.on.open()).ok());
+    std::array<char, 3000> part;
+    REQUIRE(r.run(r.on.read("/PHOTO1.JPG", 0, std::span<char>(part))).ok());
+    r.at_the_pc([](desk& pc) {
+      REQUIRE(pc.run(pc.on.repair()).ok());
+      REQUIRE(pc.run(pc.on.keep("/PHOTO1.JPG", std::string(5000, 'q'))).ok());
+    });
+    CHECK(r.run(r.on.read("/PHOTO1.JPG", 3000, std::span<char>(part))).was_away);
+    CHECK(!r.on.is_open());
+    const auto again = r.run(r.on.read("/PHOTO1.JPG", 0, std::span<char>(part)));
+    REQUIRE(again.ok());
+    CHECK_EQ((**again.value)[0], 'q');
+  }
+}
+
+TEST_CASE("an open drive goes on with a card of the other kind that takes the place of its own") {
+  for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire})
+    for (const bool exfat : {false, true}) {
+      rig r(fresh(exfat), wire);
+      REQUIRE(r.run(r.on.open()).ok());
+      REQUIRE(r.run(r.on.append(log_path, "one\n")).ok());
+      const contents other = fresh(!exfat);
+      r.at_the_pc([&](desk& pc) { *pc.media = other; });
+      CHECK(r.run(r.on.append(log_path, "two\n")).ok());
+      CHECK(r.on.is_open());
+      CHECK_EQ(r.text(log_path), "two\n");
     }
 }
 
 TEST_CASE("a card that goes to a PC in the middle of a call loses nothing of the PC's") {
   unsigned interrupted = 0;
-  for (unsigned way = 0; way < 16; ++way) {
-    const bool exfat = way & 1, wire = way & 2, keeps = way & 4, holds_open = way & 8;
+  for (unsigned way = 0; way < 24; ++way) {
+    const bool exfat = way & 1, keeps = way & 2, holds_open = way & 4;
+    const slot_kind wire = all_slots[way / 8];
     contents start = fresh(exfat);
     {
       desk shop{start};
@@ -267,7 +310,7 @@ TEST_CASE("a card that goes to a PC in the middle of a call loses nothing of the
 }
 
 TEST_CASE("what a program had not saved does not get to a card that was away") {
-  for (const bool wire : {false, true})
+  for (const slot_kind wire : all_slots)
     for (std::size_t after = 1;; ++after) {
       rig r(fresh(false), wire);
       fat::drive on(r.card, {.ours = log_path});
@@ -302,8 +345,61 @@ TEST_CASE("what a program had not saved does not get to a card that was away") {
     }
 }
 
+TEST_CASE("the user of volume() writes nothing to a card that was away, until a call has looked") {
+  for (const slot_kind wire : all_slots)
+    for (const bool looks : {false, true}) {
+      rig r(fresh(false), wire);
+      fat::drive on(r.card, {.ours = log_path});
+      REQUIRE(r.run(on.append(log_path, "one\n")).ok());
+      REQUIRE(r.run(on.open()).ok());
+      std::vector<std::byte> mine(700, std::byte{'m'});
+      fat::file opened;
+      const auto open_it = [&] {
+        const auto got = r.run(on.volume().open("/mine.txt", {.create = true}));
+        REQUIRE(got.ok());
+        REQUIRE(got.value->has_value());
+        opened = **got.value;
+      };
+      const auto write = [&](std::uint64_t at) {
+        auto data = lease::borrow(mine);
+        data.commit(700);
+        const auto got = r.run(on.volume().write(opened, at, std::move(data)));
+        return got.ok() && got.value->first.has_value();
+      };
+      const auto sync = [&] { return r.run(on.volume().sync()).value->has_value(); };
+      open_it();
+      REQUIRE(write(0));
+      REQUIRE(sync());
+      REQUIRE(write(700)); // and not synced
+      r.at_the_pc([](desk& pc) {
+        REQUIRE(pc.run(pc.on.repair()).ok());
+        pc.add_photos();
+      });
+      const contents left = r.bytes();
+      if (!looks) {
+        for (int i = 0; i < 5; ++i) {
+          (void)write(1400 + 700 * std::uint64_t(i));
+          CHECK(!sync());
+        }
+        CHECK(r.bytes() == left);
+      }
+      // What was not synced is lost, and the call says so, once.
+      CHECK(r.run(on.append(log_path, "two\n")).was_away);
+      CHECK(!on.is_open());
+      REQUIRE(r.run(on.open()).ok());
+      open_it();
+      CHECK(write(0));
+      CHECK(sync());
+      REQUIRE(r.run(on.close()).ok());
+      contents end = r.bytes();
+      desk pc{end};
+      CHECK(pc.has_photos());
+      CHECK_EQ(pc.text(log_path), "one\n");
+    }
+}
+
 TEST_CASE("a stranger's marked card that takes the place of ours is not repaired") {
-  for (const bool wire : {false, true}) {
+  for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire}) {
     rig r(fresh(false), wire);
     REQUIRE(r.run(r.on.open()).ok());
     REQUIRE(r.run(r.on.append(log_path, "one\n")).ok());
@@ -316,9 +412,10 @@ TEST_CASE("a stranger's marked card that takes the place of ours is not repaired
       pc.on.forget();
     }
     r.at_the_pc([&](desk& pc) { *pc.media = theirs; });
-    CHECK(r.run(r.on.append(log_path, "two\n")).was_away);
-    const auto second = r.run(r.on.append(log_path, "two\n"));
-    CHECK(second.text.contains("repair() it"));
+    for (int i = 0; i < 2; ++i) {
+      CHECK(r.run(r.on.append(log_path, "two\n")).text.contains("repair() it"));
+      CHECK(!r.on.is_open());
+    }
     CHECK(r.bytes() == theirs);
   }
 }

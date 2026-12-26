@@ -16,12 +16,16 @@ namespace vtr {
 // --- which of the two ---
 
 template <io::block_device D, class Clock>
-auto any_drive<D, Clock>::held() const noexcept -> std::optional<kind> {
-  if (fat_.is_open() && !fat_.is_replaced())
-    return kind::fat;
-  if (exfat_.is_open() && !exfat_.is_replaced())
-    return kind::exfat;
-  return std::nullopt;
+auto any_drive<D, Clock>::held(bool goes_on) -> task<std::optional<kind>> {
+  if (!is_open())
+    co_return std::nullopt;
+  const kind open_one = fat_.is_open() ? kind::fat : kind::exfat;
+  if (!goes_on) {
+    auto asking = open_one == kind::fat ? fat_.would_go_on() : exfat_.would_go_on();
+    if (co_await std::move(asking))
+      co_return std::nullopt;
+  }
+  co_return open_one;
 }
 
 template <io::block_device D, class Clock>
@@ -50,12 +54,11 @@ auto any_drive<D, Clock>::choose_ours() -> task<kind> {
 }
 
 template <io::block_device D, class Clock>
-auto any_drive<D, Clock>::pick() -> task<kind> {
-  if (const auto open_one = held())
+auto any_drive<D, Clock>::pick(bool goes_on) -> task<kind> {
+  auto asking = held(goes_on);
+  if (const auto open_one = co_await std::move(asking))
     co_return *open_one;
-  const bool stays = is_open();
-  const bool read_only =
-      stays && (fat_.is_open() ? fat_.volume().read_only() : exfat_.volume().read_only());
+  const bool stays = is_open(), read_only = only_reads();
   fat_.forget();
   exfat_.forget();
   auto looking = look();
@@ -70,10 +73,11 @@ auto any_drive<D, Clock>::pick() -> task<kind> {
 
 template <io::block_device D, class Clock>
 template <class Work>
-auto any_drive<D, Clock>::with(Work work) -> decltype(work(std::declval<fat_drive&>())) {
+auto any_drive<D, Clock>::with(Work work, bool goes_on)
+    -> decltype(work(std::declval<fat_drive&>())) {
   co_await turns_.wait();
   const call now(turns_);
-  auto picking = pick();
+  auto picking = pick(goes_on);
   const kind found = co_await std::move(picking);
   auto working = found == kind::fat ? work(fat_) : work(exfat_);
   co_return co_await std::move(working);
@@ -98,19 +102,15 @@ task<void> any_drive<D, Clock>::close() {
 
 template <io::block_device D, class Clock>
 task<bool> any_drive<D, Clock>::changed(io::cancel_token stop) {
-  const bool is_new = co_await fat_.changed(stop);
-  if (is_new)
-    exfat_.told_of(device_->medium_sign().value_or(0));
-  co_return is_new;
+  return fat_.changed(stop); // which of the two waits does not matter: both look at each call
 }
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::repair() {
   co_await turns_.wait();
   const call now(turns_);
-  std::optional<kind> on = held();
-  if (is_open() && (fat_.is_open() ? fat_.volume().read_only() : exfat_.volume().read_only()))
-    on = fat_.is_open() ? kind::fat : kind::exfat; // which refuses, also for the next medium
+  auto asking = held(only_reads()); // a drive that only reads refuses, also for the next medium
+  std::optional<kind> on = co_await std::move(asking);
   const bool reopens = !on && is_open();
   if (!on) {
     fat_.forget();
@@ -148,9 +148,13 @@ std::optional<any_repair> any_drive<D, Clock>::last_repair() noexcept {
 }
 
 template <io::block_device D, class Clock>
-auto any_drive<D, Clock>::pick_for_format() -> task<kind> {
+auto any_drive<D, Clock>::pick_for_format(bool whole) -> task<kind> {
   auto looking = fat_.template look<exfat::drive_system>();
   const drive::volumes_there there = co_await std::move(looking);
+  if (whole) { // look() has found the medium, or has thrown
+    const io::block_geometry shape = device_->geometry();
+    co_return shape.block_count > most_for_fat / shape.block_size ? kind::exfat : kind::fat;
+  }
   if (is_unsure(there)) {
     auto choosing = choose_ours();
     co_return co_await std::move(choosing);
@@ -162,16 +166,29 @@ auto any_drive<D, Clock>::pick_for_format() -> task<kind> {
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::erase_and_format(any_format how) {
+  return make_volume(how, false);
+}
+
+template <io::block_device D, class Clock>
+task<void> any_drive<D, Clock>::erase_whole_disk(any_format how) {
+  return make_volume(how, true);
+}
+
+template <io::block_device D, class Clock>
+auto any_drive<D, Clock>::make_volume(any_format how, bool whole) -> task<void> {
   co_await turns_.wait();
   const call now(turns_);
   const bool stays = is_open();
   fat_.forget();
   exfat_.forget();
-  auto picking = pick_for_format();
+  auto picking = pick_for_format(whole);
   const kind made = co_await std::move(picking);
   const char* const fat_label = *how.label != '\0' ? how.label : fat::format_options{}.label;
-  auto formatting = made == kind::fat ? fat_.erase_and_format({.label = fat_label})
-                                      : exfat_.erase_and_format({.label = how.label});
+  const auto format = [&](auto& on, auto options) {
+    return whole ? on.erase_whole_disk(options) : on.erase_and_format(options);
+  };
+  auto formatting = made == kind::fat ? format(fat_, fat::format_options{.label = fat_label})
+                                      : format(exfat_, exfat::format_options{.label = how.label});
   co_await std::move(formatting);
   if (stays) {
     auto opening = made == kind::fat ? fat_.open() : exfat_.open();
@@ -226,13 +243,13 @@ task<std::optional<std::string_view>> any_drive<D, Clock>::load(std::string_view
 template <io::block_device D, class Clock>
 task<std::optional<std::span<std::byte>>>
 any_drive<D, Clock>::read(std::string_view path, std::uint64_t at, std::span<std::byte> memory) {
-  return with([path, at, memory](auto& on) { return on.read(path, at, memory); });
+  return with([path, at, memory](auto& on) { return on.read(path, at, memory); }, at != 0);
 }
 
 template <io::block_device D, class Clock>
 task<std::optional<std::string_view>>
 any_drive<D, Clock>::read(std::string_view path, std::uint64_t at, std::span<char> memory) {
-  return with([path, at, memory](auto& on) { return on.read(path, at, memory); });
+  return with([path, at, memory](auto& on) { return on.read(path, at, memory); }, at != 0);
 }
 
 template <io::block_device D, class Clock>

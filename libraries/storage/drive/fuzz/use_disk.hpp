@@ -106,7 +106,10 @@ void use_disk(std::span<std::byte> media) {
     (void)returned(disk, drive.close());
   }
   (void)returned(disk, drive.repair());
-  if (returned(disk, drive.erase_and_format())) {
+  bool erased = returned(disk, drive.erase_and_format());
+  if (!erased)
+    erased = returned(disk, drive.erase_whole_disk());
+  if (erased) {
     check(returned(disk, drive.keep(path, kept)));
     check(returned(disk, drive.load(path, memory), &found));
     check(found && *found == kept);

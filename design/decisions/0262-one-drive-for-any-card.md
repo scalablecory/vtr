@@ -45,10 +45,9 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
    without them is refused by the compiler. Asking the card itself was not taken: it would
    need turns, wake a card that sleeps, and tell a card that is slow from one that has
    gone.
-5. **A drive that is held open stays open over an exchange** that `changed()` has told:
-   the next call lets go of the old mount without a write, and mounts the new card.
-   Without `changed()` the first call after the exchange fails with `was_away`, and has
-   closed the drive (item 14).
+5. **A drive that is held open stays open over an exchange** between two calls: the next
+   call lets go of the old mount without a write, and mounts the card that is there, with
+   `changed()` or without. `.ours` is asked for again.
 6. **The drive makes no mark of its own.** `.ours` stays, and names a file that the
    program writes anyway. A mark of the library's, such as `/vtr-drive.txt`, would be on
    every card of every program with this library, and each would repair the others' cards
@@ -83,15 +82,27 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
 14. **Nothing that was read or marked before the medium was away is used afterwards.** The
     same card may have been at a PC, and an old sector written over the PC's costs its
     files. So an open drive compares the number of its medium at each call, and before
-    each new try of a call. The number is `medium_sign()`, or, where the wire is missing,
-    `medium_finds()`: how often the device has identified a card. When it is another one,
-    the call throws `was_away` and the drive is closed. After a failed request, nothing
-    more reaches the device until the drive has looked. No call returns with a sector
-    unwritten. The price is a read of one block for each call on an open drive in a slot
-    without the wire, and a flush more in a `keep()` over FAT. The alternatives: to go on
-    by itself after the event, which adds a line twice when the first try had reached the
-    card; and `changed`, which stays for a file that is shorter than it was on a card that
-    never left.
+    each new try of a call. The number has `medium_sign()` and `medium_finds()` in it, how
+    often the device has identified a card: a wire that is tied to ground gives one sign
+    for all cards. After a failed request, nothing more reaches the device until the drive
+    has looked, also from the user of `volume()` over an `sd::card`. No call returns with
+    a sector unwritten. The price is a read of one block for each call on an open drive in
+    a slot without the wire, and a flush more in a `keep()` over FAT.
+    - **A call that has done nothing yet goes on** with the medium that is there, as a
+      closed drive does, since nothing is lost. Only where going on would hide something
+      does it throw `was_away`: in the middle of a call, whose work may be on the medium
+      or not; after a use of `volume()`, whose user may have had something unwritten; and
+      for a `read()` that is not at a file's beginning, or a program would put one file
+      together from two. The alternative, to throw at every exchange, made a program that
+      holds its drive open fail for what the same program with a closed drive does not
+      notice.
+    - `sd::card` says `closed` when no card is in it, and a USB host says it when its
+      controller shut down with a buffer that it may still write to. The drive tells the
+      two apart by the device's `ready()` before the request, and gives memory up only for
+      the second. Another code in `sd::card` would have changed what its programs compare.
+    - To go on by itself in the middle adds a line twice when the first try had reached
+      the card. The code `changed` stays for a file that is shorter than it was on a card
+      that never left.
 15. **A volume beside one that cannot be read is not taken for the program's**, unless it
     has the `.ours` file or the name in `.partition`: else a damaged volume makes the
     program write to somebody else's, and `erase_and_format()` erase it. What could be
@@ -105,13 +116,15 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
 
 - A call of `any_drive` on a closed drive reads two blocks more than one of `fat::drive`.
 - A program that never calls `changed()` pays 12 bytes in a drive over a device that can
-  tell, and 4 in an `sdhci` host, in an `sd::card` and in a `usb::stick`.
+  tell, 16 over an `sd::card`, and 4 in an `sdhci` host, in an `sd::card` and in a
+  `usb::stick`.
 - A card that is exchanged in a USB reader is not told: the reader would have to be asked
   with a command. A drive that is held open finds it by the first request that fails, and
   what it reads from its memory until then is the old card's. A slot on a Raspberry Pi
   does not tell either, for its wire is not read.
-- `basic_drive` has two members that only `any_drive` calls, and says so. The alternative
-  was a common part below both, which would have moved every line of the search.
+- `basic_drive` has three members that only `any_drive` calls, and says so. The
+  alternative was a common part below both, which would have moved every line of the
+  search.
 
 ## Evidence
 

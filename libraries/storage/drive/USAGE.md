@@ -96,8 +96,9 @@ throws for anything else.
   gives a file, and write that file first.
 - **`erase_and_format`** erases, and no other call does. It stands here because the two
   cards are new. In your program put it behind a button, and say there what goes: the one
-  partition that this drive would take, or **the whole card with all of its partitions**
-  when none is for this drive. Afterwards the `.ours` file is there, and empty.
+  partition that this drive would take, or else the only one that is meant for files, or a
+  card that is not divided. Afterwards the `.ours` file is there, and empty. For **the
+  whole card with all of its partitions** there is `erase_whole_disk`.
 
 Each call here looks for the card, uses it and lets go of it, so the card may be another
 one the next time. For a program that writes often, `drive.open()` and `drive.close()`
@@ -315,9 +316,9 @@ Each failure is thrown as a `vtr::failure`, and `what()` is a text for the perso
 machine. What you may want to tell apart:
 
 - **`io_failure`**: the card failed, or none is there. The drive is closed then. The next
-  call looks for the card again, so there is nothing to clean up. When you hold a drive
-  open and the card was away since your last call, it is `vtr::drive::error::was_away`:
-  make the call again, and it uses the card as it is now
+  call looks for the card again, so there is nothing to clean up. A card that goes away in
+  the middle of a call and is back at once is `vtr::drive::error::was_away`: make the call
+  again, and it uses the card as it is now
   ([an example](../any-drive/USAGE.md#hold-a-card-for-longer)).
 - **`invalid_argument`**: the card holds something that is not for this drive, the file is
   longer than your memory, or a name is one that a file cannot have.

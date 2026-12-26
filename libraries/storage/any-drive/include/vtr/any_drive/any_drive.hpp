@@ -92,9 +92,13 @@ public:
   // What the last repair changed; nothing when there was none since the last question.
   std::optional<any_repair> last_repair() noexcept;
   // Only when a person has said that the card may be erased. **Erases** the volume that is there,
-  // or, when there is none, the whole disk with its partitions. The new one is of the old one's
-  // kind; without an old one it is FAT up to 32 GB, and exFAT above, as PCs expect.
+  // or, when there is none, the only partition for files, or a disk that is not divided; see
+  // drive.hpp for what it refuses. The new volume is of the old one's kind; without an old one it
+  // is FAT up to 32 GB, and exFAT above, as PCs expect.
   task<void> erase_and_format(any_format how = {});
+  // Only when a person has said that all of the disk may go, its partitions too. The new volume is
+  // FAT up to 32 GB, and exFAT above.
+  task<void> erase_whole_disk(any_format how = {});
   task<std::uint64_t> free_bytes();
 
   // For a drive without a clock: the date that files get from now on. False, and nothing changes,
@@ -142,8 +146,12 @@ private:
     drive::turns* of_;
   };
 
-  // Which drive is open on the medium that is there, if one is.
-  [[nodiscard]] std::optional<kind> held() const noexcept;
+  // Which drive is open on the medium that is there, if one is; asks the device. For a call that
+  // `goes_on` with the ones before it, the open one also when another medium is there: it refuses.
+  [[gnu::noinline]] task<std::optional<kind>> held(bool goes_on);
+  [[nodiscard]] bool only_reads() const noexcept {
+    return fat_.only_reads() || exfat_.only_reads();
+  }
   // Which of the two the medium is for. The drives are closed.
   [[gnu::noinline]] task<kind> look();
   // Whether another one could be meant than the volume that would be taken: there is one of each
@@ -155,13 +163,14 @@ private:
   // Then: the one with the program's file.
   [[gnu::noinline]] task<kind> choose_ours();
   // For a call: a drive that was held open on another medium is open again, on this one.
-  [[gnu::noinline]] task<kind> pick();
+  [[gnu::noinline]] task<kind> pick(bool goes_on);
   // Which one to format.
-  [[gnu::noinline]] task<kind> pick_for_format();
+  [[gnu::noinline]] task<kind> pick_for_format(bool whole);
+  [[gnu::noinline]] task<void> make_volume(any_format how, bool whole);
 
   // One call: `work` takes either drive, and gives its task.
   template <class Work>
-  auto with(Work work) -> decltype(work(std::declval<fat_drive&>()));
+  auto with(Work work, bool goes_on = false) -> decltype(work(std::declval<fat_drive&>()));
 
   static constexpr std::uint64_t most_for_fat = std::uint64_t{32} << 30; // bytes
 

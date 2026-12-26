@@ -54,15 +54,25 @@ template <class D>
 }
 
 // The number of the medium that the device has now: another one after it was away. 0: there is
-// none, or this device has no numbers.
+// none, or this device has no numbers. A device with both has both in it, the wire's in the lower
+// half: a wire can be tied to ground, and then says of each card that it is the first.
 template <class D>
-[[nodiscard]] std::uint32_t medium_number(const D& device) noexcept {
-  if constexpr (tells_of_medium<D>)
-    if (const std::optional<std::uint32_t> sign = device.medium_sign())
-      return *sign;
-  if constexpr (counts_medium<D>)
+using medium_number_of =
+    std::conditional_t<tells_of_medium<D> && counts_medium<D>, std::uint64_t, std::uint32_t>;
+template <class D>
+[[nodiscard]] medium_number_of<D> medium_number(const D& device) noexcept {
+  std::uint32_t sign = 0;
+  if constexpr (tells_of_medium<D>) {
+    const std::optional<std::uint32_t> told = device.medium_sign();
+    if (told == 0u)
+      return 0;
+    sign = told.value_or(0);
+  }
+  if constexpr (counts_medium<D> && tells_of_medium<D>)
+    return std::uint64_t{device.medium_finds()} << 32 | sign;
+  else if constexpr (counts_medium<D>)
     return device.medium_finds();
-  return 0;
+  return sign;
 }
 
 // How often changed() looks. A card is told when two looks in a row found the same: its contacts
@@ -95,9 +105,6 @@ task<bool> next_medium(const D& device, std::uint32_t& told, io::cancel_token st
 template <class D>
 struct medium_seen {
   void opened(const D&) noexcept {}
-  void told_of(std::uint32_t) noexcept {}
-  void closed() noexcept {}
-  static constexpr bool replaced = false;
 };
 template <class D>
   requires counts_medium<D> && (!tells_of_medium<D>)
@@ -105,16 +112,12 @@ struct medium_seen<D> {
   std::uint32_t opened_on = 0; // the number of the one that the volume was mounted from
 
   void opened(const D& device) noexcept { opened_on = medium_number(device); }
-  void told_of(std::uint32_t) noexcept {}
-  void closed() noexcept { opened_on = 0; }
-  static constexpr bool replaced = false;
 };
 template <tells_of_medium D>
 struct medium_seen<D> {
-  std::uint32_t told = 0;      // the last one that changed() told
-  std::uint32_t opened_on = 0; // the number of the one that the volume was mounted from
-  bool replaced = false;       // the drive is open, and changed() has told another one since
-  std::uint8_t waiting = 0;    // how many coroutines wait in changed()
+  medium_number_of<D> opened_on = 0; // the number of the one that the volume was mounted from
+  std::uint32_t told = 0;            // the last one that changed() told
+  std::uint8_t waiting = 0;          // how many coroutines wait in changed()
 
   // In the frame of changed(): it waits.
   struct waiter {
@@ -129,15 +132,7 @@ struct medium_seen<D> {
       vtr::panic("a drive was destroyed while changed() waits: stop it first");
   }
 
-  void opened(const D& device) noexcept {
-    opened_on = medium_number(device);
-    replaced = false;
-  }
-  void told_of(std::uint32_t sign) noexcept { replaced = opened_on != 0 && opened_on != sign; }
-  void closed() noexcept {
-    opened_on = 0;
-    replaced = false;
-  }
+  void opened(const D& device) noexcept { opened_on = medium_number(device); }
 };
 
 } // namespace vtr::drive::detail

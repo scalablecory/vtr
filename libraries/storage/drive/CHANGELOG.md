@@ -9,12 +9,21 @@ unlicensed (decision 0001).
 - Fixed: on a drive held open, a card that was at a PC meanwhile could lose what the PC
   had written. An `append` that was tried again cut its file back to the length before,
   and a call after a `keep()` wrote an old sector of the directory over the PC's. Nothing
-  that was read before the card was away is used now: the call throws the new
-  `error::was_away`, and the next one opens the card anew. In a slot without the wire that
-  tells of cards this costs a read of one block for each call on an open drive; elsewhere
-  nothing. `keep()` on an open FAT drive takes 13 flushes, where it took 12. Hazards
-  named: "A card that goes away in the middle of an `append()`", "A card that is exchanged
-  in a USB reader".
+  that was read before the card was away is used now: the next call opens the card anew.
+  When the card goes away in the middle of a call, after a use of `volume()`, or before a
+  `read()` that is not at a file's beginning, the call throws the new `error::was_away`.
+  After a failed request over an `sd::card`, `volume()` writes nothing until a call has
+  looked. In a slot without the wire that tells of cards this costs a read of one block
+  for each call on an open drive; elsewhere nothing. `keep()` on an open FAT drive takes
+  13 flushes, where it took 12. Hazards named: "A card that goes away in the middle of an
+  `append()`", "A card detect wire that is tied to ground", "A card that is exchanged in a
+  USB reader".
+- Fixed: `erase_and_format()` erased the whole disk with all partitions when none of them
+  held this file system, also when a cut in an earlier `erase_and_format()` had left it
+  so, and when the table was damaged. It takes the only partition for files then, or
+  refuses. New: `erase_whole_disk()`, for a person who means that. Hazards named:
+  "`erase_and_format()` erases another system's volume", "`erase_whole_disk()` asks for
+  nothing".
 - Fixed: each card that was pulled out of an open drive cost 8 KB of memory for good
   (exFAT: 16 KB), on an `sd::card` and a USB stick. Memory is given up only when the
   controller shut down.
@@ -35,15 +44,15 @@ unlicensed (decision 0001).
 - Changed: a file is found in capitals or small letters of any alphabet. The smaller
   `fat::drive<D, fat::ascii_letters>` knows A to Z.
 - Its frames are smaller: a look-up took 7.3 KB (exFAT: 12.4) and more with Clang, and
-  takes 5.1 KB at most. Hazards named: "A card that is exchanged on an open drive, without
-  `changed()`", "A line between a `load()` and a `keep()`".
+  takes 5.1 KB at most. Hazards named: "A card that is exchanged on an open drive",
+  "A line between a `load()` and a `keep()`".
 - New: `basic_drive`, a medium with its volume in one object, used as `fat::drive`
   (`vtr/fat/drive.hpp`; decision 0245) and `exfat::drive` (`vtr/exfat/drive.hpp`):
   `append`, `keep`, `load` and `holds`, which find, mount and repair by themselves;
   `open`, `close`, `forget`; `repair` and `erase_and_format` for a person who said so;
   `volume()` for the rest. Hazards, by the README's titles: "A second program with a file
   of the same name", "A first use that is broken off can ask for `repair()`",
-  "`erase_and_format()` on a damaged table", "A cut can cost lines that were safe", "A cut
+  "A cut can cost lines that were safe", "A cut
   can put bytes behind the last safe line that are not the file's", "A card that cannot
   read a sector after a cut", "After a cut a PC may show only `<name>.1A2B3C4D.new`",
   "Somebody who empties the file on a PC", "`open({.read_only = true})` and then a

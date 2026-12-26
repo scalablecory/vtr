@@ -81,9 +81,6 @@ with neither kind throws what `fat::drive` says of it. `holds()` is false for it
   one has the file, or to none.
 - **A code of a volume is of its own file system.** `e.is(fat::error::no_space)` is false
   for a full exFAT card: compare `e.code()`, or catch the kind.
-- **The next card on a drive that is held open** is taken without a failure only when
-  `changed()` has told it. Without that, the first call after the exchange throws
-  `was_away`.
 - The hazards of [drive](../drive/README.md#known-hazards) hold for the volume that is
   taken: a power cut during an `append()` can cost FAT lines that were safe, and leave
   exFAT with bytes that are not the file's.
@@ -98,10 +95,11 @@ told.
 
 ## Verification
 
-- `any_drive_away_test` (5 cases): the simulated SD card, in a slot with and without the
-  wire, goes to a PC between two calls and at each command of a call, and comes back with
-  the PC's files: they stay, and each line that a call said was safe is there.
-- `any_drive_test` (24 cases): every call on both kinds, open and closed, on the whole
+- `any_drive_away_test` (8 cases): the simulated SD card, in a slot with the wire, without
+  it, and with one that is tied to ground, goes to a PC between two calls and at each
+  command of a call, and comes back with the PC's files: they stay, and each line that a
+  call said was safe is there. The same for the user of `fat::drive`'s `volume()`.
+- `any_drive_test` (25 cases): every call on both kinds, open and closed, on the whole
   disk and in a partition; one volume of each kind, and two of one; a disk with neither;
   the next card of the other kind, told and not told; a device that fails at each request;
   repair; the kind of a new volume at its borders; dates; turns; the reads counted.

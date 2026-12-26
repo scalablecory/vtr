@@ -157,11 +157,17 @@ public:
   // A volume on which a write was broken off is repaired if it is this program's
   // (options::ours); else it throws needs_repair, and nothing was written. A card on which the
   // first use of all was broken off can be left so: marked, and without the file.
+  //
+  // An open drive whose medium was away since the last call forgets what it had read of it, and
+  // the call goes on with the medium that is there, as on a closed drive: with this one, the same
+  // or another. Throws was_away when that would hide a loss: a medium that goes away in the middle
+  // of a call (what the call had to do may be on it, or not), after a use of volume(), and for a
+  // read() that is not at a file's beginning. Then the drive is closed.
   task<void> open(open_options how = {});
 
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
-  // user wrote since the last sync() may be lost: was_away says that it is. Does nothing on a
-  // closed drive.
+  // user wrote since the last sync() may be lost: was_away says that it is, and only after a use
+  // of volume(). Does nothing on a closed drive.
   task<void> close();
 
   // Ends the mount without a write, as when the card was pulled out; what was not synced is
@@ -189,13 +195,15 @@ public:
   // knows that the wire is missing.
   task<bool> changed(io::cancel_token stop);
 
-  // For any_drive only. Its changed() told this medium; whether that is another one than this drive
-  // is open on; and what is on the medium, of this file system and of `Other`, another `System`.
-  // look() closes the drive without a write, and throws what the device and the memory do.
-  void told_of(std::uint32_t sign) noexcept { seen_.told_of(sign); }
-  [[nodiscard]] bool is_replaced() const noexcept { return seen_.replaced; }
+  // For any_drive only. What is on the medium, of this file system and of `Other`, another
+  // `System`. look() closes the drive without a write, and throws what the device and the memory
+  // do.
   template <class Other>
   task<volumes_there> look();
+  [[nodiscard]] bool only_reads() const noexcept { return open_ && volume_.read_only(); }
+  // Whether the next call would go on with another medium than the one that the drive is open on.
+  // That call, with none between, does not ask the device again.
+  task<bool> would_go_on();
 
   // Waits until no call runs, for a program that may have to stop meanwhile. Gives false when
   // `stop` was requested first, at the latest when the call that runs then has ended.
@@ -217,12 +225,20 @@ public:
   // when there was none since the last question.
   std::optional<report_type> last_repair() noexcept { return std::exchange(report_, std::nullopt); }
 
-  // **Erases** the volume that open() would take, and makes a new, empty one there. When there is
-  // none, the whole device is erased with all that is on it, partitions too; but not when two or
-  // more partitions fit, or none has the name in options::partition. A table that cannot be read
-  // counts as none: nobody knows its partitions. For a person who has said that the card may be
-  // erased. It leaves the options::ours file on the new volume, empty.
+  // **Erases** the volume that open() would take, and makes a new, empty one there. For a person
+  // who has said that the card may be erased. When there is no such volume, it takes the only
+  // partition whose type is one for files, whatever is in it, as another system's volume or what a
+  // cut has left; and the whole device when it is not divided at all. No other partition is
+  // written. It erases nothing when more than one could be meant (which_partition), when all
+  // partitions are for something else (other_partitions), or when the table of them is damaged or
+  // lost: then only erase_whole_disk() does. It leaves the options::ours file on the new volume,
+  // empty.
   task<void> erase_and_format(typename System::format_options how = {});
+
+  // **Erases the whole device**, all partitions and what is in them, and makes one volume of it.
+  // For a person who has said just that; a card out of another computer often has a partition that
+  // erase_and_format() leaves. Refused with no_such_partition when options::partition has a name.
+  task<void> erase_whole_disk(typename System::format_options how = {});
 
   // The space that is free, counted on the card: the first time after it is opened, a call reads
   // the whole table of it, which takes a large card some tenths of a second. A card that was not
@@ -304,10 +320,15 @@ public:
   // forget(), or a call that throws a failure of the device. A call can mount it again after a
   // failed flush, or when the one before it had no memory: a file or a place in a directory
   // from before then says invalid_argument, and is to be opened anew.
+  //
+  // Over an sd::card, once a request of the volume has failed, all of them do until the next call
+  // of the drive, which looks whether the card was away: `co_await drive.open()` will do. When it
+  // was, a call throws was_away, since what was not synced is lost; open() opens the drive anew.
   // Throws: `state_conflict` (closed) when the drive is not open.
   [[nodiscard]] volume_type& volume() {
     if (!open_)
       detail::raise_by_code(error::closed);
+    lent_ = true;
     return volume_;
   }
 
@@ -321,7 +342,9 @@ private:
   public:
     explicit call(basic_drive& of) noexcept : of_(&of) {
       of.turns_.take();
-      of.window_.forget_failure();
+      of.window_.stop_at_failure(false);
+      if (!of.open_) // else same_medium() has to know of it
+        of.window_.forget_failure();
       of.time_.tell(of.volume_);
     }
     call(const call&) = delete;
@@ -329,6 +352,10 @@ private:
     ~call() {
       if (opened && !done)
         of_->drop();
+      // Such a device goes on by itself with a medium that was away. What volume()'s user has in
+      // memory must not get to it, so after a failure nothing does until a call has looked.
+      if constexpr (detail::counts_medium<D>)
+        of_->window_.stop_at_failure(true);
       of_->turns_.leave();
     }
     bool opened = false; // the drive was closed before
@@ -367,7 +394,10 @@ private:
   static bool says_other_contents(cause c) noexcept;
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
-  [[gnu::noinline]] task<cause> begin(call& now, bool read_only);
+  //
+  // begin(): `goes_on` for a call that belongs to the ones before it, which is not to go on with
+  // another medium.
+  [[gnu::noinline]] task<cause> begin(call& now, bool read_only, bool goes_on = false);
   [[gnu::noinline]] task<cause> open_next();
   [[gnu::noinline]] task<cause> same_medium();
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
@@ -389,7 +419,8 @@ private:
                                               volumes_there& out_there);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
-  [[gnu::noinline]] task<cause> format_volume(typename System::format_options how);
+  [[gnu::noinline]] task<cause> find_room();
+  [[gnu::noinline]] task<cause> format_volume(typename System::format_options how, bool whole);
 
   // files_impl.hpp
   [[gnu::noinline]] task<cause> sync_first();
@@ -445,6 +476,8 @@ private:
   detail::page_memory memory_; // while open, or while the device may write to it
   std::optional<report_type> report_;
   bool open_ = false;
+  bool lent_ = false;  // volume() was called since the drive was opened
+  bool asked_ = false; // would_go_on() has found the medium in its place, and no call ran since
   // find_volume() took a volume, and another partition may hold one whose first block is damaged.
   bool beside_damaged_ = false;
   // A call that changes files did not come to its end, for a refused frame: on a drive that

@@ -204,6 +204,62 @@ TEST_CASE("a volume beside a damaged one is taken only with the program's file o
   }
 }
 
+// A disk with an MBR and a partition of 4096 blocks for each type, one behind another, all of them
+// full of a byte that no volume begins with.
+std::vector<std::byte> with_partitions(std::span<const std::uint8_t> types) {
+  std::vector<std::byte> bytes((2048 + 3 * 4096) * 512, std::byte{0x5a});
+  std::array<pt::mbr_entry, 3> entries{};
+  for (std::size_t i = 0; i < types.size(); ++i)
+    entries[i] = {
+        .type = types[i], .first = static_cast<std::uint32_t>(2048 + i * 4096), .count = 4096};
+  pt::build_mbr(std::span(bytes).first(512), std::span(entries).first(types.size()), 7);
+  return bytes;
+}
+
+TEST_CASE("erase_and_format() takes the only partition for files, and leaves all else") {
+  constexpr std::uint8_t mine = kit::is_exfat ? 0x07 : 0x0c, linux = 0x83;
+  for (const bool is_first : {false, true}) {
+    const std::uint8_t types[] = {is_first ? mine : linux, is_first ? linux : mine};
+    const auto before = with_partitions(types); // as a cut in an erase leaves it
+    card one(before);
+    rig r(one);
+    REQUIRE(run(r.in, r.on.erase_and_format()).ok());
+    const auto after = one.bytes();
+    const auto from = (2048 + (is_first ? 0 : 4096)) * 512, to = from + 4096 * 512;
+    CHECK(std::equal(before.begin(), before.begin() + from, after.begin()));
+    CHECK(std::equal(before.begin() + to, before.end(), after.begin() + to));
+    CHECK(r.append(ours, "one\n").ok());
+    CHECK_EQ(loaded(one, ours, {.ours = ours}), "one\n");
+    // And cut again, in the first write of the next one.
+    auto cut = one.bytes();
+    std::fill_n(cut.begin() + from, 512, std::byte{0});
+    card again(cut);
+    rig s(again);
+    REQUIRE(run(s.in, s.on.erase_and_format()).ok());
+    CHECK(std::equal(before.begin(), before.begin() + from, again.bytes().begin()));
+    CHECK_EQ(loaded(again, ours, {.ours = ours}), "");
+  }
+}
+
+TEST_CASE("erase_and_format() erases nothing when it is not clear what is meant") {
+  constexpr std::uint8_t mine = kit::is_exfat ? 0x07 : 0x0c;
+  const struct {
+    std::vector<std::uint8_t> types;
+    drive_error want;
+  } disks[] = {{{0x83}, drive_error::other_partitions},
+               {{0x82, 0x83, 0xa5}, drive_error::other_partitions},
+               {{mine, mine}, drive_error::which_partition},
+               {{0x0b, 0x83, 0x07}, drive_error::which_partition}};
+  for (const auto& [types, want] : disks) {
+    const auto before = with_partitions(types);
+    card one(before);
+    rig r(one);
+    const auto got = run(r.in, r.on.erase_and_format());
+    CHECK(got.is(want));
+    CHECK(one.bytes() == before);
+  }
+}
+
 TEST_CASE("on an open drive no call leaves anything in memory that is not on the card") {
   card one(empty_card(8192));
   rig r(one);

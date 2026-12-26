@@ -129,7 +129,10 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     check(!all || (*all && (*all)->ends_with("a line\n")));
   }
   (void)returned(disk, drive.repair());
-  if (returned(disk, drive.erase_and_format())) {
+  bool erased = returned(disk, drive.erase_and_format());
+  if (!erased)
+    erased = returned(disk, drive.erase_whole_disk());
+  if (erased) {
     check(returned(disk, drive.keep(path, "kept")));
     const auto all = returned(disk, drive.load(path, into));
     check(all && *all && **all == "kept");

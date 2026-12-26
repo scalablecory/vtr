@@ -174,8 +174,8 @@ last card is new, and has no file system at all.
 Each call looks for the card, uses it, and lets go of it, so that it may be pulled out
 between two calls. A program that writes often opens the drive and leaves it open. Here a
 greenhouse writes its temperature every ten minutes. The gardener takes the card to a PC
-meanwhile, writes a note into the same file, and puts the card back. The slot has no wire
-that tells of cards.
+twice, writes a note into the same file, and puts the card back: at 12:15, between two
+lines, and at 12:30, while a line is written. The slot has no wire that tells of cards.
 
 <!-- example: examples/drive_hold.cpp#hold -->
 ```cpp
@@ -202,32 +202,36 @@ vtr::task<void> write_down(auto& drive, auto& thermometer) {
 ```text
 12:00,24.1: written
 12:10,24.6: written
-12:20,25.2: kept, since the card was taken out meanwhile: save again what you were saving, it may not be on the card
-12:30,25.0: written
+12:20,25.2: written
+12:30,25.0: kept, since the card was taken out meanwhile: save again what you were saving, it may not be on the card
+12:40,24.8: written
 
 /greenhouse.csv
 12:00,24.1
 12:10,24.6
 I have opened a window. Mia
 12:20,25.2
+And closed it. Mia
 12:30,25.0
+12:40,24.8
 ```
 
-- **`was_away`** is what the call at 12:20 throws. The card may have been changed at the
-  PC, so the drive uses nothing that it remembers of it. It is closed then, and the next
-  call opens the card as it is now: the note is there, and so is each line. When you want
-  to tell it from other failures, ask `e.is(vtr::drive::error::was_away)`.
-- **Keep the lines until `append` returns.** When the card goes away in the middle of an
-  `append`, they may be on it already, and the next try writes them once more. If that
-  matters, give each line a number or its time, as here, and drop the second one when you
-  read the file.
+- **Between two calls** the card may go and come back, or another one may come. The next
+  call finds that out, forgets what the drive remembered, and goes on with the card that
+  is there. So the call at 12:20 adds its line behind the note.
+- **In the middle of a call** the card's going is a failure, `was_away`: nobody can tell
+  whether the line is on the card. The drive is closed then, and the next call opens the
+  card as it is now. When you want to tell this from other failures, ask
+  `e.is(vtr::drive::error::was_away)`.
+- **Keep the lines until `append` returns.** After a failure in the middle they may be on
+  the card already, and the next try writes them once more. If that matters, give each
+  line a number or its time, as here, and drop the second one when you read the file.
+- **A `read` that goes on in the middle of a file** throws `was_away` too, so that no file
+  is put together from two cards. Read it again from its beginning.
 - **The `.ours` file is asked for again.** Somebody else's card in the same slot is not
   repaired, and says what is wrong with it.
 - **`co_await drive.close()`** before the card goes leaves it as a PC expects it, with
   nothing to repair.
-
-A program that waits in `changed` sees no failure: the next call goes to the new card, and
-the drive stays open on that one.
 
 ## Say what is wrong with a card, and put it right
 
@@ -273,9 +277,13 @@ vtr::task<void> make_new(auto& drive) {
 ```
 
 - **`erase_and_format` erases,** and no other call does. Put it behind a button, and say
-  there what goes: the volume that this drive would take, or **the whole card with all of
-  its partitions** when it would take none. The new volume is of the kind that was there.
-  A card without one gets FAT up to 32 GB and exFAT above, as PCs expect.
+  there what goes: the volume that this drive would take, or else the only partition that
+  is meant for files, or a card that is not divided. The new volume is of the kind that
+  was there. A card without one gets FAT up to 32 GB and exFAT above, as PCs expect.
+- **`erase_whole_disk`** erases **the whole card with all of its partitions.** A card that
+  comes out of another computer can need it: `erase_and_format` refuses when only another
+  system's partitions are there, when more than one could be meant, and when the list of
+  them is damaged. Give it a button of its own.
 - **On a card with one volume of each kind** the drive takes the one with the `.ours`
   file. When neither has it, or both do, it takes none. If all of your disks have a GPT,
   name the partition: `{.ours = log, .partition = u"orchard"}`.

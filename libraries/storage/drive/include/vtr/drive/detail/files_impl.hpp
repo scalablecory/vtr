@@ -183,7 +183,7 @@ basic_drive<D, System, Clock>::read(std::string_view path, std::uint64_t at,
   co_await turns_.wait();
   call now(*this);
   std::optional<std::size_t> size;
-  cause failed = co_await begin(now, true);
+  cause failed = co_await begin(now, true, at != 0);
   if (!failed) {
     const auto got = co_await read_from(path, at, memory);
     if (got)

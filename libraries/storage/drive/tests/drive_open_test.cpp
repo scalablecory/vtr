@@ -330,8 +330,14 @@ TEST_CASE("a disk without the volume says what is on it, and nothing is written"
     CHECK(run(r.in, r.on.holds(ours)).value == false);
     CHECK_EQ(r.in.changes(), 0u);
     CHECK(one.bytes() == bytes);
-    // And a person may have it erased.
-    CHECK(run(r.in, r.on.erase_and_format()).ok());
+    // And a person may have it erased; where partitions are or were, only by saying so.
+    if (disk.want == drive_error::other_partitions || disk.want == drive_error::lost_table) {
+      CHECK(run(r.in, r.on.erase_and_format()).is(disk.want));
+      CHECK(one.bytes() == bytes);
+      CHECK(run(r.in, r.on.erase_whole_disk()).ok());
+    } else {
+      CHECK(run(r.in, r.on.erase_and_format()).ok());
+    }
     CHECK(r.append("1\n").ok());
   }
 }
@@ -461,9 +467,50 @@ TEST_CASE("erase_and_format() erases nothing when two fit, also behind a damaged
   bytes[512 + 60] ^= std::byte{1};
   card one(bytes);
   rig r(&one);
-  REQUIRE(run(r.in, r.on.erase_and_format()).ok());
+  CHECK(run(r.in, r.on.erase_and_format()).is(drive_error::first_copy_damaged));
+  CHECK(one.bytes() == bytes);
+  REQUIRE(run(r.in, r.on.erase_whole_disk({.label = "ALL"})).ok());
   bare_volume v(one); // on the whole disk
   CHECK(v.mount(true));
+}
+
+TEST_CASE("erase_and_format() takes a whole disk whose table has no partition, and no other") {
+  card empty(divided({}).bytes());
+  rig r(&empty);
+  REQUIRE(run(r.in, r.on.erase_and_format()).ok());
+  bare_volume v(empty);
+  CHECK(v.mount(true));
+
+  // A damaged table of the old kind may have had partitions.
+  std::vector<std::byte> bytes(4096 * 512);
+  const pt::mbr_entry past_the_end{.type = 0x83, .first = 2048, .count = 1u << 20};
+  pt::build_mbr(std::span(bytes).first(512), {&past_the_end, 1}, 7);
+  card damaged(bytes);
+  rig s(&damaged);
+  CHECK(!run(s.in, s.on.erase_and_format()).ok());
+  CHECK(damaged.bytes() == bytes);
+  CHECK(run(s.in, s.on.erase_whole_disk()).ok());
+  CHECK(s.append("1\n").ok());
+}
+
+TEST_CASE("erase_whole_disk() leaves nothing of the partitions, but not when one is named") {
+  const part parts[] = {{pt::type_guid::basic_data, "one", true},
+                        {pt::type_guid::basic_data, "two", true}};
+  const card start = divided(parts);
+  card named(start.bytes());
+  rig n(&named, {.ours = ours, .partition = u"one"});
+  CHECK(run(n.in, n.on.erase_whole_disk()).is(drive_error::no_such_partition));
+  CHECK(named.bytes() == start.bytes());
+
+  card one(start.bytes());
+  rig r(&one);
+  REQUIRE(run(r.in, r.on.erase_whole_disk()).ok());
+  CHECK(!r.on.is_open());
+  bare_volume v(one);
+  REQUIRE(v.mount(true));
+  CHECK_EQ(v.faults(), 0u);
+  CHECK(r.append("1\n").ok());
+  CHECK_EQ(loaded(one, ours), "1\n");
 }
 
 TEST_CASE("erase_and_format() on an open drive leaves it open, and without `ours` nothing on it") {

@@ -141,8 +141,9 @@ frames.
   closed drive, a call reads nothing for it.
 - The largest frames with an optimizing Clang: 5.1 KB while `partition::read_table` runs,
   2.4 KB for the search around it, 1.3 KB for a look at the files beside a name. The
-  repair of a FAT volume has one of 5.7 KB. `tests/frames.json` has the limit of each
-  coroutine of the drive's own.
+  repair of a FAT volume has one of 5.7 KB. `erase_and_format()` has one of 7.4 KB when it
+  looks for the partition for files, with the table's reading in it. `tests/frames.json`
+  has the limit of each coroutine of the drive's own.
 - `changed()` looks four times a second, only while somebody waits, and tells a card that
   two looks in a row have found.
 - `free_bytes()` reads the FAT, or the bitmap of exFAT, once for each mount.
@@ -157,18 +158,24 @@ frames.
   `needs_repair`, until a person says `repair()`. A card that `erase_and_format()` made
   has the file from the start. For any other, `append(ours, "")` when the card is put in
   makes the time short.
-- **A card that is exchanged on an open drive, without `changed()`.** The first call after
-  it throws `was_away`, also when it is the same card again, and the next one takes the
-  card that is there. When `changed()` has told the card, the next call takes it. What
-  `volume()`'s user had not synced is lost.
+- **A card that is exchanged on an open drive.** The next call goes on with the card that
+  is there, the same or another. After a use of `volume()` it throws `was_away` instead:
+  what that user had not synced is lost. `open()` never throws it.
 - **A card that goes away in the middle of an `append()`** makes it throw `was_away`,
   though the line may be on the card. A program that adds it again can have it twice.
+- **A card detect wire that is tied to ground** says that the first card never left. Over
+  an `sd::card` the exchange is found by the first request that fails, so the call after
+  it throws `was_away`. What a call answers from memory until then is the old card's.
 - **A card that is exchanged in a USB reader** is found only by a request that fails,
-  since only the reader is told. `close()` the drive before the card goes to a PC.
+  since only the reader is told. A call that needs no request, as a `holds()` or `list()`
+  whose blocks are in memory, answers for the card that has gone, and a change can reach
+  the new one if the reader reports nothing. `close()` the drive before the card goes to a
+  PC.
 - **A line between a `load()` and a `keep()`.** Each call has its turn, but two calls do
   not belong together: another coroutine's can come between.
-- **`erase_and_format()` on a damaged table** erases the whole disk, partitions too, when
-  neither copy can be read, or the second one names no two that fit.
+- **`erase_and_format()` erases another system's volume** when it is in the only partition
+  for files, as an NTFS volume of Windows is.
+- **`erase_whole_disk()` asks for nothing**: every partition goes, a Linux system's too.
 - **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
   old and half new, the size of a file that `append()` was changing can come out too
   small, and the repair cuts the file there. `last_repair()` counts it in `tails` when the
@@ -215,8 +222,8 @@ tests are the same cases over exFAT.
   above.)
 - `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
   to 1,760 power cuts for each call that writes.
-- `drive_guests_test` (5 cases): what others left on the card: a file marked read-only,
-  names that are none, a damaged partition beside the good one.
+- `drive_guests_test` (7 cases): what others left on the card: a file marked read-only,
+  names that are none, a damaged partition beside the good one; what an erase takes.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
 - `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (5

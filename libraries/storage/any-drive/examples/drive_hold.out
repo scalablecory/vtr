@@ -1,11 +1,14 @@
 12:00,24.1: written
 12:10,24.6: written
-12:20,25.2: kept, since the card was taken out meanwhile: save again what you were saving, it may not be on the card
-12:30,25.0: written
+12:20,25.2: written
+12:30,25.0: kept, since the card was taken out meanwhile: save again what you were saving, it may not be on the card
+12:40,24.8: written
 
 /greenhouse.csv
 12:00,24.1
 12:10,24.6
 I have opened a window. Mia
 12:20,25.2
+And closed it. Mia
 12:30,25.0
+12:40,24.8

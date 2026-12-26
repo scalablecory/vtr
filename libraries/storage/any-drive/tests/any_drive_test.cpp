@@ -224,15 +224,15 @@ TEST_CASE("the next card may be of the other kind, between two calls and on a he
   }
 }
 
-TEST_CASE("a held drive that nobody told of the next card fails once, and then takes it") {
+TEST_CASE("a held drive that nobody told of the next card takes it with the next call") {
   disk fat = fat_disk(ours), exfat = exfat_disk(ours);
   rig r(fat);
   REQUIRE(r.run(r.on.open()).ok());
   r.in.put(exfat);
-  CHECK(r.append("a\n").is(drive_error::was_away));
-  CHECK(!r.on.is_open());
   CHECK(r.append("b\n").ok());
+  CHECK(r.on.is_open());
   CHECK(on_exfat(exfat, ours) == "old\nb\n");
+  CHECK(on_fat(fat, ours) == "old\n");
 }
 
 TEST_CASE("a held drive that only reads stays one on the next card") {
@@ -391,8 +391,31 @@ TEST_CASE("a large disk whose table is damaged gets exFAT, and a small one FAT")
     partition::build_mbr(std::span(one.written[0]), entry, 1);
     rig r(one);
     CHECK(r.append("x").kind == thrown::malformed_data);
+    CHECK(r.run(r.on.erase_and_format()).kind == thrown::malformed_data);
+    REQUIRE(r.run(r.on.erase_whole_disk()).ok());
+    CHECK((size > 32 ? on_exfat(one, ours) : on_fat(one, ours)) == "");
+  }
+}
+
+TEST_CASE("the size of the partition decides the kind, and that of the disk when all of it goes") {
+  constexpr std::uint32_t gib = 1u << 21; // blocks
+  for (const std::uint32_t size : {8u, 33u}) {
+    // Beside a partition of another system, and as a cut in a format leaves it: no volume in it.
+    const std::array<partition::mbr_entry, 2> entries{
+        {{.type = 0x83, .first = 2048, .count = 40 * gib},
+         {.type = 0x07, .first = 2048 + 40 * gib, .count = size * gib}}};
+    disk one{.blocks = 128 * std::uint64_t{gib}};
+    partition::build_mbr(std::span(one.written[0]), entries, 1);
+    rig r(one);
     REQUIRE(r.run(r.on.erase_and_format()).ok());
     CHECK((size > 32 ? on_exfat(one, ours) : on_fat(one, ours)) == "");
+    for (const auto& [at, bytes] : one.written)
+      CHECK((at == 0 || at >= 2048 + 40 * gib));
+    REQUIRE(r.run(r.on.open()).ok());
+    REQUIRE(r.run(r.on.erase_whole_disk({.label = "ALL"})).ok());
+    CHECK(r.on.is_open());
+    REQUIRE(r.run(r.on.close()).ok());
+    CHECK(on_exfat(one, ours) == "");
   }
 }
 
