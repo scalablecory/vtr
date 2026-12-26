@@ -211,6 +211,34 @@ class Refusals(unittest.TestCase):
         self.assertEqual(pieces, [('0.00', '19.60'), ('20.00', '59.60'), ('80.00', '0.20')])
 
 
+class Routes(unittest.TestCase):
+    def values(self, *routes):
+        return make_site.routes.values(
+            '\nitem find(store& db, std::uint32_t id) {}\nitem named(std::string_view id) {}\n'
+            'using api = web::routes<\n%s\n>;\n' % ',\n'.join(routes))
+
+    def test_routes_that_two_characters_tell_apart(self):
+        # As web_table_steps_test has it of the compiler: "3,4" for each.
+        told = make_site.routes.told_apart(['/k/aa', '/k/ab', '/k/ba', '/k/bb'])
+        self.assertEqual(told, dict.fromkeys(['/k/aa', '/k/ab', '/k/ba', '/k/bb'], [3, 4]))
+
+    def test_a_comma_and_a_bracket_inside_of_a_string(self):
+        page = self.values('web::get<"/ntp", now, web::accepts<"a>,b">>',
+                           'web::get<"/i/{id}", find>')
+        self.assertEqual(page['route_count'], '2')
+        self.assertIn('<b>now</b> <small>a&gt;,b</small>', page['lengths'])
+
+    def test_a_table_that_the_section_cannot_show(self):
+        ntp, find = 'web::get<"/ntp", now>', 'web::get<"/i/{id}", find>'
+        self.values(ntp, find)
+        for routes, why in (((ntp, find, 'web::socket<"/s", s>'), 'kind of route .*socket'),
+                            ((ntp, 'web::get<"/i/{id}", named>'), 'named: a kind of capture'),
+                            ((ntp,), 'no route of hello.cpp has a capture'),
+                            ((find,), 'no route /ntp')):
+            with self.subTest(why), self.assertRaisesRegex(Stale, why):
+                self.values(*routes)
+
+
 class Pictures(unittest.TestCase):
     def read(self, data):
         with tempfile.NamedTemporaryFile(suffix='.png') as f:

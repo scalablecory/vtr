@@ -11,8 +11,9 @@ import tree
 METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete_': 'DELETE',
            'events': 'GET'}  # web/routes.hpp and web/events.hpp
 EXAMPLE = '/ntp'
-# The time of a match on this table, with Clang 20: decision 0259's figure for the prototype.
-TIME, MACHINE = '9.5 ns', 'AMD Ryzen 9 5950X'
+# The time of a match that finds a route of this table, in an order that the processor cannot
+# predict: Clang 20, median of 5 rounds, load 0.95, 2026-12-25.
+TIME, MACHINE = '9.4 ns', 'AMD Ryzen 9 5950X'
 
 
 def split(text):
@@ -89,20 +90,25 @@ def rows(program, routes):
                            first if i == 0 else '', letters, ''.join(ends[path])))
         out.append('</tbody>')
     varied = [path for path in ends if '{' in path]
-    for i, path in enumerate(varied):
-        before, _, after = tree.one(r'^([^{]*)(\{\w+\})([^{]*)$', path,
-                                    'one capture in the route ' + path)
-        out.append('%s<tr data-before="%s" data-kind="%s" data-after="%s">%s<td><code>%s</code>'
-                   '</td><td>%s</td></tr>' % (
-                       '<tbody>' if i == 0 else '', before, kind(program, handler_of[path]), after,
-                       '<th scope="rowgroup" rowspan="%d">other</th>' % len(varied)
-                       if i == 0 else '', html.escape(path), ''.join(ends[path])))
-    out.append('</tbody>' if varied else '')
+    out.append('<tbody><tr class="cut"><th scope="rowgroup" rowspan="%d">else</th><td colspan="2">'
+               'no path above fits: one with a varying part, in sections</td></tr>' % (
+                   len(varied) + 1))
+    for path in varied:
+        before, part, after = tree.one(r'^([^{]*)(\{\w+\})([^{]*)$', path,
+                                       'one capture in the route ' + path)
+        # A shorter path is not compared; every path has the first '/'.
+        least = len(before) if len(before) > 1 else 0
+        out.append('<tr data-before="%s" data-part="%s" data-kind="%s" data-after="%s" '
+                   'data-least="%d"><td colspan="2"><code><i>%s</i> <u>%s</u>%s</code> '
+                   '<small>end</small> %s</td></tr>' % (
+                       before, part, kind(program, handler_of[path]), after, least, before, part,
+                       ' <i>%s</i>' % after if after else '', ''.join(ends[path])))
+    out.append('</tbody>')
     return '\n'.join(out), fixed, varied
 
 
-def example(fixed):
-    """The steps of EXAMPLE in words, for a page without its script (page/first.js has them for
+def example(routes, fixed):
+    """The steps of EXAMPLE in words, for a page without its script (page/routes.js has them for
     any path, in the same words)."""
     if EXAMPLE not in fixed:
         raise tree.Stale('no route %s in hello.cpp, the example of its section' % EXAMPLE)
@@ -112,6 +118,9 @@ def example(fixed):
         same = [path for path in same if path[place] == EXAMPLE[place]]
         steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
     steps.append('compared once, as a whole: it is <code>%s</code>' % EXAMPLE)
+    steps.append('found: answered by ' + ' or '.join(
+        '<code>%s</code>' % html.escape(handler) for _, _, path, handler, _ in routes
+        if path == EXAMPLE))
     return ''.join('<li>%s</li>' % step for step in steps)
 
 
@@ -136,6 +145,7 @@ def values(program):
                 html.escape(text, quote=False), ',' if i < len(routes) else '')
             for i, (text, *_) in enumerate(routes, 1)),
         'lengths': picture, 'route_count': str(len(routes)), 'example': EXAMPLE,
-        'steps': example(fixed), 'varied': '<code>%s</code>' % html.escape(varied[0]),
+        'steps': example(routes, fixed),
+        'varied': '<code>%s</code>' % html.escape(varied[0]),
         'refused': refused, 'route_time': TIME, 'route_machine': MACHINE,
     }

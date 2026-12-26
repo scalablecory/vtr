@@ -104,7 +104,10 @@ figcaption a { white-space: nowrap; }
 .route { display: inline-block; max-width: calc(100% - 2ch); padding-left: 2ch; text-indent: -2ch; vertical-align: top; }
 .try-path { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0 0.75rem; font-weight: 600; }
 .try-path input { flex: 1; min-width: 0; max-width: 20rem; padding: 0.4rem 0.7rem; font: 1rem var(--code); color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
-#steps { min-height: 8.2em; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; } /* five lines: the table below stays */
+.examples { margin-bottom: 0.75rem; color: var(--text-soft); }
+.examples button { margin: 0 0.4rem 0.4rem 0; padding: 0.15rem 0.6rem; font: 0.875rem var(--code); color: var(--text); background: var(--raised); border: 1px solid var(--outline); }
+.examples button:hover { background: var(--accent-tint); }
+#steps { min-height: 11.5em; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; } /* seven lines: the table below stays */
 #lengths { width: 100%; border-collapse: collapse; font: 0.8125rem/1.6 var(--code); }
 #lengths tbody { border-top: 1px solid var(--border); }
 #lengths th { padding: 0.15rem 1rem 0.15rem 0; text-align: left; vertical-align: top; font-weight: 600; }
@@ -113,7 +116,13 @@ figcaption a { white-space: nowrap; }
 #lengths td:last-child { width: 100%; padding-right: 0; color: var(--text-soft); overflow-wrap: anywhere; }
 #lengths code { font-size: inherit; white-space: nowrap; }
 #lengths i { font-style: normal; font-weight: 700; background: var(--accent); color: var(--on-accent); }
+#lengths u { text-decoration: none; outline: 1px solid var(--text); outline-offset: -1px; padding: 0 0.2em; }
+#lengths caption { caption-side: bottom; padding-top: 0.75rem; text-align: left; font: 0.9375rem/1.5 var(--plain); color: var(--text-soft); }
+#lengths caption :is(i, u) { padding: 0 0.25em; }
+#lengths .cut td { color: var(--text-soft); }
+#lengths .cut ~ tr code { color: var(--text); }
 #lengths td span { display: block; }
+#lengths .cut ~ tr span { display: inline-block; margin-left: 1rem; }
 #lengths b { font-weight: 400; color: var(--text); }
 #lengths small { font-size: inherit; }
 #lengths .on td { background: var(--accent-tint); }

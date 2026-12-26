@@ -39,4 +39,19 @@ if(VTR_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/lists_make_test.py)
   set_tests_properties(website_make_test website_lists_make_test PROPERTIES TIMEOUT 60
     LABELS build-nothing)
+  # The compiler's own table of hello-web's routes against the first page's. The program includes
+  # hello.cpp; hello_web_sim has its dependencies and a host's headers.
+  if(TARGET hello_web_sim)
+    vtr_example(NAME website_routes_table SOURCES tests/routes_table.cpp DEPS web web-json)
+  endif()
+  if(TARGET website_routes_table)
+    target_link_libraries(website_routes_table PRIVATE hello_web_sim)
+    # The headers that hello-web's build makes of its pages, too.
+    target_include_directories(website_routes_table PRIVATE
+      $<TARGET_PROPERTY:hello_web_sim,INCLUDE_DIRECTORIES>)
+    add_test(NAME website_routes_test COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/routes_test.py $<TARGET_FILE:website_routes_table>)
+    set_tests_properties(website_routes_test PROPERTIES TIMEOUT 60
+      LABELS build-target:website_routes_table)
+  endif()
 endif()

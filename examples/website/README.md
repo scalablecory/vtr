@@ -54,7 +54,7 @@ the build says what and makes nothing.
   refused; take another expression, or say why it is not seen.
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
 - **A new route in hello-web, or a changed one:** nothing to do. When the router
-  takes routes apart in another way, `routes.py` has to follow; no test says so yet.
+  takes routes apart in another way, `website_routes_test` fails and `routes.py` follows.
 - **A new measurement of the router:** `TIME` and `MACHINE` in `routes.py`.
 
 The page's own sentences are checked by nobody but their readers: read them again when
@@ -88,11 +88,15 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   a link that is good; what each line says; an index or a page of another shape is
   refused.
 - `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
+- `website_routes_test`: the picture of the routes, the characters marked in it and the
+  example's steps are those of the table that the compiler made, which
+  `tests/routes_table.cpp` prints.
 - `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
-  chosen, the recording stopped and started, the contrast of every text in light, in dark
-  and over the hues, the way into the studio, a snippet copied and pasted there, that a
-  chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
-  pixels wide, what is asked for from where, the links.
+  chosen, the recording stopped and started, the steps of every route's path and of
+  others, the contrast of every text in light, in dark and over the hues, the way into the
+  studio, a snippet copied and pasted there, that a chosen line, its words and the whole
+  screen are seen in 108 windows from 360 to 1400 pixels wide, what is asked for from
+  where, the links.
 - `website_page_test_wide`: the same with the widest letters that a system comes with, a
   fifth wider than Windows'.
 - `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key

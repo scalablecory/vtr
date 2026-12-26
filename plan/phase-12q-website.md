@@ -151,27 +151,32 @@ Claude's reading:
 - [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
   riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
   the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
-- [ ] The routes, on the first page. The owner (2026-12-25): "the github pages site --- lets
-  show the routes in another section, noting how they decompose into an efficient trie at
-  compile time". The lead's reading: a visitor comes to it to see what the compiler makes of
-  a table that they could have written themselves, and that it costs next to nothing when
-  the program runs. The router is no trie any more (decision 0259, not on main yet), so the
-  section shows its new form: the paths by their length, the character that tells them
-  apart, one comparison, and the steps of a path that the visitor types. A rough version
-  stands. `examples/website/routes.py` works the form out from the text of `hello.cpp` by
-  the record's rule; it is not the compiler's own table yet.
-  - [ ] What the owner says of it.
-  - [ ] The compiler's table: a program for the host prints it, and a test compares it with
-    the page's. Both are drafted, and wait for the router's code on main and for a public
-    way to read the table: the tree is in the web library's `detail/`, which nothing
-    outside of it may include, so the library needs a header for it in its `testing/`.
+- [ ] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
+  lets show the routes in another section, noting how they decompose into an efficient
+  trie at compile time". The lead's reading: a visitor comes to it to see what the
+  compiler makes of a table that they could have written themselves, and that it costs
+  next to nothing when the program runs. The router is no trie any more (decision 0259),
+  so the section shows its new form: the paths by their length, the character that tells
+  them apart, one comparison, and the steps of a path that the visitor types.
+  `examples/website/routes.py` works the form out from the text of `hello.cpp` by the
+  record's rule, and a test compares it with the compiler's own table.
+  - [x] What the owner said of it (2026-12-25): "the routing section is cool. it says "it
+    does not begin with /items/" probably because it is processing in sections? but that
+    doesn't seem clear from the page." and "if i put in a path of any length, it shows the
+    `/items/` text. it makes me worry that `/items/` is being tested for somehow even for
+    paths that couldn't match it?" The route with a part that varies now stands in its
+    sections, the steps name the change of method first, and a path that is too short for
+    it is said to be that: its text is not looked at.
+  - [x] The compiler's table: a program for the host prints it, read through the web
+    library's `vtr/web/testing/table_steps.hpp`, and `website_routes_test` compares it
+    with the page's, with the fewest characters that a path needs before it is compared.
     The site's own build cannot make the table, because the page heap refuses a target of
     32 bits.
-  - [ ] The time on the page (9.5 ns, `TIME` in `routes.py`) is a prototype's: take it from
-    the finished router's measurement.
-  - [ ] A typed path with an escape (`/%6eow`) or a character outside ASCII: the page takes
-    it as it is typed, the server decodes it and counts bytes.
-  - [ ] Its page tests, mutations and a fresh reader; the website's README.
+  - [x] The time on the page (9.4 ns, `TIME` in `routes.py`) is the finished router's: hits
+    in an order that the processor cannot predict, Clang 20, AMD Ryzen 9 5950X, median of 5
+    rounds, load 0.95 (2026-12-25).
+  - [ ] Its page tests, mutations and a fresh reader. A typed path with an escape or a
+    character outside ASCII is taken as a browser sends it and the router decodes it.
 
 ## Part 3: what the owner asked for next (2026-12-25)
 

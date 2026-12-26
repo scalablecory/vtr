@@ -62,20 +62,26 @@
 <section class="routes" aria-labelledby="routes-title">
   <h2 id="routes-title">The compiler finds the letters that tell routes apart</h2>
   <p>While the program compiles, its {{route_count}} routes are sorted by the length of their
-    paths. Where several have one length, the compiler finds a character that tells them apart. A
-    request then goes by its length, looks at that character, and compares the path once. Only a
-    path that is none of these is held against routes such as {{varied}}, up to the part that
-    varies.</p>
-  <p>Finding a route in this table takes {{route_time}} on an {{route_machine}}. And a route that is there
-    twice is a compile error: “{{refused}}”.</p>
+    paths. Where several have the same length, the compiler finds a character that tells them
+    apart. For a request, the server takes the path’s length, looks at that character, and compares
+    the whole path with the one that is left, if there is one.</p>
+  <p>A path with a part that varies, such as {{varied}}, cannot be compared whole. It comes last,
+    for a request that no fixed path fits and that is long enough, and is taken in sections: the
+    text before the part, the part, then what comes after it.</p>
+  <p>Finding a route in this table takes {{route_time}} on average, with the paths in random order, on an
+    {{route_machine}}. If nothing tells two routes apart, the program does not compile:
+    “{{refused}}”.</p>
   <div class="pair">
     <div>
       <pre><code>{{routes}}</code></pre>
       <p class="try-path"><label for="path">Try a path</label>
         <input id="path" value="{{example}}" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" readonly></p>
-      <ol id="steps" role="status">{{steps}}</ol>
+      <div role="status"><ol id="steps">{{steps}}</ol></div>
     </div>
-    <table id="lengths">
+    <table id="lengths" aria-label="The routes by the length of their paths">
+      <caption><i>Marked</i>: what the server looks at to tell the paths apart. <u>Framed</u>: what
+        it reads for the handler. End: nothing may follow. Where a path has two routes, the type
+        that the client accepts decides.</caption>
       <thead><tr><th scope="col">Length</th><th scope="col">Path</th><th scope="col">Answered by</th></tr></thead>
 {{lengths}}
     </table>
