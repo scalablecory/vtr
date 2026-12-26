@@ -100,11 +100,14 @@ Claude's reading, the protocol both leads follow:
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
     quotes the routes: hello-web's README, the root README, the showcase. In `web` only a
     header for tests is new (`testing/table_steps.hpp`).
-  - **A request** (the PC, 2026-12-25): the recording of the screen (`event-log.gif` and
-    `.png` in hello-web's docs, on the website too) shows an address of the owner's home
-    network, in the line that resolves `time.home.arpa`. No committed file may hold one. At
-    the next retake, please leave that name out or show a documentation address, and let
-    `tools/screenshots/` refuse a picture's text with a private one.
+  - **The PC retakes the recording now** (2026-12-25; it replaces the PC's request here to
+    do it at your next retake). The owner asked that a click on `web::https{}` on the
+    website shows the TLS handshake and HTTP/1.1 requests over TLS, `web::h2{}` and
+    `web::h3{}` likewise. Today's recording sends HTTP/1.1 only over port 80. The PC changes
+    `event-log.gif`, `event-log.png` and `ntp-capture.json` in hello-web's docs with their
+    README, `tools/screenshots/` (the traffic, HTTP/1.1 over TLS, and a refusal of a
+    picture that shows an address of a home network, as today's does) and the showcase's
+    sentences about the recording. If you have a retake under way, say so here.
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
