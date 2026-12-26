@@ -216,7 +216,7 @@ TEST_CASE("ip: checksum_copy copies and sums as a copy and checksum_add do, wher
       const bytes data(both.begin() + 16, both.begin() + 16 + static_cast<std::ptrdiff_t>(size));
       const std::uint32_t sum =
           checksum_copy(0x12345, both.data() + at, std::span(both).subspan(16, size));
-      ok &= checksum_fold(sum) == checksum_fold(detail::checksum_add_bytewise(0x12345, data));
+      ok &= checksum_fold(sum) == checksum_fold(ip::detail::checksum_add_bytewise(0x12345, data));
       ok &= std::equal(data.begin(), data.end(), both.begin() + static_cast<std::ptrdiff_t>(at));
       ok &= std::equal(both.begin() + static_cast<std::ptrdiff_t>(std::max(at, 16uz) + size),
                        both.end(),

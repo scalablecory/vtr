@@ -10,6 +10,31 @@ paused: screen.png, Play
 paused still, after a line: screen.png
 played: screen.gif
 over all lines: without words: 0, beyond the screen: 0
+the example: /ntp has 4 characters: /now, /ntp or /log | character 4 is p: /ntp | the whole path matches: text/plain is answered by web::time_status_page, application/json by web::time_status_json, by /ntp, the same without a script: true
+every fixed route's own path: more than ten: true, not found: none
+the examples: /ntp by /ntp, /items by /items, /items/42 by /items/ {id}
+the way of "asdf": /asdf has 5 characters: /cert or /fail | character 2 is a: neither | 404 Not Found, by nothing
+the way of "z": /z has 2 characters: no path has that length | 404 Not Found, by nothing
+the way of "/something": /something has 10 characters: /theme.css or /stability | character 2 is s: /stability | /something is not /stability: 404 Not Found, by nothing
+the way of "/something/else": /something/else has 15 characters: no fixed path has that length | 404 Not Found, by nothing
+the way of "/nope": /nope has 5 characters: /cert or /fail | character 2 is n: neither | 404 Not Found, by nothing
+the way of "/log.js": /log.js is the only path with 7 characters, and it matches: answered by log_panel, by /log.js
+the way of "/items": /items is the only path with 6 characters, and it matches | GET is answered by list, POST by add, by /items
+the way of "/itemsx": the only path with 7 characters is /log.js: 404 Not Found, by nothing
+the way of "/itemz": the only path with 6 characters is /items: 404 Not Found, by nothing
+the way of "/metrics": /metrics is the only fixed path with 8 characters, and it matches: answered by web::metrics_json, by /metrics
+the way of "/items/": /items/ begins with /items/ | no number follows: 404 Not Found, by nothing
+the way of "/items/42": /items/42 begins with /items/ | 42 is a number: found, answered by find, by /items/ {id}
+the way of "/items/x": /items/x begins with /items/ | x is not a number: 404 Not Found, by nothing
+the way of "/items/4/a": /items/4/a begins with /items/ | 4/a is not a number: 404 Not Found, by nothing
+the way of "/nix": /nix has 4 characters: /now, /ntp or /log | character 4 is x: none of them | 404 Not Found, by nothing
+the way of "/xyp": /xyp has 4 characters: /now, /ntp or /log | character 4 is p: /ntp | /xyp is not /ntp: 404 Not Found, by nothing
+the way of "/%6eow?a=1": %6e is n: /now | /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the whole path matches: answered by now, by /now
+the way of "/é": /é is sent as /%C3%A9 | the only path with 7 characters is /log.js: 404 Not Found, by nothing
+the way of "/a/../now": /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the whole path matches: answered by now, by /now
+the way of "//ntp": //ntp has 5 characters: /cert or /fail | character 2 is /: neither | 404 Not Found, by nothing
+the way of "now": /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the whole path matches: answered by now, by /now
+the way of "": / is the only path with 1 character, and it matches | text/plain is answered by hello, text/html by dashboard, by /
 text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
 without the module: it says that it runs vtr: false
@@ -25,6 +50,7 @@ a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&made=7
 320 wide: no wider than the window: true
 a line there: its words come after it: true, with the rows: true, the screen in sight: true
 wide again: under the screen: true, without the rows: true
+the error page: refused: , scripts: false, limited at 1280 and 390: true,true, "the order could not ship", a fold opens: true, asks for: 0
 the sizes 1280 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 700 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 390 wide: bars: true, long enough: true, uneven: false, cut: none

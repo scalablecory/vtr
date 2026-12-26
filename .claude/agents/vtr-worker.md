@@ -50,7 +50,8 @@ the lead's messages are lost with it. This file stays.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
   mutant. A hook and `commit_checks.py` refuse it.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
-  harness allows shell edits, and `cp` over a source is one.
+  harness allows shell edits, and `cp` over a source is one. So is a Python script that
+  writes them, which no hook sees: several small edits go in one call as several Edits.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
@@ -182,7 +183,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   minutes of linux-gcc's step, the whole gate about 20. A retake of screenshots or a GIF
   that you will commit comes after trial frames read with `screen_text` show what the item
   claims, and after every item of the batch that draws into the pictures (a page, a status
-  bar, a caption's subject): a retake taken earlier is taken again. The pictures' readers
+  bar, a caption's subject, a source file whose line numbers they show): a retake taken
+  earlier is taken again. The pictures' readers
   are the showcase, the root README, `readme_image.py` and the website
   (`examples/website`'s `make_site.py`, its `lines.toml` rows and caption checks): a
   retake updates and tests each. Before the first trial, a GIF's byte budget is worked out
@@ -269,8 +271,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
   is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added"). Try it with careless input
-  (the owner, 2026-12-25).
+  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A
+  remark that a sentence is unclear is answered first with "can it go?". Text that answers
+  what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
+  nothing) and their answers, read by somebody else before the code.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

@@ -33,9 +33,9 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 797 KB as the files are, 731 of them the recording, which starts once it
-has come; until then its last frame stands there, and all else is 66 KB. The picture of an
-error page (58 KB) and the studio's module for the slider (508 KB, 104 when compressed)
+The first page is 811 KB as the files are, 731 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 80 KB. The server's
+error page (6 KB) and the studio's module for the slider (508 KB, 104 when compressed)
 come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
 compressed.
 
@@ -53,6 +53,12 @@ the build says what and makes nothing.
 - **A new recording:** a line of `lines.toml` whose rows are no longer on the last frame is
   refused; take another expression, or say why it is not seen.
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
+- **A new route in hello-web, or a changed one:** nothing to do. When the router
+  takes routes apart in another way, `website_routes_test` fails and `routes.py` follows.
+- **Another error page, or other lines in `hello.cpp`:**
+  `tools/screenshots/error_pages.py` takes `examples/hello-web/docs/error-page-fail.html`
+  anew; nothing checks its age.
+- **A new measurement of the router:** `TIME` and `MACHINE` in `routes.py`.
 
 The page's own sentences are checked by nobody but their readers: read them again when
 hello-web changes.
@@ -71,21 +77,27 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
   libraries with their first programs, and the boards.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
+- `page/routes.js`: the steps of a path that is typed in the routes' section.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
-  and `tree.py` is what both use to read the tree.
+  `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
 
 ## Tests
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
   license and one disclaimer; the same way between all pages, and the studio's way back;
-  each kind of thing that is missing is refused; the pictures' format.
+  the error page as the image sent it, to the byte; each kind of thing that is missing is
+  refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
 - `website_colors_runs`: the style sheet is that of the theme, which the compiler checked.
+- `website_routes_test`: the picture of the routes, the characters marked in it and the
+  example's steps are those of the table that the compiler made, which
+  `tests/routes_table.cpp` prints.
 - `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
-  chosen, the recording stopped and started, the contrast of every text in light, in dark
+  chosen, the recording stopped and started, the steps of every route's path and of
+  others, the error page's frame and folds, the contrast of every text in light, in dark
   and over the hues, the way into the studio, a snippet copied and pasted there, that a
   chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
   pixels wide, what is asked for from where, the links.

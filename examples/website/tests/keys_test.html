@@ -15,7 +15,7 @@ const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": no
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "the first page");
 const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
-const { tree, press } = await connect();
+const { tree, press, type } = await connect();
 const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 
 find("#color-title").scrollIntoView();
@@ -25,7 +25,7 @@ await drawn();
 
 // A name without the sizes in it, which change with the tree.
 const unsized = (name) => name.replace(/\d+(,\d{3})+|[\d.]+(?= KB)/g, "N");
-const useful = new Set(["button", "heading", "image", "link", "slider", "table"]);
+const useful = new Set(["button", "heading", "image", "link", "slider", "table", "textbox"]);
 const nodes = await tree(page);
 lines.push("what a screen reader gets:");
 for (const { role, name, value, states } of nodes.filter(({ role }) => useful.has(role))) {
@@ -36,11 +36,15 @@ for (const { role, name, value, states } of nodes.filter(({ role }) => useful.ha
 // Every stop of the Tab key, and that each is seen.
 frame.focus();
 const stops = [], unseen = [];
-for (;;) {
+for (let i = 0; i < 100; ++i) {
   await press("Tab");
   await drawn();
   const on = page.document.activeElement;
   if (stops.length > 80 || !document.hasFocus() || document.activeElement !== frame || on === page.document.body) break;
+  if (on.localName === "iframe") { // the folds of the error page in it, with the browser's own ring
+    if (stops.at(-1) !== on.title) stops.push(on.title);
+    continue;
+  }
   const name = on.getAttribute("aria-label") ?? (on.id || on.textContent.trim().replace(/\s+/g, " "));
   stops.push(unsized(name));
   if (!ringed(on)) unseen.push(name);
@@ -52,12 +56,16 @@ const line = [...page.document.querySelectorAll("button.option")].find((each) =>
 line.focus();
 await press("Enter");
 await drawn();
-const told = (await tree(page)).find(({ role }) => role === "status");
-say("Enter on a line", `pressed: ${line.ariaPressed}, the focus stays: ${page.document.activeElement === line}, there is a status: ${Boolean(told)}`);
+const told = (await tree(page)).filter(({ role }) => role === "status");
+say("Enter on a line", `pressed: ${line.ariaPressed}, the focus stays: ${page.document.activeElement === line}, statuses, its own and the routes': ${told.length}`);
 await press("Escape");
 say("Escape", `pressed: ${line.ariaPressed}`);
 await press("Space");
 say("Space", `pressed: ${line.ariaPressed}`);
+
+find("#path").select();
+await type("/log");
+say("a path typed", `${find("#path").value}: ${find("#steps").lastChild.textContent}, the row: ${find("#lengths .on code").textContent}`);
 
 const hue = find("#hue"), before = [hue.value, find("#seed").textContent];
 hue.focus();

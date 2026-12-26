@@ -95,6 +95,38 @@ figcaption a { white-space: nowrap; }
 .note p { font-size: 1.125rem; max-width: 48rem; }
 .note p:last-child { margin: 0; }
 
+/* The table of routes, and what the compiler makes of it. */
+.routes { padding-top: 0; }
+.routes > p { max-width: 48rem; }
+.pair { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 1.5rem 3rem; align-items: start; }
+.pair pre { padding: 1rem; background: var(--raised); border: 1px solid var(--border); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: break-word; }
+.pair code { font-size: inherit; }
+.route { display: inline-block; max-width: calc(100% - 2ch); padding-left: 2ch; text-indent: -2ch; vertical-align: top; }
+.try-path { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0 0.75rem; font-weight: 600; }
+.try-path input { flex: 1; min-width: 0; max-width: 20rem; padding: 0.4rem 0.7rem; font: 1rem var(--code); color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
+.examples { margin-bottom: 0.75rem; color: var(--text-soft); }
+.examples button { margin: 0 0.4rem 0.4rem 0; padding: 0.15rem 0.6rem; font: 0.875rem var(--code); color: var(--text); background: var(--raised); border: 1px solid var(--outline); }
+.examples button:hover { background: var(--accent-tint); }
+#steps { min-height: 6.6em; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; } /* four lines: what is below stays */
+#lengths { width: 100%; border-collapse: collapse; font: 0.8125rem/1.6 var(--code); }
+#lengths tbody { border-top: 1px solid var(--border); }
+#lengths th { padding: 0.15rem 1rem 0.15rem 0; text-align: left; vertical-align: top; font-weight: 600; }
+#lengths thead th { font-weight: 400; color: var(--text-soft); }
+#lengths td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
+#lengths td:last-child { width: 100%; padding-right: 0; color: var(--text-soft); overflow-wrap: anywhere; }
+#lengths code { font-size: inherit; white-space: nowrap; }
+#lengths i { font-style: normal; font-weight: 700; background: var(--accent); color: var(--on-accent); }
+#lengths u { text-decoration: none; outline: 1px solid var(--text); outline-offset: -1px; padding: 0 0.2em; }
+#lengths caption { caption-side: bottom; padding-top: 0.75rem; text-align: left; font: 0.9375rem/1.5 var(--plain); color: var(--text-soft); }
+#lengths caption :is(i, u) { padding: 0 0.25em; }
+#lengths .cut td { color: var(--text-soft); }
+#lengths .cut ~ tr code { color: var(--text); }
+#lengths td span { display: block; }
+#lengths .cut ~ tr span { display: inline-block; margin-left: 1rem; }
+#lengths b { font-weight: 400; color: var(--text); }
+#lengths small { font-size: inherit; }
+#lengths .on td { background: var(--accent-tint); }
+
 .color {
   background: var(--accent);
   color: var(--on-accent);
@@ -163,7 +195,10 @@ input[type="range"]::-moz-range-thumb {
   grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
   gap: 1rem 4rem;
 }
-.throws img { display: block; max-width: 100%; height: auto; border: 1px solid var(--border); }
+.throws iframe { display: block; width: 100%; height: min(27rem, 65vh); border: 0; }
+/* A shade along the lower edge says that the page goes on there: telephones show no bar. */
+.page { position: relative; align-self: start; border: 1px solid var(--outline); }
+.page::after { content: ""; position: absolute; inset: auto 0 0; height: 2rem; pointer-events: none; background: linear-gradient(transparent, rgb(0 0 0 / 0.18)); }
 
 details { border-top: 1px solid var(--border); max-width: 60rem; }
 summary { padding: 0.8rem 0; cursor: pointer; font-weight: 600; }
@@ -180,7 +215,8 @@ dd { margin: 0.2rem 0 0; }
 footer { padding-block: 2rem 3rem; border-top: 1px solid var(--border); color: var(--text-soft); font-size: 0.875rem; }
 
 @media (max-width: 62rem) {
-  .color, .throws { grid-template-columns: minmax(0, 1fr); }
+  .color, .throws, .pair { grid-template-columns: minmax(0, 1fr); }
+  #steps { min-height: 8.1em; } /* five lines */
   .machine { grid-template-columns: minmax(0, 1fr) min(50%, 72vh * 1.6); }
 }
 /* One column (first.js has the same condition). The screen stays in sight while the lines below

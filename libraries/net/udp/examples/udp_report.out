@@ -1,10 +1,13 @@
-45 00 00 31 00 00 40 00 40 11 b7 55 c0 a8 01 14
-c0 a8 01 02 9c 40 02 02 00 1d 2f 80 3c 31 34 3e
-63 65 6c 6c 61 72 3a 20 64 6f 6f 72 20 6f 70 65
-6e
-60 00 00 00 00 1d 11 40 fe 80 00 00 00 00 00 00
-00 00 00 00 00 00 00 20 fe 80 00 00 00 00 00 00
-00 00 00 00 00 00 00 02 9c 40 02 02 00 1d b5 c3
-3c 31 34 3e 63 65 6c 6c 61 72 3a 20 64 6f 6f 72
-20 6f 70 65 6e
-no packet: the packet does not fit into its buffer: send less at once, or use a larger buffer
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip address add 2001:db8::1/64 dev tun0
+# ip link set tun0 up
+# nc -dul 192.0.2.1 514 &
+# nc -dul 2001:db8::1 514 &
+# echo "door open" | ./udp_report
+<14>cellar: door open
+<14>cellar: door open
+# seq -s , 500 | ./udp_report
+not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
+not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
