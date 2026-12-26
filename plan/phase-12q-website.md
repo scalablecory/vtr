@@ -182,7 +182,8 @@ Claude's reading:
   - [x] One path with two methods. The owner (2026-12-25): "the routing example needs a
     demonstration of the same path for two routes, differing only by http method." So
     hello-web itself has `GET /items`, the list of its items, beside `POST /items`: the
-    table marks the two methods, and the steps of `/items` say which handler each has.
+    table marks the two methods, and the steps of `/items` say which handler each has. The
+    types of `/` and `/ntp` are marked and named in the same way.
   - [x] Its page tests, mutations and fresh readers. A typed path with an escape or
     a character outside ASCII is taken as a browser sends it and the router decodes it.
 - [x] The recording's caption says what is there. The owner (2026-12-25), on "no delay

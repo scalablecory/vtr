@@ -18,11 +18,15 @@ const listed = (names) => names.flatMap((name, i) =>
   [i === 0 ? "" : i === names.length - 1 ? " or " : ", ", mark("code", name)]);
 const paths = (some) => listed(some.map((row) => row.dataset.path));
 const texts = (row, kind) => [...row.querySelectorAll(`span ${kind}`)].map((each) => each.textContent);
-const methods = (row) => texts(row, "i"); // marked where they tell two routes apart
-const answered = (row) => methods(row).length
-  ? methods(row).flatMap((method, i) =>
-    [i ? ", " : "", mark("b", method), i ? " by " : " is answered by ", mark("code", texts(row, "b")[i])])
-  : ["answered by ", ...listed(texts(row, "b"))];
+const deciders = (row) => texts(row, "i"); // the marked methods or types of a path with two routes
+// What answers the path of the row, for the step that `before` begins; with two routes, they
+// are a step of their own.
+const answer = (row, say, ...before) => {
+  const words = deciders(row), [first, ...others] = texts(row, "b");
+  if (!words.length) say(...before, "answered by ", mark("code", first));
+  else say(mark("b", words[0]), " is answered by ", mark("code", first),
+    ...others.flatMap((other, i) => [", ", mark("b", words[i + 1]), " by ", mark("code", other)]));
+};
 const missing = "404 Not Found";
 
 // The row that takes the path, or undefined; `say` gets each step.
@@ -32,7 +36,7 @@ function walk(path, say) {
     const { before, after } = near.dataset; // the part is a number: routes.py knows no other kind
     const part = path.slice(before.length, path.length - after.length), number = /^\d+$/.test(part);
     say(mark("code", path), " begins with ", mark("code", before), ...(after ? [" and ends with ", mark("code", after)] : []));
-    if (number) say(mark("b", part), " is a number: found, ", ...answered(near));
+    if (number) answer(near, say, mark("b", part), " is a number: found, ");
     else say(...(part ? [mark("b", part), " is not a number: "] : ["no number follows: "]), missing);
     return number ? near : undefined;
   }
@@ -42,10 +46,8 @@ function walk(path, say) {
   if (left.length === 1) {
     const [only] = left, same = only.dataset.path === path;
     const alone = [mark("code", path), ` is the only ${kind}path with ${long}`];
-    if (same && methods(only).length) {
-      say(...alone);
-      say(...answered(only));
-    } else if (same) say(...alone, ": found, ", ...answered(only));
+    if (same && deciders(only).length) say(...alone);
+    if (same) answer(only, say, ...alone, ": found, ");
     else say(`the only ${kind}path with ${long} is `, mark("code", only.dataset.path), `: ${missing}`);
     return same ? only : undefined;
   }
@@ -57,7 +59,7 @@ function walk(path, say) {
     say(`character ${place + 1} is `, mark("b", path[place]), ": ", ...(left.length ? paths(left) : [none]));
   }
   if (left[0]?.dataset.path === path) {
-    say("found: ", ...answered(left[0]));
+    answer(left[0], say, "found: ");
     return left[0];
   }
   say(...(left.length ? [mark("code", path), " is not ", ...paths(left), ": "] : []), missing);
@@ -93,7 +95,7 @@ const examples = document.createElement("p");
 examples.className = "examples";
 examples.append("For example ");
 const { before, after } = varied[0].dataset;
-const twice = fixed.filter((row) => methods(row).length).slice(0, 1).map((row) => row.dataset.path);
+const twice = fixed.filter((row) => /^[A-Z]+$/.test(deciders(row)[0])).slice(0, 1).map((row) => row.dataset.path);
 for (const path of [input.value, ...twice, `${before}42${after}`]) {
   const button = mark("button", path);
   button.type = "button";

@@ -47,14 +47,18 @@ class Routes(unittest.TestCase):
             self.assertEqual(' '.join(sorted(marked, key=int)),
                              ' '.join(sorted(places.split(), key=int)), code)
 
-    def test_the_method_is_marked_where_it_tells_two_routes_apart(self):
-        methods = {}
+    def test_the_method_or_the_type_is_marked_where_it_tells_two_routes_apart(self):
+        marked = {path: re.findall(r'<i>([^<]*)</i>', ''.join(re.findall('<span>.*?</span>', row)))
+                  for path, row in re.findall(r'data-path="([^"]*)"(.*?)</tr>',
+                                              self.page['lengths'], re.S)}
+        self.assertEqual({path: words for path, words in marked.items() if words}, {
+            '/': ['text/plain', 'text/html'], '/items': ['GET', 'POST'],
+            '/ntp': ['text/plain', 'application/json']})
+        several = {}
         for line in LINES:
-            _, _, path, method = line.split('|')
-            methods.setdefault(path, set()).add(method)
-        several = sorted(method for each in methods.values() if len(each) > 1 for method in each)
-        self.assertEqual(several, ['GET', 'POST'])  # /items
-        self.assertEqual(sorted(re.findall(r'<span><i>(\w+)</i> ', self.page['lengths'])), several)
+            several.setdefault(line.split('|')[2], []).append(line)
+        self.assertEqual({path: len(words) for path, words in marked.items() if words},
+                         {path: len(each) for path, each in several.items() if len(each) > 1})
 
     def test_the_example_looks_where_the_compiler_does(self):
         places, = {line.split('|')[1] for line in LINES

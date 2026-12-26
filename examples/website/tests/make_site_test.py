@@ -229,19 +229,24 @@ class Routes(unittest.TestCase):
 
     def test_a_comma_and_a_bracket_inside_of_a_string(self):
         page = self.values('web::get<"/ntp", now, web::accepts<"a>,b">>',
-                           'web::get<"/i/{id}", find>')
-        self.assertEqual(page['route_count'], '2')
-        self.assertIn('<b>now</b> <small>a&gt;,b</small>', page['lengths'])
+                           'web::get<"/ntp", page, web::accepts<"c">>',
+                           'web::get<"/i/{id}", find, web::accepts<"d<">>')
+        self.assertEqual(page['route_count'], '3')
+        self.assertIn('<b>now</b> <small><i>a&gt;,b</i></small>', page['lengths'])
+        self.assertIn('<b>find</b> <small>d&lt;</small>', page['lengths'])
+        self.assertIn('<li><b>a&gt;,b</b> is answered by <code>now</code>, <b>c</b> by '
+                      '<code>page</code></li>', page['steps'])
 
     def test_a_table_that_the_section_cannot_show(self):
-        ntp, find = 'web::get<"/ntp", now>', 'web::get<"/i/{id}", find>'
+        ntp, find = 'web::get<"/ntp", now>, web::post<"/ntp", set>', 'web::get<"/i/{id}", find>'
         self.values(ntp, find)
         for routes, why in (((ntp, find, 'web::socket<"/s", s>'), 'kind of route .*socket'),
                             ((ntp, 'web::get<"/i/{id}", named>'), 'named: a kind of capture'),
                             ((ntp,), 'no route of hello.cpp has a capture'),
                             ((find,), 'no route /ntp'),
                             ((ntp, find, 'web::get<"/ntp", page>', 'web::post<"/ntp", set>'),
-                             '/ntp: routes told apart by the method and by the type')):
+                             '/ntp: routes that neither the method nor the type alone'),
+                            (('web::get<"/ntp", now>', find), '/ntp has one route')):
             with self.subTest(why), self.assertRaisesRegex(Stale, why):
                 self.values(*routes)
 

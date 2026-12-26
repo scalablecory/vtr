@@ -67,20 +67,35 @@ def kind(program, handler):
     return 'digits'
 
 
+def accepted(option):
+    """The type of a web::accepts."""
+    return re.sub(r'^web::accepts<"(.*)">$', r'\1', option)
+
+
+def deciders(routes, path):
+    """What tells the routes of one PATH apart, each (the method or the type that the client
+    accepts, handler); nothing for a path with one route."""
+    same = [route for route in routes if route[2] == path]
+    if len(same) == 1:
+        return []
+    by_method = len({route[1] for route in same}) > 1
+    out = [(method if by_method else ' '.join(map(accepted, options)), handler)
+           for _, method, _, handler, options in same]
+    if len(dict(out)) < len(out):
+        raise tree.Stale('%s: routes that neither the method nor the type alone tells apart, '
+                         "which the site's steps have no words for" % path)
+    return out
+
+
 def rows(program, routes):
     """The picture: a group of rows for each length, and one for the routes with a capture."""
-    ends, handler_of, methods = {}, {}, {}
-    for _, method, path, *_ in routes:
-        methods.setdefault(path, []).append(method)
+    ends, handler_of = {}, {}
     for _, method, path, handler, options in routes:
-        several = len(set(methods[path])) > 1  # then the method is what tells them apart
-        if several and len(set(methods[path])) < len(methods[path]):
-            raise tree.Stale('%s: routes told apart by the method and by the type, which the '
-                             "site's steps have no words for" % path)
-        accepts = ''.join(' <small>%s</small>' % html.escape(
-            re.sub(r'^web::accepts<"(.*)">$', r'\1', option)) for option in options)
+        decides = [word for word, _ in deciders(routes, path)]
+        first, *types = [('<i>%s</i>' if word in decides else '%s') % html.escape(word)
+                         for word in (method, *map(accepted, options))]
         ends.setdefault(path, []).append('<span>%s <b>%s</b>%s</span>' % (
-            '<i>%s</i>' % method if several else method, html.escape(handler), accepts))
+            first, html.escape(handler), ''.join(' <small>%s</small>' % each for each in types)))
         handler_of[path] = handler
     fixed = [path for path in ends if '{' not in path]
     out = []
@@ -119,9 +134,12 @@ def example(routes, fixed):
     for place in told_apart(same)[EXAMPLE]:
         same = [path for path in same if path[place] == EXAMPLE[place]]
         steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
-    steps.append('found: answered by ' + ' or '.join(
-        '<code>%s</code>' % html.escape(handler) for _, _, path, handler, _ in routes
-        if path == EXAMPLE))
+    told = ['<b>%s</b> %s <code>%s</code>' % (html.escape(word), 'by' if i else 'is answered by',
+                                              html.escape(handler))
+            for i, (word, handler) in enumerate(deciders(routes, EXAMPLE))]
+    if not told:
+        raise tree.Stale('%s has one route, and its steps are those of two' % EXAMPLE)
+    steps.append(', '.join(told))
     return ''.join('<li>%s</li>' % step for step in steps)
 
 
