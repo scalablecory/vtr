@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstddef>
+#include <vtr/allocators/detail/free_block.hpp>
 
 namespace vtr::alloc::pool_detail {
 
@@ -44,7 +45,7 @@ public:
         own.next->of[b].prev = &c;
       chunks_[b] = &c;
     }
-    *static_cast<void**>(last) = own.first;
+    link_free(last, own.first);
     own.first = first;
     c.count += n;
     moved_ += n;
@@ -56,7 +57,7 @@ public:
       return nullptr;
     auto& own = c->of[b];
     void* p = own.first;
-    own.first = *static_cast<void**>(p);
+    own.first = next_free(p);
     --c->count;
     --moved_;
     if (!own.first)
