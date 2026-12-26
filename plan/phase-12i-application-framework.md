@@ -147,11 +147,16 @@ its order is recorded in 12d.
 
 - [ ] "ask a sub-agent to look at optimizing the trie implementation. i think it should
       treat it more as a string than a URL that it needs to split by path. i want it to be
-      extremely efficient, at compile time." Decision 0259 first, with measurements.
-      Claude's reading: the compiler works the tree out over the characters of all paths,
-      and the code that comes of it does as little as possible for each request; what the
-      compiler needs for it is measured too and does not grow without a reason. What a
-      table accepts, refuses and answers stays (decision 0101 items 2 to 9).
+      extremely efficient, at compile time." Later the same day: "look for ways to do it
+      that aren't a trie too. one might need to switch() on the path's length and only
+      test a few bytes to disambiguate, then validate by comparing the full string. not
+      sure how that works with variable-length items, maybe they get separated into
+      sections. just an idea, i expect you to find the best." Decision 0259 first, with
+      measurements (written: fixed routes by length, others in sections; proposed).
+      Claude's reading: the compiler works out how to tell the paths apart, and the code
+      that comes of it does as little as possible for each request; what the compiler
+      needs for it is measured too and does not grow without a reason. What a table
+      accepts, refuses and answers stays (decision 0101 items 2 to 9).
 
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 
