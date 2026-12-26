@@ -260,6 +260,7 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When main has moved, merge it before the first full two-compiler run, not after. The merge
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
+- Read the brief again before the closing checks, not only before the report.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
 - A new enumerator changes every `switch` over its type. A line that it forces in a

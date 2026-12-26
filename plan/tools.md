@@ -2794,6 +2794,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
+  exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
+  self-review of the root README, 2026-12-26.)
 - [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
   included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
   a CMake condition for false because it does not know the variable. (From the self-review of
