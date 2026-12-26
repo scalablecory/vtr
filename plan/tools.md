@@ -2805,6 +2805,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
+  header, and the gate runs those of a `testing/` header, the images' included. A changed
+  contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
+  coro's second batch, 2026-12-26.)
 - [ ] **N111.** Small ones for pages: the comparison of places as a function in
   `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
   console's errors when a page gives no report; and `precheck` names every component that

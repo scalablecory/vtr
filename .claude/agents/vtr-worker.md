@@ -32,8 +32,11 @@ the lead's messages are lost with it. This file stays.
   footprints and repeats run once, at the end. So does the gate: one call that names all
   components, since each call repeats the deps step (100 s and more). With more than four,
   gate each group as it is finished with `--only lint,tests,release`, and in the closing
-  call whatever changed since. A component in which only `testing/` changed:
-  `--only lint,release`, and its tests on one compiler.
+  call whatever changed since. A component in which only tests changed that nothing else
+  includes: `--only lint,release`, and its tests on one compiler. A header under
+  `include/.../testing/` is included by others: run the tests that
+  `tools/check.py affected-tests HEADER --names` prints, and again with `-p` for each
+  preset in its `[INCOMPLETE]` line, the images above all.
 - **The order at the end: what finds a fault soonest goes first.** `ci.sh deps`,
   `tools/boards.py check` and the footprint diff of `hello_web`; then fuzzing, in a job of
   its own; then the mutations; the gate last. Each job reports on its own: a chain hides a

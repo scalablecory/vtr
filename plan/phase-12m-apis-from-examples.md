@@ -358,7 +358,8 @@ Each batch of 12l appends its components' items under its own heading below.
           is being destroyed. Awaited by its name it does not compile.
     - [ ] The address sanitizer sees a freed frame until its memory is taken again. It
           does not see one whose address a new frame has got, nor a frame from another
-          allocator than `default_pool`.
+          allocator than `default_pool`. Freed blocks held back for a while under it would
+          show the first; the price is the tests that count blocks.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
