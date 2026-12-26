@@ -300,7 +300,9 @@ Components:
   page's two pictures alone (20 s with the image built), also where Playwright's Chromium
   is not installed: the booted image's answers, saved by `curl` and shown by the browser
   that `browser/` finds; it changes only their captions, and says there how they were
-  taken. Tests: `tools/tests/test_error_pages.py`; mutations:
+  taken. The answer of `/fail` it also keeps byte for byte for the website
+  (`error-page-fail.html`), unless it holds a home path, a name of the machine or its
+  user, or a network address. Tests: `tools/tests/test_error_pages.py`; mutations:
   `tools/tests/error_pages_mutations.json`.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).

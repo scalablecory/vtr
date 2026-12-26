@@ -91,17 +91,13 @@ def rows(program, routes):
         out.append('</tbody>')
     varied = [path for path in ends if '{' in path]
     out.append('<tbody><tr class="cut"><th scope="rowgroup" rowspan="%d">else</th><td colspan="2">'
-               'no path above fits: one with a varying part, in sections</td></tr>' % (
-                   len(varied) + 1))
+               'a path with a part that varies</td></tr>' % (len(varied) + 1))
     for path in varied:
         before, part, after = tree.one(r'^([^{]*)(\{\w+\})([^{]*)$', path,
                                        'one capture in the route ' + path)
-        # A shorter path is not compared; every path has the first '/'.
-        least = len(before) if len(before) > 1 else 0
-        out.append('<tr data-before="%s" data-part="%s" data-kind="%s" data-after="%s" '
-                   'data-least="%d"><td colspan="2"><code><i>%s</i> <u>%s</u>%s</code> '
-                   '<small>end</small> %s</td></tr>' % (
-                       before, part, kind(program, handler_of[path]), after, least, before, part,
+        out.append('<tr data-before="%s" data-kind="%s" data-after="%s"><td colspan="2">'
+                   '<code><i>%s</i> <u>%s</u>%s</code> %s</td></tr>' % (
+                       before, kind(program, handler_of[path]), after, before, part,
                        ' <i>%s</i>' % after if after else '', ''.join(ends[path])))
     out.append('</tbody>')
     return '\n'.join(out), fixed, varied
@@ -113,12 +109,11 @@ def example(routes, fixed):
     if EXAMPLE not in fixed:
         raise tree.Stale('no route %s in hello.cpp, the example of its section' % EXAMPLE)
     same = [path for path in fixed if len(path) == len(EXAMPLE)]
-    steps = ['%d characters: %s' % (len(EXAMPLE), listed(same))]
+    steps = ['<code>%s</code> has %d characters: %s' % (EXAMPLE, len(EXAMPLE), listed(same))]
     for place in told_apart(same)[EXAMPLE]:
         same = [path for path in same if path[place] == EXAMPLE[place]]
         steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
-    steps.append('compared once, as a whole: it is <code>%s</code>' % EXAMPLE)
-    steps.append('found: answered by ' + ' or '.join(
+    steps.append('the same: answered by ' + ' or '.join(
         '<code>%s</code>' % html.escape(handler) for _, _, path, handler, _ in routes
         if path == EXAMPLE))
     return ''.join('<li>%s</li>' % step for step in steps)

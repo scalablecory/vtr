@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Retakes hello-web's two pictures of the error page alone (examples/hello-web/docs/), where
-screenshots.py cannot run: it needs Playwright's Chromium, for the dashboard.
+screenshots.py cannot run: it needs Playwright's Chromium, for the dashboard. And keeps the page
+of the first as the image sent it, for the website (error-page-fail.html).
 
 usage: tools/screenshots/error_pages.py [--image IMG] [--no-build] [--out DIR]
                                         [--page-width PX]
@@ -10,16 +11,20 @@ namespace; hello_lab.py), and saves what it answers to a browser's GET of the fa
 Those files, unchanged, are then shown by the headless browser that tools/browser/ finds (Edge
 under WSL, or Playwright's) and the pictures cropped to what they show. In DIR/README.md the two
 captions get their new sizes, and a last paragraph says how and from which build the two were
-taken; the other pictures and lines stay. A whole run of screenshots.py writes all of it anew.
-No time is measured, so there is no measurement lock.
+taken; the other pictures and lines stay. A whole run of screenshots.py writes all of them anew,
+but not the page. No time is measured, so there is no measurement lock. A page that holds a home
+directory's path, this machine's or user's name or a network address is refused.
 
 Without a PNG optimizer it refuses, as screenshots.py does (decision 0111). Exit status: 0, 1 with
 the reason, 77 no browser. Tests: tools/tests/test_error_pages.py; mutations:
 tools/tests/error_pages_mutations.json."""
 import argparse
 import datetime
+import getpass
+import ipaddress
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,6 +40,7 @@ NO_BROWSER = 77
 TALLEST = 3000  # a page's height before the crop, in pixels
 READY = re.compile(r'ready: vtr\.local serving HTTP')
 RETAKEN = 'The two pictures of the error page were taken again'
+KEPT = 'error-page-fail.png'  # the picture whose page is kept too, as .html
 
 
 def pages():
@@ -71,6 +77,34 @@ def save_answer(address, route, path, run=subprocess.run):
               capture_output=True, text=True, check=False)
     if got.stdout != '500 text/html; charset=utf-8':
         raise RuntimeError('GET %s: %r %s' % (route, got.stdout, got.stderr.strip()))
+
+
+def private(text, names):
+    """What TEXT holds that a published page must not: the path of a home directory, one of
+    NAMES as a word, or an IP or Ethernet address."""
+    found = re.findall(r'(?:/home/|/Users/|/root\b|\b[A-Za-z]:\\)[^\s<"]*', text)
+    for name in filter(None, names):
+        found += re.findall(r'(?i)(?<![\w-])%s(?![\w-])' % re.escape(name), text)
+    found += re.findall(r'(?i)\b(?:[0-9a-f]{2}[:-]){5}[0-9a-f]{2}\b', text)
+    # The C++ names in the page have "::" too, but beside other letters.
+    for word in re.findall(r'(?<![\w:.])[0-9A-Fa-f:.]*[0-9A-Fa-f](?:::)?(?![\w:]|\.\w)', text):
+        try:
+            ipaddress.ip_address(word)
+        except ValueError:
+            continue
+        found.append(word)
+    return found
+
+
+def kept_page(path):
+    """The bytes of the answer in PATH, which a page of the website shows."""
+    with open(path, 'rb') as f:
+        page = f.read()
+    machine = socket.gethostname()
+    held = private(page.decode('utf-8'), [machine, machine.split('.')[0], getpass.getuser()])
+    if held:
+        raise RuntimeError('the page is not to be published with %s' % ', '.join(held))
+    return page
 
 
 def show(folder, kept, width, found, take=look.take):
@@ -143,6 +177,10 @@ def main(argv):
                         os.path.abspath(args.image)], check=True)
         for name, kept, _ in pages():
             pictures[name] = show(folder, kept, args.page_width, found)
+            if name == KEPT:
+                page = kept_page(os.path.join(folder, kept))
+    with open(os.path.join(args.out, KEPT.replace('.png', '.html')), 'wb') as f:
+        f.write(page)
     sizes = {}
     for name, picture in pictures.items():
         sizes[name] = shots.save(picture, os.path.join(args.out, name), optimizer)

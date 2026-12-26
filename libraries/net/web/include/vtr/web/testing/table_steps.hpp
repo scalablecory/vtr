@@ -21,10 +21,6 @@ struct path_section {
   // The section's, where a switch asks for it. With 0 none does, and the length of a text that
   // ends its path is compared together with the text.
   std::size_t length = 0;
-  // The fewest characters that the path must have from here on for any of them to be looked at,
-  // or for the text to be compared. With 0 enough of them are known to be there, or the text's
-  // length is compared as above.
-  std::size_t at_least = 0;
   std::vector<std::size_t> looked_at; // the characters that a switch reads, in that order
   std::string text;                   // what is compared
   std::string_view capture;           // what follows: digits, signed, boolean, text, rest; or none
@@ -51,8 +47,6 @@ void walk(std::uint16_t at, const std::vector<path_section>& way, std::vector<ro
   switch (node.kind) {
   case detail::node_kind::compare: {
     auto on = way;
-    if (node.known < node.size && !Table::tree.nodes[node.next].only_ends())
-      on.back().at_least = before + node.size;
     on.back().text.append(Table::tree.code + node.at, node.size);
     walk<Table>(node.next, on, out);
     break;
@@ -62,13 +56,10 @@ void walk(std::uint16_t at, const std::vector<path_section>& way, std::vector<ro
     for (std::size_t k = 0; k < node.keys; ++k) {
       const detail::tree_key& key = Table::tree.keys[node.first_key + k];
       auto on = way;
-      if (node.kind == detail::node_kind::length) {
+      if (node.kind == detail::node_kind::length)
         on.back().length = key.value; // nothing is compared before such a switch
-      } else {
-        if (node.known < node.size)
-          on.back().at_least = before + node.size;
+      else
         on.back().looked_at.push_back(before + node.at);
-      }
       walk<Table>(key.node, on, out);
     }
     break;

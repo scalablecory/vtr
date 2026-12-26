@@ -10,25 +10,26 @@ paused: screen.png, Play
 paused still, after a line: screen.png
 played: screen.gif
 over all lines: without words: 0, beyond the screen: 0
-the example: 4 characters: /now, /ntp or /log | character 4 is p: /ntp | compared once, as a whole: it is /ntp | found: answered by web::time_status_page or web::time_status_json, by /ntp, the same without a script: true
+the example: /ntp has 4 characters: /now, /ntp or /log | character 4 is p: /ntp | the same: answered by web::time_status_page or web::time_status_json, by /ntp, the same without a script: true
 every fixed route's own path: more than ten: true, not found: none
 the examples: /ntp by /ntp, /items/42 by /items/ {id}, /nope by nothing
-the way of "/nope": 5 characters: /cert or /fail | character 2 is n: neither | no fixed path fits. That leaves /items/{id}, whose part in braces varies | too short for it: /items/ alone has 7 characters | no route takes the path: 404 Not Found, by nothing
-the way of "/itemx": 6 characters: /items | compared once, as a whole: it is not /items | no fixed path fits. That leaves /items/{id}, whose part in braces varies | too short for it: /items/ alone has 7 characters | no route takes the path: 404 Not Found, by nothing
-the way of "/itemsx": 7 characters: /log.js | compared once, as a whole: it is not /log.js | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path does not begin with it | no route takes the path: 404 Not Found, by nothing
-the way of "/items/": 7 characters: /log.js | compared once, as a whole: it is not /log.js | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path begins with it | section 2, {id}, a number: nothing is left to read | no route takes the path: 404 Not Found, by nothing
-the way of "/items/42": 9 characters: no fixed path has this length, so none is compared | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path begins with it | section 2, {id}, a number: 42 | the end: nothing follows | found: answered by find, by /items/ {id}
-the way of "/items/x": 8 characters: /metrics | compared once, as a whole: it is not /metrics | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path begins with it | section 2, {id}, a number: x is not a digit | no route takes the path: 404 Not Found, by nothing
-the way of "/items/4x": 9 characters: no fixed path has this length, so none is compared | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path begins with it | section 2, {id}, a number: 4 | the end: the path goes on with x | no route takes the path: 404 Not Found, by nothing
-the way of "/items/4/a": 10 characters: /theme.css or /stability | character 2 is i: neither | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path begins with it | section 2, {id}, a number: 4 | the end: the path goes on with /a | no route takes the path: 404 Not Found, by nothing
-the way of "/nix": 4 characters: /now, /ntp or /log | character 4 is x: none of them | no fixed path fits. That leaves /items/{id}, whose part in braces varies | too short for it: /items/ alone has 7 characters | no route takes the path: 404 Not Found, by nothing
-the way of "/stabiliti": 10 characters: /theme.css or /stability | character 2 is s: /stability | compared once, as a whole: it is not /stability | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path does not begin with it | no route takes the path: 404 Not Found, by nothing
-the way of "/%6eow?a=1": with a % in it, no route fits. So once more, with the escapes of letters and digits decoded: /now | 4 characters: /now, /ntp or /log | character 4 is w: /now | compared once, as a whole: it is /now | found: answered by now, by /now
-the way of "/é": a browser sends it as /%C3%A9 | with a % in it, no route fits. So once more, with the escapes of letters and digits decoded, though there are none | 7 characters: /log.js | compared once, as a whole: it is not /log.js | no fixed path fits. That leaves /items/{id}, whose part in braces varies | section 1, /items/: compared, the path does not begin with it | no route takes the path: 404 Not Found, by nothing
-the way of "/a/../now": a browser sends it as /now | 4 characters: /now, /ntp or /log | character 4 is w: /now | compared once, as a whole: it is /now | found: answered by now, by /now
-the way of "//ntp": 5 characters: /cert or /fail | character 2 is /: neither | no fixed path fits. That leaves /items/{id}, whose part in braces varies | too short for it: /items/ alone has 7 characters | no route takes the path: 404 Not Found, by nothing
-the way of "now": 4 characters: /now, /ntp or /log | character 4 is w: /now | compared once, as a whole: it is /now | found: answered by now, by /now
-the way of "": 1 character: / | compared once, as a whole: it is / | found: answered by hello or dashboard, by /
+the way of "asdf": /asdf has 5 characters: /cert or /fail | character 2 is a: neither | 404 Not Found, by nothing
+the way of "z": /z has 2 characters: no route has that length | 404 Not Found, by nothing
+the way of "/something": /something has 10 characters: /theme.css or /stability | character 2 is s: /stability | not the same: 404 Not Found, by nothing
+the way of "/something/else": /something/else has 15 characters: no fixed path has that length | 404 Not Found, by nothing
+the way of "/nope": /nope has 5 characters: /cert or /fail | character 2 is n: neither | 404 Not Found, by nothing
+the way of "/itemsx": /itemsx has 7 characters: /log.js | not the same: 404 Not Found, by nothing
+the way of "/items/": /items/ has 7 characters: /log.js | not the same | it begins with /items/, but no number follows: 404 Not Found, by nothing
+the way of "/items/42": /items/42 has 9 characters: no fixed path has that length | it begins with /items/, and 42 is a number: answered by find, by /items/ {id}
+the way of "/items/x": /items/x has 8 characters: /metrics | not the same | it begins with /items/, but x is not a number: 404 Not Found, by nothing
+the way of "/items/4/a": /items/4/a has 10 characters: /theme.css or /stability | character 2 is i: neither | it begins with /items/, but 4/a is not a number: 404 Not Found, by nothing
+the way of "/nix": /nix has 4 characters: /now, /ntp or /log | character 4 is x: none of them | 404 Not Found, by nothing
+the way of "/%6eow?a=1": %6e is n: /now | /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the same: answered by now, by /now
+the way of "/é": /%C3%A9 has 7 characters: /log.js | not the same: 404 Not Found, by nothing
+the way of "/a/../now": /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the same: answered by now, by /now
+the way of "//ntp": //ntp has 5 characters: /cert or /fail | character 2 is /: neither | 404 Not Found, by nothing
+the way of "now": /now has 4 characters: /now, /ntp or /log | character 4 is w: /now | the same: answered by now, by /now
+the way of "": / has 1 character: / | the same: answered by hello or dashboard, by /
 text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
 without the module: it says that it runs vtr: false

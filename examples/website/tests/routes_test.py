@@ -24,8 +24,7 @@ def of_the_page(picture):
             data = dict(re.findall(r'data-(\w+)="([^"]*)"', row))
             text = data.get('path') or '%(before)s{%(kind)s}%(after)s' % data
             for method in re.findall(r'<span>(\w+) ', cells):
-                out.append('|'.join([length, data.get('places', ''), text, method,
-                                     data.get('least', '0')]))
+                out.append('|'.join([length, data.get('places', ''), text, method]))
     return out
 
 

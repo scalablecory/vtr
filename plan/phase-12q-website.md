@@ -164,19 +164,27 @@ Claude's reading:
     does not begin with /items/" probably because it is processing in sections? but that
     doesn't seem clear from the page." and "if i put in a path of any length, it shows the
     `/items/` text. it makes me worry that `/items/` is being tested for somehow even for
-    paths that couldn't match it?" The route with a part that varies now stands in its
-    sections, the steps name the change of method first, and a path that is too short for
-    it is said to be that: its text is not looked at.
+    paths that couldn't match it?" And of a version that explained it: "i think it
+    shouldn't even mention `/items/{id}` -- the problem here is that it is printing that
+    message for basically everything and maybe that's how the algorithm works but it's
+    just not helpful to a person trying to read it. make sure you're thinking of the
+    showcase, not being 'technically correct'". So a step is never false, and what the
+    server also does and nobody would ask about is left out: `/items/` is named only for a
+    path that begins with it, and nearly every path has two or three steps.
   - [x] The compiler's table: a program for the host prints it, read through the web
     library's `vtr/web/testing/table_steps.hpp`, and `website_routes_test` compares it
-    with the page's, with the fewest characters that a path needs before it is compared.
-    The site's own build cannot make the table, because the page heap refuses a target of
-    32 bits.
+    with the page's. The site's own build cannot make the table, because the page heap
+    refuses a target of 32 bits.
   - [x] The time on the page (9.4 ns, `TIME` in `routes.py`) is the finished router's: hits
     in an order that the processor cannot predict, Clang 20, AMD Ryzen 9 5950X, median of 5
     rounds, load 0.95 (2026-12-25).
   - [ ] Its page tests, mutations and a fresh reader. A typed path with an escape or a
     character outside ASCII is taken as a browser sends it and the router decodes it.
+- [ ] The error page itself in place of its picture. The owner (2026-12-25): "the
+  exception bit -- instead of an image, lets just put the exception HTML there and limit
+  its vertical size a little bit". `tools/screenshots/error_pages.py` keeps the answer of
+  `/fail` byte for byte, from the boot that its picture comes from, and the first page
+  shows it in a frame of its own, with a limited height.
 
 ## Part 3: what the owner asked for next (2026-12-25)
 
