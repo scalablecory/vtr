@@ -2843,11 +2843,16 @@ Done:
         5,000 characters; words too many, `1,5`, `10x`; `./x` and another folder. Each run
         can write to one directory alone and leaves no process. (From the self-review of
         12l's first programs, part 2, 2026-12-26.) Over the tree, in two minutes, it found
-        55 bad runs in 37 examples; the PC's are repaired.
+        55 bad runs in 37 examples; the PC's are repaired, but for the drives' (next
+        line).
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
         uncaught exception for a directory; `uring_disk` returns 0 after
-        `failed: I/O failure`; `http_fetch` and `whos_there` return 0 when their output
-        cannot be written.
+        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
+        `fat_card` and `partition_file`, return 0 when their output cannot be written;
+        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
+        leaves half a picture there and does not say so.
+  - [ ] An example that is not built counts as bad: `--all` says so, but does not build
+    it.
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
