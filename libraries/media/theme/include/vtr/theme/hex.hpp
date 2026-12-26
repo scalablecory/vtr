@@ -15,6 +15,7 @@
 #include <vtr/color/gamut_edge.hpp>
 #include <vtr/color/hex.hpp>
 #include <vtr/color/vision.hpp>
+#include <vtr/theme/detail/cut.hpp>
 
 namespace vtr::theme {
 
@@ -65,16 +66,6 @@ struct hex {
 };
 
 namespace detail {
-// A tone with the lightness and the hue as asked, and the chroma cut to what the gamut has
-// there.
-template <class Gamut>
-constexpr tone cut_to(tone wanted) noexcept {
-  const double lightness = wanted[0] < 0 ? 0 : (wanted[0] > 1 ? 1 : wanted[0]);
-  if (wanted[1] > 0)
-    wanted[1] = color::max_chroma<Gamut>(lightness, wanted[2], wanted[1]);
-  wanted[0] = lightness;
-  return wanted;
-}
 constexpr tone cut_to_srgb(const tone& wanted) noexcept { return cut_to<color::srgb>(wanted); }
 
 template <class Color>
@@ -96,7 +87,7 @@ constexpr hex hex::fitted(tone wanted) noexcept { return rounded(detail::cut_to_
 }
 
 // The color a screen shows for a tone: the lightness and the hue as asked, the chroma cut to
-// what sRGB has there.
+// what sRGB has there. The tone of any color of 24 bits gives that color back.
 [[nodiscard]] constexpr hex fitted(tone wanted) noexcept { return hex::fitted(wanted); }
 
 // The relative luminance of a color as shown, 0 to 1.

@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   include them. New hazards: "A simulated vision is an average, and tritan's is an
   approximation" and "`max_chroma` stops where the gamut first ends". The usage guide's
   examples use the text form and `contrast`.
+- The words on `max_chroma` say what it always gave: the chroma at which the way out from
+  grey first leaves the gamut, which beside pure blue is not the largest.
+  Usage guide unchanged: comments alone, and the guide does not use it.
 - `USAGE.md`, the usage guide, with seven examples whose output is tested; they replace
   the example `palette.cpp`. The README has the common sections, and names the text forms
   and the contrast ratio under "Not supported"; its hazard on hue is corrected and

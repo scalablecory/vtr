@@ -89,8 +89,8 @@ Footprint gate: `color_footprint`.
 - `include/vtr/color/contrast.hpp`: WCAG 2's relative luminance and contrast ratio.
 - `include/vtr/color/vision.hpp`: protan, deutan and tritan vision simulated, with the
   published matrices.
-- `include/vtr/color/gamut_edge.hpp`: the largest chroma an RGB space shows at a lightness
-  and hue.
+- `include/vtr/color/gamut_edge.hpp`: the chroma at which the way out from grey first
+  leaves an RGB space, at a lightness and hue.
 
 ## Ownership, cancellation, allocation
 Values only; no allocation, no state. `transform::apply`, `encode_row` and `decode_row`
