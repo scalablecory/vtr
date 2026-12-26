@@ -9,10 +9,14 @@ the network driver, the coroutine runtime and the exception unwinder in it are a
 project's code, written from scratch; only the C++ standard library's headers come from
 the toolchain.
 
-![The event log's operations on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](../examples/hello-web/docs/event-log.gif)
+![The event log's operations on the QEMU display, from the boot's timeline through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests, a QR code of the image's address in the corner](../examples/hello-web/docs/event-log.gif)
 
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
-and a line in its zone, a ring while it runs, then a check or a cross. The lease and
+and a line in its zone, a ring while it runs, then a check or a cross. The first screen
+is the boot's timeline in the BOOT lane: the platform ready with its memory, the NIC up,
+the listeners, then the address and the clock, each at the instant it happened. The QR
+code in the corner opens `http://` and the leased address; under QEMU's NAT that is the
+guest's own 10.0.2.15, which only the host reaches, through its forwards. The lease and
 vtr.local's claim run at once, the claim's probes and announcement shown as they go.
 QEMU's user-mode network carries the image's traffic through the host's own connection:
 pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
@@ -22,7 +26,12 @@ clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS connectio
 handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and read, a 404, a
 400 and the two failing routes with a cross. A request is handled in microseconds once its
 head has arrived, so its line ends at once, and only the held `/log` streams stay live in
-the Web zone. At the end a few requests come over new connections, one of each kind:
+the Web zone, saying "streaming". Each connection is an operation with its handshake and
+requests under it, an HTTP/3 connection over QUIC too, whose requests end when their FIN
+went; a request on the native stack says "acked at" once the client acknowledged its last
+byte, and a strip at the left edge marks the newest request's chain: the connection it
+runs under and what runs under it. At the end a few requests come over new connections,
+one of each kind:
 HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3. The last frame has their three
 handshakes, each with the protocol that ALPN chose, their requests, and a live-log stream
 that is still open. The Network zone keeps a live line for each open connection, its
@@ -329,7 +338,7 @@ letters and digits, which the routes ignore), so its rows say "you", and so do t
 display's for the page that opened the newest stream, even when other browsers share its
 address. It needs nothing more from the image than the console's lines.
 
-<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
+<img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones with the page's own requests marked "you", and the live event log" width="760">
 
 *The dashboard in headless Chromium, served by the booted image under QEMU on the same
 live network, after the event log's traffic: the clock synchronized to its NTP sources
@@ -337,8 +346,9 @@ live network, after the event log's traffic: the clock synchronized to its NTP s
 time (they grow one octave at a time as NTP polls every 64 s), the server's counters after
 the traffic of the event log above, the operations panel drawing the same lines as the
 display does (the held `/log` stream a live bar and row, the connections live in the
-Network zone, the requests just served checked), and the log panel's last lines over
-`/log`, the page's own polling among them. The run fails on any script error or failed
+Network zone, the requests just served checked, the page's own marked "you"), and the
+log panel's last lines over `/log`, the page's own polling among them, coloured from the
+theme. The run fails on any script error or failed
 request on the page. Taken by `tools/screenshots/screenshots.py`; the build is in
 [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 

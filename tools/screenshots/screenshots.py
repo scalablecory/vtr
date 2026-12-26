@@ -187,10 +187,15 @@ SHOTS = [
      'The event log\'s operations on the QEMU display from boot (web::zoned_display): the '
      'status bar (address, uptime then UTC, NTP stratum and offset, the operations in '
      'flight, the core\'s busy share and the requests served), the waterfall of the last '
-     'seconds with a bar per operation in its subsystem\'s lane, and the Web, Network and '
-     'Time zones of lines '
+     'seconds with a bar per operation in its subsystem\'s lane, a QR code in its corner '
+     'for http:// and the leased address (blank until the lease; under QEMU\'s NAT that is '
+     'the guest\'s own 10.0.2.15, which the host reaches only through its forwards), and '
+     'the Web, Network and Time zones of lines '
      'that evolve, a ring while live, a check, a cross or a dash at the end, the '
-     'duration ticking: the lease, mDNS\'s probes and announcements, DNS and NTP, the '
+     'duration ticking. The first screen is the boot\'s timeline in the BOOT lane: the '
+     'platform ready with its memory, the NIC up and the listeners, each at its own '
+     'instant, then the address and the clock. Then the lease, mDNS\'s probes and '
+     'announcements, DNS and NTP, the '
      'times stamped ~ from the RTC until the clock moves to NTP\'s; in live mode, '
      'hostname resolution, per-server queries, ensemble acquisition and later '
      'refinement; HTTP starts after the first clock adjustment, before refinement. Boot '
@@ -200,7 +205,12 @@ SHOTS = [
      'the Time zone ten whole lines of NTP\'s queries and clock changes; three clients '
      'at once: HTTP/1.1, HTTP/2 on one TLS connection (one handshake, then its requests) '
      'and HTTP/3 over QUIC, JSON GETs and POSTs, a 404, a 400, and the two failing routes '
-     'with a cross. It ends with a few requests of each kind over new connections, '
+     'with a cross. Each connection is an operation with its handshake and requests under '
+     'it, HTTP/3\'s QUIC connections too, whose requests end when their FIN went; a strip at '
+     'the left edge marks the newest request\'s chain, the connection it runs under and '
+     'what runs under it; a request on the native stack says "acked at" when the client\'s '
+     'acknowledgment reached its last byte, and the live log\'s stream says "streaming" '
+     'while it lasts. It ends with a few requests of each kind over new connections, '
      'HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3, the connections and a live '
      'log still open in the last frame. {network}'),
     ('event-log.png', 'display',
@@ -215,9 +225,10 @@ SHOTS = [
      'GET / in headless Chromium after the traffic: the dashboard\'s clock and NTP sources '
      'from /ntp, the clock\'s stability (ADEV, MDEV and TDEV) from /stability, the server '
      'panel from /metrics.js and /metrics, the operations panel from /waterfall.js (the '
-     'display\'s lanes and Web, Network and Time zones, drawn from the log\'s lines), and '
-     'the live log streamed over SSE from /log, each panel filled by the page\'s own '
-     'script.'),
+     'display\'s lanes and Web, Network and Time zones, drawn from the log\'s lines, the '
+     'page\'s own requests marked "you" by the tag it adds to each), and the live log '
+     'streamed over SSE from /log, coloured from the theme, each panel filled by the '
+     'page\'s own script.'),
 ]
 
 # The dashboard's panels, each true once the page's script has filled it from its route

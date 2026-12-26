@@ -35,7 +35,10 @@ ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
 STUDIO_HEAD = '<link rel="stylesheet" href="studio.css">\n'  # what with_way looks for
 STUDIO_BODY = '<body>\n'
-LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
+LANES, ZONES = 8, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
+# The waterfall's QR corner, in unscaled pixels: hello-web's display_look (scan_code), which
+# the console's "display:" line ends with as ", code W" (screen_text.py's zoned_code).
+CODE = 160
 
 
 def pixels(path):
@@ -113,7 +116,7 @@ class Screen:
 
     def find_lanes(self, reader, rgb, scale):
         """The place of each lane: the runs of rows with the mark of "now" at their end."""
-        x = self.width - (reader.L['margin'] + reader.L['lane_counts']) * scale - scale
+        x = self.width - (CODE + reader.L['margin'] + reader.L['lane_counts']) * scale - scale
         top = reader.LANE_TOP * scale
         end = top + LANES * reader.L['lane_pitch'] * scale
         dark = [y for y in range(top, end + 1)
