@@ -30,6 +30,7 @@ Boost.
 ```cpp
 // Says which server each link names, before anybody follows it. Takes one link on a line.
 #include <cstdio>
+#include <exception>
 #include <iostream>
 #include <print>
 #include <string>
@@ -49,7 +50,7 @@ bool show(std::string_view link) {
   return parts.has_value();
 }
 
-int main(int argc, char**) {
+int main(int argc, char**) try {
   if (argc > 1)
     return std::puts("usage: uri_first < LINKS, one on each line"), 1;
   bool good = true;
@@ -63,11 +64,14 @@ int main(int argc, char**) {
       good = show(link) && good;
     }
   }
-  if (std::ferror(stdin) || std::fflush(stdout) != 0) {
-    std::perror("uri_first");
-    return 1;
-  }
+  if (std::ferror(stdin))
+    return std::perror("the links cannot be read"), 1;
+  if (std::fflush(stdout) != 0 || std::ferror(stdout))
+    return std::fputs("the answers cannot be written\n", stderr), 1;
   return good ? 0 : 1;
+} catch (const std::exception& e) { // what `println` throws when a disk is full
+  std::fprintf(stderr, "the answers cannot be written: %s\n", e.what());
+  return 1;
 }
 ```
 
@@ -111,7 +115,8 @@ Two things need care:
 
 - **`https:/login.example/account` names no server, says the standard; a browser goes to
   `login.example`,** when somebody types it, or clicks it on a page that is not itself
-  `https`. This program only reports that. For a link that you send on, see
+  `https`. So it does for `https:///login.example/` and `https:login.example`. This
+  program only reports that they name none. For a link that you send on, see
   [below](#send-the-user-to-the-login-and-back).
 - **What a person types is mostly not an address.** `localhost:8080` has the scheme
   `localhost`, and `www.example.com` is a path. If you ask a person for a web address,

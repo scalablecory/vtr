@@ -1,10 +1,11 @@
 $ ./charconv_first 12.50 7 .25
 sum: 19.75
-$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999
+$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999 > sum.txt
 "3,20": invalid number
 "12x": invalid number
 "": invalid number
 "1e999": number out of range
+$ cat sum.txt
 sum: 19.75
 $ ./charconv_first 1e308 1e308
 the sum is out of range

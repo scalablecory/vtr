@@ -3,6 +3,7 @@
 click in what it wrote: the largest step from one sample to the next, beside the step that is
 there when the bright sound is put behind the dark one without a fade."""
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
@@ -34,3 +35,10 @@ with folder():
     show_refused('./change_first song.wav ./song.wav', 'song.wav')
     write('voice.wav', RATE, 0.1, lambda t: (0.2 * tone(t, 200),))
     show('./change_first voice.wav changed.wav')
+    # Without a word unless it goes wrong: what a recording that broke off leaves behind, saved
+    # under the name that the recording was to have. `save` would write over it.
+    part = pathlib.Path('take.wav.part')
+    part.write_bytes(pathlib.Path('song.wav').read_bytes())
+    if subprocess.run([*sys.argv[1:], part, 'take.wav'], stdout=subprocess.DEVNULL,
+                      check=False).returncode == 0 or not part.exists():
+        sys.exit('it destroyed the recording that it read')

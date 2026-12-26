@@ -17,8 +17,10 @@ namespace crypto = vtr::crypto;
 using vtr::random::system_source;
 
 std::vector<std::byte> load(const std::string& name) {
+  if (!std::filesystem::is_regular_file(name)) // a folder opens too, and has no bytes
+    throw std::runtime_error("cannot read " + name);
   std::ifstream file(name, std::ios::binary);
-  if (!file || !std::filesystem::is_regular_file(name)) // a folder opens too, and has no bytes
+  if (!file)
     throw std::runtime_error("cannot read " + name);
   std::vector<std::byte> bytes;
   std::array<char, 65536> piece;
@@ -37,12 +39,15 @@ void save(const std::string& name, std::span<const std::byte> bytes) {
   std::ofstream file(name, std::ios::binary | std::ios::noreplace);
   if (!file)
     throw std::runtime_error("cannot make " + name + ": is it there already?");
-  std::filesystem::permissions(name, perms::owner_read | perms::owner_write);
-  file.write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
+  std::error_code open_to_all; // a stick from a shop may know no rights
+  std::filesystem::permissions(name, perms::owner_read | perms::owner_write, open_to_all);
+  if (!open_to_all)
+    file.write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
   file.close();
-  if (!file) { // half a file would pass for a whole one, and be in the way of the next try
+  if (!file || open_to_all) { // half a file would pass for a whole one, and be in the way
     std::filesystem::remove(name);
-    throw std::runtime_error("cannot write " + name + ": is the disk full?");
+    throw std::runtime_error("cannot write " + name +
+                             (open_to_all ? ": others could read it here" : ": is the disk full?"));
   }
 }
 
@@ -65,14 +70,20 @@ int main(int argc, char** argv) try {
     return 2;
   }
   const std::string file = argv[2], locked = file + ".locked";
+  // The box knows its file by name, not by folder: both may move.
+  const std::string name = std::filesystem::path(file).filename().string();
+  if (what == "lock" && name == "backup.key") {
+    std::println("the key cannot open the box that it lies in: put a copy of it in a safe");
+    return 1;
+  }
   system_source chance;
   if (what == "lock") {
     const crypto::box mine(my_key(chance), chance);
-    save(locked, mine.lock(file, load(file)));
+    save(locked, mine.lock(name, load(file)));
     std::println("{} is ready", locked);
   } else {
     const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);
-    const auto content = mine.open(file, load(locked));
+    const auto content = mine.open(name, load(locked));
     if (!content) {
       std::println("{} was changed, or is another file, or was locked with another key", locked);
       return 1;

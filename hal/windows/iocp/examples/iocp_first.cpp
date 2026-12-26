@@ -19,7 +19,7 @@ std::string_view text_of(const vtr::lease& buffer) {
   return {reinterpret_cast<const char*>(buffer.bytes().data()), buffer.size()};
 }
 
-// What the guest says up to an empty line, or until the buffer is full.
+// What the guest says up to an empty line, or until they stop or the buffer is full.
 vtr::task<vtr::lease> hear(iocp::tcp_stream& from, vtr::lease buffer) {
   while (!text_of(buffer).contains("\r\n\r\n") && !buffer.spare().empty()) {
     auto got = co_await from.read(std::move(buffer));
@@ -38,9 +38,9 @@ vtr::task<void> say(iocp::tcp_stream& to, vtr::lease buffer, std::string_view te
   (void)co_await to.write(std::move(buffer), {}, io::write_option::flush_and_shutdown_write);
 }
 
-// The soup in "GET /soup HTTP/1.1", or nothing.
+// The soup in "GET /soup HTTP/1.1", or nothing. Half an order is none.
 std::string_view dish_in(std::string_view order) {
-  if (!order.starts_with("GET /"))
+  if (!order.starts_with("GET /") || !order.contains("\r\n\r\n"))
     return {};
   const auto dish = order.substr(5, order.find(' ', 5) - 5);
   const bool word = dish.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == dish.npos;
@@ -49,7 +49,7 @@ std::string_view dish_in(std::string_view order) {
 
 struct desk {
   vtr::exec::executor& loop;
-  vtr::paged_buffer_pool<> buffers{4096};
+  vtr::paged_buffer_pool<> buffers{16384}; // for one order each
   int orders = 0;
   io::accept_gate gate{}; // the accept loop's
   std::uint64_t accept_errors = 0;

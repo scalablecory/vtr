@@ -17,6 +17,9 @@ with folder():
         sys.exit(1)
     if show('./estimation_first 10 < litres.txt') != 0:
         sys.exit(1)
-    for wrong in 'echo 803 781 none 770', 'echo 604 598 607 631', 'echo 803':
+    for wrong in ('echo 803 781 none 770', 'echo 604 598 607 631', 'echo 803',
+                  'echo 800 700 600 500 800 700 600', "printf '803 781 770 -'"):
         if show(wrong + ' | ./estimation_first 10') == 0:
             sys.exit('it did not refuse')
+    if show('./estimation_first 1,5 < litres.txt') == 0:
+        sys.exit('it took 1,5 for a number')

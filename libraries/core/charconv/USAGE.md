@@ -50,11 +50,12 @@ int main(int argc, char** argv) {
 ```text
 $ ./charconv_first 12.50 7 .25
 sum: 19.75
-$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999
+$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999 > sum.txt
 "3,20": invalid number
 "12x": invalid number
 "": invalid number
 "1e999": number out of range
+$ cat sum.txt
 sum: 19.75
 $ ./charconv_first 1e308 1e308
 the sum is out of range
@@ -64,7 +65,8 @@ the sum is out of range
 text for each of the two reasons. `to_double` takes `-3.5`, `.25`, `5.` and `1.5e-3`, with
 a point and never a comma. Two numbers that are in range can have a sum that is not, so
 the program asks `std::isfinite` before it shows one. `fixed(sum, 2)` is the number with
-two digits after the point, up to 1e17. Link `vtr::charconv`.
+two digits after the point, up to 1e17. A `double` holds about 15 digits: count money in
+cents, as whole numbers. Link `vtr::charconv`.
 
 The program adds up what it can, and ends with status 1 when it left something out. What
 it left out goes to standard error, so that `$(...)` in a script gets the sum alone.

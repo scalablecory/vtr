@@ -36,6 +36,10 @@ try:
     numbers = [answer(guest) for guest in [ask(here[0] + 'tea') for _ in range(12)]]
     if sorted(numbers) != sorted('Your tea is number %d.\n' % n for n in range(3, 15)):
         sys.exit('twelve teas at once: %r' % numbers)
+    ask(here[0].replace('http', 'telnet'), '--max-time', '2',
+        stdin=subprocess.PIPE).communicate(b'GET /so')
+    if answer(ask(here[0] + 'cake')) != 'Your cake is number 15.\n':
+        sys.exit('it took half an order for a whole one')
     for path, options in (('', ()), ('favicon.ico', ()), ('a' * 31, ()), ('a' * 3000, ()),
                           ('soup', ('-d', 'x'))):
         got = answer(ask(here[0] + path, *options))

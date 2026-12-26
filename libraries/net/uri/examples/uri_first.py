@@ -32,6 +32,13 @@ with folder():
         sys.exit('two of them are no addresses, and its status does not say so')
 if answer('http://a.example/\r\n\r\n') != (0, ['http://a.example/ goes to a.example']):
     sys.exit('it does not take a file from Windows')
+# A Windows program that WSL starts writes into a pipe of WSL's, whatever is behind it.
+if pathlib.Path('/dev/full').exists() and not sys.argv[1].endswith('.exe'):
+    for count in 1, 100_000:
+        with open('/dev/full', 'wb') as full:
+            if subprocess.run(sys.argv[1:], input=count * b'http://a.example/\n', stdout=full,
+                              stderr=subprocess.DEVNULL, check=False).returncode != 1:
+                sys.exit('it lost %d answers and did not say so' % count)
 # What a program gets when somebody pastes the long one: the terminal cuts it.
 for link in LONG, LONG[:4095]:
     if answer(link + '\n') != (1, ['too long to tell where it goes']):

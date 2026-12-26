@@ -8,3 +8,9 @@ $ echo 604 598 607 631 | ./estimation_first 10
 it is not getting less
 $ echo 803 | ./estimation_first 10
 too few readings
+$ echo 800 700 600 500 800 700 600 | ./estimation_first 10
+this is no straight line: was it filled, or is the gauge worse?
+$ printf '803 781 770 -' | ./estimation_first 10
+reading 4 is no number
+$ ./estimation_first 1,5 < litres.txt
+usage: estimation_first 10 < READINGS, for a gauge off by about 10

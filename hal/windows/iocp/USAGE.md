@@ -60,7 +60,7 @@ std::string_view text_of(const vtr::lease& buffer) {
   return {reinterpret_cast<const char*>(buffer.bytes().data()), buffer.size()};
 }
 
-// What the guest says up to an empty line, or until the buffer is full.
+// What the guest says up to an empty line, or until they stop or the buffer is full.
 vtr::task<vtr::lease> hear(iocp::tcp_stream& from, vtr::lease buffer) {
   while (!text_of(buffer).contains("\r\n\r\n") && !buffer.spare().empty()) {
     auto got = co_await from.read(std::move(buffer));
@@ -79,9 +79,9 @@ vtr::task<void> say(iocp::tcp_stream& to, vtr::lease buffer, std::string_view te
   (void)co_await to.write(std::move(buffer), {}, io::write_option::flush_and_shutdown_write);
 }
 
-// The soup in "GET /soup HTTP/1.1", or nothing.
+// The soup in "GET /soup HTTP/1.1", or nothing. Half an order is none.
 std::string_view dish_in(std::string_view order) {
-  if (!order.starts_with("GET /"))
+  if (!order.starts_with("GET /") || !order.contains("\r\n\r\n"))
     return {};
   const auto dish = order.substr(5, order.find(' ', 5) - 5);
   const bool word = dish.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == dish.npos;
@@ -90,7 +90,7 @@ std::string_view dish_in(std::string_view order) {
 
 struct desk {
   vtr::exec::executor& loop;
-  vtr::paged_buffer_pool<> buffers{4096};
+  vtr::paged_buffer_pool<> buffers{16384}; // for one order each
   int orders = 0;
   io::accept_gate gate{}; // the accept loop's
   std::uint64_t accept_errors = 0;
@@ -173,9 +173,10 @@ for protocols of your own.
   its `try` begins, which is why `admit` has one too.
 - **A read lends its buffer to Windows** and gives it back in `got.buffer`, with what came
   behind what was there already. TCP may cut a text anywhere, so `hear` reads until the
-  empty line that ends a request. A read of 0 bytes says that the other end will send
-  nothing more. What came behind the empty line is in the buffer too; a protocol that goes
-  on after its first answer has to keep it.
+  empty line that ends a request. It also stops when the buffer is full, or at a read of 0
+  bytes: the other end will send nothing more, or its program has died. So `dish_in` asks
+  for the empty line again, and half an order is none. What came behind the empty line is
+  in the buffer too; a protocol that goes on after its first answer has to keep it.
 - **A write sends the whole buffer** or fails, so nothing loops around it.
 - **A connection that breaks throws** a `vtr::connection_failure`, and a stream that was
   closed or shut down a `vtr::state_conflict`. Both are a `vtr::failure`, and that is a

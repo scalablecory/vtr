@@ -22,34 +22,48 @@ widens while the network is down, and closes again](examples/estimation_network.
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iostream>
+#include <string>
 #include <vtr/estimation/regression.hpp>
 
 namespace estimation = vtr::estimation;
 
+// The whole word as a number, or one that is none.
+double number(const std::string& word) {
+  char* end = nullptr;
+  const double value = std::strtod(word.c_str(), &end);
+  return *end == '\0' && std::isfinite(value) ? value : std::nan("");
+}
+
 int main(int argc, char** argv) {
-  const double gauge = argc == 2 ? std::atof(argv[1]) : 0;
-  if (!(gauge > 0)) {
-    std::puts("usage: estimation_first 10 < READINGS, for a gauge that is off by about 10");
-    return 1;
-  }
+  const double gauge = argc == 2 ? number(argv[1]) : 0;
+  if (!(gauge > 0))
+    return std::puts("usage: estimation_first 10 < READINGS, for a gauge off by about 10"), 1;
 
   estimation::weighted_line level;
-  double hour = 0;
-  for (double reading; std::scanf("%lf", &reading) == 1;)
-    level.add(hour++, reading, 1 / (gauge * gauge));
-  if (!std::feof(stdin)) {
-    std::printf("reading %.0f is no number\n", hour + 1);
-    return 1;
+  int hour = 0;
+  for (std::string word; std::cin >> word; ++hour) {
+    const double reading = number(word);
+    if (std::isnan(reading))
+      return std::printf("reading %d is no number\n", hour + 1), 1;
+    level.add(hour, reading, 1 / (gauge * gauge));
   }
-  if (hour < 3 || !(level.slope() < 0)) {
-    std::puts(hour < 3 ? "too few readings" : "it is not getting less");
-    return 1;
-  }
+  if (hour < 3)
+    return std::puts("too few readings"), 1;
+
+  // How far the readings lie from the line: about 1 for each beyond the first two, if the gauge
+  // is as good as you say.
+  const double beyond = hour - 2;
+  if (level.residual_ss() > beyond + 5 * std::sqrt(2 * beyond))
+    return std::puts("this is no straight line: was it filled, or is the gauge worse?"), 1;
+  if (!(level.slope() < 0))
+    return std::puts("it is not getting less"), 1;
 
   const double empty = -level.predict(0) / level.slope();
   const double sure = 2 * std::sqrt(level.predict_variance(empty)) / std::fabs(level.slope());
   std::printf("loses %.1f litres an hour; empty at hour %.0f, give or take %.0f\n", -level.slope(),
               empty, sure);
+  return std::fflush(stdout) == 0 ? 0 : 1;
 }
 ```
 
@@ -65,6 +79,12 @@ $ echo 604 598 607 631 | ./estimation_first 10
 it is not getting less
 $ echo 803 | ./estimation_first 10
 too few readings
+$ echo 800 700 600 500 800 700 600 | ./estimation_first 10
+this is no straight line: was it filled, or is the gauge worse?
+$ printf '803 781 770 -' | ./estimation_first 10
+reading 4 is no number
+$ ./estimation_first 1,5 < litres.txt
+usage: estimation_first 10 < READINGS, for a gauge off by about 10
 ```
 
 After six hours it hardly knows; after a day it does. While "give or take" is large beside
@@ -82,9 +102,11 @@ with a weight of its own. With a weight of one over the error squared, `predict_
 is in real units, and twice its square root holds about 19 times in 20.
 
 That holds when each reading is wrong by an amount of its own. A gauge that sticks, or
-always reads high, is off by more than this says: with errors that last some ten hours it
-held for 6 tanks in 10. And it is the error of the gauge only. Nobody can say from this
-whether the tank will be used in the same way tomorrow. Link `vtr::estimation`.
+always reads high, is off by more than this says, and `residual_ss`, by which the program
+finds out that the tank was filled in between, does not show it: with errors that last
+some ten hours it held for 6 tanks in 10. And it is the error of the gauge only. Nobody
+can say from this whether the tank will be used in the same way tomorrow. Link
+`vtr::estimation`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

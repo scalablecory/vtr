@@ -33,7 +33,25 @@ with tempfile.TemporaryDirectory() as name:
     print('# backup.key is empty')
     run('open', 'letter.txt')
 
-    # Without a word unless it goes wrong, on Linux: a file whose size is said to be 0 is locked
+    # Without a word unless it goes wrong: a box in another folder, by another path, still
+    # opens, and the key is not locked into a box that only it opens.
+    key.unlink()
+
+    def status(*arguments):
+        return subprocess.run(sys.argv[1:] + list(arguments), cwd=folder, check=False,
+                              stdout=subprocess.DEVNULL).returncode
+
+    (folder / 'note').write_bytes(b'9 o\'clock')
+    (folder / 'sub').mkdir()
+    if status('lock', './note') != 0:
+        sys.exit('it does not lock ./note')
+    (folder / 'note.locked').rename(folder / 'sub' / 'note.locked')
+    if status('open', 'sub/note') != 0 or (folder / 'sub/note').read_bytes() != b'9 o\'clock':
+        sys.exit('a box that has moved does not open')
+    if status('lock', './backup.key') == 0:
+        sys.exit('it locked its own key')
+
+    # The same, on Linux: a file whose size is said to be 0 is locked
     # with all that is in it, and a full disk (here a limit) leaves no half of a file behind.
     if pathlib.Path('/proc/version').exists() and not sys.argv[1].endswith('.exe'):
         import resource

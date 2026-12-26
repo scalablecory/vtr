@@ -1,4 +1,5 @@
 // An effect with two knobs, on a recording: audio_effect_first song.wav warm.wav 6
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <span>
@@ -27,7 +28,7 @@ struct warm {
 int main(int argc, char** argv) {
   char* end = nullptr;
   const double bass = argc == 4 ? std::strtod(argv[3], &end) : 0;
-  if (argc != 4 || end == argv[3] || *end != '\0') {
+  if (argc != 4 || end == argv[3] || *end != '\0' || !std::isfinite(bass)) {
     std::puts("usage: audio_effect_first FROM.wav TO.wav 6 (more bass, from 0 to 12 dB)");
     return 1;
   }
