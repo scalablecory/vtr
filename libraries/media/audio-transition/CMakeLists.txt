@@ -7,7 +7,8 @@ vtr_test(NAME audio_transition_switcher_test SOURCES tests/audio_transition_swit
   DEPS audio-transition)
 vtr_benchmark(NAME audio_transition_bench SOURCES benchmarks/bench.cpp DEPS audio-transition)
 vtr_example(NAME change_first SOURCES examples/change_first.cpp
-  DEPS audio-transition filter-design OUTPUT examples/change_first.out)
+  DEPS audio-transition filter-design wav OUTPUT examples/change_first.out
+  DRIVER examples/change_first.py)
 vtr_example(NAME change_picture SOURCES examples/change_picture.cpp
   DEPS audio-transition filter-design OUTPUT examples/change_picture.svg)
 vtr_example(NAME change_many SOURCES examples/change_many.cpp

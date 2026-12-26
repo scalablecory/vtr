@@ -1,5 +1,12 @@
-as it begins         -28.1 dB
-more bass            -22.2 dB
-half as strong       -26.3 dB
-off                  -34.0 dB
-in a cinema: this sound has 16 channels, and there is room for 8
+$ ./audio_effect_first song.wav warm.wav 0
+  bass -34.0 dB, voice -34.0 dB
+$ ./audio_effect_first song.wav warm.wav 6
+  bass -28.1 dB, voice -34.0 dB
+$ ./audio_effect_first song.wav warm.wav 12
+  bass -22.5 dB, voice -34.3 dB
+$ ./audio_effect_first song.wav ./song.wav 6
+./song.wav: this is the file that is being read: write to another one, and rename it then
+$ ./audio_effect_first song.wav warm.wav more
+usage: audio_effect_first FROM.wav TO.wav 6 (more bass, from 0 to 12 dB)
+$ ./audio_effect_first cinema.wav warm.wav 6
+cinema.wav: this sound has 16 channels, and there is room for 8

@@ -2805,6 +2805,11 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
+  over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
+  to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
+  tests of what uses a component. (From the self-review of the coroutine lifetimes,
+  2026-12-26.)
 - [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
   where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
   that the CMake reader does not know only when it could change the answer; and
@@ -2823,11 +2828,25 @@ Done:
 - [x] **N105.** `check.py test -p windows-clang A,B`: a test that only another preset has
   is skipped and named when others of the list exist; the option `--skip-missing` is gone.
   (From the same self-review as N104; B61, tools batch 15, 2026-12-26.)
-- [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
+- [x] **N104.** Runs an example carelessly, `tools/usage/careless.py NAME`: one that takes file
   names with none, a directory, an empty file, half a file, a missing one, and one file
-  under both names; a line for each with status, signal, and whether the input changed. When
-  the next batch of such examples comes. (From the self-review of 12l's first programs,
-  2026-12-26.)
+  under both names; a line for each with status, signal, and whether the input changed.
+  Good input comes from the example's own test. (From the self-review of 12l's first
+  programs, 2026-12-26.) Over the tree it found 8 examples that a directory ends with an
+  exception, and 6 that succeed or say nothing when a file is missing or wrong; repaired
+  but for the next line. A command line that does not succeed again in the trial's
+  directory is `untested`, not `ok`.
+  - [ ] Files that an example finds without being told their names (`crypto_backup`'s key
+        and its box) and what a driver writes into a pipe (`parse_first`) are not tried.
+  - [ ] Next for it, by what its first batch's readers found by hand: output that cannot be
+        written (`/dev/full`, a limit on a file's size); the same command twice, and after a
+        failure; the program's own and derived files (`.part`, the key) emptied, cut or a
+        directory; a pipe that is empty, cut, without its last line end, or with one line of
+        5,000 characters; words too many, `1,5`, `10x`; `./x` and another folder. (From the
+        self-review of 12l's first programs, part 2, 2026-12-26.)
+  - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`), `x509_first`,
+        `x509_crypto_document` end with an uncaught exception for a directory, and
+        `uring_disk` returns 0 after `failed: I/O failure`.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
   are checked to exist, by `tools/usage/usage.py check`, which `commit_checks.py` runs
   after a change of that file. (From the self-review of the root README, 2026-12-26; tools

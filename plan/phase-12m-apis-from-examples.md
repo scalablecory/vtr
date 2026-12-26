@@ -383,6 +383,10 @@ Each batch of 12l appends its components' items under its own heading below.
             obey, and a program that abandons one is told by name. It becomes worth its
             bytes with the first program that gives up a task that receives from one of
             these devices.
+    - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
+          memory for its sender ends the program or hangs. The patch beside the review waits
+          for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
+          an empty pool comes in.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.

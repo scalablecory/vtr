@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `web::client`, which asks a web server by its address over http and https,
   and `web::answer` (decision 0261).
+- The example `report` says so when the file of the authority cannot be read; a directory
+  ended it with an exception that nobody caught.
 - It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
 - New: `client_error::certificate_distrusted`, for a server that the system distrusts. On
   Windows its lists are looked at, and Windows is asked for an authority that is missing.

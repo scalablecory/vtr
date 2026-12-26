@@ -122,12 +122,14 @@ struct visits {
   iocp::port& port;
   desk& at;
 
+  // guide: come
   vtr::task<iocp::tcp_stream> come() {
     auto stream = co_await iocp::connect(port, at.door.local_endpoint());
     if (!stream)
       io::raise_failure(stream.error());
     co_return std::move(*stream);
   }
+  // guide: end
   vtr::task<void> until_served(int ended) {
     while (at.ended < ended)
       (void)co_await at.loop.sleep_for(vtr::time::milliseconds(1));

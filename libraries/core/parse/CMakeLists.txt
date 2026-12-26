@@ -12,13 +12,13 @@ vtr_test(NAME parse_step_test SOURCES tests/parse_step_test.cpp DEPS parse)
 vtr_fuzz(NAME parse_seam_fuzz SOURCES fuzz/seam_fuzz.cpp DEPS parse
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME parse_bench SOURCES benchmarks/parse_bench.cpp DEPS parse)
-vtr_example(NAME parse_first SOURCES examples/parse_first.cpp examples/mail_text.hpp DEPS parse
-  OUTPUT examples/parse_first.out FOOTPRINT parse)
 vtr_example(NAME parse_check SOURCES examples/parse_check.cpp DEPS parse
   OUTPUT examples/parse_check.out)
 vtr_example(NAME parse_settings SOURCES examples/parse_settings.cpp DEPS parse
   OUTPUT examples/parse_settings.out)
 if(NOT WIN32) # read(2)
+  vtr_example(NAME parse_first SOURCES examples/parse_first.cpp examples/mail_text.hpp DEPS parse
+    OUTPUT examples/parse_first.out DRIVER examples/parse_first.py FOOTPRINT parse)
   vtr_example(NAME parse_stream SOURCES examples/parse_stream.cpp DEPS parse
     OUTPUT examples/parse_stream.out DRIVER examples/parse_stream.py)
 endif()

@@ -95,6 +95,12 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - **A defect in `tls-stream`, for you, with a repair ready** (the PC lead, 2026-12-26):
+    when the default pool has no block at the moment in which a secure stream starts to send,
+    the program ends (`std::terminate`) or waits for ever; hello-web's https server by
+    reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
+    lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
+    apply it, or may the PC?** One choice in it is yours to check: reads fail too.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
