@@ -76,7 +76,9 @@ own), with one gate, repeat-count, mutation and footprint pass and one self-revi
 whole batch; never brief a single small item alone. A brief's scope is fixed when the
 worker starts: findings that land under a running worker's plan section go to a new
 worker, under another anchor, or the finished part is merged first. Two workers on one
-component: the brief says which of them gates it, and after whose merge. A request of the
+component: the brief says which of them gates it, and after whose merge. A change of one
+line in many drivers is a commit of its own, merged first; what can go away and come back
+(a card, a cable) is an item of its own, with its table of events against states. A request of the
 owner about a page's sample or picture: be sure which program it shows before the brief.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a

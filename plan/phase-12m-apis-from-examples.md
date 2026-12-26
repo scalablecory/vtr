@@ -2165,6 +2165,12 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       - Holds 3: the same calls on every block device.
       - Holds 5: no example reaches inside the library or works around a defect of it.
       - [ ] No real card, slot or stick was tried.
+      - [ ] Why `kernel_guides_note_demo`'s code grew by 45 KB with this batch, where the
+            card log's image grew by 14 KB.
+      - [ ] One type for "the medium I knew", which the drive and both file systems keep
+            each in its own way.
+      - [ ] The tree's other loops on `done()` are looked at for the fault of `exec::run`
+            (Clang's elided frame with tail calls; `bug-reports/clang/002-elided-frame-tail-call/`).
 
 - [ ] `block` ([guide](../libraries/storage/block/USAGE.md)): test a program against a power
       cut at each of its writes in three lines, and write a block in one.

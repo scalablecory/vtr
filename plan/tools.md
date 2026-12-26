@@ -2822,6 +2822,10 @@ Done:
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
   a gate needs; "a full disk" says which file was lost, stdout or one that the program
   writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
+  names and prints the README's size table, or says that the table is old; and a gate
+  says when a test is far past its usual time ("still running, usually 1 s"). (12m
+  any-drive, 2026-12-26.)
 - [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
   one sheet; and a gate's note on changed files names the exact mutation entries to run.
   (12q runner-letters, 2026-12-26.)

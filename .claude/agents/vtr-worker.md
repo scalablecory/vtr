@@ -205,7 +205,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   will use is built and checked in one of them first), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   After a change of a type, a name or a signature in a header, `tools/mutate.py --touched`
-  names the mutation entries that it broke (exit 3: it could not try them all).
+  names the mutation entries that it broke (exit 3: it could not try them all). After a
+  changed default or a new refusal of a library, grep `platforms/` and `examples/` for its
+  callers and boot their images: no component's gate does. A repair found on the way in a
+  component outside the brief gets a branch of its own when it can be merged alone.
   Gate netstack and quic each alone. `check.py gate` prints its price first and, over 20
   minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
   takes two to three times as long as priced. When no component's own code changed (a batch
