@@ -22,4 +22,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   counts, whose operation is ending, ends while the loop still works.
 - The contract suite has a case for bytes that arrive while their read is being stopped,
   and one for a read whose stop came before it.
+- `connect_error::local_name`: a name under `.local`, which this network does not ask
+  anybody for, is told apart from one that does not exist.
 - Known hazard (README): A service that never ends keeps `run` from returning.

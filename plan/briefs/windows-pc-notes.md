@@ -20,6 +20,55 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`tools/usage/careless.py` tries more, in a cage** (2026-12-26, N104): lost output (a cut
+  pipe, a full disk), extra and empty words, input in pieces; it found 55 bad runs in 37
+  examples, and the PC's are repaired. **For you**, by it: `uring_disk` returns 0 after
+  "failed: I/O failure", `http_fetch` returns 0 when its output is lost, `grid_first` leaves
+  half a picture on a full disk without a word, `tls_first` ends with an uncaught exception
+  for a directory. New in `wav`: `vtr::wav::replaces(path, from)`.
+- **First programs of seven more guides meet something real** (2026-12-26, 12l): `uri`,
+  `parse`, `charconv`, `audio-transition`, `audio-effect`, `estimation`, `iocp`. New:
+  `tools/usage/careless.py [NAME]` runs the examples that take files with no name, a
+  directory, an empty, half or missing file, and one file under both names. **For you**, by
+  it: `tls_first`, `x509_first` and `x509_crypto_document` end with an uncaught exception for a
+  directory, and `uring_disk` returns 0 after "failed: I/O failure" (N104's sub-item).
+- **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits
+  for a task destroys that task too; before, its frame could go on over freed memory.
+  hello_web +1,136 bytes of code on x86-64, 0 on AArch64. An await after `&&`, `||` or in
+  `?:` is refused by a lint check, since GCC 14 always runs it. An SD card, a USB stick, a
+  keyboard or a hub that is destroyed during its own request panics and says which it was.
+  **For you**, the same shape in your files, no caller known that meets it: `web`'s
+  `awaited_response` (`web/handler_task.hpp`) and `http`'s `finished` (`http/server.hpp`)
+  wait by a handle that outlives its waiter; in `tls-stream` a read lends the receive buffer
+  to the transport, and `~stream_state` asserts that no write runs, but not that no read does.
+  `hal/linux/uring`'s `tap_test` lists the packet contract's cases by name, so it does not run
+  the new one, `abandoned_receive`.
+- **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
+  fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` failed, and
+  so would an image that includes `pem.hpp`, `x509-crypto`'s `chain.hpp` or `tls-connect`
+  (hello-web's does not, and built). Repaired. No check had built that probe:
+  `check.py gate` and `precheck` now build it beside `freestanding_link_probe` (about 45 s
+  more on each image preset when cold, nothing when warm). **For you**: no tier builds it
+  either. The last line would, with "build-target:vtr_freestanding_probe" as one more label
+  of the test `freestanding_link_probe_qemu` in the root `CMakeLists.txt`; `ci.sh outer` has
+  no stage for an image preset at all.
+- **Gates run every test of a component, or say which they left out** (2026-12-26, tools C72,
+  C71, C73, N86, N97 to N107). 268 tests of 38 components were in no gate; all pass on
+  linux-gcc and linux-clang. A gate can take longer for it, and says by how much. A test name
+  that only another preset has is skipped and named, an unknown one fails, and an empty list
+  fails; the option `--skip-missing` is gone, since that is the default.
+  `commit_checks.py --message FILE` reads a commit's message before the commit, and compiles
+  the mutants that you changed for up to 30 s. `tools/build_diff.py` says which programs'
+  sources or guards a CMake change took away. **For you**, in `tools/ci/`: `ci/cost.py
+  estimate tcp,uri` answers "total 0 s" for a preset that does not exist; it should refuse.
+- **A network for tests** (2026-12-26, decision 0261's slice 3,
+  `libraries/net/network-testing`). `net::testing::made_up_network` is a `net::network` with
+  names, a clock, servers with bad days and a cable to pull out; `trains` is tested on it in
+  7 ms, certificates and time-outs included. In your files: `web/fetch.hpp` has a forced
+  `case` for `dns::connect_status::local_name`, and answers as before. In `simulation`, streams
+  can have a limit (`stream_config::capacity`) and run through a `sim::cable`; the default is
+  as it was. What it lacks: `exec::executor` keeps no list of its frames, so a program that
+  waits for ever ends a test program with a panic and not with an exception.
 - **More guides begin with a program that meets something real** (2026-12-26, 12l): `mdns`
   with Avahi, `linklocal` and `ip` with Linux over a TAP or TUN device, the sound libraries
   with a WAV file. `tools/netns/example_net.py` shows a session under `sudo` too. New in `ip`:
@@ -1010,6 +1059,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   Whoever has a ring and an executor of their own has the same trap: a detached coroutine
   whose read the peer has ended is resumed by `~ring`, and needs a loop that is still
   there.
+- `~system_network` panics when a stream or socket is still open with an operation under
+  way: "close it first". Without that, `~ring` waits without a limit for a coroutine that
+  reads again after each end. **Question:** should `~ring` refuse an open descriptor
+  itself? Then whoever has a ring without `net-linux` hears of it too. `uring` is yours;
+  nothing was changed there.
+- `x509::certificate_list` has authorities with a date since 2026-12-26: `certificates()`
+  leaves them out and `trusted()` has all. `x509-linux` reads no such date, so on Linux
+  nothing changes but some 3 kB of code in a program that uses `tls::connect`.
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.

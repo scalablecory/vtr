@@ -4,7 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The guide's first program, `core_example`, reads the size of the reader's own pictures.
+- The example `core_example` looks at the name of a picture's first chunk, and gives no
+  made-up size for a file that only begins like a PNG.
+- The guide's first program, `core_example`, reads the size of the reader's own pictures,
+  and asks for one when it is given none.
 - `list_errors<error>("png", {{error::not_png, "not a PNG file"}, ...})` makes the
   `error_list` without a count, and a code of the enum that it leaves out does not compile
   where one is thrown; the message names it. `intrusive_list::insert(at, element)` puts

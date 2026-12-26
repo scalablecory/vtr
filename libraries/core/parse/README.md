@@ -38,9 +38,10 @@ while (feeder.feed(piece, print) == vtr::parse::status::done)
 ```
 
 Examples: `examples/mail_text.hpp`, a parser for the text of a mail as SMTP sends it, run
-over three pieces (`examples/parse_first.cpp`), over reads into one buffer
-(`examples/parse_stream.cpp`) and over every cut (`examples/parse_check.cpp`); and lines of
-a name and a value (`examples/parse_settings.cpp`).
+over standard input as it comes (`examples/parse_first.cpp`), over one mail after another,
+each answered (`examples/parse_stream.cpp`), and over every cut
+(`examples/parse_check.cpp`); and lines of a name and a value
+(`examples/parse_settings.cpp`).
 
 Untrusted input: where a peer cuts its bytes, fuzzed by `parse_seam_fuzz`.
 Footprint gate: `parse_footprint`.

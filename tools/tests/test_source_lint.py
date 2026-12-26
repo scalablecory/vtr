@@ -704,7 +704,31 @@ class AwaitOperand(unittest.TestCase):
                                     '  co_return co_await a[0] && co_await b(c);\n'),
                          ['co_await f() then ||', 'co_await g() then ?:', 'co_await t then comma',
                           'co_await t then &&', 'co_await move() then &&',
-                          'co_await a[] then &&'])
+                          'co_await a[] then &&', '&& then co_await b()'])
+
+    def test_an_await_that_a_co_return_or_an_if_may_skip_fails(self):
+        self.assertEqual(self.items('  co_return c ? co_await a() : co_await b();\n'
+                                    '  if (x)\n    co_return x == f(y) && k(co_await a());\n'
+                                    '  co_return d ||\n      co_await a();\n'
+                                    '  if ((c ? 1 : co_await a()) == 0)\n    step();\n'),
+                         ['?: then co_await a()', '?: then co_await b()',
+                          '&& then co_await a()', '|| then co_await a()',
+                          '?: then co_await a()'])
+
+    def test_an_await_that_gcc_does_skip_passes(self):
+        self.assertEqual(self.check('  const int r = c ? co_await a() : co_await b();\n'
+                                    '  r = c ? co_await a() : 1;\n'
+                                    '  co_return co_await a(x && y, c ? d : e);\n'
+                                    '  co_return f(x && y) + co_await a();\n'
+                                    '  if (auto s = c ? co_await a() : co_await b(); s)\n'
+                                    '    step();\n'
+                                    '  if (x && co_await a())\n    step();\n'), [])
+
+    def test_an_await_as_the_range_of_a_for_fails(self):
+        self.assertEqual(self.items('  for (auto x : co_await g())\n    step();\n'
+                                    '  for (const std::byte b : (co_await g()).bytes())\n'
+                                    '    step();\n'),
+                         ['for: co_await g()', 'for: co_await g()'])
 
     def test_a_statement_over_several_lines_fails_at_the_await(self):
         self.assertEqual([line for line, _, _ in self.check('  ok =\n      co_await a(x) &&\n'
@@ -747,7 +771,7 @@ class AwaitOperand(unittest.TestCase):
         self.assertEqual(self.check('  while (co_await g(a && b))\n    step();\n'
                                     '  while (x && y)\n    co_await g();\n'
                                     '  for (int i = 0; i < n && !e; ++i)\n    co_await g();\n'
-                                    '  for (auto x : co_await g())\n    step();\n'
+                                    '  for (std::byte x : f(y))\n    co_await g();\n'
                                     '  for (co_await g(); i < n && !e; ++i)\n    step();\n'
                                     '  while (run([&]() { co_await g(); }) && x)\n'
                                     '    step();\n'), [])

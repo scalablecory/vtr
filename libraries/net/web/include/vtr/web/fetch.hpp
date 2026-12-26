@@ -214,6 +214,7 @@ private:
     case dns::connect_status::connected:
       break;
     case dns::connect_status::name_not_found:
+    case dns::connect_status::local_name:
       return fetch_status::name_not_found;
     case dns::connect_status::resolver_timeout:
       return fetch_status::resolver_timeout;

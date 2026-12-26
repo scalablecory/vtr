@@ -291,6 +291,33 @@ class TestRegistration(unittest.TestCase):
         # What names no test of the preset needs no reading of it.
         self.assertEqual(check()[0], 0)
 
+    def test_a_condition_on_a_variable_the_reader_does_not_know_is_named(self):
+        Path(self.root, 'CMakePresets.json').write_text(json.dumps({'configurePresets': [
+            {'name': p, 'cacheVariables': {'CMAKE_CXX_COMPILER': c}}
+            for p, c in (('linux-gcc', '/usr/bin/g++-14'), ('linux-clang', 'clang++-20'))]}))
+        Path(self.root, 'CMakeLists.txt').write_text(
+            'if(WIN32 OR OURS)\n  add_test(NAME w COMMAND w)\nendif()\n'
+            'if("${CMAKE_CXX_COMPILER_ID}" STREQUAL "Clang")\n  add_test(NAME c COMMAND c)\n'
+            'endif()\nif(@)\n  add_test(NAME v COMMAND v)\nendif()\nadd_test(NAME t COMMAND t)\n')
+        text = Path(self.root, 'CMakeLists.txt').read_text()
+
+        def problems(test, condition, preset='linux-gcc'):
+            Path(self.root, 'CMakeLists.txt').write_text(text.replace('@', condition))
+            e = {k: v for k, v in entry(test=test, preset=preset).items() if k != 'cmd'}
+            return spec.spec_problems('s.json', [e], self.root, spec.ctest_tables(self.root))
+        self.assertEqual(problems('c', 'OURS', 'linux-clang'), [])  # it knows the compiler's
+        for condition, name in (('CMAKE_CXX_COMPILER_VERSION VERSION_LESS 15',
+                                 'CMAKE_CXX_COMPILER_VERSION'),
+                                ('"${CMAKE_SIZEOF_VOID_P}" EQUAL 4', 'CMAKE_SIZEOF_VOID_P'),
+                                ('DEFINED MSVC', 'MSVC')):
+            with self.subTest(condition):
+                p, = problems('gone', condition)
+                self.assertIn('does not know %s, and took it for empty in if(%s): ' % (
+                    name, condition), p)
+                self.assertEqual(problems('t', condition), [])  # found: no word of it
+        # What is empty in a configure too, and a variable of the tree's own, are no guess.
+        self.assertNotIn('does not know', problems('gone', 'OURS')[0])
+
     def test_a_cmd_entry_is_not_looked_up(self):
         p = spec.spec_problems('s.json', [entry(test='gone')], self.root, self.tables.get)
         self.assertEqual(p, [])

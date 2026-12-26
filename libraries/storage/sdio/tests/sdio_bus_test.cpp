@@ -4,7 +4,11 @@
 // sdio_fault_test.cpp.
 #include "bus_fixture.hpp"
 
+#include <vtr/testing/panics.hpp>
+
 #include <algorithm>
+#include <cstdlib>
+#include <memory>
 
 using namespace vtr;
 using enum sdio::addressing;
@@ -407,6 +411,24 @@ TEST_CASE("a canceled transfer stops between two commands, with its lease as it 
     CHECK_EQ(transfers(f.host).size(), 1u);
     CHECK_EQ(f.bus().stats().aborts, 0u);
     CHECK_EQ(f.bus().stats().bytes_read + f.bus().stats().bytes_written, 511u * 128u);
+  }
+}
+
+TEST_CASE("destroying a bus panics while a command runs or an interrupt is waited for") {
+  for (const bool interrupt : {false, true}) {
+    fixture f;
+    fixture::started<std::uint8_t> s;
+    const auto [aborted, text] = vtr::testing::panics_with([&] {
+      auto waiting = fixture::settle(
+          interrupt ? f.bus().wait_interrupt(0b10) : f.bus().read_common(sdio::cccr::vendor), s);
+      waiting.handle().resume();
+      if (interrupt)
+        f.go(time::seconds(1)); // its commands are over: it waits for the card
+      std::destroy_at(&f.ex_bus);
+      std::_Exit(0);
+    });
+    CHECK(aborted);
+    CHECK(text.contains("sdio: a bus was destroyed while an operation ran"));
   }
 }
 

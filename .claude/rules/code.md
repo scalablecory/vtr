@@ -72,8 +72,12 @@ Advice, but for the bullets that name their check.
   local first:
   `const bool shaken = co_await handshake_ended(ts); if (shaken && conn.alpn() == "h2")`.
   That includes `co_await (c ? x : y)`: call a plain function that returns the chosen
-  operation and await its result. An `if` whose last operand is the await is correct
-  (`research/gcc-coawait-operands.md`). Ratcheted (`await-operand`).
+  operation and await its result. An `if` whose last operand is the await is correct; a
+  `co_return` whose last operand is the await is not, nor a `?:` with one inside an `if`:
+  GCC awaits it always (`research/gcc-coawait-operands.md`). Ratcheted (`await-operand`).
+- No `co_await` as the range of a `for`: what the task holds lives as long as the loop on
+  Linux, and ends before it on Windows. Bind the result first. Ratcheted
+  (`await-operand`).
 - Sequence, window and counter arithmetic is checked at the limit of its type (clamp
   cwnd; wrap sequence numbers through the comparison helpers).
 - No argument of a call reads a state that another argument of the same call changes: their
@@ -82,7 +86,9 @@ Advice, but for the bullets that name their check.
   can still wait (a task, a detached coroutine), on what (a closed stream, an open one, a
   time), and what ends each. For each call of the user's code: what runs already when it
   throws? For each member destroyed: who can still be woken, and what do they need? For each
-  loop in a destructor: what ends it if a resumed coroutine starts anew?
+  loop in a destructor: what ends it if a resumed coroutine starts anew? And for each thing
+  whose address a device, a list or a callback holds: a row for each object that it lies in,
+  with what happens when that object goes first.
 - A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).

@@ -16,11 +16,10 @@ the runs below are what a test measured in the files.
 
 <!-- example: examples/band_first.cpp -->
 ```cpp
-// Turns down the one note of a recording that booms, wherever it is too loud:
+// Turns down the one note of a recording that booms, wherever it is too loud, and writes 16 bits:
 // band_first song.wav better.wav 73
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
 #include <vtr/wav/file.hpp>
@@ -34,7 +33,13 @@ int main(int argc, char** argv) {
     std::puts("usage: band_first FROM.wav TO.wav 73 (the note, in Hz: 73 is a bass's low D)");
     return 1;
   }
-  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none)) {
+  char* rest = nullptr;
+  const audio::hertz note{std::strtod(argv[3], &rest)};
+  if (*rest != '\0') { // "73,5"
+    std::printf("%s: not a number\n", argv[3]);
+    return 1;
+  }
+  if (wav::replaces(argv[2], argv[1])) {
     std::printf("%s: %s\n", argv[2], describe(wav::file_error::same_file));
     return 1;
   }
@@ -45,7 +50,6 @@ int main(int argc, char** argv) {
   }
 
   // Of what the note has above -24 dB, a tenth stays.
-  const audio::hertz note{std::atof(argv[3])};
   const auto held =
       audio::apply(*song, audio::hold_back(note, {.q = 1.5, .threshold = -24_dB, .ratio = 10}));
   if (!held) {
@@ -81,7 +85,7 @@ better.wav: 3.0 seconds
 $ ./band_first song.wav ./song.wav 73
 ./song.wav: this is the file that is being read: write to another one, and rename it then
 $ ./band_first song.wav better.wav D
-D Hz: the held band has a setting that is out of its range
+D: not a number
 ```
 
 The bass that boomed is 17.7 dB down, and the guitar and the voice lost no more than a

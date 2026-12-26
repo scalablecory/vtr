@@ -4,6 +4,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -14,12 +15,12 @@
 namespace dt = vtr::devicetree;
 
 // `address` is the boot loader's pointer. No tree is larger than 2 MiB, the limit of Linux
-// on 64-bit Arm, and that much can be read there.
-void describe_board(const std::byte* address, dt::memory image) {
+// on 64-bit Arm, and that much can be read there. false: it says why there is no board.
+bool describe_board(const std::byte* address, dt::memory image) {
   const auto tree = dt::blob::at(address, 2 << 20);
   if (!tree) {
     std::println("  {}", describe(tree.error()));
-    return;
+    return false;
   }
   std::println("  model    {}", tree->root().text("model"));
 
@@ -37,18 +38,30 @@ void describe_board(const std::byte* address, dt::memory image) {
   const auto free = tree->usable_memory({{image, tree->where()}});
   if (!free) {
     std::println("  {}", describe(free.error()));
-    return;
+    return false;
   }
   for (const dt::memory piece : *free)
     std::println("  free     {:#x} to {:#x}", piece.address, piece.end());
+  return true;
 }
 
 int main(int argc, char** argv) {
+  if (argc < 2)
+    std::println("usage: devicetree_board FILE.dtb...");
+  bool good = argc > 1;
   for (const std::filesystem::path path : std::span(argv, argv + argc).subspan(1)) {
     std::vector<char> memory(2 << 20); // the tree, and whatever follows it
-    std::ifstream(path, std::ios::binary).read(memory.data(), std::ssize(memory));
+    std::ifstream file(path, std::ios::binary);
+    file.read(memory.data(), std::ssize(memory));
     std::println("{}", path.filename().string());
-    describe_board(reinterpret_cast<const std::byte*>(memory.data()),
-                   {.address = 0x8'0000, .size = 0x20'0000}); // where the program would lie
+    if (file.gcount() == 0) {
+      std::println("  cannot be read, or is empty");
+      good = false;
+    } else if (!describe_board(reinterpret_cast<const std::byte*>(memory.data()),
+                               {.address = 0x8'0000, .size = 0x20'0000})) // where the program lies
+      good = false;
   }
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
+  return good ? 0 : 1;
 }

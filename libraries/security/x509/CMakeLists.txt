@@ -4,7 +4,8 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 # No crypto dependency: signatures are checked through a caller's verifier (decision 0045).
 vtr_library(NAME x509 KIND portable DEPS core SOURCES src/der.cpp src/der_writer.cpp
-  src/certificate.cpp src/hostname.cpp src/issue.cpp src/path.cpp src/pem.cpp)
+  src/certificate.cpp src/distrust_list.cpp src/hostname.cpp src/issue.cpp src/path.cpp
+  src/pem.cpp)
 
 # The tests verify real signatures with the project's verifier (x509-crypto, on
 # vtr::crypto; only the tests depend on it) and cross-check each with OpenSSL's libcrypto
@@ -20,7 +21,7 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     find_library(VTR_X509_LIBCRYPTO NAMES libcrypto.so.3 crypto)
   endif()
 endif()
-foreach(t der der_writer certificate hostname issue path pem limbo)
+foreach(t der der_writer certificate hostname issue path pem limbo distrust)
   # The newer files carry the component's prefix (check_release's test-files rule); the
   # older ones are held by its ratchet until renamed.
   set(source tests/x509_${t}_test.cpp)
@@ -38,6 +39,23 @@ foreach(t der der_writer certificate hostname issue path pem limbo)
     endif()
   endif()
 endforeach()
+# What must not compile: tests/x509_distrust_refused.cpp.
+if(TARGET x509_distrust_test)
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_distrust_refused.rsp)
+  file(GENERATE OUTPUT ${refused_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:x509_distrust_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2)
+    add_test(NAME x509_distrust_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_distrust_refused.cpp)
+    set_tests_properties(x509_distrust_refused_${n} PROPERTIES TIMEOUT 60 LABELS
+      "build-nothing;compiler-contract:${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_distrust_refused.cpp")
+    if(NOT n EQUAL 0)
+      set_tests_properties(x509_distrust_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "whom its system distrusts")
+    endif()
+  endforeach()
+endif()
 vtr_fuzz(NAME x509_parse_fuzz SOURCES fuzz/parse_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/parse)
 vtr_fuzz(NAME x509_path_fuzz SOURCES fuzz/path_fuzz.cpp DEPS x509
@@ -46,6 +64,8 @@ vtr_fuzz(NAME x509_write_fuzz SOURCES fuzz/write_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/write)
 vtr_fuzz(NAME x509_pem_fuzz SOURCES fuzz/pem_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/pem)
+vtr_fuzz(NAME x509_distrust_fuzz SOURCES fuzz/distrust_fuzz.cpp DEPS x509
+  CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/distrust)
 vtr_benchmark(NAME x509_bench SOURCES benchmarks/x509_bench.cpp DEPS x509)
 vtr_example(NAME x509_first SOURCES examples/x509_first.cpp DEPS x509
   OUTPUT examples/x509_first.out DRIVER examples/x509_first.py FOOTPRINT x509)

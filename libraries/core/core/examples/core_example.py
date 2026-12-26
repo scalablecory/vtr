@@ -26,9 +26,12 @@ with folder():
     pathlib.Path('cat.png').write_bytes(png(4032, 3024))
     pathlib.Path('half.png').write_bytes(png(4032, 3024)[:20])
     pathlib.Path('notes.txt').write_text('Milk, eggs, and a birthday present for Ada.\n')
+    # A phone's own kind of PNG begins with another chunk, and the size is behind it.
+    pathlib.Path('phone.png').write_bytes(png(8, 8)[:8] + struct.pack('>I', 4) + b'CgBI' +
+                                          bytes(8) + png(8, 8)[8:])
     show('./core_example cat.png notes.txt half.png cta.png')
     # For a script: 0 when each picture has its size, and not when one has none.
-    for name in ('cat.png', 'notes.txt', 'cta.png'):
+    for name in ('cat.png', 'notes.txt', 'cta.png', 'phone.png'):
         status = subprocess.run(COMMAND + [name], stdout=subprocess.DEVNULL).returncode
         if (status == 0) != (name == 'cat.png'):
             sys.exit('%s: exit status %d' % (name, status))

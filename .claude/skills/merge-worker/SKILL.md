@@ -165,7 +165,8 @@ confirmed to produce that output. A brief asking a test to show a failure path c
 line that handles that failure today, so it does not ask for what the design forbids (a
 refused frame panics). After a merge that changes the dashboard's page, its scripts or
 `/`, run `tools/screenshots/screenshots.py --unlocked` (about 5 minutes) before pushing. A
-measured input is named by its benchmark. A brief offering a fallback asks the worker to
+measured input is named by its benchmark. A commit to try a tool on is the one that has the
+fault, not the merge that brought it. A brief offering a fallback asks the worker to
 size every part before starting the first. A sweep brief leaves out items whose plan text
 gives a cost over the tier. A flaky-test brief asks for the failed run's console (from a
 transcript or saved log) and a deterministic reproduction, not a pass count. Before
@@ -200,7 +201,9 @@ names an image that has the shape it describes. A size target names
 require symbols. A size expectation states its basis, or asks only for the bytes and the
 largest symbols (code that run-time paths reach links into every server, cold or not). A
 "no larger" promise names the change it excludes or the bytes it accepts (a catch every
-spawning server needs adds code to each). A batch holds one design item at most: a
+spawning server needs adds code to each). A brief that changes a primitive everybody uses
+(`coro`, `core`, `executor`) says which numbers decide and from which value on the worker
+comes back. A batch holds one design item at most: a
 footprint win-back or a new mechanism (multishot accept) beside a large rewrite is its own
 batch. A brief never asks for a commit's own id inside a file that commit changes: ask for
 the commit's subject. A brief names only tools that exist (`ls tools/`), and for a missing

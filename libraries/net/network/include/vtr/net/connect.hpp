@@ -33,20 +33,24 @@ enum class connect_error : std::uint8_t {
   names_failed,   // the name servers could not say, or none is set
   nobody_answers, // every address refused, or took too long
   no_memory,      // this machine has no socket or buffer left: out_of_space
+  local_name,     // a name under .local, which nobody here answers and no name server is asked for
 };
 
-constexpr error_list<connect_error, 5> errors_of(connect_error) noexcept {
+constexpr error_list<connect_error, 6> errors_of(connect_error) noexcept {
   using enum connect_error;
   return {"connect",
           {{no_such_name, "there is no such name"},
            {names_silent, "no name server answered"},
            {names_failed, "the name servers could not say, or none is set"},
            {nobody_answers, "nobody answers there"},
-           {no_memory, "this machine has no socket or memory left for a connection"}}};
+           {no_memory, "this machine has no socket or memory left for a connection"},
+           {local_name, "names under .local are found on the local network, by mDNS, which was "
+                        "not asked"}}};
 }
 constexpr errc to_errc(connect_error code) noexcept {
   switch (code) {
   case connect_error::no_such_name:
+  case connect_error::local_name:
     return errc::not_found;
   case connect_error::names_silent:
     return errc::timed_out;
@@ -76,6 +80,8 @@ constexpr connect_error why(dns::connect_status ended) noexcept {
   switch (ended) {
   case dns::connect_status::name_not_found:
     return connect_error::no_such_name;
+  case dns::connect_status::local_name:
+    return connect_error::local_name;
   case dns::connect_status::resolver_timeout:
     return connect_error::names_silent;
   case dns::connect_status::resolver_failure:
@@ -116,7 +122,8 @@ task<T> never_stopped(task<std::optional<T>> work) {
 // A connection to `host`, looked up by `names`, at `port`. `host` is read until the task has
 // ended. Without a time limit of its own: io::within gives one. With a token the task gives a
 // std::optional, empty when it was stopped.
-// Throws: connection_failure (no_such_name, names_silent, names_failed, nobody_answers) and
+// Throws: connection_failure (no_such_name, local_name, names_silent, names_failed,
+// nobody_answers) and
 // out_of_space (no_memory), all connect_error; what `names` throws.
 template <network Network, class Names>
 task<std::optional<typename Network::stream_type>>

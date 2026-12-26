@@ -31,7 +31,9 @@ API: `vtr/audio_effect/effect.hpp` (all of it, and `VTR_AUDIO_EFFECT`),
 (`wave_format`, `read_wave_format`, `float32_format`). For a library that brings effects into
 a system: `vtr/audio_effect/host.hpp` (`host::table`, `host::the_effect`).
 
-Examples: `examples/audio_effect_first.cpp`, `examples/audio_effect_by_name.cpp`.
+Examples: `examples/audio_effect_first.cpp` (a recording made warmer),
+`examples/audio_effect_turn.cpp` (one thread plays, another turns),
+`examples/audio_effect_by_name.cpp` (knobs by their names).
 
 Untrusted input: `audio_effect_fuzz` (the bytes of a WAVEFORMATEX, stored settings of any
 value, and samples of any value)

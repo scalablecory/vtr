@@ -20,7 +20,7 @@ vtr_test(NAME uri_resolve_test SOURCES tests/uri_resolve_test.cpp DEPS uri)
 vtr_fuzz(NAME uri_fuzz SOURCES fuzz/uri_fuzz.cpp DEPS uri CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus)
 vtr_benchmark(NAME uri_bench SOURCES benchmarks/uri_bench.cpp DEPS uri)
 vtr_example(NAME uri_first SOURCES examples/uri_first.cpp DEPS uri
-  OUTPUT examples/uri_first.out)
+  OUTPUT examples/uri_first.out DRIVER examples/uri_first.py)
 vtr_example(NAME uri_links SOURCES examples/uri_links.cpp DEPS uri
   OUTPUT examples/uri_links.out)
 vtr_example(NAME uri_login SOURCES examples/uri_login.cpp DEPS uri

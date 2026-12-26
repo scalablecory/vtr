@@ -1,8 +1,9 @@
 // Connects to a server by name and prints the line with which it greets:
 // dns_banner HOST PORT [SECONDS]. Mail, SSH and FTP servers speak first.
 #include <array>
+#include <charconv>
+#include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <span>
@@ -22,7 +23,7 @@ namespace {
 
 // guide: banner
 vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buffer_pool& buffers,
-                            const char* host, std::uint16_t port, int seconds) {
+                            const char* host, std::uint16_t port, int seconds, bool& greeted) {
   io::cancel_source stop;
   vtr::exec::executor::deadline limit(loop, stop, loop.now() + vtr::time::seconds(seconds));
 
@@ -53,17 +54,27 @@ vtr::task<void> show_banner(auto& connector, vtr::exec::executor& loop, vtr::buf
   const std::string line(text.substr(0, text.find_first_of("\r\n")));
   if (!line.empty())
     std::printf("it says: %s\n", line.c_str());
-  if (cut && !text.contains('\n'))
+  greeted = text.contains('\n');
+  if (cut && !greeted)
     std::printf("no whole line: %s\n", cut);
 }
 // guide: end
 
 } // namespace
 
+// The whole word as a number from 1 to `most`, or 0.
+int number(std::string_view word, int most) {
+  int value = 0;
+  const auto [end, wrong] = std::from_chars(word.data(), word.data() + word.size(), value);
+  return wrong == std::errc() && end == word.data() + word.size() && value > 0 && value <= most
+             ? value
+             : 0;
+}
+
 int main(int argc, char** argv) {
-  const int port = argc == 3 || argc == 4 ? std::atoi(argv[2]) : 0;
-  const int seconds = argc == 4 ? std::atoi(argv[3]) : 10;
-  if (port < 1 || port > 65535 || seconds < 1) {
+  const int port = argc == 3 || argc == 4 ? number(argv[2], 65535) : 0;
+  const int seconds = argc == 4 ? number(argv[3], 86400) : 10;
+  if (port == 0 || seconds == 0) {
     std::puts("usage: dns_banner HOST PORT [SECONDS]");
     return 2;
   }
@@ -94,8 +105,12 @@ int main(int argc, char** argv) {
   resolver.set_servers(std::span(servers).first(count));
   dns::connector connector(resolver, streams, loop);
   // guide: end
-  vtr::exec::run(
-      loop,
-      show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port), seconds),
-      ring);
+  bool greeted = false;
+  vtr::exec::run(loop,
+                 show_banner(connector, loop, buffers, argv[1], static_cast<std::uint16_t>(port),
+                             seconds, greeted),
+                 ring);
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
+  return greeted ? 0 : 1;
 }

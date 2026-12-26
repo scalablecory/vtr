@@ -336,6 +336,10 @@ class Estimate(unittest.TestCase):
                 'estimate: 20 min 01 s to 20 min 01 s for 4 steps, and release a, never timed '
                 'here; over the 20 minutes of the end of a batch: give it fewer components a '
                 'call')
+            # The time of half the steps or fewer is not the gate's.
+            self.assertEqual(
+                gate.estimate_line(['deps', 'lint', 'release a', 'tests p a']),
+                'estimate: none, 2 of 4 steps were never timed here: release a, tests p a')
 
 
 class Gate(gate_fakes.Alone):
@@ -452,6 +456,30 @@ class Gate(gate_fakes.Alone):
         self.assertNotIn('[note] windows', self.gate(same=[[]], only='release,lint')[1])
 
 
+class WindowsAfterAGate(Repository):
+    """windows_note over the record that class Memory writes: a fake for either hides that the two
+    disagree about whose a file is."""
+
+    def test_a_pass_that_a_gate_has_just_kept_is_one(self):
+        self.write('platforms/host/include/h.hpp', 'int h;\n')  # a header set's, no component's
+        where = {'root': self.root, 'components': [('a', A, None, None), ('b', B, None, None)]}
+        with patch.object(gate, 'ROOT', where['root']), \
+                patch.object(gate.gate_checks, 'ROOT', where['root']), \
+                patch.object(gate_record, 'in_ci', return_value=False), \
+                patch.object(gate.gate_checks, 'absent_here', return_value=False), \
+                patch.object(gate.cmake_tests, 'test_dirs', return_value={'a_test': A}), \
+                patch.object(gate.check, 'components', return_value=where['components']), \
+                patch.object(gate.registry, 'header_sets', return_value=['h']), \
+                patch.object(gate.registry, 'header_set',
+                             side_effect={'h': ('platforms/host', 'b')}.get):
+            memory = gate.Memory({'a': [('tests', 'windows-clang')]}, {'a': A}, False)
+            self.assertIn('code: a;', gate.gate_checks.windows_note({'a': A}))
+            memory.keep('a', {'tests windows-clang': (self.build, ['a_test'], ['a_test'])})
+            self.assertIsNone(gate.gate_checks.windows_note({'a': A}))
+            self.write(A + '/tests/a_test.cpp', 'int changed;\n')
+            self.assertIn('code: a;', gate.gate_checks.windows_note({'a': A}))
+
+
 class Windows(unittest.TestCase):
     """gate_checks.windows_note, with the tests that windows-clang registers and the passes
     given."""
@@ -466,7 +494,7 @@ class Windows(unittest.TestCase):
                 patch.object(gate.cmake_tests, 'test_dirs', return_value={
                     'a_test': 'libraries/x/a', 'b_test': 'libraries/x/b/tests'}), \
                 patch.object(gate.gate_record, 'Tree'), \
-                patch.object(gate.check, 'components', return_value=[]), \
+                patch.object(gate, 'owners', return_value={}), \
                 patch.object(gate.gate_record, 'passed', side_effect=was):
             return gate.gate_checks.windows_note({'a': 'libraries/x/a', 'b': 'libraries/x/b',
                                                   'bb': 'libraries/x/bb'})

@@ -167,10 +167,12 @@ def compile_command(unit, db, out):
 
 class Pool:
     """The compilers of a pass, at most `jobs` at once, on threads. `scratch` is a directory
-    for what they write; `side` says whether a mutant can be shown to one alone (shown.py)."""
+    for what they write; `side` says whether a mutant can be shown to one alone (shown.py). None
+    runs after `until`, on time.monotonic's clock: one that does, or would start then, counts as
+    timed out."""
 
-    def __init__(self, scratch, jobs=JOBS):
-        self.scratch, self.count = scratch, 0
+    def __init__(self, scratch, jobs=JOBS, until=float('inf')):
+        self.scratch, self.count, self.until = scratch, 0, until
         self.side = shown.works(scratch)
         self.threads = concurrent.futures.ThreadPoolExecutor(jobs)
 
@@ -195,11 +197,10 @@ class Pool:
             cmd = shown.command(path, mutant, cmd)
         return self.threads.submit(self.run, cmd, unit['directory'], out)
 
-    @staticmethod
-    def run(cmd, cwd, out):
+    def run(self, cmd, cwd, out):
         began = time.monotonic()
         try:
-            p = contain.run(cmd, COMPILE_LIMIT, cwd=cwd)
+            p = contain.run(cmd, min(COMPILE_LIMIT, self.until - began), cwd=cwd)
         except subprocess.TimeoutExpired:
             p = None
         for path in (out + '.o', out + '.d'):

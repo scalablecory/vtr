@@ -32,6 +32,13 @@ other side is a stranger to a client too.
 - Is each number in the documents the bound of the whole, or of one step?
 - Where does each secret lie after its last use?
 - Is a name compared in the same form in which it is used?
+- What is on a list of blocked things: in how many other forms does it still work?
+
+Where a system or another program already decides the same question (which certificates to
+trust, which cards to take), its verdict is the measure. Settle each rule by an experiment
+against it before the code, over a grid of the cases and not only those one thinks of; and
+ship the program that compares both answers over a real machine's data. It has to be able to
+show a difference: plant one.
 
 ## Requirements, deviations and evidence
 

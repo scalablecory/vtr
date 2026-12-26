@@ -185,11 +185,66 @@ A chain's `set_strength` is something else: it mixes the plain sound in. Half th
 of `red` is not `orange`, since its hill gets lower without sliding back up. To have less
 bass, turn `bass`.
 
+## Let the knob move with each blow
+
+A bass that stands still gets a little dull. `moving`, in `<vtr/contour/moving.hpp>`, is
+the same effect with a third knob, `movement`: the bass knob turns itself further with
+each blow of a drum or a bass, and comes back.
+
+<!-- example: examples/contour_movement.cpp#chain -->
+```cpp
+namespace contour = vtr::contour;
+const contour::moving rings{.bass = 0.8, .movement = 1};
+vtr::audio::chain sound{vtr::audio::mono(rate),
+                        vtr::audio::gain(-contour::room_for_any_movement(rings)), rings};
+```
+
+- **1, as it rings:** the blow starts where `bass` stands, and what rings after it gets
+  deeper.
+- **-1, as it hits:** the blow itself is deepest, and then it closes up.
+- **0:** the knob stands still, and the sound is that of `enhancer` to the last bit.
+
+All between is possible, and it turns like the others while the music plays:
+
+<!-- example: examples/contour_movement.cpp#turn -->
+```cpp
+if (!sound.set(contour::moving{.bass = 0.8, .movement = -1})) // as it hits
+  return 1;
+```
+
+Where the bass knob is after a blow of a drum, with `bass` at 0.8, and the room for it:
+
+<!-- output: examples/contour_movement.out -->
+```text
+after a blow   50 ms  100 ms  200 ms  300 ms  400 ms
+ 1.0            0.80    0.87    1.17    1.46    1.50
+ 0.5            0.80    0.83    0.99    1.13    1.15
+ 0.0            0.80    0.80    0.80    0.80    0.80
+-0.5            1.12    1.12    0.88    0.80    0.80
+-1.0            1.45    1.43    0.97    0.80    0.80
+
+room           yellow  orange  red
+still             8.6    12.0  14.9
+half, rings      14.3    16.5  17.3
+half, hits       14.8    17.0  17.8
+any movement     18.6    19.5  19.5
+```
+
+**Which room?** `room(setting)` is for a setting that stays. When somebody turns
+`movement` while they listen, take `room_for_any_movement`: the voices then stay as loud
+wherever it stands, and only the bass is compared.
+
+`orange` or less moves the most. At `red` the knob is near its end already: 30 Hz gets 2.5
+dB more there, 5.2 with `orange` and 8.2 with `yellow`. Without bass nothing moves.
+
+A program that draws the curve while the music plays runs the filter itself, a
+`movement_filter`, and asks for its `place()`; `moved_to` makes the curve of it.
+
 ## Hold the bass back when it is loud
 
-Contour does the same to soft music and to loud. When the bass of a loud song is too much,
-a [`hold_back`](../audio-dynamics/USAGE.md) behind the enhancer turns it down while it is
-loud, or two: one for the deep bass and one for the body above it.
+`enhancer` does the same to soft music and to loud. When the bass of a loud song is too
+much, a [`hold_back`](../audio-dynamics/USAGE.md) behind the enhancer turns it down while
+it is loud, or two: one for the deep bass and one for the body above it.
 
 <!-- example: examples/contour_two.cpp#two -->
 ```cpp

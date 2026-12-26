@@ -9,8 +9,8 @@ call, with no array to size first.
 They need no operating system and no heap. That is why they exist: without an operating
 system GCC's `<charconv>` does not compile, not even for whole numbers.
 
-On Linux the standard library's are as fast for some numbers, about twice as fast for
-others, and up to eight times for a text built to be slow ([both
+On Linux the standard library's functions are as fast as these for some numbers, take
+about half the time for others, and an eighth for a text built to be slow ([all
 measured](README.md#benchmarks)). Where that matters, use `std::to_chars` and
 `std::from_chars`, and compare the returned `ptr` with the end of your text. For reading
 alone there is also fast_float, headers with no heap; it writes no numbers.
@@ -19,36 +19,59 @@ alone there is also fast_float, headers with no heap; it writes no numbers.
 
 <!-- example: examples/charconv_first.cpp -->
 ```cpp
-// Adds up what people typed into a form, and says what was wrong with the rest.
+// Adds up what somebody typed, and says what was wrong with the rest: charconv_first 12.50 7
+#include <cmath>
 #include <cstdio>
+#include <span>
 #include <vtr/charconv/floating.hpp>
 
 namespace cc = vtr::charconv;
 
-int main() {
+int main(int argc, char** argv) {
+  if (argc < 2)
+    return std::fputs("usage: charconv_first NUMBER...\n", stderr), 1;
   double sum = 0;
-  for (const char* typed : {"12.50", "7", ".25", "3,20", "12x", "", "1e999"})
-    if (const auto amount = cc::to_double(typed))
+  bool good = true;
+  for (const char* typed : std::span(argv, argc).subspan(1))
+    if (const auto amount = cc::to_double(typed)) {
       sum += *amount;
-    else
-      std::printf("\"%s\": %s\n", typed, cc::describe(amount.error()));
+    } else {
+      std::fprintf(stderr, "\"%s\": %s\n", typed, cc::describe(amount.error()));
+      good = false;
+    }
+  if (!std::isfinite(sum)) // each was a number, and all of them together are too much
+    return std::fputs("the sum is out of range\n", stderr), 1;
   std::printf("sum: %s\n", cc::fixed(sum, 2).c_str());
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the sum cannot be written"), 1;
+  return good ? 0 : 1;
 }
 ```
 
 <!-- output: examples/charconv_first.out -->
 ```text
+$ ./charconv_first 12.50 7 .25
+sum: 19.75
+$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999 > sum.txt
 "3,20": invalid number
 "12x": invalid number
 "": invalid number
 "1e999": number out of range
+$ cat sum.txt
 sum: 19.75
+$ ./charconv_first 1e308 1e308
+the sum is out of range
 ```
 
 `to_double` returns a `std::expected`: the number, or why there is none. `describe` has a
 text for each of the two reasons. `to_double` takes `-3.5`, `.25`, `5.` and `1.5e-3`, with
-a point and never a comma. `fixed(sum, 2)` is the number with two digits after the point.
-Link `vtr::charconv`.
+a point and never a comma. Two numbers that are in range can have a sum that is not, so
+the program asks `std::isfinite` before it shows one. `fixed(sum, 2)` is the number with
+two digits after the point, up to 1e17. A `double` holds about 15 digits: count money in
+cents, as whole numbers. Link `vtr::charconv`.
+
+The program adds up what it can, and ends with status 1 when it left something out. What
+it left out goes to standard error, so that `$(...)` in a script gets the sum alone.
 
 In a longer text, such as `12.5 kg`, find the end of the number yourself and give the
 function that part: `to_double(typed.substr(0, typed.find(' ')))` for a

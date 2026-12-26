@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `fetch` knows `dns::connect_status::local_name`, and answers it as a name that was not
+  found, as before.
+- Usage guide unchanged: a page that fetches gets the same answer for such a name.
 - Changed: a reported get (a fetcher with a `fetch_hook`) gives its connect its own
   operation as a `web::cause`, when the connector takes one (`dns::connector`'s context,
   which goes to its lookups), so a host's log draws the get's lookups under it. A get

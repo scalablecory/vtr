@@ -19,8 +19,11 @@ from tidy_profiles import absent_here  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
-# The presets of the link probe that `precheck` builds: the ones that fail most, for their
-# sizes differ.
+# The two targets that a README's "freestanding" may rest on (check-release/probe_checks.py),
+# built in one call: the first compiles templates for an image's profile, the second links every
+# compiled library.
+PROBES = ('vtr_freestanding_probe', 'freestanding_link_probe')
+# The presets of them that `precheck` builds: the ones that fail most, for their sizes differ.
 PROBE_32_BIT = ('qemu-cortex-m', 'qemu-riscv32')
 WINDOWS = 'windows-clang'
 
@@ -34,7 +37,7 @@ def windows_note(dirs):
         return None
     try:
         there = set(cmake_tests.test_dirs(WINDOWS, ROOT).values())
-        tree = gate_record.Tree(ROOT, {n: d for n, d, _, _ in check.components()})
+        tree = gate_record.Tree(ROOT, gate.owners())
     except (cmake_tests.Unsupported, proven.Unreadable, OSError, ValueError, KeyError,
             IndexError):
         return None
@@ -183,5 +186,5 @@ def prechecks(names, dirs, base, fix, probe):
             'precheck release', [sys.executable, 'tools/check-release/check_release.py',
                                  'build/linux-gcc', '--only'] + checked))
     for preset in PROBE_32_BIT if probe else ():
-        step('link probe ' + preset, check.build(preset, ['freestanding_link_probe']))
+        step('link probe ' + preset, check.build(preset, list(PROBES)))
     return failed

@@ -77,32 +77,33 @@ stack) go together.
           from the same sources. The concept says, and the contract suite tests on each
           system, that bytes already received win over a cancel that comes after the read
           began.
-      - [ ] A name under `.local` that no resolver here answers reads "there is no such
-            name", on both systems: `dns::connector` folds `status::local_name` into
-            `name_not_found`. Wanted: a status of its own there and in the errors of
-            `network`, `tls-connect` and `web-client`, with a text that says that such
-            names are found on the link.
+      - [x] A name under `.local` that no resolver here answers has a status of its own in
+            `dns::connector` and in the errors of `network`, `tls-connect` and
+            `web-client`, with a text that says that such names are found on the link.
       - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
-            Windows itself trusts, those whose authority is not in the store yet, and
-            trust some that it distrusts. Next after the merge, before anything else of
-            0261, in this order (the lead, 2026-12-26); what is known is under the
-            `x509-windows` item.
-        - [ ] Every certificate of a verified path, the server's too, is looked up in
+            Windows itself trusts, those whose authority it would have to fetch. What
+            Windows distrusts is refused, and it is asked for the others. Next after the
+            merge, before anything else of 0261, in this order (the lead, 2026-12-26);
+            what is known is under the `x509-windows` item.
+        - [x] Every certificate of a verified path, the server's too, is looked up in
               Windows' lists of distrusted ones, without a request. A kind of hash that we
               do not know is a failure and never passed over. Its parser is fuzzed, and
               the vectors are of a list of our own making.
-        - [ ] The missing authority (the lead, 2026-12-26): where our verifier says
+        - [x] The missing authority (the lead, 2026-12-26): where our verifier says
               `unknown_issuer`, Windows is asked once with `CertGetCertificateChain`, AIA,
               revocation and requests off, inside the handshake's step, and our verifier
               runs again with the root it names. Only a status of 0 and one simple chain
-              to a self-signed end count, and a root that no list names; at most 16 are
-              kept. It costs up to some 60 ms of the loop's thread at a program's first
-              unknown root. The guide says so, and that Windows then adds the root to its
-              own list, as for every program that asks.
+              to a self-signed end count, and a root that no list names. None is kept
+              (0242 item 15): a program with an old list pays about 1 ms for each such
+              connection. It costs up to some 60 ms of the loop's thread at a program's
+              first unknown root. The guide says so, and that Windows then adds the root
+              to its own list, as for every program that asks.
         - [ ] A root that Windows knows only over the network stays refused: asking for it
               would send a request to Microsoft from inside that call.
-    - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
-          a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
+    - [x] A server that misbehaves on demand in `net::testing` (a list of steps: these
+          bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
+      - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
+            network UDP reaches this machine alone.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
           limit.
@@ -154,10 +155,21 @@ stack) go together.
           the chain, with its dates still checked.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
-    - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
-          own (`libraries/net/net-config-testing/`, the PC's).
-    - [ ] Slice 3: its web server and the bad days of one: an expired certificate, silence
-          in the middle of an answer, a connection that is cut. In web-client's testing/.
+    - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
+          up, with names, a clock, a date, a cable and an authority of its own
+          (`libraries/net/network-testing/`). It passes the contract suite of the systems'
+          networks. The office stays for programs on the native stack.
+      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [ ] A program that waits for what never comes ends the whole test program, and the
+            tests after it do not run. An exception needs a way to destroy tasks that
+            wait: `exec::executor` keeps no list of the frames that it spawned, and
+            `exec::task_scope` and `sync`'s lists panic when they go with a waiter.
+      - [ ] First numbers of `network_testing_bench`, on a quiet machine.
+    - [x] Slice 3: its web server and the bad days of one (`web::testing::server`): an
+          expired certificate, silence in the middle of an answer, a connection that is
+          cut.
+      - [ ] A server over TLS that plays steps and is no web server:
+            `libraries/security/tls-connect/examples/lamp_app_test.cpp` keeps its own.
   - [ ] F. The time by name (record, "F. The right time, by name"): what the `ntp` item
         asks for as `client.query(name)` and `disciplined_clock`, and 12i's A1 as one NTP
         part for both native hosts. Under it:
@@ -199,8 +211,9 @@ stack) go together.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
-      decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
-      one line.
+      decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
+      - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
+        wanted that Windows is asked for the authority that is missing (slice 2 above).
       - "Keeping an https connection for the next request." breaks 3: wanted that it is
         kept, as a plain one is (B above).
       - [ ] Keep the connection of an answer without a body: the workaround in
@@ -210,8 +223,6 @@ stack) go together.
         told as `cut_off` today. It needs a read beside the write, which `http::client`
         does not have.
       - "Bodies that are sent in pieces." breaks 4: wanted `web.post(address, file)`.
-      - `out.set_region(0, static_cast<std::uint32_t>(text.size()));` breaks 4: wanted
-        `web::testing::server says(net, "open");` (slice 3 above).
       - "HTTP/2, proxies, cookies, compressed answers," breaks 4: wanted a `text()` that
         unpacks an answer from a service that compresses whether asked or not.
       - Holds 1: a page is one call with its address, and a client is one line.
@@ -320,41 +331,60 @@ Each batch of 12l appends its components' items under its own heading below.
         (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
         is called, and a hidden "current" allocator would be a load for every coroutine of
         every program.
-  - [ ] A started task that its owner can give up: a coroutine type of its own, by a
-        worker of its own. What was tried first is given up (2026-12-26):
-        `vtr::start_owned(task)` for any `vtr::task` that waits for callbacks alone, which
-        found out by a walk over the task's frames, and a count, whether all its waits can
-        be let go. A fresh reader broke it with programs. A task that another one awaits
-        by reference outlives the owner, and a later answer jumps into a freed frame; two
-        errors can cancel in the count. An owner with static lifetime panics at a normal
-        exit, since the table of callbacks goes first. A destructor that answers a
-        sibling, or a move assignment from within one, breaks the giving up. A wait begun
-        through `open_scope` is not seen, a task with an over-aligned result is refused
-        wrongly, and each answer looks through the thread's past peak of callbacks (98 us
-        after 10,000). Try first: a coroutine type for work that waits for callbacks
-        alone. Its promise's `await_transform` takes a `vtr::callback`, another task of
-        that type by value (so that a frame owns its children), and a join of those;
-        anything else does not compile. Giving it up is then the destruction of one frame,
-        with no walk, count or cost for others. Its limit: it cannot await an ordinary
-        `vtr::task`, for which there is `exec::with_scope`. Whoever takes it checks first
-        that the code of a page or a game is well served by it.
-  - [ ] A task that is destroyed while it waits for one that somebody else owns leaves its
-        frame's address in that one, which goes on with it at its end: a jump through a
-        freed frame (seen on GCC: it ends the program). It takes
-        `co_await std::move(other)` with `other` outside the frame, and somebody who
-        destroys the waiting task's handle:
-        `task<void> outer(task<void>& other) { co_await std::move(other); }`, resumed by
-        hand, destroyed, and then `other` is resumed to its end. `detached.hpp` says what
-        to keep to. A `task::awaiter` whose destructor takes the address back would cost
-        every await a store, so measure that before choosing it.
+  - [ ] A started task that its owner can give up. What was tried first is given up
+        (2026-12-26): `vtr::start_owned(task)` for any `vtr::task` that waits for
+        callbacks alone, which found out by a walk over the task's frames, and a count,
+        whether all its waits can be let go. A fresh reader broke it with programs. A task
+        that another one awaits by reference outlives the owner, and a later answer jumps
+        into a freed frame; two errors can cancel in the count. An owner with static
+        lifetime panics at a normal exit, since the table of callbacks goes first. A
+        destructor that answers a sibling, or a move assignment from within one, breaks
+        the giving up. A wait begun through `open_scope` is not seen, a task with an
+        over-aligned result is refused wrongly, and each answer looks through the thread's
+        past peak of callbacks (98 us after 10,000). No coroutine type of its own either:
+        once an await takes its task (below), a `vtr::task` that waits for callbacks is
+        given up by destroying it, so a second type would only forbid what already works.
+        Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
+        as the owner, and need nothing else but a start.
+    - [ ] That start, `vtr::start_in(showing_, show(product), report)` or a better name,
+          for tasks that wait for `vtr::callback`s. It has to let a page open the next one
+          from inside its own run or its failure handler, which frees the frame that runs:
+          a prototype does, by marking the run while a callback's answer lasts. Its limit:
+          a task resumed by anything else is not marked. The conditions are the lead's of
+          2026-12-26: free for images and for programs without it, one thread, and both
+          programs in the guide.
+  - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
+        it: `co_await` takes the task by value (`coro_lifetime_test`).
+    - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
+          the frame that waits, and awaited there, still goes on when that frame is
+          destroyed. The last three cannot be taken by value, since their tasks hold their
+          address; `task_awaiter` could, but has to be an awaiter itself, as the I/O
+          concepts ask. `detached.hpp` says so. No caller in the tree does it.
   - [ ] Awaiters that do not let go when the frame that waits is destroyed: the operation
         ends later and resumes a freed frame. None bites while a program lets its tasks
         run to their end; each does once a task is given up during that wait. Found by
         reading:
-    - [ ] `usb`: `transfer_awaiter` (`usb/host.hpp`) and `ecm_device::receive_awaiter`
-          (`usb/cdc_ecm.hpp`), whose transfer itself, with its buffer, lies in the frame;
-          the same in `lan95xx`'s `device::receive_awaiter` (`lan95xx/lan95xx.hpp`).
-    - [ ] `sd`: `request_awaiter` (`sd/sd.hpp`), given up during a request to the card.
+    - [x] `usb`, `lan95xx` and `sd` panic by name when a coroutine is destroyed during its
+          transfer or request, since the controller has its address, and so does an owner
+          of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
+          device and a LAN95xx.
+      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
+            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
+            `reset()` between two looks at the port. A counter of their own would, for a
+            word in each object.
+      - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
+            kept until the device is done with it. `ecm_device` and `lan95xx::device`
+            panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
+            built: the transfer, its halt clear and its cancel link move from the frame
+            into the device, about 35 lines more and 70 touched in each driver, before
+            tests. Each device grows by about 400 bytes, and each frame that receives
+            shrinks by as much. A second receive at a time would be refused, as in the
+            other drivers; now it is queued. A frame that the cancel no longer stops is
+            best dropped: kept, its buffer could outlive its pool.
+    - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
+          memory for its sender ends the program or hangs. The patch beside the review waits
+          for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
+          an empty pool comes in.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.
@@ -1444,6 +1474,9 @@ and is not changed, so nothing that is new here is used by an image yet.
       network around a connection comes with it. Target example: `examples/tcp_page.cpp`
       with the server that it runs, `examples/page_server.hpp`. Open is only what the
       release check holds.
+      - [ ] `tcp_web` serves one visitor at a time: one who connects and says nothing
+        keeps the others out for 20 s, and a request with bare LF line ends gets no answer
+        (tried, 2026-12-26).
       - [x] `tcp::testing::line`, which the tests' `harness` is made of (2026-12-24).
       - [x] `open_active(secret, me, peer, now)` and `open_passive` with the same, by
         `make_first_numbers` (2026-12-24).
@@ -1579,6 +1612,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `mdns_browse_test`). Of the responder only the hook `heard` is new.
       - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
         would take turns.
+      - [ ] `mdns_first`, and `linklocal_first` with it, live on without a word when their
+        device is deleted (`ip link del tap0`; tried, 2026-12-26). Wanted: the program
+        ends and says so.
       - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
@@ -1690,6 +1726,17 @@ and is not changed, so nothing that is new here is used by an image yet.
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
+      - [ ] A secret kept in a file by a program without a network. `crypto_backup` and
+            `x509_device` each have sixty lines for it (`load`, `make`, `others_can_read`,
+            `save`), and each was wrong once: a key that everybody could read for a
+            moment, a half key after a full disk. Wanted: the key read, or made and kept,
+            in one call. `vtr/net/secret_file.hpp` has the types of a network's
+            `read_secret` and `write_secret`; for these two it would need to be reachable
+            as functions that take a path and no network; a way to make a file that must
+            not be there yet, since a key that took another's place opens nothing that the
+            other has locked; the rights looked at after the file is made and before the
+            secret goes in, as a stick with FAT has none; and "not known" beside yes and
+            no, for a system that does not tell.
       - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
         the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
@@ -1988,9 +2035,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       lift's log on one chip, with no checksum, padding or erase in sight.
       - [x] Settings are `vtr::kept`'s: the guide has no store of its own any more.
       - `class black_box {` breaks 4: wanted `kept::log<entry> box(flash, {.name = "rides"});`.
-      - `vtr::task<bool> blank() {` breaks 4: wanted that `kept::log` owns its erase units, by
-        a name, as `kept::value` does. The log takes the whole chip today, and cannot tell
-        somebody else's data from a first entry that the power broke off.
+      - `vtr::task<void> create() {` breaks 4: wanted that `kept::log` owns its erase
+        units, by a name, as `kept::value` does. The log takes the whole chip today.
       - `std::vector<std::byte> memory(step());` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
@@ -2747,6 +2793,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
             sink of the program's; `from_bytes` and `to_bytes`.
       - [x] The reader takes a length of 0xFFFFFFFF and a last pad byte that is missing.
       - [x] Its errors have a text each.
+      - [ ] A recorder that was switched off can leave a header that says 0 bytes of
+            sound, with all of it behind. `open` takes that for an empty file:
+            `filter_hum` writes 0.0 seconds and ends with 0 (tried, 2026-12-26). Wanted:
+            read to the end when the file's own size is 0 too, as with 0xFFFFFFFF, and an
+            error or a flag when `data` says 0 and bytes follow.
       - The plan had a loop over the file's blocks; `each_block` is a call in its place,
         since a file that is cut off ends a loop as a whole one does.
       - Held by the release check: `tests/test.cpp`.
@@ -3204,9 +3255,9 @@ does not follow. Not `color`, `theme` and `text-grid`.
 - [ ] `x509-windows` ([guide](../hal/windows/x509-windows/USAGE.md)): Windows is asked for
       the authority that is missing. New with batch 6 (0242 item 15).
       Target example: examples/x509_windows_first.cpp as it is; only its answer gets truer.
-      - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
-        an authority that it trusts and does not have yet. A decision first: it asks
-        Microsoft's server, so it blocks, and tells it something.
+      - "A good server can be unknown here" breaks 4: `tls::connect` has Windows look for
+        the missing authority on this computer. Wanted: also one that it has to fetch. A
+        decision first: it asks Microsoft's server, so it blocks, and tells it something.
         - What is known (Microsoft's pages on `CertGetCertificateChain` and
           `CERT_CHAIN_PARA`, read 2026-12-26; nothing was tried). vtr calls no such
           function: `system_anchors()` lists two stores, with no flag to set, and checks
@@ -3231,13 +3282,19 @@ does not follow. Not `color`, `theme` and `text-grid`.
           resource. It took 55.9 ms the first time, about 1 ms after that, and 15.7 ms in
           a new process. The root is then in the machine's AuthRoot. An issuer that nobody
           has gave 0x00010000, left the store as it was, and later cost 0.07 ms.
-      - "Microsoft's own list of distrusted certificates is not read" breaks 4 (found
-        2026-12-26): on the machine looked at the store Disallowed was empty, while
-        `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate
-        of a chain is looked up in both, before it is trusted. Not tried: which hashes the
-        list's entries are.
-      - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
-        wanted that date beside the certificate, and `verify_chain` that heeds it.
+      - Microsoft's own list of distrusted certificates is read (2026-12-26). Its entries
+        of 16 bytes are the MD5 of the public key's bits, the longer ones the hash of the
+        signed part in the signature's own algorithm.
+      - [x] A defect (found 2026-12-26, by comparing 66 roots of one PC with what Windows
+            says of each): the end of an authority's trust was read also where its mark is
+            empty, so two that Windows trusts for servers were left out and not counted.
+            And the date beside an authority, from which on Windows does not trust new
+            certificates of its, was ignored: five that were in the list have one for
+            servers. Both mended in one commit; `x509_windows_compare` now finds no
+            difference on that PC.
+      - [ ] `x509-linux` does not read the dates that Mozilla has beside some authorities
+            (its distrust-after), which the usual bundle of PEM does not carry. The list
+            can hold them (`certificate_list::add` with a date).
       - "Not reviewed for production use" breaks 4: as for `crypto`.
       - Holds 1: one call without options.
       - Holds 2: its failure is an exception with a sentence, and never an empty list.

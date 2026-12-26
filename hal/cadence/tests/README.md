@@ -18,7 +18,7 @@ event, a character arriving just after the drain left pending, not stranded.
 
 - init's register programming, the data bus width, a configured MAC, priority queues
   parked (none, one, seven), every init failure with its buffers and mappings given back;
-- the four packet contract cases, rings of 2 and 8 wrapped in both directions, the padded
+- the packet contract's cases, rings of 2 and 8 wrapped in both directions, the padded
   short frame, a full ring that stops the device and the restart (frames in order), no
   restart while the device holds buffers;
 - forged write-backs (zero length, past the buffer, start without end, continuation, end

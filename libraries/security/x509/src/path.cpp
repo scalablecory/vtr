@@ -408,21 +408,29 @@ result<void> check_validity(const certificate& c, der::seconds now) {
   return {};
 }
 
-result<void> check_leaf(const search_input& in) {
-  const certificate& leaf = in.peer[0];
-  if (auto r = check_validity(leaf, in.now); !r)
+} // namespace
+
+} // namespace detail
+
+result<void> check_leaf(const certificate& leaf, der::seconds now,
+                        const reference_identity& identity, const verify_options& options) {
+  if (auto r = detail::check_validity(leaf, now); !r)
     return r;
-  const std::uint16_t required = in.options->leaf_key_usage;
+  const std::uint16_t required = options.leaf_key_usage;
   if (leaf.has_key_usage && (leaf.key_usage & required) != required)
     return std::unexpected(error::key_usage);
-  if (leaf.has_eku && (leaf.eku & purpose_flag(in.options->purpose)) == 0)
+  if (leaf.has_eku && (leaf.eku & detail::purpose_flag(options.purpose)) == 0)
     return std::unexpected(error::extended_key_usage);
   if (!leaf.self_issued() && !leaf.has_authority_key_id)
     return std::unexpected(error::bad_extension);
   if (leaf.key.algorithm == key_algorithm::unsupported)
     return std::unexpected(error::unsupported_public_key);
-  return match_host(leaf, *in.identity);
+  return match_host(leaf, identity);
 }
+
+namespace detail {
+
+namespace {
 
 class search {
 public:
@@ -610,7 +618,7 @@ private:
 result<void> verify(const search_input& in, std::span<std::uint8_t> path, std::size_t& length,
                     std::size_t& anchor) {
   length = 0;
-  if (auto r = check_leaf(in); !r)
+  if (auto r = check_leaf(in.peer[0], in.now, *in.identity, *in.options); !r)
     return r;
   search s{in, path};
   return s.run(length, anchor);

@@ -27,18 +27,20 @@ the Co-Authored-By line of --trailer or of the variable MERGE_TRAILER. It refuse
 is in conflict, holds a conflict marker or has changes that were not added, and without such a
 line.
 
-`tests` turns each changed component into the word that `check.py test --like` takes, so that
-the tests of its users that carry its name run too, and prints the commands, a line for each
-word on each preset that has such a test. A component whose own tests do not all hold its name,
-or whose name is in more than MANY tests of others, is given by --component-set. `--words A,B`
-takes these in place of the components. An application (examples/, platforms/) is tested on one
-preset, linux-asan, without its long tests: `ci.sh outer` has it on linux-gcc, and a note gives the
-commands of the rest; `-p` runs all of its tests on the presets named. Tests that a gate passed on
-these files, in any worktree of this repository, are left out ([gated]): tools/gate_record.py
-compares the content of all that they were built from, tools/ and every CMake file included, the
-build options and the machine. So it finds them mostly for a branch merged onto the very main that
-its worker had merged. --again leaves nothing out, nor does a run of a word that failed on this
-code before.
+`tests` turns each changed component into the word that `check.py test --like` takes, so that the
+tests of its users that carry its name run too, and prints the commands, a line for each word on
+each preset that has such a test. A component whose own tests do not all hold its name, or whose
+name is in more than MANY tests of others, is given by --component-set; its own are
+tools/own_tests.py's, an image's test in the root CMakeLists.txt among them. A line names the
+presets without any of these tests; a run of no test at all, or of none on a preset given by `-p`,
+ends with 2. `--words A,B` takes these in place of the components. An application (examples/,
+platforms/) is tested on one preset, linux-asan, without its long tests: `ci.sh outer` has it on
+linux-gcc, and a note gives the commands of the rest; `-p` runs all of its tests on the presets
+named. Tests that a gate passed on these files, in any worktree of this repository, are left out
+([gated]): tools/gate_record.py compares the content of all that they were built from, tools/ and
+every CMake file included, the build options and the machine. So it finds them mostly for a branch
+merged onto the very main that its worker had merged. --again leaves nothing out, nor does a run of
+a word that failed on this code before.
 
 With --run it runs them: word after word on a preset, each with -j tests at a time, the presets
 side by side, all under `nice`. It first says how long each preset will take, by the times that its

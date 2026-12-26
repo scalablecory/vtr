@@ -15,6 +15,12 @@ int main(int argc, char** argv) {
     std::puts("usage: filter_hum FROM.wav TO.wav 50 (or 60, in America)");
     return 1;
   }
+  char* rest = nullptr;
+  const double mains = std::strtod(argv[3], &rest);
+  if (*rest != '\0') { // "50Hz"
+    std::printf("%s: not a number\n", argv[3]);
+    return 1;
+  }
   auto talk = vtr::wav::open(argv[1]);
   if (!talk) {
     std::printf("%s: %s\n", argv[1], describe(talk.error()));
@@ -24,7 +30,7 @@ int main(int argc, char** argv) {
   // A hum is the pitch of the mains and its multiples: 50, 100, 150 and 200 Hz.
   std::array<filter::section_coefficients, 4> notches;
   for (int i = 0; i < 4; ++i) {
-    const double pitch = std::atof(argv[3]) * (i + 1);
+    const double pitch = mains * (i + 1);
     const auto notch = vtr::filter_design::notch(talk->rate(), {.hz = pitch, .q = pitch / 5});
     if (!notch) {
       std::printf("%g Hz: %s\n", pitch, describe(notch.error()));

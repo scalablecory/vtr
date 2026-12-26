@@ -100,8 +100,8 @@ tools/check.py lint --fix                         # clang-format, then clang-tid
 tools/check.py test <name>_test                  # linux-gcc, debug
 tools/check.py test -p linux-clang <name>_test   # optimized: catches HALO and UB-dependent tests
 tools/check.py test -p linux-asan <name>_test
-tools/check.py build -p kvm-x86_64 freestanding_link_probe   # portable and driver kinds
-tools/check.py build -p qemu-aarch64 freestanding_link_probe # the same on AArch64
+tools/check.py build -p kvm-x86_64 vtr_freestanding_probe,freestanding_link_probe   # portable and driver kinds
+tools/check.py build -p qemu-aarch64 vtr_freestanding_probe,freestanding_link_probe # the same on AArch64
 tools/ci.sh deps
 tools/check.py gate <name> --only standalone      # builds the library on its own
 tools/check-release/check_release.py build/linux-gcc --only <name>   # what ci.sh release checks

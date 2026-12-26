@@ -1,7 +1,9 @@
 // usb::sockets and usb::stick over the simulated controller, which has one root port: the contract
 // (vtr/usb/testing/sockets.hpp), a hub of USB 3, one hub too many, a port that somebody else has
 // enabled, and the words for a socket and a device.
+#include <algorithm>
 #include <array>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <string>
@@ -68,7 +70,8 @@ std::uint64_t frames_held() {
   return s.allocations + s.large - s.frees - s.large_frees;
 }
 
-TEST_CASE("usb sockets: a hub that waits holds five frames, and none once it is pulled out") {
+TEST_CASE("usb sockets: a hub that waits holds four frames, at most five while it is asked, and "
+          "none once it is pulled out") {
   bed b;
   socket_case x(b);
   x.start();
@@ -77,8 +80,16 @@ TEST_CASE("usb sockets: a hub that waits holds five frames, and none once it is 
   b.plug(0, x.hub);
   x.go(2000);
   REQUIRE(x.usb.hubs() == 1);
-  // Its task and that one's starter, and the watcher's run(), watch() and read_changes().
-  CHECK_EQ(frames_held() - idle, 5u);
+  // Its task and that one's starter, the watcher's run() and watch(), and read_changes() while
+  // the hub is asked, which Clang puts into watch()'s frame. The simulated hub answers at once;
+  // the watch then waits a period.
+  std::uint64_t least = ~std::uint64_t{0}, most = 0;
+  x.go(time::milliseconds(2000), [&] {
+    least = std::min(least, frames_held() - idle);
+    most = std::max(most, frames_held() - idle);
+  });
+  CHECK_EQ(least, 4u);
+  CHECK(most <= 5u);
   b.unplug(0);
   x.go(1000);
   CHECK_EQ(x.usb.hubs(), 0u);
@@ -247,6 +258,27 @@ struct failed_read {
     CHECK(hook.done);
   }
 };
+
+TEST_CASE("usb stick: destroying a stick panics while a request of it runs") {
+  bed b;
+  socket_case x(b);
+  x.hub.plug(1, &x.one);
+  x.start();
+  b.plug(0, x.hub);
+  x.go(1500);
+  CHECK(usb::testing::detail::find_now(x).has_value());
+  const auto [aborted, text] = testing::panics_with([&] {
+    const auto read = [](socket_case& of) -> task<void> {
+      (void)co_await of.disk.read_blocks(0, 1, of.bed->buffer());
+    };
+    auto reading = read(x);
+    reading.handle().resume();
+    std::destroy_at(&x.disk);
+    std::_Exit(0);
+  });
+  CHECK(aborted);
+  CHECK(text.contains("usb: a stick was destroyed while a request ran"));
+}
 
 TEST_CASE("usb stick: a request that failed just before the pull was seen says not_connected") {
   const failed_read pulled(0, true);

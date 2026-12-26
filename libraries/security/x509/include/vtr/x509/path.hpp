@@ -26,6 +26,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -61,6 +62,13 @@ struct verified_path {
   std::array<std::uint8_t, N> peer_index{}; // the path, leaf (index 0) first
   std::size_t anchor = 0;                   // index of the anchor in the store
 };
+
+// A signature_verifier that also knows certificates which are refused whoever signed them.
+template <class V>
+concept distrusting_verifier =
+    signature_verifier<V> && requires(V& verifier, const certificate& cert) {
+      { verifier.distrusts(cert) } -> std::same_as<bool>;
+    };
 
 namespace detail {
 
@@ -101,6 +109,13 @@ struct search_input {
 [[nodiscard]] result<void> check_name_constraints(const certificate& ca,
                                                   const certificate& subject);
 
+// The checks of the peer's own certificate that no other certificate can change, which
+// verify_chain makes first: its dates, its usages, its key and its name. When these are good
+// and verify_chain fails, the failure is about the path, and another anchor may mend it.
+[[nodiscard]] result<void> check_leaf(const certificate& leaf, der::seconds now,
+                                      const reference_identity& identity,
+                                      const verify_options& options = {});
+
 // Validates `peer_chain` (DER certificates, the leaf first, as TLS sends them) against
 // `anchors` (parsed with parse_trust_anchor) at `now` (seconds since the Unix epoch, UTC)
 // for `identity`. Up to MaxPeerCerts certificates (more is too_many_certificates). The leaf
@@ -109,6 +124,12 @@ struct search_input {
 // (unknown_issuer when no issuer was found at all). With an error, `*out_failed_at` is the
 // number of the peer's certificate that it is about, from 0, or peer_chain.size() when it is
 // about an anchor.
+//
+// A `verifier` that is a distrusting_verifier is asked about each certificate of the peer. A
+// path holds none that it distrusts, and another path is taken when there is one. When there
+// is none, and the names lead from the leaf to a distrusted one, the error is `distrusted` and
+// about the nearest such certificate, whatever else is wrong above the leaf. The anchors are
+// the caller's to choose: it is not asked about them.
 template <std::size_t MaxPeerCerts = 8, signature_verifier V>
 [[nodiscard]] result<verified_path<MaxPeerCerts>>
 verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anchors,
@@ -123,6 +144,7 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     return std::unexpected(error::too_many_certificates);
   std::array<certificate, MaxPeerCerts> certs;
   std::array<bool, MaxPeerCerts> usable{};
+  [[maybe_unused]] std::array<bool, MaxPeerCerts> distrusted{};
   for (std::size_t i = 0; i < peer_chain.size(); ++i) {
     auto c = parse(peer_chain[i], options.limits);
     if (!c) {
@@ -132,6 +154,12 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
     }
     certs[i] = *c;
     usable[i] = true;
+    if constexpr (distrusting_verifier<V>) {
+      distrusted[i] = verifier.distrusts(certs[i]);
+      if (distrusted[0])
+        return std::unexpected(error::distrusted);
+      usable[i] = !distrusted[i];
+    }
   }
   verified_path<MaxPeerCerts> out;
   const detail::search_input in{
@@ -145,6 +173,29 @@ verify_chain(std::span<const bytes> peer_chain, std::span<const certificate> anc
   if (auto r = detail::verify(in, out.peer_index, out.length, out.anchor); !r) {
     if (out_failed_at != nullptr)
       *out_failed_at = out.length;
+    if constexpr (distrusting_verifier<V>) {
+      // Is a distrusted one in the way? By the names alone, nearest first: `queue` holds the
+      // certificates that they lead to.
+      if (!check_leaf(certs[0], now, identity, options))
+        return std::unexpected(r.error());
+      std::array<std::size_t, MaxPeerCerts> queue{};
+      std::array<bool, MaxPeerCerts> queued{true};
+      std::size_t end = 1;
+      for (std::size_t next = 0; next < end; ++next) {
+        for (std::size_t i = 1; i < peer_chain.size(); ++i) {
+          if (queued[i] || !(usable[i] || distrusted[i]) ||
+              !der::equal(certs[queue[next]].issuer, certs[i].subject))
+            continue;
+          if (distrusted[i]) {
+            if (out_failed_at != nullptr)
+              *out_failed_at = i;
+            return std::unexpected(error::distrusted);
+          }
+          queued[i] = true;
+          queue[end++] = i;
+        }
+      }
+    }
     return std::unexpected(r.error());
   }
   return out;

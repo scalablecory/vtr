@@ -62,8 +62,8 @@ packets.
   Windows server refuses too, and is reached by asking again. Give the connection a limit.
 - **A good https server can be refused**, as from nobody that is trusted, although a
   browser on the same machine opens it. `authorities()` has only the authorities that
-  Windows has loaded so far, and Windows loads others when its own check needs them
-  (`x509-windows`).
+  Windows has loaded so far. `tls::connect` asks Windows for another, but not for one that
+  Windows would have to fetch from Microsoft (`x509-windows`).
 - **Windows' firewall asks about a listener that others can reach.** The person at the screen
   sees a question; one on `::1` or 127.0.0.1 has none.
 
@@ -82,9 +82,9 @@ packets.
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; no IPv6, no sockets and another program's layer
   (**by injection only**). Mutations: `tests/mutations.json`.
-- `net_windows_guide_test_runs` and `net_windows_guide_cost_runs`: two programs of
-  `net-linux`'s guide, from the same sources; the second gives the sizes on Windows
-  (`tests/guide_cost.out`).
+- `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
+  `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
+  the last gives the sizes on Windows (`tests/guide_cost.out`).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
   refusal from another computer.

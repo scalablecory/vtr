@@ -33,11 +33,13 @@ The addresses of the names on the command line:
 namespace dns = vtr::dns;
 namespace io = vtr::io;
 
-vtr::task<void> look_up(dns::system_resolver& resolver, std::span<char*> names) {
+vtr::task<void> look_up(dns::system_resolver& resolver, std::span<char*> names, bool& all_found) {
   for (const std::string_view name : names) {
     const auto found = co_await resolver.resolve(name, dns::family::ipv4, vtr::time::seconds(4));
-    if (found.code != dns::status::ok)
+    if (found.code != dns::status::ok) {
       std::printf("%s: %s\n", name.data(), describe(found.code));
+      all_found = false;
+    }
     const std::string whole(found.full_name()); // shop.example.com for shop
     for (std::size_t i = 0; i < found.count; ++i)
       std::printf("%s has address %s\n", whole.c_str(), io::text(found.v4(i)).c_str());
@@ -53,7 +55,11 @@ int main(int argc, char** argv) try {
   vtr::random::system_source chance;
 
   dns::system_resolver resolver(ring, loop, chance);
-  vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1)), ring);
+  bool all_found = argc > 1;
+  vtr::exec::run(loop, look_up(resolver, std::span(argv, argc).subspan(1), all_found), ring);
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the addresses cannot be written"), 1;
+  return all_found ? 0 : 1;
 } catch (const vtr::failure& e) { // a file that cannot be read, or no sockets
   return std::puts(e.what()), 1;
 }

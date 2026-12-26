@@ -24,6 +24,7 @@ class ScriptBuildTargets(unittest.TestCase):
         args = argparse.Namespace(preset='linux-asan', test=','.join(infos), filter=None)
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
@@ -71,6 +72,7 @@ class ScriptBuildTargets(unittest.TestCase):
         info = (['/usr/bin/g++-14', 'x.cpp'], {'LABELS': 'm1;build-nothing'})
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', return_value=info), \
                 patch.object(check.subprocess, 'run') as run, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
@@ -255,10 +257,12 @@ class GateSeveral(gate_fakes.Alone):
         # The release check of each is precheck's, once for all.
         self.assertEqual([l for l in labels if l.startswith('release')], [])
         self.assertIn('standalone configure tcp', labels)
-        probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
-        # One per freestanding preset that precheck left, not one per component.
-        self.assertEqual(len(probes), 3)
-        self.assertIn('no ctest tests built under vtr/tcp', out)
+        # One call for both probes per freestanding preset that precheck left, not one per
+        # component, and none for one probe alone.
+        self.assertEqual([c.args for c in build.call_args_list if 'probe' in str(c.args[1])],
+                         [(p, ['vtr_freestanding_probe', 'freestanding_link_probe']) for p in
+                          ('kvm-x86_64', 'qemu-aarch64', 'qemu-aarch64-kernel')])
+        self.assertIn('[FAIL] gate linux-gcc tcp: it has no test there', out)
 
     def test_a_verdict_per_component_and_one_failure_fails_all(self):
         result, _, _, _, out = self.run_gate('core,tcp', {'core': True, 'tcp': False})
@@ -280,8 +284,7 @@ class GateSeveral(gate_fakes.Alone):
     def test_no_probe_without_a_portable_component(self):
         result, _, _, build, out = self.run_gate('m1', {'m1': True})
         self.assertEqual(result, 0, out)
-        self.assertFalse([c for c in build.call_args_list
-                          if c.args[1] == ['freestanding_link_probe']])
+        self.assertFalse([c for c in build.call_args_list if 'probe' in str(c.args[1])])
         self.assertIn('[skip] freestanding link probe', out)
 
 

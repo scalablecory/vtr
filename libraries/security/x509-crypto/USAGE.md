@@ -66,8 +66,7 @@ int main(int argc, char** argv) try {
   // a certificate was withdrawn.
   const x509::certificate_list trusted = x509::system_anchors(); // read once, at the start
   const auto now = floor<seconds>(system_clock::now());
-  const auto answer =
-      vtr::x509_crypto::verify_chain_for(argv[1], sent->encoded(), trusted.certificates(), now);
+  const auto answer = vtr::x509_crypto::verify_chain_for(argv[1], sent->encoded(), trusted, now);
   if (!answer) { // which one, counted as the server sent them, and why
     std::println("{}: certificate {}: {}", argv[1], answer.error().at + 1,
                  x509::to_string(answer.error().why));
@@ -110,6 +109,14 @@ gives the same kind of list.
   TLS it is your task.
 - **It does not ask whether a certificate was withdrawn.** One whose key was stolen
   yesterday is good here until it expires.
+- **It asks nobody for an authority.** It reads what you give it and nothing else. On
+  Windows a list can lack one that Windows would find:
+  [`tls::connect`](../tls-connect/USAGE.md#on-windows) asks for that.
+
+Give it the list whole, as here, and it also refuses, as `distrusted`, what your system
+distrusts: on Windows that is Microsoft's list. Windows also trusts some authorities only
+for certificates from before a date, and the list knows which. A span of the list's
+certificates has lost the one, and lacks those authorities.
 
 The name has to be the one that you asked for, never one that the server sent. The time is
 yours, in whole seconds: [what it is worth](../x509/USAGE.md#is-this-the-server-i-asked-for)
@@ -200,7 +207,7 @@ more.txt: NOT SIGNED with the key of this certificate
 $ x509_crypto_document webserver.pem bill.txt bill.sig
 bill.txt: this certificate is not for signing documents, so nothing was checked
 $ x509_crypto_document plumber.old bill.txt bill.sig
-cannot read plumber.old
+cannot read plumber.old, or it is empty
 ```
 
 The signature is what `openssl dgst -sha256 -sign key.pem -out bill.sig bill.txt` writes.

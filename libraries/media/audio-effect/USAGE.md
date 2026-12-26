@@ -11,19 +11,19 @@ with [`audio-effect-windows`](../../../hal/windows/audio-effect-windows/USAGE.md
 ## A first program
 
 The knobs are the fields of a struct, each with a name and, for a number, two stops.
-`effects()` says what they do. One thread plays, and another turns.
+`effects()` says what they do. This one goes over a recording of yours, with the bass
+where you want it.
 
 <!-- example: examples/audio_effect_first.cpp -->
 ```cpp
-// An effect with two knobs, at work in a player of one's own: one thread plays, and another
-// turns.
+// An effect with two knobs, on a recording: audio_effect_first song.wav warm.wav 6
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <span>
-#include <thread>
 #include <tuple>
-#include <vector>
 #include <vtr/audio_effect/effect.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace audio = vtr::audio;
 namespace audio_effect = vtr::audio_effect;
@@ -43,71 +43,102 @@ struct warm {
   }
 };
 
-namespace {
-double loudest(std::span<const float> block) {
-  float most = 0;
-  for (const float sample : block)
-    most = std::fmax(most, std::fabs(sample));
-  return 20 * std::log10(most);
-}
-// A second of a soft, deep tone, as a sound card would ask for it. The last blocks' level.
-double play(audio_effect::running<warm>& effect) {
-  double level = 0;
-  std::vector<float> block(2 * 480);
-  for (int n = 0, frame = 0; n < 100; ++n) {
-    for (std::size_t i = 0; i < block.size(); i += 2, ++frame)
-      block[i] = block[i + 1] = 0.02F * std::sin(0.0065449847F * static_cast<float>(frame % 960));
-    effect.process(block);
-    if (n >= 90)
-      level = n == 90 ? loudest(block) : std::fmax(level, loudest(block));
+int main(int argc, char** argv) {
+  char* end = nullptr;
+  const double bass = argc == 4 ? std::strtod(argv[3], &end) : 0;
+  if (argc != 4 || end == argv[3] || *end != '\0' || !std::isfinite(bass)) {
+    std::puts("usage: audio_effect_first FROM.wav TO.wav 6 (more bass, from 0 to 12 dB)");
+    return 1;
   }
-  return level;
-}
-void show(const char* what, double level) { std::printf("%-20s %5.1f dB\n", what, level); }
-} // namespace
+  auto song = vtr::wav::open(argv[1]);
+  if (!song) {
+    std::printf("%s: %s\n", argv[1], describe(song.error()));
+    return 1;
+  }
 
-int main() {
-  audio_effect::running<warm> effect({.rate = 48000, .channels = 2});
-  show("as it begins", play(effect));
-
-  std::thread hand([&] { (void)effect.turn({.knobs = {.bass = 12}}); });
-  hand.join();
-  show("more bass", play(effect));
-
-  (void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5});
-  show("half as strong", play(effect));
-
-  (void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5, .on = false});
-  show("off", play(effect));
-
-  const audio_effect::running<warm> cinema({.rate = 48000, .channels = 16});
-  if (const auto* why = cinema.refused())
-    std::printf("in a cinema: %s\n", describe(*why));
+  audio_effect::running<warm> effect(song->form(), {.knobs = {.bass = bass}});
+  if (const auto* why = effect.refused()) {
+    std::printf("%s: %s\n", argv[1], describe(*why));
+    return 1;
+  }
+  const auto saved = vtr::wav::save(argv[2], *song, {.format = song->info().encoding},
+                                    [&](std::span<float> block) { effect.process(block); });
+  if (!saved) {
+    std::printf("%s: %s\n", argv[2], describe(saved.error()));
+    return 1;
+  }
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
+  if (saved->cut_off) {
+    std::printf("%s ends too early: this is only its beginning\n", argv[1]);
+    return 1;
+  }
 }
 ```
 
 <!-- output: examples/audio_effect_first.out -->
 ```text
+$ ./audio_effect_first song.wav warm.wav 0
+  bass -34.0 dB, voice -34.0 dB
+$ ./audio_effect_first song.wav warm.wav 6
+  bass -28.1 dB, voice -34.0 dB
+$ ./audio_effect_first song.wav warm.wav 12
+  bass -22.5 dB, voice -34.3 dB
+$ ./audio_effect_first song.wav ./song.wav 6
+./song.wav: this is the file that is being read: write to another one, and rename it then
+$ ./audio_effect_first song.wav warm.wav more
+usage: audio_effect_first FROM.wav TO.wav 6 (more bass, from 0 to 12 dB)
+$ ./audio_effect_first cinema.wav warm.wav 6
+cinema.wav: this sound has 16 channels, and there is room for 8
+```
+
+The levels are those of a deep and a high tone in a soft song. A `running` takes the form
+of the sound, its rate and channels, and the knobs where they stand first.
+
+- **Beyond its stop a knob stands at the stop:** 40 is 12 here.
+- **A sound that the effect cannot take passes unchanged,** and `refused()` says why.
+- **A sample that cannot be sound is silence:** one that is no number, or beyond 64, where
+  1 is full scale. Otherwise a single wrong one would ring in a filter for seconds.
+
+The `id` is for a system that stores the settings; `uuidgen` makes one. Link
+`vtr::audio-effect`, and `vtr::wav` for the files.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Turn it while it plays
+
+In a player one thread plays, and another turns. Here `play` stands for the sound card: it
+asks for a second of a soft, deep tone, block by block, and returns how loud the end of it
+is.
+
+<!-- example: examples/audio_effect_turn.cpp#turn -->
+```cpp
+audio_effect::running<warm> effect({.rate = 48000, .channels = 2});
+show("as it begins", play(effect));
+
+std::thread hand([&] { (void)effect.turn({.knobs = {.bass = 12}}); });
+hand.join();
+show("more bass", play(effect));
+
+(void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5});
+show("half as strong", play(effect));
+
+(void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5, .on = false});
+show("off", play(effect));
+```
+
+<!-- output: examples/audio_effect_turn.out -->
+```text
 as it begins         -28.1 dB
 more bass            -22.2 dB
 half as strong       -26.3 dB
 off                  -34.0 dB
-in a cinema: this sound has 16 channels, and there is room for 8
 ```
 
 - **`process` is for the audio thread.** It changes a block in place, allocates nothing and
   waits for nothing. **`turn` is for one other thread:** it sets all knobs together, and they
   are heard from the next block on.
 - **Strength and off come with every effect.** Off leaves the strength as it is.
-- **Beyond its stop a knob stands at the stop.**
-- **A sound that the effect cannot take passes unchanged,** and `refused()` says why.
-- **A sample that cannot be sound is silence:** one that is no number, or beyond 64, where 1
-  is full scale. Otherwise a single wrong one would ring in a filter for seconds.
-
-The `id` is for a system that stores the settings; `uuidgen` makes one. Link
-`vtr::audio-effect`.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
 ## Sliders in a window, and a file of settings
 
@@ -155,9 +186,10 @@ throw.
 
 ## Testing your program
 
-No sound card is needed: `process` takes a block that you made, and the same blocks give the
-same samples however they are cut. The program above measures the last blocks of a tone. Turn
-a knob between two calls of `process`, on one thread, and the test always does the same.
+No sound card is needed: `process` takes a block that you made, and the same blocks give
+the same samples however they are cut. [`play`](examples/audio_effect_turn.cpp) above
+measures the last blocks of a tone. Turn a knob between two calls of `process`, on one
+thread, and the test always does the same.
 
 ## Where it stands
 

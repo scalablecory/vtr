@@ -4,9 +4,31 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The example `x509_device` makes its key's file with its user's rights from the first
+  moment, keeps no key on a disk that knows no rights, and takes back half a file; a first
+  start that failed is no longer in the way of the next one. `x509_first` says that it
+  cannot read a directory, and refuses a day with something behind it (`2026-12-24x`).
 - New: `read_pem` and `certificate_list` (`pem.hpp`), PEM files with one certificate or
   many, whose errors have a line and a sentence; fuzzed by `x509_pem_fuzz`. The system's
   own list comes in the same type from `x509-linux` and `x509-windows` (`system_anchors`).
+- New: `distrust_list` (`distrust_list.hpp`), Windows' list of distrusted certificates,
+  fuzzed by `x509_distrust_fuzz`; `system_trust` (`system_trust.hpp`), what a system knows
+  beside its list of authorities, which a `certificate_list` can carry; and
+  `error::distrusted`, by which `verify_chain` refuses a path with such a certificate when
+  its verifier has `distrusts`.
+- Fix: `system_trust.hpp` builds for a board again, which has no `<vector>`: `authority_for`
+  shows its caller the authority (`authority_taker`) and allocates nothing.
+  Usage guide unchanged: it does not call `authority_for`, which `tls::connect` does.
+- New: an authority in a `certificate_list` can have a date, `add(der, issued_until)`, and
+  then counts only for servers' certificates that were issued until then. `certificates()`
+  and `encoded()` show those without one, `size()` counts all, and `trusted()` is the
+  whole list as a `trusted_view`, whose `certificates_for(server)` chooses, and whose
+  `dated()` and `dates()` show the rest. Somebody's own list type with `system()` or
+  `distrusts()` needs a `trusted()`, or it does not compile.
+- New: `check_leaf` (`path.hpp`), the checks of the server's own certificate alone:
+  whether another authority could change a refusal.
+- `distrusted` is the error also when a chain over a distrusted certificate leads to
+  nobody who is trusted, unless the server's own certificate is refused already.
 - New: `certificate::dns_names()`, a range of `std::string_view`.
 - New: `verify_chain` says which certificate its error is about, through a last argument
   that is left out as before by whoever does not ask.

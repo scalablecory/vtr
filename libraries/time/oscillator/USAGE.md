@@ -133,9 +133,13 @@ char line[64];
 for (int now = 0; std::fgets(line, sizeof line, stdin); ++now) {
   std::optional<timebase::offset> first, second; // nothing without a pulse
   double a, b;
-  if (std::sscanf(line, "%lf %lf", &a, &b) == 2) {
+  char more;
+  if (std::sscanf(line, "%lf %lf %c", &a, &b, &more) == 2) {
     first = timebase::ahead(timebase::ps(a));
     second = timebase::ahead(timebase::ps(b));
+  } else if (const std::string_view no(line); no != "-\n" && no != "-") { // "1,5 2,5", say
+    std::printf("second %4d: neither two numbers nor -\n", now);
+    return 1;
   }
   const auto use = best.add({first, second});
   if (use != before)

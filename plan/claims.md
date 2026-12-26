@@ -95,6 +95,12 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - **A defect in `tls-stream`, for you, with a repair ready** (the PC lead, 2026-12-26):
+    when the default pool has no block at the moment in which a secure stream starts to send,
+    the program ends (`std::terminate`) or waits for ever; hello-web's https server by
+    reading. `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`, TSM-1, with a patch of 15
+    lines, four cases that fail on main, and its sizes (hello_web +113 bytes). **Will you
+    apply it, or may the PC?** One choice in it is yours to check: reads fail too.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
     into the types rather than into a big `web::get<...` statement." The owner has seen
@@ -234,11 +240,15 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal, with **its slices 1 and 2**,
-  the network and `web::client` on Linux and Windows: `network`, `net-linux`, `net-windows`,
-  `web-client`, `tls-connect` and the redirect rules in `uri`; the PC keeps these for
-  corrections. Now: `hal/windows/x509-windows` (Windows' lists of distrusted certificates,
-  and the roots that it adds when a program asks), then slice 3.
+  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 3**,
+  the network and `web::client` on Linux, on Windows and in a test: `network`, `net-linux`,
+  `net-windows`, `network-testing`, `web-client`, `tls-connect` and the redirect rules in
+  `uri`; the PC keeps these for corrections, with `hal/windows/x509-windows` and `x509`'s
+  lists of authorities and of distrusted certificates.
+  **Now: slice 4**, `web::serve` over plain HTTP and `web::https{}` with HTTP/1.1, in a new
+  component libraries/net/web-server, over `web` and `http` as they are; and **slice 5**,
+  `net::machine` in `libraries/net/net-config`. `platform::pc` and `platforms/` stay yours:
+  slice 5 shows its program in an image of its own under an `examples/` directory.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
   planned or under way, say so here.
@@ -257,7 +267,8 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
+  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260),
+  and its knob for a bass that moves (0263); **now** that knob in `examples/contour-windows`;
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
   and the website's page of Contour for corrections and the owner's later measurements. What
   else 13d holds stays free.
@@ -288,7 +299,15 @@ Claude's reading, the protocol both leads follow:
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
-  of `coro` and `sync` and later corrections. No file of yours changed.
+  of `coro` and `sync` and later corrections. **Now** in `coro`: freed frames
+  that the address sanitizer sees, and repairs of `task`; `start_in` will not land, two
+  readers broke it. One forced addition in yours,
+  `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
+  `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
+- **PC lead, tools batch 16** (2026-12-26): N107, N108 and N109 of `plan/tools.md`:
+  `tools/mutate.py` and `tools/mutate/`, `tools/gate.py`, `tools/check.py`,
+  `tools/mutants_build.py`, and the two probes of `tests/freestanding/` that are split.
+  Not `tools/ci/`.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

@@ -47,6 +47,7 @@ A download has arrived, and the publisher's page shows its SHA-256. Is it the sa
 ```cpp
 // Did the download arrive as it was sent? Prints a file's SHA-256, and compares it with the
 // one that the publisher gives.
+#include <cstdio>
 #include <fstream>
 #include <print>
 #include <span>
@@ -73,10 +74,13 @@ int main(int argc, char** argv) {
 
   const auto digest = hash.finish();
   std::println("{}", crypto::hex(digest).view());
-  if (argc < 3)
-    return 0;
-  const bool same = crypto::from_hex<32>(argv[2]) == digest;
-  std::println("{}", same ? "as published" : "NOT AS PUBLISHED: do not use it");
+  const bool same = argc < 3 || crypto::from_hex<32>(argv[2]) == digest;
+  if (argc > 2)
+    std::println("{}", same ? "as published" : "NOT AS PUBLISHED: do not use it");
+  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
+    std::println(stderr, "the answer cannot be written");
+    return 2;
+  }
   return same ? 0 : 1;
 }
 ```
@@ -168,14 +172,20 @@ int main(int argc, char** argv) try {
     return 2;
   }
   const std::string file = argv[2], locked = file + ".locked";
+  // The box knows its file by name, not by folder: both may move.
+  const std::string name = std::filesystem::path(file).filename().string();
+  if (what == "lock" && name == "backup.key") {
+    std::println("the key cannot open the box that it lies in: put a copy of it in a safe");
+    return 1;
+  }
   system_source chance;
   if (what == "lock") {
     const crypto::box mine(my_key(chance), chance);
-    save(locked, mine.lock(file, load(file)));
+    save(locked, mine.lock(name, load(file)));
     std::println("{} is ready", locked);
   } else {
     const crypto::box mine(crypto::box::key::from_bytes(load("backup.key")), chance);
-    const auto content = mine.open(file, load(locked));
+    const auto content = mine.open(name, load(locked));
     if (!content) {
       std::println("{} was changed, or is another file, or was locked with another key", locked);
       return 1;
@@ -212,8 +222,10 @@ The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
 `vtr::random-system`, too. It is for Linux and Windows. For macOS there is none.
 
 - **A box** is 28 bytes longer than what is in it. The name is not in it, but only the
-  same name opens it: nobody can pass one file off as another. It is ChaCha20-Poly1305
-  with the nonce in front, which other libraries can open as well.
+  same name opens it: nobody can pass one file off as another. Here the name is without
+  the folder, so a box may move to another one, and two files of the same name in two
+  folders can be swapped. It is ChaCha20-Poly1305 with the nonce in front, which other
+  libraries can open as well.
 - **The key and the nonce,** a number that no two boxes may share, come from the system.
   If it has none, `generate` and `lock` throw, and there is no key and no box. A source
   that says it repeats itself, as `random::seeded_source` does, does not compile here.
@@ -227,8 +239,10 @@ The headers are `<vtr/crypto/box.hpp>` and `<vtr/random/system.hpp>`; link
 
 Whoever reads `backup.key` can open everything, and without it nobody can.
 
-- Not beside the boxes, and not in the program: a file that only its user can read, as
-  above, or what the system has for passwords.
+- Not beside the boxes, and not in the program: a file that only its user can read, or
+  what the system has for passwords. On Linux `save` above gives the file these rights as
+  it makes it, not after, and refuses where a disk knows no rights. On Windows the file
+  has the rights of its folder: take one that is yours alone.
 - A second copy where a fire does not reach the first, on paper for example.
   `crypto::hex(key.view())` writes the key as text, and `crypto::from_hex<32>` reads it.
 - `from_bytes` throws for a file that was cut or never filled in. It cannot see that a key

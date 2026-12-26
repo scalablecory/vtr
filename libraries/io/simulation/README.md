@@ -16,7 +16,8 @@ the same op-table ownership machinery as the io_uring backend.
 
 - a world of totally ordered events with a replayable trace hash, and its clock, which
   stands still between events or moves on at each reading;
-- simulated byte streams, datagram networks and Ethernet segments;
+- simulated byte streams (their pipe of any size, their cable in or out), datagram
+  networks and Ethernet segments;
 - allocation failure injection for memory providers, and a page source that refuses on a
   schedule for a twin's pools.
 
@@ -27,7 +28,8 @@ the same op-table ownership machinery as the io_uring backend.
   `run(task, limit)` and the trace hash.
 - `include/vtr/sim/backend.hpp`: `io_backend` (the op table), the slot result encoding,
   and `raising_ops` (a device policy in the form whose failures throw).
-- `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`.
+- `include/vtr/sim/stream.hpp`: stream pairs, `stream` and `legacy::stream`, and `cable`,
+  which a test pulls out.
 - `include/vtr/sim/exchange_stream.hpp`: `exchange_stream` and `make_exchange_pair`,
   connected ends under decision 0054's `stream` (async-io's `stream.hpp`): reads take
   the end's own buffers, writes are sent from the writer's lent bytes, each end's receive
@@ -123,9 +125,10 @@ no coroutine frames (`world::run` drives the task it is given; it is not a corou
   truncated to nothing, and the datagram is lost. Check each lease from a pool first.
 - An `ethernet_segment` is a hub: every frame visits every port (each filters by MAC),
   O(ports) per frame.
-- A `stream` has no backpressure: a write completes at once and its bytes wait in the
-  peer's receive buffer, which grows without bound, and a read erases from its front
-  (O(buffered bytes)). A test that writes much more than it reads grows memory and slows.
+- A `stream` has no backpressure unless `stream_config::capacity` gives it one: a write
+  completes at once and its bytes wait in the peer's receive buffer, which grows without
+  bound, and a read erases from its front (O(buffered bytes)). A test that writes much more
+  than it reads grows memory and slows.
 - Objects made with `io_backend::make` (stream ends, datagram endpoints, segments,
   ports) live until the backend is destroyed, so a test that opens a stream pair per
   session grows with the number of sessions.

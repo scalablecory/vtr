@@ -47,11 +47,10 @@ matters?
 // For which names are the certificates in this file, and are they still good on the day that
 // matters? The file is as it lies on the disk: PEM, one certificate or a whole chain.
 #include <chrono>
+#include <cstdio>
 #include <fstream>
-#include <iterator>
 #include <print>
 #include <sstream>
-#include <string>
 #include <string_view>
 #include <vtr/x509/pem.hpp>
 
@@ -60,18 +59,20 @@ using namespace std::chrono;
 
 int main(int argc, char** argv) {
   sys_seconds when = floor<seconds>(system_clock::now());
-  if (argc < 2 || (argc > 2 && !(std::istringstream(argv[2]) >> parse("%F", when)))) {
+  std::istringstream day(argc == 3 ? argv[2] : "");
+  if (argc == 3)
+    day >> parse("%F", when);
+  if (argc < 2 || argc > 3 || !day || day.peek() != EOF) {
     std::println(stderr, "usage: {} CERTIFICATE.pem [YEAR-MONTH-DAY]", argv[0]);
     return 2;
   }
-  std::ifstream file(argv[1], std::ios::binary);
-  if (!file) {
-    std::println(stderr, "cannot read {}", argv[1]);
+  std::ostringstream text;
+  if (!(text << std::ifstream(argv[1], std::ios::binary).rdbuf())) {
+    std::println(stderr, "cannot read {}, or it is empty", argv[1]);
     return 2;
   }
-  const std::string text(std::istreambuf_iterator<char>(file), {});
-  const auto found = x509::read_pem(text); // has its own copy: `text` may go
-  if (!found) {                            // no certificate in it, or a damaged one
+  const auto found = x509::read_pem(text.str()); // has its own copy
+  if (!found) {                                  // no certificate in it, or a damaged one
     std::println(stderr, "{}:{}: {}", argv[1], found.error().line, x509::describe(found.error()));
     return 2;
   }
@@ -85,6 +86,10 @@ int main(int argc, char** argv) {
     std::println("from {:%F} until {:%F %T} UTC: {}", from, until,
                  good ? "still good" : "NOT GOOD");
     all_good = all_good && good;
+  }
+  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
+    std::println(stderr, "the answer cannot be written");
+    return 2;
   }
   return all_good ? 0 : 1;
 }
@@ -223,6 +228,7 @@ struct identity {
 identity who_am_i(system_source& chance) {
   if (std::filesystem::exists("heating.key"))
     return {own_certificate::key::from_bytes(load("heating.key")), load("heating.der")};
+  std::filesystem::remove("heating.der"); // of a first start that did not come to its end
   const auto key = own_certificate::key::generate(chance);
   save("heating.der", own_certificate("heating.local", key, chance).der());
   save("heating.key", key.view()); // last: when it is there, both are
@@ -230,8 +236,9 @@ identity who_am_i(system_source& chance) {
 }
 ```
 
-`load` and `save` read and write a whole file; `save` makes it readable for its user only.
-Then the device shows its number, and the laptop compares:
+`load` and `save` read and write a whole file. On Linux `save` makes it readable for its
+user only, from its first moment; on Windows it has the rights of its folder. Then the
+device shows its number, and the laptop compares:
 
 <!-- example: examples/x509_device.cpp#use -->
 ```cpp
@@ -308,6 +315,7 @@ number on the display. The words that are missing here are explained in
 |---|---|---|
 | `unexpected_tag`, `bad_tag` from `parse` | this is no DER; most often it is PEM | `read_pem` |
 | `unknown_issuer` | nobody on your list signed this, or the server did not send the one between, or somebody in between has an authority of their own | tell the server's owner to send the whole chain; put an authority on your list only if you got it from its owner by another way |
+| `distrusted` | your system refuses this certificate, whoever signed it | do not go on; the server's owner needs another certificate |
 | `host_mismatch` | the certificate is for other names; `x509_first` prints the DNS names | ask for one of those names, or get a new certificate |
 | `bad_reference_identity` | what you asked for is no name and no address, such as `example.com:443` or `[::1]` | cut off the port and the brackets |
 | `expired`, `not_yet_valid` | the time of the certificate with this number is over or has not come; or your clock is wrong | look at the clock first; nothing is said yet about the name and the issuer |

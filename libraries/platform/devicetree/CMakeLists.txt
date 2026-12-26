@@ -14,7 +14,7 @@ endif()
 # The examples read the seed trees that describe whole boards.
 set(boards ${CMAKE_CURRENT_LIST_DIR}/fuzz/corpus)
 vtr_example(NAME devicetree_board SOURCES examples/devicetree_board.cpp DEPS devicetree
-  OUTPUT examples/devicetree_board.out FOOTPRINT devicetree
+  OUTPUT examples/devicetree_board.out STATUS 1 FOOTPRINT devicetree # README.md is no tree
   ARGS ${boards}/qemu_raspi4b ${boards}/qemu_zcu102 ${boards}/qemu_virt
        ${CMAKE_CURRENT_LIST_DIR}/README.md)
 vtr_example(NAME devicetree_driver SOURCES examples/devicetree_driver.cpp DEPS devicetree
