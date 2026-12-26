@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
+import measured  # noqa: E402
 import routes  # noqa: E402
 import song  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
@@ -332,7 +333,7 @@ def check_links(page):
 
 def make(out, studio, contour, address):
     """The site in OUT, which is emptied first."""
-    made = list(pages(address))
+    made, points = list(pages(address)), measured.script()
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
@@ -348,6 +349,7 @@ def make(out, studio, contour, address):
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.html', 'failure.html')):
         shutil.copyfile(source, out / name)
+    (out / 'measured.js').write_text(points, encoding='utf-8')
     (out / 'song').mkdir()
     (out / 'song/credits.txt').write_text(song.text(), encoding='utf-8')
     for played in [known['file'] for known in song.credits()]:

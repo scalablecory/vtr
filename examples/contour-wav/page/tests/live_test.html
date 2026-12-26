@@ -49,19 +49,19 @@ async function play(rate, count, now, height, before) {
 }
 
 await part("the same samples", async () => {
-  for (const [rate, count, strength, bass, treble, hold, height, voice] of [
-    [44100, 2, 1, 5, 4, false, 0.25, "contour"], [96000, 1, 0.35, -4, 2.5, true, 0.5, "contour"],
-    [48000, 2, 1, 5, 4, true, 1.36, "contour"], [48000, 2, 1, 5, 4, false, 0.25, "boost"],
-    [48000, 2, 1, 5, 4, false, 0.25, "original"],
+  for (const [rate, count, bass, treble, height, voice] of [
+    [44100, 2, 0.8, 0, 0.25, "contour"], [96000, 1, 0.35, 1, 0.5, "contour"],
+    [48000, 2, 1, 0.4, 1.36, "contour"], [48000, 2, 0.8, 0.5, 0.25, "boost"],
+    [48000, 2, 0.8, 0.5, 0.25, "original"],
   ]) {
-    const { heard, said } = await play(rate, count, { strength, bass, treble, hold, voice }, height);
-    const last = said.at(-1);
-    lines.push(`${voice}, ${rate} Hz, channels ${count}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}, height ${height}: `
-      + `held ${last.held?.toFixed(1)}, room ${last.room?.toFixed(1)}, loud ${last.loud?.toFixed(1)}${last.failed ?? ""}, samples ${crc(heard)}`);
+    const { heard, said } = await play(rate, count, { bass, treble, voice }, height);
+    const last = said.at(-1) ?? { room: 0 }; // it says only what has changed
+    lines.push(`${voice}, ${rate} Hz, channels ${count}, bass ${bass}, treble ${treble}, height ${height}: `
+      + `room ${last.room?.toFixed(1)}${last.failed ?? ""}, samples ${crc(heard)}`);
   }
 });
 await part("a fault", async () => {
-  const { heard, said } = await play(8000, 1, { strength: 1, bass: 5, treble: 4, hold: false }, 0.5);
+  const { heard, said } = await play(8000, 1, { bass: 0.8, treble: 0 }, 0.5);
   const own = song({ createBuffer: (c, n, sampleRate) => new AudioBuffer({ numberOfChannels: c, length: n, sampleRate }), sampleRate: 8000 }, 1, 0.5);
   lines.push(`a rate that Contour does not take: ${said.at(-1)?.failed}; the song goes on as it is: ${crc(heard) === crc(own)}`);
 });
@@ -80,7 +80,7 @@ await part("a slow machine", async () => {
         };
         return { exports: { ...exports, play } };
       };`;
-    const { heard, said } = await play(44100, 2, { strength: 1, bass: 5, treble: 4, hold: false }, 0.25, clock);
+    const { heard, said } = await play(44100, 2, { bass: 0.8, treble: 0 }, 0.25, clock);
     const { failed, slow } = said.at(-1);
     lines.push(`${ms} ms for five of 2.9 ms each: ${slow ? "too slow" : failed}; the song as it is: ${crc(heard) === crc(own)}`);
   }

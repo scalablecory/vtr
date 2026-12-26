@@ -1,6 +1,6 @@
 // A stranger's file, as the page's module takes it: any bytes under any knobs, and a browser that
-// stops reading. A step that fails has a sentence. After `measure` nothing but the browser can
-// make `apply` fail, since the level was made to fit, and the result is a WAV file.
+// stops reading. A step that fails has a sentence. After `measure_loudest` nothing but the browser
+// can make `save` fail, since the level was made to fit, and the result is a WAV file.
 #include "memory_file.hpp"
 #include <memory>
 #include <vtr/audio_sample/convert.hpp>
@@ -9,10 +9,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   constexpr std::size_t before = 4;
   if (size < before || size > 65536)
     return 0;
-  const wav_app::knobs how{.strength = data[0] / 255.0,
-                           .enhancer = {.bass_db = data[1] / 10.0 - 12.0,
-                                        .treble_db = data[2] / 10.0 - 12.0,
-                                        .hold = data[2] % 2 != 0}};
+  const wav_app::knobs how{.bass = data[1] / 255.0, .treble = data[2] / 255.0};
   // A copy of the exact size, so that ASan sees a read beyond it.
   const std::size_t count = size - before;
   const auto file = std::make_unique<std::byte[]>(count);
@@ -23,13 +20,13 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto page =
       std::make_unique<wav_app::visitor<wav_app::memory_file>>(wav_app::memory_file(source));
   const auto with = data[0] % 2 ? wav_app::voice::contour : wav_app::voice::boost;
-  if (!page->open(count) || !page->measure(how, with)) {
+  if (!page->open(count) || !page->measure_loudest()) {
     VTR_ASSERT(!page->said().empty());
     return 0;
   }
   VTR_ASSERT(page->said().empty() && page->turned_db() <= 0 && page->seconds() > 0);
   wav_app::memory_result result;
-  if (!page->apply(how, result, with)) {
+  if (!page->save(how, result, with)) {
     VTR_ASSERT(reads > source.fails_at && !page->said().empty());
     return 0;
   }

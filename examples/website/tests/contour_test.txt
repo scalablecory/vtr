@@ -1,70 +1,65 @@
-before a file: +5.0 dB at 60 Hz, +4.0 dB at 16 kHz, 100 %, a player: false, to save: false
-  the chart: How much louder each pitch gets with Contour: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz
-  all settings: Contour at all settings of the bass knob. From 0 to +5.5 dB its peak slides from 114 Hz to 43 Hz. Now it is at 49 Hz. A simple boost at all settings. Its peak stands at 60 Hz.
-  by how loud it is: How much the bass at 60 Hz is raised. Not held back: +5.0 dB, however loud it is, as by a simple boost. Held back: +5.0 dB while it is soft, less from about −31 dB on, and −1.0 dB where it is loud.
-  the knob under it: +4.9 dB at 60 Hz, the other one: +4.9 dB at 60 Hz
-  drag its top to 60 Hz: +4.0 dB at 60 Hz. Now it is at 60 Hz.
-  and to 120 Hz: 0.0 dB at 60 Hz. Now it is at 114 Hz. Contour's top moved to the right: true, the ordinary one's not at all: true
-  no top: Now it has none, since the bass is not raised. A dot: false, in the chart: false
-  in the chart: its top at 49 Hz
+before a file: bass +12.0 dB at 29 Hz, treble none, lit: orange, a player: false, to save: false, the page says that it plays quieter: true
+  the chart: How much louder each pitch gets. Contour's peak is +12.0 dB at 29 Hz, the simple boost's +10.7 dB at 60 Hz. As the bass knob turns up, Contour's peak grows and slides down, from +2.2 dB at 68 Hz to +14.9 dB at 23 Hz; the simple boost's stands at 60 Hz.
+  in numbers: Contour +12.0 +11.7 +10.7 +7.3 +3.3 0.0 −0.3 −0.4; Simple boost +3.7 +7.7 +10.7 +5.0 +1.4 0.0 −0.1 −0.1
+Enter on Red: bass +14.9 dB at 23 Hz, treble none, lit: red. Contour's top at 23 Hz, moved left and up; the simple boost's at 60 Hz, as far right as before: true
+  on Yellow: bass +8.6 dB at 38 Hz, treble none, lit: yellow. Contour's top at 38 Hz, moved right and down; the simple boost's at 60 Hz, as far right as before: true
+  a key on the knob: bass +8.7 dB at 37 Hz, treble none, lit: none
+  drag the top to 60 Hz: bass +3.2 dB at 60 Hz, treble none, lit: none
+  and to 25 Hz: bass +13.8 dB at 25 Hz, treble none, lit: none
+  a press beside the bass: bass +13.8 dB at 25 Hz, treble none, lit: none
+  the place under the mouse: 1,000 Hz: Contour 0.0 dB, simple boost 0.0 dB
+no bass: bass none, treble none, lit: none; a top: false, of the simple boost: false. How much louder each pitch gets. The bass is not raised. As the bass knob turns up, Contour's peak grows and slides down, from +2.2 dB at 68 Hz to +14.9 dB at 23 Hz; the simple boost's stands at 60 Hz.
+  all of the treble: bass none, treble +4.3 dB at 13,000 Hz, lit: none; Contour −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +1.5 +4.2; Simple boost −0.2 −0.2 −0.2 −0.2 −0.2 0.0 +1.5 +4.2
+Orange again: bass +12.0 dB at 29 Hz, treble none, lit: orange
 the demo songs: asked for before the press: none, the credits: Represent the Game; Play Coven Of Witches instead
   that does not come: The demo song did not load. Press the button again, or use a WAV file of your own. The button: Play the demo song
   on its way: the button: Loading the song…, refused: false
-  plays: Pause, 1:00 long, the key is on it: true, the first button: false, asked for: represent-the-game.aac, the credits: Represent the Game, its level was set before: true
+  plays: Pause, 1:00 long, the key is on it: true, the first button: false, asked for: represent-the-game.aac, the credits: Represent the Game, its level was set before: true, it has room for the bass: true
   the other does not come: the first is still there: true, Play, the credits: Represent the Game; Play Coven Of Witches instead
   the other on its way: the button: Loading the song…, refused: false, the first is quiet: true
   the other plays: Pause, the first button: false, asked for: represent-the-game.aac coven-of-witches.aac, the credits: Coven Of Witches; Play Represent the Game instead, the key is on it: true
   1.5 as a WAV file: 444 bytes; first 32767 16384, last 32767 16384
   0.5 as a WAV file: 444 bytes; first 16384 8192, last 16384 8192
 a file: Tones.wav, 0:30, stereo, 44,100 Hz, 0:00 / 0:30
-  the level: The middle, 1,000 Hz, is equally loud in all three.
+  a soft one: turned down by 0.0 dB, the page says that it plays quieter: false
   plays by itself: false
 Enter on Play: the button now says Pause
-the switch: contour; in the chart +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz, at 30 Hz +4.2, its top at 49 Hz; to save: Save it with Contour; the dot is there: true
-  one to the left: boost; in the chart +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz, at 30 Hz +2.3, its top at 60 Hz; to save: Save it with the simple boost; the dot is there: false
-  and one more: original; in the chart 0.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, 0.0 dB at 16,000 Hz, at 30 Hz 0.0, its top is none; to save: Nothing to save while it is off (it rests); the dot is there: false
-  louder than off: at 60, 1000 and 10,000 Hz, the simple boost by 5.0, 0.0, 2.3 dB, Contour by 5.0, 0.0, 2.9 dB
-  and around: contour, louder by 5.0, 0.0, 2.9 dB; the level was never changed: true; the dot is there: true
-less bass: −6.0 dB at 60 Hz; heard -6.0, 0.0, 3.0 dB
-  the chart: How much louder each pitch gets with Contour: −6.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz
-half of it: 1000 Hz is off by less than 0.1 dB: true
+the switch: contour; the thick line: line; bass +12.0 dB at 29 Hz, treble none, lit: orange; to save: Save it with Contour
+  one to the left: boost; the thick line: boost; bass +10.7 dB at 60 Hz, treble none, lit: orange; to save: Save it with the simple boost
+  and one more: original; the thick line: flat; bass off, treble off, lit: orange; to save: Nothing to save while it is off (it rests)
+  louder than off: at 30, 60, 1000 and 10,000 Hz, the simple boost by 5.0, 10.7, 0.0, -0.1 dB, Contour by 12.0, 10.7, 0.0, -0.4 dB
+  and around: contour, louder by 12.0, 10.7, 0.0, -0.4 dB
+Red while it plays: bass +14.9 dB at 23 Hz, treble none, lit: red; heard 14.7, 12.1, 0.0, -0.4 dB
+  with treble: bass +14.7 dB at 23 Hz, treble +4.0 dB at 13,000 Hz, lit: red; heard 14.5, 11.9, 0.0, 3.7 dB
+  a little bass: bass +2.2 dB at 68 Hz, treble none, lit: none; heard 1.7, 2.2, 0.0, -0.2 dB
 half the volume: 1000 Hz -12 dB
 the place: 0:2x of 0:30, still playing: true
 Space on it: the button now says Play
-the first setting: +5.0 dB at 60 Hz, 100 %, held: false
-a loud bass: The middle, 1,000 Hz, is equally loud in all three. All play 1.8 dB softer than the file, which leaves room for the boosts.
-  held, before it plays: Play the song to see it at work
-  its level: The middle, 1,000 Hz, is equally loud in all three. All play 1.3 dB softer than the file, which leaves room for the boosts.
-  while it plays: Held back by 6.0 dB now
-  the dot: as low as a loud bass: true, by its loudness -4 dB
-  the chart: How much louder each pitch gets with Contour: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz. While the bass is loud, −1.0 dB at 60 Hz
-  paused: the dot is there: false
-a song that the simple boost makes the louder one: The middle, 1,000 Hz, is equally loud in all three. All play 1.1 dB softer than the file, which leaves room for the boosts.
-to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 4.4 dB, or the loudest places would be cut off. 4548b6f9
-  the simple boost: Saved as My song-simple-boost.wav, 176.4 KB, 16 bits. All of it is turned down by 3.1 dB, or the loudest places would be cut off. 2f544f6c
-  hold, with it: Only with the switch at Contour
-  held: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 3.9 dB, or the loudest places would be cut off. f0d176ff
-  no strength: the file as it was: true
-  downloads: My song-contour.wav, My song-simple-boost.wav, My song-contour.wav, My song-contour.wav
+a loud bass: turned down by 9.3 dB, the page says that it plays quieter: true
+  at another setting: its level is the same: true
+to save: Saved as My song-contour.wav, 176.4 KB, 16 bits, as loud as you hear it here: 11.3 dB below the file. 771a498f, as told to the player: true
+  the simple boost: Saved as My song-simple-boost.wav, 176.4 KB, 16 bits, as loud as you hear it here: 11.3 dB below the file. b8b488b9, as told to the player: true
+  a little bass: Saved as My song-contour.wav, 176.4 KB, 16 bits, as loud as you hear it here: 11.3 dB below the file. 9505c26d, as told to the player: true
+  no bass and no treble: the file as it was: true. Saved as Soft-contour.wav, 176.4 KB, 16 bits.
+  downloads: My song-contour.wav, My song-simple-boost.wav, My song-contour.wav, Soft-contour.wav
   no room for it: No room. A player: true, at work: false
   beside it: or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
-  no demo song: My song.wav is still there: true; or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
-a long one: +4.0 dB at 16 kHz, the most is 4.4
-  at work: how far: true, the key is on Stop: true
+  no demo song: Soft.wav is still there: true; or use another WAV file, the credits: none, the demo's button: Play the demo song, the other's: none
+a long one at work: how far: true, the key is on Stop: true
   stopped: at work: false, the key is on Save: true, saved: false
 64 bits: Your browser does not play this kind of WAV file. You can still save it. A player: false
-  to save: Saved as exact-contour.wav, 144.1 KB, 24 bits. 0502288a
+  to save: Saved as exact-contour.wav, 144.1 KB, 24 bits, as loud as you hear it here: 5.2 dB below the file. 04eb3b28
 no WAV: This is not a WAV file, whatever its name says. Save the music as WAV in an audio program, and choose that. A player: false, to save: false
   over the page: the browser leaves it to the page: true, the frame shows it: true
-dropped: Tief.WAVE, 0:00, mono, 11,025 Hz, +2.7 dB at 4.4 kHz, refused: false
-  to save: Saved as Tief-contour.wav, 10 KB, 16 bits. All of it is turned down by 4.2 dB, or the loudest places would be cut off. d050f9e5
-  one of a higher rate: the treble is as it was asked for: +4.0 dB at 16 kHz
+dropped: Tief.WAVE, 0:00, mono, 11,025 Hz, +1.6 dB at 3,300 Hz, refused: false
+  to save: Saved as Tief-contour.wav, 10 KB, 16 bits, as loud as you hear it here: 11.1 dB below the file. 3f888266
+  one of a higher rate: +2.8 dB at 13,000 Hz
 a slow computer: played at 192000, then 48000 Hz; from where it was: true, playing: true, the first one is quiet: true
   a slower one: This computer is too slow to play it here. You can still save it. A player: false
 without AudioWorklet: This browser cannot play it here. You can still save it. A player: false
-  to save: Saved as My song-contour.wav, 176.4 KB, 16 bits. All of it is turned down by 4.4 dB, or the loudest places would be cut off. 4548b6f9
-without module workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
-without workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
-without WebAssembly: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false
-asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/contour_pictures.js /vtr/contour_song.js /vtr/site.css /vtr/song/coven-of-witches.aac /vtr/song/represent-the-game.aac
+  to save: Saved as My song-contour.wav, 176.4 KB, 16 bits, as loud as you hear it here: 11.3 dB below the file. 771a498f
+without module workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false, the measured picture: false
+without workers: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false, the measured picture: false
+without WebAssembly: Your browser does the work here, with a WebAssembly module in a worker that loads modules, and this browser cannot do that. One from 2023 or later can, unless WebAssembly is turned off in it. The tool: false, the measured picture: false
+asked for: /vtr/colors.css /vtr/contour.css /vtr/contour.js /vtr/contour/contour_live.wasm /vtr/contour/module.js /vtr/contour/worker.js /vtr/contour_chart.js /vtr/contour_demo.js /vtr/contour_measured.js /vtr/contour_song.js /vtr/measured.js /vtr/site.css /vtr/song/coven-of-witches.aac /vtr/song/represent-the-game.aac
 kept: cookies 0, entries 0, databases 0

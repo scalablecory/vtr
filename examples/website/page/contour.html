@@ -12,7 +12,8 @@
 <header class="top small">
 {{nav}}
   <h1>Contour: turn up the bass, and the boost moves deeper</h1>
-  <p>Play the song, and flip between no boost, a simple one and Contour.</p>
+  <p>Play the song, and flip between no boost, a simple one and Contour. Use headphones or big
+    speakers: small ones play little below 40 Hz.</p>
 </header>
 
 <main id="main">
@@ -33,56 +34,53 @@
       <button type="button" class="play" id="demo"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3 1l11 7-11 7z"/></svg> <span id="demo-says">Play the demo song</span></button>
       <p class="own"><label class="choose"><input id="file" type="file" accept=".wav,.wave,audio/wav,audio/x-wav"><span id="choose">or use your own WAV file</span></label>
         <small>It stays on your computer.<span class="or"> You can drop it here, too.</span></small></p>
-      {{songs}}
       <button type="button" id="other"></button>
     </div>
 
     <p class="refused" id="refused" role="alert" hidden></p>
+    <p class="quieter" id="quieter">The song plays quieter here, to leave room for the bass. Set the
+      switch to Off, turn your volume up until it is right, and then flip.</p>
 
     <fieldset class="switch" id="switch">
       <legend>What you hear</legend>
       <div class="positions">
-        <label><input type="radio" name="voice" value="original"> <b>Off</b> <span>the song as it is</span></label>
-        <label><input type="radio" name="voice" value="boost"> <b>Simple boost</b> <span>more bass and treble, as on any equalizer</span></label>
-        <label><input type="radio" name="voice" value="contour" checked> <b>Contour</b> <span>the same, but deeper as you turn it up</span></label>
+        <label><input type="radio" name="voice" value="original"> <b>Off</b> <span>no boost</span></label>
+        <label><input type="radio" name="voice" value="boost"> <b>Simple boost</b> <span>as strong at 60 Hz, never deeper</span></label>
+        <label><input type="radio" name="voice" value="contour" checked> <b>Contour</b> <span>reaches deeper, and lifts the warmth above</span></label>
       </div>
     </fieldset>
-    <p class="listen">Listen to the deepest notes: there the two boosts differ most. Headphones play
-      them, small speakers hardly do. <span id="level"></span></p>
     <p class="silent" id="silent" hidden></p>
+
+    <form class="knobs" id="knobs" aria-label="The knobs">
+      <div class="knob"><label for="bass">Bass</label> <output id="bass-says" for="bass"></output>
+        <input id="bass" type="range" min="0" max="1" step="0.01" value="0.8">
+        <div class="lamps" role="group" aria-label="Settings of the bass"><button type="button" id="yellow">Yellow</button>
+          <button type="button" id="orange">Orange</button> <button type="button" id="red">Red</button></div></div>
+      <div class="knob"><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
+        <input id="treble" type="range" min="0" max="1" step="0.01" value="0">
+        <small>Lifts the cymbals, the same way in both boosts.</small></div>
+    </form>
 
     <div class="curve">
       <h2 id="curve">How much louder each pitch gets</h2>
+      <p class="key"><span class="now">Contour</span> <span class="boost">Simple boost</span>
+        <span class="off">Off</span> <span class="others">Contour at other settings</span>
+        <span class="goes">Where its peak goes as you turn up the bass, past yellow and orange to red</span></p>
       <div class="plot">
         <svg id="chart" data-voice="contour" role="img" aria-label="How much louder each pitch gets">
           <clipPath id="clip"><rect id="inside"/></clipPath>
           <g id="grid"></g>
-          <g id="between" hidden><path id="area" clip-path="url(#clip)"/>
-            <text id="while-soft" text-anchor="middle">bass is soft</text>
-            <text id="while-loud" text-anchor="middle">bass is loud</text></g>
-          <path id="line" clip-path="url(#clip)"/>
-          <g id="summit" hidden><circle id="summit-dot" r="6"/><text id="summit-says" text-anchor="middle"></text></g>
-          <g id="cross" hidden><path id="cross-line"/><circle id="dot" r="5"/></g>
+          <g clip-path="url(#clip)"><path id="more"/><path id="fan"/><path id="way"/><path id="flat"/><path id="boost"/><path id="line"/></g>
+          <g id="lamps"></g>
+          <g id="stands" hidden><circle r="6"/><text text-anchor="middle"></text></g>
+          <g id="summit" hidden><circle r="8"/><text text-anchor="middle"></text></g>
+          <path id="cross" hidden/>
         </svg>
         <p id="tip" hidden></p>
       </div>
       <details><summary>The same in numbers</summary>
         <div class="wide"><table id="numbers"></table></div></details>
     </div>
-
-    <form class="knobs" id="knobs" aria-label="The knobs">
-      <p><label for="bass">Bass</label> <output id="bass-says" for="bass"></output>
-        <input id="bass" type="range" min="-11.7" max="5.5" step="0.1" value="5" aria-describedby="try">
-        <small id="try">Turn it down and up again: Contour's peak moves in the chart.</small></p>
-      <p><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
-        <input id="treble" type="range" min="0.5" max="6.4" step="0.1" value="4"></p>
-      <p><label for="strength">Strength</label> <output id="strength-says" for="strength"></output>
-        <input id="strength" type="range" min="0" max="1" step="0.01" value="1"></p>
-      <div class="hold"><label><input type="checkbox" id="hold" aria-describedby="held"> Hold the bass
-        back where it is loud</label>
-        <p id="held"></p></div>
-      <button type="reset" id="reset">Back to the first setting</button>
-    </form>
 
     <div class="save" id="save-it" hidden>
       <button type="button" class="go" id="save">Save it with Contour</button>
@@ -93,68 +91,43 @@
       </div>
       <p id="saved" role="status"></p>
     </div>
+    {{songs}}
   </div>
 </section>
 
-<section class="travel" id="travel" hidden>
+<section class="more own">
   <h2>What makes it more than a boost</h2>
-  <p>A simple boost stands at one pitch and grows. Contour's changes its shape as you turn: its peak
-    slides from 114 Hz down to 43 Hz.</p>
-  <div class="pair">
-    <figure><figcaption><b>Contour</b> leans towards the deep end</figcaption>
-      <svg id="lean" class="picture" role="img" aria-label="Contour at all settings of the bass knob"></svg></figure>
-    <figure><figcaption><b>A simple boost</b> stands upright</figcaption>
-      <svg id="still" class="picture" role="img" aria-label="A simple boost at all settings"></svg></figure>
-  </div>
-  <p class="turn"><label for="turn">Turn the bass</label>
-    <input id="turn" type="range" min="-11.7" max="5.5" step="0.1" value="5"> <output id="turn-says" for="turn"></output></p>
-  <p class="beneath">Thin lines: how much louder each pitch gets, at settings from 0 to 5.5 dB. Thick
-    line: where the peak goes. Both raise 60 Hz by the same. This is the Bass knob from above.</p>
-</section>
-
-<section class="more own">
   <ul>
-    <li><b>You turn, and it moves.</b> Turn the bass from 0 to 5 dB, and 30 Hz rises by 7.9 dB. A
-      simple boost at 60 Hz raises it by 2.4 dB. A part of the 7.9 is bass coming back: with the
-      knob at 0, Contour takes 7 dB away at 20 Hz.</li>
-    <li><b>The deepest notes come a little later.</b> 30 Hz comes out 5 thousandths of a second after
-      1,000 Hz, with the knob at 0 as at 5 dB. A simple boost does not hold it back.</li>
-    <li><b>The middle stays.</b> Whatever you turn, 1,000 Hz comes out as loud as it went in. With
-      Strength at 0 %, so does everything else.</li>
+    <li><b>It goes deeper as it gets stronger.</b> With a little bass, the peak is 2.2 dB at
+      68 Hz. At yellow it is 8.6 dB at 38 Hz, at orange 12.0 dB at 29 Hz, and at red 14.9 dB at
+      23 Hz. A simple boost only grows, always at the same pitch.</li>
+    <li><b>It lifts the warmth, too.</b> Above the deep bass are the bass guitar and the body of a
+      drum, where a simple boost fades quickly. At orange, Contour lifts 120 Hz by 7.3 dB and 250 Hz
+      by 3.3 dB, and the simple boost by 5.0 dB and 1.4 dB.</li>
+    <li><b>Voices stay as they are.</b> At every setting, 1,000 Hz is as loud as before.</li>
   </ul>
-  <p>So the difference is in the turning, and below 60 Hz: above it, with the bass turned up, the two
-    are about 1 dB apart at most. The bass knob of a hi-fi is another kind of boost, which lifts
-    everything below about 100 Hz. At +5 dB it gives 20 Hz nearly 6 dB, and Contour gives 2.</p>
-</section>
-
-<section class="more own">
-  <h2>The bass can hold itself back</h2>
-  <p>Soft music lacks bass, and loud music has enough. Tick “Hold the bass back where it is loud”,
-    and a soft bass gets its 5 dB, while a loud one ends up 1 dB below where it was. This part is
-    vtr's own; the rest follows a patent.</p>
-  <figure id="lift-it" hidden><figcaption>How much the bass is raised, by how loud it is</figcaption>
-    <svg id="lift" class="picture" role="img" aria-label="How much a soft and a loud bass is raised"></svg></figure>
-  <p class="beneath">Play a song, and a dot shows its bass. When the bass gets soft, its boost is back
-    in about a tenth of a second. The first moment of a drum's stroke is held back less than the boom
-    after it. In a loud recording the bass is loud nearly all the time: there the box takes the
-    whole boost back, and below 5 dB on the knob it takes more, so the bass ends up softer than in
-    the file.</p>
+  <p>In the first demo song, at orange, that makes the deepest notes 5.5 dB louder than the simple
+    boost does, and the warmth 2 dB.</p>
 </section>
 
 <section class="more">
   <h2>Where it comes from</h2>
-  <p>From a patent of Paul G. Berg, now expired, which was behind DigiZoid's ZO headphone amplifiers.
-    <a href="https://patents.google.com/patent/US20090290728A1/en">Its application</a> draws the
-    circuit without the values of its parts, so we chose them.</p>
+  <p>From the circuit behind SmartVektor, the bass of DigiZoid's ZO headphone amplifiers.
+    <a href="https://patents.google.com/patent/US20090290728A1/en">Its patent</a>, by
+    Paul G. Berg and now expired, draws the circuit without the values of its parts. We chose them
+    so that Contour gives what was
+    <a href="https://int64.org/2012/01/27/the-digizoid-zo/">measured on a ZO2</a>.</p>
+  <figure id="evidence" hidden><figcaption>Dots: one ZO2, measured at five settings of its bass knob.
+    Lines: Contour at the same settings. They are never more than 0.2 dB apart.</figcaption>
+    <svg id="measured" class="picture" role="img"></svg></figure>
 </section>
 
 <section class="more">
-  <h2>The file that you save</h2>
+  <h2>Save what you hear</h2>
   <ul>
-    <li>It has 16 bits, or 24 if yours has more. The title and the like, if yours has them, are not
-      copied.</li>
-    <li>Where more bass would go above what a file can hold, all of the song is turned down by as
-      little as is needed, and the page says by how much.</li>
+    <li>Once a song is loaded, a button under the picture saves it as a WAV file. It sounds as it does
+      here, with Volume at 100 %, and is equally loud at every setting, so you can compare files.</li>
+    <li>It has 16 bits, or 24 if yours has more. Tags for the title and the artist are not copied.</li>
     <li>It can have up to 4 GB. Your browser keeps it until you leave the page, and needs as much
       room for it as your file has.</li>
   </ul>

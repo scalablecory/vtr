@@ -1,18 +1,18 @@
 // contour_wav for somebody who chose a file on a web page and can be asked nothing: `open`
-// looks at the file, `measure` goes through all of it once, and `apply` writes the result. The
-// two use app.hpp's `render`, so the result is that of the command with
+// looks at the file, `measure_loudest` finds how far it is turned down, and `save` writes the
+// result. They use app.hpp's `render`, so the result is that of the command with
 //
-//   strength = S, bass_db = B, treble_db = T, hold = on or off, gain_db = turned_db(),
-//   output = bits()
+//   bass = B, treble = T, gain_db = turned_db(), output = bits()
 //
-// Both take the ordinary boost (ordinary.hpp) in place of Contour, as the player has it; the
-// command has no such thing.
+// `save` takes the ordinary boost (ordinary.hpp) in place of Contour, too, as the player has it;
+// the command has no such thing.
 //
 // The level: a boost adds, and what then passes full scale would be cut off in a file of whole
-// numbers. So `measure` finds the highest sample, and all of the sound is turned down by the
-// fewest tenths of a decibel that make it fit. Nothing is limited, and what fits is not
-// changed. A peak between two samples is not looked for: it costs thirty times as much, and a
-// file that has one is still whole.
+// numbers. So the sound is turned down by the fewest tenths of a decibel that make it fit with
+// each boost, with the bass knob at its end, and the treble at either. That is one level for all
+// settings, and what the player plays at. Should a setting between need more, it gets more.
+// Nothing is limited. A peak between two samples is not looked for: it costs thirty times as
+// much, and a file that has one is still whole.
 //
 // `File` is how the bytes are had: `read(at, into)` fills all of `into` from the place `at` on
 // and says whether it could. No allocation; the memory is in the object, some 200 KB of it.
@@ -106,45 +106,38 @@ public:
     end_ = whole;
     reader_ = *found;
     data_at_ = all.at;
-    file_peak_ = 0;
-    set_peak(0);
-    return true;
-  }
-
-  // Goes through the whole file for the highest samples with Contour, or with the boost, which has
-  // no `hold`. Never `voice::original`. False as for `open`.
-  bool measure(const knobs& how, voice with = voice::contour) noexcept {
-    said_.clear();
-    double peak = 0;
-    settings cfg = asked(how);
-    cfg.output = vtr::audio_sample::format::pcm_u8; // nobody reads it: the shortest there is
-    cfg.clipping = vtr::audio_sample::clipping::hard;
-    nowhere none;
-    piece source{*this, data_at_, true};
-    if (!go(source, none, cfg, how, with, [&peak](std::span<const float> made) noexcept {
-          peak = std::max(peak, highest(made));
-          return std::expected<void, failure>{};
-        }))
-      return false;
-    set_peak(peak);
-    return true;
-  }
-  // What `measure` found as `peak`, for a visitor that opened the same file again and is to
-  // `apply` the same knobs.
-  void set_peak(double peak) noexcept {
-    peak_ = peak;
     turned_ = 0;
-    if (peak_ > 1) // the last term is far above what rounding to a float can add
-      turned_ = static_cast<double>(static_cast<std::int64_t>(
-                    decibels_each_log * vtr::fmath::log(peak_) * 10 + 1e-3 + 1)) /
-                -10;
+    return true;
   }
 
-  // Writes the result to `sink` (io.hpp), turned as the last `measure` with the same arguments
-  // found. False as for `open`; what was written is then of no use.
+  // How often `measure_loudest` goes through the whole file.
+  static constexpr int rounds = 4;
+  // Finds `turned_db` for all settings of this file. False as for `open`.
+  bool measure_loudest() noexcept {
+    double peak = 0;
+    for (const voice with : {voice::contour, voice::boost})
+      for (const double treble : {0.0, 1.0}) {
+        const auto here = highest_with({.bass = 1, .treble = treble}, with);
+        if (!here)
+          return false;
+        peak = std::max(peak, *here);
+      }
+    turned_ = room_for(peak);
+    return true;
+  }
+  // What `measure_loudest` found as `turned_db`, 0 or less, for a visitor that opened the same
+  // file again.
+  void set_turned(double db) noexcept { turned_ = db; }
+
+  // Writes the result to `sink` (io.hpp), with Contour or the boost, never `voice::original`, and
+  // turned by `turned_db`, which is further down from here on if these knobs need it. Goes through
+  // the file twice. False as for `open`; what was written is then of no use.
   template <class Sink>
-  bool apply(const knobs& how, Sink& sink, voice with = voice::contour) noexcept {
-    said_.clear();
+  bool save(const knobs& how, Sink& sink, voice with = voice::contour) noexcept {
+    const auto peak = highest_with(how, with);
+    if (!peak)
+      return false;
+    turned_ = std::min(turned_, room_for(*peak));
     settings cfg = asked(how);
     cfg.gain_db = turned_;
     piece source{*this, data_at_};
@@ -162,16 +155,31 @@ public:
     return static_cast<unsigned>(vtr::audio_sample::bytes_per_sample(result_of(form()).encoding)) *
            8;
   }
-  // What `measure` found: how far everything is turned, 0 or less, the highest sample before
-  // that, and the highest one of the file itself. A file of whole numbers has none above 1 and
-  // is not looked through for it: then `file_peak` is 1.
+  // How far everything is turned, 0 or less.
   [[nodiscard]] double turned_db() const noexcept { return turned_; }
-  [[nodiscard]] double peak() const noexcept { return peak_; }
-  [[nodiscard]] double file_peak() const noexcept { return whole_numbers() ? 1 : file_peak_; }
 
 private:
-  static constexpr double decibels_each_log = 8.6858896380650365530; // 20 / ln 10
-  static constexpr std::size_t block = 256;                          // app.hpp's
+  static constexpr std::size_t block = 256; // app.hpp's
+
+  // The highest sample of the file itself or with these knobs, whichever is higher, before it is
+  // turned. A file of whole numbers has none above 1 and is not looked through for it. `nullopt`
+  // when the file cannot be read.
+  std::optional<double> highest_with(const knobs& how, voice with) noexcept {
+    said_.clear();
+    double peak = 0;
+    file_peak_ = 0;
+    settings cfg = asked(how);
+    cfg.output = vtr::audio_sample::format::pcm_u8; // nobody reads it: the shortest there is
+    cfg.clipping = vtr::audio_sample::clipping::hard;
+    nowhere none;
+    piece source{*this, data_at_, true};
+    if (!go(source, none, cfg, how, with, [&peak](std::span<const float> made) noexcept {
+          peak = std::max(peak, highest(made));
+          return std::expected<void, failure>{};
+        }))
+      return std::nullopt;
+    return std::max(peak, file_peak_);
+  }
 
   // A way through the file from `at` on, as io.hpp reads one.
   struct piece {
@@ -211,8 +219,7 @@ private:
   }
   [[nodiscard]] settings asked(const knobs& how) const noexcept {
     settings cfg;
-    cfg.take(how.enhancer);
-    cfg.strength = how.strength;
+    cfg.knobs = {.bass = how.bass, .treble = how.treble};
     cfg.output = result_of(form()).encoding;
     return cfg;
   }
@@ -230,19 +237,12 @@ private:
       const ordinary boost = shape->plain();
       std::ranges::copy(boost.sections(), sections_.begin());
       made = boost.sections().size();
-      cfg.strength = 1; // the boost is as strong as Contour is at the knob's strength
-      cfg.dynamics = {};
       cfg.gain_db += boost.level_db();
     }
     const workspace work{.states = states_,
                          .scratch = std::span(scratch_).first(form().channels),
                          .samples = samples_,
-                         .bytes = bytes_,
-                         .dynamics_states = std::span(hold_.band_states).first(form().channels),
-                         .dynamics_groups = hold_.controls,
-                         .dynamics_bands = std::span(hold_.bands).first(form().channels),
-                         .dynamics_energy = hold_.energy,
-                         .dynamics_links = hold_.links};
+                         .bytes = bytes_};
     const auto done =
         render(source, sink, reader_, cfg, std::span(sections_).first(*made), work, observer);
     return done ? true : failed(done.error().code);
@@ -326,12 +326,11 @@ private:
   std::uint64_t data_at_ = 0;        // where the sound begins
   vtr::wav::reader reader_{};        // stopped at the sound, from `open` on
   sentence said_{};
-  double turned_ = 0, peak_ = 0, file_peak_ = 0;
+  double turned_ = 0, file_peak_ = 0;
   std::array<vtr::signal_filter::section_coefficients, 4> sections_{};
   std::array<vtr::signal_filter::section_state, std::size_t{4} * most_channels> states_{};
   std::array<double, most_channels> scratch_{};
   std::array<float, block * most_channels> samples_{}, heard_{};
   std::array<std::byte, block * most_channels * 8> bytes_{};
-  vtr::audio_dynamics::workspace<most_channels> hold_{};
 };
 } // namespace wav_app

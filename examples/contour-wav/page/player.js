@@ -2,13 +2,11 @@
 // (live_module.cpp) on what the page plays.
 //
 //   new AudioWorkletNode(context, "contour", { channelCount, channelCountMode: "explicit",
-//     processorOptions: { bytes, strength, bass, treble, hold, voice } })   bytes: the module
-//   in   { strength, bass, treble, hold }    the knobs, hold being true or false
+//     processorOptions: { bytes, bass, treble, voice } })   bytes: the module
+//   in   { bass, treble }                    the knobs, each from 0 to 1
 //        { voice }                           what is heard: one of VOICES
 //        { room }                            how far the whole song needs to be turned down, in dB
-//   out  { held, room, loud }                in dB, when they have changed: how far the bass is
-//                                            held back, how far all sounds are turned down, and
-//                                            how loud the bass of the song itself is
+//   out  { room }                            how far all sounds are turned down, when it has changed
 //        { failed }                          a fault of this program; the song goes on as it is
 //        { slow: true }                      this machine has no time for it; so does the song
 //
@@ -26,7 +24,7 @@ const TOO_DEAR = 0.3; // of the time, for one block: with the least work of a tu
 registerProcessor("contour", class extends AudioWorkletProcessor {
   #exports = null;
   #channels;
-  #said = { held: 0, room: 0, loud: -100 };
+  #said = 0; // the last room
   #blocks = 0;
   #spent = { ms: 10, blocks: 100 }; // how long blocks took lately; at first, a guess of a slow machine
   #most = 2; // blocks of the memory at once, for `play`
@@ -41,7 +39,7 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
       };
       this.#exports = new WebAssembly.Instance(new WebAssembly.Module(bytes), { vtr: { panic } }).exports;
       this.#exports._initialize();
-      if (!this.#exports.start(sampleRate, channelCount, now.strength, now.bass, now.treble, now.hold))
+      if (!this.#exports.start(sampleRate, channelCount, now.bass, now.treble))
         throw new Error(`no player for ${sampleRate} Hz, ${channelCount} channels`);
       this.#exports.hear(VOICES.indexOf(now.voice));
     });
@@ -57,8 +55,8 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
       this.port.postMessage({ failed: String(error) });
     }
   }
-  #hear({ strength, bass, treble, hold, voice, room }) {
-    if (strength !== undefined) this.#exports.set(strength, bass, treble, hold);
+  #hear({ bass, treble, voice, room }) {
+    if (bass !== undefined) this.#exports.set(bass, treble);
     if (voice !== undefined) this.#exports.hear(VOICES.indexOf(voice));
     if (room !== undefined) this.#exports.make_room(room);
   }
@@ -95,9 +93,9 @@ registerProcessor("contour", class extends AudioWorkletProcessor {
     this.port.postMessage({ slow: true });
   }
   #say() {
-    const now = { held: this.#exports.held_db(), room: this.#exports.room_db(), loud: Math.max(this.#exports.bass_db(), -100) };
-    if (Math.abs(now.held - this.#said.held) < 0.02 && now.room === this.#said.room && Math.abs(now.loud - this.#said.loud) < 0.1) return;
-    this.#said = now;
-    this.port.postMessage(now);
+    const room = this.#exports.room_db();
+    if (room === this.#said) return;
+    this.#said = room;
+    this.port.postMessage({ room });
   }
 });

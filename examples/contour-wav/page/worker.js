@@ -1,15 +1,14 @@
 // Contour on one file, in a thread beside the page, so that the page never waits for it. The page
 // starts this worker for each task, posts one message, and ends the worker to stop it:
 //
-//   in   { file, strength, bass, treble, hold,    a File or Blob, and the knobs (visitor.hpp)
-//          save, voice, peak }                    to be saved, or only gone through; `voice` is what
-//                                                 is saved, "contour" or "boost" (the ordinary
-//                                                 one), and `peak` or `boostPeak` as below, for the
-//                                                 same file and knobs, if they are known
-//   out  { form: { rate, channels, seconds, bits, mostTreble } }   it is a file that can be read
+//   in   { file }                                 a File or Blob, to find `room` for
+//        { file, save: { bass, treble, voice }, room }   to be saved: the knobs, from 0 to 1, and
+//                                                 "contour" or "boost", the ordinary one; and
+//                                                 `room` as below, if it is known
+//   out  { form: { rate, channels, seconds, bits } }   it is a file that can be read
 //        { done: 0 to 1 }                         now and then
-//        { peak, boostPeak, filePeak }            unless it is to be saved: the highest samples,
-//                                                 with Contour, with the boost, and of the file
+//        { room }                                 unless it is to be saved: in dB, how far it is
+//                                                 turned down, whatever is set (visitor.hpp)
 //        { result, turned }                       a Blob, and in dB how far it is turned down
 //        { refused }                              a sentence for the visitor
 //        { failed }                               a fault of this program, in words for its authors
@@ -23,18 +22,20 @@ const VOICES = { contour: 1, boost: 2 }; // as `wav_app::voice` counts them (liv
 const PIECE = 4 << 20;
 const reader = new FileReaderSync();
 
-onmessage = async ({ data: { file, strength, bass, treble, hold, save, voice = "contour", peak } }) => {
+onmessage = async ({ data: { file, save, room } }) => {
   let piece = new Uint8Array(0), from = 0; // of the file
   let out = new Uint8Array(PIECE), used = 0; // of the result
   const parts = [];
-  const rounds = save && peak !== undefined ? 1 : 2; // how often the file is gone through
-  let round = 0, last = 0;
+  let rounds = 1, round = 0, reached = 0; // how often the file is gone through, and how far it is now
+  let last = 0;
 
   const say = (at) => {
+    if (at < reached) round += 1; // from the beginning again
+    reached = at;
     const now = performance.now();
     if (now - last < 100) return;
     last = now;
-    postMessage({ done: (round + at / file.size) / rounds });
+    postMessage({ done: Math.min((round + at / file.size) / rounds, 1) });
   };
   const read = (at, to, count) => {
     const into = module.view(to, count);
@@ -85,7 +86,6 @@ onmessage = async ({ data: { file, strength, bass, treble, hold, save, voice = "
   let module;
   try {
     module = await Module.load("./contour_page.wasm", { read, write });
-    const knobs = [strength, bass, treble, hold];
     const step = (name, ...numbers) => {
       if (module.call(name, ...numbers)) return true;
       postMessage({ refused: module.ask("said") });
@@ -94,26 +94,20 @@ onmessage = async ({ data: { file, strength, bass, treble, hold, save, voice = "
     if (!step("open", file.size)) return;
     postMessage({ form: {
       rate: module.call("rate"), channels: module.call("channels"), seconds: module.call("seconds"),
-      bits: module.call("bits"), mostTreble: module.call("most_treble_db"),
+      bits: module.call("bits"),
     } });
-    const measure = (which) => {
-      if (!step("measure", ...knobs, VOICES[which])) return undefined;
-      round += 1;
-      return module.call("peak");
-    };
+    round = reached = 0; // what was read to look at it does not count
+    rounds = (room === undefined ? module.call("rounds") : 0) + (save ? 2 : 0);
+    if (room !== undefined) module.call("set_turned", room);
+    else if (!step("measure_loudest")) return;
     if (!save) {
-      const found = { peak: measure("contour") };
-      if (found.peak === undefined) return;
-      found.boostPeak = measure("boost");
-      if (found.boostPeak !== undefined) postMessage({ ...found, filePeak: module.call("file_peak") });
+      postMessage({ room: module.call("turned_db") });
       return;
     }
-    if (peak !== undefined) module.call("set_peak", peak);
-    else if (measure(voice) === undefined) return;
     // Chromium keeps 500 MB of Blobs at most until it has looked at how much memory and disk there
     // is, which it may put off for long. It does so for a Blob made of a stream, and waits.
     await new Response(new Blob(["-"]).stream()).blob();
-    if (!step("apply", ...knobs, VOICES[voice])) return;
+    if (!step("save", save.bass, save.treble, VOICES[save.voice])) return;
     if (!keep()) {
       postMessage({ refused: module.ask("no_room") });
       return;

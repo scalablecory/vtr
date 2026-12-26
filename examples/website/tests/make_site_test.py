@@ -242,6 +242,44 @@ class FromTheTree(unittest.TestCase):
             self.assertFalse((out / 'old.html').exists())
 
 
+class Measured(unittest.TestCase):
+    # 40 points of each step, 3 dB beside the step's 1,000 Hz at the first one, 20 Hz.
+    TEXT = '// {8, 20, 1.0}, in words\n' + ''.join(
+        '{%d, %g, %.3f},\n' % (step, hz, step + (3 if hz == 20 else 0))
+        for step in (1, 2, 4, 8, 16, 32) for hz in [20 * 1.2 ** i for i in range(40)])
+
+    def test_each_step_is_against_its_own_1000_hz(self):
+        curves = make_site.measured.curves(self.TEXT)
+        self.assertEqual(list(curves), [2, 4, 8, 16, 32])  # and not 1, which the knob lacks
+        for points in curves.values():
+            self.assertEqual(len(points), 40)
+            self.assertEqual(points[0], (20, 3))
+            self.assertAlmostEqual(points[-1][1], 0)
+
+    def test_the_level_at_1000_hz_is_on_the_line_between_its_neighbors(self):
+        at_1000 = make_site.measured.at_1000
+        self.assertAlmostEqual(at_1000([(100, 9), (500, 0), (2000, 4), (4000, 9)]), 2)
+        self.assertAlmostEqual(at_1000([(500, 0), (1000, 1), (2000, 4)]), 1)
+        with self.assertRaisesRegex(Stale, 'around 1,000 Hz'):
+            at_1000([(100, 1), (900, 2)])
+
+    def test_a_step_that_is_missing_or_short(self):
+        for text in (self.TEXT.replace('{16,', '{17,'), self.TEXT.replace('{16, 20,', '16')):
+            with self.assertRaisesRegex(Stale, 'lacks points of the steps 2, 4, 8, 16, 32'):
+                make_site.measured.curves(text)
+
+    def test_the_page_gets_what_contours_test_reads(self):
+        text = make_site.read(make_site.measured.POINTS)
+        with tempfile.TemporaryDirectory() as folder:
+            out = Path(folder) / 'vtr'
+            make_site.make(out, studio_in(folder), contour_in(folder), '')
+            made = (out / 'measured.js').read_text(encoding='utf-8')
+        rows = dict(re.findall(r'^  (\d+): \[\[(.*)\]\],$', made, re.M))
+        self.assertEqual({int(step): row.count('], [') + 1 for step, row in rows.items()},
+                         {step: len(re.findall(r'^\{%d, ' % step, text, re.M))
+                          for step in make_site.measured.STEPS})
+
+
 class Song(unittest.TestCase):
     def setUp(self):
         folder = tempfile.TemporaryDirectory()

@@ -259,15 +259,19 @@ Claude's reading:
     Witches. i can't tell much difference from simple boost and contour -- it is very
     subtle." Both are in: the button plays the first, and a second one changes to the
     other. A minute of each, AAC at 192 kb/s, 1.4 MB, fetched when it is asked for.
-  - [ ] The words and pictures that compare Contour with the simple boost wait for the
-    library's range, which may grow: the owner compares versions by ear. Measured with the
-    page's player and both songs, bass at +5 dB: Contour gives 25 to 45 Hz 1.6 and 1.0 dB
-    more than the simple boost.
-  - [ ] With `hold`, the same songs' 45 to 80 Hz are 0.2 dB below the original at +5 dB on
-    the bass knob, and 2.3 and 2.5 below it at +3: they are so loud that the whole boost
-    is held back, and more. It is off by default.
-  - [ ] Found by the fresh reader: the simple boost's picture is narrower than Contour's,
-    which makes its hump look steeper than it is.
+  - [x] The page on the library as decision 0260 fitted it: the owner chose by ear ("the
+    zo options sound great"; of orange against a boost as strong at 60 Hz, "yes orange
+    sounds better than simple"). It opens at orange, with yellow, orange and red as places
+    on the bass knob, and one picture has Contour at all settings, the way of its peak,
+    and the simple boost, which stands at 60 Hz. A second one has the points measured on a
+    ZO2. Measured with the page's player and both songs at orange: Contour gives 25 to 45
+    Hz 5.5 and 3.1 dB more than the simple boost, and 140 to 300 Hz 2.0 and 2.1 dB.
+  - The level (Claude's reading of "equally loud"): found once for a file with the bass
+    knob at its end, so that neither the switch nor a knob changes it. The demo songs play
+    12 to 13 dB below the file at every setting; the page says to turn the volume up. The
+    alternative, a level for each setting, would move the voices at each turn of the knob.
+  - The picture has five of the six measured settings: at the lowest the unit still does a
+    little, and Contour's knob at 0 does nothing.
 - [x] Each protocol's line lights its own rows: "on the github page app, when i click the
   `web::https{}` line it highlights a QUIC handshake. i'd expect it to highlight the
   HTTP/1 requests over TLS? https should highlight the TLS ALPN and the HTTP/1 requests,

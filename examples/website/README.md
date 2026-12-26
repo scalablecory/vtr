@@ -17,9 +17,11 @@ it but for a link back.
   visitor's, through [Contour](../../libraries/media/contour/USAGE.md). A song (1.4 MB) is
   fetched when its button is pressed, and not before. A switch goes between the song as it
   is, a simple boost and Contour while it plays, and what it says can be saved; the file
-  stays in the browser. The pictures say what makes Contour more than a boost: all
-  settings of the bass knob at once, for both, and how much a soft and a loud bass is
-  raised.
+  stays in the browser. The song is turned down once, by what the strongest settings need,
+  so no flip and no knob changes its level. The picture says what makes Contour more than
+  a boost: all settings of its bass knob at once, whose peak goes deeper as it grows,
+  beside a simple boost that stands. A second picture has the points that were measured on
+  a ZO2, on Contour's curves.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs
@@ -100,9 +102,12 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
   libraries with their first programs, and the boards.
 - `page/contour.html`, `page/contour.js`, `page/contour.css`: the page of Contour;
-  `page/contour_chart.js` is the chart beside the knobs, `page/contour_pictures.js` the
-  two others, `page/contour_song.js` makes a WAV file of a demo song. The player and the
-  module are [contour-wav](../contour-wav/README.md)'s.
+  `page/contour_chart.js` is the picture under the knobs, `page/contour_measured.js` the
+  one of the measured points, `page/contour_demo.js` has the buttons of the demo songs,
+  and `page/contour_song.js` makes a WAV file of one. The player and the module are
+  [contour-wav](../contour-wav/README.md)'s.
+- `measured.py`: makes the page's `measured.js` from the points that Contour's own test
+  reads.
 - `song/`: the two demo songs and `credits.toml`, whose they are; `song.py` reads them.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `page/routes.js`: the steps of a path that is typed in the routes' section.
@@ -116,8 +121,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
   handshake, requests and connection on the screen, and nothing of the others; the same
   way between all pages, and the studio's way back; the error page as the image sent it,
-  to the byte; the demo songs and their credits, on the page and beside them; each kind of
-  thing that is missing is refused; the pictures' format.
+  to the byte; the demo songs and their credits, on the page and beside them; the measured
+  points, each curve against its own 1,000 Hz; each kind of thing that is missing is
+  refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
@@ -140,15 +146,15 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   functions as its line counts them; both pages' contrast, widths and links.
 - `website_contour_test` (the same way): Contour's page with both demo songs, each asked
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
-  of three tones with each position of the switch, and what the chart and the button say
-  then, the two pictures' words, a dragged top, the dot of the song, what is saved, a song
-  that does not come, files that are none, a slow computer, and browsers that lack
-  something.
+  of four tones with each position of the switch and other settings of the knobs, and what
+  the chart, the knobs and the button say then, where the two peaks stand, a dragged peak,
+  that the level stays, what is saved and how loud, a song that does not come, files that
+  are none, a slow computer, and browsers that lack something.
 - `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
-  page at first, switched off, with a song, with the bass held back and with a refusal:
-  the contrast of its texts and pictures in light and dark, that no word is cut off or on
-  another from 320 to 1280 pixels wide, its links, each stop of the Tab key, and what a
-  screen reader gets.
+  page at first, switched off, with a song, at yellow, at red and with a refusal: the
+  numbers of its text against those of its pictures, the contrast of its texts and
+  pictures in light and dark, that no word is cut off or on another from 320 to 1280
+  pixels wide, its links, each stop of the Tab key, and what a screen reader gets.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.

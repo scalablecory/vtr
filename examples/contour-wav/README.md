@@ -83,20 +83,23 @@ performance measurements are tracked in the owning
 `page/` is the same program for a browser, built on the preset `wasm`; the website's page
 of Contour uses it. The file never leaves the browser.
 
-- `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, turns the sound
-  down as little as it must to fit, and has a sentence for each file that it cannot take.
-  It writes the ordinary boost of the player, too, which the command does not have.
-  `page/worker.js` runs it beside the page and reads the file piece by piece.
+- `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, and has a sentence
+  for each file that it cannot take. It finds how high the samples get with the bass knob
+  at its end, for Contour and for the ordinary boost, without treble and with all of it.
+  Player and saved file are turned down by that, so every setting is equally loud at 1
+  kHz; a setting that needs more room after all gets it in the file. It writes the
+  ordinary boost of the player, too, which the command does not have. `page/worker.js`
+  runs it beside the page and reads the file piece by piece.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
-  with Contour, and with an ordinary boost as strong (`page/ordinary.hpp`: a peak at 60 Hz
-  and a shelf), all equally loud at 1 kHz. `page/player.js` runs it in the browser's
-  audio thread. It measures how long a block takes there and does no more at once than
-  fits in a third of the time: on a slow computer a turned knob is heard later, and
-  nothing crackles. When not even the least work fits, it says so, and the song goes on as
-  it is.
+  with Contour, and with an ordinary boost that is as strong at 60 Hz
+  (`page/ordinary.hpp`: a peak that stands there, and Contour's own treble), all equally
+  loud at 1 kHz. `page/player.js` runs it in the browser's audio thread. It measures how
+  long a block takes there and does no more at once than fits in a third of the time: on a
+  slow computer a turned knob is heard later, and nothing crackles. When not even the
+  least work fits, it says so, and the song goes on as it is.
 
-The result with Contour is the command's, byte for byte, with `strength`, `bass_db`,
-`treble_db`, `hold`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
+The result with Contour is the command's, byte for byte, with `bass`, `treble`,
+the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
 `contour_wav_same_as_page` compares the two. `contour_page_visitor_test` and
 `contour_page_live_test` test the two headers on a computer, `contour_page_test` and
 `contour_live_page_test` the scripts in a browser. `contour_page_fuzz` gives the visitor

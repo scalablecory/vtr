@@ -20,14 +20,22 @@ const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.
 const words = (at) => at.textContent.trim().replace(/\s+/g, " ");
 const { tree, press } = await connect();
 await letters(page);
-await until(() => /slides/.test($("lean").getAttribute("aria-label")) && /However|however/.test($("lift").getAttribute("aria-label")), "the pictures");
+await until(() => $("summit").querySelector("text").textContent && $("measured").children.length > 300, "the pictures");
 
 // The numbers of the text against those that the pictures compute.
-const slides = $("lean").getAttribute("aria-label").match(/from (\d+ Hz) to (\d+ Hz)/).slice(1);
-say("the tops over the pictures", `those of the picture: ${slides.every((hz) => words(doc.querySelector("#travel p")).includes(hz))}`);
-const [soft, loud] = [/Held back: \+([\d.]+) dB while/, /and \u2212([\d.]+) dB where/].map((what) => Number(what.exec($("lift").getAttribute("aria-label"))[1]));
-const hold = all("h2").find((each) => /hold itself/.test(each.textContent)).nextElementSibling;
-say("what hold does, in words", `as in the picture: ${words(hold).includes(`its ${soft} dB`) && words(hold).includes(`${loud} dB below`)}`);
+const list = all(".own li").map(words), deeper = [];
+for (const [bass, when] of [[0.2, "With a little bass, the peak is "], [0.6, "At yellow it is "], [0.8, "at orange "], [1, "at red "]]) {
+  $("bass").value = bass;
+  $("bass").dispatchEvent(new page.Event("input", { bubbles: true }));
+  deeper.push(list[0].includes(when + words($("bass-says")).slice(1))); // without the +
+}
+$("orange").click();
+say("the peaks in the text", `those of the picture: ${deeper.join(" ")}`);
+// 120 and 250 Hz, of both lines at orange.
+const [ours, simple] = [...$("numbers").querySelectorAll("tbody tr")].map((row) => [4, 5].map((i) => row.children[i].textContent.slice(1)));
+say("the warmth in the text", `that of the table: ${list[1].includes(`lifts 120 Hz by ${ours[0]} dB and 250 Hz by ${ours[1]} dB, and the simple boost by ${simple[0]} dB and ${simple[1]} dB`)}`);
+const beside = Number(/more than ([\d.]+) dB beside/.exec($("measured").getAttribute("aria-label"))[1]), most = Number(/more than ([\d.]+) dB apart/.exec(words(doc.querySelector("figcaption")))[1]);
+say("the measured dots", `beside their lines by ${beside} dB, and the text says no more than that rounded up: ${most === Math.ceil(beside * 10) / 10}`);
 
 const choose = (name, bytes) => {
   const data = new page.DataTransfer();
@@ -41,15 +49,16 @@ const states = {
   "off": async () => { doc.querySelector('[value="original"]').click(); },
   "with a song": async () => {
     choose("A song with a rather long name, as they have.wav", wav({ format: "s16", rate: 44100, channels: 2, frames: 44100 }));
-    await until(() => $("player").checkVisibility() && /softer/.test($("level").textContent), "the player");
+    await until(() => $("player").checkVisibility() && /1/.test($("time").textContent), "the player");
     doc.querySelector('[value="boost"]').click();
     $("save").click();
     await until(() => $("saved").textContent, "a result");
   },
-  "with hold": async () => {
+  "at yellow": async () => {
     doc.querySelector('[value="contour"]').click();
-    $("hold").click();
+    $("yellow").click();
   },
+  "at red": async () => { $("red").click(); },
   "refused": async () => {
     choose("no.wav", new TextEncoder().encode("GIF89a and more"));
     await until(() => $("refused").checkVisibility(), "a refusal");
@@ -57,8 +66,8 @@ const states = {
 };
 
 const seen = (at) => at.checkVisibility() && !at.closest("[hidden]");
-const line = "#line, .picture .way, .picture .now, .picture .level";
-const faintDrawing = () => all(`svg.picture text, #chart text, .picture .mark, #summit-dot, ${line}`).filter(seen).filter((each) => {
+const drawings = "#line, #boost, #flat, .picture .now, .dot, #summit circle, #stands circle";
+const faintDrawing = () => all(`svg.picture text, #chart text, ${drawings}`).filter(seen).filter((each) => {
   const look = page.getComputedStyle(each), text = each.localName === "text";
   return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (text ? 4.5 : 3);
 }).map((each) => each.id || each.getAttribute("class") || each.textContent);
@@ -90,7 +99,7 @@ for (const [state, make] of Object.entries(states)) {
     say(`  in ${name}`, `enough looked at: ${count > 40}, too faint: ${[...new Set([...faint, ...drawing])].join(" | ") || "none"}`);
   }
   doc.documentElement.removeAttribute("style");
-  for (const wide of [1280, 960, 700, 480, 390, 320]) {
+  for (const wide of [1280, 960, 700, 480, 420, 390, 360, 320]) {
     frame.style.width = `${wide}px`;
     await drawn();
     await drawn(); // the pictures are drawn again for their new size
@@ -102,7 +111,7 @@ for (const [state, make] of Object.entries(states)) {
 }
 for (const each of all("details")) each.open = false;
 await states["with a song"]();
-if ($("hold").checked) $("hold").click();
+$("orange").click();
 await drawn();
 
 const broken = [];
