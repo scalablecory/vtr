@@ -229,8 +229,7 @@ on a directory of a few thousand slots.
 - `free_bytes()` reads the whole FAT once a mount: on FAT32 of 32 GB with 32 KiB clusters
   4 MB, about 0.2 s from a card that reads 20 MB/s. With 64 KB of memory for it that is 64
   requests, without memory 8,192 of a sector, which takes most cards some seconds.
-- Short names are generated `BASIS~N` with N counting up until one is free (each try
-  scans the directory, so creating many similar names in one directory is quadratic).
+- Short names are generated `BASIS~N`, with a number that no name of the directory has.
 - One request moves whole sectors in neighbouring clusters, up to the device's transfer
   limit and to the end of what the cached FAT sectors show, when the lease's memory there
   meets the device's alignment. So give `read` and `write` aligned leases and offsets at
@@ -272,12 +271,28 @@ on a directory of a few thousand slots.
   so it changes nothing (point 8). One that copies or empties files starts again after
   each eight of them. A copy finds its clusters among the free ones only: lost clusters
   are given back after it, so it can fail with `no_space` on a volume that has those.
-- An operation's frames take up to 4.3 KB at once with GCC 14 in a debug build, and up to
-  3.8 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
+- An operation's frames take up to 5.0 KB at once with GCC 14 in a debug build, and up to
+  3.9 KB with an optimizing Clang 20 (`examples/fat_cost.cpp`). A repair takes 6 and 9 KB.
   No frame of a lookup holds a long name but the scan's, which has it in UTF-16; `stat`
   and `next(cursor)` return one, 1.1 KB twice, and `next(cursor, entry)` does not. Clang
   would make one frame of a call and what it calls, so the coroutines that ask the device
   or run once are kept apart (`noinline`; `tests/frames.json` holds the budgets).
+
+### Size
+
+What a program links, in bytes, over the same program with the device alone (Clang 20,
+`-O2`, x86-64, `--gc-sections`, over `block::memory_device`). Each further device type is
+a volume's code once more, but for the work on names, which a program has once.
+
+| the program | code | constants |
+|---|---|---|
+| mounts, makes and writes a file, unmounts | 74,848 | 5,336 |
+| and calls `mkdir` | +5,456 | +80 |
+| or lists a directory | +1,680 | +144 |
+| or calls `remove` | +4,736 | +80 |
+| takes `all_letters`, not `ascii_letters` (measured in a drive) | +432 | +728 |
+
+The table of capitals is linked with `all_letters` only.
 
 ## Known hazards
 

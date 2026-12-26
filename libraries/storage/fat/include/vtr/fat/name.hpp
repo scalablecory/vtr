@@ -12,6 +12,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <utility>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/upcase.hpp>
 #include <vtr/core/utf16.hpp>
@@ -28,11 +29,18 @@ struct name16 {
   [[nodiscard]] std::u16string_view view() const noexcept { return {units.data(), size}; }
 };
 
+namespace detail {
+// from.next(out), once in a program and not in each loop over a name.
+[[gnu::noinline]] constexpr bool next_unit(utf16_reader& from, char16_t& out) noexcept {
+  return from.next(out);
+}
+} // namespace detail
+
 // UTF-8 to UTF-16; false for malformed UTF-8 (utf16_reader) or more than max_name_units units.
 constexpr bool to_utf16(std::string_view s, name16& out) noexcept {
   out.size = 0;
   utf16_reader from(s);
-  for (char16_t unit = 0; from.next(unit);) {
+  for (char16_t unit = 0; detail::next_unit(from, unit);) {
     if (out.size == max_name_units)
       return false;
     out.units[out.size++] = unit;
@@ -118,11 +126,11 @@ constexpr bool same_name(std::u16string_view on_disk, std::string_view name,
   utf16_reader from(name);
   char16_t unit = 0;
   for (const char16_t has : on_disk) {
-    if (!from.next(unit) || Letters::capital(has) != Letters::capital(unit))
+    if (!detail::next_unit(from, unit) || Letters::capital(has) != Letters::capital(unit))
       return false;
     out_exact = out_exact && has == unit;
   }
-  return !from.next(unit) && !from.bad();
+  return !detail::next_unit(from, unit) && !from.bad();
 }
 
 // Whether `c` may appear in a long name (6.3: not a control character or one of
@@ -324,6 +332,54 @@ constexpr bool plan_name(std::string_view name, new_name& out) noexcept {
   return true;
 }
 
+// Finds a number for the tail of `basis` that no name of a directory has, in up to five looks
+// through the directory, and mostly one. Each look gives every name to saw(), and then asks
+// look_again(). Not in the volume's coroutine, so that a program has it once for all its volumes.
+class tail_search {
+public:
+  explicit constexpr tail_search(const short_name& basis) noexcept : basis_(basis) {}
+
+  [[gnu::noinline]] constexpr void saw(const short_name& name) noexcept {
+    const std::uint32_t k = tail_of(basis_, name);
+    if (k > largest_)
+      largest_ = k;
+    if (k >= from_ && (k - from_) / width_ < names_.size())
+      ++names_[(k - from_) / width_];
+  }
+  // Whether another look is needed; else number() is the answer.
+  [[gnu::noinline]] constexpr bool look_again() noexcept {
+    std::uint32_t range = 0;
+    while (range < names_.size() && names_[range] >= width_)
+      ++range;
+    names_ = {};
+    const bool is_first = std::exchange(first_, false);
+    if (range < names_.size()) {
+      from_ += range * width_;
+      number_ = from_;
+      width_ /= 16;
+      return width_ != 0;
+    }
+    if (is_first && largest_ >= 999'999) {
+      width_ = most_names / 16; // so many numbers that some are free
+      return true;
+    }
+    number_ = is_first ? largest_ + 1 : 0;
+    return false;
+  }
+  // 0: there are more names than a directory holds.
+  [[nodiscard]] constexpr std::uint32_t number() const noexcept { return number_; }
+
+  static constexpr std::uint32_t most_names = 65536; // in a directory
+
+private:
+  short_name basis_;
+  bool first_ = true;
+  std::uint32_t from_ = 1, width_ = 1, largest_ = 0, number_ = 0;
+  // How many names have a number in each of sixteen ranges, of `width_` numbers from `from_` on. A
+  // range with fewer names than numbers has a free one, which the next look finds.
+  std::array<std::uint16_t, 16> names_{};
+};
+
 inline constexpr std::size_t units_a_part = 13; // of a long name in one slot
 // Where they are in it (section 7).
 inline constexpr std::uint8_t unit_places[units_a_part] = {1,  3,  5,  7,  9,  14, 16,
@@ -338,7 +394,7 @@ constexpr std::array<char16_t, units_a_part> name_part(std::string_view name,
   const std::size_t start = number * units_a_part;
   char16_t unit = 0;
   for (std::size_t at = 0; at < start + units_a_part; ++at) {
-    const bool more = from.next(unit);
+    const bool more = next_unit(from, unit);
     if (at >= start)
       part[at - start] = more ? unit : u'\0';
     if (!more)

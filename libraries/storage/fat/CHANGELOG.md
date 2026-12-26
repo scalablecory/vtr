@@ -13,7 +13,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   alphabet, as other systems do: `Été.txt` is `éTÉ.txt`. The default knows A to Z.
 - New: `volume::free_bytes()`, the free space, counted.
 - New: `next(cursor, entry)`, into an object of the caller's.
-- `open`, `mkdir` and `remove` need 4 KB of coroutine frames at most, where they took up
+- `open`, `mkdir` and `remove` need 5 KB of coroutine frames at most, where they took up
   to 18 KB. `entry_info` has a base `entry_record`, everything but the name. Removed:
   `same_name(u16string_view, u16string_view)`.
 - New: `fat::drive` (`vtr/fat/drive.hpp`), a card or a disk with its volume in one object:

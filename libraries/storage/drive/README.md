@@ -148,6 +148,23 @@ frames.
   two looks in a row have found.
 - `free_bytes()` reads the FAT, or the bitmap of exFAT, once for each mount.
 
+### Size
+
+What a program links, in bytes, over the same program with the device alone (Clang 20,
+`-O2`, x86-64, `--gc-sections`, a `fat::drive` over `block::memory_device`):
+
+| the program | code | constants |
+|---|---|---|
+| calls `append()`, for names in every alphabet | 173,200 | 16,932 |
+| the same with `fat::ascii_letters` | 172,768 | 16,204 |
+| and calls `list()` | +5,488 | +160 |
+| or calls `keep()` | +6,736 | +176 |
+
+Of the first line 74,848 are the volume's, as [fat](../fat/README.md#size) counts them.
+The turns are in each line: a program with one coroutine has them too, as its calls go
+through the same code. Dates, `changed()`, `read()`, `remove()` and the erasing add no
+code where nobody calls them.
+
 ## Known hazards
 
 - **A second program with a file of the same name.** The name in `.ours` is all that tells

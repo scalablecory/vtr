@@ -517,12 +517,9 @@ template <io::block_device D, std::size_t CacheSectors, class Letters>
 task<result<std::uint32_t>> volume<D, CacheSectors, Letters>::free_tail(const file& dir,
                                                                         const short_name& basis,
                                                                         entry_record& scratch) {
-  constexpr std::uint32_t last = 999'999;
-  std::uint32_t from = 1, width = 1, largest = 0;
-  for (bool first = true;; first = false) {
-    // How many names have a number in each of sixteen ranges, of `width` numbers from `from` on. A
-    // range with fewer names than numbers has a free one, which the next look finds.
-    std::array<std::uint16_t, 16> names{};
+  static_assert(detail::tail_search::most_names == max_dir_entries);
+  detail::tail_search search(basis);
+  do {
     dir_cursor c = list(dir);
     scan_state s(scratch);
     for (;;) {
@@ -538,28 +535,12 @@ task<result<std::uint32_t>> volume<D, CacheSectors, Letters>::free_tail(const fi
         co_return std::unexpected(error::corrupt);
       if (st != step::ok)
         break;
-      const std::uint32_t k = tail_of(basis, scratch.sname);
-      if (k > largest)
-        largest = k;
-      if (k >= from && (k - from) / width < names.size())
-        ++names[(k - from) / width];
+      search.saw(scratch.sname);
     }
-    std::uint32_t range = 0;
-    while (range < names.size() && names[range] >= width)
-      ++range;
-    if (range < names.size()) {
-      from += range * width;
-      if (width == 1)
-        co_return from;
-      width /= 16;
-    } else if (!first) {
-      co_return std::unexpected(error::no_space); // more names than a directory holds
-    } else if (largest < last) {
-      co_return largest + 1;
-    } else {
-      width = max_dir_entries / 16; // so many numbers that some are free
-    }
-  }
+  } while (search.look_again());
+  if (search.number() == 0)
+    co_return std::unexpected(error::no_space);
+  co_return search.number();
 }
 
 template <io::block_device D, std::size_t CacheSectors, class Letters>
