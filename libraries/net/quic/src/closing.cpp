@@ -33,7 +33,14 @@ void connection::close(std::uint64_t app_code, std::span<const std::byte> reason
   state_ = conn_state::closing;
   close_pending_ = true;
   closed_event_ = true;
-  close_deadline_ = now_ + pto() * 3;
+  // The closing period starts at the driver's next turn (send or on_timeout), which brings
+  // the time: the connection's last event may be long past (10.2: three PTOs from the close).
+  close_deadline_ = instant::max();
+}
+
+void connection::start_closing_period(instant now) noexcept {
+  if (state_ == conn_state::closing && close_deadline_ == instant::max())
+    close_deadline_ = now + pto() * 3;
 }
 
 bool connection::ping() noexcept {
@@ -112,8 +119,8 @@ std::uint64_t connection::integrity_limit() const noexcept {
 instant connection::next_timeout() const noexcept {
   if (state_ == conn_state::idle || state_ == conn_state::closed)
     return instant::max();
-  if (state_ == conn_state::closing || state_ == conn_state::draining)
-    return close_deadline_;
+  if (state_ == conn_state::closing || state_ == conn_state::draining) // not started: due now
+    return close_deadline_ == instant::max() ? now_ : close_deadline_;
   instant t = std::min({idle_deadline_, loss_timer_, handshake_deadline_});
   for (const auto& s : spaces_)
     if (!s.discarded && !s.ack_pending && s.ack_deadline < t)
@@ -133,6 +140,7 @@ void connection::on_timeout(instant now) noexcept {
   if (state_ == conn_state::idle || state_ == conn_state::closed)
     return;
   if (state_ == conn_state::closing || state_ == conn_state::draining) {
+    start_closing_period(now);
     if (now >= close_deadline_)
       finish();
     return;

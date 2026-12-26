@@ -216,9 +216,9 @@ timer, more often than the idle period (RFC 9000 10.1.2); there is no keep-alive
 - One behaviour a case: `quic_streams_test` (20, stream and flow-control frames, lost
   control frames), `quic_handshake_test` (22, keys per level, Retry, Version Negotiation,
   key updates, resets, the anti-deadlock probe, no 1-RTT PTO before confirmation),
-  `quic_paths_test` (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (15,
+  `quic_paths_test` (8, validation, migration, NO_VIABLE_PATH), `quic_timing_test` (17,
   ACK timing, RTT samples (an ACK-only largest's too), losses, the PTO, idle and
-  keep-alive, closing) on the virtual clock.
+  keep-alive, closing, a close's period from the driver's next turn) on the virtual clock.
 - The simulated twin (`quic_adapter_test`), QUIC over the TLS library (`quic_tls_test`),
   aioquic in both directions (`quic_interop`), h3spec's QUIC group (`quic_h3spec`,
   decision 0220), the interop runner against quic-go and ngtcp2 (decision 0221).

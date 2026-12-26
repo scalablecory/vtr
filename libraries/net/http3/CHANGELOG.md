@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: `server::drain` closes a connection at its drain deadline without first moving
+  its clock (`on_timeout`): quic's close now starts its closing period at the next send.
+  http2's copy of the field checks now has the `:scheme` and `:authority` syntax too.
+
 - Added: the usage guide (USAGE.md) and its examples: a weather station served over HTTP/3
   on io_uring with TLS 1.3, its certificate and key from files, asked by curl over HTTP/3
   (`examples/http3_first.cpp`, with `http2`'s guide's handler in `examples/station.hpp`),
