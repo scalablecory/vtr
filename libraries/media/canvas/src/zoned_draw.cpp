@@ -524,6 +524,8 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   signature sig;
   const bool chained = shown != nullptr && in_chain(*shown);
   z.chain[row] = chained;
+  const bool yours = shown != nullptr && visitors(*shown);
+  z.you[row] = yours;
   if (shown != nullptr) {
     const bool live = shown->state == line_state::live;
     if (shown->state != line_state::event) {
@@ -533,7 +535,7 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
     }
     sig.add(shown->order);
     sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u) |
-            (chained ? 0x200u : 0u));
+            (chained ? 0x200u : 0u) | (yours ? 0x400u : 0u));
     sig.add({shown->text, shown->text_used});
     sig.add(elapsed);
     if (live)
@@ -614,8 +616,16 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   const std::int32_t label_right = state == line_state::event
                                        ? area.right() - 4 * scale - duration_width - 10 * scale
                                        : state_left - 10 * scale;
+  // The visitor's own: "you" in its lane's colour at the label column's end, the label cut
+  // short of it (layout::you_glyphs; screen_text.py reads it so).
+  // On the column's glyph cells, so the reader's cells find it.
+  const std::int32_t cell = glyph_width * scale;
+  const std::int32_t label_cells = (label_right - x) / cell;
+  const std::int32_t you_cells = yours && label_cells > you_glyphs ? you_glyphs : 0;
   draw_text(canvas_, x, text_top, {shown->label, shown->label_used}, colors.text, scale,
-            label_right - x);
+            (label_cells - you_cells) * cell);
+  if (you_cells != 0)
+    draw_text(canvas_, x + (label_cells - you_cells + 1) * cell, text_top, "you", lane.ink, scale);
   color state_ink = colors.text_soft;
   if (state == line_state::live)
     state_ink = lane.ink;

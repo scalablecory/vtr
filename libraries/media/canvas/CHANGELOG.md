@@ -20,6 +20,12 @@ unlicensed (decision 0001).
   by a strip of its lane's colour at each row's left edge (`layout::chain_strip`). Each
   line keeps its parent's id and each zone a flag per row, also without `chain`.
   Usage guide unchanged: its example marks no chain.
+- Added: `zoned_config::visitor_key` and `visitor_stream`, `row_view::you` and
+  `layout::you_glyphs`: a visitor's own requests (the tag after the key in the newest
+  request for the stream) say "you" in their lane's colour at the label column's end.
+  Each sink keeps the tag (`visitor_tag_bytes`) and each zone a flag per row, also
+  without the key.
+  Usage guide unchanged: its example has no visitor.
 
 - Changed: a progress record after an operation's end (a web host's "acked at", a sent
   response's acknowledgment) is added to the ended line's text past a comma, where it was

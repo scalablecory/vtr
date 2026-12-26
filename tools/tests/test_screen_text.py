@@ -675,6 +675,32 @@ class ZonedReadTest(unittest.TestCase):
         self.assertEqual(st.zones_text([shown[-2:]], ['Web']),
                          'Web\n  v HTTP   GET /\n| v HTTP   GET /')
 
+    def test_a_visitors_row_has_you_at_its_label_columns_end_and_prints_it(self):
+        # Three done rows of the Web zone on 1280x800: one with " you" in the label column's
+        # last cells (draw_row's you_glyphs), one whose label ends in " you" short of them,
+        # and one whose label fills the column and ends in "you" with no space before.
+        weights = [9, 9, 0]
+        zones, _, row_h = st.zoned_layout(1280, 800, 7, weights)
+        left, top, w, rows = zones[0]
+        rgb = canvas(1280, 800)
+        x = left + 4 + 14 + 10 + 12 * 8 + 10
+        label_x = x + 5 * 8 + 10
+        cells = (left + w - 4 - 8 * 8 - 10 - 28 * 8 - 10 - label_x) // 8
+        labels = ('GET /?you=k3x9'.ljust(cells - 4) + ' you', 'GET / thank you',
+                  ('GET /' + 'a' * cells)[:cells - 3] + 'you')
+        for r, label in zip(range(rows - 3, rows), labels):
+            y0 = top + r * row_h
+            draw_text(rgb, 1280, x, y0 + 2, 'HTTP', 1)
+            draw_text(rgb, 1280, label_x, y0 + 2, label, 1)
+            for fx, fy in st.MARKS[1][1]:
+                put(rgb, 1280, left + 4 + int(fx * 14), y0 + 3 + int(fy * 14), INK)
+        shown = st.read_zones(bytes(rgb), 1280, 800, 7, weights, FONT)[0][-3:]
+        self.assertEqual([(row['label'], row['you']) for row in shown],
+                         [('GET /?you=k3x9', True), ('GET / thank you', False),
+                          (labels[2], False)])
+        self.assertEqual(st.zones_text([shown[:2]], ['Web']),
+                         'Web\n  v HTTP   GET /?you=k3x9 [you]\n  v HTTP   GET / thank you')
+
     def test_expect_compares_the_whole_reading(self):
         d = tempfile.mkdtemp()
         p, want = Path(d) / 's.ppm', Path(d) / 'want.txt'

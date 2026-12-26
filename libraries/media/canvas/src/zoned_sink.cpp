@@ -2,6 +2,7 @@
 // warning, and the counts. Drawing is in zoned_draw.cpp.
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
 
@@ -168,6 +169,41 @@ bool zoned_sink::in_chain(const line& entry) const noexcept {
   return false;
 }
 
+namespace {
+// The tag after `key` in `label`: up to a space, `&` or the end.
+std::string_view tag_after(std::string_view label, std::string_view key) noexcept {
+  const std::size_t at = label.find(key);
+  if (at == std::string_view::npos)
+    return {};
+  const std::string_view rest = label.substr(at + key.size());
+  return rest.substr(0, rest.find_first_of(" &"));
+}
+} // namespace
+
+void zoned_sink::take_visitor(std::string_view label) noexcept {
+  if (label.find(config_.visitor_stream) == std::string_view::npos)
+    return;
+  const std::string_view tag = tag_after(label, config_.visitor_key);
+  if (tag.empty() || tag.size() > sizeof visitor_)
+    return;
+  std::memcpy(visitor_, tag.data(), tag.size());
+  visitor_used_ = static_cast<std::uint8_t>(tag.size());
+}
+
+bool zoned_sink::visitors(const line& entry) const noexcept {
+  if (visitor_used_ == 0)
+    return false;
+  // Each place the key is in the label, until one holds the whole tag.
+  std::string_view label{entry.label, entry.label_used};
+  for (std::size_t at = label.find(config_.visitor_key); at != std::string_view::npos;
+       at = label.find(config_.visitor_key)) {
+    label.remove_prefix(at + config_.visitor_key.size());
+    if (label.substr(0, label.find_first_of(" &")) == std::string_view(visitor_, visitor_used_))
+      return true;
+  }
+  return false;
+}
+
 zoned_sink::bar* zoned_sink::find_bar(std::size_t lane, std::uint32_t id) noexcept {
   if (id == 0)
     return nullptr;
@@ -250,6 +286,8 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
     if (parent == nullptr || !config_.lanes[parent->lane].served)
       chain_root_ = id;
   }
+  if (!config_.visitor_key.empty() && live && config_.lanes[lane].served)
+    take_visitor({entry->label, entry->label_used});
 }
 
 void zoned_sink::end(const log::record& rec, line_state state) noexcept {
@@ -372,6 +410,7 @@ zoned_sink::row_view zoned_sink::shown(std::size_t zone, std::size_t row) const 
           .state = entry.state,
           .pinned = z.pinned[row],
           .chain = z.chain[row],
+          .you = z.you[row],
           .start = {entry.start, entry.start_used},
           .category = config_.lanes[entry.lane].name,
           .label = {entry.label, entry.label_used},

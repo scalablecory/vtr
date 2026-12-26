@@ -1,7 +1,8 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>vtr · System observatory</title>
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/theme.css"></head><body>
+<meta name="color-scheme" content="light dark"><link rel="stylesheet" href="/theme.css">
+<script>const you=crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(7,'0');{const f=fetch;fetch=(u,o)=>f(u+(u.includes('?')?'&':'?')+'you='+you,o)}</script></head><body>
 <header><b>vtr</b><span>hello-web / observatory</span></header>
 <main><label>System overview</label><h1>A little closer to the metal.</h1><p>A live view of time, network and the server beneath this page. Refreshed every 5 seconds.</p>
 <section id="clock"><span id="q">Waiting for time</span><h2>Clock / UTC</h2><div id="c">…</div><table id="v"></table></section>

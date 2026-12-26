@@ -124,6 +124,9 @@ constexpr canvas::zoned_config display_look{
                 .warning = dark(warning)},
     .scan_code = true, // a QR code of the image's address in the waterfall's corner
     .chain = true,     // the newest request's chain marked
+    // The newest page's own requests marked "you": the tag dashboard.html adds to each.
+    .visitor_key = "you=",
+    .visitor_stream = "/log?",
 };
 constexpr std::string_view theme_css{sheet.data(), sheet.size()};
 static_assert(theme_css.size() <= 3584, "/theme.css: at most 3,584 bytes (decision 0116)");

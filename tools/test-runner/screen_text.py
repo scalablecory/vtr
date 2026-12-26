@@ -480,8 +480,8 @@ def read_mark(rgb, width, left, top, box, paper):
 
 def read_zones(rgb, width, height, lanes, weights, font=None):
     """What each zone of a zoned display shows: per zone, its shown rows top to bottom as
-    dicts (state, start, category, label, words: the state's text, took: the duration), an
-    empty row as None."""
+    dicts (state, start, category, label, words: the state's text, took: the duration,
+    chain: in the newest request's chain, you: the visitor's own), an empty row as None."""
     font = font or load_font()
     shapes = {tuple(rows): cp for cp, rows in font.items()}
     zones, s, row_h = zoned_layout(width, height, lanes, weights)
@@ -503,8 +503,14 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
             x += 5 * GLYPH_W * s + 10 * s
             state_cells = NARROW_STATE if narrow else WIDE_STATE
             state_left = left + w - 4 * s - 8 * GLYPH_W * s - 10 * s - state_cells * GLYPH_W * s
-            label = read_text(rgb, width, x, ty, (state_left - 10 * s - x) // (GLYPH_W * s), s,
-                              shapes, paper)
+            cells = (state_left - 10 * s - x) // (GLYPH_W * s)
+            label = read_text(rgb, width, x, ty, cells, s, shapes, paper)
+            # The visitor's own: "you" after a space in the label column's last cells
+            # (layout's you_glyphs), the label cut short of them.
+            you = cells > L['you_glyphs'] and label.endswith(' you') and \
+                len(label) == cells
+            if you:
+                label = label[:-L['you_glyphs']].rstrip(' ')
             words = read_text(rgb, width, state_left, ty, state_cells, s, shapes, paper)
             if not (start or category or label or words):
                 shown.append(None)
@@ -530,7 +536,8 @@ def read_zones(rgb, width, height, lanes, weights, font=None):
             # edge (layout's chain_strip), where a row has its background.
             chain = _differs(_pixel(rgb, width, left + s, y0 + row_h // 2), paper, 48)
             shown.append({'state': state, 'start': start, 'category': category,
-                          'label': label, 'words': words, 'took': took, 'chain': chain})
+                          'label': label, 'words': words, 'took': took, 'chain': chain,
+                          'you': you})
         out.append(shown)
     return out
 
@@ -773,7 +780,8 @@ def read_code(rgb, width, height, code, font=None):
 
 def zones_text(zones, names=None):
     """The rows read_zones found, one line each, as zoned_display's example prints them; a
-    row in the newest request's chain starts with "|" in place of a space."""
+    row in the newest request's chain starts with "|" in place of a space, and the
+    visitor's own has " [you]" after its label."""
     marks = {'live': 'o', 'done': 'v', 'failed': 'x', 'cancelled': '-', 'unknown': '?',
              'event': '.'}
     lines = []
@@ -785,9 +793,10 @@ def zones_text(zones, names=None):
             words = row['words']
             if row['state'] == 'live' and words.endswith('\u2026'):
                 words = words[:-1]
-            lines.append('%s %s %-6s %s%s' % ('|' if row.get('chain') else ' ',
-                                              marks[row['state']], row['category'],
-                                              row['label'], ': ' + words if words else ''))
+            lines.append('%s %s %-6s %s%s%s' % ('|' if row.get('chain') else ' ',
+                                                marks[row['state']], row['category'],
+                                                row['label'], ' [you]' if row.get('you') else '',
+                                                ': ' + words if words else ''))
     return '\n'.join(lines)
 
 

@@ -304,8 +304,13 @@ TEST_CASE("hello-web twin: the log panel's script is served as JavaScript and th
   CHECK_EQ(js.code, 200);
   CHECK_EQ(js.field("Content-Type"), "text/javascript; charset=utf-8");
   CHECK_EQ(js.body, hello_web::log_js);
-  CHECK(hello_web::log_js.find("new EventSource('/log')") != std::string_view::npos);
-  CHECK(hello_web::dashboard.find(R"(<script src="/log.js">)") != std::string_view::npos);
+  // The stream asked for with the page's tag, which the page's first script defines.
+  CHECK(hello_web::log_js.find("new EventSource('/log?you='+you)") != std::string_view::npos);
+  const std::size_t tag = hello_web::dashboard.find("<script>const you=");
+  const std::size_t script = hello_web::dashboard.find(R"(<script src="/log.js">)");
+  REQUIRE(tag != std::string_view::npos);
+  REQUIRE(script != std::string_view::npos);
+  CHECK(tag < script);
   CHECK(hello_web::dashboard.find(R"(<pre id="l")") != std::string_view::npos);
 }
 
@@ -325,6 +330,24 @@ TEST_CASE("hello-web twin: the operations panel's script is served as JavaScript
   REQUIRE(ops != std::string_view::npos);
   CHECK(log < ops);
   CHECK(hello_web::dashboard.find(R"(<canvas id="wc")") != std::string_view::npos);
+}
+
+TEST_CASE("hello-web twin: a page's tag in the query is answered as the path alone, with the "
+          "same header fields") {
+  twin t;
+  REQUIRE(t.started == 0);
+  const auto plain = t.request("/zones.js");
+  const auto tagged = t.request("/zones.js?you=q3t0z7a");
+  CHECK_EQ(tagged.code, 200);
+  CHECK_EQ(tagged.body, plain.body);
+  // The head without its Date (the time of each answer): the same fields, none added.
+  const auto undated = [](std::string head) {
+    const std::size_t date = head.find("\r\nDate:");
+    if (date != std::string::npos)
+      head.erase(date, head.find("\r\n", date + 2) - date);
+    return head;
+  };
+  CHECK_EQ(undated(tagged.head), undated(plain.head));
 }
 
 TEST_CASE("hello-web twin: the operations panel's zones script is served as JavaScript and "

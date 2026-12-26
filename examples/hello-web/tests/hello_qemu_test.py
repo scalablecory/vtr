@@ -507,7 +507,7 @@ def check_dashboard(addr, tls):
         return 'GET /metrics: %r' % ((got[0], got[1][:300]),)
     metrics = got[1]
     got = _get(addr, '/log.js', tls)
-    if got[0] != 200 or "new EventSource('/log')" not in got[1] or \
+    if got[0] != 200 or "new EventSource('/log?you='+you)" not in got[1] or \
             got[2].getheader('Content-Type') != 'text/javascript; charset=utf-8':
         return 'GET /log.js: %r' % ((got[0], got[1][:80]),)
     events = read_log(addr, tls, LOG_EVENTS)
@@ -1107,26 +1107,58 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
         state, label, ' started at %s' % start if start else '')
 
 
+# The tag a page adds to its requests (dashboard.html's `you`), as the display finds it.
+VISITOR = 'q3t0z7a'
+STREAM_LABEL = r' GET /log\?you=%s HTTP/1\.1$' % VISITOR
+
+
+def check_visitor(st, serial, ppm):
+    """While the tagged stream is held: its line and the tagged GET /metrics are the
+    visitor's ("you"), and the GET /metrics from the same address without the tag is not.
+    Why not, or None."""
+    anything = re.compile(r'.*')
+    for label, yours in ((STREAM_LABEL, True),
+                         (r' GET /metrics\?you=%s HTTP/1\.1$' % VISITOR, True),
+                         (r' GET /metrics HTTP/1\.1$', False)):
+        state = 'live' if label == STREAM_LABEL else 'done'
+        row = zoned_row(st, serial, ppm, anything, label, state)
+        if isinstance(row, str):
+            return row
+        if row['you'] != yours:
+            return 'the display marks %r %s' % (row['label'], 'not as the visitor\'s'
+                                                if yours else 'as the visitor\'s')
+    return None
+
+
 def check_live_then_done(addr, tls, out, tmp):
     """A request's line on the zoned display while it is served and after: GET /log held
-    open is a live line (its ring), and once this side closes it the same line, by its
-    start time, ends with a check. Why not, or None."""
+    open, with a page's tag, is a live line (its ring) and the visitor's, as is a request with
+    the same tag and not one without it from the same address; once this side closes the
+    stream the same line, by its start time, ends with a check. Why not, or None."""
     st = qemu_run.screen_text_module()
     ppm = os.path.join(tmp, 'live.ppm')
     anything = re.compile(r'.*')
     c = log_connection(addr, tls)
     try:
-        c.request('GET', '/log', headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
+        c.request('GET', '/log?you=' + VISITOR,
+                  headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
         r = c.getresponse()
         if r.status != 200 or not r.readline():
             return 'GET /log: %r' % r.status
+        for path in ('/metrics?you=' + VISITOR, '/metrics'):
+            got = _get(addr, path, tls)
+            if got[0] != 200:
+                return 'GET %s: %r' % (path, got[:2])
         serial = qemu_run.screendump_when_quiet(
             lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
         if serial is None:
             return 'the console never went quiet for a screendump'
-        live = zoned_row(st, serial, ppm, anything, r' GET /log HTTP/1\.1$', 'live')
+        live = zoned_row(st, serial, ppm, anything, STREAM_LABEL, 'live')
         if isinstance(live, str):
             return 'while GET /log streams: ' + live
+        problem = check_visitor(st, serial, ppm)
+        if problem:
+            return 'while GET /log streams: ' + problem
     except (OSError, http.client.HTTPException) as e:
         return 'GET /log: %s' % e
     finally:
@@ -1137,8 +1169,7 @@ def check_live_then_done(addr, tls, out, tmp):
             lambda: hello_lab.output(out), lambda: hello_lab.monitor(tmp, 'screendump ' + ppm))
         if serial is None:
             return 'the console never went quiet for a screendump'
-        done = zoned_row(st, serial, ppm, anything, r' GET /log HTTP/1\.1$', 'done',
-                         live['start'])
+        done = zoned_row(st, serial, ppm, anything, STREAM_LABEL, 'done', live['start'])
         if not isinstance(done, str):
             say('GET /log live on the display, then done: %r' % done['words'])
             return None

@@ -318,7 +318,10 @@ Time zones ([zones.js](../examples/hello-web/zones.js), at `/zones.js`), a row p
 operation with a ring, a check or a cross. Pointing at a row, or clicking it to keep it,
 marks its chain: the operations it runs under (a request's connection) and those it
 started, by the parent each line names ("in #41"), as the display marks the newest
-request's. It needs nothing more from the image than the console's lines.
+request's. The page adds a tag of its own to each request it makes (`?you=` and seven
+letters and digits, which the routes ignore), so its rows say "you", and so do the
+display's for the page that opened the newest stream, even when other browsers share its
+address. It needs nothing more from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 

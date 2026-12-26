@@ -131,6 +131,13 @@ struct zoned_config {
   // whose operation is that request (the newest start in a `served` lane whose parent is
   // in none), its parents up to its root, or under it (row_view::chain).
   bool chain = false;
+  // A visitor's own requests marked "you" at the end of their label: with a visitor_key
+  // (`you=`), the visitor is the tag after it in the newest start in a `served` lane whose
+  // label also holds visitor_stream (`/log?`: the stream a page opens once), and a row is
+  // theirs when its label holds the key, the tag and then a space, `&` or its end
+  // (row_view::you). A stream with a tag longer than visitor_tag_bytes, or none, leaves the
+  // visitor as it was. No visitor_key: off.
+  std::string_view visitor_key{}, visitor_stream{};
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first
   // not `beside`), each lane's zone one of them, a window above zero; with scan_code, at
@@ -148,6 +155,8 @@ inline constexpr std::size_t scan_code_lanes = 6;
 // (one reused while its old line is still shown) ends: more than a connection, its request
 // and what the request starts take.
 inline constexpr int chain_depth = 8;
+// The longest visitor tag kept (zoned_config::visitor_key).
+inline constexpr std::size_t visitor_tag_bytes = 16;
 // The bytes of the code's caption kept; a longer one is cut with an ellipsis.
 inline constexpr std::size_t code_caption_bytes = 48;
 
@@ -245,6 +254,7 @@ public:
     line_state state = line_state::live;
     bool pinned = false;
     bool chain = false; // in the newest request's chain (zoned_config::chain)
+    bool you = false;   // the visitor's own (zoned_config::visitor_key)
     std::string_view start, category, label, text;
   };
   // Row `row` (0 at the top) of zone `zone` as the last paint showed it.
@@ -281,6 +291,7 @@ private:
     std::array<std::int16_t, zone_lines> slot{}; // each row's line slot (-1: empty), last paint
     std::array<bool, zone_lines> pinned{};       // whether that row was pinned
     std::array<bool, zone_lines> chain{};        // whether it was marked in the chain
+    std::array<bool, zone_lines> you{};          // whether it was marked the visitor's
     std::uint64_t header_sig = 0;
     rect area{}, header{}, body{};
   };
@@ -299,6 +310,10 @@ private:
   // Whether `entry` is in the newest request's chain (zoned_config::chain): it, a parent of
   // it, or under it, each step within chain_depth.
   [[nodiscard]] bool in_chain(const line& entry) const noexcept;
+  // Whether `entry`'s label is the visitor's (zoned_config::visitor_key), and begin's taking
+  // of a new visitor from a stream's start.
+  [[nodiscard]] bool visitors(const line& entry) const noexcept;
+  void take_visitor(std::string_view label) noexcept;
   bar* find_bar(std::size_t lane, std::uint32_t id) noexcept;
   [[nodiscard]] std::uint8_t free_sub_row(std::size_t lane, time::instant at,
                                           const bar& self) const noexcept;
@@ -362,6 +377,8 @@ private:
   std::uint32_t live_ = 0;           // lines live now
   std::uint32_t untracked_live_ = 0; // operations started with no slot, not yet ended
   std::uint32_t chain_root_ = 0;     // with chain: the newest request's id (begin sets it)
+  char visitor_[visitor_tag_bytes];  // with visitor_key: the visitor's tag (take_visitor)
+  std::uint8_t visitor_used_ = 0;    // its bytes; 0: no visitor
   std::uint64_t served_ = 0;
   std::uint64_t status_sig_ = 0;                      // the status bar as last drawn
   scan_symbol code_{scan_symbol(1, qr::ecc::medium)}; // the scan code, while has_code_

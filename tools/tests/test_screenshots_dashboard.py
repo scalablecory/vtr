@@ -86,6 +86,7 @@ class Image:
                       '/theme.css': THEME}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
+        self.targets = []  # each request's target, its query included, in arrival order
         # /log ends a second after its lines are sent. Until then the page is as if the log
         # had filled, so /stability is answered only once the browser asks for /log again:
         # it has marked the panel stale by then.
@@ -110,13 +111,16 @@ class Image:
                 self.wfile.write(body)
 
             def do_GET(self):
-                if self.path == '/log':
+                # Routed without the query, as web::router routes; the targets kept.
+                path = self.path.split('?')[0]
+                image.targets.append(self.path)
+                if path == '/log':
                     return image.stream(self)
-                if self.path in image.files:
-                    kind = 'text/html' if self.path == '/' else \
-                        'text/css' if self.path.endswith('.css') else 'text/javascript'
-                    return self.send(200, kind, image.files[self.path])
-                if self.path == '/metrics' and '/metrics' not in image.routes:
+                if path in image.files:
+                    kind = 'text/html' if path == '/' else \
+                        'text/css' if path.endswith('.css') else 'text/javascript'
+                    return self.send(200, kind, image.files[path])
+                if path == '/metrics' and '/metrics' not in image.routes:
                     body = {'uptime_s': 93784.2,
                             'http': {'active_now': 1, 'requests': image.requests},
                             'requests': {'http1': {'2xx': image.requests, '4xx': 0}},
@@ -125,10 +129,10 @@ class Image:
                                                   'buffers': 4, 'leased': 1,
                                                   'bytes': 65536, 'failures': 0}],
                                        'pools_unlisted': 0}}
-                elif self.path in image.routes:
-                    if image.log_ends and self.path == '/stability':
+                elif path in image.routes:
+                    if image.log_ends and path == '/stability':
                         image.reconnected.wait(60)
-                    body = image.routes[self.path]
+                    body = image.routes[path]
                 else:
                     return self.send(404, 'text/plain', b'not found\n')
                 if isinstance(body, int):
@@ -351,6 +355,36 @@ class DashboardTest(unittest.TestCase):
         http, dns, net = 'rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(255, 0, 255)'
         self.assertEqual(hovered, [[40, net], [41, http], [42, dns], [45, net], [46, http]])
         self.assertEqual(kept, hovered)
+
+    def test_the_page_tags_its_requests_and_its_zones_mark_its_own_rows_you(self):
+        # Every request the page's script makes carries the page's tag, /log's and each fetch's;
+        # of four lines from one address, the two with that tag say "you" at their label's
+        # end and those with another page's tag, or one that starts with it, do not.
+        image = Image(lines=())
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({tag: typeof you == 'string' && you.length == 7})", 10)
+                tag = page.evaluate('you')
+                for n, query in enumerate(('?you=' + tag, '?a=1&you=' + tag, '?you=zz00zz0',
+                                           '?you=' + tag + 'x')):
+                    image.log.put('info +3.%03d I http > #%d 10.0.0.4 GET /metrics%s HTTP/1.1'
+                                  % (n, 50 + n, query))
+                page.wait_until("({rows: document.getElementById('z0').textContent"
+                                ".split('\\n').length == 5})", 10)
+                rows = page.evaluate("document.getElementById('z0').textContent")
+        # A live row ends in its label, the state's "…" and the time so far ("0.1 s").
+        rows = [row.split() for row in rows.split('\n')[1:]]
+        self.assertEqual([row[-4] == 'you' for row in rows], [True, True, False, False], rows)
+        # The page's own files load before its script runs, untagged; what the script asks
+        # for carries the tag.
+        later = [target for target in image.targets if target not in image.files]
+        self.assertTrue(later and all(target.endswith('you=' + tag) for target in later),
+                        later)
+        self.assertTrue(any(target.startswith('/log?') for target in later), later)
+        self.assertTrue(any(target.startswith('/metrics?') for target in later), later)
 
     def test_a_live_bar_takes_a_sub_row_no_bar_holds_at_its_start_ended_ones_included(self):
         # A lookup of 1 ms, drawn 6 px wide (about 50 ms), then one 9 ms after its end: on
