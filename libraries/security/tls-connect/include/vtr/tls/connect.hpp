@@ -1,0 +1,152 @@
+// A secure connection to a server, by its name (decision 0261, D):
+//
+//   auto mail = co_await tls::connect(net, "imap.example", 993);
+//
+// It looks the name up, connects, and speaks TLS 1.3 with who answers. The server has to show a
+// certificate for that name, in its dates, from an authority that this system trusts. Nothing
+// turns that off. What comes back is an io::byte_stream (vtr/tls/secure_stream.hpp).
+//
+// All of it has one time limit, `within`. What fails is thrown with the step that failed:
+// net::connect_error until there is a connection, then tls::connect_error.
+//
+// The next step down: `tls::over` for a connection that is open already (STARTTLS, a proxy),
+// then tls-stream, where every buffer is the program's.
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <utility>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/within.hpp>
+#include <vtr/net/connect.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/tls/connect_error.hpp>
+#include <vtr/tls/connection.hpp>
+#include <vtr/tls/secure_stream.hpp>
+#include <vtr/x509/pem.hpp>
+
+namespace vtr::tls {
+
+// Whom to believe, as an option: the certificates of a list or of a span, which live until the
+// call has ended. Without any, those that the network's system trusts.
+class trust {
+public:
+  trust() noexcept = default;
+  trust(const x509::certificate_list& list) noexcept : given_(list.certificates()) {}
+  trust(x509::certificate_list&&) = delete; // it would be gone before the server answers
+  trust(std::span<const x509::certificate> list) noexcept : given_(list) {}
+  [[nodiscard]] const std::optional<std::span<const x509::certificate>>& given() const noexcept {
+    return given_;
+  }
+
+private:
+  std::optional<std::span<const x509::certificate>> given_;
+};
+
+// The time of day, as an option: any object with `unix_ms()`, which lives until the call has
+// ended. Without one, the network's.
+class time_source {
+public:
+  time_source() noexcept = default;
+  template <wall_clock Clock>
+    requires(!std::same_as<Clock, time_source>)
+  time_source(Clock& clock) noexcept : given_(clock_ref(clock)) {}
+  [[nodiscard]] const std::optional<clock_ref>& given() const noexcept { return given_; }
+
+private:
+  std::optional<clock_ref> given_;
+};
+
+// The options of a secure connection. Each has a default.
+struct connect_options {
+  time::duration within = time::seconds(30); // for all of it: name, connection and handshake
+  trust authorities = {};
+  time_source clock = {};
+  // What the client can speak, the favorite first (ALPN, RFC 7301), as {"h2", "http/1.1"}; the
+  // stream's `alpn()` says what the server chose. The texts outlive the stream.
+  std::span<const std::string_view> alpn = {};
+};
+
+// A network whose system has a list of authorities, and one that knows the time.
+template <class Network>
+concept knows_authorities = requires(Network& net) {
+  { net.authorities() } -> std::same_as<x509::certificate_list>;
+};
+template <class Network>
+concept knows_time = requires(Network& net) {
+  { net.wall_clock().unix_ms() } -> std::convertible_to<std::uint64_t>;
+};
+
+} // namespace vtr::tls
+
+#include <vtr/tls/detail/connect_steps.hpp>
+
+namespace vtr::tls {
+
+// TLS over `stream`, a connection that is open already, with the server `name`. The stream goes
+// into the result, and is closed when there is none. `net` gives the loop, the random numbers
+// and what `options` leaves out; `name` and what the options look into are read until the task
+// has ended. With a token the task gives a std::optional, empty when it was stopped.
+// Throws tls::connect_error: authentication_failure for a certificate; connection_failure
+// (cut_off, refused, timed_out); protocol_failure (not_tls, no_common_version, broken);
+// invalid_argument (bad_name); state_conflict (no_authorities, no_clock, clock_not_set) for what
+// this machine lacks; out_of_space (no_memory); io_failure (no_random_numbers). And what
+// `net.authorities()` throws.
+template <net::network Network, io::converted_stream Stream>
+task<std::optional<secure_stream<Stream>>> over(Network& net, Stream stream, std::string_view name,
+                                                connect_options options, io::cancel_token stop) {
+  auto made = co_await io::within(net.loop(), options.within, stop, [&](io::cancel_token end) {
+    return detail::shake_hands(net, std::move(stream), name, options, end);
+  });
+  if (!made && !stop.requested())
+    detail::raise_error(connect_error::timed_out);
+  co_return made;
+}
+template <net::network Network, io::converted_stream Stream>
+task<secure_stream<Stream>> over(Network& net, Stream stream, std::string_view name,
+                                 connect_options options = {}) {
+  return detail::never_stopped(over(net, std::move(stream), name, options, {}));
+}
+
+// A secure connection to `host` at `port`, looked up by `names`. As `over`, for the rest.
+// Throws: as over; as net::connect.
+template <net::network Network, class Names>
+task<std::optional<secure_stream<typename Network::stream_type>>>
+connect(Network& net, Names& names, std::string_view host, std::uint16_t port,
+        connect_options options, io::cancel_token stop) {
+  auto made = co_await io::within(net.loop(), options.within, stop, [&](io::cancel_token end) {
+    return detail::connect_and_shake(net, names, host, port, options, end);
+  });
+  if (!made && !stop.requested())
+    detail::raise_error(connect_error::timed_out);
+  co_return made;
+}
+template <net::network Network, class Names>
+task<secure_stream<typename Network::stream_type>> connect(Network& net, Names& names,
+                                                           std::string_view host,
+                                                           std::uint16_t port,
+                                                           connect_options options = {}) {
+  return detail::never_stopped(connect(net, names, host, port, options, {}));
+}
+
+// The same, with the names as this system finds them.
+template <net::network Network>
+task<std::optional<secure_stream<typename Network::stream_type>>>
+connect(Network& net, std::string_view host, std::uint16_t port, connect_options options,
+        io::cancel_token stop) {
+  detail::own_names<Network> names{&net};
+  co_return co_await connect(net, names, host, port, options, stop);
+}
+template <net::network Network>
+task<secure_stream<typename Network::stream_type>>
+connect(Network& net, std::string_view host, std::uint16_t port, connect_options options = {}) {
+  return detail::never_stopped(connect(net, host, port, options, {}));
+}
+
+} // namespace vtr::tls
