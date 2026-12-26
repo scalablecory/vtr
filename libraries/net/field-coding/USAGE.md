@@ -6,7 +6,10 @@ To read or write them you need two things: numbers that begin in the middle of a
 text in which an `e` has 5 bits and a `Z` has 8. This library has both, in both
 directions, and nothing else. It allocates nothing and throws nothing.
 
-**To talk HTTP/2 or HTTP/3 with a peer, take a whole codec instead:**
+**To fetch a page, or to serve one, you need none of this:** take
+[`web-client`](../web-client/USAGE.md) or [`web`](../web/README.md).
+
+**To talk HTTP/2 or HTTP/3 with a peer yourself, take a whole codec instead:**
 [nghttp2](https://github.com/nghttp2/nghttp2) has one for HTTP/2 (HPACK) and
 [nghttp3](https://github.com/ngtcp2/nghttp3) one for HTTP/3 (QPACK). In vtr these are
 [`http2`](../http2/README.md) and [`qpack`](../qpack/README.md), which are written with

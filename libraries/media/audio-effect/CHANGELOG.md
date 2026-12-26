@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The usage guide's first program, `audio_effect_first`, takes a WAV file of yours. The
+  one with two threads is `audio_effect_turn`.
 - Experimental: an effect with knobs as one struct, `running` for one thread that plays and
   another that turns, and the bytes with which Windows describes a sound (decision 0254).
   With a usage guide (`USAGE.md`), a fuzz target and an example whose output is checked.

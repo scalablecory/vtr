@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The packet contract destroys a coroutine that waits for a receive (`abandoned_receive`).
+  A fixture whose device panics there says so with `refuses_abandoned_receive`.
+  Usage guide unchanged: no call of the library changes.
+
 - Examples: the servers of `async_io_first` and `async_io_rude` end when the listener is
   closed too, so a visitor that cannot connect no longer leaves them waiting; a ring that
   cannot start says why.

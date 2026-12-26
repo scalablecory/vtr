@@ -89,6 +89,7 @@
 #include <cstdint>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
@@ -149,6 +150,11 @@ public:
   }
   card(const card&) = delete;
   card& operator=(const card&) = delete;
+  // The controller has the address of the request that runs, which is in here.
+  ~card() {
+    if (busy_) [[unlikely]]
+      vtr::panic("sd: a card was destroyed while a request ran (await the request first)");
+  }
 
   [[nodiscard]] bool ready() const noexcept { return ready_ && !exchanged_; }
   // The card init() identified is no longer the one in the slot: only init() helps (above).

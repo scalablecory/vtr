@@ -68,7 +68,7 @@
    "vtr::drive::basic_drive<>::open_or_make": 320,
    "vtr::drive::basic_drive<>::open_volume": 192,
    "vtr::drive::basic_drive<>::remove_file": 5952,
-   "vtr::drive::basic_drive<>::rename_file": 7360,
+   "vtr::drive::basic_drive<>::rename_file": 7488,
    "vtr::drive::basic_drive<>::repair_volume": 1792,
    "vtr::drive::basic_drive<>::replace": 512,
    "vtr::drive::basic_drive<>::settle": 192,

@@ -51,7 +51,7 @@
    "vtr::usb::hub_watcher<>::look_at_hub": 1408,
    "vtr::usb::hub_watcher<>::lose": 256,
    "vtr::usb::hub_watcher<>::read_changes": 448,
-   "vtr::usb::hub_watcher<>::run": 768,
+   "vtr::usb::hub_watcher<>::run": 896,
    "vtr::usb::hub_watcher<>::watch": 704
   }
  }

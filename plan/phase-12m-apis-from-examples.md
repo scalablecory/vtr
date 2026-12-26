@@ -332,41 +332,60 @@ Each batch of 12l appends its components' items under its own heading below.
         (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
         is called, and a hidden "current" allocator would be a load for every coroutine of
         every program.
-  - [ ] A started task that its owner can give up: a coroutine type of its own, by a
-        worker of its own. What was tried first is given up (2026-12-26):
-        `vtr::start_owned(task)` for any `vtr::task` that waits for callbacks alone, which
-        found out by a walk over the task's frames, and a count, whether all its waits can
-        be let go. A fresh reader broke it with programs. A task that another one awaits
-        by reference outlives the owner, and a later answer jumps into a freed frame; two
-        errors can cancel in the count. An owner with static lifetime panics at a normal
-        exit, since the table of callbacks goes first. A destructor that answers a
-        sibling, or a move assignment from within one, breaks the giving up. A wait begun
-        through `open_scope` is not seen, a task with an over-aligned result is refused
-        wrongly, and each answer looks through the thread's past peak of callbacks (98 us
-        after 10,000). Try first: a coroutine type for work that waits for callbacks
-        alone. Its promise's `await_transform` takes a `vtr::callback`, another task of
-        that type by value (so that a frame owns its children), and a join of those;
-        anything else does not compile. Giving it up is then the destruction of one frame,
-        with no walk, count or cost for others. Its limit: it cannot await an ordinary
-        `vtr::task`, for which there is `exec::with_scope`. Whoever takes it checks first
-        that the code of a page or a game is well served by it.
-  - [ ] A task that is destroyed while it waits for one that somebody else owns leaves its
-        frame's address in that one, which goes on with it at its end: a jump through a
-        freed frame (seen on GCC: it ends the program). It takes
-        `co_await std::move(other)` with `other` outside the frame, and somebody who
-        destroys the waiting task's handle:
-        `task<void> outer(task<void>& other) { co_await std::move(other); }`, resumed by
-        hand, destroyed, and then `other` is resumed to its end. `detached.hpp` says what
-        to keep to. A `task::awaiter` whose destructor takes the address back would cost
-        every await a store, so measure that before choosing it.
+  - [ ] A started task that its owner can give up. What was tried first is given up
+        (2026-12-26): `vtr::start_owned(task)` for any `vtr::task` that waits for
+        callbacks alone, which found out by a walk over the task's frames, and a count,
+        whether all its waits can be let go. A fresh reader broke it with programs. A task
+        that another one awaits by reference outlives the owner, and a later answer jumps
+        into a freed frame; two errors can cancel in the count. An owner with static
+        lifetime panics at a normal exit, since the table of callbacks goes first. A
+        destructor that answers a sibling, or a move assignment from within one, breaks
+        the giving up. A wait begun through `open_scope` is not seen, a task with an
+        over-aligned result is refused wrongly, and each answer looks through the thread's
+        past peak of callbacks (98 us after 10,000). No coroutine type of its own either:
+        once an await takes its task (below), a `vtr::task` that waits for callbacks is
+        given up by destroying it, so a second type would only forbid what already works.
+        Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
+        as the owner, and need nothing else but a start.
+    - [ ] That start, `vtr::start_in(showing_, show(product), report)` or a better name,
+          for tasks that wait for `vtr::callback`s. It has to let a page open the next one
+          from inside its own run or its failure handler, which frees the frame that runs:
+          a prototype does, by marking the run while a callback's answer lasts. Its limit:
+          a task resumed by anything else is not marked. The conditions are the lead's of
+          2026-12-26: free for images and for programs without it, one thread, and both
+          programs in the guide.
+  - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
+        it: `co_await` takes the task by value (`coro_lifetime_test`).
+    - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
+          the frame that waits, and awaited there, still goes on when that frame is
+          destroyed. The last three cannot be taken by value, since their tasks hold their
+          address; `task_awaiter` could, but has to be an awaiter itself, as the I/O
+          concepts ask. `detached.hpp` says so. No caller in the tree does it.
   - [ ] Awaiters that do not let go when the frame that waits is destroyed: the operation
         ends later and resumes a freed frame. None bites while a program lets its tasks
         run to their end; each does once a task is given up during that wait. Found by
         reading:
-    - [ ] `usb`: `transfer_awaiter` (`usb/host.hpp`) and `ecm_device::receive_awaiter`
-          (`usb/cdc_ecm.hpp`), whose transfer itself, with its buffer, lies in the frame;
-          the same in `lan95xx`'s `device::receive_awaiter` (`lan95xx/lan95xx.hpp`).
-    - [ ] `sd`: `request_awaiter` (`sd/sd.hpp`), given up during a request to the card.
+    - [x] `usb`, `lan95xx` and `sd` panic by name when a coroutine is destroyed during its
+          transfer or request, since the controller has its address, and so does an owner
+          of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
+          device and a LAN95xx.
+      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
+            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
+            `reset()` between two looks at the port. A counter of their own would, for a
+            word in each object.
+      - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
+            kept until the device is done with it. `ecm_device` and `lan95xx::device`
+            panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
+            built: the transfer, its halt clear and its cancel link move from the frame
+            into the device, about 35 lines more and 70 touched in each driver, before
+            tests. Each device grows by about 400 bytes, and each frame that receives
+            shrinks by as much. A second receive at a time would be refused, as in the
+            other drivers; now it is queued. A frame that the cancel no longer stops is
+            best dropped: kept, its buffer could outlive its pool.
+    - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
+          memory for its sender ends the program or hangs. The patch beside the review waits
+          for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
+          an empty pool comes in.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.

@@ -20,6 +20,23 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **First programs of seven more guides meet something real** (2026-12-26, 12l): `uri`,
+  `parse`, `charconv`, `audio-transition`, `audio-effect`, `estimation`, `iocp`. New:
+  `tools/usage/careless.py [NAME]` runs the examples that take files with no name, a
+  directory, an empty, half or missing file, and one file under both names. **For you**, by
+  it: `tls_first`, `x509_first` and `x509_crypto_document` end with an uncaught exception for a
+  directory, and `uring_disk` returns 0 after "failed: I/O failure" (N104's sub-item).
+- **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits
+  for a task destroys that task too; before, its frame could go on over freed memory.
+  hello_web +1,136 bytes of code on x86-64, 0 on AArch64. An await after `&&`, `||` or in
+  `?:` is refused by a lint check, since GCC 14 always runs it. An SD card, a USB stick, a
+  keyboard or a hub that is destroyed during its own request panics and says which it was.
+  **For you**, the same shape in your files, no caller known that meets it: `web`'s
+  `awaited_response` (`web/handler_task.hpp`) and `http`'s `finished` (`http/server.hpp`)
+  wait by a handle that outlives its waiter; in `tls-stream` a read lends the receive buffer
+  to the transport, and `~stream_state` asserts that no write runs, but not that no read does.
+  `hal/linux/uring`'s `tap_test` lists the packet contract's cases by name, so it does not run
+  the new one, `abandoned_receive`.
 - **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
   fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` failed, and
   so would an image that includes `pem.hpp`, `x509-crypto`'s `chain.hpp` or `tls-connect`

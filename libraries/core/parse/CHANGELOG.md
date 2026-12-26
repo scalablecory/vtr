@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The usage guide's first program, `parse_first`, prints a mail while it comes in on
+  standard input, from a pipe or from `nc`, in place of three pieces that are written in
+  it. Its parser refuses a line with LF alone when the LF comes, also behind a dot; it
+  waited for one more byte.
 - A parser may have a `step` that decides one thing and returns (`step.hpp`, decision
   0253): the library does the bookkeeping, joins the bytes of a decision that a cut goes
   through, and panics with the name of a rule that the parser breaks. It hears the end of

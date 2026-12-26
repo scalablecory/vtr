@@ -6,6 +6,9 @@ unlicensed (decision 0001).
 
 ## 0.1.0
 
+- Fixed: a bus destroyed while an operation ran left the controller with an address inside
+  it. It panics now.
+  Usage guide unchanged: no call of it changes.
 - Fixed: an operation whose token had already stopped was carried out when the bus was
   free. It now returns `canceled` with nothing sent, as the header says.
 - A usage guide, `USAGE.md`: what card it is, and frames from a radio chip through lost

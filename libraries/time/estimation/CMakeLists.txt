@@ -9,7 +9,7 @@ vtr_test(NAME estimation_clock_filter_test SOURCES tests/estimation_clock_filter
          DEPS estimation)
 vtr_benchmark(NAME estimation_bench SOURCES benchmarks/estimation_bench.cpp DEPS estimation)
 vtr_example(NAME estimation_first SOURCES examples/estimation_first.cpp DEPS estimation
-  OUTPUT examples/estimation_first.out FOOTPRINT estimation)
+  OUTPUT examples/estimation_first.out DRIVER examples/estimation_first.py FOOTPRINT estimation)
 vtr_example(NAME estimation_set SOURCES examples/estimation_set.cpp DEPS estimation clocksim
   OUTPUT examples/estimation_set.out)
 vtr_example(NAME estimation_network SOURCES examples/estimation_network.cpp DEPS estimation
