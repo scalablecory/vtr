@@ -5,6 +5,21 @@
 # in the same commit; hello_web's own gates require what it selects.
 include(${VTR_ROOT}/cmake/vtr-app.cmake)
 vtr_app(NAME hello_minimal SOURCES minimal.cpp HOSTS linux uefi)
+# hello_sourceless (sourceless.cpp): the error page compiled without source lines.
+vtr_app(NAME hello_sourceless SOURCES sourceless.cpp HOSTS linux uefi TRACES)
+
+if(VTR_BUILD_TESTS AND TARGET hello_sourceless)
+  # web::error_page_without_source (decision 0105): not the page that shows source lines, nor
+  # the line table's reader of them.
+  add_test(NAME hello_sourceless_footprint COMMAND ${Python3_EXECUTABLE}
+    ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_sourceless>
+    --require "write_error_page<false>" --forbid "write_error_page<true>"
+    --require "line_table::place_at" --forbid "source_at")
+  add_test(NAME hello_sourceless_no_source COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/no_source_test.py $<TARGET_FILE:hello_sourceless>)
+  set_tests_properties(hello_sourceless_footprint hello_sourceless_no_source PROPERTIES
+    LABELS "footprint;build-target:hello_sourceless" TIMEOUT 60)
+endif()
 
 if(VTR_BUILD_TESTS AND TARGET hello_minimal)
   # web::https (decision 0103): no TLS, cryptography, DRBG, HTTPS server or its budget.
