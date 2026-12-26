@@ -270,9 +270,12 @@ must preserve the production operation and completion rules it claims to model.
   API `hello.cpp` uses. Name an image as a +0 target only after `nm` shows it does not
   select what changes, and name the items the +0 covers: a correctness fix in a path the
   image runs (a body reader's RFC answer) grows it; when the feature is on by default, say
-  how much hello_minimal may grow, or that the worker measures it before the rest and asks. A change on the boot
-  path (providers, the page heap) asks for the cost "measured and explained", not "+0 or
-  near it".
+  how much hello_minimal may grow, or that the worker measures it before the rest and
+  asks. A change on the boot path (providers, the page heap) asks for the cost "measured
+  and explained", not "+0 or near it".
+- For an item that observes I/O (an event-log mark, a counter of sends), the brief says:
+  the wire must not change for the observer; any per-write state behind a static knob
+  (pay-for-use); and which libraries outside the batch's list it may change for it.
 - Files the task will grow that sit at their ratchet entry (`tools/size/exceptions.json`,
   `tools/lint/ratchet.json` `header-bodies`): "split first, as a move". A split brief
   names the linux-gcc executables to compare as well as the clang images
