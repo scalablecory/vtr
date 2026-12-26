@@ -17,8 +17,20 @@ them yet.
 The next trains from a station. The service speaks JSON. What asks it stands in a header,
 so that a test can have it too:
 
-<!-- example: examples/trains.hpp#program -->
+<!-- example: examples/trains.hpp -->
 ```cpp
+// The next trains from a station, as a web service gives them: the program that trains.cpp runs
+// on this system's network, and trains_test.cpp on one that it makes up.
+#pragma once
+
+#include <print>
+#include <string>
+#include <string_view>
+#include <vector>
+#include <vtr/json/json.hpp>
+#include <vtr/uri/text.hpp>
+#include <vtr/web/client.hpp>
+
 using namespace vtr;
 using namespace vtr::literals;
 

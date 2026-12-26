@@ -10,7 +10,6 @@
 #include <vtr/uri/text.hpp>
 #include <vtr/web/client.hpp>
 
-// guide: program
 using namespace vtr;
 using namespace vtr::literals;
 
@@ -35,4 +34,3 @@ task<void> show_trains(auto& net, std::string_view station) {
   else
     std::println("{}", json::explain(text, trains.error()));
 }
-// guide: end

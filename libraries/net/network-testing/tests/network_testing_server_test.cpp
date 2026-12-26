@@ -37,8 +37,22 @@ std::string stuck(auto launch) {
 }
 constexpr std::string_view never = "the program waits for something that never comes";
 
-task<void> wait_for(io::cancel_token stop, auto& net) {
-  co_await net.loop().sleep_until(time::instant::max(), stop);
+// Whether a wait for a caller ended as stopped.
+task<bool> accept_until(auto& net, io::cancel_token stop) {
+  auto door = net.listen({{}, 80});
+  const auto caller = co_await door.accept(stop);
+  co_return !caller && caller.error() == io::error::canceled;
+}
+
+// Asks lab.example every minute.
+task<void> watch(auto& net, io::cancel_token stop) {
+  while (!stop.requested()) {
+    (void)co_await ask(net, "lab.example", stop);
+    (void)co_await net.loop().sleep_for(1_min, stop);
+  }
+}
+task<void> watch_for_an_hour(auto& net) {
+  (void)co_await io::within(net.loop(), 1_h, [&](auto stop) { return watch(net, stop); });
 }
 
 } // namespace
@@ -191,26 +205,13 @@ TEST_CASE("network-testing: a program that waits for a time is not stuck") {
   CHECK_EQ(net::run(net, ask_lab), "late");
   io::cancel_source stop;
   net.after(100_h, [&] { stop.request_cancel(); });
-  const auto accepts = [&](auto& on) -> task<bool> {
-    auto door = on.listen({{}, 80});
-    const auto caller = co_await door.accept(stop.token());
-    co_return !caller && caller.error() == io::error::canceled;
-  };
-  CHECK(net::run(net, accepts));
+  CHECK(net::run(net, [&](auto& on) { return accept_until(on, stop.token()); }));
 }
 
 TEST_CASE("network-testing: a program that watches for ever is stopped after an hour") {
   made_up_network net;
   server lab(net, "lab.example", 7000, {step::hears("\n"), step::says("4.5"), step::hangs_up()});
-  const auto watch = [](auto& on, io::cancel_token stop) -> task<void> {
-    while (!stop.requested()) {
-      (void)co_await ask(on, "lab.example", stop);
-      (void)co_await on.loop().sleep_for(1_min, stop);
-    }
-  };
-  net::run(net, [&](auto& on) -> task<void> {
-    (void)co_await io::within(on.loop(), 1_h, [&](auto stop) { return watch(on, stop); });
-  });
+  net::run(net, [](auto& on) { return watch_for_an_hour(on); });
   CHECK_EQ(lab.connections(), 60u);
 }
 

@@ -6,6 +6,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - `fetch` knows `dns::connect_status::local_name`, and answers it as a name that was not
   found, as before.
+- Usage guide unchanged: a page that fetches gets the same answer for such a name.
 - Fixed: in a table with a body route, a handler's `web::cause` was 0, the router's pull
   running after the host's source had been reset. The router now takes the cause the
   source holds at its call and binds it in both of the pull's dispatches.
