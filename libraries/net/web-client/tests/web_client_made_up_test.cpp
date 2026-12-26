@@ -184,6 +184,7 @@ TEST_CASE("web client: the machine's own trouble is named in place of a server t
   const auto ask_plain = [](auto& on) { return request(on, "GET", "http://lab.example/", ""); };
   lab.answer("/", "hello");
   plain.answer("/", "hello");
+  plain.plays("/torn", {step::says("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n")});
   for (const auto& [told, why] :
        {std::pair{net::connect_error::no_cable, web::error::no_cable},
         std::pair{net::connect_error::no_address, web::error::no_address},
@@ -203,6 +204,9 @@ TEST_CASE("web client: the machine's own trouble is named in place of a server t
     lab.certificate_expired(); // a server that answered is to blame itself
     expect_failure(net, ask, web::error::certificate_expired);
     lab.works_again();
+    expect_failure( // and so is one whose body makes no sense
+        net, [](auto& on) { return request(on, "GET", "http://lab.example/torn", ""); },
+        web::error::not_http);
   }
   net.told = net::connect_error::no_name_server;
   net.names_silent();

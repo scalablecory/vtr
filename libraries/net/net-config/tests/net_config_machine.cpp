@@ -276,6 +276,50 @@ task<std::size_t> pours_to_itself(machine_type& net) {
 }
 } // namespace
 
+namespace {
+// Reads what one guest sends, slowly, until its end; and whether that came as an end should.
+struct sink {
+  std::size_t bytes = 0;
+  bool whole = false;
+};
+task<void> takes_all(net::stack& at, exec::executor& loop, sink& into, io::cancel_token stop) {
+  auto door = at.tcp6_listen(9100);
+  auto guest = co_await door.accept(stop);
+  if (!guest)
+    co_return;
+  std::array<std::byte, 500> room;
+  while (true) {
+    const auto got = co_await guest->read(lease::borrow(room), stop);
+    if (!got.status || *got.status == 0) {
+      into.whole = got.status.has_value();
+      co_return;
+    }
+    into.bytes += *got.status;
+    (void)co_await loop.sleep_for(5_ms, stop);
+  }
+}
+task<std::size_t> writes_and_ends(machine_type& net) {
+  auto open = co_await net.connect({lab.address(), 9100});
+  std::array<std::byte, 4000> room{};
+  std::size_t sent = 0;
+  for (int i = 0; i < 2; ++i) {
+    const auto done = co_await open->write(got_again(room, room.size()));
+    sent += done.status.value_or(0);
+  }
+  co_return sent;
+}
+} // namespace
+
+TEST_CASE("machine: what a program wrote before it ended arrives, with a proper end") {
+  office_with_lab in;
+  sink got;
+  in.office.loop.spawn(takes_all(*in.lab_machine, in.office.loop, got, in.close.token()));
+  const std::size_t sent = net::run(in.net, writes_and_ends);
+  CHECK(sent > 3000);
+  CHECK_EQ(got.bytes, sent);
+  CHECK(got.whole);
+}
+
 TEST_CASE("machine: a cable that loses every tenth frame costs time and nothing else") {
   for (std::uint64_t seed = 1; seed <= 5; ++seed) {
     office_with_lab in({}, seed);
