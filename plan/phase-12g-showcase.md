@@ -2380,9 +2380,17 @@ line), each part's absence still proven by a footprint gate.
               streams, the status bar "6 in flight   9% busy   19 served", and the Time
               zone ten whole NTP lines (no "dela…"); dashboard.png shows the operations
               panel. The README's, the showcase's and docs/README.md's captions say so.
-        - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
-              sink's `frame_ns_max` and frame count, read from the image): not yet
-              printed or served.
+        - [x] The frame's cost and rate measured on the kvm-x86_64 image itself: the UEFI
+              host serves the paint task's counters as /metrics' `display` object
+              (`frames`, `still`, `frame_ns_max`, `frame_ns_mean`; `fill_display` from
+              canvas::zoned_stats, only with web::zoned_display and a display), and
+              hello_web_qemu prints them once, from its idle /metrics request, with the
+              rate over the uptime; the image prints no recurring line. One run on
+              kvm-x86_64 (2026-12-26): 419 frames in 21.5 s (19.5 a second), longest
+              6.38 ms, mean 1.96 ms, 0 paints that found nothing. hello_web +689 symbol
+              bytes on kvm-x86_64 (+636 on qemu-aarch64); hello_minimal, web_app_uefi and
+              hello_web_events +0. Tests: hello_web_twin's "/metrics' display object
+              carries the paint task's frames ...", hello_web_qemu's check_display.
         - [ ] Retake the pictures on the live network after the j5 and j6 batch. The
               2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
               under its fetch, a body route's handler under its request, an HTTPS
@@ -2393,9 +2401,14 @@ line), each part's absence still proven by a footprint gate.
               sub-rows with times kept across the uptime-to-UTC switch. The README's, the
               showcase's and docs/README.md's captions are rewritten with the retake.
               The 2026-12-26 observation batch changes them too: an HTTPS request's bar
-              ends when the TLS record holding its response's last byte is sent.
+              ends when the TLS record holding its response's last byte is sent; a
+              request's line on the native stack gains ", acked at T" and its lane a tick
+              at the client's acknowledgment (the display and the browser panel); a
+              streamed request's line says "streaming" and a posted item's "reading body"
+              while they last; and the server panel's /metrics table gains a "display" row
+              (the paint task's frames, longest and mean frame).
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
-          `/waterfall.js`, 3,523 bytes, held to decision 0116's 3,584 by its generated
+          `/waterfall.js`, 3,551 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
           events, which already carry what it needs: each line as the console writes it,
           an operation's mark, id, elapsed time and parent (`vtr/log/console.hpp`). So

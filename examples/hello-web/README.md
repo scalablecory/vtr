@@ -358,12 +358,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `sim/twin_https.cpp`) with the server's own refusals by version (a parse refusal in
   HTTP/1.1's `bad_requests`; an HTTP/2 field list over the limit and a malformed HTTP/2
   request in HTTP/2's, sent by a client that writes frames itself, `sim/h2_frames.hpp`;
-  the fill from both servers' counters), the DHCP fill, its uptime against the simulated
-  clock, the memory gauges (each pool listed in order with its size and strides, the page
-  heap where the build has one, the arenas; a load of five held connections seen as five
-  more conn buffers leased, and none once they end) and the pool registry past its first
-  page and with its page source refusing (the pools left out in `pools_unlisted`, those
-  listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
+  the fill from both servers' counters), the DHCP fill, the display fill (the paint task's
+  frames, longest and mean frame, no mean before a frame), its uptime against the
+  simulated clock, the memory gauges (each pool listed in order with its size and strides,
+  the page heap where the build has one, the arenas; a load of five held connections seen
+  as five more conn buffers leased, and none once they end) and the pool registry past its
+  first page and with its page source refusing (the pools left out in `pools_unlisted`,
+  those listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
   loading the operations' after the log's), and a view with no hooks answering 404; `/now`
   503 with Retry-After and no Date until the first step, then the servers' time within a
   second as JSON (its quality, stratum, offset and age) and Date on every response; 503

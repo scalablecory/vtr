@@ -260,11 +260,13 @@ answers by HTTP version and status class (with the requests the server refused i
 version, and the connections refused before a version was known), the TLS handshakes, on
 the native stack (the image and the twin) its IP and TCP counters, and the memory gauges:
 the page heap's pages, the default pool's chunks, each of the host's buffer pools with its
-buffers held and leased, and the request arenas, as one JSON document the server panel
-draws as a table, a row per pool (decision 0116 amendments A1, A3 and A5). The list of
-pools is the option's: a program without `web::metrics` keeps none. Both options reach
-their handler through `web::host_view`, which the host binds into the router only when one
-of them is passed.
+buffers held and leased, and the request arenas, and on an image with the zoned display
+the frames its paint task drew and how long the longest and the average took (on
+kvm-x86_64, 419 frames in 21.5 s of hello_web_qemu's run, 19.5 a second, the longest 6.38
+ms and the mean 1.96 ms), as one JSON document the server panel draws as a table, a row
+per pool (decision 0116 amendments A1, A3 and A5). The list of pools is the option's: a
+program without `web::metrics` keeps none. Both options reach their handler through
+`web::host_view`, which the host binds into the router only when one of them is passed.
 
 **`web::zoned_display{hello_web::display_look}`** draws the event log's operations on the
 screen in place of its lines (decision 0244; `libraries/media/canvas`): a status bar with
@@ -279,14 +281,16 @@ pinned at its zone's foot until it ends. Each connection, HTTP/3's QUIC ones inc
 an operation from its first packet to its close and the parent of its handshake and its
 requests, a fetch the parent of its DNS lookup; a request on the native stack ends when
 its response's last byte went out (over TLS, the record holding it; over HTTP/3, the
-packet carrying its FIN). Its task paints only the rows that changed, and nothing at all
-while nothing moves. The colours are `hello_web::display_look`, from
-[colors.hpp](../examples/hello-web/colors.hpp): one theme, `vtr::theme`'s, built from a
-single brand colour and checked when it compiles (text contrast on its surface, the lanes
-told apart from each other and from the status colours, under the three common colour
-vision deficiencies too). The same theme writes the dashboard's `/theme.css`, so the
-screen and the browser match. On the Linux host the option changes nothing; an image
-without it keeps text-grid's line log, and one without `DISPLAY` neither.
+packet carrying its FIN), and a tick on its lane marks when the client acknowledged that
+byte. A request still streaming or reading its body says so on its line. Its task paints
+only the rows that changed, and nothing at all while nothing moves. The colours are
+`hello_web::display_look`, from [colors.hpp](../examples/hello-web/colors.hpp): one theme,
+`vtr::theme`'s, built from a single brand colour and checked when it compiles (text
+contrast on its surface, the lanes told apart from each other and from the status colours,
+under the three common colour vision deficiencies too). The same theme writes the
+dashboard's `/theme.css`, so the screen and the browser match. On the Linux host the
+option changes nothing; an image without it keeps text-grid's line log, and one without
+`DISPLAY` neither.
 
 **`web::live_log{}`** streams the event log to the page as it happens (decision 0116
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each

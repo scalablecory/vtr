@@ -189,6 +189,13 @@ public:
   }
 
   [[nodiscard]] events_type& events() noexcept { return events_; }
+  // With web::zoned_display: the display's paint task's counters (canvas::zoned_stats, for
+  // /metrics' display), or null without a display.
+  [[nodiscard]] auto display_stats() const noexcept
+    requires zoned
+  {
+    return screen_.stats();
+  }
   // With web::live_log: the feed the application's view shows (the set, once it is built).
   [[nodiscard]] web::log_feed& feed() noexcept
     requires live
