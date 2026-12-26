@@ -235,15 +235,26 @@ def ciede2000(p, q):
 HUNG_WHITE = xyz(0.3101, 0.3163, 100.0)
 HUNG_BLUE = [(10.77, 10.77, 23.69), (11.53, 10.77, 39.05), (14.36, 10.77, 59.71),
              (21.68, 10.77, 105.09)]
+# Table IV's blue, their second experiment: the same reference, matched at L* 20, 30 ... 90.
+HUNG_BLUE_BY_LIGHTNESS = [
+    (5.20, 2.99, 23.94), (11.35, 6.24, 54.22), (20.31, 11.25, 96.15), (22.80, 18.42, 92.90),
+    (30.05, 28.12, 101.82), (39.46, 40.75, 105.02), (53.22, 56.68, 107.06),
+    (71.87, 76.30, 109.79)]
 BRADFORD = [[0.8951, 0.2664, -0.1614], [-0.7502, 1.7135, 0.0367], [0.0389, -0.0685, 1.0296]]
+ADAPTATIONS = {
+    'Bradford': BRADFORD,
+    'CAT16': [[0.401288, 0.650173, -0.051461], [-0.250268, 1.204414, 0.045854],
+              [-0.002079, 0.048952, 0.953127]],
+    'von Kries': [[0.40024, 0.7076, -0.08081], [-0.2263, 1.16532, 0.0457], [0, 0, 0.91822]],
+}
 
 
-def hung_blue():
-    """The four blues, palest first, adapted from illuminant C to D65, with Y = 1 for white."""
-    old, new = mul(BRADFORD, HUNG_WHITE), mul(BRADFORD, WHITE)
-    back = inverse(BRADFORD)
-    return [mul(back, [t * n / o for t, n, o in zip(mul(BRADFORD, v), new, old)])
-            for v in HUNG_BLUE]
+def hung_blue(rows=None, how=BRADFORD):
+    """Blues as the tables list them, adapted from illuminant C to D65, with Y = 1 for white;
+    by default the four of Table III, palest first."""
+    old, new = mul(how, HUNG_WHITE), mul(how, WHITE)
+    return [mul(inverse(how), [t * n / o for t, n, o in zip(mul(how, v), new, old)])
+            for v in rows or HUNG_BLUE]
 
 
 def check():
