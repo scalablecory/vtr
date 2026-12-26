@@ -83,6 +83,8 @@ int main(int argc, char** argv) {
   vtr::http2::server_config h2_config; // 100 streams a connection
   // Each request's head and body within 40 s, as HTTP/1.1's 10 s and 30 s: none unless set.
   h2_config.request_timeout = vtr::time::seconds(40);
+  // A response held back by a closed window for 30 s, as HTTP/1.1's write_timeout: reset.
+  h2_config.window_timeout = vtr::time::seconds(30);
   vtr::http2::server_stats h2_stats;
   vtr::exec::run(executor,
                  vtr::http2::serve(*h2, executor, executor, connections, answers, handler,
@@ -193,9 +195,8 @@ five more while its handler runs, with no limit for a connection of streaming ha
 streamed response holds two of `answers`: one being sent, one being filled. A connection's
 state (100 streams' slots, a 4096-octet HPACK table) is 115,576 bytes with GCC 14 for this
 program, in the connection's coroutine frame, which comes from the heap. A pool that is
-empty is answered at once, but for one case: a streamed response whose write finds no
-buffer of `answers` is neither answered nor reset (below), so size `answers` for two
-buffers per stream you expect at once.
+empty is answered at once: a streamed response whose write finds no buffer of `answers`
+is answered 503 when its head has not gone out, and reset after it (below).
 
 Link `vtr::http2` and `vtr::http`, and for the program as it stands `vtr::uring`,
 `vtr::executor` and `vtr::pools`.
@@ -384,8 +385,9 @@ The server answers what it can tell from the frames before or without the handle
 | stopped sending a body while a streaming handler waits in a read, for `read_timeout` | 408, if the response has not started | `timeouts` |
 | sent nothing for `read_timeout` while no handler runs (`idle_timeout` with no stream open) | GOAWAY, the connection closes | `timeouts` |
 | kept a request arriving past `request_timeout` (none unless set: the example sets it) | 408, if the response has not started | `request_timeouts` |
+| kept a stream's window closed, no DATA of its response sent for `window_timeout` (none unless set: the example sets it) | RST_STREAM CANCEL; the connection's other streams go on | `window_timeouts` |
 | asked a buffered handler when no response buffer or arena memory was left | 503, or the connection closes when no output buffer is left | `no_response_buffer`, `arena_refusals`, `no_buffer` |
-| met a streaming handler whose write found no buffer of `answers` | nothing: the stream is neither answered nor reset until `read_timeout` closes the connection (a defect) | `timeouts` |
+| met a streaming handler whose write found no buffer of `answers` | 503 once the handler returns, if the response has not started; after it, RST_STREAM INTERNAL_ERROR at once | `no_response_buffer` |
 | opened a stream past the 100 slots | RST_STREAM REFUSED_STREAM: safe to retry | `stats.protocol` (`streams_refused`), `refused_no_slot` |
 | sent a buffered handler's body past `max_request_buffers` | RST_STREAM REFUSED_STREAM | `refused_no_buffer` |
 | sent a streaming handler's body when no buffer was left | 503, or the stream is reset after its head | `refused_no_buffer` |
@@ -414,10 +416,12 @@ before each `read_timeout` keeps it waiting.
 
 Three holds a client can take that the defaults do not end. Without `request_timeout`, a
 client that keeps a request arriving, a frame before each `read_timeout`, holds its
-stream as long as it likes; the example sets one. A client that never reopens a stream's
-window holds the response waiting for it: `write_timeout` bounds each write and a
-streamed piece waiting to be taken, not a buffered response, nor a streamed response's
-last piece once the connection holds it. And while DATA that a peer sent before it
+stream as long as it likes; the example sets one. Without `window_timeout`, a client that
+never reopens a stream's window holds the response waiting for it; the example sets one,
+and past it the stream is reset. It bounds a wait with no DATA sent, not the whole
+response, so a download of any size whose window keeps reopening goes on, and so does one
+whose client reopens it by a few octets just inside each deadline. And while DATA that a
+peer sent before it
 acknowledged the server's SETTINGS does not fit its stream's buffers, the connection reads
 nothing more, and its other streams wait up to `read_timeout`.
 
@@ -459,6 +463,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   the client taking frames in pieces as the server does, or a failure that says why.
 - `const char* said(http2::outcome result) {` breaks 2: an outcome has no text of its
   own, so each program writes the switch. Wanted: `to_string(outcome)`.
-- "A streamed write that finds no response buffer is not answered" breaks 5: a defect of
-  the server, which the guide works around by sizing `answers` for two buffers a stream.
-  Wanted: the stream reset (or answered 503 before its head) at once, and counted.

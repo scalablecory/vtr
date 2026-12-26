@@ -70,6 +70,14 @@ What each test covers, the evidence behind the README's Verification.
   (decision 0124): a connection's task (the 503, the next connection served), a request's
   (closed, counted; Clang elides that frame into the connection's, so there it is served),
   and a lingering rejection's (the 503 written by the accept loop).
+- `tests/http_cut_test.cpp` (`http_cut_test`, 9 cases): a body the client ends early (RFC
+  9112 section 8). A streaming handler stopping at a Content-Length body cut by the
+  client's close, one writing and finishing a 200 after it, one throwing after it, a
+  chunked body without its last chunk and one never read: each the server's 400 alone.
+  After the head went out the connection closes with no last chunk; a reset gets no
+  answer, the handler's writes refused; a body ended whole, then closed, is answered as
+  usual; a buffered handler's cut body is answered 400 without the handler. The pulling
+  handler's case is `http_pulled_test`'s.
 - `tests/http_bodies_test.cpp` (`http_bodies_test`, 9 cases): bodies and responses past
   one buffer: a 60 KiB Content-Length body (and a request pipelined after it) and a 60 KiB
   chunked one with its trailer to a buffered handler, a 100 KiB buffered response, its

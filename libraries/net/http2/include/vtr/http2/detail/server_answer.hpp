@@ -215,6 +215,7 @@ void server_connection<Stream, Timers, Handler, Storage>::fill_output() noexcept
     }
     if (w.written == 0 && !w.ended) // no room until the flush
       break;
+    c->window_until = {}; // it sent: a wait for window starts again (arm_windows)
     out_.commit(static_cast<std::uint32_t>(w.written));
     if (c->fwd)
       c->fwd_sent += w.taken;
