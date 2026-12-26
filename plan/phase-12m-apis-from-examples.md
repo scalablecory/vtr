@@ -72,8 +72,16 @@ stack) go together.
             cannot open there. The Linux lead's file.
       - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
             network for another system, or a library over the concept, has the headers.
-    - [ ] Slice 2: the same on Windows, over `iocp`. The concept says, and the contract suite
-          tests on each system, that bytes already received win over a cancel.
+    - [x] Slice 2: the same on Windows, over `iocp` (`hal/windows/net-windows/`):
+          `trains`, `fetch` and the programs of `net-linux`'s guide that stay on loopback,
+          from the same sources. The concept says, and the contract suite tests on each
+          system, that bytes already received win over a cancel that comes after the read
+          began.
+      - [ ] A name under `.local` that no resolver here answers reads "there is no such
+            name", on both systems: `dns::connector` folds `status::local_name` into
+            `name_not_found`. Wanted: a status of its own there and in the errors of
+            `network`, `tls-connect` and `web-client`, with a text that says that such
+            names are found on the link.
       - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
             Windows itself trusts, those whose authority is not in the store yet, and
             trust some that it distrusts. Next after the merge, before anything else of
@@ -83,15 +91,16 @@ stack) go together.
               Windows' lists of distrusted ones, without a request. A kind of hash that we
               do not know is a failure and never passed over. Its parser is fuzzed, and
               the vectors are of a list of our own making.
-        - [ ] The missing authority: when our verifier says `unknown_issuer`, Windows is
-              asked with `CertGetCertificateChain`, AIA and revocation off, at first
-              without a request. Only a root with a clean status counts, and one that no
-              list names. Then a second connect to the same address, within what is left
-              of the limit, verifies from nothing with that root added. At most 16 roots,
-              for the network object's life. One question at a time, on a thread made at
-              the first one, which may outlive the network, and `main`, touching nothing
-              that has gone: a fresh reader's part. `tls::over` cannot connect again, and
-              its guide says so.
+        - [ ] The missing authority (the lead, 2026-12-26): where our verifier says
+              `unknown_issuer`, Windows is asked once with `CertGetCertificateChain`, AIA,
+              revocation and requests off, inside the handshake's step, and our verifier
+              runs again with the root it names. Only a status of 0 and one simple chain
+              to a self-signed end count, and a root that no list names; at most 16 are
+              kept. It costs up to some 60 ms of the loop's thread at a program's first
+              unknown root. The guide says so, and that Windows then adds the root to its
+              own list, as for every program that asks.
+        - [ ] A root that Windows knows only over the network stays refused: asking for it
+              would send a request to Microsoft from inside that call.
     - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
           a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
@@ -3217,9 +3226,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
           cross-signature to AAA Certificate Services; the store of roots had neither.
           OpenSSL on Linux accepts the same chain. So `web::client` on Windows refuses
           sites that a browser opens there.
-        - Not known: whether the root is in the store afterwards, for `system_anchors()`
-          to find, and how long the call takes. Finding out changes the machine's store,
-          so only in a virtual machine.
+        - Tried in a virtual machine without a network (2026-12-26): for that chain the
+          call, told to make no request, gave status 0 and the root, from Windows' own
+          resource. It took 55.9 ms the first time, about 1 ms after that, and 15.7 ms in
+          a new process. The root is then in the machine's AuthRoot. An issuer that nobody
+          has gave 0x00010000, left the store as it was, and later cost 0.07 ms.
       - "Microsoft's list of distrusted certificates is not read" breaks 4 (found
         2026-12-26): on the machine looked at the store Disallowed was empty, while
         `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate

@@ -979,6 +979,11 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
     about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
     against `lim.max_head`.
+- `net-linux` changed with slice 2 of 0261 (2026-12-26): its ring goes before its loop,
+  and its destructor first lets coroutines that nobody counts end (`net::detail::let_go`).
+  Whoever has a ring and an executor of their own has the same trap: a detached coroutine
+  whose read the peer has ended is resumed by `~ring`, and needs a loop that is still
+  there.
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.

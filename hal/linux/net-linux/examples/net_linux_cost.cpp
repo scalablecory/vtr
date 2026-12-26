@@ -7,7 +7,7 @@ using namespace vtr;
 
 task<void> measure(net::system_network& net) {
   // guide: cost
-  auto door = net.listen({io::ipv6_address::any(), 0});
+  auto door = net.listen({io::ipv6_address::loopback(), 0});
   auto names = net.resolver();
   const auto before = alloc::default_pool::stats().allocations;
   auto caller = co_await net.connect(door.local_endpoint());

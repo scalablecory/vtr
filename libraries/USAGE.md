@@ -217,7 +217,7 @@ No guide yet: network.
 - [log-linux](../hal/linux/log-linux/USAGE.md): a log that never waits for its reader. **informed demo**
 - [log-windows](../hal/windows/log-windows/USAGE.md): a log that never waits for the console. **informed demo**
 - [malloc-shim](../hal/linux/malloc-shim/USAGE.md): find a misused block in a program that you cannot rebuild. **informed demo**
-- [net-linux](../hal/linux/net-linux/USAGE.md): a Linux program's sockets, names and timers in one object. **informed demo**
+- [net-linux](../hal/linux/net-linux/USAGE.md): a program's sockets, names and timers in one object. **informed demo**
 - [nvme](../hal/nvme/USAGE.md): a PC's drive, without an operating system. **informed demo**
 - [random-linux](../hal/linux/random-linux/USAGE.md): secrets from Linux's own generator. **informed demo**
 - [random-windows](../hal/windows/random-windows/USAGE.md): secrets from Windows' own generator. **informed demo**

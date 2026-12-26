@@ -8,5 +8,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::run`, which starts a program on it (decision 0261).
 - A network that goes lets coroutines that nobody counts end first, whose stream was
   closed.
-  Usage guide unchanged: no program that it shows has one.
+- The guide says how its programs run on Windows.
 - Known hazard (README): Two networks in one program are two loops.

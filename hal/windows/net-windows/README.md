@@ -16,6 +16,9 @@ own. `net-linux` has the same names, so a program's source is the same on both.
   Windows gives none.
 - Reaches IPv4 addresses on a machine without IPv6.
 
+[net-linux's guide](../../linux/net-linux/USAGE.md) shows it in use: the source is the
+same.
+
 API: `vtr/net/system_network.hpp` (`system_network`, `run`, `system_error`,
 `system_time`). In CMake `net-system` stands for it.
 
@@ -79,10 +82,16 @@ packets.
   127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
   busy server; the unspecified address; no IPv6, no sockets and another program's layer
   (**by injection only**). Mutations: `tests/mutations.json`.
+- `net_windows_guide_test_runs` and `net_windows_guide_cost_runs`: two programs of
+  `net-linux`'s guide, from the same sources; the second gives the sizes on Windows
+  (`tests/guide_cost.out`).
 - `network`'s, `tls-connect`'s and `web-client`'s tests run on it.
 - **Not tested**: a machine with a real layered service provider, or without IPv6; a
   refusal from another computer.
 
 ## Benchmarks
 
-None yet.
+`net_windows_bench`, 2026-12-26, AMD Ryzen 9 5950X (32 hardware threads, not pinned),
+Windows 11 with WSL2 on, clang 20 optimized (windows-clang), median of 5 runs under the
+measurement lock at a 1-minute load average of 1.91 in WSL (Windows' own load is not seen
+there): a network made and gone, once per process, takes 2.22 ms.
