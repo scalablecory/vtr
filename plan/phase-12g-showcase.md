@@ -1924,6 +1924,11 @@ line), each part's absence still proven by a footprint gate.
             and its upstream fetch and the fetch's lookup ..." and "two fetches at once
             each have their own lookup as a child ...", hello_web_events6_twin's "both of
             a dual-stack fetch's lookups, AAAA and A, are the fetch's children".
+        - [ ] The parent rests on an order ("the fetch that started last", right while the
+              connector asks every lookup before the get first suspends): carry the
+              fetch's context through `dns::connector` to its resolver instead, at no
+              cost to a hookless one, so a change of that order cannot give a lookup the
+              wrong parent (the intent review of the display batch, 2026-12-26).
       - [x] A body route's handler gets its request's cause: the router's call takes the
             cause the host's source holds and gives it to the pull, which sets it for each
             of its dispatches and resets it after (web's router.hpp `dispatch_caused`; a
@@ -2202,6 +2207,9 @@ line), each part's absence still proven by a footprint gate.
                 warning on the console through the routes, `/fail` and the clock's
                 requests), after a wait for the console to send its queue before `/fail`
                 (`wait_settled`), whose lines it must show.
+            - [ ] The console's queue is 64 records fixed in the UEFI host; make it a
+                  run-time option of the host's event-log part, as the owner's run-time
+                  configured limits ask (2026-12-16).
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its
