@@ -267,6 +267,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   the page's own mutations and a fresh reader come after their last remark. A request of
   theirs that changes the files under test ends the running check. Looks go to them as a
   file made by hand, before the code that makes it.
+- Text for visitors (the website, a demo's page, a caption, a README's opening) says what
+  is so now and what helps them. Leave out what is true but nobody would ask, and what only
+  answers a remark or an earlier version ("no delay added"). Try it with careless input
+  (the owner, 2026-12-25).
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

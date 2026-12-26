@@ -20,6 +20,11 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The recording's caption** in the README and `showcases/hello-web.md` says only what is
+  so now: "no delay added" and "real" are gone. The owner, 2026-12-25: "you should not add
+  'we changed to do X' type text like snuck in here, rather should only address current
+  state." The rule is in `.claude/rules/readme.md` and the worker's file. The capture record
+  in `examples/hello-web/docs/` keeps its words: the website's build reads them.
 - **Contour has an installer for Windows 11** (decision 0254, items 17 to 19, still
   proposed): `contour install` and `contour remove`, tried in a virtual machine
   (`tools/winvm/`) and on no real computer. ccache does not see what `#embed` takes in: a

@@ -65,6 +65,8 @@ and refuses a change with neither).
 ## What a README says
 
 - What the component is now. History goes to the CHANGELOG; plans go to the phase file.
+  Nor does history slip in as a denial ("no delay added", "not live"): a reader who never
+  saw the earlier state would not have thought it (the owner, 2026-12-25).
 - A decision is cited by number, without its status (`plan/rules.md`, "Library
   obligations").
 - First benchmark numbers with the machine and its load.
