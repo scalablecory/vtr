@@ -47,6 +47,7 @@ A download has arrived, and the publisher's page shows its SHA-256. Is it the sa
 ```cpp
 // Did the download arrive as it was sent? Prints a file's SHA-256, and compares it with the
 // one that the publisher gives.
+#include <cstdio>
 #include <fstream>
 #include <print>
 #include <span>
@@ -73,10 +74,13 @@ int main(int argc, char** argv) {
 
   const auto digest = hash.finish();
   std::println("{}", crypto::hex(digest).view());
-  if (argc < 3)
-    return 0;
-  const bool same = crypto::from_hex<32>(argv[2]) == digest;
-  std::println("{}", same ? "as published" : "NOT AS PUBLISHED: do not use it");
+  const bool same = argc < 3 || crypto::from_hex<32>(argv[2]) == digest;
+  if (argc > 2)
+    std::println("{}", same ? "as published" : "NOT AS PUBLISHED: do not use it");
+  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
+    std::println(stderr, "the answer cannot be written");
+    return 2;
+  }
   return same ? 0 : 1;
 }
 ```
