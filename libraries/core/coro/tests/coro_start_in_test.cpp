@@ -1,7 +1,10 @@
 // vtr::start_in: a task that goes with the variable it is in, given up from outside, by
 // itself, by its handler, by another and by its owner's end, and the panic for one that
 // waits for something that is no callback.
+#include <array>
 #include <coroutine>
+#include <cstddef>
+#include <cstdio>
 #include <cstdlib>
 #include <exception>
 #include <functional>
@@ -529,6 +532,28 @@ TEST_CASE("start_in: an owner that outlives the thread's list of waits still giv
   }).join();
   CHECK_EQ(live, 0);
   CHECK_EQ(undone, 1);
+}
+
+TEST_CASE("start_in: objects with static lifetime give their tasks up when the program ends") {
+  const auto end = vtr::testing::run_in_child(
+      [](void*) {
+        // More than the table's first row holds. The table goes with the thread, so first.
+        static std::array<vtr::task<void>, 40> pages;
+        const auto show = []() -> vtr::task<void> {
+          co_await vtr::callback<int>(
+              [](auto) { return []() noexcept { std::fputs("taken back\n", stderr); }; });
+        };
+        for (vtr::task<void>& page : pages)
+          vtr::start_in(page, show(), ignore);
+        std::exit(7);
+      },
+      nullptr, true);
+  CHECK(end.how == vtr::testing::child_end::kind::exited);
+  CHECK_EQ(end.code, 7);
+  std::size_t taken_back = 0;
+  for (std::size_t at = 0; (at = end.text.find("taken back", at)) != std::string::npos; ++at)
+    ++taken_back;
+  CHECK_EQ(taken_back, 40u);
 }
 
 TEST_CASE("start_in: refused a frame, it throws, and what was in the variable stays") {

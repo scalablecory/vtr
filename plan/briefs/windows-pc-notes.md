@@ -1083,3 +1083,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     the effect.
   - The hosts add NTP servers before they have a usable address.
   - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
+- `web::router::stream()` assigns its handler's task to an empty one in a fold. A function
+  that returns the chosen task would construct it, and should save most of the 485 bytes
+  (kvm-x86_64, 288 on qemu-aarch64) that `task`'s safer assignment adds to `hello_web`:
+  read in the code, not tried.

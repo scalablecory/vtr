@@ -272,7 +272,7 @@ What each test covers is in `tests/README.md`; mutations are in `tests/mutations
 
 - `coro_test`, `coro_exception_test`, `coro_elide_test`: tasks, frame allocators,
   `when_all`, exceptions through awaits, refused frames, and the frames that Clang elides.
-- `coro_start_in_test` (17 cases): a task given up from outside, by itself, its handler,
+- `coro_start_in_test` (18 cases): a task given up from outside, by itself, its handler,
   another task and its owner's end; every refused frame; and the panic for a wait that is
   no callback.
 - `coro_lifetime_test` (10 cases): who frees a task that is awaited, when, and in which

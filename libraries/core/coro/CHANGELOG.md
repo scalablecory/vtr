@@ -8,8 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `vtr::callback`s in a variable of its owner's. Another one started there, an assignment or
   the owner's end gives it up, also from within the task or its handler. One that waits for
   something else at that moment ends the program with a panic that says so.
-- Changed: assigning to a `task` stores the new one before it destroys the old, whose
-  locals may look at the variable, or assign to it.
+- Changed: assigning to a `task` stores the new one before it destroys the old, as
+  `std::unique_ptr` does. What the old one's locals do as they go is the program's code:
+  it may look at the variable, or assign to it, and found a task there that was half gone.
 - A task with static lifetime that waits for a `callback` when the program ends takes its
   callback back, as any other does.
 - Fixed: a coroutine destroyed while it waited for a task that somebody else had made left
