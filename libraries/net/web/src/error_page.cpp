@@ -109,23 +109,21 @@ struct page {
     text(value);
     end();
   }
-};
-
-// `value` in base 16 (with "0x") or 10 into `out`; the digits written. (No printf: an
-// image has none.)
-std::string_view number(std::uintmax_t value, unsigned base, std::span<char, 24> out) noexcept {
-  constexpr char digits[] = "0123456789abcdef";
-  std::size_t at = out.size();
-  do {
-    out[--at] = digits[value % base];
-    value /= base;
-  } while (value != 0);
-  if (base == 16) {
-    out[--at] = 'x';
-    out[--at] = '0';
+  // `value` in base 16 (with "0x") or 10. (No printf: an image has none.)
+  [[gnu::noinline]] void number(std::uintmax_t value, unsigned base = 10) noexcept {
+    char digits[24];
+    std::size_t at = sizeof digits;
+    do {
+      digits[--at] = "0123456789abcdef"[value % base];
+      value /= base;
+    } while (value != 0);
+    if (base == 16) {
+      digits[--at] = 'x';
+      digits[--at] = '0';
+    }
+    raw({digits + at, sizeof digits - at});
   }
-  return {out.data() + at, out.size() - at};
-}
+};
 
 // Whether the request prefers HTML: unless its Accept rates text/plain above text/html,
 // or refuses text/html (q=0). Without Accept, HTML.
@@ -156,7 +154,9 @@ std::string_view coroutine_name(std::string_view name) noexcept {
 }
 
 // The layout's style: the reader's own fonts, light or dark as their system is. What
-// happened is large, the application's calls are shaded and the platform's muted. The plain
+// happened is large, the application's calls are shaded (on paper too) and the platform's
+// muted. The headings are one level, the first apart: a screen reader's list of them is what
+// happened, what it was thrown while handling, and the calls (`.led`) of each. The plain
 // text at the end (`.raw`) is laid out without height while it is closed, not left out, so
 // that selecting the page copies it too (a browser that has no ::details-content leaves it
 // out); the other folds are left to the browser.
@@ -166,16 +166,16 @@ constexpr std::string_view style =
     "--loud:light-dark(#b3261e,#ff9d94)}"
     "body{max-width:52rem;margin:auto;padding:2rem 1.25rem;"
     "font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}"
-    "p,h1,h2,h3{margin:0}"
+    "p,h1,h2{margin:0}"
     "h1,h2{line-height:1.25;color:var(--loud)}"
     "h1{margin-top:1.5rem;font-size:1.875rem}"
     "h2{font-size:1.375rem}"
-    "h3{margin:2.5rem 0 .5rem;font-size:1rem;font-weight:400}"
+    ".led{margin:2.5rem 0 .5rem;font-size:1rem;font-weight:400;color:inherit}"
     "section{margin:1rem 0 0 .25rem;padding-left:1.25rem;border-left:3px solid var(--loud)}"
     "i,summary,pre,.by{color:var(--soft);font-style:normal}"
     "b,div,summary,pre{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.875rem}"
     "div,summary,.by{padding:.25rem .75rem}"
-    ".app{background:#8882}"
+    ".app{background:#8882;print-color-adjust:exact}"
     "summary{cursor:pointer}"
     "pre{margin:0;padding-left:2.25rem;white-space:pre-wrap}"
     ".raw{margin-top:2.5rem}"
@@ -248,13 +248,12 @@ template <bool Source>
 [[gnu::noinline]] void write_name(page& p, std::uintptr_t frame, bool awaited, bool mine,
                                   const sourced<Source>& names) noexcept {
   char buffer[line_room];
-  char digits[24];
   const std::span<char> room(buffer);
   const std::uintptr_t pc = frame + (awaited ? 1 : 0);
   std::uintptr_t offset = 0;
   const std::string_view fn = names.function(pc, awaited, room, offset);
   if (fn.empty() && p.markup)
-    p.text(number(frame, 16, digits));
+    p.number(frame, 16);
   else if (mine)
     p.strong(fn);
   else
@@ -266,7 +265,7 @@ template <bool Source>
     p.strong(place);
   } else if (!awaited && !p.markup && !fn.empty()) {
     p.raw("+");
-    p.raw(number(offset, 16, digits));
+    p.number(offset, 16);
   }
   if constexpr (Source) {
     const std::string_view line = mine && !awaited ? names.line(pc) : std::string_view();
@@ -281,15 +280,14 @@ template <bool Source>
 // The plain text's lines of `frames`, numbered from `first`, with their addresses; the
 // application's are marked with a "*".
 template <bool Source>
-void write_frames(page& p, frame_list frames, std::size_t first,
-                  const sourced<Source>& names) noexcept {
-  char digits[24];
+[[gnu::noinline]] void write_frames(page& p, frame_list frames, std::size_t first,
+                                    const sourced<Source>& names) noexcept {
   for (std::size_t i = 0; i < frames.at.size(); ++i) {
     const bool mine = names.application(frames.at[i] + (frames.awaited ? 1 : 0));
     p.raw("  #");
-    p.raw(number(first + i, 10, digits));
+    p.number(first + i);
     p.raw(mine ? " * " : " ");
-    p.raw(number(frames.at[i], 16, digits));
+    p.number(frames.at[i], 16);
     p.raw(" ");
     write_name(p, frames.at[i], frames.awaited, mine, names);
     // The word that tools/symbolize/symbolize.py knows a destroy function by.
@@ -302,7 +300,6 @@ void write_frames(page& p, frame_list frames, std::size_t first,
 template <bool Source>
 [[gnu::noinline]] void write_blocks(page& p, frame_list frames,
                                     const sourced<Source>& names) noexcept {
-  char digits[24];
   const std::uintptr_t past = frames.awaited ? 1 : 0;
   for (std::size_t i = 0; i < frames.at.size();) {
     const bool mine = names.application(frames.at[i] + past);
@@ -316,7 +313,7 @@ template <bool Source>
     while (end < frames.at.size() && !names.application(frames.at[end] + past))
       ++end;
     p.raw("<details><summary>");
-    p.raw(number(end - i, 10, digits));
+    p.number(end - i);
     p.raw(frames.awaited ? " platform coroutine" : " platform call");
     p.raw(end - i == 1 ? "</summary><pre>" : "s</summary><pre>");
     for (; i < end; ++i) {
@@ -433,9 +430,8 @@ void write_calls(page& p, const throw_trace::record& trace, const throw_trace::r
 void write_shared(page& p, std::size_t count, std::string_view what) noexcept {
   if (count == 0)
     return;
-  char digits[24];
   p.raw("  (from here the same ");
-  p.raw(number(count, 10, digits));
+  p.number(count);
   p.raw(what);
 }
 
@@ -465,8 +461,8 @@ void write_trace(page& p, const throw_trace::record* trace, const throw_trace::r
 
 // An exception's type (for a nest, the class std::throw_with_nested was given, not the
 // runtime's nest type), its name into `out`.
-std::string_view type_of(const std::exception& thrown, const page_symbols& symbols,
-                         std::span<char> out) noexcept {
+[[gnu::noinline]] std::string_view
+type_of(const std::exception& thrown, const page_symbols& symbols, std::span<char> out) noexcept {
   const std::type_info& type = throw_trace::made_around(thrown);
   const std::string_view name = kind_name(type);
   return name.empty() ? symbols.type_name(type.name(), out) : name;
@@ -484,12 +480,11 @@ void write_code(page& p, const std::exception& thrown) noexcept {
   p.line("code: ", code);
   if (f->domain() == nullptr)
     return;
-  char digits[24];
   p.begin();
   p.raw("domain: ");
   p.text(f->domain()->name);
   p.raw(" (detail ");
-  p.raw(number(f->detail(), 10, digits));
+  p.number(f->detail());
   p.raw(")");
   p.end();
 }
@@ -497,8 +492,8 @@ void write_code(page& p, const std::exception& thrown) noexcept {
 // Where an exception was thrown from, for a reader of the application: the innermost of its
 // calls in the trace; nothing when there is none.
 template <bool Source>
-void write_from(page& p, const throw_trace::record* trace, std::string_view before,
-                const sourced<Source>& names) noexcept {
+[[gnu::noinline]] void write_from(page& p, const throw_trace::record* trace,
+                                  std::string_view before, const sourced<Source>& names) noexcept {
   for (std::size_t i = 0; trace != nullptr && i < trace->count; ++i) {
     if (!names.application(trace->frames[i]))
       continue;
@@ -629,17 +624,17 @@ void write_layout(page& p, const http::request_head& head, const chain& thrown,
   write_summary(p, thrown, names);
   for (std::size_t i = thrown.count; i-- != 0;) {
     char room[line_room];
-    p.raw("<h3>The calls that led to ");
+    p.raw("<h2 class=\"led\">The calls that led to ");
     p.strong(type_of(*thrown.levels[i], names.symbols, std::span<char>(room)));
     const throw_trace::record* trace = thrown.trace(i);
     if (trace == nullptr) {
-      p.raw(" are not known (never thrown, or its record overwritten)</h3>\n");
+      p.raw(" are not known (never thrown, or its record overwritten)</h2>\n");
       continue;
     }
     p.raw(", the latest first");
     if (names.marked && i + 1 == thrown.count)
       p.raw(" (shaded: the application's own code)");
-    p.raw(":</h3>\n");
+    p.raw(":</h2>\n");
     write_calls(p, *trace, i + 1 == thrown.count ? nullptr : thrown.trace(i + 1), names);
   }
   p.raw("<details class=\"raw\"><summary>All of it as text, with addresses, for a bug report"

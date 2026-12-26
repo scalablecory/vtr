@@ -86,6 +86,7 @@ struct sleeper {
   vtr::exec::executor* ex = nullptr;
   vtr::buffer_pool* starve = nullptr; // /starved takes every buffer of it, into `held`
   std::vector<vtr::lease> held;
+  bool waiting = false; // /slow is in its sleep
 };
 web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
   (void)arena;
@@ -96,11 +97,15 @@ web::handler_task<std::string_view> coro_route(sleeper& s, web::arena& arena) {
 // The function naming each coroutine of /awaits (vtr::frame_function of its frame), as
 // each saw it: what the record's awaited part holds for it.
 std::uintptr_t awaited_functions[3]{};
+// one_deep's resume function, the first word of its frame: its calls return into it.
+std::uintptr_t one_deep_resume = 0;
 struct own_frame {
   std::uintptr_t* out;
   bool await_ready() noexcept { return false; }
   bool await_suspend(std::coroutine_handle<> self) noexcept {
     *out = vtr::frame_function(self.address());
+    if (out == &awaited_functions[0])
+      std::memcpy(&one_deep_resume, self.address(), sizeof one_deep_resume);
     return false;
   }
   void await_resume() noexcept {}
@@ -428,6 +433,45 @@ struct classed_symbols : awaited_symbols {
 static_assert(web::symbol_source<classed_symbols>);
 using classed_page_t = web::basic_error_page<classed_symbols>;
 
+// Also names one_deep's calls, by its resume function, and classes it as the application's:
+// the coroutine that runs when /awaits fails.
+struct running_symbols : classed_symbols {
+  static std::string_view function_at(std::uintptr_t pc, std::span<char> out,
+                                      std::uintptr_t& out_offset) noexcept {
+    // The other coroutines' functions may lie within the range that is taken for this one's.
+    const std::string_view known = classed_symbols::function_at(pc, out, out_offset);
+    if (!known.empty() || one_deep_resume == 0 || pc <= one_deep_resume ||
+        pc >= one_deep_resume + 1024)
+      return known;
+    out_offset = pc - one_deep_resume;
+    return "one_deep(sleeper&)";
+  }
+  static web::frame_origin origin_at(std::uintptr_t pc) noexcept {
+    std::uintptr_t offset = 0;
+    char out[64];
+    return function_at(pc, out, offset).starts_with("one_deep") ? web::frame_origin::application
+                                                                : classed_symbols::origin_at(pc);
+  }
+};
+using running_page_t = web::basic_error_page<running_symbols>;
+
+// Knows the application's calls by file and line, and the text of the lines, which holds
+// markup; asked for a frame of the platform's it would answer too.
+struct placed_symbols : classed_symbols {
+  static std::string_view place_at(std::uintptr_t pc, std::span<char> out) noexcept {
+    (void)pc;
+    std::copy_n("a<b>.cpp:12", 11, out.begin());
+    return {out.data(), 11};
+  }
+  static std::string_view source_at(std::uintptr_t pc) noexcept {
+    (void)pc;
+    return "raise<io>(\"&\");";
+  }
+};
+static_assert(web::symbol_source<placed_symbols>);
+using placed_page_t = web::basic_error_page<placed_symbols>;
+using sourceless_page_t = web::basic_error_page_without_source<placed_symbols>;
+
 // Classes as classed_symbols does, and names every frame of the platform's, which HTML
 // folds, with markup and more than a line holds.
 struct hostile_symbols : classed_symbols {
@@ -467,8 +511,74 @@ std::size_t count_of(std::string_view page, std::string_view part) {
   return n;
 }
 
-constexpr std::string_view legend =
-    "  (* the application's frames; the others are the platform's)\n";
+constexpr std::string_view root_cause = "\nthrown while handling this, the root cause:\n";
+constexpr std::string_view a_cause = "\nthrown while handling this:\n";
+constexpr std::string_view page_end = "</pre></details></body></html>\n";
+// What says how a page that classes frames marks them, in the text and in the layout.
+constexpr std::string_view legend = " (*: the application's own code):\n";
+constexpr std::string_view shading = " (shaded: the application's own code):</h2>\n";
+
+// The layout of an HTML page: what is before its text.
+std::string layout_of(const std::string& page) {
+  return page.substr(0, page.find("<details class=\"raw\">"));
+}
+// Its headings, one a line, "1 " or "2 " for their level, without the markup in them: what
+// a screen reader lists.
+std::string headings_of(const std::string& page) {
+  std::string out;
+  for (std::size_t at = page.find("<h"); at != std::string::npos; at = page.find("<h", at + 1)) {
+    if (page[at + 2] < '1' || page[at + 2] > '6')
+      continue;
+    out += page[at + 2];
+    out += ' ';
+    const std::size_t end = page.find("</h", at);
+    bool tag = false;
+    for (const char c : page.substr(at, end - at)) {
+      tag = tag || c == '<';
+      if (!tag)
+        out += c;
+      tag = tag && c != '>';
+    }
+    out += '\n';
+  }
+  return out;
+}
+
+// `Page` of nested_route's failure, written in the handler that caught it.
+template <class Page>
+std::string page_of_nest() {
+  vtr::fixed_buffer_pool<16384, 1> pool;
+  vtr::lease buffer = pool.try_acquire(http::response::header_room);
+  http::response rs(buffer);
+  http::request_head head{};
+  head.method = "GET";
+  head.target = "/nested";
+  Page page;
+  try {
+    wrap_raise_fn();
+  } catch (const std::exception& e) {
+    page.answer_failure(head, &e, rs);
+  }
+  const auto bytes = buffer.bytes();
+  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
+
+// An application that switches its page off while it runs.
+std::string_view hide_route(placed_page_t& page) {
+  page.shown = false;
+  return "hidden\n";
+}
+web::handler_task<std::string_view> slow_route(sleeper& s, web::arena& arena) {
+  (void)arena;
+  s.waiting = true;
+  (void)co_await s.ex->sleep_for(seconds(1));
+  vtr::raise<vtr::state_conflict>(vtr::errc::exists);
+}
+struct switch_api : web::routes<web::get<"/hide", hide_route>, web::get<"/slow", slow_route>> {};
+
+// Whether `Page` has the run-time switch of its source lines.
+template <class Page>
+concept has_source_lines_field = requires(Page& page) { page.source_lines; };
 
 // Whether http's boundary finds a failure_response on `Router`.
 template <class Router>
@@ -494,9 +604,17 @@ TEST_CASE("web errors: the default page shows a raised failure's kind, code, dom
   CHECK(has(reply, "domain: demo (detail 9)\n"));
   CHECK(has(reply, "what: stuck &lt;&amp;&gt; &quot;here&quot;\n"));
   CHECK(!has(reply, "<&>"));
-  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
+  CHECK(has(reply, "calls, the latest first:\n  #0 0x"));
   CHECK(has(reply, " raise_route+0x"));
-  CHECK(has(reply, "</pre></body></html>\n"));
+  CHECK(has(reply, page_end));
+  // The layout above that text: what() as the heading, then the type, the code and the calls.
+  CHECK(has(reply, "<p><i>500 Internal Server Error: GET /raise</i></p>\n"
+                   "<h1>stuck &lt;&amp;&gt; &quot;here&quot;</h1>\n"
+                   "<p><b>vtr::io_failure</b></p>\n"
+                   "<p>code: I/O failure</p>\n<p>domain: demo (detail 9)</p>\n"
+                   "<h2 class=\"led\">The calls that led to <b>vtr::io_failure</b>, the latest "
+                   "first:</h2>\n<div>"));
+  CHECK(has(reply, "<div>raise_route</div>\n"));
   CHECK(has(reply, "HTTP/1.1 200 OK\r\n"));
   CHECK(reply.ends_with("plain\n"));
   CHECK_EQ(r.stats().failures, 1u);
@@ -509,9 +627,10 @@ TEST_CASE("web errors: symbols that describe their image put an image line befor
   web::router<api, sleeper, imaged_page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
-  CHECK(has(reply, "what: stuck &lt;&amp;&gt; &quot;here&quot;\n"
+  CHECK(has(reply, "domain: demo (detail 9)\n\n"
                    "image: build 0123abcd at 0x0000000010000000\n"
-                   "trace (the throw first):\n"));
+                   "calls, the latest first:\n"));
+  CHECK(!has(layout_of(reply), "0123abcd"));
   // Symbols without one print none.
   fixture g;
   page_t plain;
@@ -554,7 +673,8 @@ TEST_CASE("web errors: a std::exception that is not a vtr::failure shows its typ
   CHECK(has(reply, "what: &lt;script&gt;alert(1)&lt;/script&gt;\n"));
   CHECK(!has(reply, "<script>"));
   CHECK(!has(reply, "code: "));
-  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
+  CHECK(has(reply, "<h1>&lt;script&gt;alert(1)&lt;/script&gt;</h1>\n"));
+  CHECK(has(reply, "calls, the latest first:\n  #0 0x"));
   CHECK(has(reply, " std_route+0x"));
 }
 
@@ -566,7 +686,9 @@ TEST_CASE("web errors: an exception that was never thrown shows that it has no t
   REQUIRE(f.run(exchange(f, r, get("/made"), &reply)));
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "exception: peer_text_error\n"));
-  CHECK(has(reply, "trace: none (never thrown, or its record overwritten)\n"));
+  CHECK(has(reply, "calls: none (never thrown, or its record overwritten)\n"));
+  CHECK(has(reply, "<h2 class=\"led\">The calls that led to <b>peer_text_error</b> are not known "
+                   "(never thrown, or its record overwritten)</h2>\n"));
 }
 
 TEST_CASE("web errors: a line longer than the page's line room is cut, an apostrophe escaped") {
@@ -578,7 +700,7 @@ TEST_CASE("web errors: a line longer than the page's line room is cut, an apostr
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "what: &#39;xxxx"));
   CHECK(!has(reply, "TAIL"));
-  CHECK(has(reply, "</pre></body></html>\n"));
+  CHECK(has(reply, page_end));
 }
 
 TEST_CASE("web errors: a trace deeper than the record says its deeper frames were not kept") {
@@ -590,7 +712,8 @@ TEST_CASE("web errors: a trace deeper than the record says its deeper frames wer
   CHECK(has(reply, "exception: vtr::out_of_space\n"));
   CHECK(has(reply, "  #15 0x"));
   CHECK(!has(reply, "  #16 0x"));
-  CHECK(has(reply, "  (deeper frames not kept)\n"));
+  CHECK(has(reply, "\n  (deeper frames not kept)\n"));
+  CHECK(has(reply, "<p class=\"by\">(deeper frames not kept)</p>\n"));
 }
 
 TEST_CASE("web errors: a thrown type not derived from std::exception is named as such") {
@@ -601,6 +724,7 @@ TEST_CASE("web errors: a thrown type not derived from std::exception is named as
   REQUIRE(f.run(exchange(f, r, get("/int"), &reply)));
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "exception: a type not derived from std::exception\n"));
+  CHECK(has(reply, "<h1>a type not derived from std::exception</h1>\n"));
   CHECK(!has(reply, "what: "));
 }
 
@@ -613,9 +737,14 @@ TEST_CASE("web errors: a coroutine handler's failure is answered by the page too
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "exception: vtr::state_conflict\n"));
   CHECK(has(reply, "code: exists\n"));
-  CHECK(has(reply, "trace (the throw first):\n  #0 0x"));
-  // The handler's own boundary gave the record the coroutines awaiting it.
+  // The layout does not say the code again below a heading that is only its text.
+  CHECK(has(reply, "<h1>exists</h1>\n<p><b>vtr::state_conflict</b></p>\n<h2"));
+  CHECK(has(reply, "calls, the latest first:\n  #0 0x"));
+  // The handler's own boundary gave the record the coroutines awaiting it. No call is known by
+  // the running one's name here, so the layout lists them all as coroutines.
+  CHECK(has(reply, "its coroutines, the running one first, each awaited by the next:\n  #"));
   CHECK(has(reply, " (awaited)\n"));
+  CHECK(has(reply, "<p class=\"by\">in coroutines, each awaited by the next</p>\n<div>"));
 }
 
 TEST_CASE("web errors: a handler two awaits above the throw shows its coroutines after the "
@@ -627,7 +756,7 @@ TEST_CASE("web errors: a handler two awaits above the throw shows its coroutines
   REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &reply)));
   CHECK(reply.starts_with(status_500));
   CHECK(has(reply, "exception: vtr::state_conflict\n"));
-  const std::size_t trace_at = reply.find("trace (the throw first):\n  #0 0x");
+  const std::size_t trace_at = reply.find("calls, the latest first:\n  #0 0x");
   const std::size_t one = reply.find(" one_deep(sleeper&) (awaited)\n");
   const std::size_t two = reply.find(" two_deep(sleeper&) (awaited)\n");
   const std::size_t handler = reply.find(" awaits_route(sleeper&) (awaited)\n");
@@ -654,8 +783,13 @@ TEST_CASE("web errors: symbols that class frames star the application's in plain
   fixture f;
   classed_page_t page;
   web::router<api, sleeper, classed_page_t> r(f.sleep, page);
-  std::string reply;
-  REQUIRE(f.run(exchange(f, r, get("/raise", "text/plain"), &reply)));
+  std::string whole;
+  REQUIRE(f.run(exchange(f, r, get("/raise", "text/plain"), &whole)));
+  // The line that says where it was thrown is above the calls, with no star.
+  CHECK(has(whole, "\nthrown from: raise_route+0x"));
+  const std::size_t calls = whole.find("calls, the latest first");
+  REQUIRE(calls != std::string::npos);
+  const std::string reply = whole.substr(calls);
   const std::string_view mine = line_of(reply, " raise_route+0x");
   REQUIRE(!mine.empty());
   CHECK(mine.starts_with("  #"));
@@ -666,30 +800,58 @@ TEST_CASE("web errors: symbols that class frames star the application's in plain
   CHECK_EQ(count_of(reply, " * 0x"), named);
   CHECK(count_of(reply, "  #") > named);
   CHECK_EQ(count_of(reply, legend), 1u);
-  CHECK(reply.ends_with(legend));
-  CHECK(!has(reply, "<span"));
+  CHECK(!has(reply, "<"));
 }
 
-TEST_CASE("web errors: symbols that class frames shade the application's in HTML and mute the "
-          "platform's") {
+TEST_CASE("web errors: symbols that class frames shade the application's in HTML and fold the "
+          "platform's, counted, those in a row together") {
   fixture f;
   classed_page_t page;
   web::router<api, sleeper, classed_page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
-  CHECK(has(reply, "</title><style>.platform{"));
-  CHECK(has(reply, "</style></head>\n"));
-  CHECK(has(reply, "trace (the throw first):\n<span class=\"platform\">"));
-  const std::string_view mine = line_of(reply, " raise_route+0x");
-  // After the platform span's opening when it is the first frame (Clang's).
-  CHECK(has(std::string(mine), "<span class=\"app\">  #"));
-  CHECK(has(std::string(mine), " * 0x"));
-  CHECK(mine.ends_with("</span>"));
-  const std::size_t named = count_of(reply, " raise_route+0x");
-  CHECK_EQ(count_of(reply, "<span class=\"app\">"), named);
-  CHECK_EQ(count_of(reply, "<span class=\"platform\">"), 1u);
-  CHECK_EQ(count_of(reply, "</span>"), named + 1);
-  CHECK(has(reply, "</span>" + std::string(legend) + "</pre></body></html>\n"));
+  const std::string layout = layout_of(reply);
+  CHECK(has(layout, "<p><b>vtr::io_failure</b> <i>thrown from</i> <b>raise_route</b></p>\n"));
+  CHECK_EQ(count_of(layout, shading), 1u);
+  CHECK(has(layout, "<div class=\"app\"><b>raise_route</b></div>\n"));
+  // One or two frames bear the name (as in the text), each a line of its own.
+  const std::string text = reply.substr(layout.size());
+  const std::size_t calls = text.find("calls, the latest first");
+  REQUIRE(calls != std::string::npos);
+  CHECK_EQ(count_of(layout, "<div class=\"app\">"),
+           count_of(text.substr(calls), " raise_route+0x"));
+  CHECK_EQ(count_of(layout, "<div>"), 0u);
+  // The calls below it, all the platform's, are one fold, which counts its lines.
+  const std::size_t last = layout.rfind("<details><summary>");
+  REQUIRE(last != std::string::npos);
+  CHECK(last > layout.rfind("<div class=\"app\">"));
+  const std::string fold = layout.substr(last + std::string_view("<details><summary>").size());
+  const std::size_t named = std::stoul(fold);
+  CHECK(named > 1u);
+  CHECK(fold.starts_with(std::to_string(named) + " platform calls</summary><pre>0x"));
+  CHECK_EQ(count_of(fold.substr(0, fold.find("</pre>")), "\n"), named);
+  CHECK_EQ(count_of(reply, "</details>"), count_of(reply, "<details"));
+}
+
+TEST_CASE("web errors: the layout of a coroutine's failure lists its calls, the coroutines that "
+          "await it, then what ran them") {
+  fixture f;
+  running_page_t page;
+  web::router<api, sleeper, running_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/awaits"), &reply)));
+  const std::string layout = layout_of(reply);
+  // The running coroutine is a call; it is not listed again among those that await.
+  CHECK(has(layout, "<div class=\"app\"><b>one_deep(sleeper&amp;)</b></div>\n"
+                    "<p class=\"by\">awaited by</p>\n"
+                    "<details><summary>1 platform coroutine</summary><pre>two_deep(sleeper&amp;)\n"
+                    "</pre></details>\n"
+                    "<div class=\"app\"><b>awaits_route(sleeper&amp;)</b></div>\n"
+                    "<details><summary>"));
+  CHECK(has(layout, "</pre></details>\n<p class=\"by\">run by</p>\n<details><summary>"));
+  CHECK(!has(layout, "in coroutines"));
+  // The text keeps both lists whole, with the word that symbolize.py knows an awaited one by.
+  CHECK(has(reply, " one_deep(sleeper&amp;) (awaited)\n"));
 }
 
 TEST_CASE("web errors: a folded frame's name is escaped and cut as any text is") {
@@ -703,10 +865,11 @@ TEST_CASE("web errors: a folded frame's name is escaped and cut as any text is")
   REQUIRE(has(reply, "<details>"));
   const std::string fold = reply.substr(reply.find("<details>"));
   CHECK(has(fold.substr(0, fold.find("</details>")), escaped));
+  CHECK(has(reply.substr(layout_of(reply).size()), escaped)); // and in the text at the end
   CHECK(!has(reply, "<img"));
   CHECK(!has(reply, "TAIL"));
   // Only the page's own end tags close a fold.
-  CHECK_EQ(count_of(reply, "</details>"), count_of(reply, "<details>"));
+  CHECK_EQ(count_of(reply, "</details>"), count_of(reply, "<details"));
 }
 
 TEST_CASE("web errors: an awaited frame is classed by its coroutine") {
@@ -725,7 +888,7 @@ TEST_CASE("web errors: an awaited frame is classed by its coroutine") {
   CHECK(has(reply, legend));
 }
 
-TEST_CASE("web errors: symbols that cannot class frames give no marks, style or legend") {
+TEST_CASE("web errors: symbols that cannot class frames give no marks, folds or legend") {
   fixture f;
   unclassed_page_t unclassed;
   web::router<api, sleeper, unclassed_page_t> r(f.sleep, unclassed);
@@ -739,15 +902,16 @@ TEST_CASE("web errors: symbols that cannot class frames give no marks, style or 
     for (const std::string& reply : {a, b}) {
       CHECK(has(reply, " raise_route+0x"));
       CHECK(!has(reply, " * 0x"));
-      CHECK(!has(reply, "the platform's"));
-      CHECK(!has(reply, "<style"));
-      CHECK(!has(reply, "<span"));
+      CHECK(!has(reply, "the application's own code"));
+      CHECK(!has(reply, "thrown from"));
+      CHECK(!has(reply, "class=\"app\""));
+      CHECK(!has(reply, " platform "));
     }
   }
 }
 
-TEST_CASE("web errors: a wrapped failure shows its cause under caused by, with the cause's "
-          "own trace and the frames both share said once") {
+TEST_CASE("web errors: a wrapped failure is said to be thrown while handling its cause, which "
+          "has a trace of its own, the frames both share said once") {
   fixture f;
   imaged_page_t page;
   web::router<api, sleeper, imaged_page_t> r(f.sleep, page);
@@ -755,25 +919,61 @@ TEST_CASE("web errors: a wrapped failure shows its cause under caused by, with t
   REQUIRE(f.run(exchange(f, r, get("/nested", "text/plain"), &reply)));
   CHECK(reply.starts_with(status_500));
   const std::size_t outer = reply.find("what: wrapped <once>\n");
-  const std::size_t cause = reply.find("caused by: vtr::io_failure\n");
+  const std::size_t cause = reply.find(root_cause);
   REQUIRE(outer != std::string::npos);
   REQUIRE(cause != std::string::npos);
   CHECK(outer < cause);
-  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 2u);
+  CHECK_EQ(count_of(reply, "calls, the latest first:\n"), 2u);
   CHECK_EQ(count_of(reply, "image: "), 1u);
-  const std::string_view below = std::string_view(reply).substr(cause);
-  CHECK(below.starts_with("caused by: vtr::io_failure\ncode: I/O failure\n"
-                          "domain: demo (detail 9)\nwhat: stuck <&> \"here\"\n"
-                          "trace (the throw first):\n  #0 0x"));
+  const std::string_view below = std::string_view(reply).substr(cause + root_cause.size());
+  CHECK(below.starts_with("exception: vtr::io_failure\nwhat: stuck <&> \"here\"\n"
+                          "code: I/O failure\ndomain: demo (detail 9)\n\n"
+                          "calls, the latest first:\n  #0 0x"));
   // The cause's own frames: raise_route's, which the outer trace does not hold.
   CHECK(!has(reply.substr(0, cause), " raise_route+0x"));
   CHECK(has(std::string(below), " raise_route+0x"));
   // The frames from nested_route outward are the outer trace's too: one line for them.
-  const std::string_view shared = line_of(below, " frames as above)");
+  const std::string_view shared = line_of(below, " calls as above)");
   REQUIRE(!shared.empty());
-  CHECK(shared.starts_with("  ("));
-  CHECK(!has(reply, "caused by: a type"));
+  CHECK(shared.starts_with("  (from here the same "));
+  CHECK(!has(reply, "thrown while handling a type"));
   CHECK(!has(reply, "(more causes not shown)"));
+}
+
+TEST_CASE("web errors: the layout of a wrapped failure says first how the two relate, then the "
+          "calls of the one thrown first, whole, then the other's own") {
+  fixture f;
+  placed_page_t page;
+  web::router<api, sleeper, placed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/nested"), &reply)));
+  const std::string layout = layout_of(reply);
+  // The cause stands inside the exception that was thrown while it was handled.
+  CHECK(has(layout, "<h1>wrapped &lt;once&gt;</h1>\n<p><b>peer_text_error</b></p>\n"
+                    "<section><p>It was thrown while handling this, the root cause:</p>\n"
+                    "<h2>stuck &lt;&amp;&gt; &quot;here&quot;</h2>\n"
+                    "<p><b>vtr::io_failure</b> <i>thrown from</i> <b>raise_route</b> at <b>"));
+  CHECK_EQ(count_of(layout, "</section>"), count_of(layout, "<section>"));
+  // What a screen reader lists: no level is left out, and the shading is explained once,
+  // where it first is.
+  CHECK_EQ(headings_of(layout), std::string("1 wrapped &lt;once&gt;\n"
+                                            "2 stuck &lt;&amp;&gt; &quot;here&quot;\n"
+                                            "2 The calls that led to vtr::io_failure, the latest "
+                                            "first (shaded: the application's own code):\n"
+                                            "2 The calls that led to peer_text_error, the latest "
+                                            "first:\n"));
+}
+
+TEST_CASE("web errors: the layout's second list of calls ends where it meets the first, naming "
+          "the function there when that is in sight") {
+  // Called without a server, whose calls alone can fill a record.
+  const std::string marked = layout_of(page_of_nest<placed_page_t>());
+  CHECK(marked.ends_with("<p class=\"by\">the platform, as above</p>\n")); // folded in the first
+  CHECK_EQ(count_of(marked, "as above"), 1u);
+  CHECK(!has(marked, "not kept"));
+  const std::string unmarked = layout_of(page_of_nest<page_t>());
+  CHECK(unmarked.ends_with("</b>, and from there as above</p>\n"));
+  CHECK(!has(unmarked, "the platform"));
 }
 
 TEST_CASE("web errors: a nest is named by the class it was made around, not the runtime's "
@@ -796,14 +996,26 @@ TEST_CASE("web errors: two wraps show both causes, outermost first, each with a 
   REQUIRE(f.run(exchange(f, r, get("/twice", "text/plain"), &reply)));
   const std::size_t first = reply.find("what: wrapped twice\n");
   const std::size_t second = reply.find("what: wrapped <once>\n");
-  const std::size_t third = reply.find("caused by: vtr::io_failure\n");
+  const std::size_t third = reply.find("exception: vtr::io_failure\n");
   REQUIRE(first != std::string::npos);
   REQUIRE(second != std::string::npos);
   REQUIRE(third != std::string::npos);
   CHECK(first < second);
   CHECK(second < third);
-  CHECK_EQ(count_of(reply, "caused by: "), 2u);
-  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 3u);
+  // Only the last is called the root cause, in the text and in the layout.
+  CHECK_EQ(count_of(reply, a_cause), 1u);
+  CHECK_EQ(count_of(reply, root_cause), 1u);
+  CHECK(reply.find(a_cause) < reply.find(root_cause));
+  CHECK_EQ(count_of(reply, "calls, the latest first:\n"), 3u);
+  std::string html;
+  REQUIRE(f.run(exchange(f, r, get("/twice"), &html)));
+  const std::size_t once = html.find("<p>It was thrown while handling this:</p>\n");
+  const std::size_t root = html.find("<p>It was thrown while handling this, the root cause:</p>\n");
+  REQUIRE(once != std::string::npos);
+  REQUIRE(root != std::string::npos);
+  CHECK(once < root);
+  // The calls are the other way round: the first thrown first.
+  CHECK(html.find("led to <b>vtr::io_failure</b>") < html.find("led to <b>peer_text_error</b>"));
 }
 
 TEST_CASE("web errors: a wrap's cause of a type not derived from std::exception is named so") {
@@ -813,8 +1025,12 @@ TEST_CASE("web errors: a wrap's cause of a type not derived from std::exception 
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/nested_int", "text/plain"), &reply)));
   CHECK(has(reply, "what: wrapped <once>\n"));
-  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 1u);
-  CHECK(has(reply, "caused by: a type not derived from std::exception\n"));
+  CHECK_EQ(count_of(reply, "calls, the latest first:\n"), 1u);
+  CHECK(has(reply, "\nthrown while handling a type not derived from std::exception\n"));
+  std::string html;
+  REQUIRE(f.run(exchange(f, r, get("/nested_int"), &html)));
+  CHECK(has(html, "<section><p>It was thrown while handling a type not derived from "
+                  "std::exception.</p></section>"));
 }
 
 TEST_CASE("web errors: a nest deeper than the page names says the rest were left out") {
@@ -824,8 +1040,9 @@ TEST_CASE("web errors: a nest deeper than the page names says the rest were left
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/many", "text/plain"), &reply)));
   CHECK(reply.starts_with(status_500));
-  CHECK_EQ(count_of(reply, "caused by: "), 3u);
-  CHECK_EQ(count_of(reply, "trace (the throw first):\n"), 4u);
+  CHECK_EQ(count_of(reply, a_cause), 3u);
+  CHECK(!has(reply, root_cause)); // the last one shown is not it
+  CHECK_EQ(count_of(reply, "calls, the latest first:\n"), 4u);
   CHECK(has(reply, "(more causes not shown)\n"));
   CHECK(!has(reply, "vtr::out_of_space"));
 }
@@ -843,10 +1060,12 @@ TEST_CASE("web errors: a page with causes longer than the response buffer arrive
   CHECK(body.size() > f.resp_pool.buffer_size()); // past the response buffer
   CHECK(has(reply, "Content-Length: " + std::to_string(body.size()) + "\r\n"));
   CHECK(body.starts_with("<!DOCTYPE html>\n"));
-  CHECK(body.ends_with("</pre></body></html>\n"));
-  CHECK_EQ(count_of(body, "caused by: "), 3u);
-  CHECK_EQ(count_of(body, "trace (the throw first):\n"), 4u);
+  CHECK(body.ends_with(page_end));
+  CHECK_EQ(count_of(body, a_cause), 3u);
+  CHECK_EQ(count_of(body, "calls, the latest first:\n"), 4u);
   CHECK(has(body, "(more causes not shown)\n"));
+  CHECK(has(body, "<p>It has more causes, not shown.</p>"));
+  CHECK_EQ(count_of(body, "</section>"), count_of(body, "<section>"));
 }
 
 TEST_CASE("web errors: a page with no buffer left for the rest says it was left out") {
@@ -861,7 +1080,7 @@ TEST_CASE("web errors: a page with no buffer left for the rest says it was left 
   CHECK(has(reply, "Content-Type: text/plain; charset=utf-8\r\n"));
   CHECK(reply.ends_with("\r\n\r\n500 Internal Server Error\n\n"
                         "(the page was left out: no memory for it)\n"));
-  CHECK(!has(reply, "caused by: "));
+  CHECK(!has(reply, "while handling"));
 }
 
 TEST_CASE("web errors: a wrapped coroutine failure shows the cause's awaited frames, those it "
@@ -871,30 +1090,40 @@ TEST_CASE("web errors: a wrapped coroutine failure shows the cause's awaited fra
   web::router<api, sleeper, awaited_page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/awaited_nest", "text/plain"), &reply)));
-  const std::size_t cause = reply.find("caused by: vtr::state_conflict\n");
+  const std::size_t cause = reply.find("exception: vtr::state_conflict\n");
   REQUIRE(cause != std::string::npos);
   const std::string below = reply.substr(cause);
   // The cause left one_deep first; the server's coroutines awaiting the handler are the
   // wrapper's too, so they are one line.
   CHECK(has(below, " one_deep(sleeper&) (awaited)\n"));
   CHECK(!has(reply.substr(0, cause), " one_deep(sleeper&) (awaited)\n"));
-  CHECK(has(below, " awaited frames as above)\n"));
+  CHECK(has(below, " coroutines as above)\n"));
   CHECK(has(reply.substr(0, cause), " (awaited)\n"));
+  // The layout lists the cause's first, so the wrapper's are the ones cut short.
+  std::string html;
+  REQUIRE(f.run(exchange(f, r, get("/awaited_nest"), &html)));
+  const std::string layout = layout_of(html);
+  const std::string second = layout.substr(layout.rfind("<h2"));
+  CHECK(has(second, "<p class=\"by\">awaited by <b>"));
+  CHECK(has(second, ", and from there as above</p>\n"));
+  CHECK(!has(layout.substr(0, layout.rfind("<h2")), "as above"));
 }
 
-TEST_CASE("web errors: a classed page with causes has one legend, its spans closed") {
+TEST_CASE("web errors: a classed page with causes stars the frames of each") {
   fixture f;
   classed_page_t page;
   web::router<api, sleeper, classed_page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/nested"), &reply)));
-  CHECK(has(reply, "caused by: vtr::io_failure\n"));
-  CHECK_EQ(count_of(reply, legend), 1u);
-  CHECK_EQ(count_of(reply, "<span class=\"platform\">"), 2u);
-  CHECK_EQ(count_of(reply, "</span>"), count_of(reply, "<span"));
-  CHECK(has(reply, "</span>" + std::string(legend) + "</pre></body></html>\n"));
+  const std::size_t cause = reply.find(root_cause);
+  REQUIRE(cause != std::string::npos);
+  // Each list of calls says what the star is.
+  CHECK_EQ(count_of(reply, legend), 2u);
+  const std::size_t calls = reply.find("calls, the latest first", cause);
+  REQUIRE(calls != std::string::npos);
   // The cause's raise_route frame is the application's.
-  const std::string_view mine = line_of(reply, " raise_route+0x");
+  const std::string below = reply.substr(calls);
+  const std::string_view mine = line_of(below, " raise_route+0x");
   CHECK(has(std::string(mine), " * 0x"));
 }
 
@@ -905,15 +1134,16 @@ TEST_CASE("web errors: a cause's frames are elided only from where the two trace
   web::router<api, sleeper, page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/recursion", "text/plain"), &reply)));
-  const std::size_t cause = reply.find("caused by: vtr::out_of_space\n");
+  const std::size_t cause = reply.find("exception: vtr::out_of_space\n");
   REQUIRE(cause != std::string::npos);
   const std::string below = reply.substr(cause);
   // Below the cause's own frames, the wrapper's caller's, the route's and the server's are
   // the wrapper's too: more than one.
-  const std::size_t open = below.find("\n  (");
+  constexpr std::string_view same = "\n  (from here the same ";
+  const std::size_t open = below.find(same);
   REQUIRE(open != std::string::npos);
-  const std::size_t elided = std::stoul(below.substr(open + 4));
-  CHECK(below.substr(open + 4).find(" frames as above)") != std::string::npos);
+  const std::size_t elided = std::stoul(below.substr(open + same.size()));
+  CHECK(has(below.substr(open), " calls as above)\n"));
   CHECK(elided >= 2u);
   // The raise's frame, its site in the bottom call and the two calls below the wrapper's
   // are the cause's own; the wrapper's caller's call is where the two meet.
@@ -927,11 +1157,125 @@ TEST_CASE("web errors: a nest with no trace of its own is classed by its cause's
   web::router<api, sleeper, classed_page_t> r(f.sleep, page);
   std::string reply;
   REQUIRE(f.run(exchange(f, r, get("/made_nest", "text/plain"), &reply)));
-  const std::size_t cause = reply.find("caused by: vtr::io_failure\n");
+  const std::size_t cause = reply.find("exception: vtr::io_failure\n");
   REQUIRE(cause != std::string::npos);
-  CHECK(has(reply.substr(0, cause), "trace: none (never thrown, or its record overwritten)\n"));
+  CHECK(has(reply.substr(0, cause), "calls: none (never thrown, or its record overwritten)\n"));
   CHECK(has(reply.substr(cause), " * 0x"));
-  CHECK(reply.ends_with(legend));
+  CHECK(has(reply.substr(cause), legend));
+}
+
+TEST_CASE("web errors: an application's frame shows its file, line and source line, escaped, in "
+          "HTML and as text, and no other frame does") {
+  fixture f;
+  placed_page_t page;
+  web::router<api, sleeper, placed_page_t> r(f.sleep, page);
+  std::string reply;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &reply)));
+  const std::string layout = layout_of(reply);
+  const std::string text = reply.substr(layout.size());
+  constexpr std::string_view source = "raise&lt;io&gt;(&quot;&amp;&quot;);";
+  CHECK(has(layout, "<i>thrown from</i> <b>raise_route</b> at <b>a&lt;b&gt;.cpp:12</b><code>" +
+                        std::string(source) + "</code></p>\n"));
+  CHECK(has(layout, "<div class=\"app\"><b>raise_route</b> at <b>a&lt;b&gt;.cpp:12</b><code>" +
+                        std::string(source) + "</code></div>\n"));
+  CHECK(has(layout, "code{display:block")); // the line's own style
+  CHECK(has(text, " raise_route at a&lt;b&gt;.cpp:12\n       " + std::string(source) + "\n"));
+  // The place stands for the offset, which it says better.
+  CHECK(!has(reply, "raise_route+0x"));
+  // As many as the application has frames, and the line that says where it was thrown.
+  CHECK_EQ(count_of(text, source), count_of(text, " * 0x") + 1);
+  CHECK_EQ(count_of(layout, source), count_of(layout, "class=\"app\"") + 1);
+  // An awaited coroutine's place is where it begins: that line is not where it waits, so its
+  // text is not shown.
+  std::string awaited;
+  REQUIRE(f.run(exchange(f, r, get("/awaits", "text/plain"), &awaited)));
+  CHECK(has(awaited, " awaits_route(sleeper&), which begins at a<b>.cpp:12 (awaited)\n"));
+  CHECK(!has(awaited, "raise<io>"));
+}
+
+TEST_CASE("web errors: source_lines off shows no source line, in HTML or as text, from the next "
+          "request on, and nothing else changes") {
+  fixture f;
+  placed_page_t page;
+  web::router<api, sleeper, placed_page_t> r(f.sleep, page);
+  for (const std::string_view accept : {"text/html", "text/plain"}) {
+    std::string replies[3];
+    for (std::size_t i = 0; i < 3; ++i) { // one call site, so that the traces are the same
+      page.source_lines = i != 1;
+      REQUIRE(f.run(exchange(f, r, get("/raise", accept), &replies[i])));
+    }
+    const auto& [with, without, again] = replies;
+    CHECK(has(with, "raise") && count_of(with, ".cpp:12") != 0u);
+    CHECK(has(with, "(\"&\");") || has(with, "(&quot;&amp;&quot;);"));
+    CHECK(!has(without, "\"&\""));
+    CHECK(!has(without, "&quot;&amp;&quot;"));
+    CHECK(!has(without, "<code>"));
+    CHECK_EQ(count_of(without, ".cpp:12"), count_of(with, ".cpp:12"));
+    CHECK_EQ(count_of(without, "\n  #"), count_of(with, "\n  #"));
+    CHECK(again == with);
+  }
+}
+
+TEST_CASE("web errors: a page without source has the places and no source line, nor their "
+          "style") {
+  fixture f;
+  sourceless_page_t page;
+  web::router<api, sleeper, sourceless_page_t> r(f.sleep, page);
+  for (const std::string_view accept : {"text/html", "text/plain"}) {
+    std::string reply;
+    REQUIRE(f.run(exchange(f, r, get("/raise", accept), &reply)));
+    CHECK(has(reply, ".cpp:12"));
+    CHECK(!has(reply, "\"&\""));
+    CHECK(!has(reply, "&quot;&amp;&quot;"));
+    CHECK(!has(reply, "code{"));
+  }
+  static_assert(!has_source_lines_field<sourceless_page_t>);
+  static_assert(has_source_lines_field<placed_page_t>);
+}
+
+TEST_CASE("web errors: a page not shown answers the bytes of a program without one, until it is "
+          "shown again") {
+  fixture f;
+  web::router<plain_api> none;
+  std::string bare;
+  REQUIRE(f.run(exchange(f, none, get("/raise"), &bare)));
+  placed_page_t page{.shown = false};
+  sourceless_page_t sourceless{.shown = false};
+  web::router<api, sleeper, placed_page_t> r(f.sleep, page);
+  web::router<api, sleeper, sourceless_page_t> q(f.sleep, sourceless);
+  std::string first;
+  std::string second;
+  std::string third;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &first)));
+  REQUIRE(f.run(exchange(f, q, get("/raise"), &second)));
+  CHECK(first == bare);
+  CHECK(second == bare);
+  CHECK_EQ(r.stats().failures, 1u); // still counted
+  page.shown = true;
+  REQUIRE(f.run(exchange(f, r, get("/raise"), &third)));
+  CHECK(has(third, page_end));
+}
+
+TEST_CASE("web errors: a handler that takes the page changes it for the requests after it, one "
+          "under way included") {
+  fixture f;
+  placed_page_t page;
+  web::router<switch_api, sleeper, placed_page_t> r(f.sleep, page);
+  // /slow is waiting when /hide turns the page off, on another connection.
+  std::string slow;
+  std::string hide;
+  struct hook_t : vtr::detached_hook {
+    bool done = false;
+  } hook;
+  hook.on_done = [](vtr::detached_hook* hk) noexcept { static_cast<hook_t*>(hk)->done = true; };
+  vtr::start_detached(exchange(f, r, get("/slow"), &slow), &hook);
+  REQUIRE(f.run_until([&] { return f.sleep.waiting; }, seconds(1)));
+  REQUIRE(f.run(exchange(f, r, get("/hide"), &hide)));
+  CHECK(!hook.done);
+  REQUIRE(f.run_until([&] { return hook.done; }, seconds(10)));
+  CHECK(hide.ends_with("hidden\n"));
+  CHECK(slow.starts_with(status_500));
+  CHECK(has(slow, "Content-Length: 0\r\n"));
 }
 
 TEST_CASE("web errors: an application's own error handler answers every failure") {
