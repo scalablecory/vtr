@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <optional>
 #include <span>
+#include <vector>
 #include <vtr/coro/testing/counting_frames.hpp>
 #include <vtr/dns/connect.hpp>
 #include <vtr/dns/testing/server.hpp>
@@ -91,6 +92,50 @@ TEST_CASE("dns connect dual: a name with AAAA and A records is connected to over
   CHECK_EQ(c.attempts, 1u);
   CHECK_EQ(t.script.queries, 2u);
   CHECK_EQ(t.resolver.stats().queries, 2u);
+}
+
+namespace {
+// A resolver that takes a lookup's context too: it records each lookup's type and context
+// (-1 for one asked without), and has no address for any name.
+struct context_resolver {
+  std::vector<std::pair<std::uint16_t, int>> asked;
+  task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token) {
+    asked.emplace_back(type, -1);
+    co_return none(type);
+  }
+  task<dns::result> resolve(const char*, std::uint16_t type, io::cancel_token, int context) {
+    asked.emplace_back(type, context);
+    co_return none(type);
+  }
+  static dns::result none(std::uint16_t type) noexcept {
+    dns::result out;
+    out.code = dns::status::no_data;
+    out.type = type;
+    return out;
+  }
+};
+template <class... Context>
+task<void> connect_with(auto& connector, std::optional<dns::connect_status>* out,
+                        Context... context) {
+  const auto made = co_await connector.connect("web.test", 80, {}, context...);
+  *out = made.status;
+}
+} // namespace
+
+TEST_CASE("dns connect dual: a context given to the connect goes to both its lookups; none, "
+          "and the resolver is asked without one") {
+  lab t;
+  context_resolver resolver;
+  dns::connector connector(resolver, t.streams, t.sim.ex, dns::connect_config{},
+                           dns::happy_eyeballs_config{});
+  std::optional<dns::connect_status> ended;
+  REQUIRE(t.sim.run(connect_with(connector, &ended, 7), seconds(5)));
+  CHECK(ended == dns::connect_status::name_not_found);
+  REQUIRE(t.sim.run(connect_with(connector, &ended), seconds(5)));
+  using asked = std::pair<std::uint16_t, int>;
+  CHECK(resolver.asked ==
+        (std::vector<asked>{
+            {dns::type_aaaa, 7}, {dns::type_a, 7}, {dns::type_aaaa, -1}, {dns::type_a, -1}}));
 }
 
 TEST_CASE("dns connect dual: a name with A records alone is connected to at the mapped "
@@ -517,6 +562,21 @@ TEST_CASE("dns connect dual: a refused frame, whichever it is, throws out_of_spa
     CHECK_EQ(t.racing.started, nth > before_attempts ? nth - before_attempts : 0u);
   }
   CHECK_EQ(nth, before_attempts + 2 + 1); // two attempts, and the round with none refused
+}
+
+TEST_CASE("dns connect dual: local_name is said unless the other lookup failed for a reason of its "
+          "own") {
+  const auto ends = [](dns::status six, dns::status four) {
+    race_lab t;
+    t.lookups.aaaa.answer.code = six;
+    t.lookups.a_reply.answer.code = four;
+    return t.race().status;
+  };
+  using enum dns::status;
+  CHECK(ends(local_name, local_name) == dns::connect_status::local_name);
+  CHECK(ends(local_name, no_data) == dns::connect_status::local_name);
+  CHECK(ends(no_data, local_name) == dns::connect_status::local_name);
+  CHECK(ends(local_name, server_failure) == dns::connect_status::resolver_failure);
 }
 
 TEST_CASE("dns connect dual: a Connection Attempt Delay out of range tries no address") {

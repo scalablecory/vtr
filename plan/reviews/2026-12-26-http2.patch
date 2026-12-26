@@ -1,0 +1,169 @@
+diff --git a/libraries/net/http2/tests/http2_adapter_test.cpp b/libraries/net/http2/tests/http2_adapter_test.cpp
+index 8606f8e3f..167c20fbc 100644
+--- a/libraries/net/http2/tests/http2_adapter_test.cpp
++++ b/libraries/net/http2/tests/http2_adapter_test.cpp
+@@ -968,3 +968,93 @@ TEST_CASE("h2 client: a response with fields and no arena fails as too_large") {
+   CHECK_EQ(f.cstats.responses, 0u);
+   REQUIRE(f.run(close(c)));
+ }
++
++namespace {
++// What a raw client saw of the server: REFUSED_STREAM resets, PING acknowledgements, and
++// a GOAWAY's code.
++struct burst_seen {
++  int refused = 0, ping_acks = 0;
++  bool goaway = false;
++  http2::error_code goaway_code = http2::error_code::no_error;
++};
++
++// A raw client that writes the preface, SETTINGS, `pings` PINGs and `posts` POST requests
++// (HEADERS without END_STREAM) in one write, then reads until it has seen `want_refused`
++// refusals and `pings` acknowledgements, a GOAWAY, or the connection's end.
++task<void> burst(raw_peer& p, io::cancel_token stop, int pings, int posts, int want_refused,
++                 burst_seen* seen) {
++  const http::field pseudo[] = {
++      {":method", "POST"}, {":scheme", "http"}, {":path", "/u"}, {":authority", "h"}};
++  p.used += p.c.write_control(p.spare());
++  for (int i = 0; i < pings; ++i) {
++    const std::byte opaque[8] = {
++        std::byte{1}, std::byte{2}, std::byte{3}, std::byte{4},
++        std::byte{5}, std::byte{6}, std::byte{7}, static_cast<std::byte>(i)};
++    p.used += http2::write_ping(p.spare().data(), opaque, false);
++  }
++  for (int i = 0; i < posts; ++i) {
++    std::uint32_t id = 0;
++    auto w = p.c.write_request({pseudo, {}, {}}, false, p.spare(), id);
++    CHECK(w.has_value());
++    if (!w)
++      co_return;
++    p.used += *w;
++  }
++  while (!seen->goaway && (seen->refused < want_refused || seen->ping_acks < pings)) {
++    if (!co_await flush(p))
++      break;
++    if (!co_await read_some(p, stop))
++      break;
++    // PING acknowledgements are not events: count them in the bytes before the core reads.
++    for (std::size_t at = 0; at + 9 <= p.have;) {
++      const http2::frame_header h = http2::read_frame_header(p.in.data() + at);
++      if (at + 9 + h.length > p.have)
++        break;
++      if (h.type == http2::frame_type::ping && (h.flags & http2::flags::ack))
++        ++seen->ping_acks;
++      at += 9 + h.length;
++    }
++    for (;;) {
++      const http2::receive_result r = p.c.receive(std::span(p.in.data(), p.have));
++      if (r.ev.kind == http2::event_kind::reset && r.ev.code == http2::error_code::refused_stream)
++        ++seen->refused;
++      if (r.ev.kind == http2::event_kind::goaway) {
++        seen->goaway = true;
++        seen->goaway_code = r.ev.code;
++      }
++      p.take(r.consumed);
++      if (r.ev.kind == http2::event_kind::none)
++        break;
++    }
++  }
++}
++} // namespace
++
++TEST_CASE("h2 twin: requests refused in one burst past the owed-reset bound are each refused, "
++          "the connection kept") {
++  fixture f;
++  auto s = f.serve();
++  raw_peer p(s, http2::role::client);
++  burst_seen seen;
++  // max_request_buffers (4) are taken; the next 17 are refused, one past the 16 resets the
++  // core holds unwritten.
++  const int posts = static_cast<int>(f.scfg.max_request_buffers) + 17;
++  REQUIRE(f.run(burst(p, f.stop.token(), 0, posts, 17, &seen), seconds(10)));
++  CHECK_EQ(seen.refused, 17);
++  CHECK(!seen.goaway);
++  CHECK_EQ(f.sstats.protocol.reset_floods, 0u);
++  CHECK_EQ(f.sstats.refused_no_buffer, 17u);
++}
++
++TEST_CASE("h2 twin: PINGs in one read past max_pending_pings are each answered, the connection "
++          "kept") {
++  fixture f;
++  auto s = f.serve();
++  raw_peer p(s, http2::role::client);
++  burst_seen seen;
++  const int pings = static_cast<int>(f.scfg.protocol.max_pending_pings) + 1;
++  REQUIRE(f.run(burst(p, f.stop.token(), pings, 0, 0, &seen), seconds(10)));
++  CHECK_EQ(seen.ping_acks, pings);
++  CHECK(!seen.goaway);
++  CHECK_EQ(f.sstats.protocol.ping_floods, 0u);
++}
+diff --git a/libraries/net/http2/tests/http2_edges_test.cpp b/libraries/net/http2/tests/http2_edges_test.cpp
+index 9d386bcb6..872f1390d 100644
+--- a/libraries/net/http2/tests/http2_edges_test.cpp
++++ b/libraries/net/http2/tests/http2_edges_test.cpp
+@@ -242,3 +242,66 @@ TEST_CASE("h2 abuse: RST_STREAM frames owed past their bound end the connection"
+     CHECK_EQ(r.srv.counts.reset_floods, n == 17 ? 1u : 0u);
+   }
+ }
++
++TEST_CASE("h2 hpack: a header_table_size past the decoder's storage is refused, or a peer "
++          "that fills the size it was offered is decoded") {
++  config k = server::make(role::server);
++  k.header_table_size = 8192; // connection_storage<8>'s decoder table holds 4096
++  ready r(k);
++  if (r.srv.c.failed()) { // refused at construction: the fix this case accepts
++    CHECK_EQ(r.srv.counts.connection_errors, 1u);
++    return;
++  }
++  // The client's encoder, over a table as large as the server offered.
++  static char bytes_8k[8192];
++  static hpack::dynamic_table::slot slots_8k[256];
++  hpack::dynamic_table table(bytes_8k, slots_8k, 4096);
++  hpack::encoder enc(&table);
++  enc.set_peer_max(8192); // the server's SETTINGS_HEADER_TABLE_SIZE, acknowledged
++  const std::string a(2000, 'a'), b(2000, 'b'), c(2000, 'c');
++  const field fs[] = {{":method", "GET"}, {":scheme", "http"}, {":authority", "e"}, {":path", "/"},
++                      {"x-a", a},         {"x-b", b},          {"x-c", c}};
++  for (std::uint32_t stream : {1u, 3u}) {
++    std::vector<std::byte> blk(hpack::encoder::max_begin_size + 7 * 2100);
++    std::size_t n = enc.begin_block(blk.data());
++    for (const field& f : fs)
++      n += enc.encode(blk.data() + n, f.name, f.value,
++                      f.name[0] == ':' ? hpack::indexing::without : hpack::indexing::incremental);
++    blk.resize(n);
++    r.from.frame_of(frame_type::headers,
++                    static_cast<std::uint8_t>(flags::end_headers | flags::end_stream), stream,
++                    std::span<const std::byte>(blk));
++  }
++  REQUIRE(table.size() > 4096); // the second block refers to entries past 4096 octets
++  const outcome o = run(r);
++  CHECK(!conn_error(o, error_code::compression_error)); // a desynchronized table
++  CHECK(!r.srv.c.failed());
++  CHECK_EQ(r.srv.counts.connection_errors, 0u);
++  REQUIRE(r.srv.fields.size() == 2u);
++  CHECK_EQ(r.srv.fields[1].size(), 3u);
++}
++
++TEST_CASE("h2 streams: DATA in flight on each of 40 open streams the server reset at once is "
++          "ignored (RFC 9113 5.1), the connection kept") {
++  endpoint<connection_storage<40>> srv;
++  peer from;
++  from.preface();
++  from.settings();
++  srv.feed(from);
++  srv.out();
++  from.settings_ack();
++  for (std::uint32_t i = 0; i < 40; ++i)
++    from.get(1 + 2 * i, "/u", false); // each with a body still to come
++  REQUIRE(srv.feed(from).size() == 40u);
++  // The server answers each early and stops its body (RST_STREAM NO_ERROR, 8.1).
++  for (std::uint32_t i = 0; i < 40; ++i) {
++    srv.c.reset(1 + 2 * i, error_code::no_error);
++    srv.out(); // written at once: no more than the core's bound of owed resets
++  }
++  REQUIRE(!srv.c.failed());
++  REQUIRE(40u > 32u);              // more streams reset at once than the core remembers
++  from.data(1, "in flight", true); // sent before the client saw the reset
++  srv.feed(from);
++  CHECK(!srv.c.failed());
++  CHECK_EQ(srv.counts.ignored_frames, 1u);
++}

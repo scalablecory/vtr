@@ -92,8 +92,8 @@ struct client_options {
 // called. All throw web::error:
 //   invalid_argument (bad_address, bad_method, bad_field, request_too_large) before anything is
 //     sent;
-//   connection_failure (no_such_name, names_silent, names_failed, nobody_answers, refused,
-//     cut_off, timed_out);
+//   connection_failure (no_such_name, local_name, names_silent, names_failed, nobody_answers,
+//     refused, cut_off, timed_out);
 //   authentication_failure for a certificate;
 //   protocol_failure (not_tls, no_common_tls, broken_tls, not_http, head_too_long,
 //     too_many_redirects, insecure_redirect, bad_redirect);

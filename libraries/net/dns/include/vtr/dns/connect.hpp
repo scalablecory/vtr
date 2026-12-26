@@ -35,12 +35,13 @@ namespace vtr::dns {
 // How a connect by name ended.
 enum class connect_status : std::uint8_t {
   connected,
-  name_not_found,   // NXDOMAIN, no address of the family, not a host name, or status::local_name
+  name_not_found,   // NXDOMAIN, no address of the family, or not a host name
   resolver_timeout, // no server answered in time
   resolver_failure, // the servers failed (SERVFAIL, REFUSED, truncated), or none is set
   connect_failed,   // every address refused, was unreachable, or timed out
   canceled,         // the caller's token
   no_resources,     // the lookup found no socket or buffer free here: other servers do not help
+  local_name,       // a name under .local that no server is told: status::local_name
 };
 
 // Words for it, for a display or a log.
@@ -58,6 +59,8 @@ enum class connect_status : std::uint8_t {
     return "nothing at the name's addresses took the connection";
   case connect_status::canceled:
     return "the connect was given up";
+  case connect_status::local_name:
+    return "names under .local are found on the local network (mdns), not by a server";
   case connect_status::no_resources:
     break;
   }
@@ -135,15 +138,19 @@ public:
   }
 
   // Resolves `host` and connects to its addresses' `port`, in the order the answer gave
-  // them. Every failure is in the status. Throws: what the resolver or the stream
+  // them. Every failure is in the status. `context`, when given (one value: a caller's
+  // web::cause, the operation the connect is made for), goes to each of its lookups as
+  // `resolve`'s fourth argument, when the resolver takes one; without it the connect is
+  // what it is without (no field, no argument). Throws: what the resolver or the stream
   // source throws, and `out_of_space` (`no_space`) when a frame is refused.
+  template <class... Context>
   vtr::task<connection<stream_type>> connect(const char* host, std::uint16_t port,
-                                             io::cancel_token stop)
-    requires(!dual)
+                                             io::cancel_token stop, Context... context)
+    requires(!dual && sizeof...(Context) <= 1)
   {
     connection<stream_type> out;
     ++stats_.lookups;
-    const auto found = co_await resolver_->resolve(host, type_a, stop);
+    const auto found = co_await resolve_in(host, type_a, stop, context...);
     if (found.code != status::ok || found.count == 0) {
       ++stats_.lookup_failures;
       out.status = lookup_status(found.code, stop);
@@ -180,17 +187,29 @@ public:
   // other attempt and a lookup still asked are canceled, and the connect returns once each
   // has ended (cancellation is not reclamation), an attempt that connected too closed.
   // With no address the status is name_not_found when every lookup that answered said the
-  // name has none, else the first other failure's (AAAA's before A's). `lookups` counts
+  // name has none (local_name when it is one under .local), else the first other failure's
+  // (AAAA's before A's). `lookups` counts
   // one per call; `attempts` counts those started, `attempt_failures` those that failed
   // before a win. The connect must be awaited to its end: destroying it while its lookups
   // or attempts run is a contract violation (asserted). Throws: as the IPv4 connect, the
   // first exception a lookup or an attempt let escape, or the refusal of one's frame,
-  // once every other has ended.
-  vtr::task<connection<stream_type, endpoint_type>> connect(const char* host, std::uint16_t port,
-                                                            io::cancel_token stop)
-    requires dual;
+  // once every other has ended. `context`: as the IPv4 connect's, to both lookups.
+  template <class... Context>
+  vtr::task<connection<stream_type, endpoint_type>>
+  connect(const char* host, std::uint16_t port, io::cancel_token stop, Context... context)
+    requires(dual && sizeof...(Context) <= 1);
 
 private:
+  // The resolver's lookup of `host`'s `type`, with `context` when given and the resolver
+  // takes it (the connect's comment): the resolver's own task, so no frame of this one.
+  template <class... Context>
+  auto resolve_in(const char* host, std::uint16_t type, io::cancel_token stop,
+                  const Context&... context) {
+    if constexpr (requires { resolver_->resolve(host, type, stop, context...); })
+      return resolver_->resolve(host, type, stop, context...);
+    else
+      return resolver_->resolve(host, type, stop);
+  }
   // A bound on a dual-stack connect's wait for an event alone (each lookup's or attempt's
   // end wakes it sooner): a wait that ends with nothing done waits again.
   static constexpr time::duration idle_wait = time::seconds(1);
@@ -209,7 +228,9 @@ private:
     connection<stream_type, endpoint_type> out;
   };
   // A race's lookup of `index` (happy_eyeballs::aaaa or a): its answer to the decisions.
-  detail::race_child lookup(race& r, const char* host, std::size_t index);
+  // `context`: the connect's, copied into the lookup's frame (none: nothing).
+  template <class... Context>
+  detail::race_child lookup(race& r, const char* host, std::size_t index, Context... context);
   // A race's attempt to `to`: the first connection becomes the race's, a later one closed.
   detail::race_child attempt(race& r, endpoint_type to);
   // The race's status once every child ended; counts a lookup failure.
@@ -218,10 +239,15 @@ private:
   // The status of lookups that gave no address, with their codes in the order asked.
   static connect_status lookups_status(std::span<const status> codes,
                                        io::cancel_token stop) noexcept {
-    for (const status code : codes)
-      if (lookup_status(code, stop) != connect_status::name_not_found)
-        return lookup_status(code, stop);
-    return connect_status::name_not_found;
+    connect_status none = connect_status::name_not_found;
+    for (const status code : codes) {
+      const connect_status one = lookup_status(code, stop);
+      if (one == connect_status::local_name)
+        none = one;
+      else if (one != connect_status::name_not_found)
+        return one;
+    }
+    return none;
   }
 
   static connect_status lookup_status(status code, io::cancel_token stop) noexcept {
@@ -230,8 +256,9 @@ private:
     case status::no_such_name:
     case status::no_data:
     case status::bad_name:
-    case status::local_name:
       return connect_status::name_not_found;
+    case status::local_name:
+      return connect_status::local_name;
     case status::timed_out:
       return stop.requested() ? connect_status::canceled : connect_status::resolver_timeout;
     case status::canceled:

@@ -11,4 +11,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is open, it panics and says so; a coroutine that receives again and again kept it for
   good.
 - The guide says how its programs run on Windows.
+- The guide tests its programs on a network that the test makes up (`network-testing`),
+  one of them for an hour of its time.
 - Known hazard (README): Two networks in one program are two loops.

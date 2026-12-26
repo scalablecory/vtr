@@ -20,6 +20,14 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **A network for tests** (2026-12-26, decision 0261's slice 3,
+  `libraries/net/network-testing`). `net::testing::made_up_network` is a `net::network` with
+  names, a clock, servers with bad days and a cable to pull out; `trains` is tested on it in
+  7 ms, certificates and time-outs included. In your files: `web/fetch.hpp` has a forced
+  `case` for `dns::connect_status::local_name`, and answers as before. In `simulation`, streams
+  can have a limit (`stream_config::capacity`) and run through a `sim::cable`; the default is
+  as it was. What it lacks: `exec::executor` keeps no list of its frames, so a program that
+  waits for ever ends a test program with a panic and not with an exception.
 - **More guides begin with a program that meets something real** (2026-12-26, 12l): `mdns`
   with Avahi, `linklocal` and `ip` with Linux over a TAP or TUN device, the sound libraries
   with a WAV file. `tools/netns/example_net.py` shows a session under `sudo` too. New in `ip`:
@@ -1010,6 +1018,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   Whoever has a ring and an executor of their own has the same trap: a detached coroutine
   whose read the peer has ended is resumed by `~ring`, and needs a loop that is still
   there.
+- `~system_network` panics when a stream or socket is still open with an operation under
+  way: "close it first". Without that, `~ring` waits without a limit for a coroutine that
+  reads again after each end. **Question:** should `~ring` refuse an open descriptor
+  itself? Then whoever has a ring without `net-linux` hears of it too. `uring` is yours;
+  nothing was changed there.
+- `x509::certificate_list` has authorities with a date since 2026-12-26: `certificates()`
+  leaves them out and `trusted()` has all. `x509-linux` reads no such date, so on Linux
+  nothing changes but some 3 kB of code in a program that uses `tls::connect`.
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.

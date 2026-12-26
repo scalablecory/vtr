@@ -358,12 +358,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   `sim/twin_https.cpp`) with the server's own refusals by version (a parse refusal in
   HTTP/1.1's `bad_requests`; an HTTP/2 field list over the limit and a malformed HTTP/2
   request in HTTP/2's, sent by a client that writes frames itself, `sim/h2_frames.hpp`;
-  the fill from both servers' counters), the DHCP fill, its uptime against the simulated
-  clock, the memory gauges (each pool listed in order with its size and strides, the page
-  heap where the build has one, the arenas; a load of five held connections seen as five
-  more conn buffers leased, and none once they end) and the pool registry past its first
-  page and with its page source refusing (the pools left out in `pools_unlisted`, those
-  listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
+  the fill from both servers' counters), the DHCP fill, the display fill (the paint task's
+  frames, longest and mean frame, no mean before a frame), its uptime against the
+  simulated clock, the memory gauges (each pool listed in order with its size and strides,
+  the page heap where the build has one, the arenas; a load of five held connections seen
+  as five more conn buffers leased, and none once they end) and the pool registry past its
+  first page and with its page source refusing (the pools left out in `pools_unlisted`,
+  those listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
   loading the operations' after the log's), and a view with no hooks answering 404; `/now`
   503 with Retry-After and no Date until the first step, then the servers' time within a
   second as JSON (its quality, stratum, offset and age) and Date on every response; 503
@@ -413,19 +414,19 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
   back after the wait; the event log's line for each change (bound, given up for a lease,
   bound again; a warning for one lost to a conflict); an address another host takes
-  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (8 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; `/items`
-  listed by GET before and after a POST and with every slot full, 405 with `Allow` for
-  DELETE; 415 for no, another and a non-UTF-8 media type; 400 problems for a missing
-  member, a wrong type, a number out of range, a name too long and a cut-off body; 413
-  past the body limit; a body several times the connection buffer read whole; 507 once the
-  eight slots are full; nothing kept after a refusal; three seeds of link faults.
-  `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin, three plain
-  connections held at once (a quarter kept for HTTPS), a fourth answered 503 with
-  Retry-After and closed, the held ones then served and the next one too, `/metrics`
-  filing the refusal in its `unknown` row; with the connection pool dry, a connection
-  answered 503 at once (decision 0124: nothing waits for a buffer), counted in
-  `no_buffer`, and served again once one ends; the default without a limit;
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (9 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back, its
+  request's quiet "reading body" status; `/items` listed by GET before and after a POST
+  and with every slot full, 405 with `Allow` for DELETE; 415 for no, another and a
+  non-UTF-8 media type; 400 problems for a missing member, a wrong type, a number out of
+  range, a name too long and a cut-off body; 413 past the body limit; a body several times
+  the connection buffer read whole; 507 once the eight slots are full; nothing kept after
+  a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6 cases): under a limit of
+  4 passed by the twin, three plain connections held at once (a quarter kept for HTTPS), a
+  fourth answered 503 with Retry-After and closed, the held ones then served and the next
+  one too, `/metrics` filing the refusal in its `unknown` row; with the connection pool
+  dry, a connection answered 503 at once (decision 0124: nothing waits for a buffer),
+  counted in `no_buffer`, and served again once one ends; the default without a limit;
   `web::connection_limit` among the options or the default, 0 panicking, each port's
   reserve; the stack's limits for a limit and the options; the memory the boot line
   reports, and its flag past the RAM present.
@@ -451,25 +452,27 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 36 cases include
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 38 cases include
   HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
   when its response's last byte is sent (at once for the greeting, after round trips with
-  a "sending" step for `/big`, twice on one host), its parent connection, an HTTPS
-  connection as the parent of its handshake and of its request (a plain one beside it of
-  its own), a fetch's lookup as the fetch's child (two fetches at once each with its
-  own), the mDNS address
-  lines (every address advertised named after a gain, a loss and a mixed change, four long
-  IPv6 ones among them, and each one lost; logged whole or not at all; a 63-byte hostname;
-  no address left), the application's fetcher type selected only when a route binds it; an
+  a "sending" step for `/big`, twice on one host), its "acked at" record when the receive
+  loop's input tap is given (a round trip after its end, within the client's delayed-ACK
+  bound; none without the tap), its parent connection, an HTTPS connection as the parent
+  of its handshake and of its request (a plain one beside it of its own), a fetch's lookup
+  as the fetch's child (two fetches at once each with its own), the mDNS address lines
+  (every address advertised named after a gain, a loss and a mixed change, four long IPv6
+  ones among them, and each one lost; logged whole or not at all; a 63-byte hostname; no
+  address left), the application's fetcher type selected only when a route binds it; an
   awaited answer and an awaited throw each logged once, an events route (`/ticks`)
-  streamed through the host's logged handler, its events in order and the request logged
-  once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
-  record in order as the console colours it with its sequence number as its id, a
-  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
-  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
-  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
-  the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
-  stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
+  streamed through the host's logged handler, its quiet "streaming" status between its
+  start and its end, its events in order and the request logged once when its stream ends,
+  the live log (`/log`, with `web::live_log`) streaming each record in order as the
+  console colours it with its sequence number as its id, a reconnecting client's
+  Last-Event-ID resumed after (at the ring's last and oldest lines, past what it holds as
+  `dropped N`, and an id it never wrote, out of range or not a number, as
+  `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while the logger
+  runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that stops
+  acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its
   request logged from its address), the fetcher's lookup and its resolver following the
   lease's DNS server (given up, bound again), a TLS handshake and a refused one in the
@@ -497,30 +500,45 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   listens on IPv4 alone. `hello_web_uncovered_linux` (`tests/uncovered_linux_test.py`),
   the program built with `HELLO_EVENTS_UNCOVERED`: the Linux host panics at start, its
   leaf not covering `uncovered.local`, and serves nothing. `hello_web_events6_twin`
-  (`sim/events6_twin_test.cpp`, 5 cases), that program on the simulated host: a
-  dual-stack fetch's AAAA and A lookups both the fetch's children, a name with
-  an AAAA record alone fetched over IPv6 from the SLAAC address, one with an A record
-  alone over IPv4, with no DHCPv6 server the lease's DNS server at its mapped address, and
-  on an IPv6-only segment the DNS server DHCPv6 names. `hello_web_events_refused_0` to
-  `_2` (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
+  (`sim/events6_twin_test.cpp`, 5 cases), that program on the simulated host: a dual-stack
+  fetch's AAAA and A lookups both the fetch's children, a name with an AAAA record alone
+  fetched over IPv6 from the SLAAC address, one with an A record alone over IPv4, with no
+  DHCPv6 server the lease's DNS server at its mapped address, and on an IPv6-only segment
+  the DNS server DHCPv6 names. `hello_web_events_refused_0` to `_2`
+  (`tests/events_refused.cpp`, compile-only): `host_events` takes a sink with the
   two-argument UTC setters or none, and refuses one whose `set_utc_offset` or
   `set_approximate_utc_offset` takes the offset alone. `hello_web_display_out`
   (`tests/display_out_test.cpp`, 2 cases): the UEFI host's `web_host::display_out` under
   `host_events` hands each clock change (the RTC's time, then NTP's) to the display's
   marked sink with its instant, so a line logged before NTP's time and drawn after it
   keeps the RTC's marked time; without a display nothing is drawn.
+  `hello_web_console_queue` (`tests/console_queue_test.cpp`, 5 cases): the UEFI console's
+  queue holds the option's `console_records` from the page heap and gives them back, none
+  for 0 or an option that is not valid, and the option's `valid()` takes 1 to the most a
+  `size_t` holds.
+  `hello_web_delivery` (`tests/delivery_test.cpp`, 13 cases): the event log's request ends
+  over TLS, against a scripted stack, TCP stream and TLS state: two pipelined responses
+  sealed together end at their seal's TCP place, a response sealed apart at its own inside
+  a write carrying both, one written by the pump before it was told, a write taking part
+  of the records, a frame TCP sends inside the pump's write, a seal taking part of what is
+  held, and a close ending what the pump holds; and the acknowledgments through an input
+  tap: one by the first frame whose mark reaches the last byte, two responses and a reused
+  slot each by its own, none after a close or for a response never sent, and no wait
+  without a tap; and connections on two stacks held at once, each by its own stack's tap.
   `hello_web_fetcher6_refused_0` to `_2` (`tests/fetcher6_refused.cpp`, compile-only):
   `web_host::fetcher_of_set` takes each pairing the hosts accept, and refuses
   `web::fetcher6` without `web::ipv6` and `web::fetcher` with it.
-  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 4 cases), the program built
+  `hello_web_events_h2_twin` (`sim/events_h2_twin_test.cpp`, 6 cases), the program built
   with `HELLO_EVENTS_H2`: port 80 announces `h2=":443"; ma=86400` by Alt-Svc, an error
   answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
-  0108 item 17); a live-log stream over HTTP/2 logged when the connection's end stops it,
-  from the client's address.
-  `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1 case), the program built
-  with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host only: HTTP/3 on an
-  IPv4-only UDP socket, the QUIC connection, its handshake and its requests logged with
-  the client's IPv4 address (`quic_peer`'s IPv4 path).
+  0108 item 17); the host's server bounds a request's receipt; a live-log stream over
+  HTTP/2 logged when the connection's end stops it, from the client's address; each
+  request of two interleaved streams ends when the TLS record holding its response's last
+  byte is sent (`/`'s, sealed with `/big`'s first frames, a round trip after the first
+  segment). `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1 case), the
+  program built with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host only:
+  HTTP/3 on an IPv4-only UDP socket, the QUIC connection, its handshake and its requests
+  logged with the client's IPv4 address (`quic_peer`'s IPv4 path).
 - The QEMU tests below share a lab, `tests/hello_lab.py`: a namespace with tap0, dnsmasq
   and chronyd, the image's boot command, and its console, a file whose path each test
   prints first and which stays when the test fails or is killed at its time limit. Each
@@ -688,9 +706,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   request served again after they close, and SIGTERM's exit 0 (decision 0124: the ring's
   table, completion queue and buffers grow with the connections).
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
-  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 4
+  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 5
   cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
-  without asking, reported), after one and after it is given up.
+  without asking, reported), after one and after it is given up, and the operation a
+  lookup is for carried to its report.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the

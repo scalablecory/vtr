@@ -349,6 +349,7 @@ struct gate {
   std::uint32_t hold_after = ~0u; // writes after this many are held
   std::coroutine_handle<> waiting{};
   std::uint32_t writes = 0;
+  std::uint64_t accepted = 0; // bytes the stream under it took
   void release() {
     hold = false;
     hold_after = ~0u;
@@ -391,7 +392,10 @@ struct gated_stream {
       co_return io::completion<std::size_t>{std::unexpected(io::error::canceled), std::move(l)};
     if (self->g->fail)
       vtr::raise<vtr::io_failure>(vtr::errc::io_failure);
-    co_return co_await self->s.write(std::move(l), t, o);
+    auto done = co_await self->s.write(std::move(l), t, o);
+    if (done.status)
+      self->g->accepted += *done.status;
+    co_return done;
   }
   tls::detail::task_op<io::completion<std::size_t>>
   write(lease l, io::cancel_token t = {}, io::write_option o = io::write_option::none) {
@@ -402,19 +406,21 @@ struct gated_stream {
 };
 static_assert(io::converted_stream<gated_stream>);
 
-struct gated_duo {
-  explicit gated_duo(std::string_view name = "server.test", sim::stream_config c = {},
-                     std::size_t client_plain = 16384)
+// A client over a gated transport, its pump's hook `Hook`, and a server.
+template <class Hook = tls::no_pump_hook>
+struct basic_gated_duo {
+  explicit basic_gated_duo(std::string_view name = "server.test", sim::stream_config c = {},
+                           std::size_t client_plain = 16384)
       : w(5), b(w) {
     g.world = &w;
     keys.server_name = name;
     auto [x, y] = sim::make_stream_pair(b, c);
-    client = std::make_unique<rig::side<rig::client_t, gated_stream>>(
+    client = std::make_unique<rig::side<rig::client_t, gated_stream, Hook>>(
         keys.client_config(), gated_stream{std::move(x), &g}, client_plain);
     server =
         std::make_unique<rig::side<rig::server_t, sim::stream>>(keys.server_config(), std::move(y));
   }
-  ~gated_duo() {
+  ~basic_gated_duo() {
     g.release();
     (void)w.run(stop());
   }
@@ -428,22 +434,26 @@ struct gated_duo {
   sim::io_backend b;
   gate g;
   rig::credentials keys;
-  std::unique_ptr<rig::side<rig::client_t, gated_stream>> client;
+  std::unique_ptr<rig::side<rig::client_t, gated_stream, Hook>> client;
   std::unique_ptr<rig::side<rig::server_t, sim::stream>> server;
 };
+using gated_duo = basic_gated_duo<>;
 
-task<void> gated_handshake(gated_duo& d, handshake_end* rc, handshake_end* rs) {
+template <class Duo>
+task<void> gated_handshake(Duo& d, handshake_end* rc, handshake_end* rs) {
   co_await when_all(handshake_one(d.client->state, rc), handshake_one(d.server->state, rs));
 }
 
-bool connect(gated_duo& d) {
+template <class Duo>
+bool connect(Duo& d) {
   handshake_end rc, rs;
   return d.w.run(gated_handshake(d, &rc, &rs)) && rc.connected && rs.connected;
 }
 
 // "a" goes to the transport at once and waits at the gate; "b", "c" and "d" are written
 // meanwhile (the last with flush_and_shutdown_write, which waits for the transport).
-task<void> burst_writer(gated_duo& d, ending* last) {
+template <class Duo>
+task<void> burst_writer(Duo& d, ending* last) {
   ending r;
   co_await write_one(d.client->state, "a", io::write_option::none, &r);
   co_await write_one(d.client->state, "b", io::write_option::none, &r);
@@ -512,6 +522,107 @@ TEST_CASE("tls stream: writes made while the transport is busy leave as one reco
   CHECK_EQ(d.g.writes, writes + 2); // "a"; then "bcd" and close_notify together
   // Records: "a", "bcd", close_notify.
   CHECK_EQ(d.server->conn.stats().records_received, records + 3);
+}
+
+namespace {
+
+// A pump hook that places each seal as an observer would: "s<n>@<place>" for a seal of n
+// bytes whose records end at byte <place> of the transport's stream, "w<taken>" for a
+// transport write after which the transport has taken <taken> bytes in all. `short_writes`:
+// writes after which the last seal's place was not reached.
+struct recording_hook {
+  std::string told;
+  std::uint64_t taken = 0, last_place = 0;
+  std::uint32_t short_writes = 0;
+  void sealed(std::size_t n, std::size_t queued) noexcept {
+    last_place = taken + queued;
+    told += "s" + std::to_string(n) + "@" + std::to_string(last_place) + " ";
+  }
+  void written(std::size_t n) noexcept {
+    taken += n;
+    if (taken < last_place)
+      ++short_writes;
+    told += "w" + std::to_string(taken) + " ";
+  }
+};
+using hooked_duo = basic_gated_duo<recording_hook>;
+static_assert(tls::pump_hook<recording_hook>);
+
+task<void> hooked_reader(hooked_duo& d, std::string* told_held, std::size_t* held, std::string* got,
+                         ending* eof) {
+  *told_held = d.client->state.hook().told; // while "a"'s write waits at the gate
+  *held = d.client->state.held_plaintext();
+  d.g.release();
+  co_await read_all(d.server->state, got, eof);
+}
+
+task<void> hooked_burst(hooked_duo& d, ending* last, std::string* told_held, std::size_t* held,
+                        std::string* got, ending* eof) {
+  co_await when_all(burst_writer(d, last), hooked_reader(d, told_held, held, got, eof));
+}
+
+// Eight flushed writes of 500 bytes over a transport that accepts part of some writes.
+task<void> rough_writer(hooked_duo& d, ending* r) {
+  const std::string text(500, 'x');
+  for (int i = 0; i < 8; ++i)
+    co_await write_one(d.client->state, text, io::write_option::flush, r);
+  d.client->state.shutdown_write();
+}
+
+task<void> rough(hooked_duo& d, ending* r, std::string* got, ending* eof) {
+  co_await when_all(rough_writer(d, r), read_all(d.server->state, got, eof));
+}
+
+// The sum of the seals `told` names.
+std::size_t sealed_sum(const std::string& told) {
+  std::size_t sum = 0;
+  for (std::size_t at = told.find('s'); at != std::string::npos; at = told.find('s', at + 1))
+    sum += std::stoul(told.substr(at + 1));
+  return sum;
+}
+
+} // namespace
+
+TEST_CASE("tls stream: the pump's hook is told each seal with its records' end in `out`, and "
+          "each transport write's bytes taken once it returns") {
+  hooked_duo d;
+  REQUIRE(connect(d));
+  // The handshake's flights were written with no seal; the places count their bytes.
+  const std::uint64_t base = d.g.accepted;
+  CHECK_EQ(d.client->state.hook().taken, base);
+  d.client->state.hook().told.clear();
+  d.g.hold = true;
+  ending last, eof;
+  std::string told_held, got;
+  std::size_t held = 0;
+  REQUIRE(d.w.run(hooked_burst(d, &last, &told_held, &held, &got, &eof)));
+  CHECK_EQ(got, "abcd");
+  const auto at = [base](std::uint64_t n) { return std::to_string(base + n); };
+  // "a" sealed (a record of 1 + 22 bytes), its write at the gate, not yet told; "b", "c"
+  // and "d" held unsealed.
+  CHECK_EQ(told_held, "s1@" + at(23) + " ");
+  CHECK_EQ(held, 3u);
+  // Then "a"'s write returned; "bcd" sealed (25 bytes, ending 48 bytes in), then
+  // close_notify (24 bytes) queued behind it, not a seal, and both written at once.
+  CHECK_EQ(d.client->state.hook().told,
+           "s1@" + at(23) + " w" + at(23) + " s3@" + at(48) + " w" + at(72) + " ");
+  CHECK_EQ(d.client->state.held_plaintext(), 0u);
+  CHECK_EQ(d.g.accepted, base + 72);
+}
+
+TEST_CASE("tls stream: the pump's hook counts a transport write that takes part of `out`") {
+  hooked_duo d("server.test", sim::stream_config{.partial_write = 0.5});
+  REQUIRE(connect(d));
+  d.client->state.hook().told.clear();
+  ending r, eof;
+  std::string got;
+  REQUIRE(d.w.run(rough(d, &r, &got, &eof)));
+  CHECK_EQ(got.size(), 4000u);
+  const recording_hook& hook = d.client->state.hook();
+  CHECK_EQ(sealed_sum(hook.told), 4000u);
+  CHECK(hook.short_writes > 0u); // some write left part of a seal's records in `out`
+  CHECK_EQ(hook.taken, d.g.accepted);
+  CHECK(hook.taken >= hook.last_place); // the last seal's records all went
 }
 
 namespace {

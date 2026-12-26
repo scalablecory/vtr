@@ -7,7 +7,9 @@ Names: target `vtr::net-config-testing`, include `<vtr/net_config/testing/...>`,
 
 A network that exists only in the program, for testing what a program on the native stack
 does in good networks and bad ones. It is a component beside `net-config` because it needs
-the simulator, which no image links. [USAGE.md](USAGE.md) shows it in use.
+the simulator, which no image links. A program that runs on a network somebody else set
+up, over `net::run` or `web::client`, is tested with
+[`network-testing`](../network-testing/README.md). [USAGE.md](USAGE.md) shows it in use.
 
 - One cable with a machine that has no address yet, a laptop, a DHCP server, a DHCPv6
   server, an IPv6 router and a name server, whose manners a test changes at any time.

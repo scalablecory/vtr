@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `receive_loop`'s fifth parameter, `after` (a `void() noexcept` callable), called
+  after each frame the stack took: what a host's event log reads its connections'
+  acknowledged marks from. The default, `no_input_hook`, compiles to the loop it was.
+  Usage guide unchanged: an observer's hook, which no task in the guide needs.
+
 - Fixed: `tcp_connect` to an address with no next hop (beyond the subnet, no gateway or
   route) throws `connection_failure` (`network_unreachable`) at once, before a SYN, as a
   UDP send and a ping are refused.

@@ -279,11 +279,13 @@ struct converted_of<io::legacy_stream<S>> {
 
 // One TLS connection's memory, taken by the accept loop and given back by the connection's
 // task; its frames from `Frames`. The buffers are not cleared: the TLS stream writes each
-// before it reads it. `Provider`: tls_provider_for (tls_quic_provider with web::h3).
-template <class Stream, class Frames, class Provider = tls_provider>
+// before it reads it. `Provider`: tls_provider_for (tls_quic_provider with web::h3). `Hook`:
+// the TLS stream's pump hook (tls_pump_marks when the event log follows the connection).
+template <class Stream, class Frames, class Provider = tls_provider, class Hook = tls::no_pump_hook>
 struct tls_slot {
   using conn_type = tls::server<Provider, tls_signer>;
-  using state_type = tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames>;
+  using state_type =
+      tls::stream_state<conn_type, typename converted_of<Stream>::type, Frames, Hook>;
   std::array<std::byte, tls::max_record> in;
   std::array<std::byte, tls_out_size> out;
   std::array<std::byte, tls_plain_size> plain;
@@ -326,7 +328,9 @@ template <io::stream_listener Listener, class Frames = alloc::default_pool,
 class https_server {
 public:
   using stream_type = typename Listener::stream_type;
-  using slot_type = tls_slot<stream_type, Frames, Provider>;
+  using slot_type =
+      tls_slot<stream_type, Frames, Provider,
+               std::conditional_t<reports_events<Reports>, tls_pump_marks, tls::no_pump_hook>>;
   // The memory a TLS connection holds while it is served.
   static constexpr std::size_t slot_bytes = sizeof(slot_type);
 

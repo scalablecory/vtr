@@ -262,7 +262,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Splitting a file is a commit of its own, before the change that needed it.
 - Read the brief again before the closing checks, not only before the report.
 - What can still change a header comes before the mutation run: both compilers, the header
-  compiled alone, the 32-bit images, `ci.sh deps`.
+  compiled alone, the 32-bit images, `ci.sh deps`. So does a reading of the README's
+  promises against the tests: each has one that fails without it.
+- A tool or test helper that finds faults has a test with the fault planted.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.

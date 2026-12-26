@@ -81,7 +81,8 @@ What each test covers, the evidence behind the README's Verification.
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool, a
   `fetch_hook` hearing a get's start with its cause, its connection and its end once (and
-  no step for one that never connects) (16 cases).
+  no step for one that never connects), a reported get's connect given the get's own
+  operation and an unreported one's none (17 cases).
 - `web_predicates_test`: each predicate and its refusal, priority over 405,
   negotiation, `Vary: Accept` on its answers and its 406 and on no other route, split
   Accept, a quoted-pair, a token's every tchar and no other byte, the word-at-a-time

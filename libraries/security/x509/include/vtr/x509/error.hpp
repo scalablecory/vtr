@@ -55,6 +55,9 @@ enum class error : std::uint8_t {
   // Host-name matching (RFC 9525).
   host_mismatch,
   bad_reference_identity, // the expected name is not a host name or IP literal
+  // Distrust: what a system refuses whoever signed it.
+  distrusted,       // the verifier refuses a certificate of the only path
+  unsupported_list, // a list of distrusted certificates of a kind that is not known
 };
 
 template <class T>
@@ -187,6 +190,10 @@ constexpr std::string_view to_string(error e) {
     return "host_mismatch";
   case error::bad_reference_identity:
     return "bad_reference_identity";
+  case error::distrusted:
+    return "distrusted";
+  case error::unsupported_list:
+    return "unsupported_list";
   }
   return "?";
 }

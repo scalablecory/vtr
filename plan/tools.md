@@ -2476,6 +2476,10 @@ Done:
   sink-drop lines counted apart; and `tools/qemu/bisect.py TEST GOOD BAD` over a
   registered QEMU test (a bisect of `hello_web_qemu` was run by hand). (12g j display,
   2026-12-26.)
+- [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
+  show a given record kind, and how many console lines a request makes; with a
+  display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
+  console filter. (12g j observe, 2026-12-26.)
 
 ## K. README image and screenshots
 
@@ -2800,6 +2804,17 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's change made
+  stale (a type changed, and old entries no longer compiled, seen at the end); and
+  `commit_checks.py` leaves alone what a merge brings from main (it refused a merge for the
+  spaces at the ends of lines of a review's patch file; white space in a `*.patch` is left
+  alone since). `tools/mutants_build.py` compiles new entries within a time; the touched ones
+  need the entries of each file that includes a changed header too. (From the self-review of
+  Windows' trust, 2026-12-26.)
+- [x] **N106.** `check.py gate` says at its start how many commits main is ahead; and it no
+  longer prints "not passed on windows-clang at this code" for components whose
+  windows-clang tests just passed: the note's digest left the header sets out, which the
+  record's holds. (From the self-review of the test network, 2026-12-26; tools batch 15.)
 - [x] **N105.** `check.py test -p windows-clang A,B`: a test that only another preset has
   is skipped and named when others of the list exist; the option `--skip-missing` is gone.
   (From the same self-review as N104; B61, tools batch 15, 2026-12-26.)

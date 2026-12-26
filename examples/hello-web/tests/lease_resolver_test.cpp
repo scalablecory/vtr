@@ -1,7 +1,8 @@
 // The UEFI host's lease resolver (platforms/web-host/common/include/vtr/web_host/
 // lease_resolver.hpp) over a scripted host and resolver: before a lease a lookup answers
 // no_servers at once without asking, and is reported; a lease's DNS server is given to the
-// resolver before the lookup it serves, once per change; a lease given up takes it away.
+// resolver before the lookup it serves, once per change; a lease given up takes it away; the
+// operation a lookup is for goes to its report.
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -48,12 +49,25 @@ struct scripted_resolver {
   }
 };
 
+// The operation a lookup is for, as dns::connector passes a web::cause.
+struct test_cause {
+  std::uint32_t id = 0;
+};
+
 // Each answer reported: its status, and the lookup's start before it (an operation token
 // that is the start's own count, so an answer reported without its start shows).
+// Each start's parent goes to `parents` (0 for a lookup given none).
 struct recorded_reports {
   std::vector<dns::status>* seen = nullptr;
-  [[nodiscard]] std::size_t lookup_started(const char* /*name*/,
-                                           std::uint16_t /*type*/) const noexcept {
+  std::vector<std::uint32_t>* parents = nullptr;
+  [[nodiscard]] std::size_t lookup_started(const char* name, std::uint16_t type) const noexcept {
+    return lookup_started(name, type, test_cause{});
+  }
+  template <class Cause>
+  [[nodiscard]] std::size_t lookup_started(const char* /*name*/, std::uint16_t /*type*/,
+                                           Cause parent) const noexcept {
+    if (parents != nullptr)
+      parents->push_back(parent.id);
     return seen != nullptr ? seen->size() + 1 : 0;
   }
   void answered(const std::size_t& op, const char* /*name*/, std::uint16_t /*type*/,
@@ -68,6 +82,9 @@ using resolver_type = web_host::lease_resolver<scripted_resolver, scripted_host,
 task<void> lookup(resolver_type& resolver, dns::result* out) {
   *out = co_await resolver.resolve("pool.ntp.org", 1, {});
 }
+task<void> lookup_for(resolver_type& resolver, test_cause parent, dns::result* out) {
+  *out = co_await resolver.resolve("pool.ntp.org", 1, {}, parent);
+}
 
 struct fixture {
   manual_clock clock;
@@ -75,13 +92,21 @@ struct fixture {
   scripted_host host;
   scripted_resolver base;
   std::vector<dns::status> reported;
+  std::vector<std::uint32_t> parents;
   resolver_type resolver{base, host};
-  fixture() { resolver.report_to(recorded_reports{&reported}); }
+  fixture() { resolver.report_to(recorded_reports{&reported, &parents}); }
 
   dns::result resolve() {
     dns::result out;
     out.code = dns::status::canceled; // overwritten when the lookup ends
     ex.spawn(lookup(resolver, &out));
+    (void)ex.run_ready(16);
+    return out;
+  }
+  dns::result resolve_for(test_cause parent) {
+    dns::result out;
+    out.code = dns::status::canceled;
+    ex.spawn(lookup_for(resolver, parent, &out));
     (void)ex.run_ready(16);
     return out;
   }
@@ -129,4 +154,15 @@ TEST_CASE("lease resolver: a lease given up takes its server away") {
   CHECK_EQ(f.base.lookups, 1u);
   REQUIRE(f.base.given.size() == 2u);
   CHECK_EQ(f.base.given[1].size(), 0u);
+}
+
+TEST_CASE("lease resolver: the operation a lookup is for goes to its report; none, and none") {
+  fixture f;
+  f.host.server = lease_dns;
+  CHECK(f.resolve_for(test_cause{23}).code == dns::status::ok);
+  CHECK(f.resolve().code == dns::status::ok);
+  f.host.server = {};
+  CHECK(f.resolve_for(test_cause{24}).code == dns::status::no_servers); // without a lease too
+  CHECK(f.parents == std::vector<std::uint32_t>{23, 0, 24});
+  CHECK_EQ(f.reported.size(), 3u);
 }
