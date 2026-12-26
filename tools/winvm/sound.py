@@ -102,11 +102,12 @@ def ends(path, hertz):
     return [whole[0], whole[-1]] if whole else None
 
 
-def strikes(path, hertz):
+def strikes(path, hertz, last=None):
     """How loud a struck note is as it hits and 0.3 seconds later, as it rings: two levels in
-    decibels, in the middle of all its strikes in the first channel, or None without any."""
+    decibels, in the middle of all its strikes in the first channel, or None without any. Only
+    the `last` seconds count, if that is given: Windows plays a sound of its own at its start."""
     rate, channels = read(path)
-    samples, period = channels[0], round(rate / hertz)
+    samples, period = channels[0][-int(last * rate) if last else 0:], round(rate / hertz)
     hop = period // 4
     sizes = [_window(samples, at, period, hertz, rate)[0]
              for at in range(0, len(samples) - period, hop)]
@@ -127,13 +128,24 @@ def strikes(path, hertz):
     return [round(decibels(sorted(each)[len(each) // 2]), 2) for each in zip(*found)]
 
 
-def bends(path):
-    """The sharpest bend in each second of the first channel, against full scale: a click has
-    one, and a tone only as much as belongs to its pitch."""
+def clicks(path):
+    """Where a low tone in the first channel jumps, by the bend of its wave, in seconds: the jumps
+    that stand alone, and the gaps. A gap is a piece that a busy host lost: the tone jumps where
+    it begins and where it ends, within 20 ms. A click that is two jumps is taken for one, too.
+    """
     rate, channels = read(path)
-    bend = [abs(one - 2 * two + three) / 32767 for one, two, three in
-            zip(channels[0], channels[0][1:], channels[0][2:])]
-    return [round(max(bend[at:at + rate]), 5) for at in range(0, len(bend), rate)]
+    jumps = [at for at, (one, two, three) in enumerate(
+        zip(channels[0], channels[0][1:], channels[0][2:])) if abs(one - 2 * two + three) > 330]
+    groups = []
+    for at in jumps:
+        if groups and at - groups[-1][-1] < rate // 50:
+            groups[-1].append(at)
+        else:
+            groups.append([at])
+    # One jump is a bend in two samples that follow each other.
+    alone = [group for group in groups if group[-1] - group[0] < 5]
+    return [[round(group[0] / rate, 3) for group in groups if (group in alone) == single]
+            for single in (True, False)]
 
 
 def course(path, hertz, every=1.0):

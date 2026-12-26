@@ -221,10 +221,18 @@ def movement(its):
     def quiet(name, *before):
         """A program at 1 % of its own volume, 40 dB down."""
         out = its.start(f'moved-quiet-{name}', *before, play('beat', program=0.01))
-        return sound.strikes(out.parent / 'sound.wav', BEAT)
-    low = {'plain': quiet('plain')}
+        return sound.strikes(out.parent / 'sound.wav', BEAT, last=2.9)
+
+    def turned(name, *commands):
+        """Where a tone clicks meanwhile, and where the host lost a piece of it."""
+        out = its.start(f'moved-{name}', step('while_it_plays', tone='soft-bass.wav',
+                                              commands=commands))
+        wrong.extend(refused(out))
+        return sound.clicks(out.parent / 'sound.wav')
+    wrong, low = [], {'plain': quiet('plain')}
+    before = turned('unturned', *['help'] * 7)
     out = its.start('moved-plain', both, contour(INSTALL), REMAINS)
-    wrong, found = refused(out) + is_whole(remains(out)[0]), {}
+    wrong, found = wrong + refused(out) + is_whole(remains(out)[0]), {}
     plain = heard(out)
     if plain is None:
         return {'wrong': [*wrong, 'the beat is not heard']}
@@ -248,17 +256,14 @@ def movement(its):
     look('after a restart of Windows\' sound', words, its.start(
         'moved-service', step('service'), contour(STATUS), both))
     low |= {how: quiet(how, contour(f'movement {how}')) for how in ('still', 'rings', 'hits')}
-    # Seconds in which the knob is turned, against those before the first turn.
-    out = its.start('moved-turned', step('while_it_plays', tone='soft-bass.wav', commands=[
-        'movement still', 'movement hits', 'movement rings', 'movement 0.1', 'movement rings',
-        'movement still', 'movement hits']))
-    wrong += refused(out)
-    bends = [one for one in sound.bends(out.parent / 'sound.wav') if one > 1e-4][1:-1]
-    if not bends or max(bends) > 2 * max(bends[:5]):
-        wrong.append(f'a click while the knob was turned: {bends}')
+    after = turned('turned', *(f'movement {how}' for how in (
+        'still', 'hits', 'rings', '0.1', 'rings', 'still', 'hits')))
+    if len(after[0]) > len(before[0]):
+        wrong.append(f'clicks while the knob was turned: {after[0]}, and without: {before[0]}')
     out = its.start('moved-remove', contour(REMOVE), REMAINS)
     return {'wrong': wrong + refused(out) + left(remains(out)[0]), **found,
-            'a program turned down low': low, 'bends': bends}
+            'a program turned down low': low,
+            'clicks and gaps': {'without Contour': before, 'while it was turned': after}}
 
 
 def cut_off(its):

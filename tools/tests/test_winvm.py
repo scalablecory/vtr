@@ -96,13 +96,26 @@ class Sound(InFolder):
         self.tone(1000, -80, 1)
         self.assertIsNone(sound.strikes(self.folder / 'a.wav', 50))
 
-    def test_a_click_is_a_bend_in_its_second(self):
-        raw = bytearray(self.tone(60, -12, 3))
-        self.assertLess(max(sound.bends(self.folder / 'a.wav')), 0.001)
-        struct.pack_into('<h', raw, 44 + 4 * 60000, 3000)
-        (self.folder / 'a.wav').write_bytes(raw)
-        self.assertEqual([one > 0.05 for one in sound.bends(self.folder / 'a.wav')],
-                         [False, True, False])
+    def test_only_the_last_seconds_of_a_recording_count_if_so_asked(self):
+        loud, soft = (self.tone(50, db, 3, struck=True) for db in (-6, -40))
+        both = loud[44:] + soft[44:]
+        path = self.folder / 'a.wav'
+        path.write_bytes(loud[:40] + struct.pack('<I', len(both)) + both)
+        self.assertAlmostEqual(sound.strikes(path, 50)[0], -6.5, delta=0.1)
+        self.assertAlmostEqual(sound.strikes(path, 50, last=2.9)[0], -40.5, delta=0.3)
+
+    def test_a_click_is_told_from_a_piece_that_was_lost(self):
+        raw, frame = self.tone(60, -12, 3), 4
+        self.assertEqual(sound.clicks(self.folder / 'a.wav'), [[], []])
+
+        def heard(*parts):
+            sounds = b''.join(parts)
+            (self.folder / 'a.wav').write_bytes(raw[:40] + struct.pack('<I', len(sounds)) + sounds)
+            return sound.clicks(self.folder / 'a.wav')
+        cut = 44 + frame * 48200  # a quarter of a wave after a whole number of them
+        self.assertEqual(heard(raw[44:cut], raw[44 + frame * 48000:]), [[1.004], []])
+        self.assertEqual(heard(raw[44:cut], bytes(frame * 480), raw[cut + frame * 480:]),
+                         [[], [1.004]])
 
     def test_each_channel_is_its_own(self):
         self.tone(600, -12, 1, channels=6, only=2)
@@ -512,7 +525,7 @@ class FakeInstaller(FakeWindows):
     def _is_heard(self, out):
         return self.heard[out] and 'silent' not in self.bad
 
-    def strikes(self, path, hertz):
+    def strikes(self, path, hertz, last=None):
         """A note as it hits and as it rings."""
         if hertz != installer.BEAT or 'no beat' in self.bad:
             return None
@@ -520,9 +533,10 @@ class FakeInstaller(FakeWindows):
         return [-6.5 - less[0], -22.0 - less[1]] if self._is_heard(path.parent / 'out') else [
             -6.5, -22.0]
 
-    def bends(self, path):
-        """A tone between two silences, with a click in the 20th second if it is a bad one."""
-        return [0.0, 0.03, *[0.004] * 18, 0.03 if 'click' in self.bad else 0.005, 0.004, 0.03, 0.0]
+    def clicks(self, path):
+        """One where the tone begins, and gaps of a busy host."""
+        clicks = 'click' in self.bad and self._is_heard(path.parent / 'out')
+        return [[1.0, 20.0] if clicks else [1.0], [5.0]]
 
     def levels(self, out, hertz):
         turned, moves = self.stood[out]
@@ -547,7 +561,7 @@ class Installer(InFolder):
         fake = FakeInstaller(mock.Mock(home=home), bad)
         with mock.patch.object(sound, 'course', lambda path, hertz, every=1.0: list(turned) if
                                every == 1.0 else course or [None, *[-7.0] * 8, None]), \
-                mock.patch.multiple(sound, strikes=fake.strikes, bends=fake.bends), \
+                mock.patch.multiple(sound, strikes=fake.strikes, clicks=fake.clicks), \
                 mock.patch.object(installer.time, 'sleep'):
             installer.run(fake)
         return fake
@@ -584,7 +598,7 @@ class Installer(InFolder):
         self.assertIn('hits: ([0.0, 0.0], 0) dB down, not [5.29, 8.73, 19.5]',
                       self.wrong(self.run_with('silent'))[part])
         (click,) = self.wrong(self.run_with('click'))[part]
-        self.assertTrue(click.startswith('a click while the knob was turned'))
+        self.assertEqual(click, 'clicks while the knob was turned: [1.0, 20.0], and without: [1.0]')
 
     def test_a_removal_that_leaves_something(self):
         wrong = self.wrong(self.run_with('remove'))
