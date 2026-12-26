@@ -1,4 +1,3 @@
-the letters are those of the address: true
 at first: screen.png, Pause
 then: opening.gif, as large as the still one: 1280x800
 paused: screen.png, Play
@@ -20,8 +19,11 @@ over the hues: colors: 25, too faint: none
 lightness over the hues: vtr's is one: true, HSL's is not: true, in the text: true, the hues are drawn: true
 a blue one: 0x2b97ff, 252 degrees, /vtr/theme-studio/#seed=2b97ff&made=cc912e6d
 back: true, true, theme-studio/, the button is gone: true
-windows: 28, wrong: none
-the ways on: See what each line does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
+the claim in bold: There is no operating system.
+windows: 29, wrong: none
+pressing and turning moves: none
+a slider that grows: 1280 wide, it
+the ways on: See what each line of code does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
 the studio has the page's color: true
 a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&made=7d9e8796
 the way on /vtr/: says that it is here: , too many lines: none, too faint: 0

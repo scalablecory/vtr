@@ -9,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
@@ -73,6 +74,5 @@ int main(int argc, char** argv) {
   }
   print("one byte wrong", wrong);
   // guide: end
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
+  return vtr::end_of_output();
 }

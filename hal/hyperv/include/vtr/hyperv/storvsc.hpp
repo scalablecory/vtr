@@ -245,6 +245,9 @@ private:
 // One disk. Not moved. Its requests are the controller's: they share its slots and its ring.
 class storvsc_disk {
 public:
+  // Nobody can put another medium in (vtr/drive/drive.hpp).
+  static constexpr bool medium_stays = true;
+
   using transfer_awaiter = io::slot_awaiter<storvsc::transfer_ops>;
   using flush_awaiter = io::slot_awaiter<storvsc::flush_ops>;
 

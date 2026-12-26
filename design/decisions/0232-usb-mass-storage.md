@@ -54,7 +54,16 @@ Where the SCSI commands live: a library of their own, shared with Hyper-V's stor
 - **5. A medium in use is one medium.** Its use ends with sense data that says there is
   none, that it changed, or that its capacity did. From then on requests throw
   `not_connected`, without going to the bus, until `find_medium()` succeeds. Other unit
-  attentions repeat the command, at most four times.
+  attentions repeat the command, at most four times. **A unit whose INQUIRY says that its
+  medium is removable** ends its use for two reasons more: 29h, since a reader that had no
+  power may not say that the card is another one; and a command that broke off for a fault
+  or its limit, whose lost status may have said so. Before `find_medium()` has succeeded
+  29h only repeats the command, so a stick that reports its own start is used at once. A
+  request that its caller cancels does not count, though its status is lost too: else one
+  reader of a file that stops would end the medium for all. Most sticks call themselves
+  removable, and pay one `find_medium()` for a fault; a unit that does not is as before.
+  To ask the medium's size and first block again instead was the alternative, and two
+  cards of one kind answer the same.
 - **6. Any block size from 512 to 4096 bytes, any capacity.** READ CAPACITY(16) and the
   16-byte commands are used only where the 10-byte ones do not reach, since old sticks
   fail them.
@@ -76,7 +85,8 @@ Where the SCSI commands live: a library of their own, shared with Hyper-V's stor
   - A medium that went, or a sense that could not be read (item 5).
   - `detach()` or `start()`. The same object may serve the stick after a port reset, and
     it cannot know whether the stick kept its power, nor whether it is the same one.
-  The disk's own reset recovery (item 4) does not count: it ends a command, not the cache.
+  The disk's own reset recovery (item 4) does not count by itself: it ends a command, not
+  the cache. On a removable medium the fault before it does, by item 5.
   A stick without the command has no cache to lose. The caching mode page is not read.
 - **8. The commands are a header of `usb`** (`scsi.hpp`), with no transport in it, so that
   a second user can move it.

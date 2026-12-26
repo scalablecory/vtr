@@ -24,6 +24,7 @@ widens while the network is down, and closes again](examples/estimation_network.
 #include <cstdlib>
 #include <iostream>
 #include <string>
+#include <vtr/core/output.hpp>
 #include <vtr/estimation/regression.hpp>
 
 namespace estimation = vtr::estimation;
@@ -63,8 +64,7 @@ int main(int argc, char** argv) {
   const double sure = 2 * std::sqrt(level.predict_variance(empty)) / std::fabs(level.slope());
   std::printf("loses %.1f litres an hour; empty at hour %.0f, give or take %.0f\n", -level.slope(),
               empty, sure);
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
+  return vtr::end_of_output();
 }
 ```
 

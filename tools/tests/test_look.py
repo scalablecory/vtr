@@ -32,12 +32,13 @@ class PictureTest(unittest.TestCase):
     def test_a_name_a_path_and_a_size_are_enough(self):
         self.assertEqual(look.picture('a vtr/?x=1#y 390x844'), {
             'name': 'a', 'path': '/vtr/?x=1#y', 'size': (390, 844), 'looks': ['light'],
-            'at': '', 'clicks': [], 'wait': 1.0})
+            'runner': False, 'at': '', 'clicks': [], 'wait': 1.0})
 
     def test_the_words_after_them(self):
         got = look.picture('a / 1x1 bars dark click=#b click=.c[d="e"] at=h2 wait=2.5')
         self.assertEqual((got['looks'], got['clicks'], got['at'], got['wait']),
                          (['dark', 'bars'], ['#b', '.c[d="e"]'], 'h2', 2.5))
+        self.assertIn('"runner": true', look.frame(look.picture('a / 1x1 runner')))
 
     def test_what_is_no_picture_is_refused(self):
         for text in ('a /', 'a / 390', 'a / x844', 'a/b / 1x1', 'a / 0x1', 'a / 1x1 drak',

@@ -86,28 +86,25 @@ void cut_the_power(std::span<std::byte> media, std::span<std::byte> cache,
 }
 // guide: end
 
-// guide: volume
+// guide: look
 // Lists the files with their sizes, shows the log piece by piece, whatever its length, and
-// removes it when it is long. An open drive gives its volume for that.
+// removes it when it is long.
 vtr::task<void> make_room(drive_type& drive) {
-  co_await drive.open();
-  auto& volume = drive.volume(); // until close()
-  auto place = volume.list(volume.root());
-  while (const auto entry = co_await volume.next(place))
-    std::printf("%8u %s\n", entry->size, std::string(entry->name_view()).c_str());
+  const vtr::drive::listing files = co_await drive.list("/");
+  for (const vtr::drive::entry& file : files)
+    std::printf("%8u %.*s\n", static_cast<unsigned>(file.size), static_cast<int>(file.name.size()),
+                file.name.data());
 
-  auto file = (co_await volume.open(log, {.write = false})).value();
-  std::array<std::byte, 4096> piece;
-  for (std::uint64_t at = 0;;) {
-    const auto [read, bytes] = co_await volume.read(file, at, vtr::lease::borrow(piece));
-    if (read.value() == 0)
-      break;
-    std::fwrite(piece.data(), 1, *read, stdout);
-    at += *read;
+  std::array<char, 4096> memory;
+  std::uint64_t at = 0;
+  while (const auto piece = co_await drive.read(log, at, memory)) { // nothing: no such file
+    if (piece->empty())
+      break; // its end
+    std::fwrite(piece->data(), 1, piece->size(), stdout);
+    at += piece->size();
   }
-  if (file.size > 1'000'000)
-    (co_await volume.remove(log)).value();
-  co_await drive.close();
+  if (at > 1'000'000)
+    co_await drive.remove(log);
 }
 // guide: end
 

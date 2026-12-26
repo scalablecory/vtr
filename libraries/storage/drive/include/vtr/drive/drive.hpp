@@ -11,10 +11,15 @@
 // writes often. After a failure of the device the drive is closed, whoever opened it, and the
 // next call looks for the medium again.
 //
+// A medium that was away from an open drive, though it is the same one, may have been at a PC. So
+// nothing that was read or written before is used after that: the first call then throws was_away,
+// or no_medium while the place is empty, and has closed the drive. A program that tries once more
+// has the card as it is now. An append() that throws it may have added its bytes before.
+//
 // Every failure is thrown. The kinds go with the codes (drive::error, the volume's error, and
 // partition::error, each with a text for a person in what()):
 //  - io_failure: the device failed (io::raise_block_failure), the volume's `io` and
-//    `writes_lost`, and no_medium;
+//    `writes_lost`, no_medium and was_away;
 //  - state_conflict: nothing_known, no_such_partition, needs_repair, closed; the volume's
 //    not_found, exists, read_only;
 //  - malformed_data: lost_table, first_copy_damaged, changed; a damaged table or volume;
@@ -23,13 +28,17 @@
 // What the device throws in find_medium(), and out_of_space for a refused coroutine frame,
 // pass through. A drive that the call had opened is closed then, without a write.
 //
-// One call at a time: a second one while the first runs panics. A call cannot be canceled. The
-// path, the bytes and the memory that a call was given stay as they are until it returns.
+// Several coroutines may use one drive: a call that comes while another one runs waits for its
+// turn, in the order in which they came (turns.hpp), so nobody needs a lock. turn() is that wait
+// with a stop token. Once a call has begun it cannot be canceled. The path, the bytes and the
+// memory that a call was given stay as they are until it returns. What a program does with volume()
+// has no turn: no call may run meanwhile.
 //
-// Memory: while it is open, from alloc::pages: the file system's sectors and a page. A repair
-// takes its bitmap for as long as it runs. Without the memory a call throws, and has written
-// nothing. The memory goes back at the end, except after a device shut down: it may write to its
-// last buffers still (`closed`; usb/host.hpp), so they are never used again, nor given back.
+// Memory: while it is open, from alloc::pages: the file system's sectors and a page. A repair takes
+// its bitmap for as long as it runs, and a listing has its own. Without the memory a call throws,
+// and has written nothing. The memory goes back at the end, except after a device shut down: it may
+// write to its last buffers still (`closed`; usb/host.hpp), so they are never used again, nor given
+// back.
 //
 // The bodies are in detail/open_impl.hpp and detail/files_impl.hpp.
 #pragma once
@@ -42,10 +51,14 @@
 #include <utility>
 #include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
+#include <vtr/drive/clock.hpp> // IWYU pragma: export
 #include <vtr/drive/detail/cause.hpp>
+#include <vtr/drive/detail/medium.hpp>
 #include <vtr/drive/detail/page_memory.hpp>
 #include <vtr/drive/detail/window.hpp>
-#include <vtr/drive/error.hpp> // IWYU pragma: export
+#include <vtr/drive/error.hpp>   // IWYU pragma: export
+#include <vtr/drive/listing.hpp> // IWYU pragma: export
+#include <vtr/drive/turns.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/concepts.hpp>
@@ -58,11 +71,15 @@ struct options {
   // A file in the first directory that shows that a card is this program's. A volume on which
   // a write was broken off is repaired without a question when this file is there. **Its name is
   // all that tells whose the card is: take one that no other program gives a file.** Empty: a
-  // person has to say repair().
+  // person has to say repair(). So it is until the file is on the card, too: a program that uses
+  // other people's cards makes it as soon as one is put in, with `append(ours, "")`.
   std::string_view ours{};
   // The name of the partition, as the table has it (u"data"; a GPT, since an MBR has no names).
   // Empty: the only one that holds this file system.
   std::u16string_view partition{};
+  // For a drive with a clock: how far the place is ahead of UTC (60 in Paris in winter, -300 in
+  // New York), since the dates on a card are local.
+  std::int16_t minutes_east = 0;
 };
 
 // How open() mounts the volume.
@@ -70,9 +87,29 @@ struct open_options {
   bool read_only = false; // writes nothing, not even that the volume is in use
 };
 
-// `System` is the file system: fat/drive.hpp has one, and says what each member is.
-template <io::block_device D, class System>
+// What list() leaves out.
+struct list_options {
+  // The most entries that it gives. A card that comes from anywhere can have a hundred thousand in
+  // one directory; a screen has a few lines.
+  std::size_t at_most = SIZE_MAX;
+};
+
+// What look() found, for any_drive.
+struct volumes_there {
+  unsigned own = 0, other = 0; // volumes that could be meant, by their first block
+  unsigned damaged = 0;        // partitions for files whose first block is no volume's
+  std::uint64_t bytes = 0;     // the size of what a new volume would take
+};
+
+// `System` is the file system: fat/drive.hpp has one, and says what each member is. `Clock` gives
+// the dates of files, or is no_clock.
+template <io::block_device D, class System, class Clock = no_clock>
 class basic_drive {
+  static_assert(
+      detail::finds_medium<D> || detail::keeps_medium<D>,
+      "a drive has to know how this device finds a card that was put in: give the device "
+      "`vtr::task<vtr::io::result<void>> find_medium(vtr::io::cancel_token);`, or, when its "
+      "medium cannot be changed, `static constexpr bool medium_stays = true;`");
   using window_type = detail::window<D>;
   using volume_error = typename System::error;
   using cause = detail::cause<volume_error>;
@@ -84,12 +121,25 @@ public:
   using report_type = typename System::repair_report;
 
   // `device` outlives it. Nothing is asked of the device before the first call.
-  explicit basic_drive(D& device, options how = {}) noexcept : window_(device), how_(how) {}
+  explicit basic_drive(D& device, options how = {}) noexcept
+    requires std::same_as<Clock, no_clock>
+      : window_(device), ours_(how.ours), partition_(how.partition) {}
+  // `clock` outlives it. A file that a call makes or changes gets the time at which that call
+  // began. While the clock was never set (it is before 1980) dates stay as they are.
+  basic_drive(D& device, Clock& clock, options how = {}) noexcept
+    requires drive::clock<Clock>
+      : window_(device), ours_(how.ours), partition_(how.partition),
+        time_{&clock, how.minutes_east} {}
   basic_drive(const basic_drive&) = delete;
   basic_drive& operator=(const basic_drive&) = delete;
-  // As forget().
+  // As forget(). No call may run or wait, changed() included (it panics): the device outlives the
+  // drive, and the drive its calls.
   ~basic_drive() {
-    forget();
+    if (!turns_.idle())
+      vtr::panic("a drive was destroyed while a call on it runs or waits");
+    if constexpr (detail::tells_of_medium<D>)
+      seen_.must_not_wait();
+    drop();
     if (window_.may_hold_memory())
       memory_.leak();
   }
@@ -102,21 +152,70 @@ public:
   // It asks the device's find_medium() only when the device has no medium, or fails at the
   // first look: a medium that is there costs no request. Then it takes the volume on the whole
   // device, or the only partition that holds one; the start-up partition of a PC is not counted.
+  // Beside a partition that is meant for files and cannot be read, it takes one only with the
+  // options::ours file on it, or by options::partition; else it throws which_partition.
   // A volume on which a write was broken off is repaired if it is this program's
   // (options::ours); else it throws needs_repair, and nothing was written. A card on which the
   // first use of all was broken off can be left so: marked, and without the file.
+  //
+  // An open drive whose medium was away since the last call forgets what it had read of it, and
+  // the call goes on with the medium that is there, as on a closed drive: with this one, the same
+  // or another. Throws was_away when that would hide a loss: a medium that goes away in the middle
+  // of a call (what the call had to do may be on it, or not), after a use of volume(), and for a
+  // read() that is not at a file's beginning. And for a remove() and a keep(), also when the same
+  // medium is back: their name came from the one that was there, and on another the file of that
+  // name can be somebody else's. Then the drive is closed. On a closed drive a call takes the
+  // medium that it finds, whichever it is: nothing can be known of an exchange there.
   task<void> open(open_options how = {});
 
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
-  // user wrote since the last sync() may be lost. Does nothing on a closed drive.
+  // user wrote since the last sync() may be lost: was_away says that it is, and only after a use
+  // of volume(). Does nothing on a closed drive.
   task<void> close();
 
   // Ends the mount without a write, as when the card was pulled out; what was not synced is
   // lost. No call may be running (it panics). Does nothing on a closed drive.
   void forget() noexcept {
-    VTR_ASSERT(!busy_);
+    VTR_ASSERT(!turns_.taken());
     drop();
   }
+
+  // Waits until a card is put in, and tells each one once: the first may be in its place already,
+  // and the same one counts again when it was taken out. False when `stop` was requested. For one
+  // coroutine that greets cards; it has no turn, so others use the drive meanwhile:
+  //
+  //   while (co_await drive.changed(stop))
+  //     co_await greet(drive); // it catches what the calls throw
+  //
+  // It asks the card nothing: one that cannot be used is told too, and the calls say why. After
+  // one that failed it does not tell the same card again, but waits for the next.
+  //
+  // On a drive that is held open the next call lets go of the volume that went away and opens the
+  // drive anew, on the card that is there. What volume()'s user had not synced is lost with it.
+  //
+  // For a device that has medium_sign() (sd::card in a slot with a card detect, usb::stick);
+  // another one does not compile. Throws `invalid_argument` (no_card_detect) when only the board
+  // knows that the wire is missing.
+  task<bool> changed(io::cancel_token stop);
+
+  // For any_drive only. What is on the medium, of this file system and of `Other`, another
+  // `System`. look() closes the drive without a write, and throws what the device and the memory
+  // do.
+  template <class Other>
+  task<volumes_there> look();
+  [[nodiscard]] bool only_reads() const noexcept { return open_ && volume_.read_only(); }
+  // Whether the next call would go on with another medium than the one that the drive is open on.
+  // That call, with none between, does not ask the device again.
+  task<bool> would_go_on();
+
+  // Waits until no call runs, for a program that may have to stop meanwhile. Gives false when
+  // `stop` was requested first, at the latest when the call that runs then has ended.
+  //
+  //   if (co_await drive.turn(stop))
+  //     co_await drive.append(log, line); // it does not wait
+  //
+  // The turn is for the next call, with no other await before it.
+  [[nodiscard]] turns::awaiter turn(io::cancel_token stop) noexcept { return turns_.wait(stop); }
 
   [[nodiscard]] bool is_open() const noexcept { return open_; }
 
@@ -129,15 +228,36 @@ public:
   // when there was none since the last question.
   std::optional<report_type> last_repair() noexcept { return std::exchange(report_, std::nullopt); }
 
-  // **Erases** the volume that open() would take, and makes a new, empty one there. When there is
-  // none, the whole device is erased with all that is on it, partitions too; but not when two or
-  // more partitions fit, or none has the name in options::partition. A table that cannot be read
-  // counts as none: nobody knows its partitions. For a person who has said that the card may be
-  // erased. It leaves the options::ours file on the new volume, empty.
+  // **Erases** the volume that open() would take, and makes a new, empty one there. For a person
+  // who has said that the card may be erased. When there is no such volume, it takes the only
+  // partition whose type is one for files, whatever is in it, as another system's volume or what a
+  // cut has left. No other partition is written. It takes the whole device when that has a volume
+  // without a table, a table without a partition, or a first block that is blank, as a new card's.
+  // It leaves the options::ours file on the new volume, empty.
+  //
+  // It erases nothing when more than one partition could be meant (which_partition), when all are
+  // for something else (other_partitions), when the table of them is damaged or a part of it is
+  // gone (lost_table and the table's own errors), and when there is no table but something speaks
+  // for files (may_hold_files): a first block that it does not know, or a FAT, exFAT or NTFS volume
+  // at one of the places where first partitions begin. Then only erase_whole_disk() erases.
+  // **Not seen:** behind a first block that is blank, a partition of another system, as Linux's, or
+  // one that begins elsewhere.
   task<void> erase_and_format(typename System::format_options how = {});
 
+  // **Erases the whole device**, all partitions and what is in them, and makes one volume of it.
+  // For a person who has said just that; a card out of another computer often has a partition that
+  // erase_and_format() leaves. Refused with no_such_partition when options::partition has a name.
+  task<void> erase_whole_disk(typename System::format_options how = {});
+
+  // The space that is free, counted on the card: the first time after it is opened, a call reads
+  // the whole table of it, which takes a large card some tenths of a second. A card that was not
+  // unmounted may have more, which a repair finds. Writes nothing on a closed drive.
+  task<std::uint64_t> free_bytes();
+
   // --- files ---
-  // A path is as the volume takes it: "/logs/today.txt". No directory is made.
+  // A path is as the volume takes it: "/logs/today.txt". Only make_directory() makes one. A file
+  // that is marked read-only, as cameras protect a picture, is not changed and not removed: the
+  // calls throw the volume's read_only.
 
   // Adds `bytes` at the end of a file, which it makes if there is none. They are safe when it
   // returns. When it throws, the file has what it had, and perhaps some or all of `bytes`, or is
@@ -167,6 +287,39 @@ public:
                                                  std::span<std::byte> memory);
   task<std::optional<std::string_view>> load(std::string_view path, std::span<char> memory);
 
+  // Reads a part of a file, from its byte `at` on: as much as `memory` (not empty) has room for, or
+  // up to the file's end. Nothing at the end and behind it, and when there is no such file. For a
+  // file that is longer than the memory:
+  //
+  //   for (std::uint64_t at = 0; const auto part = co_await drive.read(film, at, memory);
+  //        at += part->size())
+  //     co_await show(*part);
+  //
+  // On a closed drive each part finds the card anew, and nothing is written; open() it first to
+  // read a long file. After a cut in a keep() it reads, as load() does, the whole file beside, and
+  // checks all of it for each part: too_long for one of more than 16 MiB.
+  task<std::optional<std::span<std::byte>>> read(std::string_view path, std::uint64_t at,
+                                                 std::span<std::byte> memory);
+  task<std::optional<std::string_view>> read(std::string_view path, std::uint64_t at,
+                                             std::span<char> memory);
+
+  // The files and directories in a directory ("/" is the first one), in any order; none when it is
+  // not there. The list is in memory of its own (listing.hpp). A file that a cut in a keep() left
+  // beside its name is in it under the name that it has. An entry whose name cannot be a part of a
+  // path (a "/" in it, a damaged one) is left out, and is_whole() is false. Writes nothing on a
+  // closed drive.
+  task<listing> list(std::string_view path, list_options how = {});
+
+  // Makes a directory, and those above it that are missing; does nothing when it is there. It is
+  // safe when it returns. After a power cut each of them is there and empty, or not there. Throws
+  // the volume's not_dir when a file has one of the names.
+  task<void> make_directory(std::string_view path);
+
+  // Removes a file, or a directory that is empty, and says whether there was one. That is safe when
+  // it returns; until then, and after a power cut in the middle, the file is there with all that it
+  // had, or it is gone. What a cut in a keep() left beside the file goes too.
+  task<bool> remove(std::string_view path);
+
   // Whether a volume is there with that file on it. False, too, for a disk that holds anything
   // else, or nothing; it throws when the device fails or no medium is in it. Reads only, on a
   // closed drive. To choose among sticks: usb/stick.hpp's `wanted`.
@@ -176,10 +329,15 @@ public:
   // forget(), or a call that throws a failure of the device. A call can mount it again after a
   // failed flush, or when the one before it had no memory: a file or a place in a directory
   // from before then says invalid_argument, and is to be opened anew.
+  //
+  // Over an sd::card, once a request of the volume has failed, all of them do until the next call
+  // of the drive, which looks whether the card was away: `co_await drive.open()` will do. When it
+  // was, a call throws was_away, since what was not synced is lost; open() opens the drive anew.
   // Throws: `state_conflict` (closed) when the drive is not open.
   [[nodiscard]] volume_type& volume() {
     if (!open_)
       detail::raise_by_code(error::closed);
+    lent_ = true;
     return volume_;
   }
 
@@ -187,20 +345,27 @@ protected:
   volume_type volume_; // mounted on window_ while open_
 
 private:
-  // One public call. Left by an exception, it closes what it had opened.
+  // One public call, which begins with `co_await turns_.wait();`. Left by an exception, it closes
+  // what it had opened.
   class call {
   public:
     explicit call(basic_drive& of) noexcept : of_(&of) {
-      VTR_ASSERT(!of.busy_);
-      of.busy_ = true;
-      of.window_.forget_failure();
+      of.turns_.take();
+      of.window_.stop_at_failure(false);
+      if (!of.open_) // else same_medium() has to know of it
+        of.window_.forget_failure();
+      of.time_.tell(of.volume_);
     }
     call(const call&) = delete;
     call& operator=(const call&) = delete;
     ~call() {
-      of_->busy_ = false;
       if (opened && !done)
         of_->drop();
+      // Such a device goes on by itself with a medium that was away. What volume()'s user has in
+      // memory must not get to it, so after a failure nothing does until a call has looked.
+      if constexpr (detail::counts_medium<D>)
+        of_->window_.stop_at_failure(true);
+      of_->turns_.leave();
     }
     bool opened = false; // the drive was closed before
     bool done = false;   // nothing is left to clean up
@@ -220,6 +385,8 @@ private:
   static constexpr unsigned most_beside = 8;
   static constexpr std::size_t page_bytes = 4096;         // where alloc::pages' memory begins
   static constexpr std::uint32_t most_at_once = 1u << 30; // of bytes in one lease
+  // The longest file beside a name that read() checks: one that a stranger made costs no more.
+  static constexpr std::size_t most_checked = std::size_t{16} << 20;
 
   // open_impl.hpp
   void drop() noexcept;
@@ -236,25 +403,45 @@ private:
   static bool says_other_contents(cause c) noexcept;
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
-  [[gnu::noinline]] task<cause> begin(call& now, bool read_only);
+  //
+  // begin(): `goes_on` for a call that belongs to the medium that was open, by the calls before it
+  // or by a name that may be of it: it is not to go on with another one.
+  [[gnu::noinline]] task<cause> begin(call& now, bool read_only, bool goes_on = false);
+  [[gnu::noinline]] task<cause> open_next();
+  [[gnu::noinline]] task<cause> same_medium();
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
   [[gnu::noinline]] task<cause> open_volume(bool read_only, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
   [[gnu::noinline]] task<cause> settle();
-  [[gnu::noinline]] task<cause> find_volume();
+  template <class Other = void>
+  [[gnu::noinline]] task<cause> find_volume(volumes_there* out_there = nullptr);
+  [[gnu::noinline]] task<cause> is_shown_ours();
   [[gnu::noinline]] task<cause> find_medium();
-  [[gnu::noinline]] task<step_result<bool>> begins_volume(const partition::partition_info& part);
+  bool may_be_meant(const partition::partition_info& part) const noexcept;
+  [[gnu::noinline]] task<cause> read_first_block(std::uint64_t at);
+  std::span<const std::byte> first_block() const noexcept {
+    return sectors().first(window_.geometry().block_size);
+  }
+  template <class Other>
+  [[gnu::noinline]] task<cause> count_volumes(const partition::table<>& found,
+                                              volumes_there& out_there);
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
-  [[gnu::noinline]] task<cause> format_volume(typename System::format_options how);
+  [[gnu::noinline]] task<cause> find_room();
+  [[gnu::noinline]] task<cause> is_free();
+  [[gnu::noinline]] task<cause> format_volume(typename System::format_options how, bool whole);
 
   // files_impl.hpp
   [[gnu::noinline]] task<cause> sync_first();
-  [[gnu::noinline]] task<cause> append_to(std::string_view path, std::span<const std::byte> bytes);
+  // Makes one change safe: `once()` gives the task of one try, which goes on from what the tries
+  // before it have left on the volume.
+  template <class Once>
+  [[gnu::noinline]] task<cause> change(Once once);
   [[gnu::noinline]] task<cause> append_once(std::string_view path, std::span<const std::byte> bytes,
                                             std::optional<std::uint64_t>& old_size);
-  [[gnu::noinline]] task<cause> keep_as(std::string_view path, std::span<const std::byte> bytes);
+  [[gnu::noinline]] task<cause> make_directory_once(std::string_view path);
+  [[gnu::noinline]] task<cause> remove_once(std::string_view path, bool& out_there);
   [[gnu::noinline]] task<cause> replace(std::string_view path, std::span<const std::byte> bytes,
                                         std::uint32_t checksum);
   [[gnu::noinline]] task<cause> tidy(std::string_view path, bool& there);
@@ -269,7 +456,20 @@ private:
   [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
   [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>
   load_from(std::string_view path, std::span<std::byte> memory);
-  [[gnu::noinline]] task<step_result<std::optional<std::uint64_t>>> size_of(std::string_view path);
+  [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>
+  read_from(std::string_view path, std::uint64_t at, std::span<std::byte> memory);
+  [[gnu::noinline]] task<step_result<std::size_t>>
+  read_bytes(typename System::file& file, std::uint64_t at, std::span<std::byte> memory);
+  // Where the bytes of the file at `path` are: there, or in a whole file beside it of `most` bytes
+  // at most; empty when there is none.
+  [[gnu::noinline]] task<step_result<std::string_view>> whole_file(std::string_view path,
+                                                                   std::size_t most);
+  [[gnu::noinline]] task<cause> list_into(std::string_view path, std::size_t at_most, listing& out);
+  [[gnu::noinline]] task<step_result<std::optional<typename System::file>>>
+  open_directory(std::string_view path);
+  [[gnu::noinline]] task<step_result<std::uint64_t>> count_free();
+  [[gnu::noinline]] task<step_result<std::optional<std::uint64_t>>>
+  size_of(std::string_view path, bool* out_protected = nullptr);
   [[gnu::noinline]] task<step_result<bool>> is_there(std::string_view path);
   [[gnu::noinline]] task<step_result<std::optional<std::uint32_t>>>
   find_beside(std::string_view path, unsigned number);
@@ -278,11 +478,18 @@ private:
   std::string_view name_beside(std::string_view path, std::uint32_t checksum) const noexcept;
 
   window_type window_;
-  options how_;
+  turns turns_;
+  std::string_view ours_;         // options::ours
+  std::u16string_view partition_; // options::partition
+  [[no_unique_address]] detail::dated_by<Clock> time_;
+  [[no_unique_address]] detail::medium_seen<D> seen_;
   detail::page_memory memory_; // while open, or while the device may write to it
   std::optional<report_type> report_;
   bool open_ = false;
-  bool busy_ = false; // a call runs
+  bool lent_ = false;  // volume() was called since the drive was opened
+  bool asked_ = false; // would_go_on() has found the medium in its place, and no call ran since
+  // find_volume() took a volume, and another partition may hold one whose first block is damaged.
+  bool beside_damaged_ = false;
   // A call that changes files did not come to its end, for a refused frame: on a drive that
   // stays open, clusters may be lost, or a file have two names, until settle() has run.
   bool broken_off_ = false;

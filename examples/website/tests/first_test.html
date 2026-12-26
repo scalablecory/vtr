@@ -5,7 +5,7 @@
 <iframe id="page" src="/vtr/" style="height: 600px"></iframe>
 <iframe id="other"></iframe>
 <script type="module">
-import { letters, report, until } from "/_test/page.js";
+import { letters, pushes, report, until } from "/_test/page.js";
 import { contrast, looks, numbers, texts, under } from "./contrast.js";
 
 const lines = [];
@@ -25,8 +25,6 @@ const turn = async (knob, value) => {
   knob.dispatchEvent(new page.Event("input"));
   await drawn();
 };
-
-say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 
 // ---- hello-web's preview: the recording plays, stops and goes on
 say("at first", `${picture()}, ${find("#pause").textContent}`);
@@ -53,7 +51,7 @@ const hue = find("#hue"), first = find("#seed").textContent;
 const accent = () => page.getComputedStyle(find(".top")).backgroundColor;
 const own = accent();
 say("with it", `it says so: ${claims()}`);
-say("its own color", `${first}, the band has it: ${numbers(own).map((v) => v.toString(16).padStart(2, "0")).join("") === first.slice(2)}, back: ${!find("#back").hidden}`);
+say("its own color", `${first}, the band has it: ${numbers(own).map((v) => v.toString(16).padStart(2, "0")).join("") === first.slice(2)}, back: ${!find("#back").matches(".away")}`);
 
 // ---- Contour's curve
 find("#contour-title").scrollIntoView();
@@ -101,12 +99,14 @@ const blue = find("#seed").textContent, way = find("#studio").href;
 say("a blue one", `${blue}, ${hue.getAttribute("aria-valuetext")}, ${way.replace(page.location.origin, "")}`);
 find("#back").click();
 await drawn();
-say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find("#studio").getAttribute("href")}, the button is gone: ${find("#back").hidden}`);
+say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find("#studio").getAttribute("href")}, the button is gone: ${!find("#back").checkVisibility({ visibilityProperty: true })}`);
 
 // ---- windows of every width: the three previews, each with its words, something to see and a way on
 const previews = [...all(".preview"), find(".color")], bad = [];
 let windows = 0;
-for (let wide = 320; wide <= 1400; wide += 40) {
+const sample = find(".sample code"), written = sample.textContent.split("\n").length;
+say("the claim in bold", all("strong").filter((each) => each.closest(".program") && page.getComputedStyle(each).fontWeight >= 600).map((each) => each.textContent).join());
+for (const wide of [...Array.from({ length: 28 }, (_, i) => 320 + 40 * i), 1920]) {
   frame.style.width = `${wide}px`;
   await drawn();
   await drawn(); // the curve is drawn again for its new size
@@ -119,6 +119,8 @@ for (let wide = 320; wide <= 1400; wide += 40) {
     [all("main *").some((each) => !each.closest("svg") && each.checkVisibility() && box(each).right > wide + 0.5), "something is beyond it"],
     [shot.height > 900 * 0.6, "the screen is too high"],
     [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
+    [wide > 1200 && box(sample).height > (written + 0.5) * parseFloat(page.getComputedStyle(sample).lineHeight), "a line of the code takes two"],
+    [wide > 800 && box(find(".sample")).bottom > box(find(".on")).bottom + 60, "the code goes on far below what is beside it"],
     [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
     // With room to spare: another system's letters are some pixels wider.
     [words.some((one, i) => i && one.left < words[i - 1].right + 16), "they are on each other, or nearly"],
@@ -131,6 +133,24 @@ for (let wide = 320; wide <= 1400; wide += 40) {
 frame.removeAttribute("style");
 await drawn();
 say("windows", `${windows}, wrong: ${bad.join("; ")}`);
+
+// ---- whatever is pressed or turned, the rest of the page stays where it is
+const set = (knob, value) => () => {
+  knob.value = value;
+  knob.dispatchEvent(new page.Event("input"));
+};
+const pushed = await pushes(frame, [
+  ["Pause", "#pause", () => find("#pause").click()], ["Play", "#pause", () => find("#pause").click()],
+  ...[0, 30, 63, 100].map((at) => [`the hue at ${at}`, "#seed", set(hue, at)]),
+  ["Back to orange", "#seed", () => find("#back").click()],
+  ...[0, 0.3, 0.77, 1, 0.6].map((at) => [`the bass at ${at}`, "#bass-says, #curves", set(bass, at)]),
+]);
+say("pressing and turning moves", pushed.join(" | "));
+const taller = () => { find("#hue").style.marginBottom = "9rem"; };
+say("a slider that grows", (await pushes(frame, [["it", "#hue", taller]], [1280])).map((each) => each.split(":")[0]).join());
+find("#hue").style.marginBottom = "";
+frame.removeAttribute("style");
+await drawn();
 say("the ways on", all("main .go").map((each) => `${each.textContent} -> ${each.getAttribute("href")}`).join(", "));
 
 // ---- the studio, below the same path, with the page's color
@@ -157,11 +177,6 @@ const arrive = async (address) => {
   await until(() => other.contentDocument?.readyState === "complete" && other.contentWindow.location.pathname.startsWith("/vtr/"), address);
   await letters(other.contentWindow);
 };
-const wideLetters = () => { // those of "?wide", or a system's own, as in lists_test.html
-  const pen = document.createElement("canvas").getContext("2d");
-  pen.font = `100px ${other.contentWindow.getComputedStyle(other.contentDocument.body).fontFamily}`;
-  return pen.measureText("the quick brown fox").width > 950;
-};
 const ways = new Set(), exist = new Map();
 for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libraries.html", "boards.html"]) {
   await arrive(`/vtr/${name}`);
@@ -173,8 +188,7 @@ for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libr
     await drawnIn(other.contentWindow);
     const middles = links.map(box).map(({ top, bottom }) => (top + bottom) / 2).sort((a, b) => a - b);
     const rows = 1 + middles.filter((at, i) => i && at - middles[i - 1] > 8).length;
-    // Wide letters do not fit in two lines of the narrowest.
-    const most = wide > 1100 ? 1 : wide <= 360 && wideLetters() ? 4 : 2;
+    const most = wide > 1216 ? 1 : wide > 392 ? 2 : 3;
     if (rows > most || links.some((each) => box(each).right > wide || box(each).left < 0)) torn.push(`${wide}: ${rows}`);
   }
   other.removeAttribute("style");

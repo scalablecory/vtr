@@ -10,12 +10,17 @@
   grid-template: "words shot" auto "rest shot" 1fr / minmax(0, 5fr) minmax(0, 6fr);
   gap: 0 clamp(1.5rem, 4vw, 4rem);
 }
+.program { grid-template: "words words" auto "code shot" auto "code on" 1fr / minmax(0, 5fr) minmax(0, 6fr); }
+.program .words p { max-width: 56rem; }
+.program pre { grid-area: code; display: grid; align-content: center; }
+.on { grid-area: on; }
 .words { grid-area: words; }
 .rest { grid-area: rest; }
 .rest > :last-child { margin-bottom: 0; }
 .preview figure { grid-area: shot; min-width: 0; }
 .preview .words p, .running { font-size: 1.1875rem; line-height: 1.5; }
-.preview pre { padding: 0.8rem 1rem; margin-bottom: 1.25rem; background: var(--raised); border: 1px solid var(--border); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; }
+.program pre, .on { margin: 0; }
+.preview pre { padding: 0.8rem 1rem; background: var(--raised); border: 1px solid var(--border); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; }
 .preview pre code { font-size: inherit; }
 .preview pre i { font-style: normal; color: var(--text-soft); }
 .go { display: inline-block; background: var(--accent); color: var(--on-accent); padding: 0.7rem 1.4rem; font-weight: 600; text-decoration: none; }
@@ -51,11 +56,12 @@
 }
 .color :focus-visible { outline-color: var(--on-accent); }
 .color .go { background: var(--on-accent); color: var(--accent); }
-.try label { font-weight: 600; }
+.turn { display: flex; justify-content: space-between; align-items: baseline; }
+.turn label { font-weight: 600; }
 .try pre { background: var(--raised); color: var(--text); padding: 1rem; margin-block: 1.25rem; white-space: pre-wrap; }
 .try b { background: var(--accent-tint); font-weight: 600; }
-#back { background: none; border: 0; padding: 0.7rem; text-decoration: underline; }
-#hue { height: 3rem; margin: 0.5rem 0 0; background: var(--track, var(--accent-tint)); border: 3px solid var(--on-accent); }
+#back { background: none; border: 0; padding: 0.5rem 0 0.5rem 1rem; text-decoration: underline; }
+#hue { height: 3rem; margin: 0; background: var(--track, var(--accent-tint)); border: 3px solid var(--on-accent); }
 #hue::-webkit-slider-thumb { width: 1.2rem; height: 3.8rem; border: 3px solid var(--on-accent); }
 #hue::-moz-range-thumb { width: 0.9rem; height: 3.4rem; border: 3px solid var(--on-accent); }
 .strips { max-width: 38rem; margin-bottom: 1.25rem; font-size: 0.875rem; } /* a figure in the text */
@@ -69,14 +75,18 @@
 .note :is(p, li) { font-size: 1.125rem; max-width: none; }
 .note p:last-child { margin: 0; }
 
+@media (min-width: 78rem) { .program pre { font-size: 0.875rem; line-height: 1.6; } }
+@media (min-width: 88rem) { .program pre { font-size: 1rem; } }
 @media (max-width: 62rem) {
   /* One column, in which the slider comes before the words that explain it. */
   .color { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .color-words, .try { display: contents; }
   .color h2, .running { order: -2; }
-  .try label, #hue { order: -1; }
+  .turn, #hue { order: -1; }
   #hue { margin-bottom: 1.75rem; }
 }
 @media (max-width: 48rem) {
   .preview { grid-template: "words" auto "shot" auto "rest" auto / minmax(0, 1fr); row-gap: 1rem; }
+  .program { grid-template: "words" auto "shot" auto "code" auto "on" auto / minmax(0, 1fr); }
+  .program pre { padding-inline: 0.7rem; font-size: 0.7rem; }
 }

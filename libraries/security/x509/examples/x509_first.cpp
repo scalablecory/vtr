@@ -6,6 +6,7 @@
 #include <print>
 #include <sstream>
 #include <string_view>
+#include <vtr/core/output.hpp>
 #include <vtr/x509/pem.hpp>
 
 namespace x509 = vtr::x509;
@@ -41,9 +42,5 @@ int main(int argc, char** argv) {
                  good ? "still good" : "NOT GOOD");
     all_good = all_good && good;
   }
-  if (std::fflush(stdout) != 0) { // a full disk, behind a > on the command line
-    std::println(stderr, "the answer cannot be written");
-    return 2;
-  }
-  return all_good ? 0 : 1;
+  return vtr::end_of_output(all_good ? 0 : 1, 2);
 }

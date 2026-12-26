@@ -20,11 +20,13 @@ Header-only and freestanding; nothing allocates but a throw, in the C++ runtime.
 - Physical, bus and DMA addresses as types that do not convert into one another.
 - A printf subset for consoles without a C library, and a test for overlapping memory.
 - The CRC-32 of zlib, gzip and GPT, against accidents and not against people.
+- `return vtr::end_of_output(0);` as the last line of a program that prints: output that a
+  full disk did not take is a failure with a reason. Hosted only.
 
-API: `vtr/core/failure.hpp`, `vtr/core/panic.hpp`, `vtr/core/endian.hpp`,
-`vtr/core/intrusive.hpp`, `vtr/core/address.hpp`, `vtr/core/printf.hpp`,
-`vtr/core/memory.hpp`, `vtr/core/bytes.hpp`, `vtr/core/crc32.hpp`. Each header's comments
-are the reference.
+API: `vtr/core/output.hpp`, `vtr/core/failure.hpp`, `vtr/core/panic.hpp`,
+`vtr/core/endian.hpp`, `vtr/core/intrusive.hpp`, `vtr/core/address.hpp`,
+`vtr/core/printf.hpp`, `vtr/core/memory.hpp`, `vtr/core/bytes.hpp`, `vtr/core/crc32.hpp`.
+Each header's comments are the reference.
 
 Examples: `examples/core_example.cpp` (the size of a PNG picture),
 `examples/core_codes.cpp` (errors with names of their own), `examples/core_sessions.cpp`
@@ -58,10 +60,16 @@ Footprint gate: `core_footprint`.
   span (checked).
 - `include/vtr/core/crc32.hpp`: `crc32`, and the same in pieces: `crc32_init`,
   `crc32_update`, `crc32_final`.
+- `include/vtr/core/upcase.hpp`: `upcase`, the capital of a UTF-16 unit by the table that
+  exFAT recommends and Windows has, for names of files (714 bytes).
+- `include/vtr/core/utf16.hpp`: `utf16_reader`, a UTF-8 text read as UTF-16 a unit at a
+  time, and `utf16_size`.
 - `include/vtr/core/bytes.hpp`: `from_be`, `from_le`, `to_be` and `to_le` between an
   integer and an array of its bytes, or a span of fixed length (decision 0243).
 - `include/vtr/core/printf.hpp`: `vprintf_to`, the machine consoles' printf subset over
   any char sink, and `buffer_sink`; its tests are `x86_64_console_test`.
+- `include/vtr/core/output.hpp`: `end_of_output`, what `main` returns when all that it
+  printed was written, and when not. In an image the header declares nothing.
 - `include/vtr/core/address.hpp`: `phys_addr`, `bus_addr`, `dma_addr`, `checked_end`, and
   `address_window<From, To>`, the one way from one address space to another.
 - `examples/png_size.hpp`: the picture reader that two of the examples share.
@@ -112,6 +120,11 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 - **A Windows program can hang in a panic.** A console that is stuck (its user selects
   text, or nobody reads it) never takes the message, and the process does not end. A
   program with `log-windows`'s console output does not.
+- **`end_of_output` sees only what reaches the system through `stdout`.** A network drive
+  may take every byte and fail when the file is closed. A program whose reader has gone
+  (`| head`) is ended by SIGPIPE on Linux before it gets there. After
+  `std::ios::sync_with_stdio(false)`, `std::cout` has a buffer of its own: flush it first
+  and look at its state.
 - **Intrusive elements must be unlinked before destruction.** A list or a queue asserts
   that it is empty when destroyed, but an element destroyed while linked is not detected.
   `auto_unlink_hook` takes it out of a list; a queue has no such hook.
@@ -127,7 +140,9 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 ## Verification
 
 - `tests/core_test.cpp`: the lists and the queue, byte order, the address types and their
-  windows, `memory_overlaps`, `crc32`, and that a misused list panics.
+  windows, `memory_overlaps`, `crc32`, `upcase` against the checksum in exFAT's
+  specification, UTF-8 read as UTF-16 and where it is malformed, and that a misused list
+  panics.
 - `tests/core_intrusive_test.cpp`: elements copied, assigned, destroyed and taken out in a
   loop.
 - `tests/core_failure_test.cpp`: each kind thrown and caught, its code, domain, detail and
@@ -135,6 +150,9 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
   compile.
 - `tests/core_bytes_test.cpp` and `tests/core_bytes_refused.cpp`: numbers of bytes and
   back, in each size and order, and what does not compile.
+- `tests/core_output_test.cpp`: `end_of_output` with a full disk, a reader that has gone,
+  no buffer, and a failure in the middle; `tests/core_output_refused.cpp`: an image has
+  none.
 - `core_raise_footprint`: `raise` is no larger than the throw in it, at each preset's
   flags.
 - The examples' output, compared line for line.

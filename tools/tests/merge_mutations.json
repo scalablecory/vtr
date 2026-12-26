@@ -77,5 +77,7 @@
   {"file": "tools/merge_cost.py", "from": "        if build + tests > OVER:", "to": "        if False:", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "A run over 5 minutes is named."},
   {"file": "tools/merge_cost.py", "from": "        self.costs.update(here)", "to": "        pass", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "This preset's own time of a test wins."},
   {"file": "tools/merge_cost.py", "from": "                self.costs[name] = max(secs, self.costs.get(name, 0))", "to": "                pass", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "A test new to this preset costs what another took."},
+  {"file": "tools/merge_cost.py", "from": "    tree.costs = {**there, **tree.costs}", "to": "    tree.costs = {**tree.costs, **there}", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "A checkout's own time of a test counts before another's."},
+  {"file": "tools/merge_cost.py", "from": "    tree.costs = {**there, **tree.costs}", "to": "    del there", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "A new worktree takes the times from the others."},
   {"file": "tools/merge_cost.py", "from": "        if cost.ninja_commands(self.bdir, ['build.ninja']):", "to": "        if False:", "cmd": "python3 tools/tests/test_merge_cost.py", "why": "An old manifest lists no step, which is not an estimate of none."}
 ]

@@ -50,6 +50,10 @@ to 4). This file is how tests are written here.
 
 ## Cases
 
+- When a test takes another's place, the old one's mutation entries run on the new one
+  before the old one goes.
+- A test that fails once with no mutant in it is explained before the next commit, "under
+  load" being no explanation; a hang is explained by a dump of its threads.
 - A case with a hostile input breaks one rule only; run the mutant of the check it aims
   at when the case is written.
 - A case in which a peer's fault costs a resource (a reset or refused stream included)

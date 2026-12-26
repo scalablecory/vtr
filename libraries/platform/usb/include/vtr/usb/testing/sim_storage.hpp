@@ -37,6 +37,7 @@ struct storage_options {
   std::uint64_t blocks = 4096;
   std::uint8_t units = 1;
   std::uint8_t device_type = 0; // of INQUIRY
+  bool removable = true;        // the same: it says that its medium can be taken out
 };
 
 // What is wrong with a command's status.
@@ -346,7 +347,7 @@ private:
 
   bytes inquiry_data() const {
     bytes b;
-    put(b, {o_.device_type, 0x80, 5, 2, 31, 0, 0, 0});
+    put(b, {o_.device_type, static_cast<std::uint8_t>(o_.removable ? 0x80 : 0), 5, 2, 31, 0, 0, 0});
     for (const char c : std::string_view("VTR     simulated stick 1.0 "))
       b.push_back(static_cast<std::byte>(c));
     return b;

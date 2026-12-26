@@ -18,6 +18,7 @@ the libraries:
   480 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  links alone in a line: none
   with keys: found and opened: arena true, its program: true, without a ring that is seen: none
   a screen reader gets: searchbox "Find one", checkbox "only polished ones (N)", status ""
 the boards:
@@ -33,3 +34,4 @@ the boards:
   480 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   390 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
   320 wide: no wider than the window: true, beyond it: none, the way to the pages in few lines: true
+  links alone in a line: none

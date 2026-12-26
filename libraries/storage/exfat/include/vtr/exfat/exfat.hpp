@@ -129,8 +129,32 @@ struct slot_pos {
   std::uint32_t offset = 0;
 };
 
-// A file or directory as found or listed: its file entry set.
-struct entry_info {
+// Where the entries of a set are, the file entry first. They follow one another in the directory,
+// so three sectors hold the longest set.
+class set_places {
+public:
+  constexpr slot_pos operator[](std::size_t entry) const noexcept {
+    const std::uint32_t at = first_ + 32 * static_cast<std::uint32_t>(entry);
+    return {sectors_[at >> shift_], at & ((1u << shift_) - 1)};
+  }
+  // Says where entry `entry` is, the one behind the last one said or 0, in a sector of
+  // 1 << `sector_shift` bytes.
+  constexpr void put(std::size_t entry, slot_pos at, std::uint32_t sector_shift) noexcept {
+    if (entry == 0) {
+      first_ = static_cast<std::uint16_t>(at.offset);
+      shift_ = static_cast<std::uint8_t>(sector_shift);
+    }
+    sectors_[(first_ + 32 * entry) >> shift_] = at.lba;
+  }
+
+private:
+  std::array<std::uint64_t, 3> sectors_{};
+  std::uint16_t first_ = 0; // the first entry's offset in the first of them
+  std::uint8_t shift_ = 9;
+};
+
+// A file or directory as its entry set says, all but the name.
+struct entry_record {
   std::uint16_t attributes = 0;
   std::uint32_t first_cluster = 0;
   std::uint64_t size = 0;  // DataLength
@@ -138,12 +162,16 @@ struct entry_info {
   bool contiguous = false; // NoFatChain
   bool hash_ok = true;     // NameHash matches the up-cased name (a hint; lookups compare names)
   std::uint32_t create_time = 0, modify_time = 0;
+  set_places slots;
+  std::uint8_t slot_count = 0;
+  [[nodiscard]] bool is_dir() const noexcept { return attributes & attr::directory; }
+};
+
+// A file or directory as found or listed.
+struct entry_info : entry_record {
   std::array<char, max_name_bytes> name{}; // UTF-8
   std::size_t name_size = 0;
-  std::array<slot_pos, max_set_entries> slots{}; // the set's entries, the file entry first
-  std::uint8_t slot_count = 0;
   [[nodiscard]] std::string_view name_view() const noexcept { return {name.data(), name_size}; }
-  [[nodiscard]] bool is_dir() const noexcept { return attributes & attr::directory; }
 };
 
 // A file or directory to read, write or list.
@@ -157,7 +185,7 @@ struct file {
   bool system = false;  // the bitmap or the up-case table (no entry set)
   bool writable = true; // open_mode::write, and the entry has no attr::read_only
   std::uint32_t create_time = 0;
-  std::array<slot_pos, max_set_entries> slots{};
+  set_places slots;
   std::uint8_t slot_count = 0;
   std::uint16_t mount = 0; // which mount of its volume it belongs to: no other takes it
   // The cluster at `cached_index` of a chain (0 if none yet): sequential access walks on.
@@ -259,7 +287,15 @@ public:
   // write it again: every change and sync() fail with writes_lost until a new mount.
   [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
+  // The free space, counted: each call reads the whole allocation bitmap, a bit for each cluster
+  // (128 KiB on a card of 32 GB with clusters of 32 KiB), and changes nothing. `memory`, of two
+  // sectors or more and aligned as the cache, is used until the call ends and takes many sectors
+  // a request; without it they come one by one through the cache.
+  [[gnu::noinline]] task<result<std::uint64_t>> free_bytes(std::span<std::byte> memory = {});
   [[nodiscard]] const upcase_map& upcase() const noexcept { return up_; }
+  // The capital of a UTF-16 unit, by the volume's own table: two names with the same capitals are
+  // one name here.
+  [[nodiscard]] char16_t capital(char16_t unit) const noexcept { return up_.up(unit); }
   // The volume label (UTF-8), empty if none.
   [[nodiscard]] std::string_view label() const noexcept { return {label_.data(), label_size_}; }
   // The time written into entries from now on, also over a mount (mount_options::time).
@@ -357,7 +393,14 @@ public:
   // The next file or directory (the root's bitmap, up-case and label entries skipped, and
   // entry sets whose checksum or structure is wrong, which dir_cursor::damaged counts), or
   // not_found at the end.
-  task<result<entry_info>> next(dir_cursor& c);
+  task<result<entry_info>> next(dir_cursor& c) {
+    entry_info entry;
+    if (auto r = co_await next(c, entry); !r)
+      co_return std::unexpected(r.error());
+    co_return entry;
+  }
+  // The same into an object of the caller's, which one entry after the other can use.
+  task<result<void>> next(dir_cursor& cursor, entry_info& out);
 
   // --- files -------------------------------------------------------------------------------------
   // Appends up to lease.tailroom() bytes of `f` from `offset` to the lease; the count (0
@@ -510,7 +553,7 @@ private:
   // stays without a chain), else any free one (a contiguous file becomes a FAT chain).
   // New clusters are zeroed when asked (their sectors then go out with the data, before
   // the bitmap names them). On failure the clusters this call took are given back.
-  task<result<void>> grow(file& f, std::uint32_t need, bool zero);
+  [[gnu::noinline]] task<result<void>> grow(file& f, std::uint32_t need, bool zero);
   task<result<void>> extend(file& f, std::uint32_t need, bool zero);
 
   // Links the taken cluster `c` after `f`'s last and counts it.
@@ -545,31 +588,30 @@ private:
     std::uint32_t create_time = 0, modify_time = 0;
   };
 
-  file to_file(const entry_info& e) const noexcept;
+  file to_file(const entry_record& e) const noexcept;
 
   // Brings every sector of the set at `slots` into the cache and copies its bytes.
-  task<result<void>> gather(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t count,
-                            set_bytes& buf);
+  task<result<void>> gather(const set_places& slots, std::uint8_t count, set_bytes& buf);
   // Writes entries [from, to) of `buf` to their slots in the cache: all, or, when it fails or a
   // frame is refused, none.
-  task<result<void>> put_entries(const std::array<slot_pos, max_set_entries>& slots,
-                                 std::uint8_t from, std::uint8_t to, const set_bytes& buf);
+  task<result<void>> put_entries(const set_places& slots, std::uint8_t from, std::uint8_t to,
+                                 const set_bytes& buf);
   // The first sector of the slots [from, to) that is not cached; 0 with all of them there.
-  std::uint64_t not_cached(const std::array<slot_pos, max_set_entries>& slots, std::uint8_t from,
-                           std::uint8_t to) noexcept;
+  std::uint64_t not_cached(const set_places& slots, std::uint8_t from, std::uint8_t to) noexcept;
 
-  void fill_stream(std::byte* st, const file& f) const noexcept;
+  // Puts the sizes, the first cluster and NoFatChain of `from` (a file or an entry_record) into a
+  // stream entry.
+  template <class From>
+  static void fill_stream(std::byte* stream, const From& from) noexcept;
 
   // Writes a file's sizes, first cluster, NoFatChain, attributes and modify time into its
   // set (the file and stream entries; the checksum covers the whole set).
-  task<result<void>> update_entry(file& f);
+  [[gnu::noinline]] task<result<void>> update_entry(file& f);
 
   // Marks every entry of the set at `slots` not in use, in the cache: all of them or none.
-  task<result<void>> delete_set(const std::array<slot_pos, max_set_entries>& slots,
-                                std::uint8_t count);
+  task<result<void>> delete_set(const set_places& slots, std::uint8_t count);
   // The same for a set whose sectors are all cached.
-  void clear_in_use(const std::array<slot_pos, max_set_entries>& slots,
-                    std::uint8_t count) noexcept;
+  void clear_in_use(const set_places& slots, std::uint8_t count) noexcept;
 
   // A second set for a file that has one, just put in the cache. Until drop_first() has succeeded,
   // leaving its scope (an error, a refused frame) takes it back while it is in the cache alone.
@@ -578,14 +620,13 @@ private:
   // lengths, which a repair cannot tell apart.
   struct second_set {
     volume* of; // null: settled
-    const std::array<slot_pos, max_set_entries>& slots;
+    const set_places& slots;
     std::uint8_t count;
     bool tried = false; // a sync began to write it
     ~second_set();
   };
   // Makes `second` durable (a sync), deletes the set at `slots`, and syncs again.
-  task<result<void>> drop_first(const std::array<slot_pos, max_set_entries>& slots,
-                                std::uint8_t count, second_set& second);
+  task<result<void>> drop_first(const set_places& slots, std::uint8_t count, second_set& second);
 
   // The next entry of the directory from the cache: ok (`p` set, the cursor moved on); eoc
   // (the end of the directory's clusters); miss (the FAT sector `miss`; the cursor did not
@@ -594,13 +635,16 @@ private:
 
   // A directory scan's state between entries: the set being assembled.
   struct scan_state {
-    entry_info e;
+    explicit scan_state(entry_record& into, std::string_view name = {}) noexcept
+        : e(into), wanted(name), wanted_units(utf16_size(name)) {}
+    entry_record& e; // the caller's, so that no step copies it
     set_bytes buf{};
-    name16 units;
     std::uint8_t count = 0, total = 0, broken_n = 0;
-    // For a lookup: only a set of this name (up-cased) is returned. The others are dropped at
-    // the first entry that differs, unchecked, so what is counted below is not complete.
-    const name16* wanted = nullptr;
+    // For a lookup: only a set of this name (in any spelling) is returned. The others are dropped
+    // at the first entry that differs, unchecked, so what is counted below is not complete.
+    std::string_view wanted;
+    std::size_t wanted_units;
+    utf16_reader spelled{{}}; // what of `wanted` the entries of this set have not been held against
     // For a lookup: a whole set of the wanted name was met that finish_set() refused.
     bool wanted_broken = false;
     std::uint8_t benign_left = 0;            // secondaries left in a benign primary's set (6.3.2)
@@ -618,13 +662,15 @@ private:
     bool orphan() noexcept { return benign_left != 0 ? (--benign_left, false) : (++orphans, true); }
   };
 
-  // The set in s.buf (s.total entries): checked, decoded into s.e and s.units
-  // (detail/scan.hpp).
+  // The set in s.buf (s.total entries): checked, decoded into s.e (detail/scan.hpp).
   bool finish_set(scan_state& s) const noexcept;
+  // The NameHash that the name in a checked set should have, and that name in UTF-8: its size.
+  std::uint16_t hash_of(const set_bytes& set) const noexcept;
+  static std::size_t name_of(const set_bytes& set, std::span<char> out) noexcept;
 
   // Whether the set in s.buf can be the wanted one, by its last entry: the stream entry's
   // name length, or the characters of a name entry. (detail/scan.hpp)
-  bool may_be_wanted(const scan_state& s) const noexcept;
+  bool may_be_wanted(scan_state& s) const noexcept;
 
   // Scans on from the cursor through cached sectors to the next valid file entry set: ok
   // (in s.e), end (the end marker or the directory's end), miss (sector `miss` of kind `mk`
@@ -632,26 +678,34 @@ private:
   // secondary entries outside a set are skipped (counted in s). In detail/scan.hpp.
   step scan_step(dir_cursor& c, scan_state& s, std::uint64_t& miss, kind& mk) noexcept;
 
-  // The first set in `dir` whose name equals `want` (already up-cased) under the table.
-  task<result<entry_info>> search(const file& dir, const name16& want);
-  [[gnu::noinline]] task<result<entry_info>> find(const file& dir, std::string_view name);
+  // What a search is for: a name in any spelling, or without one any set at all.
+  struct wanted {
+    std::string_view name{};
+    entry_info* named = nullptr; // the object for the entry, when its name is asked for too
+    // For locate(): takes the parent of `dir` (the root for the root); and the first cluster of a
+    // directory that the path may not go through (invalid_argument: it would move into itself).
+    file* up = nullptr;
+    std::uint32_t forbid = 0;
+    std::uint32_t damaged = 0; // the answer without a name: the broken sets passed over
+  };
+  // The first such set in `dir`, in `out`; not_found if none, or corrupt when a broken set has
+  // the name.
+  [[gnu::noinline]] task<result<void>> search(const file& dir, wanted& what, entry_record& out);
 
-  [[gnu::noinline]] task<result<bool>> dir_is_empty(const file& dir);
+  task<result<bool>> dir_is_empty(const file& dir);
 
-  // Splits `path` into its directory (resolved into `dir`) and its last component. With
-  // `forbid` nonzero, passing through the directory whose first cluster it is fails with
-  // invalid_argument (a directory moved into itself). `up`, when given, receives the
-  // directory's own parent (the root for the root).
-  task<result<void>> walk_to_parent(std::string_view path, file& dir, std::string_view& leaf,
-                                    std::uint32_t forbid, file* up = nullptr);
+  // The entry at `path`, with its directory `dir`, also when it is not_found. what.name becomes
+  // its name there. That is empty after a success for the root, which has no entry, and after a
+  // failure when there is no such directory.
+  [[gnu::noinline]] task<result<void>> locate(std::string_view path, file& dir, wanted& what,
+                                              entry_record& out);
 
   // A run of `total` free entries in `dir`, not crossing a sector boundary when the set
   // fits in one sector: true with `slots` set. When the directory has none, it grows by a
-  // cluster if `may_grow` (grow_dir()), else false. `dir` is updated as it grows. A run that
-  // takes the end mark
+  // cluster if `may_grow` (grow_dir()), else false. A run that takes the end mark
   // leaves one behind itself: a cut can have left sets there, which a moved end would show.
-  task<result<bool>> free_run(file& dir, const file* up, std::uint8_t total,
-                              std::array<slot_pos, max_set_entries>& slots, bool may_grow);
+  [[gnu::noinline]] task<result<bool>> free_run(const file& dir, const file* up, std::uint8_t total,
+                                                set_places& slots, bool may_grow);
 
   // Makes the entry at `p`, past the directory's end, an end mark, durable (a sync) before
   // anything is written before it.
@@ -666,9 +720,15 @@ private:
   // free run without growing (and is not the root), the set is updated in place.
   task<result<void>> grow_dir(file& d, const file* up);
 
-  // Makes the entry set for `name` in `dir` (whose parent is `up`; null for the root).
-  task<result<entry_info>> create_entry(const file& dir, const file* up, std::string_view name,
-                                        const new_entry& ne);
+  // Makes the entry set for `name` in `dir` (whose parent is `up`; null for the root), and says
+  // in `out` what and where it is. `entry` gets the cluster of a new directory.
+  [[gnu::noinline]] task<result<void>> create_entry(const file& dir, const file* up,
+                                                    std::string_view name, new_entry& entry,
+                                                    entry_record& out);
+  // Its parts: a new directory's first cluster, zeroed, for `entry`; and the bytes of the set `out`
+  // for `name`, put into its slots.
+  [[gnu::noinline]] task<result<void>> take_directory(new_entry& entry);
+  [[gnu::noinline]] task<result<void>> put_set(std::string_view name, const entry_record& out);
 
   D* dev_ = nullptr;
   std::span<std::byte> mem_{};

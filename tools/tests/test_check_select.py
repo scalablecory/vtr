@@ -55,8 +55,8 @@ class Select(unittest.TestCase):
                 patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
                 patch.object(check.cmake_tests, 'test_dirs', return_value=DIRS), \
                 patch.object(check, 'run', side_effect=configure), \
-                patch.object(check, 'find_test',
-                             side_effect=lambda p, n: ([], {}) if n in names[0] else None), \
+                patch.object(check, 'find_tests', side_effect=lambda p, wanted: {
+                    n: ([], {}) for n in wanted if n in names[0]}), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True), \
                 patch.object(check.test_jobs, 'jobs', return_value=1), \
@@ -96,6 +96,64 @@ class Select(unittest.TestCase):
         status, out, ran, _ = self.run_cmd(like='tcp', test='tcp_test', filter='zero window')
         self.assertEqual(status, 1)
         self.assertIn('FILTER applies to one TEST, not to --like', out)
+
+    def dependents(self, built, price=(60, 60, 0), **kw):
+        """run_cmd with --dependents: `built` is what the build tree says is built from them,
+        `price` what a run of it takes."""
+        import merge_cost
+        with patch.object(check.reach, 'users_tests', return_value=built) as asked, \
+                patch.object(merge_cost, 'one_run', return_value=price), \
+                patch.object(check.own_tests, 'components',
+                             return_value={n: d for n, d in COMPONENTS.items()}), \
+                patch.object(check.sys, 'argv', ['check.py', 'test', '--dependents', 'tls']):
+            result = self.run_cmd(dependents=kw.pop('of', 'tls'), **kw)
+        return *result, asked
+
+    def test_dependents_runs_the_tests_of_others_that_are_built_from_it(self):
+        built = ['tls_test', 'https_server_test', 'tcp_test']
+        status, out, ran, _, asked = self.dependents(built)
+        self.assertEqual((status, ran), (0, ['https_server_test', 'tcp_test']), out)
+        self.assertEqual(asked.call_args.args[1:], ('linux-gcc', ['libraries/security/tls']))
+        self.assertIn('[note] --dependents: 2 tests of linux-gcc, likely 60 s to build (less by '
+                      'what ccache has) and 60 s to run\n', out)
+        # Of two components, neither's own; --component-set adds them.
+        _, _, ran, _, _ = self.dependents(built, of='tls,tcp')
+        self.assertEqual(ran, ['https_server_test'])
+        _, _, ran, _, _ = self.dependents(built, of='tls,tcp', component_set='tcp')
+        self.assertEqual(ran, ['tcp_test', 'tcp_test_cubic', 'https_server_test'])
+
+    def test_dependents_over_the_limit_says_how_to_go_on_and_runs_nothing(self):
+        built = ['https_server_test', 'tcp_test', 'tcp_test_cubic']
+        status, out, ran, _, _ = self.dependents(built, price=(1000, 201, 2))
+        self.assertEqual((status, ran), (check.DID_NOT_RUN, []))
+        self.assertIn('likely 17 min to build (less by what ccache has) and 3 min to run, '
+                      '2 of them never timed\n', out)
+        self.assertIn('[REFUSED] test: likely over the 20 minutes for the end of a batch:\n'
+                      '    tools/check.py test --yes --dependents tls\n'
+                      '  or some of them, --component-set A,B: tcp 2, https 1\n', out)
+        for more in ({'price': (1000, 200, 0)}, {'price': (1000, 201, 0), 'yes': True}):
+            status, out, ran, _, _ = self.dependents(built, **more)
+            self.assertEqual((status, ran), (0, built), out)
+            self.assertNotIn('REFUSED', out)
+
+    def test_the_plan_of_dependents_is_their_price(self):
+        status, out, ran, _, _ = self.dependents(['tcp_test'], price=(9000, 1, 0), plan=True)
+        self.assertEqual((status, ran), (0, []))
+        self.assertIn('likely 150 min to build', out)
+        self.assertNotIn('plan tcp_test', out)
+
+    def test_dependents_without_a_user_or_a_component(self):
+        status, out, ran, _, _ = self.dependents(['tls_test'])
+        self.assertEqual((status, ran), (1, []))
+        self.assertIn('[skip] --dependents: no test of another component on linux-gcc is built '
+                      'from tls\n', out)
+        status, out, ran, _, _ = self.dependents(['tcp_test'], of='tls,nosuch')
+        self.assertEqual((status, ran), (1, []))
+        self.assertIn("[FAIL] --dependents: no component 'nosuch'", out)
+        self.assertEqual(self.dependents(None)[::2], (1, [], unittest.mock.ANY))
+        status, out, _, _, _ = self.dependents(['tcp_test'], test='x_test', filter='a case')
+        self.assertEqual(status, 1)
+        self.assertIn('FILTER applies to one TEST', out)
 
     def test_the_known_names_run_and_a_missing_one_fails_at_the_end(self):
         status, out, ran, _ = self.run_cmd(test='gone_test,tcp_test,no_test,x_test')

@@ -5,6 +5,7 @@
 #include <span>
 #include <vtr/audio_sample/decoder.hpp>
 #include <vtr/audio_sample/dither.hpp>
+#include <vtr/core/output.hpp>
 #ifdef _WIN32
 #include <fcntl.h>
 #include <io.h>
@@ -40,6 +41,5 @@ int main() {
   // guide: end
   if (std::ferror(stdin))
     return std::perror("reading"), 1;
-  if (std::fflush(stdout) != 0)
-    return std::perror("writing"), 1;
+  return vtr::end_of_output();
 }

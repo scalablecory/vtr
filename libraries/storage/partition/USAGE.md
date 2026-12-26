@@ -387,8 +387,8 @@ a table: 2224 bytes
 ```text
                      bytes of   reads
                      frames
-an MBR                10320        1
-a GPT                 10320       67
+an MBR                 6224        1
+a GPT                  7504       67
 a table: 2224 bytes
 ```
 

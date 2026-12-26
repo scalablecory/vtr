@@ -24,7 +24,6 @@ using card_type = vtr::block::memory_device<>;
 
 // guide: begin
 using drive_type = fat::drive<card_type>;
-using volume_type = drive_type::volume_type;
 
 // An empty file that only this station gives a card. By it the drive knows the card again.
 constexpr const char* mark = "/cellar-log.id";
@@ -33,19 +32,17 @@ vtr::task<void> begin(drive_type& drive) {
   drive.set_time({.year = 2026, .month = 12, .day = 24}); // from your clock
   co_await drive.open();                                  // until close()
   co_await drive.append(mark, "");
-  const auto made = co_await drive.volume().mkdir("/log");
-  if (!made && made.error() != fat::error::exists)
-    made.value(); // throws
+  co_await drive.make_directory("/log"); // does nothing when it is there
 }
 // guide: end
 
 // guide: numbers
 // The files are called 1.csv, 2.csv and so on. 0: this is not one of them.
-std::uint32_t number_of(const fat::entry_info& entry) {
-  const std::string name(entry.name_view());
+std::uint32_t number_of(const vtr::drive::entry& file) {
+  const std::string_view name = file.name;
   std::uint32_t number = 0;
   std::from_chars(name.data(), name.data() + name.size(), number);
-  const bool ours = !entry.is_dir() && number < 1'000'000'000 && // room to count on
+  const bool ours = !file.is_directory && number < 1'000'000'000 && // room to count on
                     name == std::to_string(number) + ".csv";
   return ours ? number : 0;
 }
@@ -56,30 +53,27 @@ struct log_files {
   std::uint32_t oldest = 0, newest = 0; // 0: there are none
 };
 
-vtr::task<log_files> look_around(volume_type& volume) {
-  const fat::file directory = (co_await volume.open("/log", {.write = false})).value();
+vtr::task<log_files> look_around(drive_type& drive) {
   log_files all;
-  fat::dir_cursor place = volume.list(directory);
-  for (;;) {
-    const auto entry = co_await volume.next(place);
-    if (!entry && entry.error() == fat::error::not_found)
-      co_return all; // that was the last one
-    const std::uint32_t number = number_of(entry.value());
+  const vtr::drive::listing files = co_await drive.list("/log");
+  for (const vtr::drive::entry& file : files) {
+    const std::uint32_t number = number_of(file);
     if (number == 0)
       continue;
     all.oldest = all.oldest == 0 ? number : std::min(all.oldest, number);
     all.newest = std::max(all.newest, number);
   }
+  co_return all;
 }
 // guide: end
 
 // guide: room
 // Removes the oldest file but `current`, the one being written. Throws when there is none.
-vtr::task<void> make_room(volume_type& volume, std::uint32_t current) {
-  const log_files all = co_await look_around(volume);
+vtr::task<void> make_room(drive_type& drive, std::uint32_t current) {
+  const log_files all = co_await look_around(drive);
   if (all.oldest == 0 || all.oldest == current)
     throw std::runtime_error("the card is full, and not of this log");
-  (co_await volume.remove(path_of(all.oldest))).value();
+  co_await drive.remove(path_of(all.oldest));
 }
 
 vtr::task<void> add(drive_type& drive, std::uint32_t number, std::string_view text) {
@@ -91,7 +85,7 @@ vtr::task<void> add(drive_type& drive, std::uint32_t number, std::string_view te
       if (!e.is(fat::error::no_space))
         throw; // it is the memory
     }
-    co_await make_room(drive.volume(), number);
+    co_await make_room(drive, number);
   }
 }
 // guide: end
@@ -102,7 +96,7 @@ constexpr int lines_a_start = 45;
 // guide: station
 vtr::task<void> station(drive_type& drive, int& safe) {
   co_await begin(drive);
-  const std::uint32_t number = (co_await look_around(drive.volume())).newest + 1;
+  const std::uint32_t number = (co_await look_around(drive)).newest + 1;
   std::string text; // what the card does not have yet
   for (int line = 1; line <= lines_a_start; ++line) {
     text += line_of(line);
@@ -131,13 +125,13 @@ vtr::task<bool> has_lines(drive_type& drive, std::uint32_t number, int lines) {
 }
 
 vtr::task<void> show(drive_type& drive) {
-  co_await drive.open();
-  const log_files all = co_await look_around(drive.volume());
-  const auto last = (co_await drive.volume().stat(path_of(all.newest))).value();
-  std::printf("files %u to %u, the last of %d-%d-%d with %u bytes\n", all.oldest, all.newest,
-              1980 + (last.write_date >> 9), last.write_date >> 5 & 15, last.write_date & 31,
-              last.size);
-  co_await drive.close();
+  const log_files all = co_await look_around(drive);
+  const vtr::drive::listing files = co_await drive.list("/log");
+  for (const vtr::drive::entry& last : files)
+    if (number_of(last) == all.newest)
+      std::printf("files %u to %u, the last of %d-%u-%u with %u bytes\n", all.oldest, all.newest,
+                  last.changed.year, last.changed.month, last.changed.day,
+                  static_cast<unsigned>(last.size));
 }
 
 struct test_card {

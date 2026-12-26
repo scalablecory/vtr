@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `block_file::medium_stays`: its medium cannot be taken out, so a `fat::drive` takes it
+  without `find_medium()` (decision 0262).
+  Usage guide unchanged: a program sees no difference.
 - Documented: a multishot listener's queue holds descriptors, `limit` and one for the
   overflow it closes; `uring_multishot_test` "a queue of `limit` connections needs `limit`
   descriptors, and one more for the connection it closes as overflow, or the kernel ends

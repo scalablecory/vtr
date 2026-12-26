@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: `run(task, sources...)` ends when its task has ended also with Clang at `-O2`,
+  which could loop for ever or crash. Clang had put the task's frame on the stack and lost
+  what a source changed in it (`bug-reports/clang/002-elided-frame-tail-call`). The two
+  forms with an executor are guarded in the same way.
+  Usage guide unchanged: its programs call the same function.
 - `task_scope` and `executor::deadline` have the member type `lives_on_network`, by which
   `net::run` refuses a program that returns one (decision 0261).
   Usage guide unchanged: nobody returns one in it.

@@ -33,6 +33,7 @@ struct drive_system {
   using volume = exfat::volume<D, cache_sectors>;
   using error = exfat::error;
   using file = exfat::file;
+  using entry_info = exfat::entry_info;
   using open_mode = exfat::open_mode;
   using repair_report = exfat::repair_report;
   using format_options = exfat::format_options;
@@ -71,21 +72,38 @@ struct drive_system {
   static task<result<layout>> format(D& device, std::span<std::byte> memory, format_options how) {
     return exfat::format(device, memory, how);
   }
+  // Whether somebody has marked the file as one that stays as it is.
+  static constexpr bool is_protected(const file& one) noexcept {
+    return (one.attributes & attr::read_only) != 0;
+  }
+  // When a file was last written, year - 1980 << 25 and so on (drive/clock.hpp).
+  static constexpr std::uint32_t time_of(const entry_info& entry) noexcept {
+    return entry.modify_time;
+  }
 };
 
 // basic_drive with an exFAT volume, and the date that exFAT gives a file.
-template <io::block_device D>
-class drive : public vtr::drive::basic_drive<D, drive_system> {
+template <io::block_device D, class Clock = vtr::drive::no_clock>
+class drive : public vtr::drive::basic_drive<D, drive_system, Clock> {
 public:
-  using vtr::drive::basic_drive<D, drive_system>::basic_drive;
+  using vtr::drive::basic_drive<D, drive_system, Clock>::basic_drive;
 
-  // The date that files get from now on, until the next call of this (exfat.hpp's set_time).
-  // Without one they are of 1980. False, and nothing changes, for a time that exFAT cannot write.
-  bool set_time(const calendar_time& now) noexcept { return this->volume_.set_time(now); }
+  // For a drive without a clock: the date that files get from now on, until the next call of this
+  // (exfat.hpp's set_time). Without one they are of 1980. False, and nothing changes, for a time
+  // that exFAT cannot write.
+  bool set_time(const calendar_time& now) noexcept
+    requires std::same_as<Clock, vtr::drive::no_clock>
+  {
+    return this->volume_.set_time(now);
+  }
 };
 template <class D>
 drive(D&) -> drive<D>;
 template <class D>
 drive(D&, vtr::drive::options) -> drive<D>;
+template <class D, vtr::drive::clock C>
+drive(D&, C&) -> drive<D, C>;
+template <class D, vtr::drive::clock C>
+drive(D&, C&, vtr::drive::options) -> drive<D, C>;
 
 } // namespace vtr::exfat

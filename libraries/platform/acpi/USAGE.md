@@ -29,6 +29,7 @@ program takes them with the addresses that they were at:
 #include <sstream>
 #include <string>
 #include <vtr/acpi/acpi.hpp>
+#include <vtr/core/output.hpp>
 
 namespace acpi = vtr::acpi;
 
@@ -91,8 +92,7 @@ int main(int argc, char** argv) {
   if (const acpi::mcfg_window pci = pc.mcfg(); pci.base != 0)
     std::println("PCI: buses {} to {}, their registers from {:#x}", pci.first_bus, pci.last_bus,
                  pci.base);
-  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
-    return std::perror("the answer cannot be written"), 1;
+  return vtr::end_of_output();
 }
 ```
 
@@ -114,7 +114,7 @@ PCI: buses 0 to 255, their registers from 0xb0000000
 The machine was started with six processors, two sockets and two nodes of memory. The
 lambda stands for the way your image reaches memory at a physical address. `init` starts
 from one address, that of the root pointer (the RSDP), and the library finds the rest.
-Link `vtr::acpi`.
+Link `vtr::acpi`, and `vtr::core` for the last line, which an image does not have.
 
 - A loop over `pc` gives each table that is whole. One table is not in the list that it
   goes through, the DSDT: its address is in the FADT, whose letters are `FACP`.

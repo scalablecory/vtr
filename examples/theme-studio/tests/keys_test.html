@@ -6,7 +6,7 @@
 <script type="module">
 // Real keys, and what the browser tells a screen reader of the page (/_test/tree.js). How a certain
 // screen reader says it is not tested.
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 
 const lines = [];
@@ -14,6 +14,7 @@ const say = (name, value) => lines.push(`${name}: ${value}`);
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
 const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+await letters(page);
 const { tree, press, type } = await connect();
 const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
 

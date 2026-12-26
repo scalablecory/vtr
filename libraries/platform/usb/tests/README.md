@@ -46,14 +46,15 @@ a usage repeated in one report, an endpoint of more than 64 bytes.
 
 ## usb_mass_storage_test
 
-`tests/usb_mass_storage_test.cpp`, 51 cases on linux-gcc, linux-clang and linux-asan, over
+`tests/usb_mass_storage_test.cpp`, 55 cases on linux-gcc, linux-clang and linux-asan, over
 the simulated host and stick, in virtual time with a bound on the loop's turns:
 
 - The parsers and command layouts; the shared block contract at full, high and super
   speed, with 512-byte and 4 KiB blocks, and with full speed's packets of 8, 16 and 32
   bytes, where a command block, a status and most answers take several.
 - Media: over 2 TiB, exactly 2^32 - 1 blocks, capacities that make no sense, protected,
-  protected without saying so, absent and put in later, becoming ready, changed in use.
+  protected without saying so, absent and put in later, becoming ready, changed in use; a
+  reset, a fault and a canceled request on a removable medium and on one that stays.
 - Commands that fail: each kind of sense in both formats, unit attentions once and without
   end, a stick without a cache command, data that ends early with a STALL or a short
   packet, and one that says passed and moved less.

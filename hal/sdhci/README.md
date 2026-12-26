@@ -164,7 +164,8 @@ stay on programmed I/O.
 - `sdhci_test` (linux-gcc, linux-clang, linux-asan): every case runs over the register
   model, which fails on any access the core would refuse or any controller or card rule
   broken: both clock dividers, the block contract for SDHC and SDSC cards, every error
-  mapping, cancellation, the bounded inhibit wait, shutdown and the requests after it.
+  mapping, cancellation, the bounded inhibit wait, shutdown and the requests after it, and
+  the sign of each card that is put in.
 - `sdhci_adma2_test` (the same presets): the block contract by DMA through a domain that
   is not coherent, what goes by the port instead, ADMA errors, an early end, cancellation
   and shutdown while data moves, a controller that does not stop.

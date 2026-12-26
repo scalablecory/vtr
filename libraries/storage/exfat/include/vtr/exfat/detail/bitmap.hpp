@@ -1,5 +1,6 @@
-// A search in one sector of the allocation bitmap (exFAT 7.1.5), 64 clusters at a time.
-// volume's alloc_step() (`exfat_table_impl.hpp`) calls it; it is not included on its own.
+// A search and a count in sectors of the allocation bitmap (exFAT 7.1.5), 64 clusters at a time.
+// volume's alloc_step() and free_bytes() (`exfat_table_impl.hpp`) call them; it is not included
+// on its own.
 #pragma once
 
 #include <bit>
@@ -25,6 +26,19 @@ constexpr std::uint32_t first_clear_bit(std::span<const std::byte> bits, std::ui
     from += 64 - skipped;
   }
   return to;
+}
+
+// How many of the first `count` bits of `bits` are clear. `bits` is as long as above.
+constexpr std::uint32_t clear_bits(std::span<const std::byte> bits, std::uint64_t count) noexcept {
+  std::uint32_t clear = 0;
+  for (std::size_t at = 0; count != 0; at += 8) {
+    std::uint64_t word = ~load_le64(bits.data() + at);
+    if (count < 64)
+      word &= (std::uint64_t{1} << count) - 1;
+    clear += static_cast<std::uint32_t>(std::popcount(word));
+    count -= count < 64 ? count : 64;
+  }
+  return clear;
 }
 
 } // namespace vtr::exfat::detail

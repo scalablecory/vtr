@@ -161,6 +161,6 @@
  {"file": "libraries/time/stability/include/vtr/stability/holdover.hpp", "from": "if (w_ + h + 1 > hist.capacity())", "to": "if (w_ + h > hist.capacity())", "test": "stability_steadiness_test", "filter": "a history that is too small", "why": "a single trial is no record"},
  {"file": "libraries/time/stability/include/vtr/stability/holdover.hpp", "from": "    short_ = {};\n    next_ = hist.count();", "to": "    short_ = {};\n    (void)hist;", "test": "stability_steadiness_test", "filter": "a history that is too small", "why": "a record that was cleared begins again"},
  {"file": "libraries/time/stability/examples/stability_three.cpp", "from": "  if (!std::feof(stdin)) //", "to": "  if (false) //", "test": "stability_three_runs", "why": "a picture of the lines before a broken one passes for all"},
- {"file": "libraries/time/stability/examples/stability_first.cpp", "from": "  if (std::fflush(stdout) != 0) // into a file, on a full disk", "to": "  if (false)", "test": "stability_first_runs", "why": "lost output passes"},
- {"file": "libraries/time/stability/examples/stability_holdover.cpp", "from": "  if (std::fflush(stdout) != 0) // into a file, on a full disk", "to": "  if (false)", "test": "stability_holdover_runs", "why": "lost output passes"}
+ {"file": "libraries/time/stability/examples/stability_first.cpp", "from": "  return vtr::end_of_output();", "to": "  return 0;", "test": "stability_first_runs", "why": "lost output passes"},
+ {"file": "libraries/time/stability/examples/stability_holdover.cpp", "from": "  return vtr::end_of_output();", "to": "  return 0;", "test": "stability_holdover_runs", "why": "lost output passes"}
 ]
