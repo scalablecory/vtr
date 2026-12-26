@@ -227,6 +227,8 @@ TEST_CASE("output: what may go wrong with the store is told apart") {
   CHECK(thrown(output_error::gone, open("{b}")) == kind::state_conflict);
   here.all[0].answer = E_ACCESSDENIED;
   CHECK(thrown(settings_error::no_right, open("{a}")) == kind::state_conflict);
+  here.all[0].answer = HRESULT_FROM_WIN32(ERROR_NOT_FOUND); // as seen where it is not installed
+  CHECK(thrown(settings_error::elsewhere, open("{a}")) == kind::state_conflict);
   here.all[0].answer = E_NOINTERFACE; // Windows 10
   CHECK(thrown(settings_error::store, open("{a}")) == kind::io_failure);
   CHECK(here.whole());

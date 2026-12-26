@@ -84,7 +84,7 @@
       <code>hello.cpp</code> are marked, and the coroutines that were waiting are in it.</p>
     <p>The picture is the page as a browser got it from the booted image.</p>
   </div>
-  <img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. The exception order_failed, &quot;the order could not ship&quot;, and the trace of its throw; caused by vtr::state_conflict, &quot;out of range&quot;, thrown in take, which ship called.">
+  <img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. &quot;The order could not ship&quot;: order_failed, thrown from fail while handling the root cause, &quot;out of range&quot;: vtr::state_conflict, thrown from take, which ship called. Each call of hello.cpp has its line of the source.">
 </section>
 
 <section class="color" aria-labelledby="color-title">

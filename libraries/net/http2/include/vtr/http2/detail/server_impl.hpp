@@ -173,6 +173,10 @@ vtr::task<void> server_connection<Stream, Timers, Handler, Storage>::run(io::can
       }
     }
 
+    // What is still to send waits for window: its deadline starts.
+    if (cfg_->window_timeout != time::duration{}) [[unlikely]]
+      arm_windows();
+
     out_.reset(); // nothing to write: the buffer goes back to the pool while the read waits
     const read_result rr = co_await read_more(stop, stopping);
     // Data, or a request's deadline (request_timeout) passed: the loop goes on.
@@ -399,6 +403,14 @@ void server_connection<Stream, Timers, Handler, Storage>::expire_requests() noex
     return;
   time::instant next{};
   for (auto& c : ctx_) {
+    if (c.id != 0 && c.window_until != time::instant{}) {
+      if (c.window_until <= now) {
+        window_expired(c); // the stream is gone: its request deadline with it
+        continue;
+      }
+      if (next == time::instant{} || c.window_until < next)
+        next = c.window_until;
+    }
     if (c.id == 0 || c.request_until == time::instant{})
       continue;
     if (c.request_done || c.answered) { // ended in time, or already answered
@@ -425,6 +437,34 @@ void server_connection<Stream, Timers, Handler, Storage>::expire_requests() noex
     refuse(c, 408); // ends the stream: RST_STREAM(NO_ERROR) after the answer (response_done)
   }
   next_request_until_ = next;
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::arm_windows() noexcept {
+  const time::instant now = t_->now();
+  const bool connection_closed = c_->connection_send_window() <= 0;
+  for (auto& c : ctx_) {
+    if (c.id == 0 || c.window_until != time::instant{})
+      continue; // no stream, or its deadline already runs
+    const stream_slot* s = c_->find(c.id);
+    if (s == nullptr || s->pending == 0 || (s->send_window > 0 && !connection_closed))
+      continue; // nothing held back by a window
+    c.window_until = now + cfg_->window_timeout;
+    if (next_request_until_ == time::instant{} || c.window_until < next_request_until_)
+      next_request_until_ = c.window_until;
+  }
+}
+
+template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>
+void server_connection<Stream, Timers, Handler, Storage>::window_expired(stream_ctx& c) noexcept {
+  c.window_until = {}; // an orphaned stream keeps its slot until its task ends
+  ++stats_->window_timeouts;
+  if constexpr (pulled) {
+    abandon(c.id, error_code::cancel); // a running handler orphaned, else released
+  } else {
+    c_->reset(c.id, error_code::cancel);
+    release(c.id);
+  }
 }
 
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Storage>

@@ -216,6 +216,9 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
         (`libraries/core/sync/include/vtr/sync/rings.hpp`), and the headers' examples
         (`hal/linux/uring/include/vtr/uring/doorbell.hpp`) show one push. Document "push
         all, then ask once".
+- [ ] `libraries/net/http2/tests/http2_edges_test.cpp` mirrors helpers of
+      `http2_connection_test.cpp` (split off at its 1,500-line limit): move the shared ones
+      into one test header (11 h2 fixes, 2026-12-25).
 
 ## Slow and load-sensitive tests
 
@@ -228,6 +231,11 @@ change 2), each under a line naming its old parent.
       the outer tier at load 10 (2026-12-25, the Linux lead's run after merging the
       live-network retake; the test is the storage work's, not that merge's). Shrink or
       split it under a minute at load.
+- [ ] `m1_kernel_zcu102_idle` takes 61 s (2026-12-25, in `aarch64-kernel`'s gate on the
+      Windows PC; 62.25 s on 2026-12-23 and 61.47 s on 2026-12-24). It counts the timer
+      wakeups between two of the image's counter dumps, which are 30 s apart. Dumps 15 s
+      apart in this test's image would bring it under a minute, but it boots the shipped
+      image, so the period has to be a setting of that image first.
 
 - [ ] `simulation_stop_sweep_test` has not run on windows-clang since `dns-failures` changed
       it (2026-12-24): Windows Defender took the fresh program for

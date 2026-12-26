@@ -329,10 +329,35 @@ several (`web::result<T, web::not_found_t, web::conflict_t>`): `list` above can 
 (`web::unavailable(1)`, with `Retry-After: 1`) and nothing else, because its type names
 only that one. Statuses whose reason `http` does not know go out as `HTTP/1.1 409 Status`
 (401, 403, 406, 409, 410, 415, 422, 429 and 507 among them, the router's own 406 and 415
-too; a client reads the number). What a handler throws is a bare 500, unless the router's
-state holds an error handler: `web::basic_error_page` (`errors.hpp`) shows the exception
-and where it was thrown, for development only, since every client sees the server's
-internals, and a program that uses it links throw-trace's capture.
+too; a client reads the number).
+
+What a handler throws is a bare 500, unless the state you pass holds an error handler. One
+comes with the library (`errors.hpp`): a page that says what was thrown, where, and what
+called it. On a web host (a program made with `vtr_app(... TRACES)`) it is
+`web::error_page`, and it names the functions, files and lines of your own code and shows
+the lines themselves:
+
+| Passed to `web::run` | What a client gets when a handler threw |
+|---|---|
+| nothing | a bare 500 |
+| `web::error_page{}` | the page, with your source lines |
+| `web::error_page{.source_lines = false}` | the page, with files and line numbers alone |
+| `web::error_page{.shown = false}` | a bare 500, until something sets `shown` |
+| `web::error_page_without_source{}` | the page, with files and line numbers alone, and no source line anywhere in the program |
+
+**Everyone who can reach the server can read that page.** It is for development and for
+demonstrations. On a public server leave it out, or let the program decide when it starts,
+from an option of yours: `web::error_page{.shown = !public_server}`.
+
+`shown` and `source_lines` may also change while the server runs. `run` keeps the page
+among your state, so a handler that takes a `web::error_page&` reaches it and sets them;
+the next failure is answered by what they then are, also that of a request already under
+way. But such a route is a switch for whoever finds it: the router does not know who asks,
+so the handler has to check that first.
+
+A host runs one executor on one core and has one page. In a program that serves from
+several cores, each with a router of its own, each router needs its own page too: they are
+not safe to share, and a change in one is seen by that core's requests alone.
 
 Two things the router cannot see. A capture is decoded and refused (400) when it holds a
 control byte, `/`, `\`, or is `.` or `..`, so a join onto a folder that splits on `/` or

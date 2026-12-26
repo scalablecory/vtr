@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- An exception that nobody catches is printed with its type and text before the panic, on
+  every vtr platform but `rp2350-gpsdo-hat`, which has no console (`uncaught.hpp`,
+  decision 0257 item 20).
 - A usage guide (`USAGE.md`) with an example that an image boots (`cxxabi_image.cpp`,
   `guides_qemu`).
 - `<stdexcept>` in an image (decision 0257 items 16 and 17): `std::runtime_error`,

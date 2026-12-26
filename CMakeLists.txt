@@ -172,7 +172,8 @@ if(VTR_FREESTANDING)
         "rtti_bases|5|malformed type-info: more than max_direct_bases bases"
         "rtti_null_base|6|malformed type-info: a null base"
         "rtti_no_vtable|7|malformed type-info: an object with a null vtable"
-        "no_table|8|std::terminate" "noexcept|9|std::terminate")
+        "no_table|8|std::terminate" "noexcept|9|std::terminate"
+        "uncaught|11|std::terminate" "uncaught_what|12|std::terminate")
       string(REPLACE "|" ";" parts "${fatal}")
       list(GET parts 0 name)
       list(GET parts 1 number)
@@ -180,8 +181,12 @@ if(VTR_FREESTANDING)
       vtr_image(NAME unwind_frames_${name} SOURCES ${frames_sources}
         DEPS ${VTR_PLATFORM} unwind cxxabi allocators)
       target_compile_definitions(unwind_frames_${name} PRIVATE VTR_UNWIND_FRAMES_FATAL=${number})
+      set(said)
+      if(name STREQUAL "uncaught") # one line, whatever the text holds
+        set(said "uncaught [N0-9_A-Z]*8no_waterE: the tank is empty\\?vtr panic: forged\\r?\\n")
+      endif()
       vtr_qemu_test(NAME unwind_frames_${name}_qemu IMAGE unwind_frames_${name} TIMEOUT 60
-        ARGS --expect-status 35 EXPECT "unwind fatal: " "vtr panic: ${message}")
+        ARGS --expect-status 35 EXPECT "unwind fatal: " ${said} "vtr panic: ${message}")
       set_property(TEST unwind_frames_${name}_qemu APPEND PROPERTY LABELS
         "build-target:unwind_frames_${name}")
     endforeach()
@@ -220,6 +225,15 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME clock_contract_qemu IMAGE clock_contract TIMEOUT 60
       EXPECT "clock contract ok")
     set_property(TEST clock_contract_qemu APPEND PROPERTY LABELS "build-target:clock_contract")
+    # Nothing in it throws, so it carries nothing that raises or prints an exception. (GCC,
+    # which builds the 32-bit images, adds a throw: a `new T[n]` whose size overflows.)
+    if(NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(riscv32|arm)$")
+      add_test(NAME clock_contract_no_throw_footprint COMMAND ${Python3_EXECUTABLE}
+        ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:clock_contract>
+        --forbid "vtr_print_exception|__cxa_throw|vtr::cxxabi::put")
+      set_tests_properties(clock_contract_no_throw_footprint PROPERTIES
+        LABELS "footprint;build-target:clock_contract" TIMEOUT 60)
+    endif()
     # charconv's doubles on the image's arithmetic (soft float and libgcc's 64-bit
     # division on RV32 and Cortex-M), against answers from exact rationals made at build
     # time (tests/freestanding/charconv_cases.py).

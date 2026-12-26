@@ -39,6 +39,7 @@ public:
   void save(std::span<const double> knobs) const;
   void save_strength(double strength) const;
   void save_on(bool on) const;
+  bool has_played() const noexcept;
 
 private:
   IAudioSystemEffectsPropertyStore& store_; // with a reference of its own
@@ -59,7 +60,7 @@ public:
   explicit settings(IAudioSystemEffectsPropertyStore& store) noexcept
       : stored_(store, host::id_of<Effect>(), host::dials_of<Effect>) {}
   // Of an output of this computer. Throws: `state_conflict` (`output_error::not_installed`,
-  // `gone`; `settings_error::no_right`), `io_failure` (`settings_error::store`,
+  // `gone`; `settings_error::no_right`, `elsewhere`), `io_failure` (`settings_error::store`,
   // `output_error::untold`), `std::bad_alloc`.
   explicit settings(const output& of)
       : stored_(of, host::id_of<Effect>(), host::dials_of<Effect>) {}
@@ -83,6 +84,10 @@ public:
   [[nodiscard]] bool is_on() const { return all().on; }
   void turn_on() { stored_.save_on(true); }
   void turn_off() { stored_.save_on(false); }
+
+  // Whether a sound has gone through the effect since Windows started, which the effect itself
+  // says from inside of the audio engine. False also when Windows does not tell.
+  [[nodiscard]] bool has_played() const noexcept { return stored_.has_played(); }
 
 private:
   positions<Effect> all() const {

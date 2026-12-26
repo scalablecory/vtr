@@ -145,7 +145,9 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    DbgHelp, as its examples do today. One line of CMake asks for all of it,
    `vtr_throw_trace(TARGET)`: the capture, `-g`, and the names and lines after the link.
    `vtr_trace_names` alone writes names, and `vtr_app` keeps to that, so hello-web does
-   not change. Linking the capture cannot do it by itself. It is an `INTERFACE` library,
+   not change. (Since 2026-12-25, phase 12q, `vtr_app` writes the lines of the
+   application's own calls, 658 bytes in hello-web, for its error page.) Linking the
+   capture cannot do it by itself. It is an `INTERFACE` library,
    and CMake gives a step after the link (`add_custom_command(... POST_BUILD)`) to a
    target, never to a library's users. A deferred call can reach a program only while its
    directory is still being configured, which a library cannot know. A linker of our own
@@ -225,6 +227,13 @@ A text from outside can therefore print neither a false frame nor a terminal's c
       there is none. So exceptions that are kept use up memory, not slots, and with
       forty of them held and no memory left, `bad_alloc` and small exceptions still have
       three. Each is 64 bytes; the largest that hello_web throws has 24.
+    - *What the fast way costs:* 143 instructions to allocate, throw, catch and end
+      one exception, without the unwinding; before this item it was 147, and 175 in its
+      first version. The 28 more were not for memory, which it does not ask for: 22 went
+      into taking the slot, as all four were counted first, 9 into the comparison with
+      the last one caught, 5 into the end of the handler, less 8 in giving the slot back.
+      Now only the first slot is looked at, the room for the object is not cleared (the
+      throw fills it), and the comparison is one of two addresses.
     - *When both are gone* the program ends, with one of two lines: "no memory for an
       exception, and every slot is taken" and "no memory for an exception too large for a
       slot".
@@ -242,6 +251,15 @@ A text from outside can therefore print neither a false frame nor a terminal's c
       it. A piece that has room only for the exception is taken without a trace, counted.
 19. **Dropped: two settings for the slots, and a check of each throw's size at link
     time.** Both existed only to cope with the pool's limit, which item 18 takes away.
+20. **An exception that nobody catches in an image is named without asking:**
+    `uncaught TYPE: TEXT`, then the panic. The type is `std::type_info`'s `name()`, as in
+    the panic of a detached task; a control character of the text is a `?`, so it stays
+    one line. The platforms' weak `std::terminate` calls cxxabi's `vtr_print_exception`
+    when the image has it. It lies in one object with `__cxa_throw`, so an image that
+    never throws has only the question (`clock_contract_no_throw_footprint`).
+    `print_uncaught()` replaces both by the whole report. To spell the type as C++ does
+    would cost hello_minimal another 187 bytes on x86-64 and 268 on 64-bit Arm, for a line
+    that few images ever print: left out.
 
 ## Who uses it
 
@@ -255,6 +273,7 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | the table that grows | outside: 32 threads that throw at once lose one trace in six today |
 | `<stdexcept>` | `cxxabi_image.cpp`, which `guides_qemu` boots; outside: an image's application code |
 | exceptions from memory | every image; `coro_exceptions` keeps twenty failures of its tasks |
+| an uncaught exception's line | every image that throws |
 
 ## What it costs
 
@@ -267,7 +286,8 @@ A text from outside can therefore print neither a false frame nor a terminal's c
 | interrupted frames | 0 | a table of 56 bytes on x86-64, 72 on 64-bit Arm, 116 on RISC-V |
 | a crash's callers | 0 with `SHORT_CRASH_TRACE` | hello_web on x86-64: 144 bytes of code and 64 of data; on 64-bit Arm 160 of data, the code in padding |
 | exact tables on Arm | 0 (off) | 48,372 bytes in hello_web, 10,424 in hello_minimal; x86-64 and RISC-V: 0 |
-| exceptions from memory | every image has it: hello_minimal's symbols grow by 865 bytes on x86-64 and 672 on 64-bit Arm | hello_web, with the capture: 2,063 and 1,672 bytes |
+| exceptions from memory | every image has it: hello_minimal's symbols grow by 754 bytes on x86-64 and 692 on 64-bit Arm | hello_web, with the capture: 1,952 and 1,692 bytes |
+| an uncaught exception's line | an image that never throws: 46 bytes on x86-64, 52 on 64-bit Arm (is the printer there?) | hello_minimal's symbols: 282 bytes on x86-64, 333 on 64-bit Arm |
 | `<stdexcept>` | 0 | 2.4 KB of an x86-64 image for all nine classes; 24 bytes an object |
 
 The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
@@ -311,9 +331,10 @@ The times of a throw are those in the READMEs of today, on a Ryzen 9 5950X.
 
 For the leads, not the owner:
 
-- Whether hello-web's image takes the longer crash report too (item 15; its cost is in the
-  table above). The image is the Linux lead's; Claude would say yes. It is the one word
-  `SHORT_CRASH_TRACE` in `cmake/vtr-app.cmake`.
+- Whether the web applications' images, hello-web's among them, take the longer crash
+  report too (item 15; its cost is in the table above). They are the Linux lead's; Claude
+  would say yes. It is the one word `SHORT_CRASH_TRACE` in `vtr_app_uefi`
+  (`cmake/vtr-app.cmake`), which builds them all.
 
 ## Evidence
 
@@ -367,5 +388,6 @@ Each has mutation entries in the `tests/mutations.json` of its component.
   `symbolize.py` names in the test.
 - Items 16 and 17: `std_errors_qemu`. Item 18: `throw_lifetime_qemu` and
   `cxxabi_runtime_test`.
+- Item 20: `unwind_frames_uncaught_qemu` and `unwind_frames_uncaught_what_qemu`.
 - Not shown: a crash on hello-web's image with the longer report, which waits for the
   open question.

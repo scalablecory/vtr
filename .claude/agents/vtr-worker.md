@@ -239,7 +239,8 @@ On the Windows PC (`uname -r` says `microsoft`):
   cases.
 - Footprint and `insn` diffs compare against the merge base:
   `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
-  --base-rev` take it by default.
+  --base-rev` take it by default. A change to a hot path of the runtime (throw, allocate,
+  resume) runs `insn.py` at its first build: it needs no quiet window.
 - When main has moved, merge it before the first full two-compiler run, not after.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
@@ -259,9 +260,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the
   spec at once: a moved line makes its entry stale.
-- After the first fix commit, run every changed component's full test list on both
-  compilers, not only the cases you touched: budgets (frames, footprint) and other
-  cases fail on the other compiler.
+- After the first fix commit, and again after each commit that changes what a component
+  accepts or sends, run every changed component's full test list on both compilers, not
+  only the cases you touched: budgets (frames, footprint) and other cases fail on the
+  other compiler, and other test files send the inputs a new refusal rejects.
+- Before committing a new refusal, grep the component's tests (and its dependents') for
+  the inputs it rejects (an `@` in an authority, a method, a status) and fix each case.
 - Before writing a check meant to kill mutants, list the mutants it must kill; then
   write the check to kill each.
 

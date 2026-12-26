@@ -56,11 +56,16 @@ names by dladdr alone and marks no class; in the image over `web_host::image_sym
 application's or the platform's (item 10a), from the image's embedded name table
 (`TRACE_NAMES`: passing the page is what puts the table in the image, 48 KB in hello_web)
 and prints the page's `image:` line (build id and load address) for
-`tools/symbolize/symbolize.py`. An application passing the page is built with
-`vtr_app(... TRACES)`: every build of it links throw-trace's capture, and the Linux
-program is linked with exported symbols, which only such an application asks for (they
-made a hello-web build with HTTPS 940 KB larger in text); a twin that shows names sets
-ENABLE_EXPORTS on its executable.
+`tools/symbolize/symbolize.py`. Behind the names, in both, lies a table of the
+application's own calls (658 bytes in hello_web): each one's file and line and the text of
+that source line, which the page shows. `web::error_page_without_source` is the page
+without that text: the program then holds none of it. A host runs one executor, so the
+page passed to `run` is one object, and a handler that takes it (`web::error_page&`) may
+change its `shown` and `source_lines` for the failures after it. An application passing
+the page is built with `vtr_app(... TRACES)`: every build of it links throw-trace's
+capture, and the Linux program is linked with exported symbols, which only such an
+application asks for (they made a hello-web build with HTTPS 940 KB larger in text); a
+twin that shows names sets ENABLE_EXPORTS on its executable.
 
 ### Host options
 
@@ -292,7 +297,9 @@ handler: one table for both versions, coroutine routes included) and any other w
 HTTP/2 server takes HTTP/1.1's config: its name, limits and timeouts, and as its
 `request_timeout` (a request's whole receipt) HTTP/1.1's `head_timeout` plus
 `body_timeout`, so a client that keeps a stream open with a frame now and then is
-answered 408 when an HTTP/1.1 one would be. An HTTP/2
+answered 408 when an HTTP/1.1 one would be, and as its `window_timeout` HTTP/1.1's
+`write_timeout`, so a response whose window the client keeps closed is reset when an
+HTTP/1.1 send the client does not take would fail. An HTTP/2
 connection takes its buffers from the host's connection pool, as HTTP/1.1's do: its input
 (a frame longer than the buffer comes in pieces), its output while it has something to
 send, and its request bodies: a router with a body route pulls each body as its DATA

@@ -184,7 +184,7 @@ public:
         co_return true;
       }
       if (pending_.empty() && (pending_ = s_->resp_pool_->try_acquire()).empty())
-        co_return fail();
+        co_return no_buffer();
       const std::size_t n = std::min<std::size_t>(pending_.tailroom(), data.size());
       std::memcpy(pending_.append(static_cast<std::uint32_t>(n)).data(), data.data(), n);
       data = data.subspan(n);
@@ -269,6 +269,18 @@ private:
   bool fail() noexcept {
     failed_ = true;
     return false;
+  }
+  // No response buffer: out of memory, answered at once (decision 0124), never left for the
+  // client's read_timeout. Before the head the stream is answered 503 when the handler ends
+  // (run_streaming, answer_ended); after it, reset (take_posts), as abort().
+  bool no_buffer() noexcept {
+    ++s_->stats_->no_response_buffer;
+    if (c_->body.head_sent)
+      c_->body.reset = true;
+    else
+      c_->body.answer = 503;
+    s_->wake();
+    return fail();
   }
   // The handler threw before its head (stream_failed): what it set and wrote is replaced by
   // the answer its failure_response wrote into `rs`, the body in `rb`, as if written whole

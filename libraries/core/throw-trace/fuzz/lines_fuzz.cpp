@@ -5,6 +5,8 @@
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <string>
+#include <string_view>
 #include <vtr/throw_trace/lines.hpp>
 
 extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size) {
@@ -21,7 +23,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   std::uint32_t last = 0;
   std::memcpy(&last, data + size - 4, 4);
   for (std::uint32_t i = 0; i < 40; ++i) {
-    auto at = table->call_returning_to(i == 0 ? last : 0x30 * i);
+    const std::uint32_t offset = i == 0 ? last : 0x30 * i;
+    auto at = table->call_returning_to(offset);
+    if (table->place_at(offset, out).size() > sizeof out)
+      __builtin_trap();
+    // The text lies in the table: a copy of it reads each byte.
+    const std::string_view source = table->source_at(offset);
+    if (source.size() > size)
+      __builtin_trap();
+    const std::string copy(source);
+    if (!at && !copy.empty())
+      __builtin_trap();
     while (at) {
       if (table->file(at->file, out).size() > sizeof out)
         __builtin_trap();

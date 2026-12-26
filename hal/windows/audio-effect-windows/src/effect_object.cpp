@@ -220,7 +220,12 @@ HRESULT effect_object::LockForProcess(UINT32 ins, APO_CONNECTION_DESCRIPTOR** in
   lines_to_log lines;
   const HRESULT got =
       lock_format(from, to, in[0]->u32MaxFrameCount, out[0]->u32MaxFrameCount, lines);
-  lines.write(faces().log);
+  const engine_faces theirs = faces();
+  if (SUCCEEDED(got) && theirs.store != nullptr && is_heard())
+    // Only the program that installs asks for it: without it, the sound is the same.
+    if (const HRESULT marked = write_mark(*theirs.store, id_); FAILED(marked))
+      lines.add(APO_LOG_LEVEL_WARNING, "it cannot leave its mark", static_cast<DWORD>(marked));
+  lines.write(theirs.log);
   return got;
 }
 
@@ -354,6 +359,10 @@ void effect_object::signal_lists() const noexcept {
   states_changed_.signal();
 }
 bool effect_object::shown_on() const noexcept { return now_.on && can_run(); }
+bool effect_object::is_heard() const noexcept {
+  const holding held(lock_);
+  return room_ != nullptr && can_run();
+}
 
 HRESULT effect_object::GetEffectsList(GUID** out, UINT* count, HANDLE changed) noexcept {
   if (out == nullptr || count == nullptr)

@@ -121,9 +121,10 @@ inline std::span<const std::byte> as_bytes(std::string_view s) {
 // what the client adapter cannot send (request trailers, a reset) or the server adapter
 // does not (response trailers).
 struct raw_peer {
-  raw_peer(sim::legacy::stream& s, http2::role side) : stream(&s), cfg(make(side)) {}
-  static http2::config make(http2::role side) {
-    http2::config c;
+  // `base`: the settings it offers (its windows), its side set from `side`.
+  raw_peer(sim::legacy::stream& s, http2::role side, http2::config base = {})
+      : stream(&s), cfg(make(side, base)) {}
+  static http2::config make(http2::role side, http2::config c) {
     c.side = side;
     return c;
   }

@@ -500,6 +500,12 @@ Done:
   merge of main (origin/main when local main is behind it), or warn: after a merge,
   `--since main` against a stale local main chose all 508 hello-web entries (3.5 to 16.9
   h) and `--only branch` took main's own new entries. (12g display, 2026-12-24.)
+- [ ] **A75.** `mutate.py --list --why` prints each selected entry's reason (entry,
+  function, file scope, case, helper), and `--reasons own` runs only the entries whose own
+  code changed; the helper rule (A46) ignores a defaulted parameter added to a fixture:
+  `--since origin/main` chose all 246 http2 entries (21 to 59 min), 164 by helper, after
+  `raw_peer` gained `config base = {}`, and `--skip-proven` skipped none because later
+  commits touched code proven earlier. (11 h2 fixes, 2026-12-25.)
 
 ## B. check.py test, build and list
 
@@ -1111,6 +1117,9 @@ Done:
 - [ ] **D34.** `footprint.py diff --symbols` tags each line with its section (text,
   rodata, data, bss): half of hello_web's +72 KB was one `.bss` static, found only from
   the section totals. (12g display, 2026-12-24.)
+- [ ] **D35.** `footprint.py diff` warns, or fails, when the sources it builds change
+  during its run: a diff spoiled by an edit mid-build was taken for the batch's cost. (11
+  h2 fixes, 2026-12-25.)
 
 ## E. ci.sh, tiers and the deps stage
 
@@ -2753,14 +2762,18 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
+  `footprint.py diff` says when the target links none of the changed files; `insn.py
+  --by-function` with a base prints both sides; `check.py build --at` accepts a directory
+  under `build/scratch/`.
 - [ ] **N82.** `check.py test NAME --write-expected` for page tests, which lists the new
   lines that hold "false" and asks to read them: the runner's own switch wrote a real fault
   down as the expected text. And `check.py gate website` runs the site's script tests, not
   `website_colors_runs` alone. (From the self-review of the website's part 2, 2026-12-25.)
-- [ ] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its answer,
-  and `run --again PART` one part of the experiment; the loud bass without an effect is a
-  step of it. (From the self-review of 13d's Windows experiment, 2026-12-25; built with the
-  installer.)
+- [x] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its
+  answer, `run --again PART` does one part of the experiment again, and `run --only PART`
+  does it alone; the loud bass without an effect is a step of it. (From the self-review of
+  13d's Windows experiment, 2026-12-25; built with the installer.)
 - [ ] **N80.** `tools/known_skips.json` has a group for skips that a preset's emulator
   causes on any machine (qemu's user mode: three entries stand under this PC's name).
   (From the self-review of tools batch 14, 2026-12-25.)

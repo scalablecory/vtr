@@ -29,7 +29,8 @@
 // Abuse limits (decision 0048), each counted in `stats` and ending the connection with
 // ENHANCE_YOUR_CALM unless noted: field blocks over the block storage (COMPRESSION_ERROR)
 // or over max_continuations frames; lists over max_header_list_size are decoded, dropped and
-// reported (`too_large`); peer resets past reset_budget; owed PING and SETTINGS answers and
+// reported (`too_large`); resets of unfinished streams past reset_budget, the peer's and
+// those its frames make a server send (CVE-2025-8671); owed PING and SETTINGS answers and
 // RST_STREAM frames past their bounds; control frames past control_frame_budget without
 // progress. Work per frame is linear in its length, plus the stream table for scheduling.
 #pragma once
@@ -59,8 +60,10 @@ struct config {
   // The connection-level receive window, opened with a WINDOW_UPDATE at the start.
   std::uint32_t connection_window = 1u << 20;
   // Abuse limits (decision 0048).
-  std::uint32_t max_continuations = 32;      // CONTINUATION frames per field block
-  std::uint32_t reset_budget = 200;          // peer resets of unfinished streams, earned back
+  std::uint32_t max_continuations = 32; // CONTINUATION frames per field block
+  // Server: resets of the peer's unfinished streams, its own and those its frames make us
+  // send; one earned back per stream answered in full.
+  std::uint32_t reset_budget = 200;
   std::uint32_t control_frame_budget = 1000; // frames without progress
   std::uint32_t max_pending_pings = 4;
   std::uint32_t max_pending_settings_acks = 4;

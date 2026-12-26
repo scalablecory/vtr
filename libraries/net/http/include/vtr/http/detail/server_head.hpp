@@ -188,6 +188,11 @@ auto connection<Stream, Timers, Handler, Frames>::read_body(vtr::lease& in, std:
       b.error = {408, "request body timeout"};
       co_return b;
     }
+    if (r == read_result::eof) { // closed before the body's end (RFC 9112 section 8)
+      ++stats_->bad_requests;
+      b.error = {400, "request body incomplete"};
+      co_return b;
+    }
     if (r != read_result::data)
       co_return b;
   }
@@ -469,9 +474,10 @@ auto connection<Stream, Timers, Handler, Frames>::respond_awaited(vtr::lease& in
       // found; a body that failed replaces the handler's response (a throw's 500 stands).
       body_reader& body = *b.pulled.reader;
       const bool drained = co_await body.drain();
-      if (body.error_ && !threw) {
-        // Answered by its status; a peer gone (no status) gets nothing: an empty reply
-        // that closes the connection.
+      if (body.error_ && (!threw || body.cut())) {
+        // Answered by its status (400 for a client that closed before the body's end, over
+        // a throw's 500 too); a peer gone (no status) gets nothing: an empty reply that
+        // closes the connection.
         reply failed;
         if (body.status_ != 0) {
           if (body.status_ != 503) // 503: counted in arena_refusals
@@ -625,6 +631,7 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   // `head`, and what the handler allocates from body.arena(), are in arena_ until this
   // request ends.
   response_stream out(this, head.method == "HEAD", head.version_minor == 0);
+  body.out_ = &out; // a failed body gives the response up (body_reader::fail)
   out.keep_ = head.keep_alive && !last_;
   // The one place the handler is awaited, so the one catch (decision 0096 item 19). The
   // catch only records: the 500 or the reset comes after it.
@@ -676,26 +683,33 @@ vtr::task<bool> connection<Stream, Timers, Handler, Frames>::stream_request(vtr:
   bool keep = !out.failed_;
   // A status outside 200 to 599 is found when the head is written; a handler that returned
   // without finish(), its head not yet out (and not abort()ed), is checked here instead, so
-  // its 500 goes out rather than nothing.
-  if (!out.head_sent_ && !out.finished_ && !out.valid_status())
+  // its 500 goes out rather than nothing (as for one a failed body gave up: the invalid
+  // status outranks the body's).
+  if (!out.head_sent_ && (!out.finished_ || body.error_) && !out.valid_status())
     out.invalid_status_ = true;
   if (out.invalid_status_ || out.head_failed_) {
     ++(out.invalid_status_ ? stats_->invalid_status : stats_->oversized_heads);
     error = {500, out.invalid_status_ ? "invalid response status" : "response head too large"};
-  } else if (body.error_) {
-    // A failed body is answered here if the response has not started (by its own status,
-    // unless the handler threw: then the 500 stands).
-    keep = false;
-    if (body.status_ && !out.started() && !threw) {
-      if (body.status_ != 503) // 503: counted in arena_refusals
-        ++stats_->bad_requests;
-      error = {body.status_, body.why_};
+  } else {
+    if (!body.error_ && !body.done()) {
+      // The handler stopped reading early: the rest of the body is read and discarded so
+      // the next request can be found, unless the client still waits for 100 Continue (then
+      // it never sent the body and the connection closes). A body that fails here is
+      // answered as one that failed under the handler.
+      keep = co_await body.drain();
     }
-  } else if (!body.done()) {
-    // The handler stopped reading early: the rest of the body is read and discarded so the
-    // next request can be found, unless the client still waits for 100 Continue (then it
-    // never sent the body and the connection closes).
-    keep = co_await body.drain();
+    if (body.error_) {
+      // A failed body is answered here if the response has not started (by its own
+      // status, unless the handler threw: then the 500 stands, but for a client gone before
+      // the body's end), else the connection closes: its response was given up at the
+      // failure (body_reader::fail), so it is never completed.
+      keep = false;
+      if (body.status_ && !out.started() && (!threw || body.cut())) {
+        if (body.status_ != 503) // 503: counted in arena_refusals
+          ++stats_->bad_requests;
+        error = {body.status_, body.why_};
+      }
+    }
   }
   if (!error.status) {
     if (!keep)

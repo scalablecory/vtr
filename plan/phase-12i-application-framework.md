@@ -143,6 +143,16 @@ its order is recorded in 12d.
           that decision record for an HTTP/2 server peer (nghttp2's `nghttpd`), then the
           handle API as a batch of its own.
 
+## The router's trie over the path's characters (the owner, 2026-12-25)
+
+- [ ] "ask a sub-agent to look at optimizing the trie implementation. i think it should
+      treat it more as a string than a URL that it needs to split by path. i want it to be
+      extremely efficient, at compile time." Decision 0259 first, with measurements.
+      Claude's reading: the compiler works the tree out over the characters of all paths,
+      and the code that comes of it does as little as possible for each request; what the
+      compiler needs for it is measured too and does not grow without a reason. What a
+      table accepts, refuses and answers stays (decision 0101 items 2 to 9).
+
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 
 Each waits until the items above have settled the file it changes.
