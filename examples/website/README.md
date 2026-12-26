@@ -38,8 +38,8 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 811 KB as the files are, 731 of them the recording, which starts once it
-has come; until then its last frame stands there, and all else is 80 KB. The server's
+The first page is 919 KB as the files are, 835 of them the recording, which starts once it
+has come; until then its last frame stands there, and all else is 84 KB. The server's
 error page (6 KB) and the studio's module for the slider (508 KB, 104 when compressed)
 come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
 compressed.

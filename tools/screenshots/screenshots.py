@@ -50,8 +50,8 @@ netem's LAB_DELAY_MS on the link) or on the live mode's network, it boots it und
 waterfall and three zones with room for a dozen lines in the Web zone; an image with text_grid's log
 there has 50 rows). The live log's /log stream is held open through the traffic (HeldStream), an
 operation in flight beside the requests. From the display's first picture it takes a QMP screendump
-every --interval seconds (0.25) during TRAFFIC, every --boot-interval (0.75) before it and every
---settle-interval (4) after it, while NTP converges (pacing: MAX_GIF_BYTES holds about 50 frames).
+every --interval seconds (0.33) during TRAFFIC, every --boot-interval (1) before it and every
+--settle-interval (5) after it, while NTP converges (pacing: MAX_GIF_BYTES holds about 50 frames).
 It waits for NTP's first adjustment, logged as the clock moving from the RTC's time to NTP's (by a
 step or a slew: QEMU's RTC follows the host's clock, so it is usually a slew). It then drives
 TRAFFIC; live modes wait for distinct-server queries and ensemble acquisition and refinement after
@@ -268,13 +268,13 @@ def parse_args(argv):
     ap.add_argument('--out', default=OUT, help='where the PNGs go (default: %(default)s)')
     ap.add_argument('--display', type=parse_size, default=(1280, 800),
                     help='the QEMU display, WxH (default: 1280x800)')
-    ap.add_argument('--interval', type=float, default=0.25,
+    ap.add_argument('--interval', type=float, default=0.33,
                     help='seconds between the animation\'s screendumps during the traffic '
-                    '(default: 0.25)')
-    ap.add_argument('--boot-interval', type=float, default=0.75,
-                    help='seconds between them before the traffic (default: 0.75)')
-    ap.add_argument('--settle-interval', type=float, default=4.0,
-                    help='seconds between them after the traffic (default: 4)')
+                    '(default: 0.33)')
+    ap.add_argument('--boot-interval', type=float, default=1.0,
+                    help='seconds between them before the traffic (default: 1)')
+    ap.add_argument('--settle-interval', type=float, default=5.0,
+                    help='seconds between them after the traffic (default: 5)')
     ap.add_argument('--page-width', type=int, default=760,
                     help='the browser\'s width for the error page, in pixels')
     ap.add_argument('--dashboard-width', type=int, default=800,

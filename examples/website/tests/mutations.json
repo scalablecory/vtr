@@ -220,5 +220,10 @@
  {"file": "examples/website/page/contour.html", "from": "from 114 Hz down to 43 Hz", "to": "from 114 Hz down to 40 Hz", "test": "website_contour_looks_test", "preset": "wasm", "why": "the first lines say another top than the picture"},
  {"file": "examples/website/page/contour.html", "from": "ends up 1 dB below", "to": "ends up 2 dB below", "test": "website_contour_looks_test", "preset": "wasm", "why": "the words say another loud bass than the picture"},
  {"file": "examples/website/page/contour.html", "from": " aria-valuetext=\"100 %\"", "to": "", "test": "website_contour_looks_test", "preset": "wasm", "why": "a screen reader gets a volume of 1"},
- {"file": "examples/website/page/contour.css", "from": "  .with { white-space: normal; }\n", "to": "", "test": "website_contour_looks_test_wide", "preset": "wasm", "why": "with wide letters the player is wider than a small telephone"}
+ {"file": "examples/website/page/contour.css", "from": "  .with { white-space: normal; }\n", "to": "", "test": "website_contour_looks_test_wide", "preset": "wasm", "why": "with wide letters the player is wider than a small telephone"},
+ {"file": "examples/website/lines.toml", "from": "rows = 'ALPN http/1\\.1|HTTP/1\\.1 TLS|HTTPS client .*HTTP/1\\.1'", "to": "rows = '^TLS |HTTPS client'\nlanes = [1]", "test": "website_make_test", "why": "web::https{} lights the QUIC handshake and HTTP/2's connection"},
+ {"file": "examples/website/lines.toml", "from": "rows = 'ALPN http/1\\.1|HTTP/1\\.1 TLS|HTTPS client .*HTTP/1\\.1'", "to": "rows = 'ALPN http/1\\.1|HTTP/1\\.1|HTTPS client .*HTTP/1\\.1'", "test": "website_make_test", "why": "web::https{} lights the requests in plain text"},
+ {"file": "examples/website/lines.toml", "from": "rows = 'ALPN h2|HTTP/2'", "to": "rows = 'HTTP/2'", "test": "website_make_test", "why": "web::h2{} leaves out its handshake"},
+ {"file": "examples/website/lines.toml", "from": "rows = 'ALPN h3|HTTP/3'", "to": "rows = 'HTTP/3'", "test": "website_make_test", "why": "web::h3{} leaves out its handshake"},
+ {"file": "tools/screenshots/recording.py", "from": "    ('hold', '/log'),\n", "to": "    ('hold', '/waterfall'),\n", "test": "website_make_test", "why": "the end of the recording asks for other things than its last picture shows"}
 ]

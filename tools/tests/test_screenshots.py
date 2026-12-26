@@ -430,7 +430,7 @@ class ArgsTest(unittest.TestCase):
     def test_the_frames_are_paced_by_phase(self):
         args = shots.parse_args([])
         self.assertEqual([shots.pacing(args, p) for p in ('boot', 'traffic', 'settle')],
-                         [0.75, 0.25, 4.0])
+                         [1.0, 0.33, 5.0])
         args = shots.parse_args(['--boot-interval', '1', '--interval', '0.5',
                                  '--settle-interval', '8'])
         self.assertEqual([shots.pacing(args, p) for p in ('boot', 'traffic', 'settle')],
