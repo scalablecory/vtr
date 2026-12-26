@@ -78,6 +78,12 @@ Advice, but for the bullets that name their check.
   cwnd; wrap sequence numbers through the comparison helpers).
 - No argument of a call reads a state that another argument of the same call changes: their
   order is not fixed.
+- What owns coroutines, operations or callbacks gets a table of its end before its code: who
+  can still wait (a task, a detached coroutine), on what (a closed stream, an open one, a
+  time), and what ends each. For each call of the user's code: what runs already when it
+  throws? For each member destroyed: who can still be woken, and what do they need? For each
+  loop in a destructor: what ends it if a resumed coroutine starts anew?
+- A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).
 

@@ -27,7 +27,9 @@ Since a596484f9:
   their tests ran on linux-gcc and windows-clang. In net-linux, for programs on it: a
   coroutine that nobody waits for and that still reads an open stream as the network goes is
   a panic by name now, after a second, where the ring could wait for ever. `~ring` itself
-  still can, for a coroutine that receives again after each end: it is your file. In
+  still can, for a coroutine that receives again after each end: it is your file. **A
+  question, not urgent:** should `~ring` refuse an open descriptor that has an operation
+  under way, as Windows' `~port` does? A program on a bare ring would gain it too. In
   `cmake/vtr.cmake` the guard against listening for other computers goes by dependency on
   `iocp`; `windows_programs_guarded` looks at the finished build.
 - **29,696 bytes of `.rodata` for one line in hello-web.** `struct api : web::routes<...> {};`

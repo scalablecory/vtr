@@ -2794,6 +2794,13 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
+  included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
+  a CMake condition for false because it does not know the variable. (From the self-review of
+  net-windows, 2026-12-26.)
+- [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
+  link or compile something in one tree and not in the other. Three programs lost a guard in
+  a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
 - [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
   picture without its style sheet came once in some 50, unexplained. (From the self-review of
   the website's three previews, 2026-12-26.)
