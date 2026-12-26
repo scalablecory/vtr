@@ -2805,6 +2805,16 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N111.** Small ones for pages: the comparison of places as a function in
+  `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
+  console's errors when a page gives no report; and `precheck` names every component that
+  the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
+  test's fixtures require and builds what is missing (five whole runs did not try
+  `wav_meter`, whose input another test writes); it ends with one list of all that was not
+  tried, each with its reason; it does not run programs that a mutation run left in
+  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
+  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
 - [ ] **N-new.** What a removed worktree's gates and mutations took stays known:
   `build/gate/times.json` and mutate's times go with the worktree, so no checkout here has
   a time of a gate of `netstack` or `quic`, the longest ones, and `tools/gate_price.py`

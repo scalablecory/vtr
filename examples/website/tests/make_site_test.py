@@ -128,7 +128,8 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_disclaimer_is_there_once_and_the_marker_leads_to_it(self):
         text = ' '.join(re.sub(r'<[^>]+>', '', self.first).split())
-        for said in ('No human has reviewed the code', "It isn't meant for professional projects"):
+        for said in ('this code is full of bugs', 'the quality is inconsistent',
+                     'no human has reviewed any of it', "It isn't meant for professional projects"):
             self.assertEqual(text.count(said), 1)
         header = self.first[self.first.index('<header'):self.first.index('</header>')]
         self.assertRegex(header, r'<a class="told" href="./#notice">.*AI-written experiment</a>')
@@ -242,6 +243,8 @@ class FromTheTree(unittest.TestCase):
                 self.assertIn(known[name], text)
             self.assertIn('data-song="song/%s" data-rate="%d"' % (known['file'], known['rate']),
                           told)
+            rooms = re.search(r' data-rooms="([^"]*)"', told)[1]  # as JSON.parse reads it
+            self.assertEqual(json.loads(rooms), known['rooms'])
             source = make_site.ROOT / song.SONG / known['file']
             self.assertTrue((self.out / 'song' / known['file']).read_bytes()
                             == source.read_bytes())
@@ -381,7 +384,8 @@ class Song(unittest.TestCase):
         self.at = Path(folder.name) / song.SONG
         self.at.mkdir(parents=True)
         self.known = {name: 'https://example.org/' + name if 'url' in name else name
-                      for name in song.KEYS} | {'title': 'Rock & Roll', 'rate': 48000}
+                      for name in song.KEYS}
+        self.known |= {'title': 'Rock & Roll', 'rate': 48000, 'rooms': [0, -1.5, -1.5, -2, -9]}
         patched = mock.patch.object(song, 'ROOT', Path(folder.name))
         patched.start()
         self.addCleanup(patched.stop)
@@ -401,6 +405,12 @@ class Song(unittest.TestCase):
         for many in (1, 3):
             self.write(*[self.known] * many)
             with self.assertRaisesRegex(Stale, 'has %d songs' % many):
+                song.credits()
+
+    def test_a_song_with_rooms_that_no_page_would_find(self):
+        for rooms in ([-1] * 4, [-1] * 6, [0.1, 0, 0, 0, 0], [-1, -2, -1.9, -3, -4]):
+            self.write(self.known, self.known | {'rooms': rooms})
+            with self.assertRaisesRegex(Stale, 'rooms that are not five'):
                 song.credits()
 
     def test_a_song_without_a_file_or_something_that_its_licence_asks_for(self):

@@ -40,10 +40,25 @@ step between two samples is larger than the tone's own. What the guide says of a
 boost, of half the strength, and of the time at which deep notes come, and the README of
 the phase.
 
+## contour_moving_test
+
+`tests/contour_moving_test.cpp`, 17 cases. A movement of 0 against `enhancer`, bit for
+bit, and a bass of 0 against the sound itself. Where the knob goes as a blow rings, for
+both ends, half the way, soft passages and after silence. That the filter shrinks for
+every place of the knob at each rate, with its coefficients as they are rounded; the knob
+thrown about; how little the moving adds above a held low note, with the gliding and
+against the steps alone. `room` against tones. Two channels, blocks of any size, no
+numbers and refusals. The samples against `tests/moving_reference.hpp`, the program that
+was chosen by ear, written down in its own form.
+
 ## contour_enhancer_fuzz
 
 `fuzz/contour_enhancer_fuzz.cpp`: any rate, knobs, presses and samples, against a second
 chain that gets the sound in other pieces.
+
+## contour_moving_fuzz
+
+`fuzz/contour_moving_fuzz.cpp`: the same for `moving`, its third knob included.
 
 ## Composition
 

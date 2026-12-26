@@ -12,7 +12,14 @@ own words are under Sources.*
 - **A collection of libraries that compose together.** This is the core of the
   architecture. Each library stands alone, and an application is made by combining them.
 - **It can boot with no operating system.** That is one of its features.
-- **A study in building with agents.**
+- **A study in building with agents.** Its challenges are to give AI a hugely complex code
+  base, have it orchestrate its own work for long unattended periods, and get code that a
+  domain expert would consider useful, thorough and correct, optimized and architected to
+  impress an enthusiast, with APIs usable in the real world and not just in a quick demo.
+  Its goals are to discover the process and organization that meet all of these, and the
+  mechanism by which a human's prompting or steering is captured with good intent, so that
+  nobody gets exactly what they asked for and still something totally wrong; with as little
+  human steering as needed and no human code review (2026-12-26).
 
 The owner pictures themselves using it. They don't picture others building anything
 serious on it, because it can't be verified to the extent they would want. The quality bar

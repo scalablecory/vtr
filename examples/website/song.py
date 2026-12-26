@@ -7,13 +7,14 @@ import tomllib
 from tree import ROOT, Stale
 
 SONG = 'examples/website/song/'
-KEYS = {'file', 'rate', 'title', 'artist', 'album', 'url', 'license', 'license_url', 'changes'}
+WORDS = {'file', 'title', 'artist', 'album', 'url', 'license', 'license_url', 'changes'}
+KEYS = WORDS | {'rate', 'rooms'}
 MOST = 3_000_000  # bytes each: the repository and every visitor who asks for one carry them
 
 
 def credits():
-    """What credits.toml says of each song, by its keys, each a text but `rate`. The first is
-    the one that the page's button plays."""
+    """What credits.toml says of each song, by its keys, each a text but `rate` and `rooms`. The
+    first is the one that the page's button plays."""
     path = ROOT / SONG / 'credits.toml'
     if not path.is_file():
         raise Stale('%scredits.toml is not there' % SONG)
@@ -31,8 +32,12 @@ def check(known):
     if set(known) != KEYS:
         raise Stale('%scredits.toml has other names than it needs: %s'
                     % (SONG, ', '.join(sorted(set(known) ^ KEYS))))
-    if empty := [name for name in sorted(KEYS - {'rate'}) if not known[name].strip()]:
+    if empty := [name for name in sorted(WORDS) if not known[name].strip()]:
         raise Stale('%scredits.toml says nothing for %s' % (SONG, ', '.join(empty)))
+    rooms = known['rooms']
+    if len(rooms) != 5 or max(rooms) > 0 or sorted(rooms, reverse=True) != rooms:
+        raise Stale('%scredits.toml has rooms that are not five, each 0 or less and none above '
+                    'the one before: %s' % (SONG, rooms))
     data = ROOT / SONG / known['file']
     if not data.is_file():
         raise Stale('%s%s is not there' % (SONG, known['file']))
@@ -46,8 +51,8 @@ def values():
     for known in credits():
         known = {name: html.escape(str(text)) for name, text in known.items()}
         lines.append(
-            '<p class="credit" data-song="song/{file}" data-rate="{rate}" data-title="{title}"'
-            '{hidden}><a href="{url}">{title}</a> by {artist}, from {album}, '
+            '<p class="credit" data-song="song/{file}" data-rate="{rate}" data-title="{title}" '
+            'data-rooms="{rooms}"{hidden}><a href="{url}">{title}</a> by {artist}, from {album}, '
             '<a rel="license" href="{license_url}">{license}</a>. {changes}</p>'
             .format(**known, hidden=' hidden' if lines else ''))
     return {'songs': '\n      '.join(lines)}
