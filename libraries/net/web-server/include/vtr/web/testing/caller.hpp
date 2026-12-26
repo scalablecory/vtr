@@ -45,8 +45,8 @@ struct sent_field {
   std::string_view name, value;
 };
 
-// What the server answered.
-struct answer {
+// What the server answered (`answer` is what web-json's `ask` gives, without a server).
+struct served_answer {
   int status = 0; // 0: it closed the connection without one
   std::vector<std::pair<std::string, std::string>> fields;
   std::string body;
@@ -69,23 +69,23 @@ public:
       : net_(&net), args_(std::forward<Args>(args)...) {}
 
   // Each throws what web::serve does before it serves.
-  answer get(std::string_view target, std::initializer_list<sent_field> fields = {}) {
+  served_answer get(std::string_view target, std::initializer_list<sent_field> fields = {}) {
     return ask("GET", target, {}, fields);
   }
-  answer put(std::string_view target, std::string_view body = {},
-             std::initializer_list<sent_field> fields = {}) {
+  served_answer put(std::string_view target, std::string_view body = {},
+                    std::initializer_list<sent_field> fields = {}) {
     return ask("PUT", target, body, fields);
   }
-  answer post(std::string_view target, std::string_view body = {},
-              std::initializer_list<sent_field> fields = {}) {
+  served_answer post(std::string_view target, std::string_view body = {},
+                     std::initializer_list<sent_field> fields = {}) {
     return ask("POST", target, body, fields);
   }
-  answer ask(std::string_view method, std::string_view target, std::string_view body = {},
-             std::initializer_list<sent_field> fields = {}) {
+  served_answer ask(std::string_view method, std::string_view target, std::string_view body = {},
+                    std::initializer_list<sent_field> fields = {}) {
     return run({method, target, body, fields, time::seconds(24 * 3600)});
   }
   // What an events stream, or another answer without an end, sends in that time.
-  answer listen(std::string_view target, time::duration how_long) {
+  served_answer listen(std::string_view target, time::duration how_long) {
     return run({"GET", target, {}, {}, how_long});
   }
 
@@ -118,12 +118,12 @@ private:
     return sum == 0 ? web::port{}.number : static_cast<std::uint16_t>(sum);
   }
 
-  answer run(const request& what) {
-    answer out;
+  served_answer run(const request& what) {
+    served_answer out;
     net::run(*net_, [&](Network& on) { return both(on, what, out); });
     return out;
   }
-  task<void> both(Network& on, const request& what, answer& out) {
+  task<void> both(Network& on, const request& what, served_answer& out) {
     io::cancel_source stop;
     // First the server, which listens before it waits for anything.
     co_await when_all(serve(on, stop.token()), call(on, what, out, stop));
@@ -135,7 +135,7 @@ private:
         },
         args_);
   }
-  task<void> call(Network& on, const request& what, answer& out, io::cancel_source& stop) {
+  task<void> call(Network& on, const request& what, served_answer& out, io::cancel_source& stop) {
     const struct at_the_end { // however it ends, for the server is waited for
       io::cancel_source& stop;
       ~at_the_end() { stop.request_cancel(); }
