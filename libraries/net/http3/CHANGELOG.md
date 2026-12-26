@@ -24,6 +24,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   too is released with its stream's reset, its record and arena with it
   (`http3_server_bounds_test`); the known hazard is removed. The server tests' bench moved
   to `tests/http3_server_scenario.hpp`, shared by both server test files.
+- Fixed: a streaming handler's status outside 200 to 599 is answered with a bare 500 and
+  counted in `invalid_status`, whether the handler writes first (the write then fails)
+  or writes nothing, as `http` and `http2` answer it; before, it went out as set (0 as a
+  head without `:status`, 100 as the final head) or reset the stream. The known hazard is
+  removed (`http3_server_test`, "a streaming handler's status outside 200 to 599 is
+  answered 500").
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

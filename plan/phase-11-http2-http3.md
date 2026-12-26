@@ -346,20 +346,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
         second request's decoding on is refused in turn (the run record and the 503's
         queue together), and after the stream's end the heap holds what it held before
         the request; the four sites' mutants killed (`tests/mutations.json`).
-  - [ ] `http3::server` sends a streaming handler's status outside 200 to 599 when the
-        handler writes nothing, where `http` and `http2` answer 500 and count
-        `invalid_status` (found by the usage guide's second reader, 2026-12-25; a README
-        hazard). `response_stream::end()` (`detail/server_stream.hpp`) calls `send_head`
-        without `valid_status()`, and `encode_head` (`src/response.cpp`) checks nothing:
-        a status of 0 is taken as a trailer section (a HEADERS frame without `:status`),
-        and 100 goes out as the final head with FIN. A handler that writes first only
-        fails the write (`head()` checks), and its stream is reset with
-        H3_REQUEST_CANCELLED, not answered 500. Probe (the guide's bench with a streaming
-        handler that sets the status from the path and writes nothing): `/42` was
-        received complete with status 42, `/0` was reset, the requests after `/100` never
-        ended, and `invalid_status` stayed 0. Fix to check: answer 500 and count
-        `invalid_status` in `end()` and `head()` as `http2`'s `server_stream.hpp` does,
-        with a case in `http3_server_test`.
+  - [x] `http3::server` answers a streaming handler's status outside 200 to 599 with a
+        bare 500 and counts it in `invalid_status`, as `http` and `http2` do (found by the
+        usage guide's second reader, 2026-12-25; the README hazard is removed):
+        `response_stream::head()` (a write or flush first) and `end()` (nothing written)
+        call `refuse_status` (`detail/server_stream.hpp`), whose writes then fail. Before,
+        `/42` went out as 42, `/0` as a head without `:status`, `/100` as the final head,
+        and a handler that wrote first had its stream reset. `http3_server_test`, "a
+        streaming handler's status outside 200 to 599 is answered 500": the guide's probe
+        (`/42`, `/0`, `/100`) with 199 and 600, the two written forms, and 200 and 599
+        served as set, none reset; the three mutants killed (`tests/mutations.json`).
   - [ ] A client that takes a little of a response every few seconds holds its slot for
         as long as it likes, and one address can hold every slot: no bound on a
         response's whole time and no per-address limit (the guide's sceptic, 2026-12-25;

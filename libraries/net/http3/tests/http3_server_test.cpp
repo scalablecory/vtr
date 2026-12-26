@@ -398,6 +398,45 @@ TEST_CASE("http3 server: a streaming handler that returns without finish is ende
   CHECK_EQ(sc.app.requests[0].response_body, std::string(20, 's'));
 }
 
+namespace {
+
+// Streaming: the status is the path's number ("/42": 42); "/w..." writes a piece first,
+// else nothing is written before the implicit end.
+struct status_streamer {
+  template <class Body, class Out>
+  vtr::task<void> stream(const http::request_head& head, Body&, Out& out) {
+    std::string_view path = head.target;
+    const bool writes = path.starts_with("/w");
+    path.remove_prefix(writes ? 2 : 1);
+    out.status = static_cast<std::uint16_t>(std::stoi(std::string(path)));
+    if (writes) {
+      const bool went = co_await out.write("piece");
+      wrote += went ? 1 : 0;
+    }
+  }
+  std::size_t wrote = 0; // writes that succeeded
+};
+
+} // namespace
+
+TEST_CASE("http3 server: a streaming handler's status outside 200 to 599 is answered 500") {
+  status_streamer h;
+  scenario<status_streamer> sc(h);
+  for (const char* path : {"/42", "/0", "/100", "/199", "/600", "/w42", "/w100", "/200", "/599"})
+    sc.app.requests.push_back(get(path));
+  REQUIRE(sc.run());
+  const std::uint16_t want[] = {500, 500, 500, 500, 500, 500, 500, 200, 599};
+  for (std::size_t i = 0; i < sc.app.requests.size(); ++i) {
+    const auto& x = sc.app.requests[i];
+    CHECK(x.done);
+    CHECK(!x.reset);
+    CHECK_EQ(x.status, want[i]);
+    CHECK(x.response_body.empty());
+  }
+  CHECK_EQ(sc.stats.invalid_status, 7u);
+  CHECK_EQ(h.wrote, 0u); // the writes after an invalid status fail
+}
+
 TEST_CASE("http3 server: a streaming write past the window waits for QUIC to take it") {
   // 64 writes of 4 KiB through an 8 KiB window: each waits for the stream to drain, so the
   // stream's queue never holds the whole body.

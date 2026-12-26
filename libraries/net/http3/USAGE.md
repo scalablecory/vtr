@@ -486,7 +486,7 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | asked when no frame was left for the handler's task | 503 | `no_frame` | `detail/server_impl.hpp:400` |
 | connected when the heap refused the connection's state | the connection closes (H3_INTERNAL_ERROR) | `refused_connections` | `detail/server_impl.hpp:201` |
 | met a buffered or awaited handler that set a status outside 200 to 599, or any handler that set more fields than a head holds | 500 | `invalid_status`, `oversized_heads` | `detail/server_impl.hpp:532`, `:599` |
-| met a streaming handler that set a status outside 200 to 599 | written: the stream is reset (H3_REQUEST_CANCELLED); not written: the status goes out as set (a defect) | `protocol_answers`, or nothing | `detail/server_stream.hpp:253`, `:261` |
+| met a streaming handler that set a status outside 200 to 599 | 500, the handler's writes refused | `invalid_status` | `detail/server_stream.hpp:266`, `:284` |
 | met a handler that threw | 500 (or its `failure_response`) before the head, the stream reset if `answers` was empty; after the head, the stream is reset | `handler_failures`, `no_response_buffer` | `detail/server_impl.hpp:617`, `detail/server_stream.hpp:360` |
 | reset its stream | the handler's stop is requested, its answer dropped | `peer_resets` (also for a request already answered) | `detail/server_impl.hpp:320` |
 | ended the connection | every handler's stop is requested | | `detail/server_impl.hpp:272` |
@@ -495,9 +495,8 @@ A request answered without its body read (the station's 405 to a POST) is refuse
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the
 stream. A handler that writes after its client has gone gets false from `write`, and
 returns. A 503 at a request's start that the heap refuses to send too resets the stream
-and releases the request at once. One case is a defect, a README hazard open in the plan:
-a streaming handler's status outside 200 to 599, with nothing written, goes to the client
-as set (`out.status = 42` arrives as 42), where `http` and `http2` answer 500.
+and releases the request at once. A streaming handler's status outside 200 to 599
+(`out.status = 42`) is answered 500, as `http` and `http2` answer it.
 
 ## Testing your program
 

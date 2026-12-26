@@ -30,7 +30,8 @@ What each test checks; the README's Verification is the summary.
 - `http3_server_test`: each handler kind, fields, a serve's watch called after each turn,
   request trailers to a buffered and a streaming handler, a streaming response's trailers
   (past the inline ones; dropped without content), a streaming handler given the QUIC
-  connection's peer (`http::peer_streaming_handler`), a throw before and after the head,
+  connection's peer (`http::peer_streaming_handler`), a streaming status outside 200 to
+  599 answered 500 (written first or not), a throw before and after the head,
   503 on no response buffer (buffered and awaited) and on a refused task frame, a 431
   counted in `protocol_answers`, a pulled body past the stream's credit, a stalled reader
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a

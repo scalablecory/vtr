@@ -150,11 +150,6 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
 
 ## Known hazards
 
-- **A streaming handler's invalid status goes out as set.** A streaming handler that sets
-  a status outside 200 to 599 and writes nothing has that status sent (0 as a head without
-  `:status`, 100 as the final head), not a 500; one that writes first has its stream reset
-  (H3_REQUEST_CANCELLED). `invalid_status` counts only the buffered and awaited kinds. A
-  defect, open in phase 11 under the HTTP/3 item.
 - **A slow client can hold its slot, and one address every slot.** Nothing bounds a
   response's whole time or the connections from one address: a client that reads a
   little every few seconds stays served. Open in phase 11 under the HTTP/3 item.
@@ -181,8 +176,9 @@ What each test checks is in `tests/README.md`.
   `http3_pulled_test` (11 cases), over quic's in-memory harness: streams, frames, every
   4.2 and 4.3.1 refusal, QPACK both ways, responses whole and in steps, pulled bodies, the
   heap refusing each take, a lossy link.
-- `http3_server_test` (29 cases, over the simulator's datagrams): each handler kind, the
-  503s, 408, 413 and 431, back-pressure and its timeout, resets, stop, a lossy link.
+- `http3_server_test` (30 cases, over the simulator's datagrams): each handler kind, the
+  503s, 408, 413 and 431, a streaming status outside 200 to 599 answered 500,
+  back-pressure and its timeout, resets, stop, a lossy link.
 - `http3_server_bounds_test` (1 case, the same bench): a 503 the heap refuses releasing
   its request.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
