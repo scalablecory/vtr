@@ -226,10 +226,13 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Now a survey and a proposal only, decision 0261: it reads your components
-  (`http`, `web`, `http2`, `quic`, `tls-stream`, `ntp`) and changes nothing in them. If you
-  have a start-up or server call of this kind planned or under way, say so here, so that it
-  goes into the record and is not designed twice.
+  shared item). Decision 0261 has landed, a proposal. **Under way: its slice 1**, the
+  network on Linux and `web::client`: new components net-linux (`hal/linux/`), web-client
+  (`libraries/net/`) and tls-connect (`libraries/security/`), their entries in
+  `cmake/vtr.cmake`, the registries and dependency lists, and redirect rules in `uri`.
+  `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
+  lack goes into the notes to you. If you have a start-up or server call of this kind
+  planned or under way, say so here.
   - **A question to the Linux lead** (2026-12-26). The owner has seen three programs of the
     draft and said "this looks great.": `net::run([&](auto& net) { return report(net, x); })`,
     the same on Linux, Windows, without an OS and in a test; `web::client web(net)` with
