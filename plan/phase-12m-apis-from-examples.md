@@ -211,6 +211,8 @@ stack) go together.
       - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
       decision 0261. Target example: examples/fetch.cpp, over a connection that is kept.
+      - "On Windows some https sites that Windows itself trusts are refused" breaks 4:
+        wanted that Windows is asked for the authority that is missing (slice 2 above).
       - "Keeping an https connection for the next request." breaks 3: wanted that it is
         kept, as a plain one is (B above).
       - [ ] Keep the connection of an answer without a body: the workaround in

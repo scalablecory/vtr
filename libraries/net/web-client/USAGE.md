@@ -14,8 +14,28 @@ them yet.
 
 ## A first program
 
-The next trains from a station. The service speaks JSON. What asks it stands in a header,
-so that a test can have it too:
+The next trains from a station:
+
+<!-- example: examples/trains.cpp -->
+```cpp
+// Shows the next trains from a station.
+#include "trains.hpp"
+
+#include <cstdio>
+#include <vtr/net/system_network.hpp>
+
+int main(int argc, char** argv) try {
+  if (argc != 2)
+    return std::puts("usage: trains STATION"), 1;
+  net::run([&](auto& net) { return show_trains(net, argv[1]); });
+} catch (const failure& e) {
+  std::println("trains.example: {}", e.what());
+  return 1;
+}
+```
+
+`show_trains` asks a service that speaks JSON. It stands in a header, so that a test can
+have it too:
 
 <!-- example: examples/trains.hpp -->
 ```cpp
@@ -54,24 +74,6 @@ task<void> show_trains(auto& net, std::string_view station) {
       std::println("{:>3} min  {}", next.minutes, next.to);
   else
     std::println("{}", json::explain(text, trains.error()));
-}
-```
-
-<!-- example: examples/trains.cpp -->
-```cpp
-// Shows the next trains from a station.
-#include "trains.hpp"
-
-#include <cstdio>
-#include <vtr/net/system_network.hpp>
-
-int main(int argc, char** argv) try {
-  if (argc != 2)
-    return std::puts("usage: trains STATION"), 1;
-  net::run([&](auto& net) { return show_trains(net, argv[1]); });
-} catch (const failure& e) {
-  std::println("trains.example: {}", e.what());
-  return 1;
 }
 ```
 
