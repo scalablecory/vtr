@@ -62,8 +62,26 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           byte for byte in both, where RFC 9113 8.3.1 asks an origin server to compare
           them after scheme-based normalization (RFC 3986 6.2.3), so `Host: A` against
           `:authority: a` is refused.
-  - [ ] Adversarial review (fresh session); until then `partial: adversarial review not
-        run`.
+  - [x] Adversarial review (fresh session), 2026-12-26: `plan/reviews/2026-12-26-http2.md`,
+        with its repro cases in `2026-12-26-http2.patch`. The library stays `partial`
+        until H2R-1 to H2R-3 are fixed. The matrix rows the report names (rfc9113 #14 and
+        #67, rfc7541 #5 and #8, and 9.1's SHOULD under #64) change with the fixes.
+    - [ ] H2R-1: the limits on unanswered PINGs and SETTINGS and on unsent resets count
+          the answers one read caused, so a healthy burst ends the connection with
+          ENHANCE_YOUR_CALM, taking the accepted streams with it.
+    - [ ] H2R-2: a `header_table_size` larger than the decoder's storage is accepted, and
+          the table caps itself silently, so a conforming peer gets COMPRESSION_ERROR.
+    - [ ] H2R-3: only the last 32 reset streams are remembered against 100 concurrent, so
+          late DATA on an older reset stream ends the connection (RFC 9113 5.1).
+    - [ ] H2R-4: 431, 413 and 503 answers to a request still arriving skip the room check
+          and become RST_STREAM INTERNAL_ERROR when the output is nearly full.
+    - [ ] H2R-5: `max_request_buffers` bounds only bodies handed over whole; pulled bodies
+          hold up to 5 pool buffers per stream.
+    - [ ] H2R-6: a raised `initial_window_size` is applied to incoming DATA only after
+          the peer's SETTINGS acknowledgment.
+    - [ ] H2R-7: a graceful stop sends one GOAWAY, not the 2^31-1 one first (RFC 9113 6.8
+          SHOULD), and no document records the choice; plus the report's six wrong
+          comments and README lines.
 - [x] Prepared header sets for HTTP/2 and HTTP/3 (phase 7 concept): with the dynamic table
       off, headers are pre-encoded (static-table indices, literals, Huffman) at compile
       time into HPACK and QPACK field-section images, ready to frame. HPACK landed; the
