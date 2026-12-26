@@ -1,5 +1,14 @@
-   3.0 s: coffee.local is not found
-        this machine is coffee.local
-   5.0 s: coffee.local is 10.0.0.2
-   8.0 s: "Coffee machine" on coffee.local, 10.0.0.2:80
-  11.0 s: coffee.local is not found
+$ sudo ip tuntap add dev tap0 mode tap
+$ sudo ip address add 192.0.2.1/24 dev tap0
+$ sudo ip link set tap0 up
+$ sudo ./mdns_first &
+this machine is coffee.local
+$ avahi-resolve -4 -n coffee.local
+coffee.local	192.0.2.2
+$ avahi-browse -rt _http._tcp
++   tap0 IPv4 Coffee machine                                Web Site             local
+=   tap0 IPv4 Coffee machine                                Web Site             local
+   hostname = [coffee.local]
+   address = [192.0.2.2]
+   port = [80]
+   txt = []

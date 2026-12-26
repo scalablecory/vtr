@@ -258,7 +258,8 @@ constructor and `set_services` do not throw.
   floods, no memory, hostile names, cut messages; and `address_in` (35 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
-- The examples run on the simulated network, each against its expected output.
+- `mdns_first_runs`: Avahi finds the guide's first program, its service, and nobody after
+  its goodbye, over a TAP device. The other examples run on the simulated network.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
   and `dig` find the service and the name on the native stack and on io_uring sockets.
 - `mdns_responder_fuzz` (`fuzz/responder_fuzz.cpp`) drives the responder's `handle()` with

@@ -234,8 +234,9 @@ parts of the same area, each closed as a batch.
         theirs by a formula and measure the results with code of their own
         (`tools/usage/example_wav.py`).
   - [ ] `netstack` (the Linux lead's): `curl` over a TAP device.
-  - [ ] `mdns` (`avahi-resolve` or `dig` asks) and `linklocal` (Linux as the other machine),
-        over a TAP device.
+  - [x] `mdns` and `linklocal`, over a TAP device: Avahi finds the name and the web page, and
+        Linux has the address that the machine asks for first, and pings the one that it takes
+        instead. `dig @224.0.0.251` got no answer (9.18): it hears the group's address alone.
   - [ ] `dhcp` and `dhcp6`: dnsmasq in a namespace; their simulated network moves to testing.
 - [x] Batch 0, the machinery: `tools/usage/usage.py` (`status`, `sync`, `index`,
       `check`), the template (`.claude/skills/new-library/usage-template.md`) and the

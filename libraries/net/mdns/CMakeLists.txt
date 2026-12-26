@@ -38,12 +38,18 @@ vtr_fuzz(NAME mdns_browse_fuzz SOURCES fuzz/browse_fuzz.cpp DEPS mdns
 vtr_benchmark(NAME mdns_bench SOURCES benchmarks/mdns_bench.cpp DEPS mdns)
 vtr_example(NAME mdns_example SOURCES examples/mdns_example.cpp DEPS mdns
   OUTPUT examples/mdns_example.out FOOTPRINT mdns)
-vtr_example(NAME mdns_first SOURCES examples/mdns_first.cpp examples/small_house.hpp
-  examples/finder.hpp
-  DEPS mdns netstack executor simulation OUTPUT examples/mdns_first.out)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TAP device
+  vtr_example(NAME mdns_first SOURCES examples/mdns_first.cpp examples/tap_machine.hpp
+    DEPS mdns netstack executor uring random-linux
+    OUTPUT examples/mdns_first.out DRIVER examples/mdns_first.py)
+  if(TEST mdns_first_runs) # tools/netns/example_net.py skips it where Linux gives no such network
+    set_tests_properties(mdns_first_runs PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endif()
 vtr_example(NAME mdns_ipv6 SOURCES examples/mdns_ipv6.cpp
   DEPS mdns netstack executor simulation OUTPUT examples/mdns_ipv6.out)
-foreach(example mdns_watch mdns_twins mdns_life mdns_strangers mdns_crowd mdns_app_test)
+foreach(example mdns_house mdns_watch mdns_twins mdns_life mdns_strangers mdns_crowd
+        mdns_app_test)
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp examples/name_tag.hpp
     examples/small_house.hpp examples/finder.hpp
     DEPS mdns netstack executor sync simulation OUTPUT examples/${example}.out)
