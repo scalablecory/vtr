@@ -13,6 +13,8 @@ struct contour_effect {
   // A new knob goes to the end: what is stored counts them. The stops are the enhancer's own.
   static constexpr auto knobs = vtr::audio_effect::knobs(&contour_effect::bass, "bass", 0, 1,
                                                          &contour_effect::treble, "treble", 0, 1);
+  // Bass and treble in decibels, and a switch `hold`: a stored "5 dB" is not to be read as 1.
+  static constexpr unsigned retired_knobs = 3;
 
   // By how much all of the sound is turned down before the bass and the treble are raised.
   vtr::audio::decibels room() const { return vtr::contour::room({bass, treble}); }

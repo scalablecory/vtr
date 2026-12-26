@@ -152,6 +152,9 @@ Up to 8 channels, 32-bit floats, and the rates of the effect's parts. No corouti
 - **An installation is for a model of sound card.** A second card of the same model gets
   the effect too, and its volume is not set back: Windows gives it one of its own.
   Bluetooth and virtual outputs are refused.
+- **An output that is unplugged may keep the settings.** `remove` has Windows forget what
+  a listener set, on every output whose store opens. An output that refuses is passed
+  over, and an effect that is installed there again begins with the old settings.
 - **The program that installs may run from a folder that others can write to.**
   `installation` reads nothing from there and nothing that the environment names. But
   Windows loads DLLs from beside a program before its first line runs: one that takes
@@ -216,7 +219,8 @@ All of it in the `windows-clang` preset, on Windows (decision 0210 item 5).
   locked in memory. Audio calls are watched, but where another thread turns knobs.
 - `audio_effect_settings_test` (15 cases): what a program stores; the DLL's code, locked
   while it plays; no manifest in the finished DLL.
-- `audio_effect_output_test` (9 cases): the outputs of this computer, only read.
+- `audio_effect_output_test` (10 cases): the outputs of this computer, only read; the
+  settings forgotten, on outputs of the test.
 - `audio_effect_rude_runs`, `audio_effect_rude_log_runs`: calls that the watch finds.
 - `audio_effect_night_try_runs`, `audio_effect_night_knobs_runs`: the guide's programs.
   `audio_effect_night_install` is compiled only; `contour.exe` makes the same calls.

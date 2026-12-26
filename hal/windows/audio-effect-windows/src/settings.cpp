@@ -38,7 +38,7 @@ void stored_settings::save(std::span<const double> knobs) const {
   std::vector<windows::change> all;
   all.reserve(knobs.size());
   for (std::size_t i = 0; i < knobs.size(); ++i)
-    all.push_back({.key = windows::first_knob_key + static_cast<DWORD>(i),
+    all.push_back({.key = windows::first_knob_key + dials_[i].place,
                    .value = knobs[i],
                    .is_switch = dials_[i].is_switch});
   check(windows::write_settings(store_, windows::guid_of(id_), all));

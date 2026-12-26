@@ -352,7 +352,10 @@ installation says which it is.
   | 3 | strength, 0.0 to 1.0 | `VT_R8` | 1.0 |
   | 4 and up | the knobs, in the order of the struct | `VT_R8`, and `VT_BOOL` for a switch | the struct's |
 
-  - So **knobs are only added at the end**, which the header says.
+  - So **knobs are only added at the end**, which the header says. When they become others,
+    the effect's `retired_knobs` moves the new ones behind all that were there, and what is
+    stored of the old ones is ignored: Contour's bass of 5 dB is not a bass of 1 (decision
+    0260 item 2). Strength, on and off stay, since they mean the same.
   - The defaults are in the struct alone, not also in the INF.
   - **Who may write.** Microsoft's guide says services, store programs, "non-admin desktop
     applications, and APOs" [2]. It is so: `contour.exe`, a plain program of a user
@@ -518,6 +521,9 @@ sentences, the questions and the rights.
   - Of the card's keys only what is ours is taken: our entry in the list, the list if it
     is then empty, and the key if it has nothing else but what we put there. While our
     entries are there, Windows' own effects do not come back.
+  - What a listener set is forgotten, by `ResetUserPropertyStore` and before the card's
+    keys go, since Windows opens the store only while they are there. An output that
+    does not open its store then, as one that is unplugged may, keeps the settings.
   - Two empty keys of the effect stay under the output, where its settings were. They
     belong to Windows, and hold nothing.
   - What cannot be brought back is the output's old identity: it is new once more.
@@ -765,6 +771,23 @@ before.
   restart. Hence the pause of the audio service.
 - A program that plays during a removal gets no sound from Windows afterwards, until it is
   closed and opened again. A new one plays at once. The questions say so.
+
+**Once more on 2026-12-26, with the sound of decision 0260.** All rows of the table but
+the last two were run again, and nothing was wrong at the end. What differs:
+
+- Contour turns the 1 kHz tone down by 8.57 dB now, and is recognized by that. The levels
+  at 30, 60, 1000 and 10,000 Hz are in 0260.
+- The loudest bass, at Windows' full volume, comes out clean: what is beside the tone is
+  92.7 dB down. It was 53.9 with the earlier sound, and 53.8 without an effect.
+- Knobs turned while a tone plays: from red to no bass, 1 kHz goes from 14.91 dB down to
+  where it was, in the program that plays.
+- **The settings stayed after a removal**, and the next installation took them up. They
+  are forgotten now (item 18), and the machine finds none. Whether an output that is
+  unplugged keeps them was not looked at: nothing had been set there.
+- **From the earlier Contour**, with 3 and 2 dB, `hold` and strength 0.8 set: `install`
+  refuses until `remove`, which takes the earlier one away whole. Until then the new
+  program shows bass 0.6, treble 0 and strength 0.8: decibels and `hold` count for
+  nothing. Installed anew, it is at bass 0.6 and strength 1.
 
 **Not tried:** a real sound card; an HDMI output whose screen sleeps, but as a card that
 is taken out; sleep, which this machine does not have; a power cut while the certificate

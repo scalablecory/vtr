@@ -42,7 +42,7 @@ def files():
     """The SDK's tools, the newest, and what the preset windows-clang built."""
     kits = sorted(KITS.glob('10.*/x64/signtool.exe'),
                   key=lambda path: [int(part) for part in path.parts[-3].split('.')])
-    built = BUILT / 'tests/windows/contour-windows'
+    built = BUILT / 'vtr/contour-windows'
     return experiment.Files(kits[-1].parent if kits else KITS, built, built / 'contour.exe')
 
 

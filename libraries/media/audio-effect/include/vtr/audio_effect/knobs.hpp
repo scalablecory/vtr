@@ -12,7 +12,10 @@
 //   };
 //
 // Settings are stored by a knob's place in the list. So once an effect is in use, a new knob
-// goes to the end, and none is taken away.
+// goes to the end, and none is taken away. When the knobs themselves change (others, or the
+// same with another scale), old settings are not to be read as new ones:
+//
+//     static constexpr unsigned retired_knobs = 3; // all that earlier versions had
 #pragma once
 #include <algorithm>
 #include <array>
@@ -82,6 +85,14 @@ constexpr auto knobs_of() {
     return Effect::knobs;
   else
     return std::array<knob<Effect>, 0>{};
+}
+// How many places in the stored settings belong to knobs of earlier versions.
+template <class Effect>
+constexpr unsigned retired_knobs_of() {
+  if constexpr (requires { Effect::retired_knobs; })
+    return Effect::retired_knobs;
+  else
+    return 0;
 }
 } // namespace detail
 

@@ -141,57 +141,15 @@ The order is the close-out's ("Limitations and recommended order of further work
 
 ## 5. Sound and physical targets, chosen explicitly
 
-- [ ] Identify the cause or causes of the owner's desired "more analogy" character.
-      Use measured, matched-level comparisons and owner listening, then define the
-      target behaviour and acceptance limits. No cause is established yet.
-- [ ] Validate that only the selected character survives cleanup within the artifact
-      limits, with regression measurements and listening references. The mechanisms
-      exist; the character choice and perceptual thresholds don't.
-- [ ] Determine whether texture needs more than linear filtering. Compare contour-only
-      behaviour first, and add mechanisms only with evidence.
-- [ ] Build the next comparison and texture experiment
-      (`research/projects/smartvektor/beyond-patents.md`). First fixed-level WAV
-      comparisons, then separately packaged antialias and texture primitives, then a
-      separate evaluation of bass dynamics. Change a default only on artifacts and the
-      owner's preference.
-- [ ] A texture knob, and a cooler bass boost. The owner (2026-12-26): "how to make an
-      even cooller bass boost? the analog ZO2 had a certain noise to it that added texture
-      to things and it'd be interesting to try to add that in as another knob." The
-      evidence, the ideas and the measurements:
-      `research/projects/smartvektor/texture-study.md`. Claude's reading: "noise" names
-      what they heard, not a cause; none is established.
-  - [x] Four trial effects behind Contour orange, each with one knob whose 0 is Contour
-        bit for bit (`research/projects/smartvektor/texture.py`), and a listening page
-        outside the repository: grain (noise that the bass lets through), warm (overtones
-        of the bass alone), pushed (all of the music through a soft limit) and punch
-        (harder beginnings, shorter ends). Measured only.
-  - [x] The first round heard. The owner (2026-12-26): "i liked the 'warm' option a
-        little. grain was interesting but too much". They said nothing of pushed, punch or
-        together, nor at which knob.
-  - [x] A second round, mixed live with a continuous knob for each (the study's section 8,
-        `research/projects/smartvektor/texture_render2.py`): warm with a breath of noise,
-        two flavours of warm (even overtones close to the bass, odd ones that reach
-        higher), and two far quieter grains. Measured only.
-  - [ ] The owner listens to the second round and picks, or says what is missing. Nothing
-        below is built before that, and only what the pick needs.
-  - [ ] If a bent curve wins (warm, pushed): a shippable component for such curves. Warm
-        needs no higher rate; pushed folds back at -25 dB without one, and needs a cheap
-        way to 8 times the rate first.
-  - [ ] If grain wins: a shippable source of seeded, colored noise that gives the same
-        samples in blocks of any size.
-  - [ ] If punch wins: a transient follower in `signal-envelope` whose needles don't
-        ripple on deep notes (the trial has -36 dB at 30 Hz), and US12363478's claims read
-        again.
-  - [ ] The winners as effects of `audio`, with their knob in `contour_wav` and
-        `contour-windows`; Contour's own enhancer keeps its size.
-  - [ ] Four measurements of the owner's ZO2 in the loopback kit below (the study's
-        section 1): harmonics from -50 dB to overload, 50 Hz with 3 kHz, noise while bass
-        plays, and a passage of music less the unit's own linear response, which is its
-        texture as a file.
-  - [ ] Next to try, if none of the four is it: Contour's own knob moved by the bass's
-        envelope, so that the hill slides down as a blow blooms.
+- [x] No texture in Contour. The owner, after two rounds of listening to trial effects
+      (2026-12-26): "lets drop Texture from vtr." Nobody proposes added overtones or noise
+      for Contour again unless the owner asks.
+- [ ] A cooler bass boost, without texture (the owner, the same day: "how to make an even
+      cooller bass boost?"). An idea not yet tried: Contour's own knob moved by the bass's
+      envelope, so that the hill slides down as a blow blooms. Heard before it is built.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
-      transitions against that study's acceptance experiments. Playback-specific
+      transitions against the acceptance experiments of
+      `research/projects/smartvektor/beyond-patents.md`. Playback-specific
       virtual bass stays distinct from original-ZO fidelity.
 - [ ] Characterize noise and artifacts per primitive and per complete configuration:
       input versus added, operating ranges, unknowns
@@ -227,11 +185,12 @@ The order is the close-out's ("Limitations and recommended order of further work
           `contour-windows`.
     - [ ] The web page's text, knobs and charts (`examples/contour-wav/page/`,
           `examples/website/`) still call what is gone.
-    - [ ] `contour-windows` has not run in the virtual machine with these knobs:
-          `tools/winvm/installer.py` expects 8.6 dB less of the voices, which only its
-          unit tests have seen.
-    - [ ] The owner has not heard the library's own yellow, orange and red. If they still
-          miss the texture, that is the item above on nonlinear texture.
+    - [x] `contour-windows` with these knobs in the virtual machine: installed, turned,
+          upgraded and removed, with the levels of its curves (decisions 0254 and 0260,
+          "Evidence"). A removal forgets the settings now.
+          - [ ] The hour of sound was not repeated with these knobs, and a removal while
+                the output is unplugged was not looked at for settings that stay.
+    - [ ] The owner has not heard the library's own yellow, orange and red.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
           next item has it.
   - [ ] Measure the owner's own ZOs. The owner (2026-12-25): "i still have my ZO devices and

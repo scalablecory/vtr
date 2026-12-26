@@ -9,5 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   With a usage guide (`USAGE.md`), a fuzz target and an example whose output is checked.
 - `running` takes a sample beyond 64 (`loudest`), or one that is no number, as silence.
   Strength, on and off turn without memory for a new chain.
+- `retired_knobs` in an effect whose knobs have become others: what is stored of the old
+  ones is not read as the new ones. `host::dial` has the `place` of each knob.
+  Usage guide unchanged: it is for who stores settings by place, and the guide stores them by
+  name.
 - Known hazards (README): What is stored counts the knobs; A refused effect stays refused;
   Nothing limits the output.
