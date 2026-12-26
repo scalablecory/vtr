@@ -145,7 +145,8 @@ task<bool> read_esp(blk_type& dev, std::span<std::byte> cache) {
                                                               : "32",
                   boot_file(), static_cast<unsigned long long>(total),
                   mz ? "a PE image" : "not a PE image");
-  co_return total == f->size&& mz&& static_cast<bool>(co_await v.unmount());
+  const bool unmounted = static_cast<bool>(co_await v.unmount());
+  co_return unmounted&& mz&& total == f->size;
 }
 
 task<bool> use_fat(part_type& part, std::span<std::byte> cache, std::span<std::uint64_t> bitmap) {

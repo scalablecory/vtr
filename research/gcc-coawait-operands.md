@@ -25,6 +25,13 @@
    true. An `if` whose await is the last operand (`if (!spd || !co_await enumerate())`)
    and an assignment (`ok = ok && co_await step()`) short-circuit correctly. This is
    PR 101027.
+3. In a `co_return`, an awaited operand of `&&`, `||` or `?:` is awaited whatever the
+   operand before it says: `co_return c ? co_await a() : co_await b()` runs both, and
+   `co_return ok && co_await step()` always steps. So does a `?:` inside an `if`'s
+   condition. The value is right; the side effects are too many. An initializer
+   (`const auto r = c ? co_await a() : co_await b();`) and an assignment run one.
+   Observed 2026-12-26 with GCC 14.2.0 at -O0 and -O2 on `vtr::task`; Clang 20 runs one
+   in each. The repro above does not have these.
 
 The task type does not matter: `vtr::task`'s awaiter is not involved, and the repro
 fails with a task of its own and with an awaitable whose `await_ready` returns true.
@@ -43,6 +50,10 @@ flush(p) && co_await read_some(p, stop))`): a flush or read runs after the condi
 already false. They now await in the loop body. `libraries/platform/usb/include/vtr/usb/recovery.hpp`'s
 `if (... && co_await path_->present(stop))` is an `if` with the await last, which GCC
 gets right.
+
+Of the third kind the tree had one (2026-12-26), in `examples/storage-demo/uefi.cpp`:
+`co_return` of two checks `&&` an awaited unmount. It awaits into a local now, and
+unmounts after a failed check with every compiler.
 
 ## The check and its backlog
 
