@@ -7,7 +7,9 @@
 //
 // What the marks do not show is counted apart: a root that is not for servers by its own
 // certificate, that Windows distrusts, that x509 does not read, or that is for some names only,
-// which the list leaves out whatever the names are.
+// which the list leaves out whatever the names are. A root whose key x509 does not take, one of
+// 1024 bits for example, is in the list, and x509 refuses every chain that ends at it: that is
+// said, and is no difference.
 #include "engine_in_memory.hpp"
 #include "p256_chain.hpp"
 #include <algorithm>
@@ -129,7 +131,9 @@ int main() try {
     const std::string marks = copy_marks(each, root.cert);
     const own_engine engine(root.in);
     std::string line, apart;
-    if (const auto read = x509::parse_trust_anchor(der); !read)
+    const auto read = x509::parse_trust_anchor(der);
+    const bool no_key = read && read->key.algorithm == x509::key_algorithm::unsupported;
+    if (!read)
       apart = "not read by x509";
     else if (view.distrusts(*read))
       apart = "distrusted by Windows";
@@ -137,13 +141,14 @@ int main() try {
       apart = "not for servers by its own certificate";
     else if (has(each, CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID))
       apart = "for some names only";
-    bool different = false;
+    bool different = false, listed = false;
     for (const own* server : {&of_2025, &of_2027}) {
       const auto own_der =
           std::as_bytes(std::span(server->cert->pbCertEncoded, server->cert->cbCertEncoded));
       const bool here = std::ranges::any_of(
           view.certificates_for(*x509::parse(own_der)),
           [&](const x509::certificate& one) { return x509::der::equal(one.der, der); });
+      listed = listed || here;
       const ::DWORD faults = engine.faults_of(server->cert, middle.in.get(), now);
       // Those that are told apart must not be in the list, whatever their marks say.
       different = different || here != (apart.empty() && faults == 0);
@@ -152,7 +157,8 @@ int main() try {
                     server == &of_2025 ? "of 2025" : "of 2027", here ? "good" : "refused", faults);
       line += text;
     }
-    line += "marks" + marks + (apart.empty() ? "" : "; " + apart);
+    line += "marks" + marks + (apart.empty() ? "" : "; " + apart) +
+            (no_key && listed ? "; left to the verifier: key too small or of another kind" : "");
     ++table[line];
     if (different) {
       char name[128] = {};

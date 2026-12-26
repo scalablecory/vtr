@@ -161,7 +161,9 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
 - **Algorithms**: EC P-256/P-384 (named curves, uncompressed points), Ed25519, RSA
   2048-4096 bits (a multiple of 8); ecdsa-with-SHA256/384, Ed25519, sha256/384/512 with
   RSA (NULL parameters), RSASSA-PSS with SHA-256/384/512, MGF1 of the same hash, salt of
-  the hash length. Others parse as `unsupported` and fail only where used.
+  the hash length. Others parse as `unsupported` and fail only where used: a chain
+  through an authority whose key is smaller is refused (`unsupported_public_key`), one
+  that ends at a trusted root with such a key as well.
 - **Path**: depth-first from the leaf; issuers by byte-equal names, anchors first,
   matching key identifiers first (a mismatch is a hint: the candidate is still tried);
   failed candidates are skipped (backtracking). An anchor is an issuer, never a pin: its

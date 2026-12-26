@@ -124,6 +124,15 @@ TEST_CASE("verify_chain_for without an algorithm refuses what needs it") {
   using namespace x509_crypto::algorithms;
   CHECK_EQ(judge<ecdsa_p256>("example.com", {"leaf", "ica"}), "ok");
   CHECK_EQ(judge<ed25519 | rsa_pss>("example.com", {"leaf", "ica"}), "bad_signature 0");
+
+  // With a whole list the same.
+  x509::certificate_list trusted;
+  REQUIRE(trusted.add(der_of("root")).has_value());
+  const x509::bytes sent[] = {der_of("leaf"), der_of("ica")};
+  CHECK(verify_chain_for<ecdsa_p256>("example.com", sent, trusted, june).has_value());
+  const auto without = verify_chain_for<ed25519 | rsa_pss>("example.com", sent, trusted, june);
+  REQUIRE(!without);
+  CHECK(without.error() == x509_crypto::chain_error{x509::error::bad_signature, 0});
 }
 
 TEST_CASE("verify_chain_for with a whole list refuses what its system distrusts") {

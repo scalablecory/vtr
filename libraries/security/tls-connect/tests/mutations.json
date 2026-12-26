@@ -60,7 +60,7 @@
   "from": "      static_cast<link*>(one)->block->state_.close();",
   "to": "      (void)one;",
   "test": "tls_connect_test",
-  "filter": "a stream that goes while it sends",
+  "filter": "a goodbye that the server does not take",
   "why": "the end waits without a limit for a server that takes nothing",
   "timeout": 30
  },
@@ -99,7 +99,7 @@
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
   "from": "  if (options.authorities.given())",
-  "to": "  if (options.authorities.given() && !options.authorities.given()->empty())",
+  "to": "  if (options.authorities.given() && !options.authorities.given()->certificates().empty())",
   "test": "tls_connect_test",
   "filter": "what the network does not know",
   "why": "an empty list of authorities is taken for none given, so the system's are trusted"
@@ -116,5 +116,8 @@
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "        if (check(std::span(&*root, 1)))\n          return own->key;", "to": "        (void)root;", "test": "tls_connect_test", "filter": "only the system knows", "why": "an authority that only the system knows is not believed"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "        if (check(std::span(&*root, 1)))", "to": "        if (check(std::span(&*root, 1)) || true)", "test": "tls_connect_test", "filter": "only the system knows", "why": "whatever the system answers is believed without a check"},
  {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "      return connect_error::distrusted;", "to": "      return connect_error::bad_certificate;", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "nobody hears that the system distrusts the server"},
- {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    x509::heeding_verifier heeds(signatures, trusted_);", "to": "    const x509::trusted_view nobody;\n    x509::heeding_verifier heeds(signatures, nobody);", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "a server that the system distrusts is believed"}
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    x509::heeding_verifier heeds(signatures, trusted_);", "to": "    const x509::trusted_view nobody;\n    x509::heeding_verifier heeds(signatures, nobody);", "test": "tls_connect_test", "filter": "that the system distrusts", "why": "a server that the system distrusts is believed"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "!trusted_.distrusts(own) && x509", "to": "(!trusted_.distrusts(own) || true) && x509", "test": "tls_connect_test", "filter": "only the system knows", "why": "the system is asked about a server that it distrusts"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "    return why != x509::error::too_many_certificates && why", "to": "    return why == x509::error::unknown_issuer && why", "test": "tls_connect_test", "filter": "authority of that name is no help", "why": "an expired authority, or one with another key, hides the good one of its name"},
+ {"file": "libraries/security/tls-connect/include/vtr/tls/detail/secure_block.hpp", "from": "check(trusted_.certificates_for(*own));", "to": "check(trusted_.certificates());", "test": "tls_connect_test", "filter": "until its date", "why": "an authority with a date counts for nobody"}
 ]

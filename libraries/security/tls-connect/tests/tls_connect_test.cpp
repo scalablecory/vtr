@@ -1,6 +1,7 @@
 // tls::connect and tls::over against servers on the loopback interface: what they send, whom
 // they refuse and what they say of it, and that they can be stopped at each step.
 #include "fixture.hpp"
+#include "small_keys.hpp"
 #include <algorithm>
 #include <chrono>
 #include <functional>
@@ -102,6 +103,7 @@ struct meeting {
   std::string_view host = "server.test";
   manner how = manner::echo;
   bool lookup_hangs = false;
+  tls::certificate_chain sends; // in place of the usual certificate, for the same key
   seen saw;
 
   using act = std::function<task<std::string>(net::system_network&, made_up_names&, std::uint16_t)>;
@@ -114,9 +116,11 @@ struct meeting {
     made_up_names names(net.loop(),
                         {{std::string(self.host), loopback, dns::status::ok, self.lookup_hangs}});
     io::cancel_source over;
+    auto who = self.theirs.who(self.server_alpn);
+    if (!self.sends.empty())
+      who.chain = self.sends;
     if (self.how != manner::absent)
-      net.loop().spawn(
-          serve(net, door, self.theirs.who(self.server_alpn), self.how, self.saw, over.token()));
+      net.loop().spawn(serve(net, door, who, self.how, self.saw, over.token()));
     std::string end;
     try {
       end = co_await client(net, names, port);
@@ -166,6 +170,50 @@ struct bare_network : net::system_network {
   void wall_clock() = delete;
 };
 static_assert(net::network<bare_network>);
+
+// A connection that can get stuck, and what became of it.
+struct jam {
+  exec::executor& loop;
+  bool there = false; // no write ends from now on
+  bool hung_up = false;
+};
+
+// A stream that ends no write once the jam is there, until it hangs up; after two seconds the
+// connection is lost, so that a test ends.
+struct jammed_stream : stream_type {
+  jammed_stream(stream_type below, jam& all) noexcept : stream_type(std::move(below)), jam_(&all) {}
+  using answer = io::completion<std::size_t>;
+  // A task as the awaiter that a stream's operation has to be.
+  struct operation {
+    task<answer> all;
+    decltype(std::declval<task<answer>>().operator co_await()) one =
+        std::move(all).operator co_await();
+    bool await_ready() noexcept { return false; }
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
+      return one.await_suspend(caller);
+    }
+    answer await_resume() { return one.await_resume(); }
+  };
+  operation write(vtr::lease buffer, io::cancel_token stop = {},
+                  io::write_option option = io::write_option::none) {
+    return {send(std::move(buffer), stop, option)};
+  }
+  task<answer> send(vtr::lease buffer, io::cancel_token stop, io::write_option option) {
+    if (!jam_->there)
+      co_return co_await stream_type::write(std::move(buffer), stop, option);
+    for (int ms = 0; ms < 2000 && !jam_->hung_up; ms += 10)
+      (void)co_await jam_->loop.sleep_for(time::milliseconds(10));
+    raise<connection_failure>(errc::connection_reset);
+  }
+  void close() noexcept {
+    jam_->hung_up = true;
+    stream_type::close();
+  }
+  void abort() = delete;
+
+private:
+  jam* jam_;
+};
 
 } // namespace
 
@@ -360,6 +408,7 @@ struct asking {
   octets answer = right;
   std::optional<x509::der::seconds> until; // the date of the one in the list
   bool refuses = false;
+  tls::certificate_chain sends; // in place of the usual certificate, for the same key
 
   using told_and_asked = std::pair<std::string, int>;
   told_and_asked greeted(x509::bytes listed, std::string_view host = "server.test") {
@@ -370,6 +419,7 @@ struct asking {
     list.keep(std::move(made));
     auto options = one.theirs.options();
     options.authorities = list;
+    one.sends = sends;
     one.host = host;
     const std::string end = one.greeting(options);
     CHECK_EQ(it.sent > 0, it.asked > 0);
@@ -451,6 +501,37 @@ TEST_CASE("tls connect: an authority counts for certificates that were issued un
   CHECK(a.greeted(a.theirs) == told_and_asked("hello\n", 0));
   a.until = issued - 1;
   CHECK(a.greeted(a.theirs) == told_and_asked(nobody, 1));
+}
+
+TEST_CASE("tls connect: an authority whose key is too small speaks for nobody, a root as well") {
+  using told_and_asked = asking::told_and_asked;
+  const auto der = [](const char* pem) {
+    const auto list = x509::read_pem(pem);
+    REQUIRE(list.has_value());
+    return octets(list->encoded()[0].begin(), list->encoded()[0].end());
+  };
+  const octets top = der(small_keys::top);
+  // The same chains twice, and only the size of the RSA key tells them apart.
+  const auto greeted = [&](const char* server, const char* middle, const char* root) {
+    const octets own = der(server), between = der(middle), above = der(root);
+    asking a;
+    a.answer = above; // and the system says that it is good
+    const x509::bytes alone[] = {own}, both[] = {own, between};
+    a.sends = alone;
+    const auto by_root = a.greeted(above);
+    a.sends = both;
+    a.answer = top;
+    return std::pair(by_root, a.greeted(top));
+  };
+  const auto good = greeted(small_keys::server_2048, small_keys::middle_2048, //
+                            small_keys::root_2048);
+  CHECK(good.first == told_and_asked("hello\n", 0));
+  CHECK(good.second == told_and_asked("hello\n", 0));
+  const auto small = greeted(small_keys::server_1024, small_keys::middle_1024, //
+                             small_keys::root_1024);
+  constexpr std::string_view refused = "authentication_failure: its certificate cannot be accepted";
+  CHECK(small.first == told_and_asked(refused, 1));
+  CHECK(small.second == told_and_asked(refused, 1));
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {
@@ -665,6 +746,26 @@ TEST_CASE("tls connect: a goodbye goes out also when the stream goes at once") {
   CHECK_EQ(end, "hello\n");
   CHECK_EQ(one.saw.heard, "hello\n");
   CHECK(!one.saw.refused);
+}
+
+TEST_CASE("tls connect: a goodbye that the server does not take is given up within a second") {
+  // Without the limit the connection would be lost after two seconds, and nobody hung up.
+  std::optional<jam> stuck;
+  meeting one;
+  one.how = manner::never_reads;
+  const std::string end = one.run([&](auto& net, auto&, std::uint16_t port) {
+    return [](net::system_network& on, jam& all, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      auto to = co_await on.connect({loopback, at});
+      auto stream = co_await tls::over(on, jammed_stream(std::move(*to), all), "server.test", with);
+      all.there = true;
+      stream.shutdown_write();
+      CHECK(!all.hung_up);
+      co_return "said goodbye";
+    }(net, stuck.emplace(net.loop()), port, one.theirs.options());
+  });
+  CHECK_EQ(end, "said goodbye");
+  CHECK(stuck->hung_up);
 }
 
 TEST_CASE("tls connect: moved and assigned, a stream stays one connection") {

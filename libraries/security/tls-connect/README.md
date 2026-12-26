@@ -74,7 +74,7 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
   not `net::run`, turns it until its timers are gone.
 - **Windows is asked on the loop's thread.** For a server that no authority of the list
   vouches for, while nothing is wrong with the server's own certificate,
-  that takes up to about 60 ms the first time in a program and 1 to 4 ms later, in which
+  that takes up to about 65 ms the first time in a program and 1 to 4 ms later, in which
   nothing else on the loop goes on. A hostile server gets one such question for each
   connection.
 
@@ -84,15 +84,18 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 - Trusting one exact certificate: a device's own, which no authority signed, is refused
   also when it is in the list.
 - An authority that Windows would have to fetch. Nobody asks Microsoft.
+- An authority with an RSA key of less than 2048 bits: a server under it is refused, also
+  when the authority is in the list. Windows still has such roots.
 
 ## Verification
 
-- `tls_connect_test` (20 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (22 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
   device's own, one that a system distrusts; one whose authority only the system knows, or
-  is in the list expired, with another key or with a date; a
+  is in the list expired, with another key, with a date or with a key that is too small; a
   clock that was never set; each thing that a server can do wrong; what a bare network
-  lacks; a stop and the time limit at each step; streams that go while they send.
+  lacks; a stop and the time limit at each step; streams that go while they send, and
+  behind a goodbye that nobody takes.
 - `tls_connect_memory_test` (2 cases): no memory left; a block that is wiped.
 - `mail_hello_runs`, against servers of Python and OpenSSL; `lamp_app_test_runs`.
 - Mutations: `tests/mutations.json`.

@@ -51,7 +51,7 @@ bool for_servers(::PCCERT_CONTEXT cert) {
 // had is one byte, which stands for no date and for no list.
 std::vector<std::byte> mark_of(::PCCERT_CONTEXT cert, ::DWORD kind) {
   ::DWORD size = 0;
-  if (::CertGetCertificateContextProperty(cert, kind, nullptr, &size) == 0 || size == 0)
+  if (::CertGetCertificateContextProperty(cert, kind, nullptr, &size) == 0)
     return {};
   std::vector<std::byte> value(size);
   const bool got = ::CertGetCertificateContextProperty(cert, kind, value.data(), &size) != 0;
@@ -232,7 +232,9 @@ std::vector<std::byte> windows_trust::authority_for(std::span<const bytes> sent,
     wanted.cbSize = sizeof wanted;
     wanted.RequestedUsage = {USAGE_MATCH_TYPE_AND, {1, uses}};
     ::FILETIME at = filetime_of(now);
-    // Both keep Windows from the network: this is on the thread of whoever connects.
+    // Both keep Windows from the network: this is on the thread of whoever connects. On a
+    // network where nobody answered it took 27 to 65 ms and sent nothing; without the two it
+    // took 12 s, and sent questions to the name server.
     constexpr ::DWORD only_here = CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL | CERT_CHAIN_DISABLE_AIA;
     ::PCCERT_CHAIN_CONTEXT found = nullptr;
     if (ask_.get(ask_.engine, own, &at, beside.get(), &wanted, only_here, nullptr, &found) != 0) {

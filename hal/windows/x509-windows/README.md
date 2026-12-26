@@ -113,6 +113,8 @@ that is not found, for want of memory too, is no failure: the server stays unkno
 
 ## Not supported
 
+- Roots with an RSA key of less than 2048 bits. Windows still has some, and one can be in
+  the list; x509 refuses every server under it, as Windows does.
 - Authorities that Windows trusts for some names only: `verify_chain_for` does not know
   them, and `tls::connect` leaves such a server to Windows.
 - Withdrawn certificates.
