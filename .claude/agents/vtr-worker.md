@@ -208,7 +208,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   names the mutation entries that it broke (exit 3: it could not try them all).
   Gate netstack and quic each alone. `check.py gate` prints its price first and, over 20
   minutes, runs nothing: take the part that it names, not `--yes`; a cold or busy machine
-  takes two to three times as long as priced. netstack took 11.5 minutes (21 with a cold linux-asan: keep
+  takes two to three times as long as priced. When no component's own code changed (a batch
+  of tools), the closing gate takes one that is already built on all three compilers.
+  netstack took 11.5 minutes (21 with a cold linux-asan: keep
   it built in the background while developing; after the last merge of main build the
   gate's presets side by side again before the gate), quic 23 (its interop
   cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after

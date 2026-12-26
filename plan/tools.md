@@ -2811,6 +2811,12 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N121.** `tools/repeat.py TEST_FILE`: one test file eight at a time for N rounds, with
+  the first failures printed: how a test that fails 4 times of 200 is found and proven
+  repaired. (Self-review of tools batch 16, 2026-12-26.)
+- [ ] **N122.** A gate's recorded times keep the load and the number of jobs beside them, the
+  price uses both, and a gate that passes 20 minutes says so while it runs. (Self-review
+  of tools batch 16; the open sub-items of N109.)
 - [ ] **N116.** `careless.py` writes bytes that are not text as escapes (NUL bytes in its log
   made `grep` hide every bad line); `--bad` prints the bad lines only, and those that are
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
