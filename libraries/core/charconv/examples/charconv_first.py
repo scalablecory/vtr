@@ -10,3 +10,5 @@ if show('./charconv_first 12.50 7 .25') != 0:
     sys.exit(1)
 if show("./charconv_first 12.50 7 .25 3,20 12x '' 1e999") == 0:
     sys.exit('it did not say that it left something out')
+if show('./charconv_first 1e308 1e308') == 0:
+    sys.exit('it took infinity for a sum')

@@ -1,2 +1,11 @@
-0.25 s: changing
-0.27 s: bright
+$ ./change_first song.wav changed.wav
+0 s: dark
+2 s: bright
+largest step from one sample to the next
+  while dark, while bright  0.006, 0.089
+  during the change         0.089
+  changed at once           0.275
+$ ./change_first song.wav ./song.wav
+./song.wav: this is the file that is being read: write to another one, and rename it then
+$ ./change_first voice.wav changed.wav
+voice.wav: not in stereo

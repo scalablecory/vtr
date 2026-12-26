@@ -4,8 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
-- The examples `acpi_machine` and `acpi_processors` name a file that they cannot read, and
-  say why they stop.
+- The examples `acpi_machine` and `acpi_processors` name a file that they cannot read, or a
+  word that is no address, and say why they stop.
 - The questions of a starting kernel have calls (decision 0250): a loop over the tables,
   `memory_nodes()` and `processor_nodes()` from the SRAT, `interrupt_input(irq)` with the
   MADT's overrides, `list_processors`, which says whether its list is complete, and

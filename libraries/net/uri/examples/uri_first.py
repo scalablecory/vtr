@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
-"""Runs uri_first (the command given) on the links of a mail, and on those of a saved page."""
+"""Runs uri_first (the command given) on the links of a mail. Then, without a word unless it goes
+wrong: a file from Windows, and a link that is longer than a terminal's line."""
 import pathlib
+import subprocess
 import sys
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
@@ -16,14 +18,21 @@ localhost:8080/status
 https://example.com/my report.pdf
 https://ann:secret@example.com/100%
 """
-PAGE = """\
-<p>Dear customer, <a href="https://www.mybank.example.accounts.example/login">log in at
-www.mybank.example</a> today, or <a href="https://help.example/?id=7&amp;from=mail">ask</a>.</p>
-"""
+LONG = 'https://www.mybank.example:' + 4200 * '1' + '@evil.example/'
+
+
+def answer(links):
+    done = subprocess.run(sys.argv[1:], input=links.encode(), stdout=subprocess.PIPE, check=False)
+    return done.returncode, done.stdout.decode().splitlines()
+
 
 with folder():
     pathlib.Path('links.txt').write_text(LINKS, encoding='utf-8', newline='\n')
-    pathlib.Path('page.html').write_text(PAGE, encoding='utf-8', newline='\n')
-    status = show('./uri_first < links.txt')
-    status |= show("""grep -oE 'https?://[^" <>]+' page.html | ./uri_first""")
-sys.exit(status)
+    if show('./uri_first < links.txt') != 1:
+        sys.exit('two of them are no addresses, and its status does not say so')
+if answer('http://a.example/\r\n\r\n') != (0, ['http://a.example/ goes to a.example']):
+    sys.exit('it does not take a file from Windows')
+# What a program gets when somebody pastes the long one: the terminal cuts it.
+for link in LONG, LONG[:4095]:
+    if answer(link + '\n') != (1, ['too long to tell where it goes']):
+        sys.exit('it says something about a link that may be cut')

@@ -36,6 +36,8 @@ std::pair<unsigned, unsigned> png_size(std::span<const std::byte> file) {
 }
 
 int main(int argc, char** argv) {
+  if (argc < 2)
+    return std::puts("usage: core_example PICTURE.png..."), 1;
   int failed = 0;
   for (const char* name : std::span(argv, argc).subspan(1)) {
     std::ifstream file(name, std::ios::binary);

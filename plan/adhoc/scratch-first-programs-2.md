@@ -6,5 +6,6 @@
    After the first program, a commit and two readers.
 3. `audio-transition` with `audio-effect` (a WAV file); `estimation` with `linalg`
    (readings from standard input).
-4. `net-config` (dnsmasq in a namespace); `iocp` with `rio` (a client that is not ours).
+4. `iocp` with `rio` (a client that is not ours). `net-config` is out: another worker is
+   there.
 5. The readers' findings, mutations, one gate for all.

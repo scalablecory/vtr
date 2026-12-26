@@ -17,8 +17,8 @@ public:
 
   decision step(vtr::parse::cursor& text, auto& print) {
     if (at_line_start_ && text[0] == '.') {
-      if (!text.has(3)) // the end of the mail, or only of a dot?
-        return decision::need_more;
+      if (!text.has(2) || (text[1] == '\r' && !text.has(3)))
+        return decision::need_more; // the end of the mail, or a line with a dot in front?
       const bool last = text[1] == '\r' && text[2] == '\n';
       text.skip(last ? 3 : 1);
       at_line_start_ = last;
@@ -29,10 +29,12 @@ public:
       print(words);
       return decision::next;
     }
+    if (text[0] == '\n')
+      return decision::failed; // an LF alone
     if (!text.has(2))
       return decision::need_more;
-    if (text[0] != '\r' || text[1] != '\n')
-      return decision::failed; // a CR or an LF alone
+    if (text[1] != '\n')
+      return decision::failed; // a CR alone
     text.skip(2);
     print(std::string_view("\n"));
     at_line_start_ = true;

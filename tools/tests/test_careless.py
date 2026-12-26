@@ -3,8 +3,10 @@ tools/tests/careless_mutations.json."""
 import contextlib
 import io
 from pathlib import Path
+import signal
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -115,15 +117,96 @@ class Careless(unittest.TestCase):
     def test_a_command_line_that_failed_is_no_good_one(self):
         self.tries('exit 3', FILES + '"$1" from.txt')
         self.assertIsNone(self.bad)
-        self.setUp()
-        self.tries('echo refused; exit 3', FILES + '"$1" from.txt', status=3)
-        self.assertEqual(self.bad, 0)
+        self.assertEqual(self.lines, ['copy: its test fails with the stand-in in its place'])
+
+    def test_a_file_that_the_test_shows_refused_is_left_out(self):
+        every = 'for f; do [ "$f" != README ] || { echo "$f is none"; exit 3; }; done\n'
+        got = self.tries(every + 'cat "$@"', FILES + 'echo x > README\n"$1" from.txt README\n'
+                         '[ $? = 3 ]', status=3)
+        self.assertEqual(got['no file from.txt'][0], 'ok')
+        self.assertNotIn('is none', got['no file from.txt'][1])
+        self.assertNotIn('an empty README', got)
+
+    def test_a_command_line_that_fails_here_is_untested(self):
+        self.tries('[ "$SERVER" ] || { echo "no server"; exit 1; }\ncat "$1"',
+                   FILES + 'SERVER=up "$1" from.txt')
+        self.assertIsNone(self.bad)
+        self.assertEqual(self.lines[1:], ['  untested: here it ends with status 1: no server'])
+
+    def test_an_example_that_its_driver_kills_does_not_live_on(self):
+        self.tries('echo $$ > "%s/pid"\nexec sleep 60' % self.root,
+                   FILES + 'setsid "$1" from.txt &\nuntil [ -s "%s/pid" ]; do sleep 0.05; done\n'
+                   'kill -9 $!\nwait' % self.root)
+        self.assertIsNone(self.bad)
+        self.gone((self.root / 'pid').read_text())
+
+    def test_what_a_run_leaves_behind_is_ended(self):
+        got = self.tries('sleep 60 &\necho $! >> "%s/pids"\ncat "$1"' % self.root,
+                         FILES + '"$1" from.txt')
+        self.assertEqual(got['half of from.txt'][0], 'look')
+        for pid in (self.root / 'pids').read_text().split():
+            self.gone(pid)
+
+    def gone(self, pid):
+        """Waits for a process that was killed: its new parent may not have looked yet."""
+        for _ in range(200):
+            try:
+                state = Path('/proc/%s/stat' % pid.strip()).read_text().rsplit(')', 1)[1].split()[0]
+            except FileNotFoundError:
+                return
+            if state == 'Z':
+                return
+            time.sleep(0.05)
+        self.fail('process %s still runs' % pid)
+
+    def test_a_path_that_leads_elsewhere_is_never_written(self):
+        got = self.tries(USAGE + READ + SAME + COPY, FILES + '"$1" from.txt "%s/to.txt"\n'
+                         'echo precious > "%s/to.txt"' % (self.root, self.root))
+        self.assertEqual(self.lines[0], 'copy from.txt to.txt')
+        self.assertEqual(got['half of from.txt'][0], 'look')
+        self.assertEqual((self.root / 'to.txt').read_text(), 'precious\n')
+
+    def test_each_input_is_tried_as_the_output(self):
+        got = self.tries('[ "$1" -ef "$3" ] && { echo same; exit 1; }\ncat "$1" "$2" > new; '
+                         'mv new "$3"', FILES + 'echo c > b.txt\n"$1" from.txt b.txt to.txt')
+        self.assertEqual(got['both are from.txt'][0], 'ok')
+        self.assertEqual(got['both are b.txt'][0], 'bad')
+
+    def test_an_old_output_that_a_refusal_has_emptied(self):
+        got = self.tries(USAGE + SAME + ': > "$2"\n' + READ + COPY,
+                         FILES + 'echo old > to.txt\n"$1" from.txt to.txt')
+        self.assertEqual(got['no file from.txt'][0], 'bad')
+        self.assertIn('to.txt changed', got['no file from.txt'][1])
+        self.assertEqual(got['as in its test'][0], 'look')
+
+    def test_two_files_of_one_name(self):
+        self.tries('cat "$1" "$2"', FILES + 'mkdir "%s/a" "%s/b"\necho 1 > "%s/a/x"\n'
+                   'echo 2 > "%s/b/x"\n"$1" "%s/a/x" "%s/b/x"' % ((self.root,) * 6))
+        self.assertEqual(self.lines[0], 'copy x 2-x')
+
+    def test_output_without_an_end(self):
+        with mock.patch.object(careless, 'WRITTEN', 1 << 20), \
+                mock.patch.object(careless, 'LIMIT', 30):
+            careless_run = careless.run({'files': self.files(), 'inputs': [], 'outputs': [],
+                                         'program': 'head'},
+                                        ('', '', ['-c', '3000000', '/dev/zero'], None, None), [])
+        self.assertEqual(careless_run[0], -signal.SIGXFSZ)
+
+    def files(self):
+        (self.root / 'files').mkdir()
+        return self.root / 'files'
+
+    def test_kinds_that_are_not_tried_are_counted(self):
+        self.tries('cat "$2"', FILES + 'for a in a b c d e f; do "$1" $a from.txt; done')
+        self.assertEqual(self.lines[0], 'copy: 2 more kinds of command line are not tried')
 
     def test_a_refusal_says_why(self):
         self.assertEqual(careless.verdict('missing', 1, [], True, ''), 'bad')
         self.assertEqual(careless.verdict('missing', 1, [], True, 'std::bad_alloc'), 'bad')
         self.assertEqual(careless.verdict('missing', 1, [], True, 'no such file'), 'ok')
         self.assertEqual(careless.verdict('missing', -6, [], True, 'no such file'), 'bad')
+        self.assertEqual(careless.verdict('missing', 1, [], True, 'ERROR: AddressSanitizer: x'),
+                         'bad')
 
     def test_a_program_that_is_not_built_is_no_pass(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:

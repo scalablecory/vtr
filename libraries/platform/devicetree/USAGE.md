@@ -21,6 +21,7 @@ an image as it stands, on the pointer that a boot loader passes.
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <print>
@@ -77,7 +78,7 @@ int main(int argc, char** argv) {
                                {.address = 0x8'0000, .size = 0x20'0000})) // where the program lies
       good = false;
   }
-  return good ? 0 : 1;
+  return good && std::fflush(stdout) == 0 ? 0 : 1;
 }
 ```
 

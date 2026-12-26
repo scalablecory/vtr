@@ -2,6 +2,7 @@
 // interrupt, clock, and the addresses that a DMA engine beside it uses for memory. Takes .dtb
 // files.
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <optional>
 #include <print>
@@ -78,4 +79,5 @@ int main(int argc, char** argv) {
     }
     show(*tree);
   }
+  return std::fflush(stdout) == 0 ? 0 : 1;
 }

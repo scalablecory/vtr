@@ -4,8 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- The usage guide's first program, `uri_first`, takes the links that you paste, or those
-  of a saved page, in place of some that are written in it.
+- The usage guide's first program, `uri_first`, takes the links that you paste, in place
+  of some that are written in it. It says nothing about one that a terminal may have cut.
 - `follow_redirect` (`vtr/uri/redirect.hpp`, decision 0261): the address that a server's
   Location means to a client, without I/O. Only http and https, never from https to http,
   without a name and password, with the old address's fragment when the new one has none,

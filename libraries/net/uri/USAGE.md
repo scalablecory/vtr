@@ -11,9 +11,9 @@ its parts. A name becomes a safe part of an address in one call, and one more sa
 a link stays on your site, as a browser would read it.
 
 **To fetch what is behind an address, you need none of this:**
-[`web-client`](../web-client/USAGE.md) takes the address as people write it, and follows
-its redirects. This library is for a program that looks at addresses itself, or makes
-them.
+[`web-client`](../web-client/USAGE.md) takes a whole address, with its `https://`, and
+follows its redirects. This library is for a program that looks at addresses itself, or
+makes them.
 
 **When you must read an address exactly as a browser does, take
 [ada](https://github.com/ada-url/ada)**. Browsers follow another standard, which repairs
@@ -28,7 +28,8 @@ Boost.
 
 <!-- example: examples/uri_first.cpp -->
 ```cpp
-// Says where links really go, before anybody follows them. Takes one on each line.
+// Says which server each link names, before anybody follows it. Takes one link on a line.
+#include <cstdio>
 #include <iostream>
 #include <print>
 #include <string>
@@ -37,7 +38,7 @@ Boost.
 
 namespace uri = vtr::uri;
 
-void show(std::string_view link) {
+bool show(std::string_view link) {
   const auto parts = uri::parse(link);
   if (!parts)
     std::println("no address: {}", uri::explain(link));
@@ -45,11 +46,28 @@ void show(std::string_view link) {
     std::println("{} names no server", link);
   else
     std::println("{} goes to {}", link, parts->host());
+  return parts.has_value();
 }
 
-int main() {
-  for (std::string link; std::getline(std::cin, link);)
-    show(link);
+int main(int argc, char**) {
+  if (argc > 1)
+    return std::puts("usage: uri_first < LINKS, one on each line"), 1;
+  bool good = true;
+  for (std::string link; std::getline(std::cin, link);) {
+    if (link.ends_with('\r')) // a file from Windows
+      link.pop_back();
+    if (link.size() >= 4095) { // a terminal cuts a line there, and the server may come later
+      std::println("too long to tell where it goes");
+      good = false;
+    } else if (!link.empty()) {
+      good = show(link) && good;
+    }
+  }
+  if (std::ferror(stdin) || std::fflush(stdout) != 0) {
+    std::perror("uri_first");
+    return 1;
+  }
+  return good ? 0 : 1;
 }
 ```
 
@@ -64,26 +82,30 @@ https:/login.example/account names no server
 localhost:8080/status names no server
 no address: a space after https://example.com/my
 no address: a % without two hex digits behind it after https://***@example.com/100
-$ grep -oE 'https?://[^" <>]+' page.html | ./uri_first
-https://www.mybank.example.accounts.example/login goes to www.mybank.example.accounts.example
-https://help.example/?id=7&amp;from=mail goes to help.example
 ```
 
 Start it without the `<`, paste a link and press Enter; Ctrl-D ends it. A link from a
-stranger is safer there than on the command line, where a `&` or `$(...)` in it would run
-as a command. The second run takes the links out of a saved page, as they stand there:
-`&amp;` is how a page writes `&`.
+stranger does not belong on the command line, where a `&` or `$(...)` in it would run as a
+command. A terminal has a trap too: Linux cuts a line at 4095 characters, and with a long
+enough name and password in front of it, the server is what is cut off. So the program
+names no server for a link of that length.
+
+In the source of a web page a link is written differently: `&#64;` is an `@`. Take the
+links out with something that reads HTML, not with `grep`, or the program names the wrong
+server.
 
 `parse` splits a link into `scheme`, `authority`, `path`, `query` and `fragment`, views
 into your text. `host()`, `port()` and `userinfo()` take the second of these apart;
 `port()` is a `std::optional`, with the usual one, such as 443, when none is written. For
 the others there is a `has_...` beside each, such as `parts->has_query`, because `/find?`
-with an empty query is not `/find`.
+with an empty query is not `/find`. The parts are as they were written: to compare or
+count servers, [`normalize`](#follow-the-links-of-a-page) the address first, or
+`Example.com` and `example.com` are two.
 
 `explain` says what is wrong with an address that `parse` refused, for a person or a log.
-It shows 40 characters of it at most, none that a terminal obeys, and `***` for a name and
-password, which it knows by the `@` behind them: of `https://ann:12secret/`, where that is
-missing, it shows `https://ann:12`.
+It shows 40 characters of it at most, and none that a terminal obeys. A name and password
+become `***`, but only when an `@` ends them: of `https://ann:12secret/`, where it was
+forgotten, `explain` shows `https://ann:12`.
 
 Two things need care:
 

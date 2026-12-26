@@ -1,12 +1,10 @@
-// An effect with two knobs, at work in a player of one's own: one thread plays, and another
-// turns.
-#include <cmath>
+// An effect with two knobs, on a recording: audio_effect_first song.wav warm.wav 6
 #include <cstdio>
+#include <cstdlib>
 #include <span>
-#include <thread>
 #include <tuple>
-#include <vector>
 #include <vtr/audio_effect/effect.hpp>
+#include <vtr/wav/file.hpp>
 
 namespace audio = vtr::audio;
 namespace audio_effect = vtr::audio_effect;
@@ -26,44 +24,34 @@ struct warm {
   }
 };
 
-namespace {
-double loudest(std::span<const float> block) {
-  float most = 0;
-  for (const float sample : block)
-    most = std::fmax(most, std::fabs(sample));
-  return 20 * std::log10(most);
-}
-// A second of a soft, deep tone, as a sound card would ask for it. The last blocks' level.
-double play(audio_effect::running<warm>& effect) {
-  double level = 0;
-  std::vector<float> block(2 * 480);
-  for (int n = 0, frame = 0; n < 100; ++n) {
-    for (std::size_t i = 0; i < block.size(); i += 2, ++frame)
-      block[i] = block[i + 1] = 0.02F * std::sin(0.0065449847F * static_cast<float>(frame % 960));
-    effect.process(block);
-    if (n >= 90)
-      level = n == 90 ? loudest(block) : std::fmax(level, loudest(block));
+int main(int argc, char** argv) {
+  char* end = nullptr;
+  const double bass = argc == 4 ? std::strtod(argv[3], &end) : 0;
+  if (argc != 4 || end == argv[3] || *end != '\0') {
+    std::puts("usage: audio_effect_first FROM.wav TO.wav 6 (more bass, from 0 to 12 dB)");
+    return 1;
   }
-  return level;
-}
-void show(const char* what, double level) { std::printf("%-20s %5.1f dB\n", what, level); }
-} // namespace
+  auto song = vtr::wav::open(argv[1]);
+  if (!song) {
+    std::printf("%s: %s\n", argv[1], describe(song.error()));
+    return 1;
+  }
 
-int main() {
-  audio_effect::running<warm> effect({.rate = 48000, .channels = 2});
-  show("as it begins", play(effect));
-
-  std::thread hand([&] { (void)effect.turn({.knobs = {.bass = 12}}); });
-  hand.join();
-  show("more bass", play(effect));
-
-  (void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5});
-  show("half as strong", play(effect));
-
-  (void)effect.turn({.knobs = {.bass = 12}, .strength = 0.5, .on = false});
-  show("off", play(effect));
-
-  const audio_effect::running<warm> cinema({.rate = 48000, .channels = 16});
-  if (const auto* why = cinema.refused())
-    std::printf("in a cinema: %s\n", describe(*why));
+  audio_effect::running<warm> effect(song->form(), {.knobs = {.bass = bass}});
+  if (const auto* why = effect.refused()) {
+    std::printf("%s: %s\n", argv[1], describe(*why));
+    return 1;
+  }
+  const auto saved = vtr::wav::save(argv[2], *song, {.format = song->info().encoding},
+                                    [&](std::span<float> block) { effect.process(block); });
+  if (!saved) {
+    std::printf("%s: %s\n", argv[2], describe(saved.error()));
+    return 1;
+  }
+  if (saved->clipped > 0)
+    std::printf("%.0f samples were too loud for the file, and are cut\n", double(saved->clipped));
+  if (saved->cut_off) {
+    std::printf("%s ends too early: this is only its beginning\n", argv[1]);
+    return 1;
+  }
 }

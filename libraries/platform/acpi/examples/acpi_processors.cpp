@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
 #include <print>
 #include <span>
@@ -52,17 +53,23 @@ void non_maskable(const acpi::tables& pc) {
 // guide: end
 
 int main(int argc, char** argv) {
-  for (int i = 1; i + 1 < argc; i += 2) {
+  if (argc < 3 || argc % 2 == 0) {
+    std::println("usage: acpi_processors ADDRESS FILE [ADDRESS FILE]..., the root pointer first");
+    return 1;
+  }
+  for (int i = 1; i < argc; i += 2) {
+    char* end = argv[i];
+    const std::uint64_t address = std::strtoull(argv[i], &end, 16);
+    if (end == argv[i] || *end != '\0') {
+      std::println("{}: not an address, such as f5290", argv[i]);
+      return 1;
+    }
     std::ostringstream bytes;
     if (!(bytes << std::ifstream(argv[i + 1], std::ios::binary).rdbuf())) {
       std::println("{}: cannot be read, or is empty", argv[i + 1]);
       return 1;
     }
-    memory.push_back({std::stoull(argv[i], nullptr, 16), bytes.str()});
-  }
-  if (memory.empty()) {
-    std::println("usage: acpi_processors ADDRESS FILE [ADDRESS FILE]..., the root pointer first");
-    return 1;
+    memory.push_back({address, bytes.str()});
   }
   acpi::tables pc;
   if (const auto ready = pc.init(memory.front().address, look); !ready) {

@@ -1,1 +1,10 @@
+$ head -n 6 litres.txt | ./estimation_first 10
+loses 7.2 litres an hour; empty at hour 111, give or take 72
+$ ./estimation_first 10 < litres.txt
 loses 8.9 litres an hour; empty at hour 90, give or take 5
+$ echo 803 781 none 770 | ./estimation_first 10
+reading 3 is no number
+$ echo 604 598 607 631 | ./estimation_first 10
+it is not getting less
+$ echo 803 | ./estimation_first 10
+too few readings

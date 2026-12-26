@@ -7,6 +7,3 @@ https:/login.example/account names no server
 localhost:8080/status names no server
 no address: a space after https://example.com/my
 no address: a % without two hex digits behind it after https://***@example.com/100
-$ grep -oE 'https?://[^" <>]+' page.html | ./uri_first
-https://www.mybank.example.accounts.example/login goes to www.mybank.example.accounts.example
-https://help.example/?id=7&amp;from=mail goes to help.example

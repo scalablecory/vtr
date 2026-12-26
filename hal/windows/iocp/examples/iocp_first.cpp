@@ -1,6 +1,5 @@
-// The order desk of a restaurant. A till connects, sends an order and gets a receipt. The
-// desk serves all tills at once, on one thread. Two tills are in this program too, so that it
-// runs alone.
+// The order desk of a restaurant. A guest orders with a browser, or with curl, and gets a
+// number. The desk serves all guests at once, on one thread.
 #include <cstdio>
 #include <cstring>
 #include <exception>
@@ -16,10 +15,19 @@ namespace iocp = vtr::iocp;
 
 namespace {
 
-constexpr io::ipv4_address this_machine = io::ipv4_address::from_octets(127, 0, 0, 1);
-
 std::string_view text_of(const vtr::lease& buffer) {
   return {reinterpret_cast<const char*>(buffer.bytes().data()), buffer.size()};
+}
+
+// What the guest says up to an empty line, or until the buffer is full.
+vtr::task<vtr::lease> hear(iocp::tcp_stream& from, vtr::lease buffer) {
+  while (!text_of(buffer).contains("\r\n\r\n") && !buffer.spare().empty()) {
+    auto got = co_await from.read(std::move(buffer));
+    buffer = std::move(got.buffer);
+    if (!got.status || *got.status == 0)
+      break;
+  }
+  co_return buffer;
 }
 
 // Sends the text, and that nothing comes after it.
@@ -30,37 +38,36 @@ vtr::task<void> say(iocp::tcp_stream& to, vtr::lease buffer, std::string_view te
   (void)co_await to.write(std::move(buffer), {}, io::write_option::flush_and_shutdown_write);
 }
 
-// What the other end says until it has said all, or until the buffer is full.
-vtr::task<vtr::lease> hear(iocp::tcp_stream& from, vtr::lease buffer) {
-  while (!buffer.spare().empty()) {
-    auto got = co_await from.read(std::move(buffer));
-    buffer = std::move(got.buffer);
-    if (!got.status || *got.status == 0)
-      break;
-  }
-  co_return buffer;
+// The soup in "GET /soup HTTP/1.1", or nothing.
+std::string_view dish_in(std::string_view order) {
+  if (!order.starts_with("GET /"))
+    return {};
+  const auto dish = order.substr(5, order.find(' ', 5) - 5);
+  const bool word = dish.find_first_not_of("abcdefghijklmnopqrstuvwxyz") == dish.npos;
+  return word && dish.size() <= 30 ? dish : std::string_view{};
 }
 
 struct desk {
   vtr::exec::executor& loop;
-  iocp::tcp_listener door;
-  vtr::paged_buffer_pool<> buffers{2048};
+  vtr::paged_buffer_pool<> buffers{4096};
   int orders = 0;
   io::accept_gate gate{}; // the accept loop's
   std::uint64_t accept_errors = 0;
 
-  vtr::task<void> serve(iocp::tcp_stream till) {
+  vtr::task<void> serve(iocp::tcp_stream guest) {
     try {
       vtr::lease buffer = buffers.try_acquire();
       if (!buffer)
-        co_return; // out of memory: this till has to come again
-      vtr::lease order = co_await hear(till, std::move(buffer));
-      char receipt[64];
-      const int length = std::snprintf(receipt, sizeof receipt, "number %d, %u letters", ++orders,
-                                       static_cast<unsigned>(order.size()));
-      co_await say(till, std::move(order), {receipt, static_cast<std::size_t>(length)});
-    } catch (const std::exception& e) { // this till is gone, and the others stay
-      std::printf("a till: %s\n", e.what());
+        co_return; // out of memory: this guest has to come again
+      buffer = co_await hear(guest, std::move(buffer));
+
+      char answer[128] = "HTTP/1.0 404 Not Found\r\n\r\nOrder like this: /soup\n";
+      if (const auto dish = dish_in(text_of(buffer)); !dish.empty())
+        std::snprintf(answer, sizeof answer, "HTTP/1.0 200 OK\r\n\r\nYour %.*s is number %d.\n",
+                      static_cast<int>(dish.size()), dish.data(), ++orders);
+      co_await say(guest, std::move(buffer), answer);
+    } catch (const std::exception& e) { // this guest is gone, and the others stay
+      std::printf("a guest: %s\n", e.what());
     }
   }
 };
@@ -68,31 +75,20 @@ struct desk {
 // What io::accept_loop asks the desk.
 struct doorman {
   desk& at;
-  // Takes the till in, or says no, and then the loop closes its connection.
-  bool admit(iocp::tcp_stream& till, io::cancel_token) noexcept {
+  // Takes the guest in, or says no, and then the loop closes its connection.
+  bool admit(iocp::tcp_stream& guest, io::cancel_token) noexcept {
     try {
-      return at.loop.spawn(at.serve(std::move(till)));
+      return at.loop.spawn(at.serve(std::move(guest)));
     } catch (const vtr::out_of_space&) { // no memory for serve's coroutine
       return false;
     }
   }
-  // For the times when Windows has no socket for the next till: how long to wait.
+  // For the times when Windows has no socket for the next guest: how long to wait.
   vtr::time::duration backoff() const noexcept { return vtr::time::milliseconds(100); }
   std::uint64_t active() const noexcept { return 0; } // 0: we do not count, so always wait
   std::uint64_t& accept_errors() noexcept { return at.accept_errors; }
   io::accept_gate& gate() noexcept { return at.gate; }
 };
-
-vtr::task<void> order(iocp::port& port, io::ipv4_endpoint at, vtr::buffer_pool& buffers,
-                      const char* dish) {
-  auto stream = co_await iocp::connect(port, at);
-  if (!stream)
-    co_return;
-  co_await say(*stream, buffers.try_acquire(), dish);
-  const vtr::lease receipt = co_await hear(*stream, buffers.try_acquire());
-  const std::string_view text = text_of(receipt);
-  std::printf("%s: %.*s\n", dish, static_cast<int>(text.size()), text.data());
-}
 
 } // namespace
 
@@ -101,12 +97,11 @@ int main() {
   iocp::monotonic_clock clock;
   vtr::exec::executor loop{vtr::time::clock_ref(clock)};
 
-  desk d{loop, iocp::tcp_listener::listen(port, {this_machine, 0})}; // 0: any free port
-  loop.spawn(io::accept_loop(d.door, loop, doorman{d}, {}));         // until the door is closed
-  vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "soup"), port);
-  vtr::exec::run(loop, order(port, d.door.local_endpoint(), d.buffers, "dumplings"), port);
+  const auto this_machine = io::ipv4_address::from_octets(127, 0, 0, 1);
+  auto door = iocp::tcp_listener::listen(port, {this_machine, 0}); // 0: any free port
+  std::printf("order at http://127.0.0.1:%u/soup\n", unsigned{door.local_endpoint().port()});
+  std::fflush(stdout);
 
-  d.door.close();
-  vtr::exec::drain(loop, port); // until every spawned task has ended
-  std::printf("orders: %d\n", d.orders);
+  desk d{loop};
+  vtr::exec::run(loop, io::accept_loop(door, loop, doorman{d}, {}), port); // until Ctrl+C
 }

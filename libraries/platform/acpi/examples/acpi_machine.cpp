@@ -2,6 +2,8 @@
 // a copy, saved from a running machine: each piece of it is an address and a file.
 #include <cstddef>
 #include <cstdint>
+#include <cstdio>
+#include <cstdlib>
 #include <fstream>
 #include <map>
 #include <print>
@@ -13,14 +15,24 @@
 namespace acpi = vtr::acpi;
 
 int main(int argc, char** argv) {
+  if (argc < 3 || argc % 2 == 0) {
+    std::println("usage: acpi_machine ADDRESS FILE [ADDRESS FILE]...");
+    return 1;
+  }
   std::map<std::uint64_t, std::string> memory;
-  for (int i = 1; i + 1 < argc; i += 2) {
+  for (int i = 1; i < argc; i += 2) {
+    char* end = argv[i];
+    const std::uint64_t address = std::strtoull(argv[i], &end, 16);
+    if (end == argv[i] || *end != '\0') {
+      std::println("{}: not an address, such as f5290", argv[i]);
+      return 1;
+    }
     std::ostringstream bytes;
     if (!(bytes << std::ifstream(argv[i + 1], std::ios::binary).rdbuf())) {
       std::println("{}: cannot be read, or is empty", argv[i + 1]);
       return 1;
     }
-    memory[std::stoull(argv[i], nullptr, 16)] = bytes.str();
+    memory[address] = bytes.str();
   }
 
   // Where the program finds `size` bytes of the machine's memory; null if they were not saved.
@@ -61,4 +73,5 @@ int main(int argc, char** argv) {
   if (const acpi::mcfg_window pci = pc.mcfg(); pci.base != 0)
     std::println("PCI: buses {} to {}, their registers from {:#x}", pci.first_bus, pci.last_bus,
                  pci.base);
+  return std::fflush(stdout) == 0 ? 0 : 1;
 }

@@ -1,5 +1,6 @@
 // A backup for somebody else's disk: `lock letter.txt` writes letter.txt.locked, and `open
 // letter.txt` makes letter.txt of it again. The first run makes the key, in backup.key.
+#include <array>
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
@@ -19,8 +20,13 @@ std::vector<std::byte> load(const std::string& name) {
   std::ifstream file(name, std::ios::binary);
   if (!file || !std::filesystem::is_regular_file(name)) // a folder opens too, and has no bytes
     throw std::runtime_error("cannot read " + name);
-  std::vector<std::byte> bytes(std::filesystem::file_size(name));
-  if (!file.read(reinterpret_cast<char*>(bytes.data()), std::ssize(bytes)))
+  std::vector<std::byte> bytes;
+  std::array<char, 65536> piece;
+  while (file.read(piece.data(), piece.size()), file.gcount() > 0) { // the last one is shorter
+    const auto got = std::as_bytes(std::span(piece).first(static_cast<std::size_t>(file.gcount())));
+    bytes.insert(bytes.end(), got.begin(), got.end());
+  }
+  if (!file.eof() || file.bad())
     throw std::runtime_error("cannot read " + name);
   return bytes;
 }
@@ -29,12 +35,15 @@ std::vector<std::byte> load(const std::string& name) {
 void save(const std::string& name, std::span<const std::byte> bytes) {
   using std::filesystem::perms;
   std::ofstream file(name, std::ios::binary | std::ios::noreplace);
-  if (file)
-    std::filesystem::permissions(name, perms::owner_read | perms::owner_write);
+  if (!file)
+    throw std::runtime_error("cannot make " + name + ": is it there already?");
+  std::filesystem::permissions(name, perms::owner_read | perms::owner_write);
   file.write(reinterpret_cast<const char*>(bytes.data()), std::ssize(bytes));
   file.close();
-  if (!file)
-    throw std::runtime_error("cannot write " + name + ": is it there already?");
+  if (!file) { // half a file would pass for a whole one, and be in the way of the next try
+    std::filesystem::remove(name);
+    throw std::runtime_error("cannot write " + name + ": is the disk full?");
+  }
 }
 
 // guide: key

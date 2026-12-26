@@ -17,22 +17,34 @@ widens while the network is down, and closes again](examples/estimation_network.
 
 <!-- example: examples/estimation_first.cpp -->
 ```cpp
-// Says when a tank will be empty, and how sure that is, from a poor gauge read each hour.
+// Says when a tank will be empty, and how sure that is, from what its gauge showed each hour.
+// For a gauge that is off by about 10 litres: estimation_first 10 < litres.txt
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <vtr/estimation/regression.hpp>
 
 namespace estimation = vtr::estimation;
 
-int main() {
-  const double litres[] = {803, 781, 789, 770, 757, 771, 735, 741, 727, 713, 721, 699,
-                           678, 694, 668, 657, 665, 641, 643, 620, 631, 607, 598, 604};
-  const double gauge = 10; // it is off by about this much, one way or the other
+int main(int argc, char** argv) {
+  const double gauge = argc == 2 ? std::atof(argv[1]) : 0;
+  if (!(gauge > 0)) {
+    std::puts("usage: estimation_first 10 < READINGS, for a gauge that is off by about 10");
+    return 1;
+  }
 
   estimation::weighted_line level;
   double hour = 0;
-  for (const double reading : litres)
+  for (double reading; std::scanf("%lf", &reading) == 1;)
     level.add(hour++, reading, 1 / (gauge * gauge));
+  if (!std::feof(stdin)) {
+    std::printf("reading %.0f is no number\n", hour + 1);
+    return 1;
+  }
+  if (hour < 3 || !(level.slope() < 0)) {
+    std::puts(hour < 3 ? "too few readings" : "it is not getting less");
+    return 1;
+  }
 
   const double empty = -level.predict(0) / level.slope();
   const double sure = 2 * std::sqrt(level.predict_variance(empty)) / std::fabs(level.slope());
@@ -43,8 +55,26 @@ int main() {
 
 <!-- output: examples/estimation_first.out -->
 ```text
+$ head -n 6 litres.txt | ./estimation_first 10
+loses 7.2 litres an hour; empty at hour 111, give or take 72
+$ ./estimation_first 10 < litres.txt
 loses 8.9 litres an hour; empty at hour 90, give or take 5
+$ echo 803 781 none 770 | ./estimation_first 10
+reading 3 is no number
+$ echo 604 598 607 631 | ./estimation_first 10
+it is not getting less
+$ echo 803 | ./estimation_first 10
+too few readings
 ```
+
+After six hours it hardly knows; after a day it does. While "give or take" is large beside
+the hour, the tank may last much longer than the two together say, since a slower loss
+moves the end further than a faster one.
+
+What goes down on your desk may be a battery. On a laptop with Linux, its charge is in
+`/sys/class/power_supply/BAT0/capacity`, in percent. Collect that once a minute, `while
+sleep 60; do cat /sys/class/power_supply/BAT0/capacity; done > charge.txt`, and read
+minutes and percent for the hours and litres of `./estimation_first 1 < charge.txt`.
 
 `weighted_line` is a straight line through the readings, and no reading is stored. The
 weight says how much to trust each one, so a second and better gauge can simply join in
