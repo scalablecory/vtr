@@ -270,12 +270,12 @@ function(_vtr_manifest name kind dir deps)
     "{\"name\":\"${name}\",\"kind\":\"${kind}\",\"dir\":\"${dir}\",\"deps\":[${d}]}")
 endfunction()
 
-# Whether one of the components' targets (ARGN), whose vtr_library has returned, stands on iocp,
-# however far below.
-function(_vtr_over_iocp out)
+# Whether one of the components' targets (ARGN), whose vtr_library has returned, stands on
+# `component`, iocp or x509-windows, however far below.
+function(_vtr_over component out)
   set(${out} FALSE PARENT_SCOPE)
   foreach(dt IN LISTS ARGN)
-    get_property(over GLOBAL PROPERTY VTR_OVER_IOCP_${dt})
+    get_property(over GLOBAL PROPERTY VTR_OVER_${component}_${dt})
     if(over)
       set(${out} TRUE PARENT_SCOPE)
     endif()
@@ -323,10 +323,12 @@ function(vtr_library)
       add_library(vtr::${system_component}-system ALIAS ${t})
     endif()
   endforeach()
-  _vtr_over_iocp(over ${dep_targets})
-  if(over OR A_NAME STREQUAL "iocp")
-    set_property(GLOBAL PROPERTY VTR_OVER_IOCP_${t} TRUE)
-  endif()
+  foreach(component iocp x509-windows)
+    _vtr_over(${component} over ${dep_targets})
+    if(over OR A_NAME STREQUAL component)
+      set_property(GLOBAL PROPERTY VTR_OVER_${component}_${t} TRUE)
+    endif()
+  endforeach()
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
   _vtr_manifest(${A_NAME} ${A_KIND} "${CMAKE_CURRENT_SOURCE_DIR}" "${A_DEPS}")
   _vtr_link_system_pages(${A_NAME} ${t})
@@ -417,7 +419,9 @@ endfunction()
 # What stands on iocp (by its DEPS, ARGN) and is run by a test is linked with iocp's guard,
 # which ends it before it lets another computer in, and before the firewall asks the person at
 # the screen. `asks_names`: it asks name servers, from a UDP socket on any address of this
-# computer at a port of Windows' choice, which the guard refuses to the others.
+# computer at a port of Windows' choice, which the guard refuses to the others. In the same way
+# what stands on x509-windows is linked with a guard that ends it before it asks Windows' own
+# engine for a certificate chain, which may add an authority to this computer's list.
 # _vtr_guard_networks decides it when everything is defined: a component's tests may depend on
 # one that depends on the component, and is only half defined when they are registered. The
 # test windows_programs_guarded reads the finished build.
@@ -441,7 +445,12 @@ function(_vtr_guard_networks root)
   set_property(GLOBAL PROPERTY VTR_GUARD_PROGRAMS "") # each include of this file asks for a call
   foreach(target IN LISTS programs)
     get_target_property(dep_targets ${target} VTR_GUARD_DEPS)
-    _vtr_over_iocp(over ${dep_targets})
+    _vtr_over(x509-windows over ${dep_targets})
+    if(over)
+      target_sources(${target} PRIVATE
+        ${root}/hal/windows/x509-windows/tests/x509_windows_own_engine.cpp)
+    endif()
+    _vtr_over(iocp over ${dep_targets})
     if(over)
       target_sources(${target} PRIVATE ${root}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
       get_target_property(asks_names ${target} VTR_GUARD_ASKS_NAMES)

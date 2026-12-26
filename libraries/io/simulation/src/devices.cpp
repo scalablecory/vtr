@@ -43,9 +43,40 @@ void list_waiting(const std::deque<io::op_id>& q, io_backend& b, const std::stri
 // ---------------------------------------------------------------------------------------
 // Streams
 
+void cable::plug_in() {
+  wanted_out_ = false;
+  // An event, so that it comes after the deliveries of this moment that are held yet to be.
+  w_->after(duration::zero(), [this] {
+    while (!wanted_out_ && !held_.empty()) {
+      const std::function<void()> next = std::move(held_.front());
+      held_.pop_front();
+      next();
+    }
+    out_ = wanted_out_;
+  });
+}
+
+void cable::carry(std::function<void()> delivery) {
+  if (out_)
+    held_.push_back(std::move(delivery));
+  else
+    delivery();
+}
+
 namespace detail {
 struct stream_end;
 void serve_readers(stream_end& e);
+void serve_writers(stream_end& e);
+void end_writers(stream_end& e, io::error why);
+
+// A write that waits for room in the pipe.
+struct waiting_write {
+  io::op_id id;
+  std::vector<std::byte> data;
+  std::size_t sent;        // of `data`: more than none only when it is sent whole
+  io::write_option option; // for when all of it is sent
+  bool whole;              // completes when all of it is sent, not when some is
+};
 
 struct stream_end final : endpoint {
   io_backend* b = nullptr;
@@ -60,19 +91,84 @@ struct stream_end final : endpoint {
   instant last_delivery{}; // keeps deliveries to the peer in order
   std::uint64_t tag = 0;
   stream_option_counts options;
+  // With a cfg.capacity: the bytes written here that the peer is not known to have read, and
+  // the writes that wait for room.
+  std::size_t in_pipe = 0;
+  std::deque<waiting_write> writers;
 
   void list_waits(std::string& out) const override {
     list_waiting(readers, *b, "read on stream " + std::to_string(tag), out);
+    for (const waiting_write& w : writers)
+      if (const auto* s = b->table().lookup(w.id))
+        append_wait(out, "write on stream " + std::to_string(tag), s->payload.since);
   }
 
   // Schedules the peer's EOF after everything already scheduled for it.
   void shut_write() {
     write_shut = true;
+    end_writers(*this, io::error::closed);
     stream_end* p = peer;
-    b->w().at(delivery_time(), [p] {
+    deliver([p] {
       p->eof = true;
       serve_readers(*p);
     });
+  }
+
+  // Runs `arrival` when what is sent now arrives at the peer.
+  template <class F>
+  void deliver(F arrival) {
+    if (cable* const link = cfg.through; link != nullptr)
+      b->w().at(delivery_time(),
+                [link, arrival = std::move(arrival)] { link->carry(std::move(arrival)); });
+    else
+      b->w().at(delivery_time(), std::move(arrival));
+  }
+
+  // Sends `data`, in pieces as cfg.max_chunk says.
+  void put(std::span<const std::byte> data) {
+    if (cfg.capacity != 0)
+      in_pipe += data.size();
+    while (!data.empty()) {
+      std::size_t chunk = data.size();
+      if (cfg.max_chunk && chunk > cfg.max_chunk)
+        chunk = 1 + b->w().random().below(cfg.max_chunk);
+      std::vector<std::byte> bytes(data.begin(), data.begin() + static_cast<std::ptrdiff_t>(chunk));
+      deliver([to = peer, bytes = std::move(bytes)] {
+        if (to->closed) {
+          end_writers(*to->peer, io::error::connection_reset);
+          return;
+        }
+        to->rx.insert(to->rx.end(), bytes.begin(), bytes.end());
+        to->b->w().trace("stream.deliver", to->tag, bytes.size());
+        serve_readers(*to);
+      });
+      data = data.subspan(chunk);
+    }
+  }
+
+  // `count` bytes left rx: tells the peer that the pipe has room again.
+  void has_read(std::size_t count) {
+    if (cfg.capacity != 0)
+      deliver([to = peer, count] {
+        to->in_pipe -= count;
+        serve_writers(*to);
+      });
+  }
+
+  // A write was accepted whole: what its option asks for.
+  void apply(io::write_option option) {
+    switch (option) {
+    case io::write_option::none:
+      ++options.none;
+      break;
+    case io::write_option::flush:
+      ++options.flush;
+      break;
+    case io::write_option::flush_and_shutdown_write:
+      ++options.flush_and_shutdown_write;
+      shut_write(); // after the data: deliveries to the peer stay in order
+      break;
+    }
   }
 
   instant delivery_time() {
@@ -104,9 +200,37 @@ void serve_readers(stream_end& e) {
     e.rx.erase(e.rx.begin(), e.rx.begin() + static_cast<std::ptrdiff_t>(n));
     s->buffer.commit(static_cast<std::uint32_t>(n));
     e.b->w().trace("stream.read", e.tag, n);
+    e.has_read(n);
     e.b->complete_now(id, static_cast<std::int64_t>(n));
   }
 }
+
+// Sends what waits, as far as there is room. The writers go on in events of their own.
+void serve_writers(stream_end& e) {
+  while (!e.writers.empty() && e.in_pipe < e.cfg.capacity) {
+    waiting_write& w = e.writers.front();
+    const std::size_t n = std::min(e.cfg.capacity - e.in_pipe, w.data.size() - w.sent);
+    e.put(std::span<const std::byte>(w.data).subspan(w.sent, n));
+    w.sent += n;
+    const bool all = w.sent == w.data.size();
+    if (w.whole && !all)
+      return;
+    const io::write_option option = w.option;
+    e.b->w().trace("stream.write", e.tag, w.sent);
+    e.b->complete_later(w.id, static_cast<std::int64_t>(w.sent));
+    e.writers.pop_front();
+    if (all)
+      e.apply(option);
+  }
+}
+
+// Ends every write that waits, with `why`.
+void end_writers(stream_end& e, io::error why) {
+  for (const waiting_write& w : e.writers)
+    e.b->complete_later(w.id, encode(why));
+  e.writers.clear();
+}
+
 std::pair<stream_end*, stream_end*> make_stream_ends(io_backend& b, stream_config cfg) {
   auto* x = b.make<stream_end>();
   auto* y = b.make<stream_end>();
@@ -146,6 +270,7 @@ io::result<bool> stream_read_ops::submit(io_backend& b, table_type::slot& s, str
     s.buffer.commit(static_cast<std::uint32_t>(n));
     s.result = static_cast<std::int64_t>(n);
     b.w().trace("stream.read.inline", e->tag, n);
+    e->has_read(n);
     return true;
   }
   s.payload.object = e;
@@ -205,47 +330,42 @@ io::result<bool> stream_write_ops::send(io_backend& b, table_type::slot& s, cons
     return std::unexpected(io::error::closed);
   if (self->write_shut) // decision 0096 R10: misuse is a state conflict
     return std::unexpected(io::error::closed);
-  if (self->peer->closed) {
+  // Without the cable nobody has heard that the peer is gone.
+  const cable* const link = self->cfg.through;
+  if (self->peer->closed && (link == nullptr || link->plugged_in())) {
     s.result = encode(io::error::connection_reset);
     return true;
   }
   std::size_t n = data.size();
   if (allow_partial && n > 1 && b.w().random().chance(self->cfg.partial_write))
     n = 1 + b.w().random().below(n - 1);
-  std::size_t off = 0;
-  while (off < n) {
-    std::size_t chunk = n - off;
-    if (self->cfg.max_chunk && chunk > self->cfg.max_chunk)
-      chunk = 1 + b.w().random().below(self->cfg.max_chunk);
-    std::vector<std::byte> bytes(data.begin() + static_cast<std::ptrdiff_t>(off),
-                                 data.begin() + static_cast<std::ptrdiff_t>(off + chunk));
-    detail::stream_end* peer = self->peer;
-    b.w().at(self->delivery_time(), [peer, bytes = std::move(bytes)] {
-      if (peer->closed)
-        return;
-      peer->rx.insert(peer->rx.end(), bytes.begin(), bytes.end());
-      peer->b->w().trace("stream.deliver", peer->tag, bytes.size());
-      detail::serve_readers(*peer);
-    });
-    off += chunk;
+  if (self->cfg.capacity != 0) {
+    const std::size_t room =
+        self->writers.empty()
+            ? self->cfg.capacity - std::min<std::size_t>(self->cfg.capacity, self->in_pipe)
+            : 0;
+    if (room < n && (room == 0 || !allow_partial)) {
+      s.payload = {.object = self, .peer = {}, .since = b.w().now()};
+      self->writers.push_back(
+          {b.table().id_of(s), {data.begin(), data.end()}, room, p.option, !allow_partial});
+      self->put(data.first(room));
+      return false;
+    }
+    n = std::min(n, room);
   }
+  self->put(data.first(n));
   s.result = static_cast<std::int64_t>(n);
   b.w().trace("stream.write", self->tag, n);
-  if (n == data.size()) { // a partial write ignores the option
-    switch (p.option) {
-    case io::write_option::none:
-      ++self->options.none;
-      break;
-    case io::write_option::flush:
-      ++self->options.flush;
-      break;
-    case io::write_option::flush_and_shutdown_write:
-      ++self->options.flush_and_shutdown_write;
-      self->shut_write(); // after the data: deliveries to the peer stay in order
-      break;
-    }
-  }
+  if (n == data.size()) // a partial write ignores the option
+    self->apply(p.option);
   return true;
+}
+
+void stream_write_ops::cancel(io_backend& b, table_type::slot& s) {
+  auto* e = static_cast<stream_end*>(s.payload.object);
+  const io::op_id id = b.table().id_of(s);
+  std::erase_if(e->writers, [&](const waiting_write& w) { return w.id.pack() == id.pack(); });
+  b.complete_later(id, encode(io::error::canceled));
 }
 
 bool shutdown_stream(stream_end* e) {
@@ -262,7 +382,7 @@ void abort_stream(io_backend* b, stream_end*& e) noexcept {
   // The reset follows what was already written. The EOF close() schedules comes after it
   // and is never seen: a reset end's reads fail once its data is read.
   stream_end* p = e->peer;
-  b->w().at(e->delivery_time(), [p] {
+  e->deliver([p] {
     p->reset = true;
     serve_readers(*p);
   });
@@ -276,6 +396,8 @@ void close_stream(io_backend* b, stream_end*& e) noexcept {
     e->shut_write();
   e->closed = true;
   e->rx.clear();
+  if (e->cfg.capacity != 0) // nobody will read what the peer's writes wait to send
+    e->deliver([p = e->peer] { end_writers(*p, io::error::connection_reset); });
   // Pending reads on a closed stream finish with error::closed (a converted stream's
   // awaiter throws it as state_conflict).
   auto readers = std::move(e->readers);

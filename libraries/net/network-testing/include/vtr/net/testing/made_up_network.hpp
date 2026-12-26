@@ -1,0 +1,142 @@
+// A network that a test makes up, for a program that is written over net::network (decision
+// 0261, E). It is in the test program alone: no socket, no port, no wait. Its time is a number
+// that moves on when everybody waits, so ten seconds take none.
+//
+//   net::testing::made_up_network net;
+//   net::testing::server lab(net, "lab.example", 7000,         // vtr/net/testing/server.hpp
+//                            {step::hears("\n"), step::says("21.5\n")});
+//   net::run(net, [](auto& net) { return show_temperature(net); });
+//
+// The program runs on it with net::run, as often as the test likes, and does there what it
+// does on its system's network: connections, listeners, names, time, random numbers, and the
+// authorities that it trusts. Machines and what goes wrong with them are the test's to say.
+//
+// A program that waits for something that never comes ends the test with a panic that says for
+// what. It never ends one that waits for a time. (A panic, and no exception: what the program
+// spawned, its scopes and its locks cannot be destroyed while somebody waits in them.)
+//
+// The same seed gives the same run. Single-threaded, and hosted only.
+#pragma once
+
+#include <concepts>
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <string_view>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/net/run.hpp>
+#include <vtr/net/testing/expect_failure.hpp>
+#include <vtr/net/testing/made_up_chance.hpp>
+#include <vtr/net/testing/made_up_ports.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/x509/pem.hpp>
+
+namespace vtr::net::testing {
+
+// How a made_up_network is.
+struct made_up_config {
+  std::uint64_t seed = 1;                          // of every random number in it
+  time::duration one_way = time::milliseconds(10); // from this machine to another
+  // Bytes arrive in pieces of random sizes, as they may on every network: for a program that
+  // reads a message with one read. How small they are differs between connections, so a short
+  // message is cut with some seeds only.
+  bool in_pieces = false;
+  [[nodiscard]] bool valid() const noexcept { return one_way > time::duration::zero(); }
+};
+
+// The time of day. It moves with the network's time.
+class made_up_time {
+public:
+  explicit made_up_time(const detail::network_state& net) noexcept : net_(&net) {}
+  // Milliseconds since 1970 (UTC).
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept;
+
+private:
+  const detail::network_state* net_;
+};
+
+// The network, as this machine is on it. It outlives its servers and all that is made from it.
+class made_up_network {
+public:
+  using endpoint_type = io::ipv6_endpoint;
+  using stream_type = made_up_stream;
+  using listener_type = made_up_listener;
+  using socket_type = made_up_socket;
+  using resolver_type = made_up_resolver;
+
+  // Throws: invalid_argument for a config that is not valid().
+  explicit made_up_network(made_up_config how = {});
+  // As a system's network: gives coroutines that nobody counts a second to end.
+  ~made_up_network();
+  made_up_network(const made_up_network&) = delete;
+  made_up_network& operator=(const made_up_network&) = delete;
+
+  // --- what the program uses (vtr/net/network.hpp) ------------------------------------------
+
+  [[nodiscard]] exec::executor& loop() noexcept;
+  // To this machine itself, or to one that the test made. One that is silent, or an address
+  // that nobody has, is given up as Linux does, after two minutes: connection_failure
+  // (timed_out). A machine without a server there refuses.
+  task<io::outcome<made_up_stream>> connect(io::ipv6_endpoint to, io::cancel_token stop = {});
+  // On this machine. Throws: state_conflict (address_in_use); invalid_argument
+  // (address_unavailable) for another machine's address.
+  made_up_listener listen(const io::ipv6_endpoint& at);
+  made_up_socket bind(const io::ipv6_endpoint& at);
+  [[nodiscard]] made_up_chance& entropy() noexcept;
+  [[nodiscard]] made_up_resolver resolver() noexcept;
+  // One authority, which signs the certificates of this network's servers and which nobody else
+  // trusts. The program looks at a certificate as it does everywhere.
+  [[nodiscard]] x509::certificate_list authorities();
+  [[nodiscard]] made_up_time& wall_clock() noexcept;
+
+  // --- what the test says -------------------------------------------------------------------
+
+  // A machine with this name and no server: it refuses connections. A name under .local is one
+  // that this machine finds, and a name that is an address has that one. Throws:
+  // invalid_argument for what is no name.
+  void add_host(std::string_view name);
+  // The machine takes no notice of who connects, or does again; a connection that is open goes
+  // on. Throws: state_conflict (not_found) for a name that no machine has.
+  void silence(std::string_view name, bool silent = true);
+  // An address of the machine with this name, its IPv6 one if it has one. Throws: as silence.
+  [[nodiscard]] io::ipv6_address address_of(std::string_view name) const;
+  // No name server answers any more, or they do again.
+  void names_silent(bool silent = true) noexcept;
+
+  // This machine's cable. While it is out nothing arrives on either side, and nobody is told;
+  // plugged in again, what was sent arrives. Connections of the machine to itself go on.
+  void unplug() noexcept;
+  void plug_in();
+
+  // Runs `then` when that time has passed, whatever the program does meanwhile. It does not
+  // keep a program from ending; what is left then is for the next one.
+  void after(time::duration wait, std::function<void()> then);
+  // The date is now this one, at noon (UTC); a new network has 1 July 2026. A certificate is
+  // good from the day before the server shows it, for 90 days.
+  void set_date(int year, unsigned month, unsigned day);
+
+  // Lets what is on its way arrive, for a look at a server after the program has ended. The
+  // servers' own questions (`heard`, `requests`) do it.
+  void settle();
+
+  // --- for the loop, and for servers ----------------------------------------------------------
+
+  bool poll() noexcept;
+  void wait(time::instant deadline) noexcept;
+  // For exec::event_loop, when the program waits and for no time: panics when nothing else can
+  // happen either.
+  void stalled(std::size_t tasks) const;
+  // " (seed 1)" once random numbers took part, for the text of a test that fails.
+  [[nodiscard]] std::string seed_note() const;
+  [[nodiscard]] detail::network_state& state() noexcept { return *state_; }
+
+private:
+  detail::network_state* state_; // its own
+};
+static_assert(network<made_up_network>);
+
+} // namespace vtr::net::testing

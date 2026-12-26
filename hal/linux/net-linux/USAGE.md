@@ -99,17 +99,17 @@ task<std::vector<std::string>> knock_everywhere(auto& net, auto& names,
   });
   co_return found;
 }
-```
 
-<!-- example: examples/whos_there.cpp#tell -->
-```cpp
 task<void> tell(auto& net, std::span<const std::string_view> hosts) {
   auto names = net.resolver(); // as this system finds them
   const auto found = co_await knock_everywhere(net, names, hosts, 80);
   for (std::size_t i = 0; i < hosts.size(); ++i)
     std::printf("%s: %s\n", hosts[i].data(), found[i].c_str());
 }
+```
 
+<!-- example: examples/whos_there.cpp#tell -->
+```cpp
 int main(int argc, char** argv) try {
   const std::vector<std::string_view> hosts(argv + 1, argv + argc);
   net::run([&](auto& net) { return tell(net, hosts); });
@@ -180,28 +180,141 @@ Ctrl-C ends the program at once, as it does any other.
 
 ## Testing your program
 
-Port 0 takes any that is free, and `made_up_names` is a resolver that asks nobody:
+A test makes up a network and the computers in it. No port of yours is opened, nobody is
+asked for a name, and nothing waits. This is the program from above, with its four hosts:
 
 <!-- example: examples/net_app_test.cpp#test -->
 ```cpp
-task<void> test(net::system_network& net) {
-  constexpr auto here = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
-  auto door = net.listen({here, 0}); // 0: any port that is free
-  net::testing::made_up_names names(
-      net.loop(), {{"attic.example", here}, {"lost.example", {}, dns::status::timed_out}});
-  const std::array<std::string_view, 3> hosts{"attic.example", "lost.example", "moon.example"};
-  const auto found = co_await knock_everywhere(net, names, hosts, door.local_endpoint().port());
-  for (const std::string& each : found)
-    std::puts(each.c_str());
-}
+const std::array<std::string_view, 4> hosts{"attic.example", "cellar.example", "garage.example",
+                                            "moon.example"};
+net::testing::made_up_network net;
+net::testing::server attic(net, "attic.example", 80, {});
+net.add_host("cellar.example"); // no server is there, so it refuses
+net.add_host("garage.example");
+net.silence("garage.example");
+net::run(net, [&](auto& on) { return tell(on, hosts); });
 ```
 
 <!-- output: examples/net_app_test.out -->
 ```text
-is there
-no name server answered
-there is no such name
+attic.example: is there
+cellar.example: nobody answers there
+garage.example: says nothing
+moon.example: there is no such name
 ```
+
+Link `vtr::network-testing` in the test's program. The second that the garage gets passes
+on the network's own clock, at once.
+
+### A server that misbehaves
+
+This program asks a thermometer in the lab, which says a line to whoever connects:
+
+<!-- example: examples/thermometer_test.cpp#app -->
+```cpp
+// The line that the thermometer says, such as "21.5\n". None when it stops before its end.
+task<std::optional<std::string>> read_line(auto& net, io::cancel_token stop) {
+  auto names = net.resolver();
+  auto lab = co_await net::connect(net, names, "lab.example", 7000, stop);
+  if (!lab)
+    co_return std::nullopt; // asked to stop
+  std::string line;
+  while (!line.ends_with('\n')) {
+    std::array<char, 16> some;
+    const auto got =
+        co_await lab->read(lease::borrow(std::as_writable_bytes(std::span(some))), stop);
+    if (!got.status || *got.status == 0)
+      co_return std::nullopt;
+    line.append(some.data(), *got.status);
+  }
+  co_return line;
+}
+
+// The same in words, for whoever looks at the screen.
+task<std::string> temperature(auto& net) {
+  try {
+    const auto line = co_await io::within(
+        net.loop(), 5_s, [&](io::cancel_token stop) { return read_line(net, stop); });
+    co_return line.value_or("unknown\n");
+  } catch (const connection_failure& e) { // no such name, or nobody answers
+    co_return std::string(e.what()) + "\n";
+  }
+}
+
+// Asks every minute, and says when the answer is another one than before.
+task<void> watch(auto& net, io::cancel_token stop) {
+  const auto start = net.loop().now();
+  std::string last;
+  while (!stop.requested()) {
+    const auto now = co_await temperature(net);
+    const auto minute = int((net.loop().now() - start).count_ms() / 60'000);
+    if (now != last)
+      std::printf("minute %2d: %s", minute, now.c_str());
+    last = now;
+    (void)co_await net.loop().sleep_for(1_min, stop);
+  }
+}
+task<void> watch_for(auto& net, time::duration how_long) {
+  (void)co_await io::within(net.loop(), how_long,
+                            [&](io::cancel_token stop) { return watch(net, stop); });
+}
+```
+
+What a server does is a list of steps, and it may do them badly:
+
+<!-- example: examples/thermometer_test.cpp#steps -->
+```cpp
+const auto asks = [](auto& on) { return temperature(on); };
+net::testing::made_up_network net;
+net::testing::server lab(net, "lab.example", 7000, {step::says("21.5\n")});
+std::printf("good:   %s", net::run(net, asks).c_str());
+lab.plays({step::drips("21.5\n", 500_ms)}); // a byte at a time
+std::printf("slow:   %s", net::run(net, asks).c_str());
+lab.plays({step::says("21."), step::hangs_up()});
+std::printf("half:   %s", net::run(net, asks).c_str());
+lab.plays({step::says("21."), step::unplugs(), step::says("5\n")});
+std::printf("pulled: %s", net::run(net, asks).c_str());
+```
+
+There are also `step::hears`, `waits`, `resets` and `plugs_in`. Then an hour, in the
+middle of which somebody pulls out the cable for ten minutes. It passes in a moment:
+
+<!-- example: examples/thermometer_test.cpp#hour -->
+```cpp
+net.plug_in();
+lab.plays({step::says("21.5\n")});
+net.after(20_min, [&] { net.unplug(); });
+net.after(30_min, [&] { net.plug_in(); });
+net::run(net, [](auto& on) { return watch_for(on, 1_h); });
+```
+
+<!-- output: examples/thermometer_test.out -->
+```text
+good:   21.5
+slow:   21.5
+half:   unknown
+pulled: unknown
+minute  0: 21.5
+minute 20: unknown
+minute 30: 21.5
+```
+
+### What a test can rely on
+
+- **The same run every time.** Random numbers come from a seed, 1 unless the test gives
+  another: `made_up_network net({.seed = 7, .in_pieces = true})`. With `in_pieces` a line
+  arrives in parts, as it may on every network, and each seed cuts it elsewhere.
+  [`many_seeds.cpp`](../../../libraries/net/network-testing/examples/many_seeds.cpp) finds
+  a bug with it.
+- `net::testing::expect_failure(net, program, code)` runs a program that should fail. When
+  it does not, or fails in another way, it throws what it saw instead. A time in its texts
+  is the network's time.
+- **A program that waits for something that never comes** does not hang. The test program
+  ends with a panic that says what each server is at. The tests after it do not run then.
+  It is no exception because the program's tasks cannot be taken away while something
+  still waits in them.
+- A web server for a test, https included, is in the guide of
+  [web-client](../../../libraries/net/web-client/USAGE.md#testing-your-program).
 
 ## Where it stands
 

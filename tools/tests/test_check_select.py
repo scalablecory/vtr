@@ -1,6 +1,7 @@
-"""tools/check.py: `test --like WORD`, `test --component-set A,B` and `--skip-missing`,
-`build --lib COMPONENT`, `lint --changed`, and a gate of several components naming each
-one's failed steps. ctest, the builds and the component lookups are mocked."""
+"""tools/check.py: `test --like WORD`, `test --component-set A,B`, `test --changed`, the names of a
+list that the preset does not have, `build --lib COMPONENT`, `lint --changed`, and a gate of several
+components naming each one's failed steps. ctest, the builds and the component lookups are
+mocked."""
 import argparse
 import contextlib
 import io
@@ -23,11 +24,14 @@ DIRS = {'tls_test': 'libraries/security/tls', 'tls_fuzz_replay': 'libraries/secu
         'tcp_test_cubic': 'libraries/net/tcp/tests', 'x_test': 'libraries/net/tcpx'}
 COMPONENTS = {'tls': 'libraries/security/tls', 'tcp': 'libraries/net/tcp',
               'https': 'libraries/net/https', 'empty': 'libraries/core/empty'}
+# What the CMake files of each preset add; on linux-gcc's a program was not found.
+LISTED = {'linux-gcc': {*KNOWN, 'needs_program'}, 'kvm': {'tls_qemu', 'tcp_test'},
+          'uefi': {'tls_qemu'}}
 
 
 def test_args(**kw):
     a = argparse.Namespace(preset='linux-gcc', test=None, filter=None, like=None,
-                           component_set=None, skip_missing=False, timeout=None)
+                           component_set=None, timeout=None)
     vars(a).update(kw)
     return a
 
@@ -47,6 +51,7 @@ class Select(unittest.TestCase):
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
                 patch.object(check, 'test_names', side_effect=lambda p: list(names[0])), \
+                patch.object(check, 'every_listed_test', return_value=LISTED), \
                 patch.object(check, 'component_dir', side_effect=COMPONENTS.get), \
                 patch.object(check.cmake_tests, 'test_dirs', return_value=DIRS), \
                 patch.object(check, 'run', side_effect=configure), \
@@ -96,24 +101,60 @@ class Select(unittest.TestCase):
         status, out, ran, _ = self.run_cmd(test='gone_test,tcp_test,no_test,x_test')
         self.assertEqual(status, 1)
         self.assertEqual(ran, ['tcp_test', 'x_test'])
-        self.assertEqual(out.splitlines()[-1], '[FAIL] not run, for linux-gcc has no such test: '
+        self.assertEqual(out.splitlines()[-1], '[FAIL] not run, no preset has such a test: '
                                                'gone_test, no_test')
         status, out, ran, _ = self.run_cmd(test='gone_test')
         self.assertEqual((status, ran), (1, []))
 
-    def test_skip_missing_leaves_out_a_missing_name_after_one_configure(self):
-        status, out, ran, configures = self.run_cmd(test='tcp_test,gone_test,new_test',
-                                                    skip_missing=True,
+    def test_an_unknown_name_of_a_list_is_answered_with_the_nearest(self):
+        known = KNOWN + ['tls_hello_runs', 'tls_hallo']
+        _, out, _, _ = self.run_cmd(known=known, test='tcp_test,tls_hello,tcp_tset')
+        self.assertIn("named 'tls_hello' in linux-gcc; similar: tls_hello_runs, tls_hallo", out)
+        self.assertIn("named 'tcp_tset' in linux-gcc; similar: tcp_test", out)
+
+    def test_a_name_that_only_another_preset_has_is_left_out_and_named_last(self):
+        status, out, ran, configures = self.run_cmd(test='tls_qemu,tcp_test,new_test',
                                                     configured_known=KNOWN + ['new_test'])
-        self.assertEqual(status, 0, out)
-        self.assertEqual(ran, ['tcp_test', 'new_test'])
-        self.assertIn('[skip] not tests of linux-gcc: gone_test', out)
-        self.assertEqual(len(configures), 1)
-        status, out, ran, configures = self.run_cmd(test='tcp_test', skip_missing=True)
+        self.assertEqual((status, ran, len(configures)), (0, ['tcp_test', 'new_test'], 1), out)
+        self.assertEqual(out.splitlines()[-1],
+                         '[skip] not run, no test of linux-gcc: tls_qemu (of kvm, uefi)')
+        status, out, ran, configures = self.run_cmd(test='tcp_test')
         self.assertEqual((status, ran, configures), (0, ['tcp_test'], []))
-        status, out, ran, _ = self.run_cmd(test='gone_test', skip_missing=True)
-        self.assertEqual(status, 1)
-        self.assertIn('none of the tests exist on linux-gcc', out)
+        _, out, _, _ = self.run_cmd(test='tcp_test,needs_program')
+        self.assertIn('needs_program (added on a condition that this build does not meet)\n', out)
+
+    def test_a_list_of_which_nothing_is_left_fails(self):
+        for names in ('tls_qemu', 'tls_qemu,needs_program', 'gone_test,tls_qemu'):
+            status, out, ran, _ = self.run_cmd(test=names)
+            self.assertEqual((status, ran), (1, []), out)
+            self.assertEqual(out.splitlines()[-1],
+                             '[FAIL] nothing to run: none of these is a test of linux-gcc')
+            self.assertIn('tls_qemu is a test of kvm, uefi: tools/check.py test -p kvm', out)
+
+    def test_changed_tests_the_components_whose_code_changed_on_both_compilers(self):
+        def owner(path):
+            return next(((n, d) for n, d in [*COMPONENTS.items(), ('host', 'platforms/host')]
+                         if path.startswith(d + '/')), None)
+
+        def run(*files, **kw):
+            with patch.object(gate, 'changed_since_main', return_value=files or None), \
+                    patch.object(gate, 'component_of', side_effect=owner), \
+                    patch.object(gate.registry, 'header_set',
+                                 side_effect={'host': ('platforms/host', 'https')}.get):
+                return self.run_cmd(changed=True, **{'preset': None, **kw})
+        status, out, ran, _ = run('libraries/net/tcp/src/a.cpp', 'libraries/security/tls/README.md',
+                                  'platforms/host/a.hpp', 'PLAN.md')
+        each = ['https_server_test', 'tcp_test', 'tcp_test_cubic']
+        self.assertEqual((status, ran), (0, each * 2))
+        self.assertIn('test --changed: 2 component(s): https, tcp; only documents changed of tls\n',
+                      out)
+        self.assertIn('[ok] linux-clang: 3 test(s)', out)
+        # Named presets and tests are taken too.
+        _, _, ran, _ = run('libraries/net/tcp/src/a.cpp', preset='linux-gcc', test='x_test')
+        self.assertEqual(ran, ['x_test', 'tcp_test', 'tcp_test_cubic'])
+        # Nothing to test, and no answer from git, are no pass.
+        self.assertEqual(run('libraries/net/tcp/README.md')[::2], (2, []))
+        self.assertEqual(run()[::2], (2, []))
 
     def test_no_test_at_all_fails(self):
         status, out, ran, _ = self.run_cmd()

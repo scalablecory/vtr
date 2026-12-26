@@ -1,8 +1,11 @@
 // tls::connect and tls::over against servers on the loopback interface: what they send, whom
 // they refuse and what they say of it, and that they can be stopped at each step.
 #include "fixture.hpp"
+#include "small_keys.hpp"
+#include <algorithm>
 #include <chrono>
 #include <functional>
+#include <memory>
 #include <vtr/crypto/ecdsa.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/net/run.hpp>
@@ -100,6 +103,8 @@ struct meeting {
   std::string_view host = "server.test";
   manner how = manner::echo;
   bool lookup_hangs = false;
+  dns::status lookup_ends = dns::status::ok;
+  tls::certificate_chain sends; // in place of the usual certificate, for the same key
   seen saw;
 
   using act = std::function<task<std::string>(net::system_network&, made_up_names&, std::uint16_t)>;
@@ -110,11 +115,13 @@ struct meeting {
     if (self.how == manner::absent)
       door.close();
     made_up_names names(net.loop(),
-                        {{std::string(self.host), loopback, dns::status::ok, self.lookup_hangs}});
+                        {{std::string(self.host), loopback, self.lookup_ends, self.lookup_hangs}});
     io::cancel_source over;
+    auto who = self.theirs.who(self.server_alpn);
+    if (!self.sends.empty())
+      who.chain = self.sends;
     if (self.how != manner::absent)
-      net.loop().spawn(
-          serve(net, door, self.theirs.who(self.server_alpn), self.how, self.saw, over.token()));
+      net.loop().spawn(serve(net, door, who, self.how, self.saw, over.token()));
     std::string end;
     try {
       end = co_await client(net, names, port);
@@ -164,6 +171,50 @@ struct bare_network : net::system_network {
   void wall_clock() = delete;
 };
 static_assert(net::network<bare_network>);
+
+// A connection that can get stuck, and what became of it.
+struct jam {
+  exec::executor& loop;
+  bool there = false; // no write ends from now on
+  bool hung_up = false;
+};
+
+// A stream that ends no write once the jam is there, until it hangs up; after two seconds the
+// connection is lost, so that a test ends.
+struct jammed_stream : stream_type {
+  jammed_stream(stream_type below, jam& all) noexcept : stream_type(std::move(below)), jam_(&all) {}
+  using answer = io::completion<std::size_t>;
+  // A task as the awaiter that a stream's operation has to be.
+  struct operation {
+    task<answer> all;
+    decltype(std::declval<task<answer>>().operator co_await()) one =
+        std::move(all).operator co_await();
+    bool await_ready() noexcept { return false; }
+    std::coroutine_handle<> await_suspend(std::coroutine_handle<> caller) noexcept {
+      return one.await_suspend(caller);
+    }
+    answer await_resume() { return one.await_resume(); }
+  };
+  operation write(vtr::lease buffer, io::cancel_token stop = {},
+                  io::write_option option = io::write_option::none) {
+    return {send(std::move(buffer), stop, option)};
+  }
+  task<answer> send(vtr::lease buffer, io::cancel_token stop, io::write_option option) {
+    if (!jam_->there)
+      co_return co_await stream_type::write(std::move(buffer), stop, option);
+    for (int ms = 0; ms < 2000 && !jam_->hung_up; ms += 10)
+      (void)co_await jam_->loop.sleep_for(time::milliseconds(10));
+    raise<connection_failure>(errc::connection_reset);
+  }
+  void close() noexcept {
+    jam_->hung_up = true;
+    stream_type::close();
+  }
+  void abort() = delete;
+
+private:
+  jam* jam_;
+};
 
 } // namespace
 
@@ -256,11 +307,234 @@ TEST_CASE("tls connect: a certificate from nobody that is trusted") {
     has_list = false;
   }
   options.authorities = {};
-  const std::string by_system = one.greeting(options);
+  // But the system is not asked for more than its list: Windows could add to it.
+  struct listed : net::system_network {
+    static x509::certificate_list authorities() {
+      const auto whole = net::system_network::authorities();
+      x509::certificate_list copy;
+      for (const x509::bytes each : whole.encoded())
+        (void)copy.add(each);
+      return copy;
+    }
+  };
+  const meeting::act client = [&](auto& net, auto& names, std::uint16_t port) {
+    return [](listed& on, made_up_names& resolver, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      co_return co_await greet(co_await tls::connect(on, resolver, "server.test", at, with));
+    }(static_cast<listed&>(net), names, port, options);
+  };
+  const std::string by_system =
+      net::run_on<listed>([&](listed& net) { return meeting::both(net, one, client); });
   if (has_list)
     CHECK_EQ(by_system, nobody);
   else
     CHECK(by_system.contains("authorities"));
+}
+
+TEST_CASE(
+    "tls connect: a certificate that the system distrusts, in the option and in the network") {
+  struct system : x509::system_trust {
+    bool refuses;
+    explicit system(bool r) : refuses(r) {}
+    [[nodiscard]] bool distrusts(const x509::certificate& cert) const noexcept override {
+      return refuses && !cert.is_ca; // the server's own
+    }
+  };
+  static const auto list_of = [](const credentials& theirs, bool refuses) {
+    x509::certificate_list list;
+    REQUIRE(list.add(theirs.authorities()[0].der).has_value());
+    list.keep(std::make_unique<system>(refuses));
+    return list;
+  };
+  constexpr std::string_view refused = "authentication_failure: its certificate, or one that "
+                                       "vouches for it, is on this system's list of those not "
+                                       "to trust";
+  for (const bool refuses : {false, true}) {
+    meeting one;
+    const auto list = list_of(one.theirs, refuses);
+    auto options = one.theirs.options();
+    options.authorities = list;
+    CHECK_EQ(one.greeting(options), refuses ? refused : "hello\n");
+    CHECK_EQ(one.saw.refused, refuses);
+
+    // The same list as a network gives it, without the option.
+    struct knowing : net::system_network {
+      const credentials* theirs = nullptr;
+      bool refuses = false;
+      x509::certificate_list authorities() const { return list_of(*theirs, refuses); }
+    };
+    static_assert(tls::knows_authorities<knowing>);
+    options.authorities = {};
+    const auto hello = [](knowing& net, made_up_names& names, std::uint16_t port,
+                          tls::connect_options with) -> task<std::string> {
+      co_return co_await greet(co_await tls::connect(net, names, "server.test", port, with));
+    };
+    const meeting::act client = [&](auto& net, auto& names, std::uint16_t port) {
+      return hello(static_cast<knowing&>(net), names, port, options);
+    };
+    const std::string end = net::run_on<knowing>([&](knowing& net) {
+      net.theirs = &one.theirs;
+      net.refuses = refuses;
+      return meeting::both(net, one, client);
+    });
+    CHECK_EQ(end, refuses ? refused : "hello\n");
+  }
+}
+
+namespace {
+using octets = std::vector<std::byte>;
+
+// A system that knows one authority, or none, that its list does not show.
+struct asked_system : x509::system_trust {
+  octets answer;
+  bool refuses;
+  mutable int asked = 0;
+  mutable std::size_t sent = 0;
+  asked_system(octets with, bool r) : answer(std::move(with)), refuses(r) {}
+  [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override { return refuses; }
+  void authority_for(std::span<const x509::bytes> chain, x509::der::seconds now,
+                     x509::authority_taker take) const noexcept override {
+    ++asked;
+    sent = chain.size();
+    CHECK(now >= 1'735'689'600);
+    const octets shown = answer; // gone when this returns
+    if (!shown.empty())
+      take(shown);
+  }
+};
+
+// A client whose list has one authority, and how often its system was asked.
+struct asking {
+  meeting one;
+  x509::bytes theirs = one.theirs.authorities()[0].der;
+  octets right{theirs.begin(), theirs.end()};
+  octets answer = right;
+  std::optional<x509::der::seconds> until; // the date of the one in the list
+  bool refuses = false;
+  tls::certificate_chain sends; // in place of the usual certificate, for the same key
+
+  using told_and_asked = std::pair<std::string, int>;
+  told_and_asked greeted(x509::bytes listed, std::string_view host = "server.test") {
+    x509::certificate_list list;
+    REQUIRE((until ? list.add(listed, *until) : list.add(listed)).has_value());
+    auto made = std::make_unique<asked_system>(answer, refuses);
+    const asked_system& it = *made;
+    list.keep(std::move(made));
+    auto options = one.theirs.options();
+    options.authorities = list;
+    one.sends = sends;
+    one.host = host;
+    const std::string end = one.greeting(options);
+    CHECK_EQ(it.sent > 0, it.asked > 0);
+    return {end, it.asked};
+  }
+};
+
+// `in`, with the bytes of one text in hexadecimal in the place of another's.
+octets changed(octets in, std::string_view from, std::string_view to) {
+  const auto what = tls::testing::detail::bytes_of_hex(from);
+  const auto with = tls::testing::detail::bytes_of_hex(to);
+  const auto at = std::ranges::search(in, what).begin();
+  REQUIRE(at != in.end() && what.size() == with.size());
+  std::ranges::copy(with, at);
+  return in;
+}
+constexpr std::string_view nobody =
+    "authentication_failure: its certificate is from nobody that is trusted here";
+} // namespace
+
+TEST_CASE("tls connect: an authority that only the system knows is asked for, once and only then") {
+  using told_and_asked = asking::told_and_asked;
+  random::system_source chance;
+  const x509_crypto::own_certificate stranger(
+      "other.test", x509_crypto::own_certificate::key::generate(chance), chance);
+  const octets strange(stranger.der().begin(), stranger.der().end());
+  asking a;
+  CHECK(a.greeted(strange) == told_and_asked("hello\n", 1));
+  CHECK(a.greeted(a.theirs) == told_and_asked("hello\n", 0));
+  for (const octets& useless : {octets{}, octets(7), strange}) {
+    a.answer = useless;
+    CHECK(a.greeted(strange) == told_and_asked(nobody, 1));
+  }
+  a.answer = a.right;
+  // Nobody is asked about a certificate that is refused for another reason.
+  CHECK(a.greeted(strange, "lab.example") ==
+        told_and_asked("authentication_failure: its certificate is for another name", 0));
+  const auto inside = a.one.theirs.clock.ms;
+  a.one.theirs.clock.ms = 1'830'000'000'000; // 2027
+  CHECK(a.greeted(strange) ==
+        told_and_asked("authentication_failure: its certificate has expired", 0));
+  a.one.theirs.clock.ms = 1'750'000'000'000;
+  CHECK(a.greeted(strange) ==
+        told_and_asked("authentication_failure: its certificate is not valid yet", 0));
+  a.one.theirs.clock.ms = inside;
+  a.refuses = true;
+  const auto [refused, asked] = a.greeted(strange);
+  CHECK(refused.contains("list of those not to trust"));
+  CHECK_EQ(asked, 0);
+}
+
+TEST_CASE("tls connect: the system is asked too when an authority of that name is no help") {
+  using told_and_asked = asking::told_and_asked;
+  asking a;
+  // The end of its dates (270101000000Z) becomes one before the clock's (260201000000Z).
+  const octets expired =
+      changed(a.right, "3237303130313030303030305a", "3236303230313030303030305a");
+  // The authority's key becomes the server's.
+  const octets other_key =
+      changed(a.right,
+              "0f75e9e96a5bff7f4d75cf78cbd28ac9a3a3c1ad61166c45c0c9a94242df2c4e"
+              "5f9959a8f23a77ce255ca6afc6285db374a08f2704ab106843e2db302750a50d",
+              "833eff8d549a09d9ad9d8606a5b452e772189ce16b8d508f9cdbfff9d5b78566"
+              "e82166a00482e232b17240f728522d304d4b207d5b9e0728dd5726cb40a265bd");
+  CHECK(a.greeted(expired) == told_and_asked("hello\n", 1));
+  CHECK(a.greeted(other_key) == told_and_asked("hello\n", 1));
+  a.answer = {};
+  CHECK_EQ(a.greeted(expired).second, 1);
+  CHECK(a.greeted(other_key) ==
+        told_and_asked("authentication_failure: its certificate cannot be accepted", 1));
+}
+
+TEST_CASE("tls connect: an authority counts for certificates that were issued until its date") {
+  using told_and_asked = asking::told_and_asked;
+  asking a;
+  a.answer = {};
+  constexpr x509::der::seconds issued = 1'767'225'600; // the server's notBefore
+  a.until = issued;
+  CHECK(a.greeted(a.theirs) == told_and_asked("hello\n", 0));
+  a.until = issued - 1;
+  CHECK(a.greeted(a.theirs) == told_and_asked(nobody, 1));
+}
+
+TEST_CASE("tls connect: an authority whose key is too small speaks for nobody, a root as well") {
+  using told_and_asked = asking::told_and_asked;
+  const auto der = [](const char* pem) {
+    const auto list = x509::read_pem(pem);
+    REQUIRE(list.has_value());
+    return octets(list->encoded()[0].begin(), list->encoded()[0].end());
+  };
+  const octets top = der(small_keys::top);
+  // The same chains twice, and only the size of the RSA key tells them apart.
+  const auto greeted = [&](const char* server, const char* middle, const char* root) {
+    const octets own = der(server), between = der(middle), above = der(root);
+    asking a;
+    a.answer = above; // and the system says that it is good
+    const x509::bytes alone[] = {own}, both[] = {own, between};
+    a.sends = alone;
+    const auto by_root = a.greeted(above);
+    a.sends = both;
+    a.answer = top;
+    return std::pair(by_root, a.greeted(top));
+  };
+  const auto good = greeted(small_keys::server_2048, small_keys::middle_2048, //
+                            small_keys::root_2048);
+  CHECK(good.first == told_and_asked("hello\n", 0));
+  CHECK(good.second == told_and_asked("hello\n", 0));
+  const auto small = greeted(small_keys::server_1024, small_keys::middle_1024, //
+                             small_keys::root_1024);
+  constexpr std::string_view refused = "authentication_failure: its certificate cannot be accepted";
+  CHECK(small.first == told_and_asked(refused, 1));
+  CHECK(small.second == told_and_asked(refused, 1));
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {
@@ -304,6 +578,14 @@ TEST_CASE("tls connect: each thing that a server can do wrong has a text of its 
            "protocol_failure: it does not speak TLS 1.3, or none of the ciphers known here");
   CHECK_EQ(refusal(manner::refuses), "connection_failure: it refused the secure connection");
   CHECK_EQ(refusal(manner::absent), "connection_failure: nobody answers there");
+  // The steps before a connection have net::connect's texts.
+  meeting unknown;
+  unknown.host = "grinder.local";
+  unknown.lookup_ends = dns::status::local_name;
+  unknown.how = manner::absent;
+  CHECK_EQ(unknown.greeting(unknown.theirs.options()),
+           "connection_failure: names under .local are found on the local network, by mDNS, which "
+           "was not asked");
   // After the handshake: an answer without a goodbye is no whole one.
   meeting one;
   one.how = manner::cut;
@@ -475,6 +757,26 @@ TEST_CASE("tls connect: a goodbye goes out also when the stream goes at once") {
   CHECK_EQ(end, "hello\n");
   CHECK_EQ(one.saw.heard, "hello\n");
   CHECK(!one.saw.refused);
+}
+
+TEST_CASE("tls connect: a goodbye that the server does not take is given up within a second") {
+  // Without the limit the connection would be lost after two seconds, and nobody hung up.
+  std::optional<jam> stuck;
+  meeting one;
+  one.how = manner::never_reads;
+  const std::string end = one.run([&](auto& net, auto&, std::uint16_t port) {
+    return [](net::system_network& on, jam& all, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      auto to = co_await on.connect({loopback, at});
+      auto stream = co_await tls::over(on, jammed_stream(std::move(*to), all), "server.test", with);
+      all.there = true;
+      stream.shutdown_write();
+      CHECK(!all.hung_up);
+      co_return "said goodbye";
+    }(net, stuck.emplace(net.loop()), port, one.theirs.options());
+  });
+  CHECK_EQ(end, "said goodbye");
+  CHECK(stuck->hung_up);
 }
 
 TEST_CASE("tls connect: moved and assigned, a stream stays one connection") {

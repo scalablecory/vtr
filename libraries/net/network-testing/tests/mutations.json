@@ -1,0 +1,274 @@
+[
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "how.in_pieces ? 1u << world.random().below(8) : 0;",
+  "to": "how.in_pieces ? 100 : 0;",
+  "test": "network_testing_test",
+  "filter": "bytes can arrive in pieces",
+  "why": "a short message is never cut, so a program that takes one read for the whole passes"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "signs.emplace(how.seed, \"made_up_network \" + std::to_string(how.seed));",
+  "to": "signs.emplace(1, \"made_up_network\");",
+  "test": "web_client_made_up_test",
+  "filter": "for this network alone",
+  "why": "every network has the same authority, which then is trusted by all of them"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "  if (server_loop.has_ready() || server_loop.next_timer() != time::instant::max() ||\n      world.pending_events() != 0)\n    return;",
+  "to": "  if (server_loop.has_ready() || world.pending_events() != 0)\n    return;",
+  "test": "network_testing_server_test",
+  "filter": "a program that waits for a time is not stuck",
+  "why": "a program that waits for a slow server is called stuck"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "  vtr::panic(text.c_str());\n}\nstd::string",
+  "to": "  if (!cable_in)\n    vtr::panic(text.c_str());\n}\nstd::string",
+  "test": "network_testing_server_test",
+  "filter": "a program that waits for what never comes",
+  "why": "a stuck program hangs, or ends without its text"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "  if (!cable_in)\n    why += \"; the cable is out\";",
+  "to": "  if (false)\n    why += \"; the cable is out\";",
+  "test": "network_testing_server_test",
+  "filter": "behind a cable that is out",
+  "why": "a stuck program is not told that the cable is out"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "how.in_pieces || chance.used() ? \" (seed \"",
+  "to": "how.in_pieces ? \" (seed \"",
+  "test": "network_testing_test",
+  "filter": "expect_failure names both failures",
+  "why": "a failure that random numbers took part in cannot be repeated from its text"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "  return date + world.now().ns / 1'000'000'000;",
+  "to": "  return noon_of(2026, 7, 1) + 0 * date;",
+  "test": "web_client_made_up_test",
+  "filter": "good on every date",
+  "why": "certificates are made for the first date, not for the one that the test set"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "noon_of(year, month, day) - state_->world.now().ns / 1'000'000'000;",
+  "to": "noon_of(year, month, day);",
+  "test": "network_testing_test",
+  "filter": "the date is the test's",
+  "why": "a date set after some time is that much later"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "    if (found == nullptr)\n      vtr::raise<vtr::connection_failure>(vtr::errc::connection_refused);",
+  "to": "    if (found == nullptr)\n      vtr::raise<vtr::connection_failure>(vtr::errc::timed_out);",
+  "test": "network_testing_test",
+  "filter": "a machine refuses, is silent",
+  "why": "a machine without a server there does not refuse"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": "here || (cable_in && of != nullptr && !of->silent);",
+  "to": "here || (cable_in && of != nullptr);",
+  "test": "network_testing_test",
+  "filter": "a machine refuses, is silent",
+  "why": "a silent machine answers"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": ".through = here ? nullptr : &cable});",
+  "to": ".through = &cable});",
+  "test": "network_testing_test",
+  "filter": "connections to itself need no cable",
+  "why": "a program loses its own connections with the cable"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_network.cpp",
+  "from": ".capacity = pipe_bytes,",
+  "to": ".capacity = pipe_bytes * 100,",
+  "test": "network_testing_server_test",
+  "filter": "does not read holds up",
+  "why": "a write never waits for who does not read"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_ports.cpp",
+  "from": "             name.find_first_of(\" /?#@:\") != std::string_view::npos) { // DNS",
+  "to": "             name.empty()) { // DNS",
+  "test": "network_testing_test",
+  "filter": "what is no name",
+  "why": "a machine is made with a name that no address can have"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_ports.cpp",
+  "from": "  if (side_of(made.six) == side::here && made.six != none)",
+  "to": "  if (false)",
+  "test": "network_testing_test",
+  "filter": "what is no name",
+  "why": "::1 is another machine"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_ports.cpp",
+  "from": "    const bool answered = !names_silent && cable_in;",
+  "to": "    const bool answered = !names_silent;",
+  "test": "network_testing_test",
+  "filter": "each failure of the network has its text",
+  "why": "a name is found through a cable that is out"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_ports.cpp",
+  "from": "  for (made_up_stream& each : closing.arrived)\n    each.abort();",
+  "to": "  for (made_up_stream& each : closing.arrived)\n    (void)each;",
+  "test": "network_testing_test",
+  "filter": "a listener that closes resets",
+  "why": "connections that a closed listener had not given out stay open for their other end"
+ },
+ {
+  "file": "libraries/net/network-testing/src/made_up_ports.cpp",
+  "from": "                                   : net_->udp_nowhere(to.port());",
+  "to": "                                   : ipv4_endpoint{net_->udp_number(at), to.port()};",
+  "test": "network_testing_test",
+  "filter": "a datagram to another machine is lost",
+  "why": "a datagram to a machine that has no socket fails, where a system says nothing"
+ },
+ {
+  "file": "libraries/net/network-testing/src/server.cpp",
+  "from": "      if (goes_on)\n        co_await detail::listen_on(peer, now, self.over.token());",
+  "to": "      if (goes_on && false)\n        co_await detail::listen_on(peer, now, self.over.token());",
+  "test": "network_testing_server_test",
+  "filter": "plays its steps to each",
+  "why": "a server hangs up after its last step"
+ },
+ {
+  "file": "libraries/net/network-testing/include/vtr/net/testing/detail/player.hpp",
+  "from": "now.heard.find(each.text, now.taken); at != std::string::npos) {",
+  "to": "now.heard.find(each.text); at != std::string::npos) {",
+  "test": "network_testing_server_test",
+  "filter": "waits behind what an earlier one took",
+  "why": "two steps take the same line"
+ },
+ {
+  "file": "libraries/net/network-testing/include/vtr/net/testing/detail/player.hpp",
+  "from": "      peer.reset();\n",
+  "to": "",
+  "test": "network_testing_server_test",
+  "filter": "resets a connection",
+  "why": "a reset is a close"
+ },
+ {
+  "file": "libraries/net/network-testing/include/vtr/net/testing/expect_failure.hpp",
+  "from": "    if (e.is(code))\n      return;",
+  "to": "    if (e.is(code) || true)\n      return;",
+  "test": "network_testing_test",
+  "filter": "expect_failure names both failures",
+  "why": "every failure is the expected one"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    return exact != nullptr ? exact : by(without_query(target));",
+  "to": "    return exact;",
+  "test": "web_client_made_up_test",
+  "filter": "it answers by path",
+  "why": "a path without a query is not the answer to one with a query"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    std::erase_if(rules, [&](const rule& each) { return each.path == made.path; });\n",
+  "to": "",
+  "test": "web_client_made_up_test",
+  "filter": "it answers by path",
+  "why": "the first answer for a path stays"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "came.method == \"HEAD\" ? use.answer.substr(0, use.head) : use.answer;",
+  "to": "use.answer;",
+  "test": "web_client_made_up_test",
+  "filter": "none has a body that it must not have",
+  "why": "an answer to HEAD has a body, which a kept connection takes for the next answer"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    if (with.status != 204 && with.status != 304)",
+  "to": "    if (true)",
+  "test": "web_client_made_up_test",
+  "filter": "none has a body that it must not have",
+  "why": "a 204 says a length, which RFC 9110, 8.6 forbids"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "  if (bytes.size() < end + 4 + length)",
+  "to": "  if (bytes.size() < end + 4)",
+  "test": "web_client_made_up_test",
+  "filter": "it has seen every request, whole",
+  "why": "a request counts before its body has come"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    return each.target == path || without_query(each.target) == path;",
+  "to": "    return each.target == path;",
+  "test": "web_client_made_up_test",
+  "filter": "it has seen every request, whole",
+  "why": "requests(path) does not count those with a query"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "                    now - (shows == certificate::expired ? 91 : 1) * day,\n                    now + (shows == certificate::expired ? -1 : 90) * day);",
+  "to": "                    now - 1 * day, now + 90 * day);",
+  "test": "web_client_made_up_test",
+  "filter": "each way to fail",
+  "why": "certificate_expired does nothing"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "shows == certificate::of_another ? other_host : at.host,",
+  "to": "at.host,",
+  "test": "web_client_made_up_test",
+  "filter": "each way to fail",
+  "why": "certificate_of does nothing"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    if (self.shows == certificate::not_trusted)",
+  "to": "    if (false)",
+  "test": "web_client_made_up_test",
+  "filter": "each way to fail",
+  "why": "certificate_not_trusted does nothing"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "      if (next.then_silent) {",
+  "to": "      if (next.then_silent && false) {",
+  "test": "web_client_made_up_test",
+  "filter": "a server that hangs says nothing more",
+  "why": "a server that hangs answers the next request on the same connection"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "  state_->how = manner::whole;\n  state_->open();",
+  "to": "  state_->how = manner::whole;",
+  "test": "web_client_made_up_test",
+  "filter": "each way to fail",
+  "why": "works_again does not take connections again"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "digits.data() + digits.size() || out.port == 0)",
+  "to": "digits.data() + digits.size())",
+  "test": "web_client_made_up_test",
+  "filter": "an origin has a port",
+  "why": "port 0 is taken, which nobody can ask for"
+ },
+ {
+  "file": "libraries/net/network-testing/src/web_server.cpp",
+  "from": "    if (each.cut)\n      each.cut();",
+  "to": "    if (each.cut && false)\n      each.cut();",
+  "test": "web_client_made_up_test",
+  "filter": "ends while its program still has a connection",
+  "why": "a server that writes to somebody who does not read never ends"
+ }
+]
