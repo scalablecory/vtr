@@ -15,7 +15,6 @@
 #include <bit>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <string_view>
 #include <utility>
@@ -65,7 +64,7 @@ inline bool equals_lower(std::string_view text) noexcept {
     return ([&] VTR_WEB_FOLD {
       constexpr std::size_t bytes = N - W * 8 < 8 ? N - W * 8 : 8;
       std::uint64_t loaded = 0;
-      std::memcpy(&loaded, text.data() + W * 8, bytes);
+      __builtin_memcpy(&loaded, text.data() + W * 8, bytes); // no call in an image, as load_word
       return (loaded | Lower.fold[W]) == Lower.word[W];
     }() && ...);
   }(std::make_index_sequence<(N + 7) / 8>{});

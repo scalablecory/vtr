@@ -26,10 +26,11 @@ namespace vtr::web::detail {
 static_assert(std::endian::native == std::endian::little,
               "web: the matcher reads a path's words as little-endian numbers");
 
+// The builtin, since a freestanding build calls std::memcpy for each word.
 template <class Word>
 [[gnu::always_inline]] inline Word load_word(const char* p) noexcept {
   Word word;
-  std::memcpy(&word, p, sizeof word);
+  __builtin_memcpy(&word, p, sizeof word);
   return word;
 }
 
