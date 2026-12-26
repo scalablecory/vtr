@@ -18,3 +18,4 @@ for address in ('http://lab.example/', 'http://lab.example/old', 'http://lab.exa
                 'http://lab.example/nothing', 'https://www.lab.example/back',
                 'https://www.lab.example/away', 'http://nowhere.example/', 'lab.example'):
     small_web.run(address)
+small_web.loses('http://lab.example/')
