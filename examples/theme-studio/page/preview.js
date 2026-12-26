@@ -27,7 +27,7 @@ const form = () => [
   surface("card halves", "surface",
     block("", part("title", "text", make("h3", {}, "Invite your team")),
     part("third-tag", "third on-third third-hover third-active", "Team plan"),
-    part("soft", "text-soft", "They get a link by mail, good for a week."),
+    part("soft", "text-soft", "They get a link by mail."),
     block("label", "Name"),
     part("box focused hint-text", "raised outline text-faint focus", "As it should appear"),
     block("label", "Mail"),

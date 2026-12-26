@@ -391,7 +391,7 @@ function fit() {
   const under = $("notes-title").offsetHeight + 24;
   const canvas = between(160, innerHeight - under - (box(picker).bottom + scrollY - field), wide * 0.7);
   const least = code.offsetHeight - output.offsetHeight + 6 * line + 2;
-  const high = between(least, innerHeight - 16 - (box(code).top + scrollY), least + 6 * line);
+  const high = between(least, innerHeight - 10 - (box(code).top + scrollY), least + 6 * line);
   $("studio").style.setProperty("--canvas-high", `${Math.round(canvas)}px`);
   $("studio").style.setProperty("--code-high", `${high}px`);
 }
@@ -522,7 +522,7 @@ function drawPreviews() {
     }
   }
   const charted = module.call("charted");
-  const lines = charted || members, wide = stacked.matches ? 480 : 400;
+  const lines = charted || members, wide = stacked.matches ? 560 : 400;
   if ($("shown").dataset.lines !== `${lines} ${wide}`) {
     $("shown").dataset.lines = `${lines} ${wide}`;
     drawCharts($("shown"), lines, wide);
@@ -910,10 +910,12 @@ function listen() {
     module.call("keep_second");
     aim({ kind: "second" });
   });
-  // A triad has three colors. Pressed again after the third was taken away, it brings it back; a
-  // choice that is already made sends no change.
-  $("harmony").querySelector("[value='1']").onclick = () => {
-    if (module.call("harmony") === 1 && !module.call("third")) change(() => module.call("set_harmony", 1));
+  // A choice that finds two partners brings both. Pressed again after the third was taken away, it
+  // brings it back; a choice that is already made sends no change.
+  $("harmony").onclick = (event) => {
+    const which = Number(event.target.value ?? NaN); // a press on the words comes as one on the input, too
+    if (which === module.call("harmony") && module.call("can_find_third") && !module.call("third"))
+      change(() => module.call("set_harmony", which));
   };
   $("contrast").onchange = () => change(() => module.call("set_contrast", Number(chosenIn("contrast"))));
   $("pin").onchange = () => change(() => module.call("set_pinned", Number($("pin").checked)));

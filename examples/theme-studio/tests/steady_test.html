@@ -89,7 +89,9 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
   }
   if (wide < 1280) continue;
   below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
-  if (wide >= 1760 && !["#copy", "#pin-row", "#output .line"].every((what) => inSight(find(what)))) below.push(`${at} the snippet`);
+  // The letters of another system are wider, and take a row more.
+  const code = wide >= 1760 ? all("#pin-row, #output .line") : [];
+  if (location.search === "" && ![find("#copy"), ...code].every(inSight)) below.push(`${at} the snippet`);
   // The field is what a person came for: nothing on the page has more room, and no window more
   // than three columns.
   const area = (each) => each.offsetWidth * each.offsetHeight;
