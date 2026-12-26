@@ -1,7 +1,8 @@
 // What drive::list() gives: the files and directories of one directory, in memory of its own, so it
 // stays good when the card has gone.
 //
-//   for (const auto& file : co_await drive.list("/logs"))
+//   const auto files = co_await drive.list("/logs");
+//   for (const auto& file : files)
 //     std::printf("%.*s\n", static_cast<int>(file.name.size()), file.name.data());
 #pragma once
 

@@ -18,7 +18,8 @@ vtr::task<void> sign(card_type& card, std::string_view guest) {
   try {
     co_await drive.append(book, guest); // a line at the end
 
-    for (const auto& file : co_await drive.list("/"))
+    const auto files = co_await drive.list("/");
+    for (const auto& file : files)
       std::printf("%.*s: %u bytes\n", static_cast<int>(file.name.size()), file.name.data(),
                   static_cast<unsigned>(file.size));
   } catch (const vtr::failure& e) {
