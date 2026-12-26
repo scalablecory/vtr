@@ -433,7 +433,25 @@ Claude's reading:
   - What the first page loads before a visitor scrolls: 457 KB, where it was 919; the
     studio's module (524) and Contour's (61) come when their section is near.
   - `website_page_test` is `website_first_test` and `website_hello_test` now.
-  - [ ] The owner's remarks on it.
+  - [ ] The owner's remarks on it. On hello-web's part (2026-12-26): "in the main static
+    app page it says "There is no operating system under it." bold that sentence. it is
+    exciting. for the code sample, make a compacted version that shows including something
+    low-level and clearly "no-OS" level, the items put route, and a condensed web::run
+    line. it's OK if the example scrolls a little and leaves out a lot. the current sample
+    just isn't very great. then the text description can say something in the spirit of
+    "**There is no operating system under it.** You add the components to your
+    application."" And: "i don't want the GIF to change; that's the thing --- i want the
+    sample to represent something of what they see there but it doesn't need to be
+    complete." On a first version, which also had the line that asks the firmware for the
+    screen: "front page: leave out the gop.hpp bit. it feels too forced. the rest is great
+    though." On the text under the heading: "lets not oversell what it hasn't done yet
+    (booting on physical hardware) -- do still change the line as appropriate though."
+    - [x] The sample is hello-web itself, condensed (`examples/website/sample.py`): its
+      pieces stand in `hello.cpp`, and no site is made when one is gone. The text says
+      that the app boots in a virtual machine, and so do the other pages' summaries.
+    - Claude's reading: "the items put route" is `web::post<"/items", add>`, the program's
+      own; it has no PUT. The heading "down to the bare machine" stays: the sentence under
+      it says that the machine is a virtual one.
   - [ ] The workflow has not run with it: whether the first page's layout and the way over
     the studio hold with a runner's fonts is shown by the wide letters here alone.
 - [x] The root README is the project's front door, and the showing is the site's. The

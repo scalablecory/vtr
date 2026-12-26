@@ -173,7 +173,7 @@ class Boards(unittest.TestCase):
     def test_the_words_of_the_page(self):
         page = lists.boards(reader())
         self.assertEqual((page['count'], page['hardware']),
-                         ('2', 'Only the One (x) has recorded runs on the real thing.'))
+                         ('2', 'Physical boards with recorded runs: One (x).'))
         self.assertIn('<b>One <i class="one">(x)</i></b>', page['boards'])
         self.assertIn('</span> 1 tested, 1 modeled; of those tested, 1 changed since</span>',
                       page['boards'])
@@ -196,11 +196,19 @@ class Boards(unittest.TestCase):
         support = SUPPORT.replace('| 1 | 0 | 1 |', '| 0 | 1 | 1 |')
         page = lists.boards(reader(support=support, one=ONE.replace(
             'tested at dd95dec6d, changed since', 'emulated')))
-        self.assertEqual(page['hardware'], 'None has recorded runs on the real thing.')
+        self.assertEqual(page['hardware'], 'vtr has not run on a physical board yet.')
         self.assertNotIn('changed since', page['boards'])
         two = lists.boards(reader(support=SUPPORT.replace('| 0 | 0 | 0 | 0 | 0 | 1 |',
                                                           '| 1 | 0 | 1 | 0 | 0 | 0 |'), two=ONE))
-        self.assertEqual(two['hardware'], 'One (x), Two have recorded runs on the real thing.')
+        self.assertEqual(two['hardware'], 'Physical boards with recorded runs: One (x), Two.')
+
+    def test_a_run_in_a_virtual_machine_is_none_on_a_physical_board(self):
+        self.assertEqual(lists.where_it_ran(['A virtual machine (x86-64)']),
+                         'vtr has not run on a physical board yet. '
+                         'The A virtual machine (x86-64) has recorded runs.')
+        self.assertEqual(lists.where_it_ran(['A virtual machine', 'Pi']),
+                         'Physical boards with recorded runs: Pi. '
+                         'The A virtual machine has recorded runs.')
 
     def test_a_page_that_says_other_than_the_table(self):
         for one in (ONE.replace('| Clock | **modeled**', '| Clock | **emulated**'),

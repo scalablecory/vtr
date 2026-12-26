@@ -28,6 +28,7 @@ import lists  # noqa: E402
 import measured  # noqa: E402
 import opening  # noqa: E402
 import routes  # noqa: E402
+import sample  # noqa: E402
 import song  # noqa: E402
 import tree  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
@@ -260,24 +261,12 @@ def icon(sheet):
                wide + 8, ink, path))
 
 
-def excerpt(program):
-    """The few lines of hello.cpp that the first page shows: a whole handler, and the beginning of
-    app_main up to HTTP/3, with a mark where lines are left out."""
-    handler, = one(r'\n(std::string_view hello\(\) \{\n.*?\n\}\n)', program, 'the handler hello',
-                   re.S)
-    main, = one(r'\n(int vtr::platform::app_main\(\) noexcept \{\n.*?\n    web::h3\{\},\n)',
-                program, 'the lines of app_main up to web::h3{}', re.S)
-    cut = '<i>%s…</i>'
-    return (html.escape(handler, quote=False) + cut % '' + '\n' +
-            html.escape(main, quote=False) + cut % '    ')
-
-
 def first_values(hello):
     """What the names in the first page stand for: some of HELLO, those of hello-web's page, and
     its own."""
     return {name: hello[name] for name in ('address', 'repository', 'width', 'height',
                                            'boot_speed', 'request_speed')} | {
-        'excerpt': excerpt(read('examples/hello-web/hello.cpp')),
+        'sample': sample.listing(),
         'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
     }
 

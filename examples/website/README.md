@@ -144,6 +144,8 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
   turned down; `song.py` reads them. For another song, `website_contour_test` prints that
   level.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
+- `sample.py`: the program on the first page, `hello.cpp` condensed to some fifteen lines;
+  each piece that it shows is compared with the file.
 - `opening.py`: cuts the recording to its opening.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
   `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
@@ -155,11 +157,11 @@ the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
   license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
   handshake, requests and connection on the screen, and nothing of the others; the first
-  page's piece of the program is the program's; the opening is the recording's first
-  frames; the same way between all pages, the studio's copy included; the error page as
-  the image sent it, to the byte; the demo songs and their credits, on the page and beside
-  them; the measured points, each curve against its own 1,000 Hz; each kind of thing that
-  is missing is refused; the pictures' format.
+  page's condensed program has only what stands in `hello.cpp`, in its order; the opening
+  is the recording's first frames; the same way between all pages, the studio's copy
+  included; the error page as the image sent it, to the byte; the demo songs and their
+  credits, on the page and beside them; the measured points, each curve against its own
+  1,000 Hz; each kind of thing that is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
