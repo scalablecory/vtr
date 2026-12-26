@@ -8,7 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   of freed memory, which the completion then resumed. It panics now, for `usb::submit`
   and an ECM receive. `usb::transfer_waiter` is the part for a class driver's own awaiter.
 - An ECM device, a stick, a disk, a keyboard or a hub destroyed while a request of it runs
-  panics too.
+  panics too, and so does a keyboard while `run()` waits for its next read, and a hub
+  while a port's reset or enumeration waits. A hub is `busy()` for all of that time.
 - A hub that is watched holds one frame less: that of the start, which had ended, stayed
   until the watch did.
   Usage guide unchanged: no call of it changes.
