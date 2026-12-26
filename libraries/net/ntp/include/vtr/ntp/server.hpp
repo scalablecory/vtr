@@ -294,6 +294,7 @@ class server {
   static_assert(vtr::frame_allocator_source<Frames>);
 
 public:
+  using lives_on_network = void; // net::needs_network
   using endpoint = typename Socket::endpoint_type;
 
   server(Socket& s, Timers& t, Clock& c, const leap_table& leaps, buffer_pool& pool,

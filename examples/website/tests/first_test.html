@@ -1,0 +1,214 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The first page and the way between all pages, as a person uses them</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<iframe id="page" src="/vtr/" style="height: 600px"></iframe>
+<iframe id="other"></iframe>
+<script type="module">
+import { letters, report, until } from "/_test/page.js";
+import { contrast, looks, numbers, texts, under } from "./contrast.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
+const frame = document.getElementById("page"), other = document.getElementById("other");
+await until(() => frame.contentDocument?.getElementById("pause")?.hidden === false, "the first page");
+const page = frame.contentWindow, doc = page.document;
+await letters(page);
+const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
+const drawnIn = (where) => new Promise((done) => where.requestAnimationFrame(() => where.requestAnimationFrame(done)));
+const drawn = () => drawnIn(page);
+const picture = () => find("#screen").getAttribute("src");
+const box = (at) => at.getBoundingClientRect();
+const names = (where) => where.performance.getEntriesByType("resource").map(({ name }) => name);
+const turn = async (knob, value) => {
+  knob.value = value;
+  knob.dispatchEvent(new page.Event("input"));
+  await drawn();
+};
+
+say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
+
+// ---- hello-web's preview: the recording plays, stops and goes on
+say("at first", `${picture()}, ${find("#pause").textContent}`);
+await until(() => picture() === "opening.gif", "the recording");
+await until(() => find("#screen").complete, "its picture");
+say("then", `${picture()}, as large as the still one: ${find("#screen").naturalWidth}x${find("#screen").naturalHeight}`);
+find("#pause").click();
+say("paused", `${picture()}, ${find("#pause").textContent}`);
+find("#pause").click();
+say("played", `${picture()}, ${find("#pause").textContent}`);
+
+// ---- what comes with the page, before anything below it is near
+const claims = () => doc.body.innerText.includes("This page is running vtr");
+say("asked for at first", names(page).map((name) => name.split("/").at(-1)).filter((name) => /\.(wasm|gif|aac|png)$/.test(name)).sort().join(" "));
+say("without the module", `it says that it runs vtr: ${claims()}`);
+say("how far below the window the colors are", `more than the 200 pixels that count as near: ${box(find(".color")).top > 800}, by less than a window: ${box(find(".color")).top < 1400}`);
+frame.removeAttribute("style");
+
+// ---- the colors
+find("#color-title").scrollIntoView();
+await until(() => !find("#hue").hidden, "the slider");
+await drawn();
+const hue = find("#hue"), first = find("#seed").textContent;
+const accent = () => page.getComputedStyle(find(".top")).backgroundColor;
+const own = accent();
+say("with it", `it says so: ${claims()}`);
+say("its own color", `${first}, the band has it: ${numbers(own).map((v) => v.toString(16).padStart(2, "0")).join("") === first.slice(2)}, back: ${!find("#back").hidden}`);
+
+// ---- Contour's curve
+find("#contour-title").scrollIntoView();
+await until(() => find("#curves .ours"), "Contour's curve");
+const bass = find("#bass"), told = (await (await fetch("/vtr/contour.html")).text()).replace(/\s+/g, " ");
+const peak = (name) => Number(find(`#curves circle.${name}`).getAttribute("cx"));
+const deeper = [], stands = new Set();
+for (const at of [0.2, 0.6, 0.8, 1]) {
+  await turn(bass, at);
+  const said = find("#bass-says").textContent;
+  deeper.push(peak("ours"));
+  stands.add(peak("simple"));
+  say(`the bass at ${at}`, `${said}, as Contour's own page says: ${told.includes(said.slice(1))}, a screen reader hears it: ${bass.getAttribute("aria-valuetext") === said && find("#curves").getAttribute("aria-label").includes(`peak is ${said}`)}`);
+}
+say("turned up", `the peak goes deeper each time: ${deeper.every((x, i) => !i || x < deeper[i - 1])}, the simple boost's stands: ${stands.size === 1}`);
+await turn(bass, 0);
+say("at its end", `${find("#bass-says").textContent}, peaks: ${all("#curves circle").length}`);
+await turn(bass, 0.6);
+const faintDrawing = () => all("#curves text, #curves .ours, #curves .simple").filter((each) => {
+  const look = page.getComputedStyle(each);
+  return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (each.localName === "text" ? 4.5 : 3);
+}).map((each) => each.getAttribute("class") || each.textContent);
+
+// ---- what can be read
+for (const [name, form] of Object.entries(await looks())) {
+  doc.documentElement.style.cssText = form;
+  const { count, faint } = texts(page);
+  say(`text in ${name}`, `on ${page.getComputedStyle(doc.body).backgroundColor}, enough looked at: ${count > 30}, too faint: ${[...faint, ...faintDrawing()]}`);
+}
+doc.documentElement.removeAttribute("style");
+const seen = new Set(), faint = new Set();
+for (let at = 0; at <= 100; at += 4) {
+  await turn(hue, at);
+  seen.add(accent());
+  for (const each of [...texts(page).faint, ...faintDrawing()]) faint.add(`${each} at ${at}`);
+}
+say("over the hues", `colors: ${seen.size}, too faint: ${[...faint]}`);
+const spread = (id) => { // of the lightness in a strip of grays
+  const each = [...find(id).style.background.matchAll(/oklch\(([\d.]+)/g)].map((found) => Number(found[1]));
+  return each.length === 73 ? Math.max(...each) - Math.min(...each) : NaN;
+};
+say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HSL's is not: ${spread("#hsl-light") > 0.4}, in the text: ${find(".color-words .strips").checkVisibility()}, the hues are drawn: ${["#own", "#hsl"].every((id) => page.getComputedStyle(find(id)).backgroundImage.startsWith("linear-gradient("))}`);
+await turn(hue, 70);
+const blue = find("#seed").textContent, way = find("#studio").href;
+say("a blue one", `${blue}, ${hue.getAttribute("aria-valuetext")}, ${way.replace(page.location.origin, "")}`);
+find("#back").click();
+await drawn();
+say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find("#studio").getAttribute("href")}, the button is gone: ${find("#back").hidden}`);
+
+// ---- windows of every width: the three previews, each with its words, something to see and a way on
+const previews = [...all(".preview"), find(".color")], bad = [];
+let windows = 0;
+for (let wide = 320; wide <= 1400; wide += 40) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  await drawn(); // the curve is drawn again for its new size
+  windows += 1;
+  const shot = box(find("#screen")), words = all("#curves text").map(box), curve = box(find("#curves"));
+  const slider = box(hue).top, beside = box(find(".try")).width > 0 && box(find(".try")).left > box(find(".running")).right;
+  const heights = previews.map((each) => box(each).height);
+  const wrong = [
+    [doc.documentElement.scrollWidth > wide, "wider than the window"],
+    [all("main *").some((each) => !each.closest("svg") && each.checkVisibility() && box(each).right > wide + 0.5), "something is beyond it"],
+    [shot.height > 900 * 0.6, "the screen is too high"],
+    [Math.abs(shot.width / shot.height - 1.6) > 0.01, "the screen is distorted"],
+    [words.some(({ left, right }) => left < curve.left - 1 || right > curve.right + 1), "the curve's words are cut"],
+    [words.some((one, i) => i && one.left < words[i - 1].right), "they are on each other"],
+    [!beside && !(slider > box(find(".running")).bottom && slider < box(find(".running + p")).top), "the slider is not between the claim and what explains it"],
+    [wide > 1000 && !beside, "the slider is not beside its words"],
+    [wide > 1000 && Math.max(...heights) > 1.6 * Math.min(...heights), `the previews are not equals: ${heights}`],
+  ].filter(([is]) => is).map(([, what]) => what);
+  if (wrong.length) bad.push(`${wide} ${wrong}`);
+}
+frame.removeAttribute("style");
+await drawn();
+say("windows", `${windows}, wrong: ${bad.join("; ")}`);
+say("the ways on", all("main .go").map((each) => `${each.textContent} -> ${each.getAttribute("href")}`).join(", "));
+
+// ---- the studio, below the same path, with the page's color
+other.src = way;
+await until(() => other.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
+const studio = other.contentWindow, there = (what) => studio.document.querySelector(what);
+let copied = "";
+Object.defineProperty(studio.navigator, "clipboard", { value: { writeText: async (text) => { copied = text; } } });
+const snippet = async () => { copied = ""; there("#copy").click(); await until(() => copied, "the copy"); return copied; };
+const wrote = await snippet();
+say("the studio has the page's color", wrote.includes(`theme::from(${blue})`));
+there("#paste").click();
+there("#pasted").value = wrote.replace(blue, "0x6d28d9");
+there("#pasted").dispatchEvent(new studio.InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
+await drawnIn(studio);
+say("a snippet pasted there", `${(await snippet()).includes("theme::from(0x6d28d9)")}, its address: ${studio.location.pathname}${studio.location.hash}`);
+const asked = [page, studio].flatMap(names);
+
+// ---- the way between the pages, the same on each
+const arrive = async (address) => {
+  other.src = "about:blank";
+  await until(() => other.contentWindow.location.href === "about:blank", "an empty page");
+  other.src = address;
+  await until(() => other.contentDocument?.readyState === "complete" && other.contentWindow.location.pathname.startsWith("/vtr/"), address);
+  await letters(other.contentWindow);
+};
+const wideLetters = () => { // those of "?wide", or a system's own, as in lists_test.html
+  const pen = document.createElement("canvas").getContext("2d");
+  pen.font = `100px ${other.contentWindow.getComputedStyle(other.contentDocument.body).fontFamily}`;
+  return pen.measureText("the quick brown fox").width > 950;
+};
+const ways = new Set(), exist = new Map();
+for (const name of ["", "hello-web.html", "theme-studio/", "contour.html", "libraries.html", "boards.html"]) {
+  await arrive(`/vtr/${name}`);
+  const links = [...other.contentDocument.querySelectorAll('nav[aria-label="Site"] a')];
+  ways.add(links.map((each) => `${each.textContent.trim().replace(/\s+/g, " ") || each.getAttribute("aria-label")} ${each.href.replace(page.location.origin, "")}`).join(", "));
+  const torn = [];
+  for (const wide of [1400, 1280, 1000, 900, 768, 640, 480, 390, 360, 320]) {
+    other.style.width = `${wide}px`;
+    await drawnIn(other.contentWindow);
+    const middles = links.map(box).map(({ top, bottom }) => (top + bottom) / 2).sort((a, b) => a - b);
+    const rows = 1 + middles.filter((at, i) => i && at - middles[i - 1] > 8).length;
+    // Wide letters do not fit in two lines of the narrowest.
+    const most = wide > 1100 ? 1 : wide <= 360 && wideLetters() ? 4 : 2;
+    if (rows > most || links.some((each) => box(each).right > wide || box(each).left < 0)) torn.push(`${wide}: ${rows}`);
+  }
+  other.removeAttribute("style");
+  const here = links.filter((each) => each.ariaCurrent === "page");
+  const pale = links.filter((each) => contrast(numbers(other.contentWindow.getComputedStyle(each).color), under(each)) < 4.5);
+  say(`the way on /vtr/${name}`, `says that it is here: ${here.map((each) => each.textContent)}${here.every((each) => new URL(each.href).pathname === `/vtr/${name}`) ? "" : ", wrongly"}, too many lines: ${torn.join(", ") || "none"}, too faint: ${pale.length}`);
+  for (const { pathname, hash, origin } of links.map(({ href }) => new URL(href))) if (origin === page.location.origin) exist.set(pathname + hash, [pathname, hash]);
+}
+say("it is one way", ways.size === 1 ? [...ways][0].replace(/https:\S+/, "GitHub") : [...ways].join(" / "));
+const lost = [];
+for (const [name, [path, hash]] of exist) {
+  const answer = await fetch(path.replace(/\/$/, "/index.html"));
+  if (!answer.ok || (hash && !new DOMParser().parseFromString(await answer.text(), "text/html").getElementById(hash.slice(1)))) lost.push(name);
+}
+say("where it leads", `addresses: ${exist.size}, broken: ${lost.join(" ")}`);
+
+// Addresses that this page had once.
+for (const old of ["#program", "#routes-title", "#throws-title", "#sizes-title", "#whole", "#line-by-line", "#notice"]) {
+  other.src = "about:blank";
+  await until(() => other.contentWindow.location.href === "about:blank", "an empty page");
+  other.src = `/vtr/${old}`;
+  const ends = old === "#notice" ? "/vtr/" : "/vtr/hello-web.html";
+  await until(() => other.contentDocument?.readyState === "complete" && other.contentWindow.location.pathname === ends, `where ${old} leads`);
+  say(`/vtr/${old}`, `leads to ${other.contentWindow.location.pathname}${other.contentWindow.location.hash}, which is there: ${Boolean(other.contentDocument.querySelector(old))}`);
+}
+
+// ---- what it asks for, and keeps
+say("asked for beyond its own folder", asked.filter((name) => !name.startsWith(`${page.location.origin}/vtr/`)).join(" "));
+const broken = [];
+for (const each of all("a[href]").map(({ href }) => new URL(href)).filter(({ origin }) => origin === page.location.origin))
+  if (!each.pathname.startsWith("/vtr/") || !(await fetch(each.pathname.replace(/\/$/, "/index.html"))).ok) broken.push(each.pathname);
+  else if (each.pathname === "/vtr/" && each.hash && !doc.getElementById(each.hash.slice(1))) broken.push(each.hash);
+say("links of its own that are broken", broken.join(" "));
+say("links elsewhere", [...new Set(all("a[href]").map(({ href }) => new URL(href)).filter(({ origin }) => origin !== page.location.origin).map(({ origin, pathname }) => origin + pathname.split("/").slice(0, 3).join("/")))].join(" "));
+say("kept in the browser", `cookies: "${doc.cookie}", storage: ${page.localStorage.length + page.sessionStorage.length}`);
+
+report(true, lines.join("\n") + "\n");
+</script>

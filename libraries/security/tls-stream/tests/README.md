@@ -21,6 +21,10 @@ an `io::abortable_stream`. Then:
 - close_notify with the last record and the FIN in one transport write, a shutdown write
   larger than `out` sent whole before the FIN;
 - coalescing while the transport is busy (a gated transport);
+- the pump's hook: each seal told with its plaintext and where its records end, each
+  transport write with its bytes taken (close_notify's counted, not a seal), the plaintext
+  not yet sealed held meanwhile; over a transport that accepts part of some writes, the
+  hook's count of bytes taken equals the transport's and passes the last seal's place;
 - a truncation (`connection_failure`, `connection_reset`, no alert), close_notify during
   the handshake (the same);
 - a failed handshake: both sides throw `authentication_failure` with the detail

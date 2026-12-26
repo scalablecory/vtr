@@ -600,10 +600,11 @@ class Grades(Tree):
     def test_a_document_that_is_no_guide_shows_whole_files(self):
         text = 'Do:\n\n<!-- example: examples/first.cpp -->\n```cpp\nold\n```\n\nThen.\n'
         self.assertEqual(ug.with_files(self.d, text), text.replace('old\n', FIRST))
+        self.assertEqual(ug.with_files(self.d, text, but=('cpp',)), text.replace('old\n', FIRST))
         for bad in (text.replace('<!-- example: examples/first.cpp -->\n', ''),
                     text.replace('first.cpp', 'none.cpp'),
                     text.replace('first.cpp', 'task.cpp#limit'),
-                    text.replace('example: examples/first.cpp', 'output: examples/first.out')):
+                    text.replace('example: examples', 'expected: examples')):
             with self.subTest(bad):
                 with self.assertRaisesRegex(ValueError, 'line [45]: a code block is a whole'):
                     ug.with_files(self.d, bad)

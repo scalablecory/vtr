@@ -24,6 +24,8 @@ namespace fixture {
 using namespace vtr;
 using net::testing::made_up_names;
 using test_client = web::client<net::system_network, made_up_names>;
+using stream_type = net::system_network::stream_type;
+using listener_type = net::system_network::listener_type;
 
 inline constexpr io::ipv6_address loopback = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
 
@@ -55,7 +57,7 @@ inline std::string first_line(std::string_view text) {
 }
 
 struct plain_peer {
-  uring::tcp6_stream stream;
+  stream_type stream;
   // Empty when the client is gone.
   task<std::string> hear(io::cancel_token stop) {
     std::string heard(4096, '\0');
@@ -170,11 +172,11 @@ private:
     } catch (const vtr::failure&) { // the client hung up without a goodbye
     }
   }
-  static task<void> plain(world& w, uring::tcp6_stream stream, io::cancel_token stop) {
+  static task<void> plain(world& w, stream_type stream, io::cancel_token stop) {
     plain_peer peer{std::move(stream)};
     co_await talk(w, peer, stop);
   }
-  static task<void> secure(world& w, uring::tcp6_stream stream, io::cancel_token stop) {
+  static task<void> secure(world& w, stream_type stream, io::cancel_token stop) {
     if (w.secure_door_sleeps) {
       (void)co_await w.net->loop().sleep_for(time::seconds(60), stop);
       co_return;
@@ -185,7 +187,7 @@ private:
       co_await talk(w, peer, stop);
     co_await peer.quiet();
   }
-  static task<void> open(world& w, uring::tcp6_listener& door, bool safe, io::cancel_token stop) {
+  static task<void> open(world& w, listener_type& door, bool safe, io::cancel_token stop) {
     while (true) {
       auto stream = co_await door.accept(stop);
       if (!stream)

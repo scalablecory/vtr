@@ -2470,6 +2470,10 @@ Done:
   sink-drop lines counted apart; and `tools/qemu/bisect.py TEST GOOD BAD` over a
   registered QEMU test (a bisect of `hello_web_qemu` was run by hand). (12g j display,
   2026-12-26.)
+- [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
+  show a given record kind, and how many console lines a request makes; with a
+  display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
+  console filter. (12g j observe, 2026-12-26.)
 
 ## K. README image and screenshots
 
@@ -2536,7 +2540,7 @@ Done:
 - [ ] **K8.** A check that hello-web's README line count matches `hello.cpp`. (From the
   12g dashboard self-review, 2026-12-17.)
 - [ ] **K9.** Rename `tools/readme_image.py` to a name for what it now checks (the
-  showcase and the README's teaser), in an upkeep pass. (From the showcase self-review,
+  showcase), in an upkeep pass. (From the showcase self-review,
   2026-12-16.)
 - [ ] **K10.** `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
   screendumps. (From the 12g screenshots self-review, 2026-12-15.)
@@ -2794,6 +2798,27 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
+  skipped and named when others of the list exist, instead of refusing the list. (From the
+  same self-review as N104.)
+- [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
+  names with none, a directory, an empty file, half a file, a missing one, and one file
+  under both names; a line for each with status, signal, and whether the input changed. When
+  the next batch of such examples comes. (From the self-review of 12l's first programs,
+  2026-12-26.)
+- [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
+  exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
+  self-review of the root README, 2026-12-26.)
+- [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
+  included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
+  a CMake condition for false because it does not know the variable. (From the self-review of
+  net-windows, 2026-12-26.)
+- [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
+  link or compile something in one tree and not in the other. Three programs lost a guard in
+  a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
+- [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
+  picture without its style sheet came once in some 50, unexplained. (From the self-review of
+  the website's three previews, 2026-12-26.)
 - [ ] **N99.** `commit_checks.py` looks at the message file first and fails at once, and
   `check.py test` offers the nearest names (`_runs` most of all) for one that it does not
   know. (From the self-review of `web::client`, 2026-12-26.)

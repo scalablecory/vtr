@@ -1,4 +1,4 @@
-// The routes' section of the first page: how the server finds the route of a path that is typed,
+// The routes' section of hello-web's page: how the server finds the route of a path that is typed,
 // in the words that routes.py has for the example. The steps are for a visitor: none is false,
 // and what the server does besides (libraries/net/web, detail/match.hpp) is left out. Which
 // character is looked at is in the rows of the table, which routes_test.py holds against the

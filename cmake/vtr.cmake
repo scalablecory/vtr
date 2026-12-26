@@ -160,8 +160,8 @@ endif()
 # A name in DEPS that stands for the component of the system that is built for: random-system
 # is random-linux or random-windows, which have <vtr/random/system.hpp> each, and x509-system
 # is x509-linux or x509-windows, with <vtr/x509/system_anchors.hpp> (decision 0242 items 8
-# and 15), and net-system is net-linux, with <vtr/net/system_network.hpp> (decision 0261).
-# vtr::random-system is the target. A build without a system has none.
+# and 15), and net-system is net-linux or net-windows, with <vtr/net/system_network.hpp>
+# (decision 0261). vtr::random-system is the target. A build without a system has none.
 set(VTR_SYSTEM_COMPONENTS random x509 net)
 function(_vtr_component name out)
   set(${out} "${name}" PARENT_SCOPE)
@@ -270,6 +270,18 @@ function(_vtr_manifest name kind dir deps)
     "{\"name\":\"${name}\",\"kind\":\"${kind}\",\"dir\":\"${dir}\",\"deps\":[${d}]}")
 endfunction()
 
+# Whether one of the components' targets (ARGN), whose vtr_library has returned, stands on iocp,
+# however far below.
+function(_vtr_over_iocp out)
+  set(${out} FALSE PARENT_SCOPE)
+  foreach(dt IN LISTS ARGN)
+    get_property(over GLOBAL PROPERTY VTR_OVER_IOCP_${dt})
+    if(over)
+      set(${out} TRUE PARENT_SCOPE)
+    endif()
+  endforeach()
+endfunction()
+
 function(vtr_library)
   cmake_parse_arguments(A "HEADER_ONLY" "NAME;KIND" "DEPS;SOURCES" ${ARGN})
   if(NOT A_KIND MATCHES "^(portable|hosted|driver|machine|platform|tool)$")
@@ -311,6 +323,10 @@ function(vtr_library)
       add_library(vtr::${system_component}-system ALIAS ${t})
     endif()
   endforeach()
+  _vtr_over_iocp(over ${dep_targets})
+  if(over OR A_NAME STREQUAL "iocp")
+    set_property(GLOBAL PROPERTY VTR_OVER_IOCP_${t} TRUE)
+  endif()
   set_target_properties(${t} PROPERTIES VTR_KIND ${A_KIND} EXPORT_NAME ${A_NAME})
   _vtr_manifest(${A_NAME} ${A_KIND} "${CMAKE_CURRENT_SOURCE_DIR}" "${A_DEPS}")
   _vtr_link_system_pages(${A_NAME} ${t})
@@ -388,6 +404,54 @@ function(_vtr_link_common target)
   target_link_libraries(${target} PRIVATE vtr_warnings vtr_profile)
 endfunction()
 
+# _vtr_runs_here(OUT component...): whether a program with these DEPS can run where it is
+# built: not one that sets up a ring (it names uring, or net-system, which is over it on
+# Linux) where there is no io_uring.
+function(_vtr_runs_here out)
+  set(${out} TRUE PARENT_SCOPE)
+  if(NOT VTR_URING_RUNS AND ("uring" IN_LIST ARGN OR ("net-system" IN_LIST ARGN AND NOT WIN32)))
+    set(${out} FALSE PARENT_SCOPE)
+  endif()
+endfunction()
+
+# What stands on iocp (by its DEPS, ARGN) and is run by a test is linked with iocp's guard,
+# which ends it before it lets another computer in, and before the firewall asks the person at
+# the screen. `asks_names`: it asks name servers, from a UDP socket on any address of this
+# computer at a port of Windows' choice, which the guard refuses to the others.
+# _vtr_guard_networks decides it when everything is defined: a component's tests may depend on
+# one that depends on the component, and is only half defined when they are registered. The
+# test windows_programs_guarded reads the finished build.
+function(_vtr_guard_network target asks_names)
+  if(NOT WIN32)
+    return()
+  endif()
+  set(dep_targets "")
+  foreach(d IN LISTS ARGN)
+    vtr_target_name(${d} dt)
+    list(APPEND dep_targets ${dt})
+  endforeach()
+  set_target_properties(${target} PROPERTIES
+    VTR_GUARD_DEPS "${dep_targets}" VTR_GUARD_ASKS_NAMES "${asks_names}")
+  set_property(GLOBAL APPEND PROPERTY VTR_GUARD_PROGRAMS ${target})
+endfunction()
+
+# At the end of the top-level configure; `root` is VTR_ROOT, which a guest's directory has not.
+function(_vtr_guard_networks root)
+  get_property(programs GLOBAL PROPERTY VTR_GUARD_PROGRAMS)
+  set_property(GLOBAL PROPERTY VTR_GUARD_PROGRAMS "") # each include of this file asks for a call
+  foreach(target IN LISTS programs)
+    get_target_property(dep_targets ${target} VTR_GUARD_DEPS)
+    _vtr_over_iocp(over ${dep_targets})
+    if(over)
+      target_sources(${target} PRIVATE ${root}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
+      get_target_property(asks_names ${target} VTR_GUARD_ASKS_NAMES)
+      if(asks_names)
+        target_compile_definitions(${target} PRIVATE VTR_TEST_ASKS_NAMES)
+      endif()
+    endif()
+  endforeach()
+endfunction()
+
 # Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.
 # ctest gives no command for a test whose executable does not exist yet, so in a fresh tree
 # the label is the only way to know what to build. A selection by label matches it whole
@@ -428,7 +492,8 @@ endfunction()
 # Hosted test executable registered with ctest. Skipped in freestanding builds. ARGS are
 # passed to the test (a test-case filter, for instance). REFUSES_NTH: _vtr_refuses_nth.
 function(vtr_test)
-  cmake_parse_arguments(A "REFUSES_NTH" "NAME;TIMEOUT;SHARDS" "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
+  cmake_parse_arguments(A "REFUSES_NTH;ASKS_NAMES" "NAME;TIMEOUT;SHARDS"
+    "SOURCES;DEPS;LABELS;ARGS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(WIN32 AND NOT unavailable)
     # A test program that does not compile there (the registry gives the reason).
@@ -454,7 +519,9 @@ function(vtr_test)
   if(A_REFUSES_NTH)
     _vtr_refuses_nth(${A_NAME} ${deps} vtr_testing vtr_testing_main)
   endif()
-  if(uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS)
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
+  _vtr_runs_here(runs ${A_DEPS})
+  if(NOT runs)
     return()
   endif()
   # SHARDS N: a binary too slow for one test (over a minute) runs as N ctest tests,
@@ -487,7 +554,7 @@ endfunction()
 
 # Hosted benchmark executable (not run by ctest except as a smoke run with --quick).
 function(vtr_benchmark)
-  cmake_parse_arguments(A "" "NAME" "SOURCES;DEPS" ${ARGN})
+  cmake_parse_arguments(A "ASKS_NAMES" "NAME" "SOURCES;DEPS" ${ARGN})
   _vtr_unavailable(unavailable ${A_DEPS})
   if(VTR_FREESTANDING OR NOT VTR_BUILD_BENCHMARKS OR unavailable)
     return()
@@ -502,7 +569,9 @@ function(vtr_benchmark)
   add_executable(${A_NAME} ${A_SOURCES})
   target_link_libraries(${A_NAME} PRIVATE ${deps} vtr_bench)
   _vtr_link_common(${A_NAME})
-  if(VTR_BUILD_TESTS AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
+  _vtr_runs_here(runs ${A_DEPS})
+  if(VTR_BUILD_TESTS AND runs)
     add_test(NAME ${A_NAME}_smoke COMMAND ${A_NAME} --quick)
     set_tests_properties(${A_NAME}_smoke PROPERTIES LABELS bench-smoke TIMEOUT 120)
     _vtr_build_target(${A_NAME}_smoke ${A_NAME})
@@ -522,7 +591,7 @@ endfunction()
 # 1): the example is its minimal consumer and must link nothing from libraries outside
 # the component's dependency closure (and the DEPS listed after it, used on purpose).
 function(vtr_example)
-  cmake_parse_arguments(A "RUN" "NAME;FOOTPRINT;OUTPUT;DRIVER;STATUS;BOARD"
+  cmake_parse_arguments(A "RUN;ASKS_NAMES" "NAME;FOOTPRINT;OUTPUT;DRIVER;STATUS;BOARD"
     "SOURCES;DEPS;ARGS" ${ARGN})
   if((A_DRIVER OR DEFINED A_STATUS) AND NOT A_OUTPUT)
     message(FATAL_ERROR
@@ -590,7 +659,9 @@ function(vtr_example)
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
-  if((A_RUN OR A_OUTPUT) AND NOT (uring IN_LIST A_DEPS AND NOT VTR_URING_RUNS))
+  _vtr_runs_here(runs ${A_DEPS})
+  _vtr_guard_network(${A_NAME} "${A_ASKS_NAMES}" ${A_DEPS})
+  if((A_RUN OR A_OUTPUT) AND runs)
     set(command ${A_NAME})
     if(A_OUTPUT)
       set(driver "")
@@ -622,6 +693,7 @@ function(vtr_example)
   if(A_FOOTPRINT AND NOT WIN32) # a Windows program has no symbol table: nothing to check
     set(also "")
     foreach(d IN LISTS A_DEPS)
+      _vtr_component(${d} d) # the manifest has net-linux, not net-system
       list(APPEND also --also ${d})
     endforeach()
     add_test(NAME ${A_FOOTPRINT}_footprint COMMAND ${Python3_EXECUTABLE}
@@ -747,4 +819,7 @@ endfunction()
 # A guest has no use for it, but for the footprint gates of vtr's own tests.
 if(NOT VTR_IS_GUEST OR VTR_BUILD_TESTS)
   cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL vtr_write_manifest)
+endif()
+if(WIN32)
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _vtr_guard_networks "${VTR_ROOT}")
 endif()

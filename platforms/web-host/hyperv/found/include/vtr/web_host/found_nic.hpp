@@ -123,7 +123,12 @@ private:
   template <class M>
   static vtr::task<void> virtio_task(M& m, virtio_nic::device& nic, vtr::task<void> serving,
                                      io::cancel_source& stop) {
+#ifdef VTR_WEB_HOST_EVENT_LOG
+    m.ex.spawn(
+        net::receive_loop(m.stack, nic, detail::rx_buffers(), stop.token(), pass_host_input()));
+#else
     m.ex.spawn(net::receive_loop(m.stack, nic, detail::rx_buffers(), stop.token()));
+#endif
     m.ex.spawn(m.dhcp.run(stop.token()));
     if (m.link_irq)
       m.ex.spawn(detail::watch_link(nic, m.dhcp, stop.token()));

@@ -37,7 +37,8 @@ the test that proves it.
   every public header that runs here, in one file, with the compiler's extensions on
   (CMake's default) and off; the `windows-clang` preset configures it too, for what the
   registry lists for Windows. Mutations: `consumer/mutations.json`.
-  `include/CMakeLists.txt` is the text shown in `libraries/USAGE.md`.
+  `include/CMakeLists.txt` is the text shown in `libraries/USAGE.md`, and the files of
+  `first/` (`consumer_first`) are those shown in the root `README.md`.
 - `hello-minimal/`: `minimal.cpp` (`hello_minimal`), hello-web's plain routes with no host
   option, built on the Linux and UEFI web hosts (decision 0108 item 31). Its
   `hello_minimal_footprint_no_<part>` gates prove that an application asking for none of
@@ -62,6 +63,9 @@ the test that proves it.
   `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of
   port unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
   (`windows_loop_bench`) measures an idle pass of the event loop over the port.
+  `guarded_programs.py` (`windows_programs_guarded`) reads the build and names each
+  program that links `iocp` without the guard against listening where other computers
+  reach it.
 - `wasm/`: `answers.cpp` prints digests of what `fmath`, `color`, `charconv` and `theme`
   answer for thousands of inputs, and the colors of one theme. Each hosted Linux preset
   runs it as a program (`wasm_answers_native_runs`) and the preset `wasm` in a headless

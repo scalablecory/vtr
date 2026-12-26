@@ -33,9 +33,11 @@ void* extension(SOCKET socket, GUID id) noexcept {
 // A socket open only while it is asked about its provider.
 struct probe_socket {
   SOCKET socket;
+  int error; // why there is none, else 0
   probe_socket(int family, int type) noexcept
       : socket(::WSASocketW(family, type, 0, nullptr, 0,
-                            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)) {}
+                            WSA_FLAG_OVERLAPPED | WSA_FLAG_NO_HANDLE_INHERIT)),
+        error(socket == INVALID_SOCKET ? ::WSAGetLastError() : 0) {}
   probe_socket(const probe_socket&) = delete;
   probe_socket& operator=(const probe_socket&) = delete;
   ~probe_socket() {
@@ -43,6 +45,11 @@ struct probe_socket {
       ::closesocket(socket);
   }
   [[nodiscard]] bool valid() const noexcept { return socket != INVALID_SOCKET; }
+  // Whether this machine has no such sockets at all.
+  [[nodiscard]] bool no_such_family() const noexcept {
+    return error == WSAEAFNOSUPPORT || error == WSAEPFNOSUPPORT || error == WSAEPROTONOSUPPORT ||
+           error == WSAESOCKTNOSUPPORT;
+  }
   // Whether its handle is a file system's own (XP1_IFS_HANDLES): only then does an operation
   // that ends inside its call leave no packet.
   [[nodiscard]] bool real_handle() const noexcept {
@@ -240,8 +247,9 @@ void port::open(wait_timer timer) {
     const probe_socket stream(family, SOCK_STREAM);
     const probe_socket datagram(family, SOCK_DGRAM);
     if (!stream.valid() || !datagram.valid()) {
-      if (v6)
-        continue; // IPv6 is off: opening such a socket says so
+      // For good, so only what says that IPv6 is off, and not that there is no socket just now.
+      if (v6 && (stream.no_such_family() || datagram.no_such_family()))
+        continue;
       io::raise_failure(io::error::io_failure);
     }
     if (!stream.real_handle() || !datagram.real_handle())
@@ -261,15 +269,46 @@ void port::close() noexcept {
     ::WSACleanup();
 }
 
+// How long ~port waits for what Windows has to give back.
+constexpr time::duration let_go_within = time::seconds(5);
+
 port::~port() {
   // An operation of a socket that is still open may never end: a panic says so, where the
-  // wait below would last for good.
-  table_.for_each_live([](const op_slot& s) { VTR_ASSERT(s.payload.owner == nullptr); });
+  // wait below would last for good. It is looked for again after each turn, because a coroutine
+  // that is resumed here may start one.
+  const auto on_an_open_socket = [this] {
+    bool any = false;
+    table_.for_each_live([&](const op_slot& s) { any |= s.payload.owner != nullptr; });
+    return any;
+  };
+  if (on_an_open_socket())
+    vtr::panic("iocp: a socket is still open, with an operation under way, as its port goes: "
+               "close it first");
   // Windows never writes into a buffer after the port and its slots are gone. Every
   // operation is on its way to an end: its socket is closed. So is every packet that a
-  // source which is gone could not take back.
-  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0)
-    wait(time::instant::max());
+  // source which is gone could not take back. Windows cancels the operations of a socket that
+  // is closed and queues their packets, in microseconds. A driver that does not would keep the
+  // program from ending, without a word: the bound says why, and the memory is not given back
+  // while Windows may write to it. Only time in which nothing comes counts, and not before a
+  // last look: what is resumed here may take long, and a debugger or the computer's sleep may
+  // stop the program.
+  std::uint64_t seen = stats_.packets;
+  time::instant limit = monotonic_clock{}.now() + let_go_within;
+  while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0) {
+    if (on_an_open_socket())
+      vtr::panic("iocp: a coroutine that went on as its port went started another operation on "
+                 "an open socket");
+    const bool late = monotonic_clock{}.now() >= limit;
+    const bool found = poll();
+    if (found || std::exchange(seen, stats_.packets) != stats_.packets) {
+      limit = monotonic_clock{}.now() + let_go_within;
+      continue;
+    }
+    if (late)
+      vtr::panic("iocp: Windows still holds an operation of a socket closed five seconds ago; a "
+                 "network driver or filter does not let go of it");
+    wait(limit);
+  }
   close();
 }
 

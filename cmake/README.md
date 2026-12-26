@@ -11,6 +11,26 @@ builds are in `toolchains/`.
 - `registry.json`: the one list of components, areas and profiles that CMake and the
   tools read (through `tools/registry.py`).
 
+## The presets (`CMakePresets.json`)
+
+There is one preset per profile, and each builds in `build/<preset>/`. `tools/check.py`
+takes one with `-p`; without it, it takes `linux-gcc`.
+
+| Presets | What they build |
+|---|---|
+| `linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`, `linux-coverage`, `linux-fma`, `linux-aarch64` | Linux programs, the unit tests and the simulated twins |
+| `windows-clang` | Windows programs, from WSL2, for the components that support it |
+| `kvm-x86_64`, `kvm-x86_64-1core`, `qemu-aarch64` | UEFI images, which run under QEMU |
+| `qemu-aarch64-kernel` | AArch64 kernel images for the board models |
+| `qemu-cortex-m`, `qemu-riscv32` | the constrained profile, which has no heap |
+| `wasm` | WebAssembly modules, tested in a headless browser |
+
+The compilers: GCC 14 and Clang 20 on Linux; Clang 20 for the images and WebAssembly, and
+for Windows with the headers and libraries of Visual Studio's Build Tools, and LLVM 20's
+development headers (decision 0210); `arm-none-eabi` and `riscv-none-elf` GCC for the
+microcontrollers. CMake 3.28.3, Ubuntu 24.04's, cannot generate this tree, though it
+builds a project that uses vtr; CMake 4.5 does both.
+
 ## The compile profile (`vtr.cmake`)
 
 | Target | What it adds |
@@ -59,17 +79,21 @@ vtr_library(NAME <name> KIND portable [HEADER_ONLY] [DEPS ...] [SOURCES ...])
 vtr_test(NAME <name>_test SOURCES tests/<name>_test.cpp DEPS <name>)
 ```
 
-Dependencies are always component names (`async-io`), never target names; a helper
-adds a missing dependency from its directory (`vtr_require`), so order does not matter.
+Dependencies are always component names (`async-io`), never target names; a helper adds a
+missing dependency from its directory (`vtr_require`), so order does not matter.
 `random-system` in `DEPS` stands for `random-linux` or `random-windows`, whichever is for
 the system that is built for; `vtr::random-system` is its target (decision 0242).
 `x509-system` stands for `x509-linux` or `x509-windows` in the same way, and `net-system`
-for `net-linux`.
+for `net-linux` or `net-windows`. A test, example or benchmark whose `DEPS` stand on
+`iocp`, however far below, is linked with a guard, which ends it when it would listen on
+an address that other computers reach. `ASKS_NAMES`, an option of `vtr_test`,
+`vtr_benchmark` and `vtr_example`, lets it have the UDP sockets with which name servers
+are asked.
 
 | Function | Arguments | What it does |
 |---|---|---|
 | `vtr_library` | `NAME`, `KIND`, `HEADER_ONLY`, `DEPS`, `SOURCES` | Target `vtr_<name>` (`-` as `_`) with alias `vtr::<name>`: an `INTERFACE` library when `HEADER_ONLY`, else `STATIC`. Records the component in the manifest, and installs it with a package config (`find_package(vtr-<name>)`; only the same minor version is compatible while 0.x) unless `KIND tool` |
-| `vtr_test` | `NAME`, `SOURCES`, `DEPS`, `LABELS`, `ARGS`, `TIMEOUT` (120 s), `SHARDS`, `REFUSES_NTH` | A test binary on the in-tree harness (`testing`), registered with ctest; skipped in freestanding builds. `REFUSES_NTH` builds the test, with the sources of the static libraries it links, so that `vtr/allocators/testing/refuse_nth.hpp` can refuse a block of the default pool. `TIMEOUT` is multiplied by `VTR_TEST_TIME_SCALE`. `SHARDS N` registers `NAME_1` to `NAME_N`, each running every N-th case. Exit 77 (every case skipped) is a skip. Not registered when it depends on `uring` and `VTR_URING_RUNS` is false |
+| `vtr_test` | `NAME`, `SOURCES`, `DEPS`, `LABELS`, `ARGS`, `TIMEOUT` (120 s), `SHARDS`, `REFUSES_NTH` | A test binary on the in-tree harness (`testing`), registered with ctest; skipped in freestanding builds. `REFUSES_NTH` builds the test, with the sources of the static libraries it links, so that `vtr/allocators/testing/refuse_nth.hpp` can refuse a block of the default pool. `TIMEOUT` is multiplied by `VTR_TEST_TIME_SCALE`. `SHARDS N` registers `NAME_1` to `NAME_N`, each running every N-th case. Exit 77 (every case skipped) is a skip. Not registered when it depends on `uring`, or on Linux on `net-system`, and `VTR_URING_RUNS` is false |
 | `vtr_benchmark` | `NAME`, `SOURCES`, `DEPS` | A benchmark on the in-tree harness (`bench`); ctest runs it once with `--quick` as `NAME_smoke` (label `bench-smoke`, 120 s, unscaled) |
 | `vtr_example` | `NAME`, `SOURCES`, `DEPS`, `ARGS`, `RUN`, `OUTPUT <file>`, `DRIVER <script.py>`, `STATUS <n>`, `BOARD <processor>`, `FOOTPRINT <component>` | A hosted executable. `RUN`: also the test `NAME_runs` (label `example`, 60 s), which needs exit status 0. `OUTPUT f`: the test also compares what the program prints with `f` (`tools/usage/run_example.py`: `...` matches any text); an example of a usage guide has it. `DRIVER s`: with `OUTPUT`, the script starts the program, whose command is the script's arguments, and what the script prints is compared. `STATUS n`: the exit status that `OUTPUT`'s test expects (0). `BOARD p`, with `SOURCES` and `DEPS` only: a board's code, compiled as an object library on hosts and in the no-OS presets whose `CMAKE_SYSTEM_PROCESSOR` is `p`, never linked or run; the test `NAME_compiles` makes a preset build it. `FOOTPRINT c`: the test `c_footprint` (label `footprint`), which fails if the example links anything outside `c`'s dependency closure and `DEPS` |
 | `vtr_throw_trace` | a target | All that `vtr::throw_trace::print` needs to name the calls that led to a throw (decision 0257): links `vtr::throw-trace-capture`, and gives the program its names, files and lines. On Linux that is `vtr_trace_names(... LINES)`, in a UEFI image `elf2efi.py --lines`, on Windows the program's `.pdb` file |

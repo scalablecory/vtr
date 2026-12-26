@@ -26,9 +26,14 @@ public:
   void report_to(const Reports& reports) noexcept { reports_ = reports; }
 
   // As Resolver::resolve, and the lookup reported as an operation (decision 0244): its start
-  // before, its answer after.
-  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
-    auto op = reports_.lookup_started(name, type);
+  // before, its answer after. `parent`, when given, is the operation the lookup is for (a
+  // web::cause from dns::connector's context), passed to the report.
+  template <class... Parent>
+  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop,
+                                 Parent... parent)
+    requires(sizeof...(Parent) <= 1)
+  {
+    auto op = reports_.lookup_started(name, type, parent...);
     dns::result answer = co_await resolver_->resolve(name, type, stop);
     reports_.answered(op, name, type, answer);
     co_return answer;

@@ -55,8 +55,14 @@ public:
     return read(now) != 0;
   }
 
-  // As Resolver::resolve, asking the host's servers now.
-  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop) {
+  // As Resolver::resolve, asking the host's servers now. `parent`, when given, is the
+  // operation the lookup is for (a web::cause from dns::connector's context), passed to the
+  // report.
+  template <class... Parent>
+  vtr::task<dns::result> resolve(const char* name, std::uint16_t type, io::cancel_token stop,
+                                 Parent... parent)
+    requires(sizeof...(Parent) <= 1)
+  {
     std::array<io::ipv6_address, max_listed_servers> now{};
     const std::size_t count = read(now);
     if (count != given_ || !std::equal(now.begin(), now.begin() + count, current_.begin())) {
@@ -69,7 +75,7 @@ public:
     }
     // The lookup is an operation in the event log (decision 0244): its start before, its
     // answer after.
-    auto op = reports_.lookup_started(name, type);
+    auto op = reports_.lookup_started(name, type, parent...);
     dns::result answer;
     if (count == 0)
       answer.code = dns::status::no_servers;

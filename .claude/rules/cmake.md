@@ -32,6 +32,9 @@ in `CLAUDE.md` ("The map") and the `new-library` skill (step 1).
 - A post-link step that reads debug information (`vtr_trace_names`, the images' name
   tables) adds `-g` to its target itself: the standalone build has no build type, so
   nothing else gives it one.
+- A function that is asked about a component not defined yet fails; it does not answer no
+  (`net-windows`' tests are registered while it is still being defined). A change to who gets
+  a check compares the list of its things before and after, in the finished build.
 - Python: use `${Python3_EXECUTABLE}` or `Python3::Interpreter`, which `cmake/vtr.cmake`
   finds once; never `find_package(Python3)` (checked: `find-python`).
 

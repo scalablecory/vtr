@@ -322,12 +322,11 @@ public:
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp, a fetcher's
-  // resolver), the child of the fetch that started last (fetch_started). Only a get asks the
-  // fetcher's resolver, and its connector asks every lookup before the get first suspends
-  // (dns::connector, both families; the host's resolvers report before they await), so that
-  // fetch is the one asking.
-  [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
-    const log::op_id parent{last_fetch_};
+  // resolver), the child of `parent`: the operation of the get that asked for it, which its
+  // connector passes to the resolver (dns::connector's context), 0 for none.
+  [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type,
+                                             std::uint32_t parent_id) noexcept {
+    const log::op_id parent{parent_id};
     return parts_of(
         lg_.template start<log::cat::dns, "{type} {name}">(parent, type_text(type), name));
   }
@@ -367,7 +366,6 @@ public:
       parts =
           lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port, target)
               .release();
-    last_fetch_ = parts.id; // 0 when the fetch is not logged: its lookups are then no child
     return Trace{.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
   }
   template <class Trace>
@@ -411,7 +409,10 @@ public:
   // elapsed time. On a connection the events follow (`conn`, delivery.hpp), a request is its child,
   // and its end waits until its response's last byte is sent when the transport tells it, the same
   // end as above (request_delivered), its elapsed time the sent response's; a response that waits
-  // to be sent adds a progress record, "sending" and the status (request_sending).
+  // to be sent adds a progress record, "sending" and the status (request_sending). A host whose
+  // receive loop reports to the deliveries (deliveries::listen_to) adds one more after the end
+  // when the peer acknowledges the response's last byte, "acked at" its time since the
+  // request's start (request_acked).
   using request_op = log::operation<logger_type, log::level::info, log::cat::http>;
   [[nodiscard]] request_op request_started(const http::request_head& head,
                                            const io::ipv6_address& peer,
@@ -481,6 +482,24 @@ public:
     else
       request_end(op, held.peer, held.method(), held.target_text(), held.version(), held.status);
     connection_status(&conn, held.version());
+  }
+  // A step of a live request (logged_handler): a quiet status (decision 0244 A2), its line's
+  // state on the display, which the console and /log leave out. `Step` is request_log.hpp's
+  // request_step (a template here, so this header does not include the handler's).
+  template <class Step>
+  void request_step(request_op& op, Step step) noexcept {
+    if (step == Step::reading_body)
+      op.template status<"reading body">();
+    else
+      op.template status<"streaming">();
+  }
+  // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
+  // end, "acked at" the time since the request's start. Its parts stay ended.
+  void request_acked(const held_request& held) noexcept {
+    request_op op = resumed<log::cat::http>(held.op);
+    op.template progress<"acked at {elapsed}">(lg_.clock().now() -
+                                               time::instant{held.op.started_ns});
+    (void)op.release();
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,
                       const connection_watch* conn = nullptr) noexcept {
@@ -933,9 +952,6 @@ private:
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
   web_host::deliveries<host_events> deliveries_{*this}; // request ends held for delivery
-  // The operation of the fetch that started last, the parent of the fetcher's lookups
-  // (lookup_parts); set by fetch_started.
-  std::uint32_t last_fetch_ = 0;
 };
 
 } // namespace vtr::web_host

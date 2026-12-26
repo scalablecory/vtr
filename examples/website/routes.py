@@ -1,4 +1,4 @@
-"""hello-web's routes for the first page: the table as hello.cpp has it, and how the web library's
+"""hello-web's routes for its page: the table as hello.cpp has it, and how the web library's
 router takes it apart while it compiles (decision 0259: by the length of the path, then by the
 character that tells most of the routes of that length apart, then one comparison). This is a
 reading of the text of hello.cpp, because the site's build cannot compile that program for
@@ -149,7 +149,7 @@ def listed(paths):
 
 
 def values(program):
-    """What the names of the section in page/index.html stand for."""
+    """What the names of the section in page/hello-web.html stand for."""
     routes = table(program)
     picture, fixed, varied = rows(program, routes)
     if not varied:

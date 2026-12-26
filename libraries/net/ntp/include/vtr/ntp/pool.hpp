@@ -111,6 +111,7 @@ struct pool_event {
 template <class Client, class Name, io::timer_service Timers, std::size_t Held = 8>
 class pool {
 public:
+  using lives_on_network = void; // net::needs_network
   using endpoint = typename Client::endpoint;
   static constexpr std::size_t slots = Client::slots;
   using on_change_fn = void (*)(void* ctx, const pool_event<endpoint>&) noexcept;

@@ -196,11 +196,11 @@ stream_ops ops_of(const std::vector<hello_twin::logged_op>& ops, std::string_vie
 
 TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own response's last "
           "byte is sent, its streams interleaved") {
-  // Over a link of 40 ms each way, / (stream 1, one segment) and /big (stream 3, 32 KiB,
-  // more than the first congestion window) on one connection, both answered in one turn:
-  // / goes whole in the first flush with /big's first bytes and ends with it; /big ends when
-  // its last segment goes, round trips later, which its own stream's mark alone decides
-  // (taken when /'s response was written, it would end with /).
+  // Over a link of 40 ms each way, / (stream 1, one segment) and /big (stream 3, 32 KiB, more than
+  // the first congestion window) on one connection, both answered in one turn: / goes whole in the
+  // first flush with /big's first bytes and ends with the TLS record that carries it; /big ends
+  // when its last segment goes, round trips later, which its own stream's mark alone decides (taken
+  // when /'s response was written, it would end with /).
   constexpr duration one_way = milliseconds(40);
   twin t(sim::link_config{.latency = one_way});
   REQUIRE(t.started == 0);
@@ -218,9 +218,12 @@ TEST_CASE("hello-web events h2 twin: each HTTP/2 request ends when its own respo
   const stream_ops small = ops_of(ops, "I http > 10.0.0.4 GET / HTTP/2");
   REQUIRE(big.ended);
   REQUIRE(small.ended);
-  // / ends with the flush that carried it (a round trip here: the stream takes it as the
-  // client acknowledges); /big's last segment goes round trips after.
-  CHECK(small.done.elapsed <= one_way * 2);
+  // / ends when the TLS record holding its last byte has gone: the flush sealed it with
+  // /big's first frames into one record, whose last segment leaves a round trip after the
+  // first (taken when its server told, the TCP mark would end it a round trip early, before
+  // the client could open the record); /big's last segment goes round trips after.
+  CHECK(small.done.elapsed > one_way * 2);
+  CHECK(small.done.elapsed <= one_way * 4);
   CHECK(small.done_at < big.done_at);
   CHECK(big.done.line.starts_with("I http 10.0.0.4 GET /big HTTP/2 200 "));
   CHECK(big.done.elapsed >= small.done.elapsed + one_way * 2);

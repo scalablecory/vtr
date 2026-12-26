@@ -1,0 +1,174 @@
+diff --git a/libraries/net/http3/tests/http3_pulled_test.cpp b/libraries/net/http3/tests/http3_pulled_test.cpp
+index f740fe374..b993bad12 100644
+--- a/libraries/net/http3/tests/http3_pulled_test.cpp
++++ b/libraries/net/http3/tests/http3_pulled_test.cpp
+@@ -300,6 +300,47 @@ TEST_CASE("http3 pulled: trailers that wait on the encoder stream hold the rest
+   CHECK_EQ(fx.server->statistics().blocked, 1u);
+ }
+ 
++// A request answered while its trailers' section waits on the encoder stream abandons that
++// section: a Stream Cancellation (RFC 9204 2.2.2.2) tells the client's encoder, which
++// otherwise holds it unacknowledged, its entries pinned, for the connection's life.
++TEST_CASE("http3 pulled: a request answered while its trailers wait on QPACK cancels their "
++          "section") {
++  fixture fx(pulled());
++  REQUIRE(fx.start());
++  const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
++  const auto head = post_head(fx, id); // static references only: the table is not set up
++  std::byte setup[16];
++  const std::size_t n = fx.enc->configure(setup, 4096, 16);
++  fx.send(fx.encoder_stream, std::vector<std::byte>(setup, setup + n));
++  std::vector<std::byte> ins;
++  const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
++  REQUIRE(!ins.empty());
++  REQUIRE(fx.enc->unacknowledged() == 1u); // the trailers' section
++  fx.send(id,
++          cat({head, frame(h3::frame_type::data, text("body")),
++               frame(h3::frame_type::headers, trailers)}),
++          true);
++  REQUIRE(fx.run([&] { return !fx.offered.empty(); }));
++  fx.settle();
++  bool ended = false, failed = false;
++  std::string got;
++  for (int i = 0; i < 64 && !ended && !failed; ++i)
++    got += drain(fx, id, 8, ended, failed);
++  REQUIRE(got == "body");
++  REQUIRE(!ended); // the trailers wait
++  REQUIRE(fx.server->statistics().blocked == 1u);
++  CHECK(fx.server->respond(id, 200, {}, text("early")));
++  fx.send(fx.encoder_stream, ins); // the inserts come; the section is never decoded
++  fx.settle();
++  const auto d = fx.server_stream(h3::stream_type::qpack_decoder);
++  REQUIRE(d.has_value());
++  const auto& bytes = fx.received[*d];
++  const auto used = fx.enc->on_decoder_stream(std::span<const std::byte>(bytes).subspan(1));
++  REQUIRE(used.has_value());
++  CHECK_EQ(fx.enc->unacknowledged(), 0u); // cancelled, or acknowledged
++  CHECK(!fx.server->closed());
++}
++
+ TEST_CASE("http3 pulled: trailers past the section limit reset the stream, the request kept") {
+   fixture fx(pulled());
+   REQUIRE(fx.start());
+diff --git a/libraries/net/http3/tests/http3_server_test.cpp b/libraries/net/http3/tests/http3_server_test.cpp
+index 813a17ebd..711b0d4d3 100644
+--- a/libraries/net/http3/tests/http3_server_test.cpp
++++ b/libraries/net/http3/tests/http3_server_test.cpp
+@@ -769,6 +769,42 @@ TEST_CASE("http3 server: its stop ends every running handler, then serve returns
+   CHECK_EQ(sc.server.sessions(), 0u);
+ }
+ 
++namespace {
++
++// Writes its path, then answers "/304" with 304: the body a GET's handler writes, which a
++// HEAD's response and a 304 carry none of.
++struct head_or_304_handler {
++  void operator()(const http::request& rq, http::response& rs) {
++    (void)rs.write(rq.target());
++    if (rq.path() == "/304")
++      rs.status = 304;
++  }
++};
++
++} // namespace
++
++// A response without content (a HEAD's, a 304) is its head alone, whatever the handler
++// wrote: the head ends the stream, and the body is dropped, never a reset.
++TEST_CASE("http3 server: a HEAD answered by a handler that writes a body, and a 304 with "
++          "one, are their heads alone, never a reset") {
++  head_or_304_handler h;
++  scenario<head_or_304_handler> sc(h);
++  h3::testing::exchange head = get("/page");
++  head.method = "HEAD";
++  sc.app.requests.push_back(head);
++  sc.app.requests.push_back(get("/304"));
++  REQUIRE(sc.run());
++  for (const auto& x : sc.app.requests) {
++    CHECK(x.done);
++    CHECK(!x.reset);
++    CHECK_EQ(x.reset_code, 0u);
++    CHECK_EQ(x.response_body, std::string());
++  }
++  CHECK_EQ(sc.app.requests[0].status, 200u);
++  CHECK_EQ(sc.app.requests[0].field("content-length"), std::string("5"));
++  CHECK_EQ(sc.app.requests[1].status, 304u);
++}
++
+ TEST_CASE("http3 server: pages over a lossy, reordering link, fixed seeds") {
+   for (std::uint64_t seed : {2u, 5u, 9u}) {
+     streaming_handler h{.pieces = 8, .size = 1000};
+diff --git a/libraries/net/http3/tests/http3_streams_test.cpp b/libraries/net/http3/tests/http3_streams_test.cpp
+index 90f4bbc8f..a1ea64dd4 100644
+--- a/libraries/net/http3/tests/http3_streams_test.cpp
++++ b/libraries/net/http3/tests/http3_streams_test.cpp
+@@ -719,6 +719,38 @@ TEST_CASE("http3 server: a 100-continue expectation is answered 100 before the b
+   }
+ }
+ 
++// A request whose response the peer stopped before it was offered is never offered, also
++// when its trailers' section was waiting on the encoder stream at the stop.
++TEST_CASE("http3 server: a request the peer stopped while its trailers waited on QPACK is "
++          "never offered") {
++  for (const bool stopped : {false, true}) { // the twin without STOP_SENDING is offered
++    fixture fx;
++    REQUIRE(fx.start());
++    fx.handler = [&](stream_id id) { (void)fx.server->respond(id, 204, {}, {}); };
++    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
++    const auto head = fx.headers( // static references only: the table is not set up yet
++        id, {{":method", "POST"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}});
++    use_dynamic_table(fx);
++    std::vector<std::byte> ins;
++    const auto trailers = fx.section(id, {{"x-trailer", "inserted"}}, &ins);
++    REQUIRE(!ins.empty());
++    fx.send(id, cat({head, frame(h3::frame_type::data, text("body")),
++                     frame(h3::frame_type::headers, trailers)}));
++    fx.settle();
++    REQUIRE(fx.server->statistics().blocked == 1u);
++    if (stopped) {
++      REQUIRE(fx.net.client.stop_sending(id, h3::code(h3::error_code::request_cancelled)));
++      fx.settle();
++    }
++    fx.send(fx.encoder_stream, ins);
++    fx.send(id, {}, true);
++    fx.settle();
++    const std::size_t expected = stopped ? 0u : 1u;
++    CHECK_EQ(fx.offered.size(), expected);
++    CHECK(!fx.server->closed());
++  }
++}
++
+ TEST_CASE("http3 server: a second shutdown sends no second GOAWAY") {
+   fixture fx;
+   REQUIRE(fx.start());
+diff --git a/libraries/net/qpack/tests/qpack_test.cpp b/libraries/net/qpack/tests/qpack_test.cpp
+index f26828173..2ac7285b0 100644
+--- a/libraries/net/qpack/tests/qpack_test.cpp
++++ b/libraries/net/qpack/tests/qpack_test.cpp
+@@ -355,6 +355,27 @@ TEST_CASE("qpack encoder: an entry an unacknowledged section references is never
+   (void)e.end();
+ }
+ 
++// RFC 9204 2.1.1: an entry is evictable only once its insertion is acknowledged, whether a
++// section references it or not.
++TEST_CASE("qpack encoder: an entry whose insertion is not acknowledged is never evicted") {
++  encoding e(100, 4);
++  std::byte cap[16];
++  e.enc.configure(cap, 100, 0); // no blocked stream: inserts are never referenced at once
++  e.enc.set_max_insert(100);
++  const std::string value(27, 'v'); // 1 + 27 + 32 = 60: two do not fit in 100
++  e.enc.begin_section(0);
++  e.add("a", value);
++  (void)e.end();
++  CHECK(!e.take_stream().empty()); // inserted, not referenced, not acknowledged
++  REQUIRE(e.table.count() == 1u);
++  REQUIRE(e.enc.known_received_count() == 0u);
++  e.enc.begin_section(4);
++  e.add("b", value); // would evict "a", whose insertion the decoder has not acknowledged
++  (void)e.end();
++  CHECK_EQ(e.table.first(), 0u);
++  CHECK(e.table.first() <= e.enc.known_received_count());
++}
++
+ TEST_CASE("qpack encoder: with its section records full it writes static references only") {
+   encoding e(4096, 1);
+   std::byte cap[16];

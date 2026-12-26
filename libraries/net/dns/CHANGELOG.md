@@ -4,6 +4,16 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `resolver` has the member type `lives_on_network`, by which `net::run` refuses a program
+  that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
+- `connector::connect(host, port, stop, context)`: an optional fourth argument, passed to
+  each of the connect's lookups as `resolve`'s fourth when the resolver takes one (a web
+  host's fetcher gives its get's operation, so the lookup's record names its parent).
+  Without it the connect is the one it was: `dns_frames` holds the lookups of connects
+  given none to their budgets; a lookup given a context keeps it in its frame (8 bytes on
+  GCC's Debug build), which its test's instantiations alone pay.
+  Usage guide unchanged: a context only a reporting resolver reads.
 - Short names (decision 0248): `search_list`, `parse_search_line`, `parse_ndots` and
   `system_result`, whose `full_name()` says which name was found. `system_resolver`
   completes a name without a dot, or with fewer than the system's `ndots`; `resolver` and

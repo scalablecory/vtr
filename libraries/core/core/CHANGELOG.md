@@ -9,6 +9,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 Usage guide unchanged: the two are for file systems, whose guides show names in use.
 
+- The guide's first program, `core_example`, reads the size of the reader's own pictures.
 - `list_errors<error>("png", {{error::not_png, "not a PNG file"}, ...})` makes the
   `error_list` without a count, and a code of the enum that it leaves out does not compile
   where one is thrown; the message names it. `intrusive_list::insert(at, element)` puts

@@ -72,8 +72,35 @@ stack) go together.
             cannot open there. The Linux lead's file.
       - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
             network for another system, or a library over the concept, has the headers.
-    - [ ] Slice 2: the same on Windows, over `iocp`. The concept says, and the contract suite
-          tests on each system, that bytes already received win over a cancel.
+    - [x] Slice 2: the same on Windows, over `iocp` (`hal/windows/net-windows/`):
+          `trains`, `fetch` and the programs of `net-linux`'s guide that stay on loopback,
+          from the same sources. The concept says, and the contract suite tests on each
+          system, that bytes already received win over a cancel that comes after the read
+          began.
+      - [ ] A name under `.local` that no resolver here answers reads "there is no such
+            name", on both systems: `dns::connector` folds `status::local_name` into
+            `name_not_found`. Wanted: a status of its own there and in the errors of
+            `network`, `tls-connect` and `web-client`, with a text that says that such
+            names are found on the link.
+      - [ ] `partial`: on Windows `web::client` and `tls::connect` refuse some sites that
+            Windows itself trusts, those whose authority is not in the store yet, and
+            trust some that it distrusts. Next after the merge, before anything else of
+            0261, in this order (the lead, 2026-12-26); what is known is under the
+            `x509-windows` item.
+        - [ ] Every certificate of a verified path, the server's too, is looked up in
+              Windows' lists of distrusted ones, without a request. A kind of hash that we
+              do not know is a failure and never passed over. Its parser is fuzzed, and
+              the vectors are of a list of our own making.
+        - [ ] The missing authority (the lead, 2026-12-26): where our verifier says
+              `unknown_issuer`, Windows is asked once with `CertGetCertificateChain`, AIA,
+              revocation and requests off, inside the handshake's step, and our verifier
+              runs again with the root it names. Only a status of 0 and one simple chain
+              to a self-signed end count, and a root that no list names; at most 16 are
+              kept. It costs up to some 60 ms of the loop's thread at a program's first
+              unknown root. The guide says so, and that Windows then adds the root to its
+              own list, as for every program that asks.
+        - [ ] A root that Windows knows only over the network stays refused: asking for it
+              would send a request to Microsoft from inside that call.
     - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
           a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
@@ -2799,7 +2826,7 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `audio-dynamics` ([guide](../libraries/media/audio-dynamics/USAGE.md)): a band that
-      works as soon as it is made, on blocks. Target example: `examples/band_first.cpp`: a
+      works as soon as it is made, on blocks. Target example: `examples/band_steady.cpp`: a
       booming note held with one object and one call for each block.
       - [x] `hold_back` in a chain of `audio`, on as soon as it is written, and
             `workspace<Channels, Groups>` for the band by itself (0247 item 19). `amount`
@@ -3223,6 +3250,35 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - "A good server can be unknown here" breaks 4: wanted a call that makes Windows load
         an authority that it trusts and does not have yet. A decision first: it asks
         Microsoft's server, so it blocks, and tells it something.
+        - What is known (Microsoft's pages on `CertGetCertificateChain` and
+          `CERT_CHAIN_PARA`, read 2026-12-26; nothing was tried). vtr calls no such
+          function: `system_anchors()` lists two stores, with no flag to set, and checks
+          chains itself. So nothing is fetched for us, and nothing of ours waits for it.
+        - `CertGetCertificateChain` does fetch: third-party roots, their lists and missing
+          intermediates come from the network unless the caller sets
+          `CERT_CHAIN_CACHE_ONLY_URL_RETRIEVAL` or
+          `CERT_CHAIN_DISABLE_AUTH_ROOT_AUTO_UPDATE`. "Most roots should be in a
+          crypt32.dll resource", and those need no request.
+        - What it costs: a request inside a call that blocks. On the executor's thread it
+          stops every connection of the program, so it needs a thread of its own and
+          `iocp`'s doorbell. Its limit, `dwUrlRetrievalTimeout`, is documented for
+          revocation alone; no page read gives one for a root.
+        - It is no rare case. On the first Windows 11 machine tried, `fetch
+          https://example.com/` ended with "its certificate is from nobody that is trusted
+          here" (2026-12-26). Its chain leads to SSL.com TLS ECC Root CA 2022, or by a
+          cross-signature to AAA Certificate Services; the store of roots had neither.
+          OpenSSL on Linux accepts the same chain. So `web::client` on Windows refuses
+          sites that a browser opens there.
+        - Tried in a virtual machine without a network (2026-12-26): for that chain the
+          call, told to make no request, gave status 0 and the root, from Windows' own
+          resource. It took 55.9 ms the first time, about 1 ms after that, and 15.7 ms in
+          a new process. The root is then in the machine's AuthRoot. An issuer that nobody
+          has gave 0x00010000, left the store as it was, and later cost 0.07 ms.
+      - "Microsoft's own list of distrusted certificates is not read" breaks 4 (found
+        2026-12-26): on the machine looked at the store Disallowed was empty, while
+        `DisallowedCertEncodedCtl` in the registry held a list. Wanted: every certificate
+        of a chain is looked up in both, before it is trusted. Not tried: which hashes the
+        list's entries are.
       - "Authorities that Windows trusts only for certificates from before a date" breaks 4:
         wanted that date beside the certificate, and `verify_chain` that heeds it.
       - "Not reviewed for production use" breaks 4: as for `crypto`.

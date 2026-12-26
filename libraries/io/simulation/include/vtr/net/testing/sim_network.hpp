@@ -6,6 +6,7 @@
 
 #include <optional>
 #include <tuple>
+#include <type_traits>
 #include <vector>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -205,9 +206,18 @@ struct basic_sim_host {
 using sim_host = basic_sim_host<>;
 
 // `P`: the protocols of every host's stack; `limits` its tables. (The executor's timers
-// need no capacity: decision 0093.)
-template <stack_protocols P = stack_protocols{}>
+// need no capacity: decision 0093.) `After`: what every host's receive loop calls after
+// each frame its stack took (net::receive_loop's `after`): `input_hook`, a member a test
+// may set at any time, or by default nothing, with no member and no call.
+template <stack_protocols P = stack_protocols{}, class After = no_input_hook>
 class basic_sim_network {
+  // A receive loop's `after` over the network's hook, read at each call.
+  struct calls_hook {
+    After* hook;
+    void operator()() const noexcept { (*hook)(); }
+  };
+  struct no_hook {};
+
 public:
   using host_type = basic_sim_host<P>;
   explicit basic_sim_network(std::uint64_t seed = 1, sim::link_config link = {},
@@ -245,7 +255,11 @@ public:
     h.loop_hook.on_done = [](detached_hook* hk) noexcept {
       static_cast<typename host_type::hook_t*>(hk)->host->loop_running = false;
     };
-    start_detached(receive_loop(h.net, h.port, h.rx, h.stop.token()), &h.loop_hook);
+    if constexpr (std::is_same_v<After, no_input_hook>)
+      start_detached(receive_loop(h.net, h.port, h.rx, h.stop.token()), &h.loop_hook);
+    else
+      start_detached(receive_loop(h.net, h.port, h.rx, h.stop.token(), calls_hook{&input_hook}),
+                     &h.loop_hook);
     return h;
   }
 
@@ -313,6 +327,10 @@ public:
   // Likewise: the page_limit of each new host's page source (basic_sim_host::pages), set
   // before its receive loop starts; 0 starts a host with no page to post a receive buffer.
   std::size_t page_limit = sim::faulty_allocator<>::unlimited;
+  // With an `After`: what each host's receive loop calls after each frame (the class
+  // comment); none otherwise.
+  [[no_unique_address]] std::conditional_t<std::is_same_v<After, no_input_hook>, no_hook, After>
+      input_hook{};
 };
 using sim_network = basic_sim_network<>;
 

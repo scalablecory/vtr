@@ -17,7 +17,8 @@
 // no operation in flight. A coroutine that waits in connect or accept holds such a socket.
 // Closing a socket cancels its operations, and destroying the port then blocks until Windows
 // has finished with their buffers, and delivers their ends. A socket that is still open with
-// an operation is a panic: that operation may never end.
+// an operation is a panic: that operation may never end. So is an operation that a coroutine
+// starts then on an open socket.
 //
 // No Windows header is included here: Windows' types are held as sized storage, checked in
 // src/native.hpp.

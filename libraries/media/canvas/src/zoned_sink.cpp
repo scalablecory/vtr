@@ -54,6 +54,23 @@ void state_into(Line& entry, const log::record& rec) noexcept {
   }
   entry.text_used = keep(entry.text, text);
 }
+// `rec`'s message after `entry`'s state, past a comma: a progress after its end (a sent
+// response's acknowledgment, "200, acked at 82.000 ms"), cut by keep when it does not fit.
+template <class Line>
+void append_into(Line& entry, const log::record& rec) noexcept {
+  char whole[state_bytes + message_bytes];
+  std::size_t used = entry.text_used;
+  std::memcpy(whole, entry.text, used);
+  if (used != 0) {
+    std::memcpy(whole + used, ", ", 2);
+    used += 2;
+  }
+  char message[message_bytes];
+  const std::string_view text = log::format_message(rec, message);
+  const std::size_t n = std::min(text.size(), sizeof whole - used);
+  std::memcpy(whole + used, text.data(), n);
+  entry.text_used = keep(entry.text, std::string_view(whole, used + n));
+}
 } // namespace
 
 bool zoned_config::valid() const noexcept {
@@ -234,12 +251,14 @@ void zoned_sink::write(const log::record& rec) noexcept {
           what == log::kind::start ? line_state::live : line_state::event);
   } else if (what == log::kind::progress) {
     line* entry = find(rec.op_id());
-    if (entry == nullptr ||
-        (entry->state != line_state::live && entry->state != line_state::unknown)) {
+    if (entry == nullptr) {
       ++stats_.orphans;
       return;
     }
-    state_into(*entry, rec);
+    if (entry->state == line_state::live || entry->state == line_state::unknown)
+      state_into(*entry, rec);
+    else
+      append_into(*entry, rec); // after its end: added to what the end said
     changed_ = true;
   } else {
     end(rec, what == log::kind::done     ? line_state::done

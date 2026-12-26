@@ -82,8 +82,9 @@ struct config_of<tls::server<SP, signer>> {
   using type = tls::server_config<SP, signer>;
 };
 
-// One side: its connection, its buffers and its stream state over `Inner`.
-template <class Conn, class Inner>
+// One side: its connection, its buffers and its stream state over `Inner`, with `Hook` as
+// its pump's hook.
+template <class Conn, class Inner, class Hook = tls::no_pump_hook>
 struct side {
   template <class Config>
   side(const Config& cfg, Inner inner, std::size_t plain_size = 16384)
@@ -93,7 +94,7 @@ struct side {
   typename config_of<Conn>::type cfg_;
   buffers bufs;
   Conn conn;
-  tls::stream_state<Conn, Inner> state;
+  tls::stream_state<Conn, Inner, alloc::default_pool, Hook> state;
 };
 
 } // namespace rig

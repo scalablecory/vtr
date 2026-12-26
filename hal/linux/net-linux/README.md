@@ -63,14 +63,15 @@ connected or accepted: a program that writes a byte at a time sends as many pack
 ## Not supported
 
 - Listeners and UDP sockets on a machine without IPv6: `listen` and `bind` throw there.
-- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` is not the
-  peer's.
+- The endpoints of an IPv4 connection on such a machine: `peer_endpoint()` and
+  `local_endpoint()` give no usable address.
 - Ending the program in order at Ctrl-C.
 
 ## Verification
 
-- `net_linux_test` (3 cases): the contract suite of `network`, over `::1` and over
-  127.0.0.1; that what is written goes at once; the time of day.
+- `net_linux_test` (5 cases): the contract suite of `network`, over `::1` and over
+  127.0.0.1; that what is written goes at once; the time of day; 300 connects at once to a
+  busy server; the unspecified address.
 - `net_linux_start_test` (3 cases), each in a child process with a filter of system calls:
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one

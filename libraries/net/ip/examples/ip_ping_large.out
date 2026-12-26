@@ -1,0 +1,21 @@
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./ip_ping_large &
+192.0.2.2 answers pings of any size
+# ping -c 2 -i 0.2 -s 4000 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 4000(4028) bytes of data.
+4008 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+4008 bytes from 192.0.2.2: icmp_seq=2 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+2 packets transmitted, 2 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms
+# ping -c 1 -s 8000 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 8000(8028) bytes of data.
+8008 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+1 packets transmitted, 1 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms

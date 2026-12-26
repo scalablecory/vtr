@@ -32,7 +32,10 @@
 // `dhcp` the DHCPv4 client's (dhcp::client_stats: the UEFI host, the only one that runs one);
 // `mdns` the responder's (mdns::responder_stats, with web::mdns); `memory` the memory gauges
 // (web_host::fill_memory, amendment A3: every host): the page heap's pages, the default pool's
-// chunks, each of the host's buffer pools and the request arenas. An object is absent when the host
+// chunks, each of the host's buffer pools and the request arenas; `display` the zoned display's
+// paint task (canvas::zoned_stats: the UEFI host with web::zoned_display and a display): its
+// frames drawn, the paints that found nothing, and its longest and mean frame in nanoseconds,
+// so a client gives the rate as frames over uptime_s. An object is absent when the host
 // has no source for it, so a client reads the objects it knows. Without web::metrics the handler
 // answers 404. An application that does not include this has none of it.
 #pragma once
@@ -221,6 +224,16 @@ struct memory_metrics {
       &memory_metrics::arenas);
 };
 
+// The zoned display's paint task (canvas::zoned_stats, the header comment): `frames` drawn,
+// `still` paints that found nothing to draw, and the drawn frames' longest and mean time,
+// in nanoseconds (0 before the first).
+struct display_metrics {
+  std::uint64_t frames = 0, still = 0, frame_ns_max = 0, frame_ns_mean = 0;
+  static constexpr auto json = vtr::json::fields(
+      "frames", &display_metrics::frames, "still", &display_metrics::still, "frame_ns_max",
+      &display_metrics::frame_ns_max, "frame_ns_mean", &display_metrics::frame_ns_mean);
+};
+
 // The host's counters as /metrics answers them (the header comment).
 struct server_metrics {
   double uptime_s = 0.0;
@@ -234,11 +247,13 @@ struct server_metrics {
   std::optional<dhcp_metrics> dhcp;
   std::optional<mdns_metrics> mdns;
   std::optional<memory_metrics> memory;
+  std::optional<display_metrics> display;
   static constexpr auto json = vtr::json::fields(
       "uptime_s", &server_metrics::uptime_s, "http", &server_metrics::http, "routes",
       &server_metrics::routes, "requests", &server_metrics::requests, "tls", &server_metrics::tls,
       "h3", &server_metrics::h3, "ip", &server_metrics::ip, "tcp", &server_metrics::tcp, "dhcp",
-      &server_metrics::dhcp, "mdns", &server_metrics::mdns, "memory", &server_metrics::memory);
+      &server_metrics::dhcp, "mdns", &server_metrics::mdns, "memory", &server_metrics::memory,
+      "display", &server_metrics::display);
 };
 
 // A handler: the host's counters as JSON, or 404 when the host shows none (no

@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide's first program is found by Avahi, through a TAP device (`mdns_first`; its
+  test is skipped where a program for it is missing). The simulated one is `mdns_house`.
+- `responder` has the member type `lives_on_network`, by which `net::run` refuses a
+  program that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
 - Added: `browse_table` (`browse.hpp`) follows who offers a service as they come, move and
   go, without sockets of its own, and `text_error` says what is wrong with a name or a
   service (decision 0248). An observer of the responder with `heard(message, from)` is given

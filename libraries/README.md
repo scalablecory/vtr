@@ -88,6 +88,7 @@ unavoidable.
 | `hal/windows/dns-windows` | `vtr::dns-windows` | `<vtr/dns/...>` | `vtr::dns` |
 | `hal/windows/gheap-windows` | `vtr::gheap-windows` | `<vtr/gheap/windows.hpp>` | `vtr::gheap` |
 | `hal/windows/log-windows` | `vtr::log-windows` | `<vtr/log/...>` | `vtr::log::windows_console` |
+| `hal/windows/net-windows` | `vtr::net-windows` | `<vtr/net/...>` | `vtr::net` |
 | `hal/windows/random-windows` | `vtr::random-windows` | `<vtr/random/...>` | `vtr::random` |
 | `hal/windows/x509-windows` | `vtr::x509-windows` | `<vtr/x509/...>` | `vtr::x509` |
 | `hal/cortex_m` | `vtr::cortex_m` | `<vtr/cortex_m/...>` | `vtr::cortex_m` (the project is `vtr-cortex-m`) |

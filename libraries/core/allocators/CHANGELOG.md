@@ -20,6 +20,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `testing/free_blocks.hpp`: `take_free_blocks()`, which was copied in five examples, tells
   how much of the default pool an operation used.
   Usage guide unchanged: the header is for tests and measuring programs.
+- `testing/refusing_pages.hpp`: a system page source that a test can close, on every system.
+  Usage guide unchanged: the header is for tests.
 - `testing/refuse_nth.hpp`: the default pool refuses exactly the n-th request, for a test
   that gives each frame of an operation its turn. `pool.hpp` asks it only in a program that
   `vtr_test(... REFUSES_NTH)` builds; any other program is unchanged.

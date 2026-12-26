@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `basic_sim_network<P, After>`: with an `After`, each host's receive loop calls the
+  network's `input_hook` after each frame its stack took (a twin's event log reads the
+  acknowledgments there); the default, `net::no_input_hook`, adds no member and no call.
+  Usage guide unchanged: the guide's networks take the default.
+
 - `virtual_clock::move_at_each_reading(step)`: each reading is `step` later than the time that
   passed, as a real clock is, for a test of code that reads the time twice; `readings()`
   counts them, so a loop that spins shows. Off unless called.

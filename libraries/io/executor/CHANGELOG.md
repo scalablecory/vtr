@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `task_scope` and `executor::deadline` have the member type `lives_on_network`, by which
+  `net::run` refuses a program that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
 - A program is its tasks (decision 0252). `run(launch)` (`this_machine.hpp`) and
   `run(machine, launch)` (`launch.hpp`) make the executor, run the task that `launch`
   returns, wait for all that it left, and give its result or throw what it threw.

@@ -1,0 +1,4 @@
+example.org, port 8080
+settings:1:33: number out of range (/port)
+  {"host": "example.org", "port": 80800}
+                                  ^

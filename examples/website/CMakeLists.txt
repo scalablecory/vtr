@@ -1,6 +1,6 @@
-# The website (README.md): on the preset `wasm` the site, made of the first page and the theme
-# studio, and its tests in a browser; on a host the program that makes its colors, and the test
-# of the script that makes the site.
+# The website (README.md): on the preset `wasm` the site, made of its pages, the theme studio and
+# Contour's modules, and its tests in a browser; on a host the program that makes its colors, and
+# the test of the script that makes the site.
 if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   # In a folder named as GitHub names a project's pages, so that every link is tried below one.
   set(root ${CMAKE_CURRENT_BINARY_DIR}/site)
@@ -12,7 +12,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   if(VTR_BUILD_TESTS)
     # A folder's address gives its index.html, as on GitHub Pages. With ?wide the page has the
     # wide letters of another system (tools/browser/page.js).
-    foreach(address page_test.html page_test.html?wide keys_test.html lists_test.html
+    foreach(address first_test.html first_test.html?wide hello_test.html hello_test.html?wide
+        keys_test.html lists_test.html
         lists_test.html?wide contour_test.html contour_looks_test.html
         contour_looks_test.html?wide)
       string(REPLACE ".html" "" page ${address})
@@ -42,7 +43,7 @@ if(VTR_BUILD_TESTS)
     ${CMAKE_CURRENT_SOURCE_DIR}/tests/lists_make_test.py)
   set_tests_properties(website_make_test website_lists_make_test PROPERTIES TIMEOUT 60
     LABELS build-nothing)
-  # The compiler's own table of hello-web's routes against the first page's. The program includes
+  # The compiler's own table of hello-web's routes against its page's. The program includes
   # hello.cpp; hello_web_sim has its dependencies and a host's headers.
   if(TARGET hello_web_sim)
     vtr_example(NAME website_routes_table SOURCES tests/routes_table.cpp DEPS web web-json)
