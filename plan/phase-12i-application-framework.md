@@ -164,6 +164,10 @@ its order is recorded in 12d.
         quiet machine, the code that landed only by instructions (on 200 routes with GCC
         it takes 293 a hit where the prototype took 278). `web_bench`'s times in the
         README are from before it. Needs a quiet window.
+  - [ ] Question: should a HEAD route and a GET route whose patterns cross be refused, or
+        the HEAD route win? With HEAD `/{a}/x` and GET `/x/{b}`, HEAD `/x/x` goes to the
+        GET route, since a text comes before a capture; so it did before decision 0259.
+        Such a pair compiles by decision 0101 item 4.
 
 ## From the whole-repository review (placed by the lead, 2026-12-23)
 

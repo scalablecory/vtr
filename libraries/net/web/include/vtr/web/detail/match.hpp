@@ -13,9 +13,11 @@
 //
 // The walk takes the path as it stands. Only an escape of an unreserved character stands for
 // its character (RFC 3986 2.2, 6.2.2.2), so a path with a '%' that no route took is walked
-// again, over a copy with those decoded (from_start); so is one whose capture holds a '%'
-// where a text of the table may stand too, since a literal comes before a capture. The copy
-// is bounded by the table's texts. Captures are of the request as it was sent: a route found
+// again, over a copy with those decoded (from_start). So is one of which a capture is to take
+// a '%', unless that capture was the first way tried: an earlier way, a text or a capture
+// with a text behind it, may match the decoded path and comes first. (A route that takes a
+// path with a '%' as it stands has the '%' in a capture: its texts hold none.) The copy is
+// bounded by the table's texts. Captures are of the request as it was sent: a route found
 // over the copy takes them from there, and checks their syntax there.
 #pragma once
 
@@ -240,7 +242,7 @@ private:
     } else if constexpr (W == way::rest) {
       if (holds_percent(p, n)) [[unlikely]] {
         s.escaped = true;
-        if constexpr (nd.text_may_match)
+        if constexpr (nd.others_before(W))
           if (!s.copied)
             return from_start(s, sink);
       }
@@ -269,7 +271,7 @@ private:
         return take_way<N, nd.after(W)>(s, sink, p, n);
       if (percent) [[unlikely]] {
         s.escaped = true;
-        if constexpr (nd.text_may_match)
+        if constexpr (nd.others_before(W))
           if (!s.copied)
             return from_start(s, sink);
       }
@@ -297,8 +299,9 @@ private:
           size = r.pat.segs[i].text.size();
     return size;
   }();
-  // The walk again, over the copy. What the first one's refusals said stays: they come first
-  // again, since no text of the table could stand where their routes' captures took a '%'.
+  // The walk again, over the copy. What the first one's refusals said stays: a route that
+  // refused a path with a '%' had it in captures that were the first way tried, so nothing
+  // comes before that route over the copy either, and it is the first to refuse again.
   template <class Sink>
   VTR_WEB_RARE static bool from_start(state& s, Sink& sink) {
     char copy[(T::segments + 1) * (longest + 2)];

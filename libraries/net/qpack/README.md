@@ -119,8 +119,9 @@ the caller must do:
 
 ## Verification
 
-- `qpack_test` (15 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
-  byte; every prefix, index and literal error, evicted entries; the table's lowercasing;
+- `qpack_test` (17 cases): RFC 9204 Appendix B decoded, B.1 and B.2 encoded byte for
+  byte; every prefix, index and literal error, evicted entries, a lowered capacity's
+  evictions, a post-base name reference; the table's lowercasing;
   encoder- and decoder-stream errors; partial
   instructions; blocked sections; lines past the output; the encoder's policy (never
   indexed, the insert share, the blocked-stream limit, pinned entries, full records); the

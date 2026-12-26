@@ -206,9 +206,10 @@ table and the cost paragraph as soon as they exist, beside the examples, to chec
 against the code path it cites, the streaming and connection paths included. A defect a
 reader files comes with a probe that runs. An error table is written from the code paths
 that produce each error (a mapping in another component included), never from the header
-comments, and each row names its file:line (the `status =` or `++stats`). A library defect
-a reader finds goes, unticked with its probe, to the phase of the milestone the component
-is on the path of, not to 12m, in the same commit as the README hazard that names it (a
+comments, and each row names its file and function (the one with the `status =` or
+`++stats`), not a line number, which every fix to the file moves. A library defect a
+reader finds goes, unticked with its probe, to the phase of the milestone the component is
+on the path of, not to 12m, in the same commit as the README hazard that names it (a
 hazard that is a defect, not a design choice, is always such an item); ask the lead when
 unsure. The reader against the code gets a list to follow: every `try_acquire`, every
 `(void)` and every unchecked value in every example, and what reaches each.

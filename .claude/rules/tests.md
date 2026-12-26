@@ -145,6 +145,9 @@ to 4). This file is how tests are written here.
 - A test of a `noexcept`, terminate or other can't-happen path, or of a throw path, calls
   the code through a `volatile` function pointer: otherwise the compiler proves the
   `catch` unreachable and deletes it.
+- A metered or failing heap is declared before every object that frees into it (a
+  scenario, a session, a server), so it is destroyed last; run such a test on linux-asan
+  at its first build: gcc and clang pass the stack-use-after-scope silently.
 - A parser's tests read some inputs as exact-size heap copies (ASan flags a read past
   the end only outside an object; a NUL-terminated literal or a `std::string` hides it):
   one read helper can copy for every case (`read_through` in

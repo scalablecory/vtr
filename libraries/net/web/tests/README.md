@@ -17,9 +17,15 @@ What each test covers, the evidence behind the README's Verification.
   again inside a longer text that would complete it; texts below a catch-all; refusals'
   methods; more lengths and bytes than one switch has cases; many captures; a segment's
   end and '%' against a loop over the bytes on 20,000 random texts, every octet's escape,
-  where the decoded copy is cut; the overlaps of 5,000 random tables against all pairs (10
-  cases). `web_match_qemu` (`tests/freestanding/web_match.cpp`) runs the paths in an
-  image.
+  where the decoded copy is cut; the overlaps of 5,000 random tables against all pairs; a
+  text behind an earlier capture, sent escaped, before a later capture or catch-all that
+  takes it as it stands: the route, the refusal's status and `Allow` (16 cases).
+  `web_match_qemu` (`tests/freestanding/web_match.cpp`) runs the paths in an image.
+- `web_match_tables_test`: 40 tables that `match_tables.py` draws at build time, two of
+  three without a route of texts alone, 3,000 requests each, most with escapes, against a
+  reference that holds each pattern to the path segment by segment: route, captures,
+  `Allow` and the refusal's status (1 case). For more tables or others, run the script
+  with another first number.
 - `web_large_table_test`: 200 routes compile at Clang's default limit of
   constant-evaluation steps, and each takes its path (1 case).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,

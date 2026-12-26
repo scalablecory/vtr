@@ -6,6 +6,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -53,10 +54,13 @@ struct got_frame {
 };
 
 // The client's view: a QPACK decoder for responses (with a table when `client_capacity`),
-// an encoder for requests (static only unless set up), and every stream's bytes.
-struct fixture {
-  explicit fixture(h3::config cfg = {}, std::uint64_t seed = 1, qt::link_config link = {},
-                   std::uint64_t client_capacity = 4096)
+// an encoder for requests (static only unless set up), and every stream's bytes. `Storage`
+// is both QUIC connections': its stream buffer is each stream's receive window and send
+// queue.
+template <class Storage = vtr::quic::connection_storage<32, 8192, 4096, 64>>
+struct basic_fixture {
+  explicit basic_fixture(h3::config cfg = {}, std::uint64_t seed = 1, qt::link_config link = {},
+                         std::uint64_t client_capacity = 4096)
       : net(qt::harness_options{.seed = seed, .link = link}), client_capacity_(client_capacity),
         dec_bytes(client_capacity), dec_slots(client_capacity / 32), scratch(client_capacity),
         enc_bytes(4096), enc_slots(128), records(16) {
@@ -72,7 +76,7 @@ struct fixture {
   }
 
   // Slots for the server's 8 + 8 peer streams and its three own, and the client's.
-  qt::basic_harness<vtr::quic::connection_storage<32, 8192, 4096, 64>> net;
+  qt::basic_harness<Storage> net;
   vtr::alloc::arena_memory memory{.page_bytes = 1024};
   std::uint64_t client_capacity_;
   std::vector<char> dec_bytes;
@@ -102,6 +106,8 @@ struct fixture {
   std::vector<stream_id> resets;
   // Pulled bodies with input to read (event_kind::body), as poll reported them.
   std::vector<stream_id> bodies;
+  // Streams the client does not read, so it gives the server no more credit on them.
+  std::set<stream_id> unread;
 
   // Moves the QUIC events on: the server's into the server_connection (and its requests
   // to the handler), the client's into `received`.
@@ -125,7 +131,7 @@ struct fixture {
         reset_code[e.stream] = e.code;
       if (e.kind == vtr::quic::event_kind::stop_sending)
         stop_code[e.stream] = e.code;
-      if (e.kind != vtr::quic::event_kind::readable)
+      if (e.kind != vtr::quic::event_kind::readable || unread.count(e.stream) != 0)
         continue;
       for (;;) {
         std::byte buf[2048];
@@ -331,6 +337,36 @@ struct fixture {
     }
     return got;
   }
+
+  // Each octet of `bytes` on `id` in a STREAM frame of its own, the link settled between
+  // them, so the server reads it an octet at a time; `end` after the last.
+  void trickle(stream_id id, const std::vector<std::byte>& bytes, bool end = false) {
+    for (std::size_t i = 0; i < bytes.size(); ++i) {
+      send(id, {bytes[i]}, end && i + 1 == bytes.size());
+      settle(vtr::time::milliseconds(20));
+    }
+  }
 };
+using fixture = basic_fixture<>;
+
+// Answers every request 200 with its path as the body and an x-method field.
+template <class Storage>
+void echo_path(basic_fixture<Storage>& fx) {
+  fx.handler = [&fx](stream_id id) {
+    const auto* head = fx.server->request_head(id);
+    REQUIRE(head != nullptr);
+    const vtr::http::field extra[] = {{"x-method", head->method}};
+    CHECK(fx.server->respond(id, 200, extra, text(head->target)));
+  };
+}
+
+// Whether the server closed the connection with `e`, as an application error.
+template <class Storage>
+bool closed_with(basic_fixture<Storage>& fx, h3::error_code e) {
+  const bool done = fx.run([&] { return fx.server->closed(); });
+  return done && fx.server->close_code() == e &&
+         fx.net.server.close_reason().code == static_cast<std::uint64_t>(e) &&
+         fx.net.server.close_reason().app;
+}
 
 } // namespace http3_fixture

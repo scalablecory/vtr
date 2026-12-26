@@ -43,8 +43,12 @@ int failures(std::span<const cases::match_case> all) {
 } // namespace
 
 int vtr::platform::app_main() noexcept {
-  const int failed =
+  int failed =
       failures<cases::api>(cases::cases) + failures<cases::captures_only>(cases::capture_cases);
+  if (!cases::escapes_change_nothing()) {
+    print("web match: an escape changes the answer\n");
+    ++failed;
+  }
   print("web match %s\n", failed == 0 ? "ok" : "FAILED");
   return failed == 0 ? 0 : 1;
 }

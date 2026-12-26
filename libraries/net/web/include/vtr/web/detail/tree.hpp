@@ -57,13 +57,13 @@ struct tree_node {
   std::uint16_t next = no_node;          // compare: the place; split: the texts that end
   std::uint16_t other = no_node;         // split: the texts with a capture after them
   // A place: the routes that end here and those that take the rest, as ranges of `ids`; its
-  // text and captures; the segment a capture here is; and whether a path that takes a
-  // capture or a catch-all here may, with its escapes decoded, be a text's.
+  // text and captures; the segment a capture here is; and whether other ways were tried
+  // before the walk came here, at the places above.
   std::uint16_t first_end = 0, ends = 0, first_rest = 0, rests = 0;
   std::uint16_t text = no_node;
   std::uint16_t capture[capture_kinds] = {no_node, no_node, no_node, no_node};
   std::uint8_t segment = 0;
-  bool text_may_match = false;
+  bool others_above = false;
 
   [[nodiscard]] constexpr bool has(way w) const noexcept {
     switch (w) {
@@ -87,6 +87,12 @@ struct tree_node {
       if (has(static_cast<way>(++i)))
         return static_cast<way>(i);
     return way::none;
+  }
+  // Whether some way comes before `w`, one of this place's, here or at a place above. Such a
+  // way may match a path with its escapes decoded that it does not match as it stands: a text
+  // here, or one behind an earlier capture.
+  [[nodiscard]] constexpr bool others_before(way w) const noexcept {
+    return others_above || after(way::none) != w;
   }
   // Whether a path can only end at this place.
   [[nodiscard]] constexpr bool only_ends() const noexcept {
@@ -134,7 +140,7 @@ struct tree_builder {
     u16 pos = 0;
     u16 known = 0;
     std::uint8_t slashes = 0;
-    bool text_may_match = false; // of a place reached from here (tree_node)
+    bool others_above = false; // of a place reached from here (tree_node)
   };
 
   path_tree<Routes, Captures, Chars> out{};
@@ -201,9 +207,8 @@ struct tree_builder {
     nd.ends = static_cast<u16>(from[1] - from[0]);
     nd.first_rest = from[6];
     nd.rests = static_cast<u16>(from[7] - from[6]);
-    const bool text = from[2] != from[1];
-    nd.text_may_match = w.text_may_match || text;
-    if (text) {
+    nd.others_above = w.others_above;
+    if (from[2] != from[1]) {
       where on = w;
       if (nd.ends != 0)
         on.known = 1; // a path that ends here goes no further
@@ -215,7 +220,7 @@ struct tree_builder {
                               {.pos = static_cast<u16>(w.pos + 1),
                                .known = 0,
                                .slashes = w.slashes,
-                               .text_may_match = nd.text_may_match});
+                               .others_above = w.others_above || from[k + 2] != from[1]});
     out.nodes[id] = nd;
     return id;
   }
@@ -245,7 +250,7 @@ struct tree_builder {
     nd.next = tell_apart(lo, from[1], w, false);
     measure(from[1], hi, w.pos);
     where captures = w;
-    captures.text_may_match = true; // one of the texts that end
+    captures.others_above = true; // the texts that end
     nd.other = tell_apart(from[1], hi, captures, false);
     out.nodes[id] = nd;
     return id;
@@ -360,7 +365,7 @@ template <std::size_t Captures, std::size_t Chars, std::size_t Routes>
 constexpr path_tree<Routes, Captures, Chars> build_tree(const route_info (&infos)[Routes]) {
   tree_builder<Routes, Captures, Chars> build{};
   build.encode(infos);
-  build.place(0, Routes, {.pos = 0, .known = 1, .slashes = 0, .text_may_match = false});
+  build.place(0, Routes, {.pos = 0, .known = 1, .slashes = 0, .others_above = false});
   return build.out;
 }
 

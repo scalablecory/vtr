@@ -144,6 +144,52 @@ TEST_CASE("qpack decoder: past the full range, or naming an evicted entry, is re
   CHECK(refused(d.section("0400 80 82"))); // relative 2 is entry 0, evicted
 }
 
+TEST_CASE("qpack decoder: lowering the capacity evicts the oldest entries until the table fits") {
+  // RFC 9204 3.2.2, 4.3.1. B.2's and B.3's inserts: 57, 49 and 54 octets, 160 in all.
+  decoding d(220);
+  REQUIRE(d.instructions(b2_instructions));
+  REQUIRE(d.instructions("4a63 7573 746f 6d2d 6b65 790c 6375 7374 6f6d 2d76 616c 7565"));
+  REQUIRE(d.table.size() == 160u);
+  REQUIRE(d.instructions("3f81 01")); // capacity 160: all of it still fits
+  CHECK_EQ(d.table.size(), 160u);
+  CHECK_EQ(d.table.first(), 0u);
+  REQUIRE(d.instructions("3f80 01")); // 159: the oldest goes
+  CHECK_EQ(d.table.size(), 103u);
+  CHECK_EQ(d.table.first(), 1u);
+  CHECK(refused(d.section("0200 80"))); // Required Insert Count 1, entry 0: gone
+  const auto s = d.section("0300 80");  // Required Insert Count 2, entry 1: still there
+  REQUIRE(s.has_value());
+  CHECK_EQ(d.line(0), std::string(":path: /sample/path"));
+  REQUIRE(d.instructions("3f17")); // 54: the next oldest goes, the newest stays
+  CHECK_EQ(d.table.size(), 54u);
+  CHECK_EQ(d.table.first(), 2u);
+  // Back to 160, and two a: b of 34 octets each: 122 in three entries.
+  REQUIRE(d.instructions("3f81 01 416101 62 416101 62"));
+  REQUIRE(d.table.size() == 122u);
+  REQUIRE(d.instructions("3f03")); // 34: two go at once
+  CHECK_EQ(d.table.size(), 34u);
+  CHECK_EQ(d.table.first(), 4u);
+  REQUIRE(d.instructions("20")); // 0: the table empties
+  CHECK_EQ(d.table.size(), 0u);
+  CHECK_EQ(d.table.first(), 5u);
+  CHECK_EQ(d.dec.insert_count(), 5u); // the count stays: inserts, not entries
+}
+
+TEST_CASE("qpack decoder: a literal with a post-base name reference decodes") {
+  // RFC 9204 4.5.5: 0000 N then a 3-bit post-base index, then the value. Base 0 (S=1).
+  decoding d(220);
+  REQUIRE(d.instructions(b2_instructions)); // entries 0 :authority and 1 :path
+  auto s = d.section("0381 01 022f78");     // Required Insert Count 2: post-base 1
+  REQUIRE(s.has_value());
+  CHECK_EQ(s->count, 1u);
+  CHECK_EQ(d.line(0), std::string(":path: /x"));
+  s = d.section("0280 08 0161"); // Required Insert Count 1: post-base 0, the N bit set
+  REQUIRE(s.has_value());
+  CHECK_EQ(d.line(0), std::string(":authority: a"));
+  CHECK(refused(d.section("0381 02 0161"))); // post-base 2: not inserted yet
+  CHECK(refused(d.section("0381 00 0161"))); // entry 0 only: the count is one too many
+}
+
 TEST_CASE("qpack table: an entry inserted lowercased holds its name in lowercase") {
   std::vector<char> bytes(128);
   std::vector<qp::dynamic_table::slot> slots(4);

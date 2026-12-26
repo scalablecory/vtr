@@ -302,6 +302,98 @@ TEST_CASE("quic rtt: a sample only when the largest acknowledged is new and ack-
   CHECK(h.client.state() == conn_state::established);
 }
 
+namespace {
+
+// An ACK of every packet number from `lo` to `hi`.
+std::vector<std::byte> ack_of(std::uint64_t lo, std::uint64_t hi) {
+  const std::uint64_t r[] = {hi, lo};
+  return frames([&](writer& w) { write_ack(w, 0, r); });
+}
+
+// The client's data packet, left now, then `count` ACK-only packets (answers to PINGs),
+// `step` apart; what the client sent, from the data packet on. The server hears none of
+// it.
+template <class E>
+std::vector<opened_packet> data_then_ack_only(E& peers, timeline& t, std::size_t count,
+                                              duration step) {
+  auto& h = peers.h;
+  const std::size_t from = t.up.packets.size();
+  REQUIRE(h.client.write(0, hex("05"), io::write_option::flush).has_value());
+  REQUIRE(h.flush());
+  REQUIRE(t.up.packets.size() == from + 1);
+  REQUIRE(eliciting(t.up.packets.back()));
+  for (std::size_t sent = 0, rounds = 0; sent < count && rounds < 4 * count + 4; ++rounds) {
+    h.now = h.now + step;
+    const std::size_t before = t.up.packets.size();
+    peers.to_client(hex("01"));
+    peers.to_client(hex("01")); // a second ack-eliciting packet: acknowledged at once
+    REQUIRE(h.flush());
+    for (std::size_t i = before; i < t.up.packets.size(); ++i) {
+      REQUIRE(!eliciting(t.up.packets[i]));
+      ++sent;
+    }
+  }
+  return {t.up.packets.begin() + static_cast<std::ptrdiff_t>(from), t.up.packets.end()};
+}
+
+} // namespace
+
+TEST_CASE("quic rtt: an ACK whose largest is ACK-only gives a sample timed from it "
+          "(RFC 9002 5.1)") {
+  established<> peers;
+  timeline t(peers);
+  t.lose = [](const timeline::entry& x) { return x.way == dir::to_server; };
+  auto& h = peers.h;
+  const auto sent = data_then_ack_only(peers, t, 3, time::milliseconds(1));
+  REQUIRE(sent.size() == 4u);
+  // The data and the three ACK-only packets acknowledged together, the largest 30 ms
+  // after it left: the sample is the largest's, not the data's.
+  h.now = h.now + time::milliseconds(30);
+  peers.to_client(ack_of(sent.front().pn, sent.back().pn));
+  CHECK(h.client.rtt().latest() == time::milliseconds(30));
+  CHECK_EQ(h.client.statistics().missed_rtt_samples, 0u);
+  // An ACK-only packet acknowledged with nothing ack-eliciting newly acknowledged: none.
+  const auto more = data_then_ack_only(peers, t, 1, time::milliseconds(1));
+  REQUIRE(more.size() == 2u);
+  h.now = h.now + time::milliseconds(20);
+  peers.to_client(ack_of(more.back().pn, more.back().pn));
+  CHECK(h.client.rtt().latest() == time::milliseconds(30));
+  // The data then, with the largest the same ACK-only packet: not newly acknowledged.
+  peers.to_client(ack_of(more.front().pn, more.back().pn));
+  CHECK(h.client.rtt().latest() == time::milliseconds(30));
+  CHECK_EQ(h.client.statistics().missed_rtt_samples, 0u); // no sample was due
+  CHECK(h.client.state() == conn_state::established);
+}
+
+TEST_CASE("quic rtt: an ACK-only largest past what the connection keeps gives no sample, "
+          "counted (RFC 9002 5.1)") {
+  // The application space keeps as many ACK-only packets as it has sent-packet records
+  // (storage's 64): of 66 after the data, the first two are gone, the third kept.
+  for (const std::size_t largest : {2u, 3u}) {
+    established<> peers;
+    timeline t(peers);
+    t.lose = [](const timeline::entry& x) { return x.way == dir::to_server; };
+    auto& h = peers.h;
+    const duration before = h.client.rtt().latest();
+    const auto sent = data_then_ack_only(peers, t, 66, duration::zero());
+    REQUIRE(sent.size() == 67u);
+    const bool kept = largest == 3;
+    if (kept) {
+      // The second, gone, acknowledged with nothing ack-eliciting (and too close to the
+      // data to make it lost): no sample 5.1 would take, none missed; the third stays.
+      peers.to_client(ack_of(sent[2].pn, sent[2].pn));
+      CHECK_EQ(h.client.statistics().missed_rtt_samples, 0u);
+    }
+    h.now = h.now + time::milliseconds(30);
+    peers.to_client(ack_of(sent[0].pn, sent[largest].pn)); // the data, and ACK-only ones
+    CHECK_EQ(h.client.statistics().missed_rtt_samples, kept ? 0u : 1u);
+    if (kept)
+      CHECK(h.client.rtt().latest() == time::milliseconds(30));
+    else
+      CHECK(h.client.rtt().latest() == before);
+  }
+}
+
 TEST_CASE("quic recovery: a packet is lost by time when a later one is acknowledged, at "
           "9/8 of the RTT after it left (RFC 9002 6.1.2)") {
   established<> peers;

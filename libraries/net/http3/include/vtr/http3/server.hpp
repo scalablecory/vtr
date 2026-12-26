@@ -59,6 +59,20 @@
 // response buffer is answered 503. Datagrams come from `datagrams`, responses' buffers
 // from `responses`.
 //
+// Bounds (server_config, each off until set): `stall_timeout` resets a response whose queued
+// octets QUIC takes none of for that long (H3_REQUEST_CANCELLED, stall_timeouts; a handler
+// still writing has its write refused and its stop requested), each octet taken restarting
+// it, from one timer of the server's; `max_connections_per_address` closes a connection at
+// its handshake's end when that many from its address have completed theirs and are live
+// (H3_EXCESSIVE_LOAD, address_refusals).
+//
+// Stop (RFC 9114 5.2): serve's stop sends each connection a GOAWAY naming the first request
+// stream it did not take, so a later request is refused (H3_REQUEST_REJECTED) and every one
+// taken goes on; a connection whose handshake ends then is closed (H3_NO_ERROR). Each
+// connection is left to its client to close, up to `drain_timeout`; past it every one still
+// open is closed (H3_NO_ERROR, drain_closes). Once every QUIC slot has ended (its closing
+// period included) the driver stops and every handler still running has its stop requested.
+//
 // Errors are values throughout but the handler's (above): a connection or stream error is
 // server_connection's; what escapes nothing else here, and every function but the
 // coroutines is noexcept.
@@ -68,6 +82,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vtr/allocators/allocator.hpp>
@@ -102,10 +117,30 @@ struct server_config {
   // A pulled body's read waits for input at most this long; past it the read fails
   // (read_timeouts, 408).
   time::duration read_timeout = time::seconds(30);
+  // How long a response's octets queued past what QUIC holds may wait with none of them
+  // taken (the client's credit closed, its acknowledgments stopped): past it the stream is
+  // reset (H3_REQUEST_CANCELLED) and its queue dropped, counted in stall_timeouts; a
+  // streaming handler still writing is stopped. Each octet QUIC takes restarts it, so a
+  // response of any length that keeps moving is never cut: a bound on a stall between
+  // writes, as nginx's send_timeout, not on the whole response
+  // (server_connection::expire_stalled). Zero: no such deadline.
+  time::duration stall_timeout{};
+  // Connections held at once from one client address (its IP address, any port), counted
+  // only once its handshake has completed (which proves the address, RFC 9000 8.1): a
+  // forged source never counts. One past it is closed at its handshake's end
+  // (H3_EXCESSIVE_LOAD), counted in address_refusals. Zero: no limit.
+  std::size_t max_connections_per_address = 0;
+  // How long serve's stop lets the requests begun go on (the header comment's "Stop"): past
+  // it every connection still open is closed (H3_NO_ERROR), counted in drain_closes. Zero:
+  // closed at once, after their GOAWAY.
+  time::duration drain_timeout = time::seconds(5);
 
+  // Refuses a protocol config that is not valid, an empty write window, a timeout that is
+  // not positive and a negative stall_timeout or drain_timeout.
   [[nodiscard]] constexpr bool valid() const noexcept {
     return protocol.valid() && write_window != 0 && write_timeout > time::duration{} &&
-           read_timeout > time::duration{};
+           read_timeout > time::duration{} && stall_timeout >= time::duration{} &&
+           drain_timeout >= time::duration{};
   }
 };
 
@@ -125,6 +160,9 @@ struct server_stats {
   std::uint64_t write_timeouts = 0;      // streaming writes that waited write_timeout: reset
   std::uint64_t read_timeouts = 0;       // pulled body reads that waited read_timeout: 408
   std::uint64_t oversized_bodies = 0;    // pulled bodies past config::max_body: 413
+  std::uint64_t stall_timeouts = 0;      // responses past server_config::stall_timeout: reset
+  std::uint64_t address_refusals = 0;    // past max_connections_per_address: closed
+  std::uint64_t drain_closes = 0;        // open at a stop's drain_timeout: closed
   std::uint64_t running_peak = 0;        // the most handler tasks at once
   // Requests the connections answered without the handler (http3::stats' answered_here:
   // 413, 431 and 503) or reset with a stream error (stream_errors): added after each turn
@@ -194,8 +232,9 @@ public:
   // Requires that serve has returned (or never ran).
   ~server();
 
-  // Serves `ep`'s connections until `stop`; returns once every handler has ended and every
-  // connection's state is gone.
+  // Serves `ep`'s connections until `stop`, then drains them (the header comment's "Stop");
+  // returns once every connection has ended, every handler has ended and every connection's
+  // state is gone.
   vtr::task<void> serve(quic::endpoint& ep, io::cancel_token stop);
   // As serve, and after each turn of a connection (one the driver ran for a datagram, a
   // timer or a wake, and the last one a timer's close adds) calls `watch.turned(conn)`,
@@ -268,11 +307,28 @@ private:
   void free_session(session& s) noexcept;
   void count_answers(session& s) noexcept;
   void on_reset(session& s, quic::stream_id id) noexcept;
+  void stop_run(session& s, quic::stream_id id) noexcept;
+  // The stall deadline (server_config::stall_timeout): each turn's sweep of its connection,
+  // and the one timer that wakes the driver at the earliest deadline of all.
+  void watch_stalls(session& s) noexcept;
+  void arm_stall(time::instant at) noexcept;
+  static void stall_fired(io::cancel_registration* r) noexcept;
+  // The stop's drain (the header comment's "Stop"): begun by serve's stop, a turn's part of
+  // it for `c` (its state `s`, or none), and whether every slot has ended.
+  void watch_stop(quic::endpoint& ep, io::cancel_token stop) noexcept;
+  void end_serve() noexcept;
+  static void stop_requested(io::cancel_registration* r) noexcept;
+  void begin_drain() noexcept;
+  void drain(quic::connection& c, session* s) noexcept;
+  [[nodiscard]] bool slots_ended() const noexcept;
+  // Live connections from the address `c` comes from (server_config's per-address limit).
+  [[nodiscard]] std::size_t from_address(const quic::connection& c) const noexcept;
   void wake_writers(session& s) noexcept;
   void wake_reader(session& s, quic::stream_id id) noexcept;
   // Requests: started, answered (detail/server_impl.hpp).
   void start(session& s, quic::stream_id id) noexcept;
   void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;
+  void refuse_unserved(session& s, quic::stream_id id, std::uint16_t status) noexcept;
   run* add_run(session& s, quic::stream_id id) noexcept;
   void drop_run(run& r) noexcept;
   std::coroutine_handle<> run_ended(run& r) noexcept;
@@ -303,12 +359,33 @@ private:
   const server_config* cfg_;
   server_stats* stats_;
   quic::driver<Socket, Timers> driver_;
-  io::cancel_token stop_;       // serve's
+  // The driver's stop and every handler's: requested when the drain ends (every slot ended),
+  // serve's stop having begun it.
+  io::cancel_source drive_;
+  io::cancel_token stop_;        // drive_'s token, for the handlers
+  quic::endpoint* ep_ = nullptr; // serve's, while it runs
+  bool draining_ = false;        // serve's stop came: GOAWAY sent, new connections closed
+  time::instant drain_until_{};  // then: past it, every connection still open is closed
+  struct stop_alarm : io::cancel_registration { // on serve's stop: begin_drain
+    server* self = nullptr;
+  };
+  stop_alarm stop_reg_;
   session* sessions_ = nullptr; // every connection's state, live or ending
   std::size_t session_count_ = 0;
   std::size_t running_ = 0;                // handler tasks not yet ended
   std::coroutine_handle<> serve_waiter_{}; // serve, waiting for the last task to end
   [[no_unique_address]] alloc::held_allocator<Frames> frames_; // the handler tasks' frames
+  // The server's one timer (arm_stall), for the stall deadlines and the drain's end:
+  // `stall_timer_` cancels `stall_source_` at `stall_at_`, whose registration wakes the
+  // driver. Armed only with stall_timeout set or while draining; declared in this order so
+  // the timer goes before the registration and its source.
+  struct stall_alarm : io::cancel_registration {
+    server* self = nullptr;
+  };
+  io::cancel_source stall_source_;
+  stall_alarm stall_reg_;
+  std::optional<typename Timers::deadline> stall_timer_;
+  time::instant stall_at_{};
 };
 
 } // namespace vtr::http3
