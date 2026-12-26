@@ -11,6 +11,9 @@ unlicensed (decision 0001).
   a program that read to the end did not come back.
 - Changed: during `format` the first sector names an exFAT volume without its signature,
   by which a format that was cut short is known. It takes a flush more.
+- New: `volume::open_existing(path, write)`, `open()` without the code that makes and cuts
+  files.
+  Usage guide unchanged: it is for a library that has to stay small, not for a first use.
 - New: `volume::free_bytes()`, the free space, counted.
 - New: `next(cursor, entry)`, into an object of the caller's.
 - `format` writes the up-case table that the specification recommends, as other systems

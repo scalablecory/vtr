@@ -30,7 +30,6 @@ struct drive_system {
   using error = fat::error;
   using file = fat::file;
   using entry_info = fat::entry_info;
-  using open_mode = fat::open_mode;
   using repair_report = fat::repair_report;
   using format_options = fat::format_options;
 

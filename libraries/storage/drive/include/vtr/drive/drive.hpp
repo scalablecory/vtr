@@ -404,13 +404,21 @@ private:
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
   //
-  // begin(): `goes_on` for a call that belongs to the medium that was open, by the calls before it
-  // or by a name that may be of it: it is not to go on with another one.
-  [[gnu::noinline]] task<cause> begin(call& now, bool read_only, bool goes_on = false);
+  // The code that writes is far larger than the code that reads. So a call that only reads does not
+  // name it, and a program without a call that writes does not link it: who may need a repair gives
+  // repair_volume() as a `mender`, and open(), the one call that leaves a drive open, sets held_.
+  using mender = task<cause> (basic_drive::*)();
+  // begin(): without a mender the call only reads, and ends with end_reading(), else with end().
+  // `goes_on` for a call that belongs to the medium that was open, by the calls before it or by a
+  // name that may be of it: it is not to go on with another one.
+  [[gnu::noinline]] task<cause> begin(call& now, mender mends, bool goes_on = false);
+  [[gnu::noinline]] task<cause> begin_held(bool goes_on);
   [[gnu::noinline]] task<cause> open_next();
   [[gnu::noinline]] task<cause> same_medium();
   [[gnu::noinline]] task<cause> end(call& now, cause so_far);
-  [[gnu::noinline]] task<cause> open_volume(bool read_only, repairs which);
+  cause end_reading(call& now, cause so_far) noexcept;
+  // `mends` may be null when it opens for reading only: then nothing is repaired.
+  [[gnu::noinline]] task<cause> open_volume(bool read_only, mender mends, repairs which);
   [[gnu::noinline]] task<cause> mount(bool read_only);
   [[gnu::noinline]] task<cause> mount_again();
   [[gnu::noinline]] task<cause> settle();
@@ -447,11 +455,13 @@ private:
   [[gnu::noinline]] task<cause> tidy(std::string_view path, bool& there);
   [[gnu::noinline]] task<cause> write(typename System::file& file, std::uint64_t at,
                                       std::span<const std::byte> bytes);
-  [[gnu::noinline]] task<step_result<typename System::file>>
-  open_file(std::string_view path, typename System::open_mode how);
+  [[gnu::noinline]] task<step_result<typename System::file>> open_file(std::string_view path,
+                                                                       bool write = false);
+  // `empty`: also cuts one that is there to no bytes.
+  [[gnu::noinline]] task<step_result<typename System::file>> open_or_make(std::string_view path,
+                                                                          bool empty = false);
   [[gnu::noinline]] task<cause> make_file(std::string_view path);
-  task<step_result<typename System::file>> open_or_make(std::string_view path,
-                                                        typename System::open_mode how = {});
+  [[gnu::noinline]] task<cause> cut(typename System::file& file, std::uint64_t size);
   [[gnu::noinline]] task<cause> remove_file(std::string_view path);
   [[gnu::noinline]] task<cause> rename_file(std::string_view from, std::string_view to);
   [[gnu::noinline]] task<step_result<std::optional<std::size_t>>>
@@ -485,6 +495,7 @@ private:
   [[no_unique_address]] detail::medium_seen<D> seen_;
   detail::page_memory memory_; // while open, or while the device may write to it
   std::optional<report_type> report_;
+  task<cause> (basic_drive::*held_)(bool) = nullptr; // begin_held(), once open() was called
   bool open_ = false;
   bool lent_ = false;  // volume() was called since the drive was opened
   bool asked_ = false; // would_go_on() has found the medium in its place, and no call ran since

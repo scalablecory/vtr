@@ -38,7 +38,7 @@ Examples: `examples/drive_first.cpp` (one program over both file systems),
 `examples/drive_choose.cpp` (which of several disks is the program's).
 
 Untrusted input: everything on the medium, file names too; fuzzed by `drive_fuzz` and `drive_exfat_fuzz`.
-Footprint gate: `drive_footprint`.
+Footprint gate: `drive_footprint`, `drive_reads_footprint`.
 
 ## Files
 
@@ -156,15 +156,17 @@ What a program links, in bytes, over the same program with the device alone (Cla
 
 | the program | code | constants |
 |---|---|---|
-| calls `append()`, for names in every alphabet | 177,648 | 15,096 |
-| the same with `fat::ascii_letters` | 177,216 | 14,368 |
-| and calls `list()` | +5,312 | +160 |
-| or calls `keep()` | +7,760 | +192 |
+| calls `append()`, for names in every alphabet | 175,792 | 15,048 |
+| the same with `fat::ascii_letters` | 175,360 | 14,304 |
+| and calls `list()` | +5,360 | +144 |
+| or calls `keep()` | +7,648 | +176 |
+| calls `load()` alone, and so has no code that writes | 95,344 | 13,352 |
 
-Of the first line 75,840 are the volume's, as [fat](../fat/README.md#size) counts them.
-The turns are in each line: a program with one coroutine has them too, as its calls go
-through the same code. Dates, `changed()`, `read()`, `remove()` and the erasing add no
-code where nobody calls them.
+Each further type of device has nearly all of this code once more. Of the first line
+75,840 are the volume's, as [fat](../fat/README.md#size) counts them. The turns are in
+each line: a program with one coroutine has them too, as its calls go through the same
+code. Dates, `changed()`, `read()`, `remove()` and the erasing add no code where nobody
+calls them.
 
 ## Known hazards
 
@@ -260,6 +262,8 @@ tests are the same cases over exFAT.
   torn, or requests that fail.
 - `drive_fuzz`: any disk, `drive_exfat_fuzz`: a damaged one. What only reads writes nothing,
   and what `keep` and `append` returned for is there. `drive_frames`: the frames' limits.
+- `drive_reads_footprint`: a program that only reads has no code that writes, over FAT and
+  exFAT (`tests/drive_reads_probe.cpp`).
 - On a card of QEMU's, by hand: `tests/README.md`.
 - Mutation specs: `tests/mutations.json`.
 
