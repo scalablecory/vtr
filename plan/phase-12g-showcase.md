@@ -1915,20 +1915,29 @@ line), each part's absence still proven by a footprint gate.
           `parent`); hello.cpp sets NTP to debug through `event_log_levels`, and a twin
           changes it while running; the events twin checks a request with its fetch and
           the fetch's lookup; the twins fail on a ring drop (peak 18 of 64).
-      - [x] A fetch's DNS lookups are the fetch's children: `dns::connector` carries no
-            context from the get to its resolver, so the host's `lookup_parts` (the
-            fetcher's resolvers' dns_hook) takes the fetch that started last as parent;
-            the connector asks every lookup before the get first suspends, both families.
-            No field or code in a hookless fetcher or connector (the UEFI host's size
-            assertions below). Tests: hello_web_events_twin's "a request is an operation,
-            and its upstream fetch and the fetch's lookup ..." and "two fetches at once
-            each have their own lookup as a child ...", hello_web_events6_twin's "both of
-            a dual-stack fetch's lookups, AAAA and A, are the fetch's children".
-        - [ ] The parent rests on an order ("the fetch that started last", right while the
+      - [x] A fetch's DNS lookups are the fetch's children: the host's `lookup_parts` (the
+            fetcher's resolvers' dns_hook) takes the parent the get gave its connect (the
+            sub-item below; it first took the fetch that started last). No field or code
+            in a hookless fetcher or connector (the UEFI host's size assertions below).
+            Tests: hello_web_events_twin's "a request is an operation, and its upstream
+            fetch and the fetch's lookup ..." and "two fetches at once each have their own
+            lookup as a child ...", hello_web_events6_twin's "both of a dual-stack fetch's
+            lookups, AAAA and A, are the fetch's children".
+        - [x] The parent rests on an order ("the fetch that started last", right while the
               connector asks every lookup before the get first suspends): carry the
-              fetch's context through `dns::connector` to its resolver instead, at no
-              cost to a hookless one, so a change of that order cannot give a lookup the
-              wrong parent (the intent review of the display batch, 2026-12-26).
+              fetch's context through `dns::connector` to its resolver instead, at no cost
+              to a hookless one, so a change of that order cannot give a lookup the wrong
+              parent (the intent review of the display batch, 2026-12-26). Landed:
+              `dns::connector::connect(host, port, stop, context)` takes at most one
+              context and gives it to each lookup when the resolver's `resolve` takes it;
+              a reported get passes its own operation (`web::cause`); the host's three
+              resolvers pass it to their report and `dns_hook` to `lookup_parts`; the
+              order and `last_fetch_` are gone. An empty context compiles to the old code
+              (dns_frames' budgets hold for the connects given none). Tests:
+              dns_connect_test's and dns_connect_dual_test's "a context given to the
+              connect goes to ...", web_fetch_test's "a reported get gives its connect its
+              own operation ...", hello_web_lease_resolver's "the operation a lookup is
+              for goes to its report ...", and the twins' cases above.
       - [x] A body route's handler gets its request's cause: the router's call takes the
             cause the host's source holds and gives it to the pull, which sets it for each
             of its dispatches and resets it after (web's router.hpp `dispatch_caused`; a

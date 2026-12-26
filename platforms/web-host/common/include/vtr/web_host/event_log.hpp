@@ -322,12 +322,11 @@ public:
     }
   }
   // The same through a seam that holds the token's parts (dns_hook: reports.hpp, a fetcher's
-  // resolver), the child of the fetch that started last (fetch_started). Only a get asks the
-  // fetcher's resolver, and its connector asks every lookup before the get first suspends
-  // (dns::connector, both families; the host's resolvers report before they await), so that
-  // fetch is the one asking.
-  [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type) noexcept {
-    const log::op_id parent{last_fetch_};
+  // resolver), the child of `parent`: the operation of the get that asked for it, which its
+  // connector passes to the resolver (dns::connector's context), 0 for none.
+  [[nodiscard]] operation_parts lookup_parts(const char* name, std::uint16_t type,
+                                             std::uint32_t parent_id) noexcept {
+    const log::op_id parent{parent_id};
     return parts_of(
         lg_.template start<log::cat::dns, "{type} {name}">(parent, type_text(type), name));
   }
@@ -367,7 +366,6 @@ public:
       parts =
           lg_.template start<log::cat::http, "GET {host}:{port}{target}">(cause, name, port, target)
               .release();
-    last_fetch_ = parts.id; // 0 when the fetch is not logged: its lookups are then no child
     return Trace{.id = parts.id, .parent = parts.parent, .started_ns = parts.started.ns};
   }
   template <class Trace>
@@ -954,9 +952,6 @@ private:
   time::instant synced_at_{};         // when it was made; likewise
   std::optional<time::duration> utc_; // UTC minus the clock's instant; set by ntp_wall_time
   web_host::deliveries<host_events> deliveries_{*this}; // request ends held for delivery
-  // The operation of the fetch that started last, the parent of the fetcher's lookups
-  // (lookup_parts); set by fetch_started.
-  std::uint32_t last_fetch_ = 0;
 };
 
 } // namespace vtr::web_host

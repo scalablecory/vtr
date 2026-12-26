@@ -425,9 +425,10 @@ when it probes again) and the DHCP exchange (from `dhcp::client`'s `state_change
 start line shows `>` and the operation's number, its steps `~`, its end `<` (`x` failed)
 with the time since the start; a child says `(in #N)`. A request's line leaves the
 console `operation_columns` for the mark, the number and the time. Parents are passed: a
-handler's `web::cause`, the get's `parent`; a fetch's lookups take the fetch that started
-last, since `dns::connector` carries nothing to its resolver and asks every lookup before
-the get first suspends (`host_events::lookup_parts`). With
+handler's `web::cause`, the get's `parent`; a reported get gives its connect its own
+operation, which `dns::connector` passes to its lookups (its context) and the fetcher's
+resolver to its `dns_hook` (`host_events::lookup_parts`), so each of two fetches at once
+is its own lookups' parent. With
 `web::event_log_levels{}.with(category, level)` each category's level is a run-time byte
 too (`log::logger::set_level`; the twin's `environment::set_level`), starting where
 `with` puts it; above the option's compile-time minimum, nothing is in the program.

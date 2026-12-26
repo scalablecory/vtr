@@ -11,16 +11,17 @@
 namespace vtr::dns {
 
 template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
+template <class... Context>
 vtr::task<connection<typename Streams::stream_type, typename Streams::endpoint_type>>
 connector<Resolver, Streams, Timers, Frames>::connect(const char* host, std::uint16_t port,
-                                                      io::cancel_token stop)
-  requires dual
+                                                      io::cancel_token stop, Context... context)
+  requires(dual && sizeof...(Context) <= 1)
 {
   ++stats_.lookups;
   race r(race_cfg_, port, cfg_.valid() && race_cfg_.valid(), stop);
   // RFC 8305 3: AAAA asked first, A at once after it.
-  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa));
-  detail::race_start(r, lookup(r, host, happy_eyeballs::a));
+  detail::race_start(r, lookup(r, host, happy_eyeballs::aaaa, context...));
+  detail::race_start(r, lookup(r, host, happy_eyeballs::a, context...));
   for (;;) {
     r.wake.reset(); // what woke the wait is in the decisions now
     if (r.failure || r.refused || r.end.token().requested())
@@ -54,10 +55,12 @@ connector<Resolver, Streams, Timers, Frames>::connect(const char* host, std::uin
 }
 
 template <class Resolver, connect_streams Streams, io::timer_service Timers, class Frames>
+template <class... Context>
 detail::race_child connector<Resolver, Streams, Timers, Frames>::lookup(race& r, const char* host,
-                                                                        std::size_t index) {
-  const result answer = co_await resolver_->resolve(
-      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token());
+                                                                        std::size_t index,
+                                                                        Context... context) {
+  const result answer = co_await resolve_in(
+      host, index == happy_eyeballs::aaaa ? type_aaaa : type_a, r.end.token(), context...);
   r.eyes.answered(index, answer, timers_->now());
 }
 

@@ -701,9 +701,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   request served again after they close, and SIGTERM's exit 0 (decision 0124: the ring's
   table, completion queue and buffers grow with the connections).
   `hello_web_interface` (`tests/interface_test.cpp`, 6 cases): the host's reading of
-  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 4
+  rtnetlink link messages. `hello_web_lease_resolver` (`tests/lease_resolver_test.cpp`, 5
   cases): the UEFI host's lease resolver over a scripted lease, before a lease (no_servers
-  without asking, reported), after one and after it is given up.
+  without asking, reported), after one and after it is given up, and the operation a
+  lookup is for carried to its report.
 - Footprint gates, what `hello_web` selects: `hello_web_footprint_https` (the TLS server,
   the DRBG, the host's server, HTTP/2's server and `/cert`, and no TLS client),
   `_mdns_ipv6` (on UEFI the responder, the DHCPv6 client, the address watch and the
