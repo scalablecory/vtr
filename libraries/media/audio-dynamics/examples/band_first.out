@@ -1,1 +1,14 @@
-0.60 before, 0.08 after
+$ ./band_first song.wav better.wav 73
+better.wav: 3.0 seconds
+         song.wav   better.wav
+  73 Hz   -4.4 dB    -22.1 dB   bass
+ 330 Hz  -20.0 dB    -20.1 dB   guitar
+ 880 Hz  -20.0 dB    -20.0 dB   voice
+$ ./band_first soft.wav better.wav 73
+better.wav: 3.0 seconds
+         soft.wav   better.wav
+  73 Hz  -26.0 dB    -26.1 dB   bass
+ 330 Hz  -20.0 dB    -20.0 dB   guitar
+ 880 Hz  -20.0 dB    -20.0 dB   voice
+$ ./band_first song.wav better.wav D
+D Hz: the held band has a setting that is out of its range

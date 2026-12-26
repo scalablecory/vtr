@@ -7,9 +7,10 @@ formula, runs the example on it, and measures what it wrote with code that is no
         example_wav.show('./filter_hum talk.wav clean.wav 50')
         print(example_wav.level('clean.wav', 440))  # in dB, of the first channel
 
-In a line for `show`, `./NAME` is the example.
+In a line for `show`, `./NAME` is the example. `folder` and `show` serve any other file too.
 
-Users: libraries/media/{audio-meter,signal-filter,signal-resample}/examples."""
+Users: libraries/media/{audio-dynamics,audio-meter,signal-envelope,signal-filter,signal-resample},
+libraries/core/core and libraries/formats/json, each in examples/."""
 import array
 import contextlib
 import math

@@ -29,7 +29,7 @@ vtr_fuzz(NAME json_bind_fuzz SOURCES fuzz/bind_fuzz.cpp DEPS json
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/bind_corpus)
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
 vtr_example(NAME json_first SOURCES examples/json_first.cpp DEPS json
-  OUTPUT examples/json_first.out)
+  OUTPUT examples/json_first.out DRIVER examples/json_first.py)
 vtr_example(NAME json_names SOURCES examples/json_names.cpp DEPS json
   OUTPUT examples/json_names.out)
 vtr_example(NAME json_backup SOURCES examples/json_backup.cpp DEPS json

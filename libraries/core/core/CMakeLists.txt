@@ -33,7 +33,7 @@ if(TARGET core_bytes_test AND NOT VTR_FREESTANDING)
 endif()
 vtr_benchmark(NAME core_bench SOURCES benchmarks/core_bench.cpp DEPS core)
 vtr_example(NAME core_example SOURCES examples/core_example.cpp DEPS core
-  OUTPUT examples/core_example.out FOOTPRINT core)
+  OUTPUT examples/core_example.out DRIVER examples/core_example.py FOOTPRINT core)
 vtr_example(NAME core_codes SOURCES examples/core_codes.cpp examples/png_size.hpp DEPS core
   OUTPUT examples/core_codes.out)
 vtr_example(NAME core_sessions SOURCES examples/core_sessions.cpp DEPS core

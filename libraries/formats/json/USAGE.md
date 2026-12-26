@@ -29,13 +29,17 @@ faster. What you do not get here:
 
 ## A first program
 
+A server reads its settings from a file that somebody writes by hand.
+
 <!-- example: examples/json_first.cpp -->
 ```cpp
-// Reads a server's settings, and says what is wrong with those that it cannot use.
+// Reads a server's settings from a file, and says what is wrong with those that it cannot
+// use: json_first server.json
 #include <cstdint>
+#include <fstream>
+#include <iterator>
 #include <print>
 #include <string>
-#include <string_view>
 #include <vtr/json/json.hpp>
 
 namespace json = vtr::json;
@@ -49,39 +53,49 @@ struct settings {
       json::members(json::or_default(&settings::workers), json::refuse_unknown);
 };
 
-void start(std::string_view text) {
-  if (const auto wanted = json::read<settings>(text))
-    std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
-  else
-    std::println("settings:{}", json::explain(text, wanted.error()));
-}
+int main(int argc, char** argv) {
+  const char* name = argc > 1 ? argv[1] : "server.json";
+  std::ifstream file(name, std::ios::binary);
+  if (!file) {
+    std::println("{}: cannot be opened", name);
+    return 1;
+  }
+  const std::string text(std::istreambuf_iterator<char>(file), {});
 
-int main() {
-  start(R"({"host": "example.org", "port": 8080})");
-  start(R"({"port": 443, "workers": 16, "host": "caf\u00e9.example"})");
-  start(R"({"host": "example.org", "port": 80800})");
-  start(R"({"host": "example.org", "port": "8080"})");
-  start(R"({"host": "example.org", "prot": 8080})");
-  start(R"({"host": "example.org"})");
+  const auto wanted = json::read<settings>(text);
+  if (!wanted) {
+    std::println("{}:{}", name, json::explain(text, wanted.error()));
+    return 1;
+  }
+  std::println("{}, port {}, {} workers", wanted->host, wanted->port, wanted->workers);
 }
 ```
 
 <!-- output: examples/json_first.out -->
 ```text
-example.org, port 8080, 4 workers
-café.example, port 443, 16 workers
-settings:1:33: number out of range (/port)
-  {"host": "example.org", "port": 80800}
-                                  ^
-settings:1:33: value of the wrong type (/port)
-  {"host": "example.org", "port": "8080"}
-                                  ^
-settings:1:25: unknown member (/prot)
-  {"host": "example.org", "prot": 8080}
-                          ^
-settings:1:23: required member missing (/port)
-  {"host": "example.org"}
-                        ^
+$ cat server.json
+{
+  "host": "caf\u00e9.example",
+  "port": 8080
+}
+$ ./json_first server.json
+café.example, port 8080, 4 workers
+$ ./json_first large.json
+large.json:3:11: number out of range (/port)
+    "port": 80800
+            ^
+$ ./json_first quotes.json
+quotes.json:3:11: value of the wrong type (/port)
+    "port": "8080"
+            ^
+$ ./json_first typo.json
+typo.json:3:3: unknown member (/prot)
+    "prot": 8080
+    ^
+$ ./json_first short.json
+short.json:3:1: required member missing (/port)
+  }
+  ^
 ```
 
 `json::members()` takes the names from the struct: `host`, `port`, `workers`. The struct's

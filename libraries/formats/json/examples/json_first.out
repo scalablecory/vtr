@@ -1,14 +1,23 @@
-example.org, port 8080, 4 workers
-café.example, port 443, 16 workers
-settings:1:33: number out of range (/port)
-  {"host": "example.org", "port": 80800}
-                                  ^
-settings:1:33: value of the wrong type (/port)
-  {"host": "example.org", "port": "8080"}
-                                  ^
-settings:1:25: unknown member (/prot)
-  {"host": "example.org", "prot": 8080}
-                          ^
-settings:1:23: required member missing (/port)
-  {"host": "example.org"}
-                        ^
+$ cat server.json
+{
+  "host": "caf\u00e9.example",
+  "port": 8080
+}
+$ ./json_first server.json
+café.example, port 8080, 4 workers
+$ ./json_first large.json
+large.json:3:11: number out of range (/port)
+    "port": 80800
+            ^
+$ ./json_first quotes.json
+quotes.json:3:11: value of the wrong type (/port)
+    "port": "8080"
+            ^
+$ ./json_first typo.json
+typo.json:3:3: unknown member (/prot)
+    "prot": 8080
+    ^
+$ ./json_first short.json
+short.json:3:1: required member missing (/port)
+  }
+  ^

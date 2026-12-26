@@ -11,50 +11,75 @@ loop](examples/envelope_picture.svg)
 
 ## A first program
 
-A level meter's needle. It jumps up with the sound and sinks back slowly.
+A level meter for a recording of yours. Its needle jumps up with the sound and sinks back
+slowly.
 
 <!-- example: examples/envelope_first.cpp -->
 ```cpp
-// A level meter's needle: it jumps up with the sound and sinks back slowly.
-#include <cmath>
+// A level meter for a recording: envelope_first drum.wav
+// Its needle jumps up with the sound and sinks back slowly.
 #include <cstdio>
+#include <span>
 #include <vtr/signal_envelope/follower.hpp>
+#include <vtr/wav/file.hpp>
 
-int main() {
-  const double rate = 8000; // samples a second
-  vtr::signal_envelope::follower needle(rate, {.rise_seconds = 0.005, .fall_seconds = 0.15});
-  for (int i = 1; i <= 5600; ++i) {
-    const bool playing = i > 800 && i <= 2400;
-    needle.follow(playing ? std::sin(0.4 * i) : 0);
-    if (i % 400 == 0) // twenty times a second
-      std::printf("%4.2f s |%.*s\n", i / rate, int(40 * needle.level()),
-                  "########################################");
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    std::puts("usage: envelope_first FILE.wav");
+    return 1;
+  }
+  auto file = vtr::wav::open(argv[1]);
+  if (!file) {
+    std::printf("%s: %s\n", argv[1], describe(file.error()));
+    return 1;
+  }
+
+  const unsigned channels = file->channels();
+  const auto twentieth = static_cast<unsigned>(file->rate() / 20); // of a second, in frames
+  vtr::signal_envelope::follower needle(file->rate(),
+                                        {.rise_seconds = 0.005, .fall_seconds = 0.15});
+  unsigned long long frames = 0;
+  const auto end = file->each_block([&](std::span<const float> block) {
+    for (; !block.empty(); block = block.subspan(channels)) {
+      needle.follow(block.first(channels), channels); // the louder of left and right counts
+      if (++frames % twentieth == 0)
+        std::printf("%5.2f s |%.*s\n", double(frames) / file->rate(), int(40 * needle.level()),
+                    "########################################");
+    }
+  });
+  if (!end) {
+    std::printf("only the beginning could be read: %s\n", describe(end.error()));
+    return 1;
   }
 }
 ```
 
 <!-- output: examples/envelope_first.out -->
 ```text
-0.05 s |
-0.10 s |
-0.15 s |####################################
-0.20 s |#####################################
-0.25 s |#####################################
-0.30 s |#####################################
-0.35 s |##########################
-0.40 s |###################
-0.45 s |#############
-0.50 s |#########
-0.55 s |#######
-0.60 s |#####
-0.65 s |###
-0.70 s |##
+$ ./envelope_first drum.wav
+ 0.05 s |
+ 0.10 s |
+ 0.15 s |#################
+ 0.20 s |############
+ 0.25 s |#########
+ 0.30 s |######
+ 0.35 s |####
+ 0.40 s |###
+ 0.45 s |##
+ 0.50 s |#
+ 0.55 s |#########
+ 0.60 s |#######
+ 0.65 s |#####
+ 0.70 s |###
+ 0.75 s |##
+ 0.80 s |#
 ```
 
-A time says how long the needle takes for 63 percent of the way; after three such times it
-is 95 percent there. `level()` is the size of a sample, 1 for full scale. The needle is
-three numbers that you set and two that it keeps: a call allocates nothing, throws nothing
-and never waits. Link `vtr::signal-envelope`.
+Two blows of a drum, the second one softer. A time says how long the needle takes for 63
+percent of the way; after three such times it is 95 percent there. `level()` is the size
+of a sample, 1 for full scale. The needle is three numbers that you set and two that it
+keeps: a call allocates nothing, throws nothing and never waits. Link
+`vtr::signal-envelope`, and `vtr::wav` for the file.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The guide's first program is a level meter for a recording of the reader's.
 - `follower` in `follower.hpp`: a needle with its own times for up and down, a hold, blocks
   of several channels and a level in decibels (decision 0247 item 10). The hazard "the input
   is power" is now "two levels of one sound".

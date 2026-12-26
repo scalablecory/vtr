@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Runs core_example (the command given) on a whole picture, on half of one, and on what is
+none."""
+import pathlib
+import struct
+import sys
+import zlib
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[4] / 'tools' / 'usage'))
+from example_wav import folder, show  # noqa: E402
+
+
+def png(width, height):
+    """A white picture, as any program can open it."""
+    def chunk(kind, data):
+        return (struct.pack('>I', len(data)) + kind + data +
+                struct.pack('>I', zlib.crc32(kind + data)))
+    row = b'\0' + b'\xff' * ((width + 7) // 8)
+    return (b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', width, height, 1, 0, 0,
+                                                              0, 0)) +
+            chunk(b'IDAT', zlib.compress(row * height)) + chunk(b'IEND', b''))
+
+
+with folder():
+    pathlib.Path('cat.png').write_bytes(png(4032, 3024))
+    pathlib.Path('half.png').write_bytes(png(4032, 3024)[:20])
+    pathlib.Path('notes.txt').write_text('Milk, eggs, and a birthday present for Ada.\n')
+    show('./core_example cat.png notes.txt half.png cta.png')

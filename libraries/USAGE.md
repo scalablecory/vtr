@@ -92,7 +92,7 @@ For a program without an operating system, start from a
 ### media
 
 - [audio](media/audio/USAGE.md): make a recording better, or a sound that is playing. **shippable**
-- [audio-dynamics](media/audio-dynamics/USAGE.md): hold the boom, keep the bass. **informed demo**
+- [audio-dynamics](media/audio-dynamics/USAGE.md): turn down the one note that booms. **informed demo**
 - [audio-effect](media/audio-effect/USAGE.md): an effect with knobs, turned while it plays. **informed demo**
 - [audio-meter](media/audio-meter/USAGE.md): how loud a recording is, and what is wrong with it. **shippable**
 - [audio-process](media/audio-process/USAGE.md): put a sound through an effect. **informed demo**
