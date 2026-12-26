@@ -92,7 +92,7 @@ TEST_CASE("contour: samples as the reference of 100 digits has them, at every ra
 TEST_CASE("contour: every place of both knobs has stable filters, 1000 Hz as loud as it was") {
   for (const double rate : rates)
     for (int bass = 0; bass <= 400; ++bass)
-      for (const double treble : {0.0, 0.0009, 0.001, 0.3, 1.0}) {
+      for (const double treble : {0.0, 1e-300, 0.001, 0.3, 1.0}) {
         const auto made = prepare(rate, {bass / 400.0, treble});
         REQUIRE(made);
         for (const section& one : *made)
@@ -122,12 +122,10 @@ TEST_CASE("contour: a knob beyond its end stands there, and what is no number is
 TEST_CASE("contour: at 0 a knob changes nothing at all") {
   for (const double rate : rates) {
     CHECK(*prepare(rate, {0, 0}) == std::array<section, 3>{});
-    // And a hair above 0 it is no step: a barely turned treble knob is a large resistance, which
-    // reaches down to the lowest notes with a hundredth of a decibel.
+    // And a hair above 0 it is no step.
     for (double hz = 5; hz < rate / 2; hz *= 1.3) {
       CHECK(std::fabs(db(*prepare(rate, {1e-5, 0}), rate, hz)) < 1e-3);
-      const auto with = prepare(rate, {0.6, 0.0011}), without = prepare(rate, {0.6, 0});
-      CHECK(std::fabs(db(*with, rate, hz) - db(*without, rate, hz)) < 0.015);
+      CHECK(std::fabs(db(*prepare(rate, {0, 1e-5}), rate, hz)) < 1e-3);
     }
   }
 }
@@ -161,19 +159,60 @@ TEST_CASE("contour: a knob that turns up gives more, evenly, and never a notch")
     at_before = at;
   }
 }
-TEST_CASE("contour: the treble is the patent's: a rise that bends down again at the very top") {
-  const auto rise = [](double rate, double treble, double hz) {
-    return db(*prepare(rate, {0, treble}), rate, hz);
+TEST_CASE("contour: the treble gets as high as the bass, at every rate") {
+  const auto top_of = [](double rate, controls knobs, double from, double to) {
+    const auto made = prepare(rate, knobs);
+    point top{0, 0, 0};
+    for (double hz = from; hz < to; hz *= 1.002)
+      if (const double level = db(*made, rate, hz); level > top.db)
+        top = {0, hz, level};
+    return top;
   };
-  CHECK(std::fabs(rise(192000, 1, 17000) - 4.4) < 0.1);
-  CHECK(rise(192000, 1, 17000) > rise(192000, 1, 40000) + 0.5);
-  CHECK(rise(48000, 1, 14000) > 4 && rise(48000, 1, 14000) > rise(48000, 1, 20000) + 1);
-  double before = 0;
-  for (int turn = 1; turn <= 50; ++turn) {
-    const double now = rise(48000, turn / 50.0, 12000);
-    CHECK(now > before);
-    before = now;
+  const double bass = top_of(48000, {.bass = 1}, 10, 100).db;
+  for (const double rate : rates) {
+    const point top = top_of(rate, {0, 1}, 1100, rate / 2);
+    CHECK(std::fabs(top.db - bass) < 0.05);
+    CHECK(std::fabs(top.hz / std::min(17000.0, 0.4 * rate) - 1) < 0.005);
+    // Equal turns give equal steps of the top, from the very first on, and it goes up in pitch.
+    point before{0, 0, 0};
+    for (int turn = 1; turn <= 50; ++turn) {
+      const point now = top_of(rate, {0, turn / 50.0}, 1100, rate / 2);
+      CHECK(std::fabs(now.db - before.db - bass / 50) < 0.01);
+      CHECK(now.hz >= before.hz);
+      before = now;
+    }
   }
+  // What a listener gets of it, against 1000 Hz, as the README says.
+  constexpr point heard[]{{0, 5000, 3.1}, {0, 8000, 6.2}, {0, 10000, 8.4}, {0, 12000, 10.5}};
+  for (const point& at : heard) {
+    CHECK(std::fabs(db(*prepare(44100, {0, 1}), 44100, at.hz) - at.db) < 0.1);
+    CHECK(std::fabs(db(*prepare(192000, {0, 1}), 192000, at.hz) - at.db) < 1);
+  }
+}
+TEST_CASE("contour: a treble knob that turns up gives more at each pitch") {
+  for (const double rate : {44100.0, 48000.0, 96000.0, 192000.0})
+    for (double hz = 1100; hz < 20000; hz *= 1.05) {
+      double before = 0;
+      for (int turn = 1; turn <= 50; ++turn) {
+        const double now = db(*prepare(rate, {0, turn / 50.0}), rate, hz);
+        CHECK(now > before - 0.01);
+        before = now;
+      }
+    }
+}
+TEST_CASE("contour: the treble leaves the bass on its curve") {
+  double worst = 0;
+  for (const double rate : rates)
+    for (const double bass : {0.05, 0.2, 0.4, 0.6, 0.8, 1.0}) {
+      const auto alone = prepare(rate, {bass, 0});
+      for (const double treble : {0.001, 0.25, 0.5, 0.75, 1.0}) {
+        const auto both = prepare(rate, {bass, treble});
+        for (double hz = 5; hz < 640; hz *= 1.2)
+          worst = std::max(worst, std::fabs(db(*both, rate, hz) - db(*alone, rate, hz)));
+      }
+    }
+  std::printf("the treble moves the bass by %.2f dB at most\n", worst);
+  CHECK(worst < 0.2);
 }
 TEST_CASE("contour: repeated default preparation and silence are deterministic") {
   auto co = prepare(48000);

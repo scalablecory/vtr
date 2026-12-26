@@ -6,8 +6,8 @@ top slides down to deeper notes as it grows, and the voices come out as loud as 
 in.
 
 ![How much louder Contour makes each pitch: five places of its bass knob, whose top moves
-from 68 Hz down to 23 Hz as it rises to 15 dB, and its treble knob, which adds 4 dB at
-the very top](examples/contour_picture.svg)
+from 68 Hz down to 23 Hz as it rises to 15 dB, and its treble knob, which rises as
+high at the other end](examples/contour_picture.svg)
 
 The idea is Paul G. Berg's. It was sold as SmartVektor, in the ZO, a small headphone
 amplifier of his company DigiZoid with one knob for it. Contour is inspired by that
@@ -176,8 +176,10 @@ bass    20 Hz  30 Hz  60 Hz 120 Hz 200 Hz 400 Hz  1 kHz 10 kHz   room
   voices, and 60 Hz 1.4 ms. It is what the circuit does to them, and part of how it
   sounds.
 
-`treble` is the second knob, from 0 to 1. At 0 it is not there at all; at 1 it adds 4 dB
-around 14000 Hz. The amplifier that was measured has no such knob; its patent does.
+`treble` is the second knob, from 0 to 1. At 0 it is not there at all. At 1 it is as
+strong as the bass: 15 dB at 17,000 Hz, where many people hear little, 8 dB at 10,000 Hz
+and 3 dB at 5000 Hz. Try 0.3 first, which adds 4.5 dB around 9000 Hz. Its strength is our
+own choice; the amplifier that was measured has no such knob. `room` counts it too.
 
 A chain's `set_strength` is something else: it mixes the plain sound in. Half the strength
 of `red` is not `orange`, since its hill gets lower without sliding back up. To have less
@@ -260,8 +262,8 @@ A knob that is turned too far stands at its stop, as a real one does. A sample t
 number becomes silence, and `process` counts it.
 
 If it crackles, the room is missing. A steady tone needs `room` at most. A sound made to
-be the worst one can need 5 dB more; of two loud songs, the one that went highest over
-full scale did so by 12.7 dB with `red`, whose room is 14.9 dB.
+be the worst one can need 5 dB more, or 9 with both knobs at 1; of two loud songs, the one
+that went highest over full scale did so by 12.7 dB with `red`, whose room is 14.9 dB.
 
 ## Testing your program
 

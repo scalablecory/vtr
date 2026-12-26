@@ -211,11 +211,14 @@ The order is the close-out's ("Limitations and recommended order of further work
         The owner starts each playback, or allows it for that session.
   - [ ] The treble knob's reference is the owner's ZO FS (2026-12-26: "that review is for
         the ZO2. i also have a ZO FS."). By its guide it has separate bass and treble
-        settings; the ZO2 2.3 has no treble control. Until it is measured, Contour's
-        treble is the strongest curve of the patent's Figure 15: 4.4 dB, near 17 kHz.
-        Measure its treble steps with the bass off, then with the bass up, at 44.1 kHz or
-        more, and fit the treble path as the bass was fitted. Not known: whether the "ZO3"
-        that the owner called sterile is this unit.
+        settings; the ZO2 2.3 has no treble control. Until it is measured, the shape of
+        Contour's treble is our own (decision 0260 item 4). Measure the unit's treble
+        steps with the bass off, then with the bass up, at 44.1 kHz or more, and fit the
+        treble as the bass was fitted. Not known: whether the "ZO3" that the owner called
+        sterile is this unit.
+    - [x] As high as the bass: a treble of 1 has its top at 14.9 dB, near 17 kHz, and
+          leaves the bass on its curve (`contour_test`). The owner (2026-12-26): "set the
+          same peak limit for treble as bass."
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
       Open: hardware curve calibration, measured precision costs and the owner's sound
       choice. General profile and graph acceptance stay open.

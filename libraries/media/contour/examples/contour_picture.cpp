@@ -47,6 +47,6 @@ int main() {
             "<text x=\"226\" y=\"58\" fill=\"#c4500f\">orange</text>\n"
             "<text x=\"278\" y=\"58\" fill=\"#8a6800\">yellow</text>\n"
             "<text x=\"330\" y=\"58\">and 0.4 and 0.2 below them</text>\n"
-            "<text x=\"428\" y=\"150\" fill=\"#1b62b3\">the treble knob at 1</text></g>\n"
+            "<text x=\"385\" y=\"110\" fill=\"#1b62b3\">the treble knob at 1</text></g>\n"
             "</svg>");
 }

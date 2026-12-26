@@ -4,8 +4,9 @@
 nothing but Python.
 
 It shares with the library only the parts and the meaning of the knobs. The response is put
-together from the circuit's impedances as one fraction, transformed bilinearly as a whole and
-run as one long recurrence, where the library factors it into three sections by hand.
+together from the circuit's impedances, and for the treble from a band that is added, as one
+fraction, transformed bilinearly as a whole and run as one long recurrence, where the library
+factors it into three sections by hand.
 """
 
 import sys
@@ -14,7 +15,9 @@ from decimal import Decimal, getcontext
 getcontext().prec = 100
 R1, R3, R4, R7, R10 = 20000, 1600, 36000, 100, 510
 C1, C3, C5 = Decimal("1.5e-6"), Decimal("330e-9"), Decimal("620e-9")
-R6, C4, C6, LEAST_TREBLE = 18000, Decimal("1e-9"), Decimal("3e-9"), 15000
+# The treble's hill: its pitches in hertz, its height in decibels, and its width.
+TREBLE_FROM, TREBLE_TO, TREBLE_DB = Decimal(7000), Decimal(17000), Decimal("15.1")
+TREBLE_WIDTH, TREBLE_MOST_OF_RATE = Decimal("0.62"), Decimal("0.4")
 RATES = (10000.0, 11111.25, 44100.0, 48000.0, 96000.0, 192000.0)
 KNOBS = ((0.1, 0.0), (0.6, 0.0), (1.0, 0.0), (0.0, 1.0), (0.05, 0.25), (0.8, 0.5))
 FRAMES, KEPT = 6000, 8  # each case keeps its first and its last samples
@@ -87,7 +90,23 @@ def beside(a, b):
     return (a.inverse() + b.inverse()).inverse()
 
 
-def circuit(step, treble):
+def tangent_pitch(hz, rate):
+    """The pitch in radians a second that the bilinear transform puts at `hz`."""
+    sine, cosine = sine_and_cosine(pi() * hz / rate / 2)  # the half, to stay below 1
+    return 2 * rate * 2 * sine * cosine / (cosine**2 - sine**2)
+
+
+def treble_hill(knob, rate):
+    """A band that is added to the plain sound: height - 1 times a band-pass of the second order."""
+    pitch = TREBLE_FROM * (TREBLE_TO / TREBLE_FROM) ** knob
+    height = Decimal(10) ** (TREBLE_DB * knob / 20)
+    top = tangent_pitch(min(pitch, TREBLE_MOST_OF_RATE * rate), rate)
+    wide = TREBLE_WIDTH / (2 * pi() * pitch)
+    band = Fraction([0, wide], [1, wide, 1 / top**2])
+    return number(1) + number(height - 1) * band
+
+
+def circuit(step):
     """From the input to the amplifier's output, by the impedances, the inversion undone."""
     s = Fraction([0, 1])
 
@@ -99,29 +118,22 @@ def circuit(step, treble):
     after = beside(number(R10 + step * Decimal(10000) / 32), at_input)
     entered = after * (source + after).inverse()
     back = capacitor(C3) + number(R3)
-    share = number(1)
-    if treble:
-        rt = LEAST_TREBLE / treble
-        back = capacitor(C3) + beside(number(R3), capacitor(C6 * treble))
-        share = (number(rt) + capacitor(C4)) * (number(R6 + rt) + capacitor(C4)).inverse()
-    feedback = number(1 / Decimal(R4)) + share * back.inverse()
+    feedback = number(1 / Decimal(R4)) + back.inverse()
     return entered * at_input.inverse() * feedback.inverse()
 
 
 def wanted(rate, bass, treble):
     """The whole response as a fraction, 1 kHz as loud as it was."""
-    sine, cosine = sine_and_cosine(pi() * 1000 / Decimal(rate))
-    middle = 2 * Decimal(rate) * sine / cosine
-    bass, treble, plain_below = Decimal(bass), Decimal(treble), Decimal(0.2)
+    rate, bass, treble, plain_below = (Decimal(x) for x in (rate, bass, treble, 0.2))
+    middle = tangent_pitch(1000, rate)
     whole = number(1)
     if bass:
-        whole = circuit(Decimal(32) ** max(bass, plain_below), 0)
+        whole = circuit(Decimal(32) ** max(bass, plain_below))
         if bass < plain_below:
             wet = bass / plain_below
             whole = whole * number(wet / whole.size(middle)) + number(1 - wet)
     if treble:
-        # What the treble path adds does not depend on the bass resistance.
-        whole = whole * circuit(8, treble) * circuit(8, 0).inverse()
+        whole = whole * treble_hill(treble, rate)
     return whole * number(1 / whole.size(middle))
 
 

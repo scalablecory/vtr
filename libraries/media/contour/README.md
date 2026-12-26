@@ -47,9 +47,25 @@ the unit was measured. Below 0.2 the plain sound is mixed in, until at 0 it is a
 
 The measured curves fix ratios and products of the parts, not the parts: the ones here are
 standard values near the best fit (`research/projects/smartvektor/zo_fit.py`), and no
-statement about what the unit has inside. The treble path is the patent's Figure 15 with
-its strongest rise at 1; the unit has no treble knob to compare it with. With the treble
-up, the bass is 0.2 to 0.25 dB lower against 1 kHz, since both share one feedback.
+statement about what the unit has inside.
+
+### The treble
+
+The unit has no treble knob. The hill here is of our own design, as high as the bass at
+its strongest, where the patent's Figure 15 ends at 4.4 dB; from that figure it has the
+top that goes from 7 to 17 kHz as the knob turns. It is one section of its own, so the
+bass keeps its curve: with the treble at 1 it is 0.2 dB lower against 1 kHz at most.
+Equal turns raise the top by equal steps, 1.5 dB for each tenth.
+
+The top of the strongest setting is at the edge of what people hear. Against 1 kHz it
+gives, with the bass at 0:
+
+| rate | 5 kHz | 8 kHz | 10 kHz | 12 kHz | 17 kHz |
+|---|---|---|---|---|---|
+| 44.1 kHz | 3.1 | 6.2 | 8.4 | 10.5 | 14.9 dB |
+| 48 kHz | 3.1 | 6.3 | 8.4 | 10.6 | 14.9 dB |
+| 96 kHz | 3.2 | 6.6 | 8.9 | 11.2 | 14.9 dB |
+| 192 kHz | 3.2 | 6.7 | 9.0 | 11.4 | 14.9 dB |
 
 ### What the patent says of time and gain
 
@@ -86,21 +102,22 @@ has the channel, the group and the cause.
 
 - A rate of 10000 to 192000 frames a second, fractions allowed; three sections, always. No
   coroutine frames.
-- `bass` gives up to 14.9 dB, at 23 Hz; `treble` up to 4.4 dB, at 17 kHz, or less where
-  the rate has no room for that pitch (4.3 dB at 14 kHz, at 48000). A knob beyond 0 or 1
-  stands at its end.
-- A treble below 0.001 is 0: a hundredth of a decibel.
-- `room` is for steady tones: 8.6 dB for `yellow`, 12.0 for `orange`, 14.9 for `red`. The
-  worst signal that can be constructed needs 13.8, 16.8 and 19.4 dB.
+- `bass` gives up to 14.9 dB, at 23 Hz; `treble` as much, at 17 kHz. Below 42,500 frames
+  a second the treble's top stands at 0.4 of the rate, as high as ever. A knob beyond 0 or
+  1 stands at its end.
+- `room` is for steady tones: 8.6 dB for `yellow`, 12.0 for `orange`, 14.9 for `red`, and
+  14.9 for the treble alone at 1. The worst signal that can be constructed needs 13.8,
+  16.8 and 19.4 dB, and 17.2 for the treble. With both knobs at 1, `room` is 14.7 dB and
+  the worst signal needs 23.4.
 - Further sections of your own are appended by the caller; `audio-process` sets no limit.
 - IEEE rounding to nearest and gradual underflow are assumed.
 
 ## Known hazards
 
-- **A boosted bass can exceed full scale.** Nothing is cut or turned down here; put a gain
-  of `-room(...)` before the enhancer. Two loud songs, whose own peaks were at -0.2 and
-  -0.3 dB, went over by 8.0 and 7.6 dB with `yellow`, 10.7 and 10.3 dB with `orange`, and
-  12.7 and 12.2 dB with `red`.
+- **A boosted bass can exceed full scale**, and so can a boosted treble. Nothing is cut or
+  turned down here; put a gain of `-room(...)` before the enhancer. Two loud songs, whose
+  own peaks were at -0.2 and -0.3 dB, went over by 8.0 and 7.6 dB with `yellow`, 10.7 and
+  10.3 dB with `orange`, and 12.7 and 12.2 dB with `red`.
 - **`strength` is not the bass knob.** A chain's `set_strength` mixes the plain sound in;
   the hill gets lower and stays where it stands.
 
@@ -112,12 +129,13 @@ and file I/O.
 
 ## Verification
 
-`contour_test` (10 cases) compares the filters at four rates with the measured points of
+`contour_test` (12 cases) compares the filters at four rates with the measured points of
 the steps 2 to 32 (0.16 dB apart at most), and their samples with a reference of 100
 digits made from the circuit's impedances
 (`research/projects/smartvektor/contour_reference.py`); both knobs at 401 and 5 places at
-seven rates have stable filters, and more of a knob is more at each pitch.
-`contour_enhancer_test` (10 cases) measures the enhancer in a chain: the three settings,
+seven rates have stable filters, and more of a knob is more at each pitch. The treble gets
+as high as the bass, in even steps, and leaves the bass on its curve.
+`contour_enhancer_test` (11 cases) measures the enhancer in a chain: the three settings,
 `room`, both knobs turned through 0 and 0.2 without a click, and what the guide says of an
 ordinary boost and of time. `contour_dynamics_test` checks the dynamic path against a
 long-double full-chain oracle, with moving-window, alias and allocation tests. The

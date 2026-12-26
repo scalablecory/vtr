@@ -12,15 +12,16 @@ run on a real computer, and nobody has listened to it. Its tests run in the engi
 | knob | from | to | at first |
 |---|---|---|---|
 | bass: 0.6 is yellow, 0.8 orange, 1 red | 0 | 1 | 0.6 |
-| treble | 0 | 1 | 0 |
+| treble: at 1 as strong as the bass at 1 | 0 | 1 | 0 |
 | strength, as every effect has it | 0 | 1 | 1 |
 
 It delays nothing, takes up to 8 channels at 10,000 to 192,000 frames a second, and treats
 the bass channel of 5.1 as the others. More channels pass unchanged. It has no limiter.
 It turns all of the sound down first, by as much as the loudest pitch goes up (8.6 dB at
-yellow, 12 at orange, 14.9 at red), so the deep bass of music at full scale comes out
-about as loud as it came in and the voices softer. Music that is loud at many deep pitches
-at once can still go over full scale, by up to about 5 dB; then Windows' own limiter works
+yellow, 12 at orange, 14.9 at red, and 14.9 with the treble at 1), so the deep bass of
+music at full scale comes out about as loud as it came in and the voices softer. Music
+that is loud at many of the raised pitches at once can still go over full scale, by up to
+about 5 dB, or 9 with both knobs at 1; then Windows' own limiter works
 (decision 0254 item 10). While a knob moves, the sound can be a little over it too.
 
 ## For listeners
@@ -61,7 +62,7 @@ bass gets softer for it, so turn up the volume.
    | you type | it does |
    |---|---|
    | `contour bass 0.8` | more bass than at first; 1 is all there is, and 0 adds none |
-   | `contour treble 0.5` | brighter; 0 leaves the treble as it came |
+   | `contour treble 0.3` | brighter; 1 is much brighter, and 0 leaves the treble as it came |
    | `contour strength 0.5` | mixes the sound as it came with Contour's |
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 

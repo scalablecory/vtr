@@ -44,9 +44,10 @@ band = 3000, 1.0, -2
 ```
 
 `bass` and `treble` are the two knobs of the library, from 0 to 1. A `bass` of 0.6 is
-yellow, 0.8 orange and 1 red; 0 adds nothing. `room = on` turns the music down by as much
-as the loudest pitch goes up, which is 8.6 dB for yellow, 12 for orange and 14.9 for red,
-so that loud music does not crackle; `off`, as without the key, leaves that to you.
+yellow, 0.8 orange and 1 red; 0 adds nothing. A `treble` of 1 is as strong as a `bass` of
+1. `room = on` turns the music down by as much as the loudest pitch goes up, which is
+8.6 dB for yellow, 12 for orange, 14.9 for red and 14.9 for a treble of 1, so that loud
+music does not crackle; `off`, as without the key, leaves that to you.
 [default.conf](default.conf) is yellow with room. `strength` mixes the sound as it came
 with the one of Contour: 0 is the sound as it came, bit for bit, and 1 is Contour alone.
 Each repeated `band` is an additional peaking EQ specified as frequency Hz, Q and dB;

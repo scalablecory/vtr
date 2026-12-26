@@ -12,6 +12,12 @@
 //   top     none   +2.2    +5.1    +8.6    +12.0   +14.9 dB
 //   at             68      50      38      29      23 Hz
 //
+// The treble is another hill, up to as high: even in decibels, its top from 7 to 17 kHz.
+//
+//   treble  0      0.2     0.4     0.6     0.8     1
+//   top     none   +3.0    +6.0    +8.9    +11.9   +14.9 dB
+//   at             8.4     10.0    11.9    14.2    17 kHz
+//
 // A chain's `set_strength` is another thing: it mixes the plain sound in, and the hill then gets
 // lower where it stands, without sliding back up.
 #pragma once
@@ -34,7 +40,7 @@ class running_enhancer;
 // its stop, as a real one does. One that is no number is refused.
 struct enhancer {
   double bass = 0.6;
-  double treble = 0; // up to 4.4 dB, the most at about 16 kHz; at 0 it changes nothing
+  double treble = 0; // at 0 it changes nothing
 
   friend constexpr bool operator==(const enhancer&, const enhancer&) = default;
   [[nodiscard]] constexpr const char* name() const noexcept { return "contour enhancer"; }
@@ -48,21 +54,24 @@ inline constexpr enhancer yellow{.bass = 0.6}, orange{.bass = 0.8}, red{.bass = 
 
 // How much louder than before the loudest pitch comes out, in decibels, 0 or more: turned down
 // by that much before the enhancer, no steady tone goes over full scale. Music seldom needs all
-// of it, and a sound made for the purpose can need 5 dB more. A knob that is no number gives 0.
+// of it, and a sound made for the purpose can need 5 dB more, or 9 with both knobs at 1. A knob
+// that is no number gives 0.
 inline audio::decibels room(const enhancer& how) noexcept {
-  if (how.bass != how.bass) // with such a treble, `make` finds no filters
+  if (how.bass != how.bass || how.treble != how.treble)
     return audio::decibels(0);
-  const auto squared = [](double hz) { return 4 * fmath::pi * fmath::pi * hz * hz; };
-  const double middle = squared(detail::circuit::middle_hz);
   const auto analog =
-      detail::circuit::make(detail::circuit::at_the_stops({how.bass, how.treble}), middle);
+      detail::circuit::make(detail::circuit::at_the_stops({how.bass, how.treble}), 0);
   if (!analog)
     return audio::decibels(0);
+  const auto power = [&](double hz) {
+    const double pitch = detail::circuit::radians(hz, 0);
+    return analog->power_at(pitch * pitch);
+  };
   // Every hill is far wider than a step of 2 %.
-  double most = analog->power_at(middle);
+  double most = power(detail::circuit::middle_hz);
   const double before = most;
-  for (double hz = 5; hz < 96000; hz *= 1.02)
-    most = std::max(most, analog->power_at(squared(hz)));
+  for (double hz = 5; hz < 20000; hz *= 1.02)
+    most = std::max(most, power(hz));
   return audio::decibels::of(fmath::sqrt(most / before));
 }
 

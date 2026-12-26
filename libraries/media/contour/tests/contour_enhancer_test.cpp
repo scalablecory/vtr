@@ -116,14 +116,33 @@ TEST_CASE("enhancer: room is the top of the curve, and turned down by it no tone
         for (double hz = 5; hz < rate / 2; hz *= 1.01)
           top = std::max(top, db(*made, rate, hz));
         const double room = contour::room(how).value;
-        CHECK(top < room + 0.05);
-        if (bass >= 0.5)
-          CHECK(top > room - 0.05);
+        CHECK(near(top, room, 0.05));
       }
+  CHECK(near(contour::room({.bass = 0, .treble = 1}).value, 14.9, 0.05));
   auto loud = tone(48000, 23, 1, 3);
   audio::chain with{audio::mono(48000), audio::gain(-contour::room(contour::red)), contour::red};
   with.process(loud);
   CHECK(near(highest(std::span<const float>(loud).last(48000)), 1, 0.01));
+}
+TEST_CASE("enhancer: a treble that is turned while it plays makes no step") {
+  constexpr double rate = 48000;
+  auto sound = tone(rate, 60, 0.2, 4);
+  audio::chain runs{audio::mono(rate), contour::enhancer{.bass = 0}};
+  std::size_t at = 0;
+  // A deep tone does not hear the treble, but it would hear a click.
+  for (const double treble : {0.0, 1e-3, 0.5, 1.0, 0.0, 1.0, 0.0, 0.0}) {
+    CHECK(runs.set(contour::enhancer{.bass = 0, .treble = treble}));
+    runs.process(std::span(sound).subspan(at, 24000));
+    at += 24000;
+  }
+  double most = 0;
+  for (std::size_t i = 1; i < at; ++i)
+    most = std::max(most, std::fabs(static_cast<double>(sound[i]) - sound[i - 1]));
+  CHECK(most < 1.02 * 0.2 * 6.283185307179586 * 60 / rate);
+  // And a high one ends where the knob says.
+  for (const double hz : {10000.0, 17000.0})
+    CHECK(near(change_db(rate, hz, {.bass = 0, .treble = 1}),
+               db(*contour::prepare(rate, {0, 1}), rate, hz), 0.01));
 }
 TEST_CASE("enhancer: a knob turns while it plays without a step, through 0 and 0.2 too") {
   constexpr double rate = 48000;

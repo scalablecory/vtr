@@ -5,8 +5,10 @@
 - `enhancer`: Contour as one effect in a chain of `audio`, with two knobs from 0 to 1 and
   the middle as loud as it was. `bass` gives the frequency response that was measured on a
   ZO2 2.3, up to 14.9 dB at 23 Hz; `yellow`, `orange` and `red` are three places of it by
-  name (decision 0260). The library now depends on `audio`.
-- `room(enhancer)`: how much softer a sound has to be first, so that its bass has room.
+  name (decision 0260). `treble` rises as high, at 17 kHz, in even steps, and leaves the
+  bass on its curve. The library now depends on `audio`.
+- `room(enhancer)`: how much softer a sound has to be first, so that its bass and treble
+  have room.
 - Changed: `prepare` gives three sections, not four, and keeps 1 kHz as loud as it was; it
   came out 20 dB softer. The two `controls` are the enhancer's knobs: 0 leaves the sound
   as it is and 1 gives the most, for both. They were resistances, and `treble` worked
