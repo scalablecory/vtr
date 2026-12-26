@@ -11,45 +11,83 @@ it.
 It is worth it when several bytes decide together and what lies between them is long: line
 ends, escapes, boundaries, bodies with their length in front. When your text is in memory
 already, a plain function over a `std::string_view` is simpler. When each byte decides
-alone, so is a loop over the bytes.
+alone, so is a loop over the bytes. And for lines from a file or a terminal, take
+`std::getline` and `find`: that waits for whole lines, of any length, which a server with
+many connections cannot do.
 
 ## A first program
 
 A mail travels as lines that end with CR LF. A line with only a dot ends it, so a dot
-that begins any other line is sent twice. This one was cut in two bad places:
+that begins any other line is sent twice. This program prints a mail while it arrives, and
+stops where the mail ends. The parser, `mail_text.hpp`, comes [after
+it](#write-a-parser):
 
 <!-- example: examples/parse_first.cpp -->
 ```cpp
-// A mail as it came from the network, in three pieces. One cut is between CR and LF, the other
-// inside the five bytes that end the mail.
+// Prints a mail while it comes in on standard input, in whatever pieces it comes.
 #include "mail_text.hpp"
+#include <cerrno>
 #include <cstdio>
 #include <span>
-#include <string_view>
+#include <unistd.h>
+#include <vtr/parse/feeder.hpp>
 
 int main() {
-  constexpr std::string_view first = "Hello,\r", second = "\n..bashrc is back.\r\n.",
-                             third = "\r\n";
-  const std::span<const char> pieces[] = {first, second, third};
+  using vtr::parse::status;
+  const auto print = [](std::span<const char> text) {
+    std::fwrite(text.data(), 1, text.size(), stdout);
+    std::fflush(stdout); // so that you see each piece as it comes
+  };
 
-  auto print = [](std::span<const char> text) { std::fwrite(text.data(), 1, text.size(), stdout); };
-  if (vtr::parse::run(mail_text{}, pieces, print) != vtr::parse::status::done) {
-    std::puts("(the rest of the mail is missing)");
-    return 1;
+  vtr::parse::feeder<mail_text> mail;
+  status so_far = status::need_more;
+  while (so_far == status::need_more && !std::ferror(stdout)) {
+    char buffer[4096];
+    const auto got = read(STDIN_FILENO, buffer, sizeof buffer);
+    if (got < 0 && errno == EINTR) // a signal came first
+      continue;
+    if (got < 0)
+      return std::perror("the mail cannot be read"), 1;
+    if (got == 0)
+      return std::fputs("\n(the rest of the mail is missing)\n", stderr), 1;
+    std::span<const char> piece(buffer, static_cast<std::size_t>(got));
+    so_far = mail.feed(piece, print);
   }
+  if (std::ferror(stdout)) // a full disk, behind a > on the command line
+    return std::perror("the mail cannot be written"), 1;
+  if (so_far == status::failed)
+    return std::fputs("\n(a line of it does not end with CR LF)\n", stderr), 1;
 }
 ```
 
 <!-- output: examples/parse_first.out -->
 ```text
+$ (printf 'Hello,\r'; sleep 1; printf '\n..bashrc is back.\r\n.'; sleep 1; printf '\r\n') | ./parse_first
 Hello,
 .bashrc is back.
+$ printf 'Hello,\r\nthe key is' | ./parse_first
+Hello,
+the key is
+(the rest of the mail is missing)
+$ printf 'Hello,\n.\r\n' | ./parse_first
+Hello,
+(a line of it does not end with CR LF)
 ```
 
-`run` calls `print` with one part of the text after another. The parts of the mail's lines
-are views into the pieces; nothing was copied. The pieces may also be one
-`std::string_view`. `run` ends with the first message: what comes after this mail it does
-not read. For one message after another there is the `feeder` below. Link `vtr::parse`.
+The first mail comes in three pieces, a second apart, and is cut in two bad places: one
+between CR and LF, the other inside the five bytes that end the mail. The program has no
+line about either.
+
+To type one yourself, start `nc -l 127.0.0.1 2525 | ./parse_first`, and in another
+terminal `nc -C 127.0.0.1 2525`: with `-C` it ends your lines as a mail server wants them.
+Each line appears on the other side, until you send a dot alone.
+
+`feed` calls `print` with one part of the text after another. The parts of the mail's
+lines are views into `buffer`, or into the few bytes that the feeder kept from the read
+before. It says `done` when a mail has ended:
+[one mail after another](#read-into-the-same-buffer-again-and-again) needs a loop around
+it. For a text that is in memory already, in one piece or a list of them, there is
+`vtr::parse::run(mail_text{}, text, print)`. Link `vtr::parse`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
@@ -68,8 +106,8 @@ public:
 
   decision step(vtr::parse::cursor& text, auto& print) {
     if (at_line_start_ && text[0] == '.') {
-      if (!text.has(3)) // the end of the mail, or only of a dot?
-        return decision::need_more;
+      if (!text.has(2) || (text[1] == '\r' && !text.has(3)))
+        return decision::need_more; // the end of the mail, or a line with a dot in front?
       const bool last = text[1] == '\r' && text[2] == '\n';
       text.skip(last ? 3 : 1);
       at_line_start_ = last;
@@ -80,10 +118,12 @@ public:
       print(words);
       return decision::next;
     }
+    if (text[0] == '\n')
+      return decision::failed; // an LF alone
     if (!text.has(2))
       return decision::need_more;
-    if (text[0] != '\r' || text[1] != '\n')
-      return decision::failed; // a CR or an LF alone
+    if (text[1] != '\n')
+      return decision::failed; // a CR alone
     text.skip(2);
     print(std::string_view("\n"));
     at_line_start_ = true;
@@ -282,7 +322,9 @@ The loop matters too. A read can hold the end of one message and all of the next
 Whoever feeds once for each read leaves the second mail unanswered until more bytes come,
 and none may.
 
-After `failed` the feeder reads and keeps nothing more. Hang up. It never holds as many
+After `failed` the feeder reads and keeps nothing more. Hang up. (For a log or a file of
+settings, where one bad line is to cost only itself, let your `step` note it, take the
+rest of the line and return `next`.) It never holds as many
 bytes as your `lookahead`, whatever a stranger sends. What you collect yourself needs a
 limit of yours, as `text` has here.
 

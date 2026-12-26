@@ -41,7 +41,7 @@ char out[cc::max_double_chars];
 const std::size_t n = cc::format_double(*x, out);          // "0.1"
 ```
 
-Examples: `examples/charconv_first.cpp` (a sum of what people typed),
+Examples: `examples/charconv_first.cpp` (a sum of what somebody types behind its name),
 `examples/charconv_settings.cpp` (a port read with its range checked, a time written with
 its zeros; no double code is linked), `examples/charconv_same_number.cpp` (the shortest
 text that reads back), `examples/charconv_requests.cpp` (a line of a server's log).

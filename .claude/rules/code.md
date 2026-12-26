@@ -86,7 +86,9 @@ Advice, but for the bullets that name their check.
   can still wait (a task, a detached coroutine), on what (a closed stream, an open one, a
   time), and what ends each. For each call of the user's code: what runs already when it
   throws? For each member destroyed: who can still be woken, and what do they need? For each
-  loop in a destructor: what ends it if a resumed coroutine starts anew?
+  loop in a destructor: what ends it if a resumed coroutine starts anew? And for each thing
+  whose address a device, a list or a callback holds: a row for each object that it lies in,
+  with what happens when that object goes first.
 - A diff that moves, restarts or removes a limit says what the old one also ended.
 - Before deleting or refusing a type, check which aliases name it (`std::uint8_t` is
   `unsigned char`).

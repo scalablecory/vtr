@@ -1,0 +1,337 @@
+tls-stream: without memory for its sender a stream throws, not ends or hangs
+
+ensure_pump() is noexcept and starts the pump for each send. When the default pool refused
+the pump's frame, out_of_space left it through noexcept: std::terminate. When the pool
+refused the starter's frame, start_detached() said so by returning false, which nobody
+read: pump_running_ stayed true and whoever waited for the pump waited for ever.
+
+Now the pump's failed start breaks the stream: what was queued is dropped, and the
+operation and every later one throw out_of_space (no_buffer_space). A handshake whose
+message was not sent does not wait for the peer's answer.
+
+Tests: tls_stream_test 39 cases on linux-gcc, linux-clang and linux-asan; its four new cases
+fail without the change. Three mutations, killed. Not run: the images' tests, a gate.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+
+
+diff --git a/libraries/security/tls-stream/CHANGELOG.md b/libraries/security/tls-stream/CHANGELOG.md
+index 7d9076ebf..ae76b3219 100644
+--- a/libraries/security/tls-stream/CHANGELOG.md
++++ b/libraries/security/tls-stream/CHANGELOG.md
+@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
+ 
+ ## 0.1.0 (unreleased)
+ 
++- Without memory for the pump's frame, or for the frame that starts it, an operation throws
++  `out_of_space` (`no_buffer_space`) and the stream is broken. The first ended the program
++  (a throw through `noexcept`), the second left everybody waiting for ever.
++Usage guide unchanged: a program that catches `vtr::failure` around its connection, as the
++guide's do, needs nothing more.
++
+ - The pump's hook: `stream_state` and `stream` take a fourth parameter, `Hook`
+   (`no_pump_hook` by default, which adds nothing), told `sealed(n, queued)` after each seal
+   and `written(taken)` after each transport write the pump makes, and `held_plaintext()`;
+diff --git a/libraries/security/tls-stream/CMakeLists.txt b/libraries/security/tls-stream/CMakeLists.txt
+index 07d5c7729..2b04fc96d 100644
+--- a/libraries/security/tls-stream/CMakeLists.txt
++++ b/libraries/security/tls-stream/CMakeLists.txt
+@@ -3,8 +3,8 @@ project(vtr-tls-stream VERSION 0.1.0 LANGUAGES CXX)
+ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+ 
+ vtr_library(NAME tls-stream KIND portable HEADER_ONLY DEPS core allocators coro async-io buffer tls)
+-vtr_test(NAME tls_stream_test SOURCES tests/stream_test.cpp DEPS tls-stream random pools simulation
+-  TIMEOUT 600)
++vtr_test(NAME tls_stream_test SOURCES tests/stream_test.cpp tests/stream_memory.cpp
++  DEPS tls-stream random pools simulation TIMEOUT 600 REFUSES_NTH)
+ if(TARGET tls_stream_test)
+   target_include_directories(tls_stream_test PRIVATE ${VTR_ROOT}/libraries/security/tls/examples)
+ endif()
+diff --git a/libraries/security/tls-stream/README.md b/libraries/security/tls-stream/README.md
+index 3616f55f6..ddaa2b4e2 100644
+--- a/libraries/security/tls-stream/README.md
++++ b/libraries/security/tls-stream/README.md
+@@ -101,7 +101,10 @@ pool (a borrowed view is not touched after the throw); the values are its outcom
+   reads are broken (writes go on until the transport refuses them). After a transport
+   failure the operation's direction keeps the code: a failed transport write ends the
+   output (later writes throw it again); a failed transport read is not remembered (the
+-  next read asks the transport). Misuse leaves the stream as it was (**strong**).
++  next read asks the transport). Without memory for the pump when it is to start, what was
++  to be sent is dropped and the stream is broken: the operation and every later one throw
++  `out_of_space` (`no_buffer_space`), and no alert goes out. Misuse leaves the stream as it
++  was (**strong**).
+ - **Effects outside the object.** A write's bytes are copied into `plain`; after a throw
+   some of the records sealed before it may have gone. An alert we send is queued and
+   goes out when the transport takes it.
+@@ -159,7 +162,8 @@ inside the first read or write (the composition runs `handshake()` and bounds it
+   partial-write transports; then flush, shutdown and close_notify, coalescing,
+   truncation, failed handshakes and a later alert with the kinds they throw, a
+   transport's thrown failure, misuse, small leases and KeyUpdate; the pump's hook (each
+-  seal's place, the bytes each write took, over a busy and a partly accepting transport).
++  seal's place, the bytes each write took, over a busy and a partly accepting transport);
++  a pump that gets no memory for either of its frames, in a handshake and a write.
+ - `hello_web_delivery`, `hello_web_events_h2_twin` (`examples/hello-web`): the hook's
+   observer, the event log's request ends over TLS.
+ - `tls_record_test`: each alert's kind, code, detail and description.
+diff --git a/libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp b/libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp
+index 403b0b6e0..bb1544aa9 100644
+--- a/libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp
++++ b/libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp
+@@ -308,6 +308,8 @@ auto stream_state<Conn, Inner, Frames, Hook>::advance() noexcept -> next {
+ template <stream_connection Conn, io::converted_stream Inner, class Frames, pump_hook Hook>
+ auto stream_state<Conn, Inner, Frames, Hook>::fill_input(io::cancel_token token)
+     -> vtr::task<io::outcome<void>> {
++  if (in_error_) // the pump could not start: the peer waits for what was not sent
++    co_return std::unexpected(*in_error_);
+   if (in_len_ == in_.size()) { // cannot happen: a record fits; the connection refuses more
+     in_error_ = io::error::message_too_long;
+     co_return std::unexpected(io::error::message_too_long);
+@@ -354,7 +356,19 @@ auto stream_state<Conn, Inner, Frames, Hook>::ensure_pump() noexcept -> void {
+   if (q_len_ == 0 && plain_len_ == 0 && !(shutdown_wanted_ && !transport_shut_))
+     return;
+   pump_running_ = true;
+-  vtr::start_detached(pump());
++  bool started = false;
++  try {
++    started = vtr::start_detached(pump());
++  } catch (const vtr::failure&) { // NOLINT(bugprone-empty-catch): `started` says it
++  }
++  if (!started) { // no memory for the pump's frame or its starter's: the stream is broken
++    pump_running_ = alert_pending_ = false;
++    q_len_ = plain_len_ = 0;
++    if (!out_error_)
++      out_error_ = io::error::no_buffer_space;
++    if (!in_error_)
++      in_error_ = out_error_;
++  }
+ }
+ 
+ // Seals held plaintext into `out` (leaving `reserve`), then close_notify when asked
+diff --git a/libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp b/libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp
+index 441a53905..e696723aa 100644
+--- a/libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp
++++ b/libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp
+@@ -73,6 +73,9 @@
+ //   handshake.
+ // - The output ended by another operation's cancellation (above): state_conflict
+ //   (canceled) for an operation that did not ask for it (item 16).
++// - No memory for the pump when it is to start: out_of_space (no_buffer_space) from the
++//   operation that waits for it, and from every later one: what was to be sent is dropped,
++//   so the stream is broken. Memory for an operation's own frame: out_of_space (no_space).
+ //
+ // close() closes the transport at once: operations in flight throw state_conflict
+ // (closed), and without a prior shutdown the peer sees the transport end without
+diff --git a/libraries/security/tls-stream/tests/README.md b/libraries/security/tls-stream/tests/README.md
+index 1b5d93fba..59fda64e6 100644
+--- a/libraries/security/tls-stream/tests/README.md
++++ b/libraries/security/tls-stream/tests/README.md
+@@ -25,6 +25,9 @@ an `io::abortable_stream`. Then:
+   transport write with its bytes taken (close_notify's counted, not a seal), the plaintext
+   not yet sealed held meanwhile; over a transport that accepts part of some writes, the
+   hook's count of bytes taken equals the transport's and passes the last seal's place;
++- no memory for the pump's frame, or for its starter's (`stream_memory.cpp`; the pool
++  refuses that one block): a client's handshake, and a write at each end of a standing
++  connection, throw `out_of_space` (`no_buffer_space`), as every later operation does;
+ - a truncation (`connection_failure`, `connection_reset`, no alert), close_notify during
+   the handshake (the same);
+ - a failed handshake: both sides throw `authentication_failure` with the detail
+diff --git a/libraries/security/tls-stream/tests/mutations.json b/libraries/security/tls-stream/tests/mutations.json
+index 4e9c35fcb..fc1f02871 100644
+--- a/libraries/security/tls-stream/tests/mutations.json
++++ b/libraries/security/tls-stream/tests/mutations.json
+@@ -96,5 +96,29 @@
+   "why": "a read waiting for room in `out` observes its token"
+  },
+  {"file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp", "from": "      hook_.sealed(w->consumed, q_len_);", "to": "      hook_.sealed(w->consumed, 0);", "test": "tls_stream_test", "filter": "the pump's hook is told each seal", "why": "the pump's hook is told where a seal's records end in `out`"},
+- {"file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp", "from": "      hook_.written(n);", "to": "      hook_.written(0);", "test": "tls_stream_test", "filter": "counts a transport write that takes part", "why": "the pump's hook is told the bytes each transport write took"}
++ {"file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp", "from": "      hook_.written(n);", "to": "      hook_.written(0);", "test": "tls_stream_test", "filter": "counts a transport write that takes part", "why": "the pump's hook is told the bytes each transport write took"},
++ {
++  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
++  "from": "  } catch (const vtr::failure&) { // NOLINT(bugprone-empty-catch): `started` says it",
++  "to": "  } catch (const vtr::io_failure&) { // NOLINT(bugprone-empty-catch): `started` says it",
++  "test": "tls_stream_test",
++  "filter": "without memory for the pump's frame a write throws",
++  "why": "a refused frame of the pump is an operation's out_of_space, not the end of the program"
++ },
++ {
++  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
++  "from": "    started = vtr::start_detached(pump());",
++  "to": "    (void)vtr::start_detached(pump());\n    started = true;",
++  "test": "tls_stream_test",
++  "filter": "without memory for the pump's starter a write throws",
++  "why": "a refused starter of the pump is seen: nobody waits for a pump that does not run"
++ },
++ {
++  "file": "libraries/security/tls-stream/include/vtr/tls_stream/detail/stream_state.hpp",
++  "from": "  if (in_error_) // the pump could not start: the peer waits for what was not sent",
++  "to": "  if (in_error_ && false) // the pump could not start: the peer waits for what was not sent",
++  "test": "tls_stream_test",
++  "filter": "without memory for the pump's starter a handshake throws",
++  "why": "a handshake whose first message was not sent does not wait for the peer's answer"
++ }
+ ]
+diff --git a/libraries/security/tls-stream/tests/stream_memory.cpp b/libraries/security/tls-stream/tests/stream_memory.cpp
+new file mode 100644
+index 000000000..f408ada37
+--- /dev/null
++++ b/libraries/security/tls-stream/tests/stream_memory.cpp
+@@ -0,0 +1,159 @@
++// tls::stream_state when the default pool is empty at the moment in which the pump, its one
++// sender, is to start: the operation throws at once, and nobody waits for what never comes.
++// Part of tls_stream_test, which can refuse each block of the pool.
++#include "rig.hpp"
++#include <memory>
++#include <optional>
++#include <string_view>
++#include <vtr/allocators/testing/refuse_nth.hpp>
++#include <vtr/coro/when_all.hpp>
++#include <vtr/io/testing/thrown.hpp>
++#include <vtr/sim/devices.hpp>
++#include <vtr/sim/world.hpp>
++#include <vtr/testing/testing.hpp>
++
++using namespace vtr;
++using io::testing::thrown;
++using refused_frames::refuse_nth;
++
++namespace {
++
++using client_side = rig::side<rig::client_t, sim::stream>;
++using server_side = rig::side<rig::server_t, sim::stream>;
++
++// What an operation takes from the pool, in this order: its own frame, the pump's, and the
++// frame that starts the pump.
++constexpr std::size_t the_pump = 2, its_starter = 3;
++
++struct ending {
++  thrown kind = thrown::none;
++  io::error code{};
++  std::size_t refused = 0; // blocks, while the operation started
++};
++
++// `refuse`: which block the pool refuses, 0 for none.
++template <class State>
++task<void> shake(State& state, std::size_t refuse, ending* out) {
++  std::optional<refuse_nth> refusal;
++  if (refuse != 0)
++    refusal.emplace(refuse);
++  try {
++    (void)co_await state.handshake();
++  } catch (const vtr::failure& e) {
++    out->kind = io::testing::kind_of(e);
++    out->code = e.code();
++  }
++  if (refusal)
++    out->refused = refusal->refused();
++}
++
++template <class State>
++task<void> flush(State& state, std::size_t refuse, ending* out) {
++  rig::bytes text(5, std::byte{'x'});
++  auto lease = lease::borrow(text);
++  lease.set_region(0, 5);
++  std::optional<refuse_nth> refusal;
++  if (refuse != 0)
++    refusal.emplace(refuse);
++  try {
++    (void)co_await state.write(std::move(lease), {}, io::write_option::flush);
++  } catch (const vtr::failure& e) {
++    out->kind = io::testing::kind_of(e);
++    out->code = e.code();
++  }
++  if (refusal)
++    out->refused = refusal->refused();
++}
++
++template <class State>
++task<void> read(State& state, ending* out) {
++  rig::bytes room(64);
++  try {
++    (void)co_await state.read(lease::borrow(room), {});
++  } catch (const vtr::failure& e) {
++    out->kind = io::testing::kind_of(e);
++    out->code = e.code();
++  }
++}
++
++struct pair {
++  pair() {
++    auto [x, y] = sim::make_stream_pair(devices, {});
++    client = std::make_unique<client_side>(keys.client_config(), std::move(x));
++    server = std::make_unique<server_side>(keys.server_config(), std::move(y));
++  }
++  ~pair() { CHECK(world.run(stop())); }
++  task<void> stop() {
++    client->state.close();
++    server->state.close();
++    co_await client->state.quiesce();
++    co_await server->state.quiesce();
++  }
++  task<void> shake_both(ending* one, ending* other) {
++    co_await when_all(shake(client->state, 0, one), shake(server->state, 0, other));
++  }
++  sim::world world{3};
++  sim::io_backend devices{world};
++  rig::credentials keys;
++  std::unique_ptr<client_side> client;
++  std::unique_ptr<server_side> server;
++};
++
++void check_no_memory(const ending& end) {
++  CHECK(end.kind == thrown::out_of_space);
++  CHECK(end.code == io::error::no_buffer_space); // no_space would be the operation's own frame
++}
++
++// The client's first message cannot go out; its peer says nothing, as it has heard nothing.
++void refused_in_a_handshake(std::size_t which) {
++  pair two;
++  ending end;
++  REQUIRE(two.world.run(shake(two.client->state, which, &end)));
++  CHECK_EQ(end.refused, 1u);
++  check_no_memory(end);
++}
++
++// On a connection that stands: a server's answer (and a client's request) cannot go out, and
++// every later operation says so too, with memory there again.
++template <class State>
++void refused_in_a_write(sim::world& world, State& state, std::size_t which) {
++  ending first, later, reading;
++  REQUIRE(world.run(flush(state, which, &first)));
++  CHECK_EQ(first.refused, 1u);
++  check_no_memory(first);
++  REQUIRE(world.run(flush(state, 0, &later)));
++  check_no_memory(later);
++  REQUIRE(world.run(read(state, &reading)));
++  check_no_memory(reading);
++  CHECK(!state.failure().has_value()); // no alert
++}
++void refused_at_each_end(std::size_t which) {
++  pair two;
++  ending one, other;
++  REQUIRE(two.world.run(two.shake_both(&one, &other)));
++  REQUIRE(two.client->state.handshake_done());
++  REQUIRE(two.server->state.handshake_done());
++  refused_in_a_write(two.world, two.server->state, which);
++  refused_in_a_write(two.world, two.client->state, which);
++}
++
++} // namespace
++
++TEST_CASE("tls stream: without memory for the pump's frame a handshake throws out_of_space") {
++  refused_in_a_handshake(the_pump);
++}
++
++TEST_CASE("tls stream: without memory for the pump's starter a handshake throws, and does not "
++          "wait for ever") {
++  refused_in_a_handshake(its_starter);
++}
++
++TEST_CASE("tls stream: without memory for the pump's frame a write throws at either end, and so "
++          "does what follows") {
++  refused_at_each_end(the_pump);
++}
++
++TEST_CASE("tls stream: without memory for the pump's starter a write throws at either end, and "
++          "so does what follows") {
++  refused_at_each_end(its_starter);
++}

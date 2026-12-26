@@ -35,7 +35,9 @@ vtr_fuzz(NAME audio_effect_fuzz SOURCES fuzz/audio_effect_fuzz.cpp DEPS audio-ef
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/audio_effect_fuzz_corpus)
 vtr_benchmark(NAME audio_effect_bench SOURCES benchmarks/audio_effect_bench.cpp
   DEPS audio-effect)
-vtr_example(NAME audio_effect_first SOURCES examples/audio_effect_first.cpp DEPS audio-effect
-  OUTPUT examples/audio_effect_first.out FOOTPRINT audio-effect)
+vtr_example(NAME audio_effect_first SOURCES examples/audio_effect_first.cpp DEPS audio-effect wav
+  OUTPUT examples/audio_effect_first.out DRIVER examples/audio_effect_first.py)
+vtr_example(NAME audio_effect_turn SOURCES examples/audio_effect_turn.cpp DEPS audio-effect
+  OUTPUT examples/audio_effect_turn.out FOOTPRINT audio-effect)
 vtr_example(NAME audio_effect_by_name SOURCES examples/audio_effect_by_name.cpp
   DEPS audio-effect OUTPUT examples/audio_effect_by_name.out)

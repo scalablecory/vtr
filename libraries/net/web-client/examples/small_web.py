@@ -164,10 +164,14 @@ def run(*arguments):
     """Runs the example with the arguments, and shows its command line and all that it says. Where
     there is no io_uring the test is skipped."""
     print('$', pathlib.Path(sys.argv[1]).name.removesuffix('.exe'), *arguments, flush=True)
+    # WSL passes a Windows program's errors and its output on separately, in no fixed order, so
+    # they are taken apart there, and the errors shown first, as `fetch` writes them.
+    apart = _for_windows()
     done = subprocess.run([str(pathlib.Path(sys.argv[1]).resolve()), *sys.argv[2:], *arguments],
-                          cwd=_where, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                          cwd=_where, stdout=subprocess.PIPE,
+                          stderr=subprocess.PIPE if apart else subprocess.STDOUT,
                           timeout=30, check=False)
-    said = done.stdout.decode('utf-8', 'replace')
+    said = ((done.stderr or b'') + done.stdout).decode('utf-8', 'replace')
     print(said, end='', flush=True)
     if 'no sockets: this system' in said:
         print('SKIP: no io_uring', flush=True)

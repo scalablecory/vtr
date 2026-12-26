@@ -91,6 +91,7 @@ phase 13h by backlog item).
 | [2026-12-25-audio-effect-windows.md](2026-12-25-audio-effect-windows.md) | `audio-effect`, `audio-effect-windows` and Contour's DLL | 2026-12-25 | 16 (AEW-) | 0 |
 | [2026-12-26-field-coding-qpack-http3.md](2026-12-26-field-coding-qpack-http3.md) | `libraries/net/field-coding`, `libraries/net/qpack` and `libraries/net/http3`: prefix integers and Huffman, QPACK's table, encoder and decoder, the HTTP/3 server connection and server | 2026-12-26 | 8 (FQ3-) | 8: FQ3-1 to 8 (phase 11) |
 | [2026-12-26-http2.md](2026-12-26-http2.md) | `libraries/net/http2`: HPACK, the connection core, the server and client adapters | 2026-12-26 | 7 (H2R-) | 7: H2R-1 to 7 (phase 11) |
+| [2026-12-26-tls-stream-out-of-memory.md](2026-12-26-tls-stream-out-of-memory.md) | `libraries/security/tls-stream`: a stream whose sender gets no | 2026-12-26 | 1 (TSM-) | 1: TSM-1 (phase 12m) |
 <!-- end generated -->
 
 ## How the open findings are counted
