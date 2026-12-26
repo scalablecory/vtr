@@ -2811,6 +2811,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N115.** The gate of a component with a new public header runs
+  `consumer_every_library` (half a minute): two libraries had one name in one namespace,
+  and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the
+  merge of `web::serve`, 2026-12-26.)
 - [ ] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
   this preset`; and `gate --presets P --only tests` leaves out, with a line, a component
   that has no test there, where it fails today. (From the self-review of 12l's
