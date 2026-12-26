@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The usage guide's first program, `charconv_first`, adds up what somebody types behind
+  its name, in place of texts that are written in it, and fails when it left one out.
 - A number becomes a text in one call (decision 0253): `digits`, `hex`, `fixed` and
   `shortest` return an object that holds the characters and a zero (`text.hpp`), with room
   for every value of the type. `fixed` rounds to 15 digits with an exponent from 1e17 on.

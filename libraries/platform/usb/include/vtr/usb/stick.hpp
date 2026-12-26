@@ -86,6 +86,10 @@ public:
       : timers_(&timers), disk_(controller, timers), wanted_(std::move(wanted)) {}
   stick(const stick&) = delete;
   stick& operator=(const stick&) = delete;
+  ~stick() {
+    if (users_ != 0) [[unlikely]]
+      vtr::panic("usb: a stick was destroyed while a request ran (await the request first)");
+  }
 
   // Makes the stick that is plugged in ready for requests, or looks again for the medium of the
   // one that is. not_connected at once with none plugged in, and for a card reader without a

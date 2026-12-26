@@ -26,7 +26,7 @@
    "vtr::lan95xx::device<>::read": 640,
    "vtr::lan95xx::device<>::reset_until_clear": 320,
    "vtr::lan95xx::device<>::run": 512,
-   "vtr::lan95xx::device<>::start": 3904,
+   "vtr::lan95xx::device<>::start": 4096,
    "vtr::lan95xx::device<>::update_link": 1216,
    "vtr::lan95xx::device<>::write": 640
   }

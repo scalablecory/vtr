@@ -269,12 +269,13 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
         children ran: found by looking for other places that make several frames before one
         owner has them all. `exec::when_all` and `when_any` pass tasks, which own their
         frames, on to `when_all`; `http2` and `http3` make one frame a stream and check it.
-  - [ ] `exec::task_scope` has the same shape in its callers' hands: when the second of two
-        `scope.spawn(f())` calls throws because `f`'s frame is refused, the scope is
-        destroyed with a child live and panics. A hazard in the executor's README now; in
-        the tree only `http`'s `pipeline_client` example and the aarch64 kernel's
-        `uart_demo` spawn so. Wanted: a scope that a throw can leave, for example a
-        function that is given the scope, and joins it whatever happens.
+  - [x] A scope that a throw can leave: `exec::with_scope` gives the scope to a function,
+        and joins it whatever happens. `with_scope`'s test refuses each of its nine frames
+        in turn, and every time the tasks already started end and the refusal is thrown.
+        `exec::task_scope` stays for a scope that is a member; left between two spawns by
+        a throw it panics, a hazard in the executor's README.
+    - [ ] The aarch64 kernel's `uart_demo` still spawns several tasks in a `task_scope`,
+          so a refused frame there panics.
   - [x] An object passed after `std::allocator_arg`, or returned by
         `coroutine_frame_allocator()`, that is no `alloc::allocator` is a compile error
         that names what it lacks (`coro_frames_refused_1` to `_11`), at no cost in an

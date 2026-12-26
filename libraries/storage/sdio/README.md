@@ -69,7 +69,7 @@ A canceled operation that waits for its turn has sent nothing. One in progress s
 between two commands, because a host may not stop inside a block that it writes; a command
 ends within its limit. A canceled `start` leaves the bus not started, and a canceled
 `enable` disables the function again. A task that has begun an operation must not be
-destroyed before it ends.
+destroyed before it ends. A bus destroyed while an operation runs panics.
 
 Nothing is allocated but coroutine frames: one for each operation, and under it up to
 three for a read or a write, five for `enable` and six for `start`. A waiting operation is
@@ -155,9 +155,9 @@ To verify on hardware:
 ## Verification
 - `sdio_protocol_test`: 12 cases. The arguments and fields against words written out by
   hand; CIS chains whole, short, damaged, endless and at the area's edges.
-- `sdio_bus_test`: 32 cases. Starting a card and refusing one, enabling, registers, how
-  transfers are split, turns, cancellation, and the interrupt before, during and after a
-  wait.
+- `sdio_bus_test`: 33 cases. Starting a card and refusing one, enabling, registers, how
+  transfers are split, turns, cancellation, the interrupt before, during and after a wait,
+  and a bus destroyed too early.
 - `sdio_enable_test`: 7 cases. A function enabled again, twice at once, through a start or
   after a failure; an interrupt mask whose write failed; a CIS pointer's unused bits.
 - `sdio_fault_test`: 23 cases. Each of five things that can happen to a command, on a

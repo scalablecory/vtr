@@ -18,6 +18,12 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   passed by type through nested calls and a single-instance pool serving ten calls with
   one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
+- `coro_lifetime_test.cpp` (9 cases), with frames in memory that is filled when it is
+  freed and then watched for writes: how long a parameter, and a `task`, lives, against
+  what the await relies on; the order in which a task's locals, its result and its
+  parameters go, for a call, a variable, a throw and a task that is never awaited; a task
+  destroyed while it waits for one made outside, also in a `when_all` and through a
+  `task_awaiter`; and the variable destroyed first, after which the task goes on.
 - `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the

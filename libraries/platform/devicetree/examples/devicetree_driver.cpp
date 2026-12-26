@@ -2,12 +2,13 @@
 // interrupt, clock, and the addresses that a DMA engine beside it uses for memory. Takes .dtb
 // files.
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
-#include <iterator>
 #include <optional>
 #include <print>
 #include <span>
-#include <vector>
+#include <sstream>
+#include <string>
 #include <vtr/devicetree/devicetree.hpp>
 
 namespace dt = vtr::devicetree;
@@ -60,12 +61,23 @@ void show(const dt::blob& tree) {
 // guide: end
 
 int main(int argc, char** argv) {
+  if (argc < 2) {
+    std::println("usage: devicetree_driver FILE.dtb...");
+    return 1;
+  }
   for (const char* name : std::span(argv, argv + argc).subspan(1)) {
-    std::ifstream file(name, std::ios::binary);
-    const std::vector<char> bytes(std::istreambuf_iterator<char>(file), {});
-    const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes)));
-    if (!tree)
+    std::ostringstream all;
+    if (!(all << std::ifstream(name, std::ios::binary).rdbuf())) {
+      std::println("{}: cannot be read, or is empty", name);
       return 1;
+    }
+    const std::string bytes = all.str();
+    const auto tree = dt::blob::parse(std::as_bytes(std::span(bytes)));
+    if (!tree) {
+      std::println("{}: {}", name, describe(tree.error()));
+      return 1;
+    }
     show(*tree);
   }
+  return std::fflush(stdout) == 0 ? 0 : 1;
 }

@@ -370,6 +370,12 @@ template <class Chip>
 void contract_cancel() {
   CHECK(contract_case<Chip>("cancel_receive"));
 }
+template <class Chip>
+void contract_abandoned() {
+  CHECK(contract_case<Chip>("abandoned_receive"));
+}
+BOTH_CHIPS("contract: an abandoned receive gives its buffer back; receiving goes on",
+           contract_abandoned)
 BOTH_CHIPS("contract: a unicast address and an MTU of at least 1500", contract_identity)
 BOTH_CHIPS("contract: transmitted frames reach the device unchanged", contract_transmit)
 BOTH_CHIPS("contract: frames from the device are received unchanged", contract_receive)

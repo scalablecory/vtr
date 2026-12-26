@@ -292,6 +292,7 @@ struct ecm_fixture : fixture {
   using device_type = ecm;
   // ECM's frame limit is wMaxSegmentSize, tag or not.
   static constexpr bool refuses_vlan_tag = true;
+  static constexpr bool refuses_abandoned_receive = true;
   ecm& device() { return e; }
   std::size_t buffers_free() const noexcept { return pool.available(); }
   // The function is unplugged from its root port: its transfers fail from now on.

@@ -67,6 +67,9 @@ Checks (the name is the key in ratchet.json and in --checks):
                     of a loop condition (research/gcc-coawait-operands.md). An `if` whose
                     last operand is the await passes. The item names the awaited call and
                     the operator (`co_await f() then &&`, `loop: co_await f() beside ||`).
+                    Also a `co_await` after `&&`, `||` or `?:` in a `co_return`, or after `?:`
+                    in an `if`, which GCC awaits always, and one that is the range of a `for`
+                    (`task`'s parameters end at another time on Windows).
 
 ratchet.json holds the findings of the day each check landed (2026-12-13), per check and
 file, as items without line numbers (a multiset: an item found twice is listed twice). A
@@ -766,6 +769,24 @@ def _loop_condition(code, p):
     return None
 
 
+def _before_await(code, p):
+    """What stands before the await at `p` in its statement and makes it wrong: the `&&`,
+    `||` or `?:` of a `co_return`, or the `?:` of an `if` condition, which GCC awaits
+    whatever they say; 'range' for the range of a `for`; or None."""
+    head = code[max(code.rfind(c, 0, p) for c in ';{}') + 1:p]
+    while re.search(r'\([^()]*\)', head):  # closed groups hold no operand before the await
+        head = re.sub(r'\([^()]*\)', '', head)
+    if re.search(r'\bfor\s*\([^:]*(?:::[^:]*)*:(?!:)', head):
+        return 'range'
+    if re.search(r'\bco_return\b', head):
+        ops = re.findall(r'&&|\|\||\?', head[head.rfind('co_return'):])
+    else:
+        m = re.search(r'\bif\s*\((.*)', head, re.S)
+        ops = re.findall(r'\?', m.group(1)) if m and not re.search(
+            r'[^=!<>]=[^=]', m.group(1)) else []
+    return ops[-1].replace('?', '?:') if ops else None
+
+
 def check_await_operand(path, src, decls):
     code = src.code
     out, loops = [], set()
@@ -791,6 +812,15 @@ def check_await_operand(path, src, decls):
             out.append((line, 'co_await %s then %s' % (name, op),
                         'an operand after `co_await %s` joined by %s: GCC builds its objects '
                         'before the await' % (name, op)))
+        op = _before_await(code, m.start())
+        if op == 'range':
+            out.append((line, 'for: co_await %s' % name,
+                        '`co_await %s` is the range of a `for`: on Linux what the task holds '
+                        'lives as long as the loop, on Windows it does not' % name))
+        elif op:
+            out.append((line, '%s then co_await %s' % (op, name),
+                        '`co_await %s` after %s: GCC awaits it whatever comes before' %
+                        (name, op)))
     return out
 
 

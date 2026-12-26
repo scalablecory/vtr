@@ -431,7 +431,7 @@ With GCC 14 in this repository's debug build:
 <!-- output: examples/dhcp_cost.gcc.out -->
 ```text
 the client: 544 bytes
-frames:     at most 2328 bytes at once
+frames:     at most 2336 bytes at once
 buffers:    at most 1 of 2048 bytes at once
 renewals:   1
 ```

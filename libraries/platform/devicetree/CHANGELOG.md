@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The examples name a file that they cannot read, or that is no device tree, and end with
+  status 1 then.
 - `board.hpp` and `node_range.hpp` compile when a program includes them first.
 - The board in a question each (decision 0250): `blob::memory()`, `usable_memory(also)`,
   `cpus(out)`, `console()`, `where()`, and `blob::at(address, limit)` for a boot loader's

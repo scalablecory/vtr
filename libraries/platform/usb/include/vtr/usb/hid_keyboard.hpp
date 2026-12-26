@@ -32,6 +32,7 @@
 #include <span>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/timer.hpp>
@@ -171,6 +172,12 @@ public:
   keyboard(H& h, T& timers) noexcept : h_(&h), timers_(&timers) {}
   keyboard(const keyboard&) = delete;
   keyboard& operator=(const keyboard&) = delete;
+  // The controller has the address of the pipe that run() reads. Between two reads, for up to
+  // poll_period, the mistake is not seen here.
+  ~keyboard() {
+    if (in_.busy) [[unlikely]]
+      vtr::panic("usb: a keyboard was destroyed while run() read it (stop run() first)");
+  }
 
   // Brings up function `f` of enumerated device `d` (both stay where they are while the
   // keyboard runs). `scratch`: the requests' (no data stages); released (back to its

@@ -243,22 +243,27 @@ parts of the same area, each closed as a batch.
         the program. The steady tone of `audio-dynamics` moved to "Testing your program".
   - Left of the other guides (those of `libraries/storage`, `contour` and the Linux lead's
     claims were not looked at):
-    - [ ] `uri`: its links are in the program; it could take them from the command line,
-          or from the lines of a saved page.
-    - [ ] `parse`: a mail in three pieces that are written down; standard input gives real
-          ones, and the two awkward cuts belong under testing.
-    - [ ] `charconv`: what people typed into a form is in the program; the words of the
-          command line are typed by somebody.
-    - [ ] `field-coding`: 17 bytes from RFC 7541; `curl --http2-prior-knowledge` sends
-          such a block to a port, but the program would need HTTP/2's frames around it.
-    - [ ] `audio-transition` and `audio-effect`: a sine made in the program; a WAV file,
-          as in `audio-dynamics`.
-    - [ ] `estimation` and `linalg`: readings in an array; `robust`, `oscillator` and
-          `stability` read theirs from standard input.
+    - [x] `uri`: the links that somebody pastes, one on a line. Not on the command line,
+          where a stranger's link runs commands, and not out of a page with `grep`, which
+          names the wrong server for one that is written with `&#64;`. A link of 4095
+          characters gets no answer: a terminal cuts it there.
+    - [x] `parse`: a mail from standard input, from a pipe or from `nc`.
+    - [x] `charconv`: the words of the command line.
+    - [x] `field-coding` stays: its 17 bytes are RFC 7541's own and can be checked by
+          hand. A block that `curl` sends needs HTTP/2's frames and the whole static table
+          around it, and is worse to read. The guide's first lines send to `web-client`
+          and `web`.
+    - [x] `audio-transition` and `audio-effect`: a WAV file named on the command line; the
+          bass is the third word. The one with two threads is `audio_effect_turn`.
+    - [x] `estimation`: a gauge's readings from standard input. `linalg` stays: the five
+          weights of a kitchen scale are typed into a table just so, on a chip that has no
+          standard input.
     - [ ] `net-config`: a coffee machine in three simulated networks; it needs `dnsmasq`
           in a namespace, as `dhcp` does.
-    - [ ] `iocp` and `rio`: the clients are in the program, so that it runs alone;
-          `net-linux` is asked with `nc`.
+    - [x] `iocp`: a browser or Windows' own `curl.exe` orders at the desk; the clients in
+          the program are `iocp_limits`'s. `rio` stays: it is about 32 players at the same
+          moment, each of whom brings back a ticket, and nothing that a PC has speaks
+          that.
 - [x] Batch 0, the machinery: `tools/usage/usage.py` (`status`, `sync`, `index`,
       `check`), the template (`.claude/skills/new-library/usage-template.md`) and the
       `usage-guide` skill, as "How the work runs" step 0 says. Its first `status` run

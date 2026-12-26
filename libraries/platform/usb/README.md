@@ -112,7 +112,8 @@ Footprint gate: `usb_footprint`.
   `include/vtr/usb/detail/keyboards_impl.hpp` has its bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
-- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
+- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts. A receive
+  cannot be abandoned: cancel it, then await it.
 - `include/vtr/usb/detail/cdc_ecm_impl.hpp`: the bodies of `ecm_device`'s member
   functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
@@ -164,22 +165,28 @@ Footprint gate: `usb_footprint`.
 A submitted transfer owns its lease until its completion; the completion hands it back
 (`io::completion`). Cancellation through the transfer's token asks the controller to stop
 it; the completion still comes, with `canceled`, once the controller no longer touches the
-buffer (cancellation is not reclamation). Cancel callbacks only mark the transfer;
-completions are delivered from `poll()`, never from inside `submit` or a cancel callback.
-A transfer that failed keeps its pipe until its completion has run, so the driver can
-cancel what waits behind it before any of that starts; `transfer::untouched` then says
-whether the device took none of an OUT's packets, false wherever the controller cannot
-tell. Only coroutine frames are allocated ("Limits and frames"): the queue is intrusive,
-the ECM driver has `Slots` fixed transmit slots (default 16) and borrows its notification
-buffer from itself. That buffer is a DMA target: it is `dma_line` (64) bytes aligned to
-64, so on a non-coherent controller its cache maintenance meets no field the CPU writes
-during the transfer (the object is then 64-aligned too). Every other IN buffer is a pool
-slot (64-aligned, whole lines). `hub_device` keeps no buffer: each status read takes a
-lease from the pool it was made with for as long as it runs, so requests may overlap; with
-the pool empty the read fails at once with `no_buffer_space` (counted in `no_buffer()`). A
-request without a data stage takes none. `hub_watcher` keeps one lease of that pool for
-its status-change read (for as long as nothing changes, on a controller that does not
-report NAKs) and needs one more for its port reads.
+buffer (cancellation is not reclamation). A coroutine that is destroyed while its transfer
+runs panics, a read of a stick and an ECM receive included: cancel it, then await it. The
+contract of `io::packet_device` lets such a receive be abandoned, with the buffer kept
+until the device is done with it; the ECM driver does not do that. An ECM device, a stick,
+a disk, a keyboard or a hub destroyed while a request of it runs panics too. A transfer
+begun after `shutdown()` needs one more `poll()` to complete. Cancel callbacks only
+mark the transfer; completions are delivered from `poll()`, never from inside `submit` or
+a cancel callback. A transfer that failed keeps its pipe until its completion has run, so
+the driver can cancel what waits behind it before any of that starts;
+`transfer::untouched` then says whether the device took none of an OUT's packets, false
+wherever the controller cannot tell. Only coroutine frames are allocated ("Limits and
+frames"): the queue is intrusive, the ECM driver has `Slots` fixed transmit slots
+(default 16) and borrows its notification buffer from itself. That buffer is a DMA target:
+it is `dma_line` (64) bytes aligned to 64, so on a non-coherent controller its cache
+maintenance meets no field the CPU writes during the transfer (the object is then
+64-aligned too). Every other IN buffer is a pool slot (64-aligned, whole lines).
+`hub_device` keeps no buffer: each status read takes a lease from the pool it was made
+with for as long as it runs, so requests may overlap; with the pool empty the read fails
+at once with `no_buffer_space` (counted in `no_buffer()`). A request without a data stage
+takes none. `hub_watcher` keeps one lease of that pool for its status-change read (for as
+long as nothing changes, on a controller that does not report NAKs) and needs one more for
+its port reads.
 
 Each ECM send holds a deadline (`T::deadline`, one executor timer per slot in use) and a
 cancel source in its slot. At the deadline the transfer is canceled; the slot and its
@@ -300,6 +307,8 @@ the hubs and root ports on it, and has no `reset_port`.
   and per transfer in `rx_discarded`; the receive goes on with the next transfer. A frame
   that never ends fails the receive with `message_too_long` after `discard_limit` (64)
   transfers, so a babbling function shows in the counters and the caller's back-off.
+- ECM receives: destroying a coroutine that waits for one panics. Other packet devices let
+  the receive go, as `io::packet_device` asks; here cancel it and await its end first.
 - ECM halts: a STALL on the bulk IN is cleared and the receive tried again, once per
   receive (`halts`; a second throws `io_failure`); a stalled send fails (`tx_errors`) and
   clears the OUT endpoint's halt, the sends queued behind it failing until the clear is
@@ -492,17 +501,17 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (51 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (52 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (12 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
-of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and `kernel_guides_note_qemu`
-(`platforms/aarch64-kernel`) type on the two for a Pi. The cases of each test, and which
-mutation spec is its, are in `tests/README.md`.
+of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
+`kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases
+of each test, and which mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

@@ -291,7 +291,7 @@ bool device<H, T, Slots>::receive_awaiter::await_ready() noexcept {
 
 template <usb::host_controller H, io::timer_service T, std::size_t Slots>
 void device<H, T, Slots>::receive_awaiter::await_suspend(std::coroutine_handle<> h) noexcept {
-  waiter_ = h;
+  waiter_.set(h);
   ++d_->receives_;
   d_->stop_src_.token().register_callback(stop_reg_, &on_stop);
   d_->h_->submit(t_);

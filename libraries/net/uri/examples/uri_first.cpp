@@ -1,11 +1,15 @@
-// Says where a link really goes, before anybody follows it.
+// Says which server each link names, before anybody follows it. Takes one link on a line.
+#include <cstdio>
+#include <exception>
+#include <iostream>
 #include <print>
+#include <string>
 #include <string_view>
 #include <vtr/uri/text.hpp>
 
 namespace uri = vtr::uri;
 
-void show(std::string_view link) {
+bool show(std::string_view link) {
   const auto parts = uri::parse(link);
   if (!parts)
     std::println("no address: {}", uri::explain(link));
@@ -13,15 +17,29 @@ void show(std::string_view link) {
     std::println("{} names no server", link);
   else
     std::println("{} goes to {}", link, parts->host());
+  return parts.has_value();
 }
 
-int main() {
-  show("https://www.mybank.example@login.example/account");
-  show("http://[2001:db8::7]:8080/status");
-  show("/news/today.html");
-  show("mailto:ann@example.com");
-  show("https:/login.example/account");
-  show("localhost:8080/status");
-  show("https://example.com/my report.pdf");
-  show("https://ann:secret@example.com/100%");
+int main(int argc, char**) try {
+  if (argc > 1)
+    return std::puts("usage: uri_first < LINKS, one on each line"), 1;
+  bool good = true;
+  for (std::string link; std::getline(std::cin, link);) {
+    if (link.ends_with('\r')) // a file from Windows
+      link.pop_back();
+    if (link.size() >= 4095) { // a terminal cuts a line there, and the server may come later
+      std::println("too long to tell where it goes");
+      good = false;
+    } else if (!link.empty()) {
+      good = show(link) && good;
+    }
+  }
+  if (std::ferror(stdin))
+    return std::perror("the links cannot be read"), 1;
+  if (std::fflush(stdout) != 0 || std::ferror(stdout))
+    return std::fputs("the answers cannot be written\n", stderr), 1;
+  return good ? 0 : 1;
+} catch (const std::exception& e) { // what `println` throws when a disk is full
+  std::fprintf(stderr, "the answers cannot be written: %s\n", e.what());
+  return 1;
 }
