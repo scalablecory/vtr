@@ -30,6 +30,12 @@ const io::ipv6_address own_six = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 
 const io::ipv6_address far_six = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 2);
 const shared::endpoint group{io::ipv6_address::mapped(mdns::group), mdns::port};
 
+// How often the names were renamed, for the responders of a program with two links.
+struct alike {
+  unsigned renames[2] = {};
+  std::function<void()> wake_all;
+};
+
 // What a program on a system gives the responder: all its links share one list.
 struct shares {
   mdns::own_messages* own;
@@ -37,7 +43,19 @@ struct shares {
   exec::executor* loop;
   unsigned link;
   int* probes_told;
+  alike* names = nullptr; // null: the program has one link
   void state_changed(mdns::state, const char*) noexcept {}
+  unsigned agree(std::size_t which, unsigned renames) noexcept {
+    if (names == nullptr)
+      return renames;
+    // Links that rename each other for ever would send without end, and take all memory.
+    VTR_ASSERT(renames < 10);
+    if (renames > names->renames[which]) {
+      names->renames[which] = renames;
+      names->wake_all();
+    }
+    return names->renames[which];
+  }
   void probe_sent(unsigned, unsigned, const char*) noexcept { ++*probes_told; }
   mdns::echo echo_of(std::span<const std::byte> message, const shared::endpoint& from) noexcept {
     return from.port() == mdns::port ? own->heard(message, link, loop->now()) : mdns::echo::no;
@@ -62,10 +80,10 @@ task<void> run(responder& r, io::cancel_token stop) { co_await r.run(stop); }
 // One program with a responder on one link.
 struct program {
   program(net::testing::sim_network& net, computer& at, mdns::own_messages& own, unsigned link,
-          std::uint64_t seed, bool with_page, duration poll = seconds(1))
+          std::uint64_t seed, bool with_page, duration poll = seconds(1), alike* names = nullptr)
       : socket(at), says(socket, net.ex, pool, &four_of, mdns::ipv6_options{.addresses = &six_of},
                          &at, {.seed = {seed, 7}, .hostname = "coffee", .address_poll = poll},
-                         shares{&own, &at, &net.ex, link, &probes_told}) {
+                         shares{&own, &at, &net.ex, link, &probes_told, names}) {
     if (with_page)
       REQUIRE(says.set_services(served));
     net.ex.spawn(run(says, stop.token()));
@@ -86,10 +104,12 @@ struct house {
   mdns::own_messages own[2]{mdns::own_messages({1, 1}), mdns::own_messages({2, 2})};
   std::vector<std::unique_ptr<program>> programs;
 
-  ~house() {
+  ~house() { end_all(); }
+  void end_all() {
     for (auto& p : programs)
       p->stop.request_cancel();
     (void)net.run_until([&] { return net.ex.stats().live_tasks == 0; }, seconds(30));
+    programs.clear();
   }
   // A program of its own on the computer "coffee"; at most two.
   program& start(bool with_page = false, duration poll = seconds(1)) {
@@ -594,6 +614,77 @@ TEST_CASE("mdns-shared: a guest asks at a bounded pace, however short or long th
   CHECK(asked(1, milliseconds(9900)) > 0);
   CHECK_EQ(asked(4'000'000, seconds(2800)), 0); // as for an hour
   CHECK(asked(4'000'000, seconds(3000)) > 0);
+}
+
+namespace {
+// The computer has a second cable, and one program is on both.
+struct two_cables : house {
+  cable air{net.ex};
+  computer by_air{&air, new_four, {io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 9)}};
+  computer phone{&air, far_four, {far_six}};
+  alike names;
+
+  two_cables() {
+    programs.push_back(
+        std::make_unique<program>(net, coffee, own[0], 0, 1, true, duration::zero(), &names));
+    programs.push_back(
+        std::make_unique<program>(net, by_air, own[0], 1, 2, true, duration::zero(), &names));
+    names.wake_all = [this] {
+      for (auto& p : programs)
+        p->says.address_changed();
+    };
+    advance(seconds(5));
+  }
+  ~two_cables() { end_all(); }
+};
+} // namespace
+
+TEST_CASE("mdns-shared: a name that is taken on one link is given up on the others too") {
+  two_cables h;
+  const std::size_t before = h.wire.log.size();
+  for (int i = 0; i < 2; ++i) { // the first is answered by asking again (9), the second takes it
+    h.say(h.phone, browse_test::message().a(host, far_four));
+    h.advance(milliseconds(100));
+  }
+  h.advance(seconds(5));
+  for (const auto& p : h.programs) {
+    CHECK_EQ(std::string(p->says.hostname()), "coffee-2");
+    CHECK_EQ(std::string(p->says.instance_name(0)), "Porch");
+    CHECK(p->says.current() == mdns::state::serving);
+  }
+  CHECK_EQ(h.programs[0]->says.stats().conflicts, 0u); // the wire heard of none
+  // There: a goodbye for the old name and what pointed at it, and three probes for the new, each
+  // to the groups of both families.
+  CHECK_EQ(h.count(before,
+                   [](const auto& m) {
+                     return m.response && m.names(host) && m.names(page) && m.records[0].ttl == 0;
+                   }),
+           2);
+  CHECK_EQ(h.count(before,
+                   [](const auto& m) {
+                     return !m.response && m.names("coffee-2.local") && !m.questions.empty();
+                   }),
+           6);
+}
+
+TEST_CASE("mdns-shared: a service that is taken on one link is renamed on all, and the host's "
+          "name stays") {
+  two_cables h;
+  const std::size_t before = h.wire.log.size();
+  for (int i = 0; i < 2; ++i) {
+    h.say(h.phone, browse_test::message().srv(browse_test::named(page), "phone.local", 81));
+    h.advance(milliseconds(100));
+  }
+  h.advance(seconds(5));
+  for (const auto& p : h.programs) {
+    CHECK_EQ(std::string(p->says.hostname()), "coffee");
+    CHECK_EQ(std::string(p->says.instance_name(0)), "Porch (2)");
+    CHECK(p->says.current() == mdns::state::serving);
+  }
+  CHECK_EQ(h.count(before, [](const auto& m) { return m.names(page) && m.records[0].ttl == 0; }),
+           2); // to the groups of both families
+  CHECK_EQ(h.count(before, [](const auto& m) { return m.names(host) && m.records[0].ttl == 0; }),
+           0);
 }
 
 TEST_CASE("mdns-shared: own messages are known for two seconds, once on each link") {

@@ -73,9 +73,7 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   const std::uint32_t rx_headroom = rx.headroom();
   // One block for the frame of every step below, one at a time (decision 0040).
   step_frames frames(frames_.get());
-  const run_end at_end{this};
-  if constexpr (with_services)
-    svc_.running = true;
+  const run_end at_end(*this);
   set_hops();
   // Nothing of an earlier run counts: the name may be another host's by now, so an address
   // that has not changed is probed for and announced as a new one is. (An answer planned in
@@ -83,14 +81,15 @@ responder<Socket, Timers, Observer, Frames, MaxServices>::run(io::cancel_token s
   address_ = {};
   set_state(state::waiting_address);
   while (!stop.requested() && label_[0] != '\0') { // no label: an invalid hostname
+    if constexpr (agrees_names)
+      if (const moved_names moved = names_moved(); moved.any) {
+        if (announced_)
+          co_await own_frame(goodbye(std::allocator_arg, frames, moved.records, moved.services));
+        next = take_names(moved, next);
+      }
     const address_set a = read_addresses();
-    if (relink_ && a == address_ && !a.empty()) {
-      relink_ = false;
-      ++stats_.reprobes;
-      leave_guest();
-      next = probe_after(first_probe_delay());
-    }
-    relink_ = false;
+    if (std::exchange(relink_, false) && a == address_ && !a.empty())
+      next = ask_again();
     if (a != address_) {
       if constexpr (observes_addresses)
         report_addresses(address_, a);
@@ -427,10 +426,10 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::set_label(unsigne
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
           std::size_t MaxServices>
 std::size_t responder<Socket, Timers, Observer, Frames, MaxServices>::message_size(
-    std::span<const service> list) const noexcept
+    const dns::name& hostname, std::span<const service> list) noexcept
   requires(with_services)
 {
-  const std::size_t host = name_.size + 8; // a rename adds "-N"
+  const std::size_t host = hostname.size + 8; // a rename adds "-N"
   std::size_t need = host_probe_size(host, true, dual_stack ? max_ipv6_addresses : 0);
   for (const service& s : list) {
     const std::size_t type = s.type ? std::strlen(s.type) + 8 : 0; // with .local, as sent
@@ -498,6 +497,46 @@ void responder<Socket, Timers, Observer, Frames, MaxServices>::rename_service(
   std::memcpy(e.label + base, suffix, k);
   e.label[base + k] = '\0';
   (void)build_instance(e);
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+auto responder<Socket, Timers, Observer, Frames, MaxServices>::names_moved() noexcept -> moved_names
+  requires(agrees_names)
+{
+  moved_names moved{.any = observer_.agree(0, rename_) > rename_, .records = 0, .services = 0};
+  if (moved.any)
+    moved = {.any = true, .records = records_of(announced_set_), .services = announced_services_};
+  else if constexpr (with_services)
+    for (std::size_t s = 0; s < svc_.n; ++s)
+      if (observer_.agree(s + 1, svc_.s[s].renames) > svc_.s[s].renames) {
+        moved.any = true;
+        moved.services |= service_bits(s) & announced_services_;
+      }
+  return moved;
+}
+
+template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,
+          std::size_t MaxServices>
+time::instant
+responder<Socket, Timers, Observer, Frames, MaxServices>::take_names(const moved_names& moved,
+                                                                     time::instant next) noexcept
+  requires(agrees_names)
+{
+  if (const unsigned all = observer_.agree(0, rename_); all > rename_) {
+    rename_ = all;
+    set_label(all);
+    leave_guest(); // that was for the old name
+  }
+  if constexpr (with_services)
+    for (std::size_t s = 0; s < svc_.n; ++s)
+      if (const unsigned all = observer_.agree(s + 1, svc_.s[s].renames); all > svc_.s[s].renames) {
+        svc_.s[s].renames = all - 1; // rename_service counts one
+        rename_service(svc_.s[s]);
+      }
+  announced_services_ &= ~moved.services;
+  deferred_.active = false;
+  return state_ == state::waiting_address ? next : probe_after({});
 }
 
 template <io::datagram_socket Socket, io::timer_service Timers, class Observer, class Frames,

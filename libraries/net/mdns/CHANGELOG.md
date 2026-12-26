@@ -16,6 +16,14 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   responder is its guest (`guest()`): it keeps its services and leaves the name's
   addresses to it, until nobody answers for them. An observer without these costs nothing.
   Usage guide unchanged: its programs have the port for themselves.
+- Added: the responders of one program on several links keep one name on all of them. An
+  observer with `agree(which, renames)` says how often the host's name or a service's has been
+  changed on any link; the others give their old name up with a goodbye and probe for the new
+  one. An observer without it costs nothing.
+  Usage guide unchanged: its programs have one link; `net::machine_name` does it for several.
+- Added: `responder::message_size(hostname, list)`, before there is a responder, and
+  `trouble::port_taken`, `not_allowed` and `all_taken`, for a program on a system.
+  Usage guide unchanged: its programs make their responder first, and have the port.
 - Fixed: after a probe is answered, the next announcement waits a second from that answer
   (RFC 6762 6, a MUST NOT).
   Usage guide unchanged: a program does nothing for either.

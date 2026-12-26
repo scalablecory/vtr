@@ -282,7 +282,8 @@ constructor and `set_services` do not throw.
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
 - `mdns_shared_test`: several programs of one computer on one cable, and two links that
-  are one: own messages, equals, guests, and when a guest takes the name (29 cases).
+  are one: own messages, equals, guests, when a guest takes the name, and one name on two
+  links (31 cases).
 - `mdns_first_runs`: Avahi finds the guide's first program, its service, and nobody after
   its goodbye, over a TAP device. The other examples run on the simulated network.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi

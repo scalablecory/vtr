@@ -34,6 +34,7 @@
 #include <optional>
 #include <span>
 #include <type_traits>
+#include <utility>
 #include <vtr/allocators/single_instance.hpp>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/panic.hpp>
@@ -155,6 +156,12 @@ struct address_change {
 // this computer gives the name other addresses of the computer than we do, or not all, we are
 // its guest: our services stay, and point at the name, but it alone answers for the addresses.
 // A guest asks whether it still does, and takes the name when nobody answers.
+//
+// An observer with `unsigned agree(std::size_t which, unsigned renames) noexcept` keeps the
+// names of several responders alike, one on each link of a computer (14): it is told how often
+// this one has renamed the host (0) or service `which` - 1, and gives the highest count of all.
+// A responder that is behind says goodbye and takes the later name. Whoever raises the count
+// calls address_changed() on the others, so that they ask at once.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -276,6 +283,13 @@ public:
   // proposes all of its records (8.2), the name at its longest after renames. A long TXT is
   // what makes one large. Everything else goes out as as many messages as it needs.
   [[nodiscard]] std::size_t message_size(std::span<const service> list) const noexcept
+    requires(with_services)
+  {
+    return message_size(name_, list);
+  }
+  // The same for a responder that is not made yet, with its host's name, "coffee.local".
+  [[nodiscard]] static std::size_t message_size(const dns::name& hostname,
+                                                std::span<const service> list) noexcept
     requires(with_services);
   // What one message may hold: a packet of config::mtu, or the pool's buffer if that is less.
   [[nodiscard]] std::size_t message_room() const noexcept
@@ -462,6 +476,12 @@ private:
   time::duration first_probe_delay() noexcept {
     return time::microseconds(rng_.between(0, cfg_.max_initial_probe_delay.count_us()));
   }
+  // The link was away: whether the names are still free is asked again (10.2). When to begin.
+  time::instant ask_again() noexcept {
+    ++stats_.reprobes;
+    leave_guest();
+    return probe_after(first_probe_delay());
+  }
   // An observer with `addresses_changed(change, hostname)` is told of each change of the
   // records' addresses, before the state change it causes.
   static constexpr bool observes_addresses = requires(Observer& o, const address_change& c) {
@@ -492,6 +512,23 @@ private:
   static bool build_instance(detail::service_entry& e) noexcept;
   // `Name (2)`, `Name (3)`, ... (RFC 6763 13 style), the base cut to fit 63 bytes.
   static void rename_service(detail::service_entry& e) noexcept;
+
+  static constexpr bool agrees_names = requires(Observer& o) {
+    { o.agree(std::size_t{0}, 0u) } -> std::same_as<unsigned>;
+  };
+  // The names of ours that another responder has renamed more often: the host's, which every
+  // service's SRV names too, or the records of some services.
+  struct moved_names {
+    bool any = false;
+    mask records = 0; // of the old names, announced ones: what the goodbye is for
+    svc_mask services = 0;
+  };
+  moved_names names_moved() noexcept
+    requires(agrees_names);
+  // Takes the names that all agree on, and says when to probe for them. The goodbye for the old
+  // ones has gone out.
+  time::instant take_names(const moved_names& moved, time::instant next) noexcept
+    requires(agrees_names);
 
   // Advances probing/announcing; returns when to act next.
   time::instant act(time::instant now) noexcept;
@@ -532,6 +569,12 @@ private:
   // However run() ends, by an exception too: nothing waits, and set_services() is open.
   struct run_end {
     responder* self;
+    explicit run_end(responder& of) noexcept : self(&of) {
+      if constexpr (with_services)
+        of.svc_.running = true;
+    }
+    run_end(const run_end&) = delete;
+    run_end& operator=(const run_end&) = delete;
     ~run_end() {
       self->wake_ = nullptr;
       if constexpr (with_services)
