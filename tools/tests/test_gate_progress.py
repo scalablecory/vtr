@@ -87,6 +87,10 @@ class Gate(gate_fakes.Alone):
         self.assertIn('all steps passed', out[-1])
         self.assertNotIn('[note] 2 entries', self.run_gate('lint')[1])  # it has other worries
 
+    def test_how_far_main_is_ahead_comes_before_the_first_step(self):
+        self.behind.return_value = 'main is 3 ahead'
+        self.assertEqual(self.run_gate()[1][0], 'main is 3 ahead')
+
     def test_a_lint_failure_stops_it_before_deps_and_the_builds(self):
         status, out = self.run_gate('lint')
         self.assertEqual((status, self.ran), (1, ['lint']))

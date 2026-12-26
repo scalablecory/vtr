@@ -23,6 +23,7 @@ class Alone(unittest.TestCase):
         self.put('testing_presets', side_effect=lambda cdir, usual: usual)
         self.elsewhere = self.put('elsewhere', return_value=[])
         self.unjudged = self.put('unjudged_entries', return_value=[])
+        self.behind = self.put('behind', gate.merge_base, return_value=None)
         self.windows_note = self.put('windows_note', gate.gate_checks, return_value=None)
         one = patch.object(gate.gate_record, 'WHERE', records.name)
         one.start()

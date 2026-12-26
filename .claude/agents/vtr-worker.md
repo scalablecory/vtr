@@ -511,12 +511,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   otherwise label file timestamps as a log-write interval, not process elapsed time.
   Wait on the live handle; do not restart a run merely because output is buffered.
 - Join `tools/commit_checks.py` to every commit:
-  `tools/commit_checks.py && git commit -F FILE`. It runs the plan, document, index,
-  decision, Python and mutation-spec checks that the change needs (about 5 s; 2 to 3
-  minutes when `tools/ci/` changed, since every tool test then runs). Never put a pipe
-  between a check and `&&`: the status is then the last command's. A Write, a
-  `plan.py resolve` or a merge goes in a call of its own before the commit, and you read
-  its result first: a refused step does not stop the commit after it.
+  `tools/commit_checks.py --message FILE && git commit -F FILE`. It looks at the message
+  first, then runs the plan, document, index, decision, Python and mutation-spec checks
+  that the change needs, and compiles the mutants of new entries for up to 30 s (about 5 s
+  without any; 2 to 3 minutes when `tools/ci/` changed, since every tool test then runs).
+  Never put a pipe between a check and `&&`: the status is then the last command's. A
+  Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
+  you read its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
   run. Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F

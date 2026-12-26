@@ -273,6 +273,33 @@ def changed_reach(args):
     return reach
 
 
+def changed_components():
+    """`test --changed`: the components of which the branch changed more than documents and
+    mutation specs, a header set's for it, after printing them; None, after saying why, when there
+    are none or git cannot tell."""
+    changed = changed_since_main()
+    if changed is None:
+        print('[FAIL] test --changed: git cannot tell what changed since main')
+        return None
+    reach = gate_reach.Reach(changed, component_of)
+    if reach.everywhere:
+        print('[note] %s changed, which every component is built with: only those with a changed '
+              'file of their own are tested' % gate_reach.list_some(reach.everywhere, 3))
+    names, documents = [], []
+    for name, (_, files) in reach.components.items():
+        if gate_reach.code(files):
+            names.append((registry.header_set(name) or (None, name))[1])
+        else:
+            documents.append(name)
+    print('test --changed: %d component(s): %s%s' % (
+        len(set(names)), ', '.join(sorted(set(names))) or 'none',
+        '; only documents changed of %s' % gate_reach.list_some(documents) if documents else ''))
+    if not names:
+        print('[FAIL] test --changed: no component\'s code changed since main')
+        return None
+    return sorted(set(names))
+
+
 def cmd_gate(args):
     """The gates of the new-library skill for one component, or several separated by commas: an
     estimate; the checks of `precheck`, with formatting; clang-tidy, then `ci.sh deps` (each once,
@@ -345,6 +372,9 @@ def cmd_gate(args):
         print('[FAIL] gate %s: no step that --only names applies to it, so nothing ran%s' % (
             name, ' (link probe: %s)' % probe_skip if probe_skip else ''))
         return check.DID_NOT_RUN
+    behind = merge_base.behind(ROOT)
+    if behind:
+        print(behind)
     print(estimate_line(progress.left), flush=True)
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
@@ -521,14 +551,20 @@ def estimate_line(steps):
     return line
 
 
+def owners():
+    """{name: directory} of every component and header set, for gate_record.Tree. What asks for a
+    record uses the same as what wrote it: with another set the two never agree."""
+    return {name: cdir for name, cdir, _, _ in check.components()} | {
+        n: registry.header_set(n)[0] for n in registry.header_sets()}
+
+
 class Memory:
     """The steps of this gate that passed before on the files as they are, and those that pass
     now (tools/gate_record.py). `own`: component_steps' answer for each component."""
 
     def __init__(self, own, dirs, force_standalone):
         self.own, self.dirs, self.force = own, dirs, force_standalone
-        self.components = {name: cdir for name, cdir, _, _ in check.components()}
-        self.components |= {n: registry.header_set(n)[0] for n in registry.header_sets()}
+        self.components = owners()
         self.start = self.tree()
 
     def tree(self):

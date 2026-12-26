@@ -593,7 +593,7 @@ class Tests(Fixture):
         self.run_it('tests')
         self.assertIn('[gated] linux-clang arena: 1 tests passed on these same files in the gate '
                       'of worker\n', self.said)
-        self.assertIn('-p linux-clang --skip-missing late,web_arena  # 2\n', self.said)
+        self.assertIn('-p linux-clang late,web_arena  # 2\n', self.said)
         self.run_it('tests', '--again')
         self.assertIn('--like arena --component-set arena  # 3', self.said)
         self.write('libraries/core/arena/src/a.cpp', 'int b;\n')

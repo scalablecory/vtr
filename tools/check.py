@@ -6,8 +6,10 @@
   tools/check.py build [-p PRESET] --all             the whole tree
   tools/check.py build [-p PRESET] --at REV --out DIR TARGET...   a past revision's binaries
   tools/check.py test  [-p PRESET[,PRESET]] [--timeout S] TEST[,TEST...] [FILTER]
-  tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--skip-missing]
-                       [--without LABEL,..] [-j N] [TEST,...]     build what they need, run them
+  tools/check.py test  [-p PRESET] [--like WORD] [--component-set A,B] [--without LABEL,..]
+                       [-j N] [-k] [TEST,...]                build what they need, run them
+  tools/check.py test  --changed [-p PRESET]         the tests of the components whose code the
+                                                     branch changed, on linux-gcc and linux-clang
   tools/check.py test  --show REGEX TEST[,TEST...]   its matching output lines, passing or not
   tools/check.py test  --repeat N[--load K] [--before DIR] TEST[,TEST...]   flaky or not
   tools/check.py test  --plan [-p PRESET] TEST[,TEST...]   the build steps each needs now
@@ -43,9 +45,10 @@ FILTER is a substring of test-case names (not a glob or regex) for in-tree harne
 binaries (`netstack_test "zero window"`, one TEST only); it runs the binary directly.
 `--like WORD` adds every test of the preset whose name holds WORD (any case), and
 `--component-set A,B` every test those components add (their CMake files, read by
-tools/cmake_tests.py), only those the preset registers; neither takes FILTER. With
-either, or `--skip-missing`, a TEST the preset does not register is left out with a
-`[skip]` line (after one configure) instead of failing the run. `build --lib A,B` builds
+tools/cmake_tests.py), only those the preset registers; neither takes FILTER. One list serves
+several presets: a TEST that only another preset has is left out and named at the end, with the
+presets that have it. A name that no preset has fails the run, with the nearest names, after the
+others ran; so does a list of which nothing is left. `build --lib A,B` builds
 those components' libraries (`vtr_<name>`, what `probe.py --link` reads). `lint --changed`
 lints what the branch changed since main's merge base (or REV's), as `--base main`; its
 changed `.py` files must compile and import nothing unused, and the lines added to them
@@ -114,8 +117,10 @@ several components ends with a line per component, naming the steps it failed (`
 `release`, `standalone`). The default preset is linux-gcc.
 """
 import argparse
+from concurrent.futures import ProcessPoolExecutor
 import contextlib
 import difflib
+import functools
 import glob
 import io
 import json
@@ -324,7 +329,8 @@ def gcc_cross_tidy_args(preset):
     cache = os.path.join(ROOT, 'build', preset, 'CMakeCache.txt')
     if not os.path.exists(cache):
         return []
-    text = open(cache).read()
+    with open(cache, errors='replace') as f:
+        text = f.read()
     m = re.search(r'^VTR_ARM_NONE_EABI:\w+=(.*)$', text, re.M)
     if m:
         gxx = [os.path.join(m.group(1), 'bin', 'arm-none-eabi-g++'), '-mcpu=cortex-m33', '-mthumb']
@@ -648,23 +654,65 @@ def find_test(preset, name):
     if info is None:
         info = ctest_info(preset, name) if configure(preset) else None
     if info is None:
-        names = test_names(preset)
-        close = difflib.get_close_matches(name, names, n=5, cutoff=0.5) or \
-            [n for n in names if name in n][:5]
-        print('[FAIL] no ctest test named %r in %s%s' % (
-            name, preset, ('; similar: ' + ', '.join(close)) if close else
-            ' (find names with: tools/check.py list SUBSTR)'))
-        if name + '_runs' in names:
-            print('    %s is a program; the test that runs it is %s_runs' % (name, name))
-        elsewhere = preset_names() if name not in preset_names() else []
-        elsewhere = [p for p in elsewhere if p != preset and name in listed_tests(p)]
-        if elsewhere:
-            print('    %s is a test of %s: tools/check.py test -p %s %s' % (
-                name, ', '.join(elsewhere), elsewhere[0], name))
-        elif name in preset_names():
-            print('    %s is a preset: several go after -p with commas, -p %s,%s' % (
-                name, preset, name))
+        tell_unknown([preset], name)
     return info
+
+
+def nearest(name, names):
+    """The names of tests that `name` was most likely meant to be: the test that runs an example
+    of that name first."""
+    runs = [n for n in (name + '_runs',) if n in names]
+    close = difflib.get_close_matches(name, names, n=5, cutoff=0.5) or \
+        [n for n in names if name in n]
+    return list(dict.fromkeys(runs + close))[:5]
+
+
+def tell_unknown(presets, name):
+    """Prints that none of `presets` has a test `name`, and what may have been meant."""
+    names = list(dict.fromkeys(n for p in presets for n in test_names(p)))
+    close = nearest(name, names)
+    print('[FAIL] no ctest test named %r in %s%s' % (
+        name, ', '.join(presets), ('; similar: ' + ', '.join(close)) if close else
+        ' (find names with: tools/check.py list SUBSTR)'))
+    if name + '_runs' in names:
+        print('    %s is a program; the test that runs it is %s_runs' % (name, name))
+    if name in preset_names():
+        print('    %s is a preset: several go after -p with commas, -p %s,%s' % (
+            name, presets[0], name))
+        return
+    elsewhere = [p for p in presets_with(name) if p not in presets]
+    if elsewhere:
+        print('    %s is a test of %s: tools/check.py test -p %s %s' % (
+            name, ', '.join(elsewhere), elsewhere[0], name))
+
+
+@functools.cache
+def every_listed_test():
+    """{preset: its listed_tests}: 40 s in turn on a busy machine, so four at a time."""
+    names = preset_names()
+    with ProcessPoolExecutor(4) as pool:
+        return dict(zip(names, pool.map(listed_tests, names)))
+
+
+def presets_with(name):
+    """The presets whose CMake files add the test `name`."""
+    return [p for p, tests in every_listed_test().items() if name in tests]
+
+
+def sort_absent(presets, absent):
+    """Of the names `absent` on `presets`: ([a word for each that is a test all the same, with the
+    presets that have it], [those that no preset has])."""
+    others, unknown = [], []
+    for name in absent:
+        having = presets_with(name)
+        rest = [p for p in having if p not in presets]
+        if rest:
+            others.append('%s (of %s)' % (name, ', '.join(rest)))
+        elif having:
+            others.append('%s (added on a condition that this build does not meet)' % name)
+        else:
+            unknown.append(name)
+    return others, unknown
 
 
 def preset_names():
@@ -675,12 +723,12 @@ def preset_names():
 
 
 def listed_tests(preset):
-    """The preset's ctest names as its CMake files read, configured or not (0.3 s); none
-    when they cannot be read."""
+    """The preset's ctest names as its CMake files read, configured or not (0.3 to 2 s); none when
+    they cannot be read."""
     try:
-        return cmake_tests.test_names(preset, ROOT)
+        return frozenset(cmake_tests.test_names(preset, ROOT))
     except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
-        return []
+        return frozenset()
 
 
 def filter_mistake(preset, name, text):
@@ -739,15 +787,13 @@ def component_test_names(preset, name, cdir, known):
 
 
 def selected_tests(args, preset, several=False):
-    """(test names, whether a name missing on the preset is skipped) from TEST, --like
-    WORD (every test name holding WORD, as `check.py list WORD` shows them) and
-    --component-set A,B (every test of those components), in that order, each once; None
-    after printing why when the selection fails. `several`: other presets are tested too, so
+    """The test names from TEST, --like WORD (every test name holding WORD, as `check.py list WORD`
+    shows them) and --component-set A,B (every test of those components), in that order, each once;
+    None after printing why when the selection fails. `several`: other presets are tested too, so
     one without any of the tests is no failure."""
     names = [n for n in (args.test or '').split(',') if n]
     like = getattr(args, 'like', None)
     comps = [c for c in (getattr(args, 'component_set', None) or '').split(',') if c]
-    skip = getattr(args, 'skip_missing', False)
     if like or comps:
         if args.filter is not None:
             print('[FAIL] FILTER applies to one TEST, not to --like or --component-set')
@@ -771,8 +817,6 @@ def selected_tests(args, preset, several=False):
             if not own:
                 print('[skip] --component-set: %s has no test on %s' % (c, preset))
             names += own
-        # Names a list reads from the preset exist there; one given by hand may not.
-        skip = True
     names = list(dict.fromkeys(names))
     if like or comps:
         print('test: %d test(s) selected: %s' % (len(names), ', '.join(names[:12]) +
@@ -780,21 +824,17 @@ def selected_tests(args, preset, several=False):
     if not names and not (several and (like or comps)):
         print('[FAIL] no test to run: give TEST, --like WORD or --component-set A,B')
         return None
-    return names, skip
+    return names
 
 
-def skip_missing(preset, names):
-    """`names` without those the preset does not register, configuring once first if any
-    is missing (a test added since the last configure); prints the ones left out."""
+def registered(preset, names):
+    """(those of `names` that the preset registers, the others), configuring once first if any is
+    missing (a test added since the last configure)."""
     known = set(test_names(preset))
-    if all(n in known for n in names):
-        return names
-    configure(preset)
-    known = set(test_names(preset))
-    missing = [n for n in names if n not in known]
-    if missing:
-        print('[skip] not tests of %s: %s' % (preset, ', '.join(missing)))
-    return [n for n in names if n in known]
+    if not all(n in known for n in names):
+        configure(preset)
+        known = set(test_names(preset))
+    return [n for n in names if n in known], [n for n in names if n not in known]
 
 
 # The steps above which `check.py test` says how much it builds, and above which it does not
@@ -870,7 +910,16 @@ def presets_named(text):
 
 
 def cmd_test(args):
-    presets = presets_named(args.preset)
+    changed = getattr(args, 'changed', False)
+    # The two compilers' warnings and frames differ, so a change is tested on both.
+    presets = presets_named(args.preset if args.preset is not None else
+                            'linux-gcc,linux-clang' if changed else 'linux-gcc')
+    if changed:
+        names = gate.changed_components()
+        if names is None:
+            return DID_NOT_RUN
+        args.component_set = ','.join(
+            names + [n for n in (args.component_set or '').split(',') if n and n not in names])
     for option in ('load', 'before'):
         if getattr(args, option, None) and not getattr(args, 'repeat', None):
             print('[FAIL] --%s goes with --repeat N' % option)
@@ -921,8 +970,16 @@ def test_presets(args, presets):
                   flush=True)
         statuses.append(status)
     missing = [n for n in dict.fromkeys((args.test or '').split(',')) if n and n not in found]
-    if not any(statuses) and (missing or not found):
-        print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(missing) or
+    if any(s in (1, DID_NOT_RUN) for s in statuses) and not found:
+        return worst(statuses)  # it says why
+    others, unknown = sort_absent(presets, missing)
+    if others:
+        print('[%s] not run, a test of none of these presets: %s' % (
+            'skip' if found else 'FAIL', '; '.join(others)))
+    for name in unknown:
+        tell_unknown(presets, name)
+    if unknown or not found:
+        print('[FAIL] on none of %s: %s' % (', '.join(presets), ', '.join(unknown or missing) or
                                             'any test asked for'))
         return 1
     return worst(statuses)
@@ -936,10 +993,13 @@ def test_preset(args, preset, several=None):
     # that the others need since.
     if not ensure_configured(preset) or not (fresh or refreshed(preset)):
         return 1
-    picked = selected_tests(args, preset, several is not None)
-    if picked is None:
+    names = selected_tests(args, preset, several is not None)
+    if names is None:
         return 1
-    names, skip = picked
+    if args.filter is not None and len(names) != 1:
+        print('[FAIL] FILTER applies to one test binary; give one TEST with it')
+        return 1
+    others, unknown = [], []
     if several is not None:
         known = set(test_names(preset))
         absent = [n for n in names if n not in known]
@@ -949,22 +1009,24 @@ def test_preset(args, preset, several=None):
             print('[skip] not tests of %s: %s' % (preset, ', '.join(absent) or 'all'))
         if not names:
             return 0
-    elif skip:
-        names = skip_missing(preset, names)
+    else:
+        names, absent = registered(preset, names)
+        # A list serves several presets; one of which nothing is left has tested nothing.
+        others, unknown = sort_absent([preset], absent) if names else ([], absent)
+        for name in unknown:
+            tell_unknown([preset], name)
         if not names:
-            print('[FAIL] none of the tests exist on %s' % preset)
+            print('[FAIL] nothing to run: none of these is a test of %s' % preset)
             return 1
-    if args.filter is not None and len(names) != 1:
-        print('[FAIL] FILTER applies to one test binary; give one TEST with it')
-        return 1
-    found = [(n, find_test(preset, n)) for n in names]
-    unknown = [n for n, info in found if info is None]
-    infos = [i for i in found if i[1] is not None]
-    if not infos:
+    infos = [(n, info) for n, info in ((n, find_test(preset, n)) for n in names) if info]
+    if len(infos) < len(names):
         return 1
     status = run_found(args, preset, infos, fresh, several)
-    if unknown:  # the last line: the others' results come after find_test's own
-        print('[FAIL] not run, for %s has no such test: %s' % (preset, ', '.join(unknown)))
+    # What did not run comes last, after the others' results.
+    if others:
+        print('[skip] not run, no test of %s: %s' % (preset, '; '.join(others)))
+    if unknown:
+        print('[FAIL] not run, no preset has such a test: %s' % ', '.join(unknown))
         return worst([status, 1])
     return status
 
@@ -997,7 +1059,8 @@ def run_found(args, preset, infos, fresh, several):
     if whole_tree or targets:
         if not may_build(preset, per_test, fresh, getattr(args, 'full', False)):
             return DID_NOT_RUN
-        if not build(preset, [] if whole_tree else sorted(targets)):
+        if not build(preset, [] if whole_tree else sorted(targets),
+                     *([True] if getattr(args, 'keep_going', False) else [])):
             return 1
     repeat, most = getattr(args, 'repeat', None), test_jobs.jobs(getattr(args, 'jobs', None))
     if not repeat and most > 1 and len(infos) > 1:
@@ -1703,10 +1766,12 @@ def main():
     b.add_argument('--out', metavar='DIR', help='where --at puts the files and its logs')
     b.add_argument('targets', nargs='*')
     t = sub.add_parser('test')
-    t.add_argument('-p', '--preset', '--presets', default='linux-gcc',
-                   metavar='PRESET[,PRESET]',
-                   help='several run in turn, one line each; no-os stands for ' +
-                   ', '.join(NO_OS))
+    t.add_argument('-p', '--preset', '--presets', metavar='PRESET[,PRESET]',
+                   help='several run in turn, one line each; no-os stands for %s (default '
+                   'linux-gcc; with --changed linux-gcc,linux-clang)' % ', '.join(NO_OS))
+    t.add_argument('--changed', action='store_true',
+                   help="every test of the components whose code this branch changed since main's "
+                   'merge base, uncommitted files included')
     t.add_argument('--full', action='store_true',
                    help='build the whole tree, however large, for a test that names no build '
                    'target')
@@ -1735,8 +1800,9 @@ def main():
                    help='how many tests run at a time (default: $CTEST_PARALLEL_LEVEL, else '
                    '$CMAKE_BUILD_PARALLEL_LEVEL, else %d or the processors when fewer)'
                    % test_jobs.MOST)
-    t.add_argument('--skip-missing', action='store_true',
-                   help='leave out, with a [skip] line, a TEST the preset does not register')
+    t.add_argument('-k', '--keep-going', action='store_true',
+                   help='build on after a compile error and list them all, as `build -k` does '
+                   '(the tests of a list run whatever fails)')
     t.add_argument('--plan', action='store_true',
                    help='print the build steps each test needs now (ninja -n); build and '
                    'run nothing')

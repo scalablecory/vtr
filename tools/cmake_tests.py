@@ -19,6 +19,7 @@ then says it cannot list tests without a configure, rather than print a wrong li
 target_sources), and `case_names()` the TEST_CASE names in a file: `mutate.py
 --check-spec` checks an entry's test and filter with them.
 """
+import functools
 import json
 import os
 import platform
@@ -52,8 +53,10 @@ class Arg:
 _BRACKET_OPEN = re.compile(r'\[(=*)\[')
 
 
+@functools.cache
 def parse(text, path='<string>'):
-    """[(command lower-cased, [Arg], line)] of a CMake file."""
+    """[(command lower-cased, [Arg], line)] of a CMake file: one list for every preset that reads
+    it, which nobody changes."""
     out, i, n, line = [], 0, len(text), 1
     while i < n:
         c = text[i]

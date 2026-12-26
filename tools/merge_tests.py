@@ -123,7 +123,7 @@ def split_gated(root, commands, results):
         if rest < chosen:
             had = chosen - rest
             done.append(((preset, word, options, had), sorted({by[t] for t in had})))
-            options = ['--skip-missing', ','.join(sorted(rest))]
+            options = [','.join(sorted(rest))]
         if rest:
             left.append((preset, word, options, rest))
     return left, done

@@ -24,6 +24,7 @@ class ScriptBuildTargets(unittest.TestCase):
         args = argparse.Namespace(preset='linux-asan', test=','.join(infos), filter=None)
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
@@ -71,6 +72,7 @@ class ScriptBuildTargets(unittest.TestCase):
         info = (['/usr/bin/g++-14', 'x.cpp'], {'LABELS': 'm1;build-nothing'})
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', return_value=info), \
                 patch.object(check.subprocess, 'run') as run, \
                 contextlib.redirect_stdout(io.StringIO()) as out:

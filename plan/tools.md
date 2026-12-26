@@ -519,9 +519,10 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and lists the
-  others at the end, and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
-  kept-and-drive self-reviews, 2026-12-24.)
+- [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
+  lists the others at the end with the presets that have them (a name that none has
+  fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
+  kept-and-drive self-reviews, 2026-12-24, as N105 and N84; tools batch 15, 2026-12-26.)
 - [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
   workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -736,18 +737,18 @@ Done:
   Wasm is a gate's preset for what only it has; tests that only an image's preset has are
   named with the command. (From the theme and WebAssembly self-review, 2026-12-24; tools
   batch 15, 2026-12-26.)
-- [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
-  (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
-  2026-12-24.)
+- [x] **C71.** `check.py test NAME` with an unknown name suggests the nearest tests, the
+  one that runs an example of that name first, also in a list and for several presets.
+  (From the 12l net-low self-review, 2026-12-24, as N99; tools batch 15, 2026-12-26.)
 - [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
   2026-12-24.)
-- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
-  `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
-  "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
-  check, and one ran on a base 15 commits old. (From the firmware-guides self-review,
-  2026-12-24.)
+- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`,
+  `check_deps`, `usage.py check`) before the tool tests of `deps` and stops there, also
+  with `-k`. Two gates of minutes ended on such a check. (From the firmware-guides
+  self-review, 2026-12-24; that a gate says how far origin/main is ahead landed with tools
+  batch 15.)
 - [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
@@ -2799,9 +2800,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
-  skipped and named when others of the list exist, instead of refusing the list. (From the
-  same self-review as N104.)
+- [x] **N105.** `check.py test -p windows-clang A,B`: a test that only another preset has
+  is skipped and named when others of the list exist; the option `--skip-missing` is gone.
+  (From the same self-review as N104; B61, tools batch 15, 2026-12-26.)
 - [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
   names with none, a directory, an empty file, half a file, a missing one, and one file
   under both names; a line for each with status, signal, and whether the input changed. When
@@ -2820,16 +2821,17 @@ Done:
 - [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
   picture without its style sheet came once in some 50, unexplained. (From the self-review of
   the website's three previews, 2026-12-26.)
-- [ ] **N99.** `commit_checks.py` looks at the message file first and fails at once, and
-  `check.py test` offers the nearest names (`_runs` most of all) for one that it does not
-  know. (From the self-review of `web::client`, 2026-12-26.)
+- [x] **N99.** `commit_checks.py --message FILE` looks at the message file first and fails
+  at once, and `check.py test` offers the nearest names (`_runs` first) for one that it
+  does not know. (From the self-review of `web::client`, 2026-12-26; tools batch 15.)
 - [ ] **N98.** `ci/cost.py estimate` refuses a name that is no preset (it said 0 s for six
   component names), and `check.py test --changed` runs the changed components' tests on
   both compilers. (From the self-review of the everyday libraries, 2026-12-26.)
-- [ ] **N97.** `commit_checks.py` compiles the mutants of new and changed entries: two that
-  did not build were committed. And `no_shell_edits.py` refuses inline Python that writes
-  outside a checkout, or under `build/`, although its message says that it does not. (From
-  the self-reviews of Contour's page and library, 2026-12-26.)
+- [ ] **N97.** (`commit_checks.py` compiles the mutants of new and changed entries, or
+  names them, since tools batch 15: two that did not build had been committed.)
+  `no_shell_edits.py` refuses inline Python that writes outside a checkout, or under
+  `build/`, although its message says that it does not. (From the self-reviews of
+  Contour's page and library, 2026-12-26.)
 - [ ] **N96.** `usage.py setup` counts the lines of each example before its first useful one,
   `usage.py openings` prints each guide's first paragraphs with its grade, and `decisions.py
   items NNNN ITEM` prints an item's whole text. (From the self-review of decision 0261,
@@ -2883,8 +2885,7 @@ Done:
   the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
   (From the self-review of Contour's installer, 2026-12-25.)
 - [ ] **N84.** `trace_names.py --dump IMAGE` prints the line table (function, file, line,
-  source, level), and `check.py test --skip-missing` serves one list of names that some
-  presets do not register (`*_linux`, `*_qemu`). (From the self-review of the error page,
+  source, level). (From the self-review of the error page,
   2026-12-25.)
 - [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
   `footprint.py diff` says when the target links none of the changed files; `insn.py
