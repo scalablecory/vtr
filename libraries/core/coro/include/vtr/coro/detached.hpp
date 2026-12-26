@@ -11,6 +11,13 @@
 // "exception escaped the detached task NAME (TYPE)". The starter awaits the task without
 // rethrowing, so its own frame, the hook calls and the executor loop above it stay
 // `noexcept`.
+//
+// Who destroys the handle of a task that has not ended, in place of letting it run to its
+// end, sees to two things. Whatever the task waits for lets go of it when its awaiter is
+// destroyed, as vtr::callback does and a hand-written awaiter need not. And no task in it
+// waits for one that lives elsewhere (`co_await std::move(other)`, `other` outside): that one
+// would go on, at its end, with a frame that is gone. A task awaited where it is called
+// (`co_await f()`) lies in the frame that awaits it, and goes with it.
 #pragma once
 
 #include <coroutine>

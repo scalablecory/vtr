@@ -237,6 +237,47 @@ Each batch of 12l appends its components' items under its own heading below.
         program's own.
       - Holds 5: since `coro-gheap` (2026-12-24) a class that is no allocator is a compile
         error where it is named, so no example checks that itself.
+  - [ ] A started task that its owner can give up: a coroutine type of its own, by a
+        worker of its own. What was tried first is given up (2026-12-26):
+        `vtr::start_owned(task)` for any `vtr::task` that waits for callbacks alone, which
+        found out by a walk over the task's frames, and a count, whether all its waits can
+        be let go. A fresh reader broke it with programs. A task that another one awaits
+        by reference outlives the owner, and a later answer jumps into a freed frame; two
+        errors can cancel in the count. An owner with static lifetime panics at a normal
+        exit, since the table of callbacks goes first. A destructor that answers a
+        sibling, or a move assignment from within one, breaks the giving up. A wait begun
+        through `open_scope` is not seen, a task with an over-aligned result is refused
+        wrongly, and each answer looks through the thread's past peak of callbacks (98 us
+        after 10,000). Try first: a coroutine type for work that waits for callbacks
+        alone. Its promise's `await_transform` takes a `vtr::callback`, another task of
+        that type by value (so that a frame owns its children), and a join of those;
+        anything else does not compile. Giving it up is then the destruction of one frame,
+        with no walk, count or cost for others. Its limit: it cannot await an ordinary
+        `vtr::task`, for which there is `exec::with_scope`. Whoever takes it checks first
+        that the code of a page or a game is well served by it.
+  - [ ] A task that is destroyed while it waits for one that somebody else owns leaves its
+        frame's address in that one, which goes on with it at its end: a jump through a
+        freed frame (seen on GCC: it ends the program). It takes
+        `co_await std::move(other)` with `other` outside the frame, and somebody who
+        destroys the waiting task's handle:
+        `task<void> outer(task<void>& other) { co_await std::move(other); }`, resumed by
+        hand, destroyed, and then `other` is resumed to its end. `detached.hpp` says what
+        to keep to. A `task::awaiter` whose destructor takes the address back would cost
+        every await a store, so measure that before choosing it.
+  - [ ] Awaiters that do not let go when the frame that waits is destroyed: the operation
+        ends later and resumes a freed frame. None bites while a program lets its tasks
+        run to their end; each does once a task is given up during that wait. Found by
+        reading:
+    - [ ] `usb`: `transfer_awaiter` (`usb/host.hpp`) and `ecm_device::receive_awaiter`
+          (`usb/cdc_ecm.hpp`), whose transfer itself, with its buffer, lies in the frame;
+          the same in `lan95xx`'s `device::receive_awaiter` (`lan95xx/lan95xx.hpp`).
+    - [ ] `sd`: `request_awaiter` (`sd/sd.hpp`), given up during a request to the card.
+    - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
+          `~stream_state` asserts that no write runs, but not that no read does. It takes
+          a state destroyed while a read waits.
+    - [ ] The examples' own: `sim_bell` in `examples/multicore-http/sim.cpp` and
+          `examples/multiqueue-http/sim.cpp`, and `later` in `throw_trace_awaited.cpp`,
+          which a reader may copy.
   - [x] `co_await vtr::callback<int>([&](auto done) { ... })` waits for anything that calls
         back, takes a failure through `done.fail`, and drops a late or second call
         (decision 0252 item 14).

@@ -935,6 +935,14 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   ESP32's own Wi-Fi, Bluetooth and flash, are in no plan item.
 - No test fails when QUIC or an image does not use the CPU's AES instructions, or when
   HTTP/3 has no send rings.
+- `http2` and `http3`: an awaiter that does not let go when the task that waits is
+  destroyed. Read in the code by the PC while it looked at every awaiter (12m, `coro`),
+  and nothing changed there. It takes somebody who destroys the task of `run()` or `serve`
+  while it waits for its last handlers; a program that lets it end never meets it.
+  `handlers_done` (`http2/detail/server_tasks.hpp`) leaves the frame in `wake_.waiter`,
+  and `all_ended` (`http3/detail/server_impl.hpp`) in `serve_waiter_`: the last handler
+  then resumes a freed frame. In `http2` the handlers' own frames go on as well, and refer
+  to the connection.
 - `io::no_delay` does nothing, silently, on a stream that has no such option.
 - The other half of NTP's slow start is in the network stack and the hosts, and not taken by
   the PC, with sub-items in `plan/phase-13-precision-time.md`:
