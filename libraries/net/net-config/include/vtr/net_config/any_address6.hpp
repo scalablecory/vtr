@@ -124,6 +124,11 @@ public:
     client_.start_over();
     detail::wake_all(this->changed());
   }
+  // As leased_address::cable_back (RFC 8415 18.2.3), and keeps the name servers.
+  void cable_back() noexcept {
+    if (this->is_running())
+      client_.link_changed(true);
+  }
 
   // For the parts of this object: a message goes out, and there was no page for a buffer.
   void question() noexcept {

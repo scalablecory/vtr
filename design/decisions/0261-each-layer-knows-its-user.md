@@ -3,9 +3,10 @@
 - Status: proposed
 - Date: 2026-12-26
 - Phase: 12m (the shared item "a finished layer over the protocols")
-- Governs: `cmake/vtr.cmake`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
-  `libraries/io/executor/`, `libraries/net/`, `libraries/security/tls-connect/`,
-  `libraries/security/tls-stream/`, `plan/phase-12l-usage.md`, `platforms/web-host/`
+- Governs: `cmake/vtr.cmake`, `examples/fridge/`, `hal/linux/net-linux/`,
+  `hal/windows/net-windows/`, `libraries/io/executor/`, `libraries/net/`,
+  `libraries/security/tls-connect/`, `libraries/security/tls-stream/`,
+  `plan/phase-12l-usage.md`, `platforms/web-host/`
 
 ## Context
 
@@ -200,12 +201,16 @@ int main() try {
 ```
 
 ```cpp
-// On a PC with an Intel network card and nothing else on it.
-int platform::app_main() noexcept {
-  static platform::pc pc; // its clock, interrupts, entropy and PCI bus
-  static net::machine<e1000::card<e1000::igb_chip>> net(pc, {.hostname = "fridge-3"});
-  fridge inside(pc);
-  net::run(net, [&](auto& net) { return report(net, inside); });
+// On a PC with an Intel network card and nothing else on it (examples/fridge/image.cpp).
+int vtr::platform::app_main() noexcept try {
+  static pc_board<e1000::e1000e_chip> pc; // its clock, interrupts, entropy and PCI bus
+  static net::machine net(pc, {.hostname = "fridge-3"});
+  fridge inside([](std::string_view line) { pc.tell(line); });
+  net::run(net, [&](auto& on) { return report(on, inside); });
+  return 0;
+} catch (const failure& e) { // no card
+  print("%s\n", e.what());
+  return 1;
 }
 ```
 
@@ -240,7 +245,29 @@ ends, on a made-up network as on a real one.
 - **What `net::machine` is.** The card, its frames, the stack, DHCP and IPv6
   configuration, and the watch on the cable, as `net-config` has them. `run` starts them,
   then the program, and gives the address back at the end. A `connect` before the first
-  address waits for it, within the call's own limit.
+  address waits for it, within the call's own limit. What was decided when it was built:
+  - *Its template parameter is the card alone.* What is below the network, a `board` (the
+    clock, the executor, the events, entropy, the card), is erased to a few function
+    pointers. With the board as the parameter each function that takes a machine would
+    carry the board's name. `pc_board` in `examples/fridge/` stands where `platform::pc`
+    will.
+  - *A cable that is out for less than ten seconds ends nothing.* A card and a switch need
+    some three to agree again. Then the DHCP server is asked whether the address holds,
+    which is used until it says no. Who pulls the cable for two seconds sees a pause.
+    After ten seconds everything that is open ends, and nobody waits for a cable. Ending
+    all at once was the alternative: a loose plug would then cost every connection.
+  - *When no server answers that question* for ten seconds the machine starts over. RFC
+    2131 (3.2) lets it keep the address until the lease ends; a device that was carried
+    into another network would then be unreachable for hours.
+  - *One family is waited for while it is being asked for*, or for the first 15 s after a
+    start, when one lost message says nothing. In a network that has one family alone the
+    error then comes at once.
+  - *A call's limit counts from the call.* `{.within = 5_s}` on a machine that has just
+    started ends before a DHCP server's address is there, which takes some seven. To count
+    from the first address would make a promise to the user of the program depend on the
+    network, and the guide says it in a sentence instead.
+  - *The machine reaches itself* through a neighbor that does not exist, as the stack has
+    no loopback: a frame for it goes back in and not to the card.
 - **Memory:** the object lies where the program puts it. A ring's memory is the kernel's
   and mapped once; the stack's tables come from pages as connections come. One frame for
   `run`, the program's own, and on a machine those of DHCP, the receive loop and the cable
@@ -505,13 +532,13 @@ int main() {
 
 - **What it knows:** the bad days that real servers have, and an authority that this
   network trusts and nobody else. No check is left out of the client for it.
-- **It is not the office.** An earlier draft put the servers into
-  `net::testing::office`. That one is for who builds on the native stack: a machine that
-  asks for its address, on a cable with routers. A program over `net::run` does not see
-  any of it, would compile and link the whole stack for its test, and could not connect to
-  itself. So `network-testing` is a component of its own, over the simulator's streams; it
-  passes the contract suite of the systems' networks. The office becomes a `net::network`
-  with slice 5's `net::machine`.
+- **It is not the office.** An earlier draft put the servers into `net::testing::office`.
+  That one is for who builds on the native stack: a machine that asks for its address, on
+  a cable with routers. A program over `net::run` does not see any of it, would compile
+  and link the whole stack for its test, and could not connect to itself. So
+  `network-testing` is a component of its own, over the simulator's streams; it passes the
+  contract suite of the systems' networks. The office is a `net::network` through
+  `net::testing::office_board`, on which slice 5's `net::machine` runs.
 - **A program that waits for what never comes** ends the test program with a panic that
   says what each server is at. It is certain: no timer is armed and nothing is on its way,
   so nothing can wake it. It is no exception, which one test could catch, because the

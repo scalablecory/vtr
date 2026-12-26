@@ -17,6 +17,8 @@ that library's own `examples/` directory.
 
 - [`hello-web`](hello-web/README.md): the one-screen REST hello world on `web`, built by
   `vtr_app` as a Linux process, a UEFI image and a simulated twin; `/now` fetches by name.
+- [`fridge`](fridge/README.md): a device that reports its temperature to a web server, by
+  name: one program on Linux, on Windows, on a PC without an operating system and in a test.
 - [`theme-studio`](theme-studio/README.md): a static page that makes a color theme with
   `vtr::theme`, compiled to WebAssembly, and writes the C++ for it.
 - [`website`](website/README.md): the project's website for GitHub Pages: hello-web's

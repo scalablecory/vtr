@@ -7,9 +7,12 @@
 #include <string>
 #include <utility>
 #include <vtr/core/failure.hpp>
+#include <vtr/net/run.hpp>
 #include <vtr/net_config/any_address.hpp>
 #include <vtr/net_config/leased_address.hpp>
+#include <vtr/net_config/machine.hpp>
 #include <vtr/net_config/testing/office.hpp>
+#include <vtr/net_config/testing/office_board.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -255,6 +258,32 @@ TEST_CASE("net-config-testing: finish ends the tasks, or the program with the re
   });
   CHECK(ended);
   CHECK(why.contains("still runs, an hour after its stop was requested"));
+}
+
+namespace {
+task<void> sleeps(net::machine<net::testing::pluggable_card>& on, time::duration each) {
+  do
+    (void)co_await on.loop().sleep_for(seconds(3600));
+  while (each > seconds(3600));
+  on.tell("done");
+}
+} // namespace
+
+TEST_CASE("net-config-testing: a program on an office_board that never ends is told so") {
+  office place;
+  net::testing::office_board board(place);
+  net::machine net(board);
+  net::run(net, [](auto& on) { return sleeps(on, seconds(1)); });
+  REQUIRE(board.told().size() == 1);
+  CHECK_EQ(board.told()[0], "done");
+  const auto [ended, why] = testing::panics_with([] {
+    office other;
+    net::testing::office_board there(other);
+    net::machine machine(there);
+    net::run(machine, [](auto& on) { return sleeps(on, seconds(7200)); });
+  });
+  CHECK(ended);
+  CHECK(why.contains("the program has not ended after a day"));
 }
 
 TEST_CASE("net-config-testing: a task that goes round without waiting ends the test with the "

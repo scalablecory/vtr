@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `net::machine` (`machine.hpp`, decision 0261): the network of a computer without an operating
+  system as one object, a `net::network` for `net::run`, `net::connect` and `web::client`: the
+  card, the stack, addresses of both families, names, and the watch on the cable.
+- `leased_address::cable_back()` and `any_address6::cable_back()`: the cable was out for a
+  moment, so the server is asked whether the address still holds, which is used meanwhile.
 - `leased_address`, `any_address` and `any_address6` (decision 0248): the address of a machine
   on the native stack as one object, from a server or of the machine's own, with waits, the
   reason when there is none, and the name servers that came with it.
@@ -18,4 +23,5 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazards: "An address is no proof of a cable", "Whoever answers is believed", "Two
   reports alone on one stack", "`any_address` attaches the card anew", "The trouble is that of
   the last question", "One name on a stack", "The machine tells everybody about itself", "A
-  resolver believes the servers that it was told of".
+  resolver believes the servers that it was told of", "What was on its way when the cable
+  went may still go out", "After the cable, a router is not asked".

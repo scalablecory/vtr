@@ -419,7 +419,7 @@ TEST_CASE("network: connect blames the machine's own trouble where that explains
 
 TEST_CASE("network: a machine's own trouble has a text and a code of its own") {
   using enum net::connect_error;
-  for (const auto [own, text] :
+  for (const auto& [own, text] :
        {std::pair{no_cable, "no cable is plugged in"}, std::pair{no_address, "has no address"},
         std::pair{no_name_server, "not told of any name server"}}) {
     CHECK(net::to_errc(own) == errc::network_unreachable);

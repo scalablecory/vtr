@@ -95,7 +95,7 @@ public:
              typename parts::streams(typename parts::tcp{&machine}), config.seed, 2048),
         addresses_(&addresses...) {}
 
-private:
+protected: // for net::machine's, which waits for an address before it asks
   using server_list = typename base::server_list;
 
   static endpoint server_at(io::ipv4_address address) noexcept {
@@ -128,6 +128,7 @@ private:
     co_return co_await this->ask(host, type, stop);
   }
 
+private:
   std::tuple<const Addresses*...> addresses_;
 };
 
