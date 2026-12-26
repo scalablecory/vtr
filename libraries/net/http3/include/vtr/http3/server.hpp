@@ -273,6 +273,7 @@ private:
   // Requests: started, answered (detail/server_impl.hpp).
   void start(session& s, quic::stream_id id) noexcept;
   void refuse(session& s, quic::stream_id id, std::uint16_t status) noexcept;
+  void refuse_unserved(session& s, quic::stream_id id, std::uint16_t status) noexcept;
   run* add_run(session& s, quic::stream_id id) noexcept;
   void drop_run(run& r) noexcept;
   std::coroutine_handle<> run_ended(run& r) noexcept;

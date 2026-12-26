@@ -13,6 +13,8 @@ vtr_test(NAME http3_pulled_test SOURCES tests/http3_pulled_test.cpp DEPS http3 r
 # The server over the simulator's datagrams, QUIC's handshake from its test double.
 vtr_test(NAME http3_server_test SOURCES tests/http3_server_test.cpp
   DEPS http3 executor simulation random)
+vtr_test(NAME http3_server_bounds_test SOURCES tests/http3_server_bounds_test.cpp
+  DEPS http3 executor simulation random)
 vtr_benchmark(NAME http3_bench SOURCES benchmarks/http3_bench.cpp DEPS http3)
 # HTTP/3 driven from a loop of one's own over quic's in-memory link: the footprint gate's
 # program.

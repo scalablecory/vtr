@@ -386,7 +386,7 @@
  },
  {
   "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n    return refuse(s, id, 503);\n  }\n  response rs(rb, responses_, arena.memory());",
+  "from": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n    return refuse_unserved(s, id, 503);\n  }\n  response rs(rb, responses_, arena.memory());",
   "to": "  if (rb.empty()) {\n    ++stats_->no_response_buffer;\n  }\n  response rs(rb, responses_, arena.memory());",
   "test": "http3_server_test",
   "why": "no response buffer for a buffered handler is a 503 at once (decision 0124)",
@@ -466,7 +466,7 @@
  },
  {
   "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "        ++stats_->no_response_buffer;\n        return refuse(s, id, 503);\n      }\n      task = run_awaited",
+  "from": "        ++stats_->no_response_buffer;\n        return refuse_unserved(s, id, 503);\n      }\n      task = run_awaited",
   "to": "        ++stats_->no_response_buffer;\n      }\n      task = run_awaited",
   "test": "http3_server_test",
   "why": "no response buffer is a 503 at once (decision 0124)",
@@ -667,8 +667,8 @@
  },
  {
   "file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp",
-  "from": "      return refuse(s, id, 503);\n    }\n    r->task = task.handle;",
-  "to": "      return refuse(s, id, 500);\n    }\n    r->task = task.handle;",
+  "from": "      return refuse_unserved(s, id, 503);\n    }\n    r->task = task.handle;",
+  "to": "      return refuse_unserved(s, id, 500);\n    }\n    r->task = task.handle;",
   "test": "http3_server_test",
   "why": "a refused handler frame is answered 503 (exhaustion, decision 0124)",
   "filter": "frame refused is answered 503"
@@ -693,5 +693,9 @@
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    if (trailer_count_ <= inline_trailers) [[likely]]\n      return {trailers_, trailer_count_};\n    return more_.fields(http::response_more::list::trailers);", "to": "    if (trailer_count_ <= inline_trailers || true) [[likely]]\n      return {trailers_, std::min<std::uint32_t>(trailer_count_, inline_trailers)};\n    return more_.fields(http::response_more::list::trailers);", "test": "http3_server_test", "why": "trailers past the inline ones are sent from response_more", "filter": "a streaming handler's trailers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "    return head != nullptr ? head->trailers() : std::span<const http::field>{};", "to": "    return (void)head, std::span<const http::field>{};", "test": "http3_server_test", "why": "a pulled body's reader gives the request's trailers once the body has ended", "filter": "a streaming handler's trailers"},
  {"file": "libraries/net/http3/include/vtr/http3/detail/server_stream.hpp", "from": "      if (!trailing || s.h3.response_ended(r_->stream)) // no content: trailers dropped\n        return true;", "to": "      if (!trailing) // no content: trailers dropped\n        return true;", "test": "http3_server_test", "why": "a response without content finished before a write ends with its head, trailers dropped", "filter": "without content drops its trailers"},
- {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    watch->turned(static_cast<const quic::connection&>(c));", "to": "    if (false)\n      watch->turned(static_cast<const quic::connection&>(c));", "test": "http3_server_test", "filter": "a serve's watch reads each connection", "why": "the watch is called after each turn", "preset": "linux-clang"}
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    watch->turned(static_cast<const quic::connection&>(c));", "to": "    if (false)\n      watch->turned(static_cast<const quic::connection&>(c));", "test": "http3_server_test", "filter": "a serve's watch reads each connection", "why": "the watch is called after each turn", "preset": "linux-clang"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "      ++stats_->refused_requests;\n      return refuse_unserved(s, id, 503);", "to": "      ++stats_->refused_requests;\n      return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a refused run record whose 503 the heap refuses releases the request"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "        ++stats_->no_response_buffer;\n        return refuse_unserved(s, id, 503);", "to": "        ++stats_->no_response_buffer;\n        return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "an awaited request with no response buffer whose 503 the heap refuses releases the request"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "      ++stats_->no_frame;\n      return refuse_unserved(s, id, 503);", "to": "      ++stats_->no_frame;\n      return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a refused task frame whose 503 the heap refuses releases the request"},
+ {"file": "libraries/net/http3/include/vtr/http3/detail/server_impl.hpp", "from": "    ++stats_->no_response_buffer;\n    return refuse_unserved(s, id, 503);", "to": "    ++stats_->no_response_buffer;\n    return refuse(s, id, 503);", "test": "http3_server_bounds_test", "filter": "a 503 that cannot be sent", "why": "a buffered request with no response buffer whose 503 the heap refuses releases the request"}
 ]

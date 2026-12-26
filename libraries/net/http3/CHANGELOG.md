@@ -19,6 +19,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Known hazard named: a slow client can hold its slot, and one address every slot; open
   in phase 11.
 - Known hazard named: a stop sends no GOAWAY; open in phase 11.
+- Fixed: a refused 503 that cannot be sent no longer holds its request. A request refused
+  at its start (no run record, response buffer or task frame) whose 503 the heap refuses
+  too is released with its stream's reset, its record and arena with it
+  (`http3_server_bounds_test`); the known hazard is removed. The server tests' bench moved
+  to `tests/http3_server_scenario.hpp`, shared by both server test files.
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

@@ -335,21 +335,17 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             1799 and 1312 of them; hello_minimal and web_app_uefi +0.
   - [ ] Adversarial review (fresh session) of `field-coding`, `qpack` and `http3`;
         until then `partial: adversarial review not run`.
-  - [ ] `http3::server`'s 503 for a request refused at its start keeps the request's
-        record and arena until the connection ends when that 503 cannot be sent (found by
-        the usage guide's reader, 2026-12-25; a README hazard). `server::refuse`
-        (`detail/server_impl.hpp`) does `(void)s.h3.respond(id, status, {}, {})` and
-        releases nothing; `respond` fails when the heap refuses the answer's output, and
-        then `stream_error` keeps a claimed request "gone, until release()"
-        (`src/response.cpp`). `start()` calls `refuse` for a refused run record, an empty
-        response pool and a refused task frame, where no run will release it later, and
-        those 503s are themselves memory refusals, so the second refusal is likely there.
-        Each such record is held until the QUIC connection ends; QUIC frees the stream, so
-        the peer can go on opening requests. Probe: a case of `http3_server_test` with a
-        heap that refuses the run record and then the answer's queue (as "the heap
-        refusing each take in turn" does for `server_connection`), checking the session's
-        records after the stream's end. Fix to check: release the request after a failed
-        respond in `refuse` when no run owns it.
+  - [x] `http3::server`'s 503 for a request refused at its start releases the request's
+        record and arena when that 503 cannot be sent (found by the usage guide's reader,
+        2026-12-25; the README hazard is removed). `server::refuse_unserved`
+        (`detail/server_impl.hpp`) releases the request after the refusal, for the four
+        refusals no run owns: a refused run record, an empty response pool (awaited and
+        buffered) and a refused task frame; a 503 that went had released it already.
+        `http3_server_bounds_test`, "a 503 that cannot be sent releases its request's
+        record and arena": on one connection, after a first exchange, each take from the
+        second request's decoding on is refused in turn (the run record and the 503's
+        queue together), and after the stream's end the heap holds what it held before
+        the request; the four sites' mutants killed (`tests/mutations.json`).
   - [ ] `http3::server` sends a streaming handler's status outside 200 to 599 when the
         handler writes nothing, where `http` and `http2` answer 500 and count
         `invalid_status` (found by the usage guide's second reader, 2026-12-25; a README

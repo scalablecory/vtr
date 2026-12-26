@@ -150,11 +150,6 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
 
 ## Known hazards
 
-- **A refused 503 that cannot be sent holds its request.** When `server` refuses a request
-  at its start (no memory for its run record, no response buffer, no task frame) and the
-  heap then refuses the 503's output too, the stream is reset but the request's record and
-  arena stay until the QUIC connection ends (`server::refuse` releases nothing after a
-  failed `respond`). A defect, open in phase 11 under the HTTP/3 item.
 - **A streaming handler's invalid status goes out as set.** A streaming handler that sets
   a status outside 200 to 599 and writes nothing has that status sent (0 as a head without
   `:status`, 100 as the final head), not a 500; one that writes first has its stream reset
@@ -188,6 +183,8 @@ What each test checks is in `tests/README.md`.
   heap refusing each take, a lossy link.
 - `http3_server_test` (29 cases, over the simulator's datagrams): each handler kind, the
   503s, 408, 413 and 431, back-pressure and its timeout, resets, stop, a lossy link.
+- `http3_server_bounds_test` (1 case, the same bench): a 503 the heap refuses releasing
+  its request.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

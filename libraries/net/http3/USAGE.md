@@ -494,11 +494,10 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 A request answered without its body read (the station's 405 to a POST) is refused the rest
 of its body with STOP_SENDING (H3_NO_ERROR), so a client's upload does not hold the
 stream. A handler that writes after its client has gone gets false from `write`, and
-returns. Two cases are defects, README hazards open in the plan: a 503 at a request's
-start that the heap refuses to send (the first three 503 rows) leaves the request's record
-held until the connection ends; and a streaming handler's status outside 200 to 599, with
-nothing written, goes to the client as set (`out.status = 42` arrives as 42), where
-`http` and `http2` answer 500.
+returns. A 503 at a request's start that the heap refuses to send too resets the stream
+and releases the request at once. One case is a defect, a README hazard open in the plan:
+a streaming handler's status outside 200 to 599, with nothing written, goes to the client
+as set (`out.status = 42` arrives as 42), where `http` and `http2` answer 500.
 
 ## Testing your program
 

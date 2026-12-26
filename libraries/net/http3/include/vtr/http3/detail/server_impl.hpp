@@ -357,6 +357,15 @@ void server<Socket, Timers, Handler, Frames>::refuse(session& s, quic::stream_id
   wake();
 }
 
+// A refusal of a request no run serves: a response that could not go (the stream reset)
+// leaves the request claimed, so it is released here, its record and arena with it.
+template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
+void server<Socket, Timers, Handler, Frames>::refuse_unserved(session& s, quic::stream_id id,
+                                                              std::uint16_t status) noexcept {
+  refuse(s, id, status);
+  s.h3.release(id); // nothing when the answer went (respond released it)
+}
+
 template <io::datagram_socket Socket, io::timer_service Timers, class Handler, class Frames>
 void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id id) noexcept {
   const http::request_head* head = s.h3.request_head(id);
@@ -380,7 +389,7 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
     run* r = add_run(s, id);
     if (r == nullptr) {
       ++stats_->refused_requests;
-      return refuse(s, id, 503);
+      return refuse_unserved(s, id, 503);
     }
     detail::request_run<Frames> task{};
     if (streams) {
@@ -391,14 +400,14 @@ void server<Socket, Timers, Handler, Frames>::start(session& s, quic::stream_id 
       if (rb.empty()) {
         drop_run(*r);
         ++stats_->no_response_buffer;
-        return refuse(s, id, 503);
+        return refuse_unserved(s, id, 503);
       }
       task = run_awaited(*this, *r, *head, body, *arena, std::move(rb), stop_);
     }
     if (!task.handle) { // no frame (the response buffer went back with the argument)
       drop_run(*r);
       ++stats_->no_frame;
-      return refuse(s, id, 503);
+      return refuse_unserved(s, id, 503);
     }
     r->task = task.handle;
     ++s.running;
@@ -460,7 +469,7 @@ void server<Socket, Timers, Handler, Frames>::call_buffered(session& s, quic::st
   vtr::lease rb = responses_->try_acquire();
   if (rb.empty()) {
     ++stats_->no_response_buffer;
-    return refuse(s, id, 503);
+    return refuse_unserved(s, id, 503);
   }
   response rs(rb, responses_, arena.memory());
   bool taken = false;

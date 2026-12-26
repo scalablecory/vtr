@@ -36,6 +36,12 @@ What each test checks; the README's Verification is the summary.
   holding the client back, 413 and 408 on a pulled body, an early answer's STOP_SENDING, a
   mixed handler's gathered and pulled bodies and a gathered 413, back-pressure and its
   timeout, a peer's reset, stop, a lossy link at three seeds.
+- `http3_server_bounds_test`: a 503 at a request's start (its run record, response buffer
+  or task frame refused; buffered and awaited) that the heap refuses to send, each take
+  refused in turn, releasing the request: the heap back where it was after the stream's
+  end.
+- `http3_server_scenario.hpp`: the bench both server tests share (the simulator's network,
+  a server with its QUIC slots, the test client, metered heaps).
 
 ## Fuzzing, the examples, freestanding
 
