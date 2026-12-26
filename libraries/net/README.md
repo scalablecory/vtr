@@ -19,6 +19,7 @@ cites the decision records behind it.
 | [`linklocal`](linklocal/README.md) | IPv4 link-local addresses (RFC 3927) when DHCP gives none |
 | [`dns`](dns/README.md) | The DNS codec and a caching stub resolver |
 | [`mdns`](mdns/README.md) | Multicast DNS responder and DNS-SD, over IPv4 and IPv6 |
+| [`network`](network/README.md) | A machine's network as one object, the same calls on each: the concept, the start of a program, and connecting to a name |
 | [`net-config`](net-config/README.md) | For a machine on `netstack`: its address, its name under `.local` and the services around it, an object for each, with the reason when there is none |
 | [`net-config-testing`](net-config-testing/README.md) | A network in the program with servers, a router and neighbors, for tests of what uses `net-config`; hosted only |
 | [`ntp`](ntp/README.md) | SNTP client and server over the NTPv4 wire format, and the full NTP client |
