@@ -350,6 +350,15 @@ Each batch of 12l appends its components' items under its own heading below.
           another on. The one cause: whether a task may go was worked out from outside, by
           a count, where only each awaiter knows it. Nobody had asked for it by name. It
           is worth another look with a program that cannot return its next step.
+    - [ ] A `task` that empties its variable before it destroys the frame, on assignment
+          and at its end, costs `hello_web` 1300 bytes of symbols on kvm-x86_64 (485 of
+          them the assignment's) and 328 on qemu-aarch64 (288).
+    - [ ] A callback's awaiter that is kept in a variable and awaited with an explicit
+          `co_await std::move(named)` still compiles, and its coroutine can go on while it
+          is being destroyed. Awaited by its name it does not compile.
+    - [ ] The address sanitizer sees a freed frame until its memory is taken again. It
+          does not see one whose address a new frame has got, nor a frame from another
+          allocator than `default_pool`.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
