@@ -136,7 +136,9 @@ struct zoned_config {
   // label also holds visitor_stream (`/log?`: the stream a page opens once), and a row is
   // theirs when its label holds the key, the tag and then a space, `&` or its end
   // (row_view::you). A stream with a tag longer than visitor_tag_bytes, or none, leaves the
-  // visitor as it was. No visitor_key: off.
+  // visitor as it was. A row's label is drawn without the key's query parameters, anybody's
+  // (`/ntp?you=k3x9` reads `/ntp`): the tag is a mark, not part of the path a reader sees;
+  // row_view::label keeps it. No visitor_key: off.
   std::string_view visitor_key{}, visitor_stream{};
 
   // Whether the config can be drawn: 1 to max_lanes lanes, 1 to max_zones zones (the first

@@ -172,12 +172,14 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   each lane's colour and nothing else; a row that leaves the chain drawn again; none
   without `chain`. The bound of `chain_depth` keeps its mutant (no logger gives an id
   twice while it is shown).
-- `canvas_visitor_test` (4 cases): the newest stream's tag marking its page's requests
+- `canvas_visitor_test` (5 cases): the newest stream's tag marking its page's requests
   (after `?`, after `&`, at the label's end) and not another page's from the same address
   or a longer tag; a newer stream taking the visitor, one with no tag, one past
   `visitor_tag_bytes` or outside a served lane not, one of exactly that length taking it;
   the word's pixels at the label column's end and the row drawn again when no longer the
-  visitor's; none without `visitor_key`.
+  visitor's; a label drawn, to the pixel, as its path without the key's parameters
+  (first, between others, last, two in a row), the key outside a query left; none
+  without `visitor_key`.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding

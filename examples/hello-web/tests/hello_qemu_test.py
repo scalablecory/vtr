@@ -1102,6 +1102,10 @@ def zoned_row(st, serial, ppm, status, label, state, start=None):
     problem = check_chain(zones)
     if problem:
         return problem
+    # A page's tag is a mark, never part of a path shown (zoned_sink's visitor_key).
+    tagged = [row['label'] for zone in zones for row in zone if row and 'you=' in row['label']]
+    if tagged:
+        return 'the display shows a page\'s tag: %r' % tagged
     for row in zones[0]:
         if row and row['state'] == state and re.search(label, row['label']) and \
                 start in (None, row['start']):
@@ -1235,20 +1239,22 @@ def check_boot_log(watch, addr, out):
 
 # The tag a page adds to its requests (dashboard.html's `you`), as the display finds it.
 VISITOR = 'q3t0z7a'
-STREAM_LABEL = r' GET /log\?you=%s HTTP/1\.1$' % VISITOR
+# The tagged requests' targets, and their labels as the display shows them: without the tag.
+STREAM_LABEL = r' GET /log HTTP/1\.1$'
+TAGGED = ('/metrics?you=%s&t=1' % VISITOR, r' GET /metrics\?t=1')
+UNTAGGED = ('/metrics?u=1', r' GET /metrics\?u=1')
 
 
 def check_visitor(st, serial, ppm):
     """While the tagged stream is held: its line and the tagged GET /metrics are the
-    visitor's ("you"), and the GET /metrics from the same address without the tag is not.
-    Why not, or None."""
+    visitor's ("you"), and the GET /metrics from the same address without the tag is not;
+    no label shows the tag (zoned_row). Why not, or None."""
     anything = re.compile(r'.*')
     # Its version, or what is left of it where the label column is short (800x600 cuts the
     # tagged label to "HTTP…").
     version = r' (HTTP/1\.1|\S*\u2026)$'
-    for label, yours in ((STREAM_LABEL, True),
-                         (r' GET /metrics\?you=%s' % VISITOR + version, True),
-                         (r' GET /metrics' + version, False)):
+    for label, yours in ((STREAM_LABEL, True), (TAGGED[1] + version, True),
+                         (UNTAGGED[1] + version, False)):
         state = 'live' if label == STREAM_LABEL else 'done'
         row = zoned_row(st, serial, ppm, anything, label, state)
         if isinstance(row, str):
@@ -1274,7 +1280,7 @@ def check_live_then_done(addr, tls, out, tmp):
         r = c.getresponse()
         if r.status != 200 or not r.readline():
             return 'GET /log: %r' % r.status
-        for path in ('/metrics?you=' + VISITOR, '/metrics'):
+        for path in (TAGGED[0], UNTAGGED[0]):
             got = _get(addr, path, tls)
             if got[0] != 200:
                 return 'GET %s: %r' % (path, got[:2])

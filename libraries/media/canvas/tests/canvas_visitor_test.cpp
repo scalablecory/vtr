@@ -1,9 +1,9 @@
-// The zoned display's visitor (zoned_config::visitor_key): the tag after `you=` in the
-// newest request for the stream (`/log?`) marks the rows whose label holds that tag, whole,
-// and no other: not another page's behind the same address, not a tag the visitor's starts
-// with; a newer stream taking it, a stream with no tag or one too long not; a start outside
-// a served lane not; the word's pixels at the label column's end; a row that stops being
-// the visitor's drawn again; nothing without the key.
+// The zoned display's visitor (zoned_config::visitor_key): the tag after `you=` in the newest
+// request for the stream (`/log?`) marks the rows whose label holds that tag, whole, and no other:
+// not another page's behind the same address, not a tag the visitor's starts with; a newer stream
+// taking it, a stream with no tag or one too long not; a start outside a served lane not; the
+// word's pixels at the label column's end; a row that stops being the visitor's drawn again; a
+// label drawn without the key's query parameters, whoever's; nothing without the key.
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
@@ -129,13 +129,16 @@ TEST_CASE("zoned display: a newer stream takes the visitor; one without a tag, w
 
 TEST_CASE("zoned display: a visitor's row says \"you\" in its lane's colour at its label "
           "column's end and is drawn again when it is no longer theirs") {
+  // The plain screen's stream untagged: the visiting one draws its label without the tag.
   screen with(visiting), without(plain);
-  for (screen* s : {&with, &without}) {
-    auto stream = s->lg.start<log::cat::http, "10.0.0.4 GET /log?you=k3x9 HTTP/1.1">();
+  auto stream = with.lg.start<log::cat::http, "10.0.0.4 GET /log?you=k3x9 HTTP/1.1">();
+  auto plain_stream = without.lg.start<log::cat::http, "10.0.0.4 GET /log HTTP/1.1">();
+  for (screen* s : {&with, &without})
     s->paint();
-    stream.done<"200">();
+  stream.done<"200">();
+  plain_stream.done<"200">();
+  for (screen* s : {&with, &without})
     s->paint();
-  }
   // Only the stream's row differs: the word in the HTTP lane's ink, nothing in another.
   std::size_t top = 768, bottom = 0, left = 1024, ink = 0;
   for (std::size_t at = 0; at < with.back.size(); ++at)
@@ -160,6 +163,33 @@ TEST_CASE("zoned display: a visitor's row says \"you\" in its lane's colour at i
                    without.back.begin() + static_cast<std::ptrdiff_t>(top * 1024)));
   newer.done<"200">();
   same.done<"200">();
+}
+
+TEST_CASE("zoned display: a row's label is drawn without the visitor key's query "
+          "parameters, anybody's, and with the key elsewhere as it is") {
+  // Each tagged label drawn as the plain screen draws the untagged one, to the pixel.
+  screen with(visiting), without(plain);
+  auto a = with.lg.start<log::cat::http, "10.0.0.4 GET /ntp?you=q7 HTTP/1.1">();
+  auto b = with.lg.start<log::cat::http, "10.0.0.4 GET /a?b=1&you=q7&c=2 HTTP/1.1">();
+  auto c = with.lg.start<log::cat::http, "10.0.0.4 GET /a?you=q7&c=2 HTTP/1.1">();
+  auto d = with.lg.start<log::cat::http, "10.0.0.4 GET /a?b=1&you=q7">();
+  auto e = with.lg.start<log::cat::net, "you=q7 at the start, /x/you=q7 in a path">();
+  auto f = with.lg.start<log::cat::http, "10.0.0.4 GET /two?you=q7&you=k3 HTTP/1.1">();
+  auto a2 = without.lg.start<log::cat::http, "10.0.0.4 GET /ntp HTTP/1.1">();
+  auto b2 = without.lg.start<log::cat::http, "10.0.0.4 GET /a?b=1&c=2 HTTP/1.1">();
+  auto c2 = without.lg.start<log::cat::http, "10.0.0.4 GET /a?c=2 HTTP/1.1">();
+  auto d2 = without.lg.start<log::cat::http, "10.0.0.4 GET /a?b=1">();
+  auto e2 = without.lg.start<log::cat::net, "you=q7 at the start, /x/you=q7 in a path">();
+  auto f2 = without.lg.start<log::cat::http, "10.0.0.4 GET /two HTTP/1.1">();
+  with.paint();
+  without.paint();
+  CHECK(with.back == without.back);
+  // The row keeps the label it was given.
+  CHECK(!with.yours("10.0.0.4 GET /ntp?you=q7 HTTP/1.1"));
+  for (auto* op : {&a, &b, &c, &d, &f, &a2, &b2, &c2, &d2, &f2})
+    op->done<"200">();
+  e.done<"done">();
+  e2.done<"done">();
 }
 
 TEST_CASE("zoned display: without the config's visitor_key no row is marked") {

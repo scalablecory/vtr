@@ -27,7 +27,8 @@
 // (when the drain starts, the services built), and with web::ntp the clock synchronized (at
 // its first adjustment). They are asides (log::logger::aside_at): the console, which printed
 // those steps already, shows none; /log (web::live_log) and the display show each, one line
-// a step, once per boot. Records only: nothing is kept for them past the logger's ring.
+// a step, once per boot (hello-web's log.js leaves cat::boot out of its text log, as the
+// console: change both). Records only: nothing is kept for them past the logger's ring.
 //
 // The part is the set's address and link watcher (the lease and the carrier, logged); the
 // set points the other parts' reports (DNS, NTP, TLS, mDNS) at its events, and serves its

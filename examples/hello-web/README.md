@@ -39,10 +39,12 @@ panel shows through `/metrics.js` (`metrics.js`, embedded as the page is), `/log
 live log as server-sent events (`web::live_log{}`, amendments A2 and A4: each console line
 as an event named for its level, an error line's "err", "dropped" with the count a stalled
 reader missed), which the log panel shows through `/log.js` (`log.js`, embedded the same
-way) and the operations panel through `/waterfall.js` and `/zones.js` (`waterfall.js`: the
-display's lanes, a bar per operation, drawn from the same lines; `zones.js`: its zones, a
-row per operation, the chain of the row pointed at or clicked, and "you" on the page's own
-requests, which carry its `?you=` tag), `/cert`, the
+way; a text log, it leaves out the asides the console leaves out, a request's "acked at"
+and the boot's steps) and the operations panel through `/waterfall.js` and `/zones.js`
+(`waterfall.js`: the display's lanes, a bar per operation, drawn from the same lines;
+`zones.js`: its zones, a row per operation, the chain of the row pointed at or clicked,
+and "you" on the page's own requests, which carry its `?you=` tag; no path shown, on the
+page or the display, holds a tag), `/cert`, the
 fingerprint and key pin of the certificate the host made, and two routes that fail:
 `/fail`, a coroutine, awaits a task (`ship`) whose call to `take` raises a `vtr::failure`,
 which `fail` wraps in its own `order_failed` (`std::throw_with_nested`), `/fail/plain`

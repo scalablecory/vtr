@@ -34,6 +34,37 @@ std::string_view number(std::span<char> out, std::uint64_t value) noexcept {
   return text.text();
 }
 
+// `label` as a row shows it, into `out`: each query parameter `key`'s (zoned_config's
+// visitor_key: `you=` and its tag, whoever's) taken out with one separator, so `/a?you=t&b`
+// reads `/a?b` and `/a?b&you=t` `/a?b`; the key elsewhere stays. The tag is a mark, never a
+// path a reader is shown (row_view::you says whose it is).
+std::string_view untagged(std::string_view label, std::string_view key,
+                          char (&out)[label_bytes]) noexcept {
+  std::size_t used = 0;
+  const auto put = [&](std::string_view part) noexcept {
+    std::memcpy(out + used, part.data(), part.size());
+    used += part.size();
+  };
+  for (std::size_t at = label.find(key); at != std::string_view::npos; at = label.find(key)) {
+    // What comes before the key as shown: a separator a parameter taken out before it left.
+    put(label.substr(0, at));
+    label.remove_prefix(at);
+    const char before = used > 0 ? out[used - 1] : '\0';
+    if (before != '?' && before != '&') {
+      put(label.substr(0, 1));
+      label.remove_prefix(1);
+      continue;
+    }
+    // The parameter and one separator: the next one's when another follows, else its own.
+    const std::size_t end = std::min(label.find_first_of(" &"), label.size());
+    const bool more = end < label.size() && label[end] == '&';
+    used -= more ? 0 : 1;
+    label.remove_prefix(more ? end + 1 : end);
+  }
+  put(label);
+  return {out, used};
+}
+
 // The activity ring's phases: one turn in 18 frames of frame_interval.
 constexpr std::uint64_t ring_phases = 18;
 // The places screen_text.py reads back (zoned_layout.hpp holds them for both).
@@ -622,8 +653,11 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   const std::int32_t cell = glyph_width * scale;
   const std::int32_t label_cells = (label_right - x) / cell;
   const std::int32_t you_cells = yours && label_cells > you_glyphs ? you_glyphs : 0;
-  draw_text(canvas_, x, text_top, {shown->label, shown->label_used}, colors.text, scale,
-            (label_cells - you_cells) * cell);
+  char label[label_bytes];
+  std::string_view drawn{shown->label, shown->label_used};
+  if (!config_.visitor_key.empty())
+    drawn = untagged(drawn, config_.visitor_key, label);
+  draw_text(canvas_, x, text_top, drawn, colors.text, scale, (label_cells - you_cells) * cell);
   if (you_cells != 0)
     draw_text(canvas_, x + (label_cells - you_cells + 1) * cell, text_top, "you", lane.ink, scale);
   color state_ink = colors.text_soft;

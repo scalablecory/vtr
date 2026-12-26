@@ -24,7 +24,8 @@ unlicensed (decision 0001).
   `layout::you_glyphs`: a visitor's own requests (the tag after the key in the newest
   request for the stream) say "you" in their lane's colour at the label column's end.
   Each sink keeps the tag (`visitor_tag_bytes`) and each zone a flag per row, also
-  without the key.
+  without the key. With the key, a row's label is drawn without the key's query
+  parameters, anybody's (`row_view::label` keeps them): the tag is a mark, not a path.
   Usage guide unchanged: its example has no visitor.
 
 - Changed: a progress record after an operation's end (a web host's "acked at", a sent

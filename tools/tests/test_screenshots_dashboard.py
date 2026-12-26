@@ -408,27 +408,37 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(spans[4][-1][1], 'rgb(0, 0, 0)')
         self.assertEqual(spans[5][2], ['shop', 'rgb(136, 136, 136)'])  # no lane: text-soft
 
-    def test_a_boot_step_is_a_row_of_the_web_zone_and_its_log_line_has_the_boot_lane(self):
+    def test_the_displays_asides_are_drawn_and_the_log_leaves_them_out_as_the_console(self):
         # A host's boot step as /log sends it (an aside event of cat::boot), beside a DNS one
-        # whose lane is another zone's.
+        # whose lane is another zone's, and a request's acknowledgment (an aside progress
+        # after its end): the zones and the waterfall draw them, the text log has no line
+        # for either; another progress, and the request's own lines, are lines.
         lines = ('info +1.192 I boot platform ready, 208 MiB of memory in 9 regions',
-                 'info +1.300 I dns  > #4 lookup a.test')
+                 'info +1.300 I dns  > #4 lookup a.test',
+                 'info +3.000 I http > #41 GET / HTTP/1.1',
+                 'info +3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
+                 'info +3.090 I http ~ #41 acked at 90.000 ms',
+                 'info +3.095 I dns  ~ #4 acked at upstream',
+                 'info +3.100 I mdns vtr.local announced')
         image = Image(lines=lines)
         self.addCleanup(image.close)
         with tempfile.TemporaryDirectory() as profile:
             with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
                 page.attach()
                 page.navigate(image.url)
-                page.wait_until("({operations: document.getElementById('z1').textContent"
-                                ".includes('a.test')})", 10)
+                page.wait_until("({log: document.getElementById('l').textContent"
+                                ".includes('announced')})", 10)
                 web = page.evaluate("document.getElementById('z0').textContent")
-                ink = page.evaluate(
-                    "[...document.querySelectorAll('#l div')].map(d => [...d.children]"
-                    ".filter(s => s.textContent.trim() == 'boot').map(s => "
-                    "getComputedStyle(s).color)).flat()")
+                log = page.evaluate("[...document.querySelectorAll('#l div')]"
+                                    ".map(d => d.textContent)")
+                ticks = page.evaluate("bars[0].filter(b => b.tick).map(b => b.s)")
         self.assertIn('• BOOT platform ready, 208 MiB', web)  # the row cut at 800 px
-        rgb = 'rgb(%d, %d, %d)' % tuple(int(LANE_INK[7][n:n + 2], 16) for n in (1, 3, 5))
-        self.assertEqual(ink, [rgb])
+        self.assertEqual(ticks, [3.09])
+        self.assertTrue(log == ['+1.300 I dns  > #4 lookup a.test',
+                                '+3.000 I http > #41 GET / HTTP/1.1',
+                                '+3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
+                                '+3.095 I dns  ~ #4 acked at upstream',
+                                '+3.100 I mdns vtr.local announced'], log)
 
     def test_the_page_tags_its_requests_and_its_zones_mark_its_own_rows_you(self):
         # Every request the page's script makes carries the page's tag, /log's and each fetch's;
@@ -446,12 +456,26 @@ class DashboardTest(unittest.TestCase):
                                            '?you=' + tag + 'x')):
                     image.log.put('info +3.%03d I http > #%d 10.0.0.4 GET /metrics%s HTTP/1.1'
                                   % (n, 50 + n, query))
+                image.log.put('info +3.009 I mdns fetch /x?you=' + tag +
+                              '&you=zz00zz0&b=2&you=k done')
                 page.wait_until("({rows: document.getElementById('z0').textContent"
-                                ".split('\\n').length == 5})", 10)
+                                ".split('\\n').length == 5 && document.getElementById('l')"
+                                ".textContent.includes('done')})", 10)
                 rows = page.evaluate("document.getElementById('z0').textContent")
+                log = page.evaluate("[...document.querySelectorAll('#l div')]"
+                                    ".map(d => d.textContent)")
         # A live row ends in its label, the state's "…" and the time so far ("0.1 s").
         rows = [row.split() for row in rows.split('\n')[1:]]
         self.assertEqual([row[-4] == 'you' for row in rows], [True, True, False, False], rows)
+        # No path shown holds a tag, this page's or another's: the rows and the log's lines
+        # read as the paths were asked for.
+        self.assertEqual([row[4] for row in rows], ['/metrics', '/metrics?a=1', '/metrics',
+                                                    '/metrics'], rows)
+        self.assertTrue(log[-5:] == ['+3.000 I http > #50 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.001 I http > #51 10.0.0.4 GET /metrics?a=1 HTTP/1.1',
+                                     '+3.002 I http > #52 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.003 I http > #53 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.009 I mdns fetch /x?b=2 done'], log)
         # The page's own files load before its script runs, untagged; what the script asks
         # for carries the tag.
         later = [target for target in image.targets if target not in image.files]

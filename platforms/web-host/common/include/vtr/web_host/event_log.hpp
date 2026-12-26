@@ -503,7 +503,8 @@ public:
   }
   // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
   // end, "acked at" the time since the request's start: an aside (log::site::aside), which
-  // /log and the display show and the console leaves out. Its parts stay ended.
+  // /log and the display show and the console leaves out (hello-web's log.js too, by these
+  // words: change both). Its parts stay ended.
   void request_acked(const held_request& held) noexcept {
     request_op op = resumed<log::cat::http>(held.op);
     op.template aside<"acked at {elapsed}">(lg_.clock().now() - time::instant{held.op.started_ns});
