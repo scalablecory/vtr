@@ -75,7 +75,7 @@ the lists, and a handle on the store. Everything else of Windows is closed befor
 returns or throws. Any thread may call, and may ask one list. `system_anchors` blocks:
 call it at the start, not in an event loop.
 
-An authority that Windows finds when it is asked is returned and not kept, so nothing
+An authority that Windows finds when it is asked is shown and not kept, so nothing
 locks. A program that holds an old list asks again at the next connection.
 
 ### Errors

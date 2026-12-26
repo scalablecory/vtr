@@ -392,12 +392,14 @@ struct asked_system : x509::system_trust {
   mutable std::size_t sent = 0;
   asked_system(octets with, bool r) : answer(std::move(with)), refuses(r) {}
   [[nodiscard]] bool distrusts(const x509::certificate&) const noexcept override { return refuses; }
-  [[nodiscard]] octets authority_for(std::span<const x509::bytes> chain,
-                                     x509::der::seconds now) const noexcept override {
+  void authority_for(std::span<const x509::bytes> chain, x509::der::seconds now,
+                     x509::authority_taker take) const noexcept override {
     ++asked;
     sent = chain.size();
     CHECK(now >= 1'735'689'600);
-    return answer;
+    const octets shown = answer; // gone when this returns
+    if (!shown.empty())
+      take(shown);
   }
 };
 

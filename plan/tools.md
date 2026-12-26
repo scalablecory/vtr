@@ -79,9 +79,9 @@ filed, then by cost. The Windows PC's tool batches take them from the top.
 
 ## A. mutate.py and mutation specs
 
-- [ ] **A74.** `mutate.py --append-to` takes an earlier verdicts file and skips entries
-  already killed at unchanged code: a batch ran 45 killed entries twice. (QUIC tests,
-  2026-12-25.)
+- [x] **A74.** `mutate.py --spec PROPOSED --append-to SPEC --skip-proven` appends the
+  entries that an earlier run killed at unchanged code and runs the others alone: a batch
+  had run 45 killed entries twice for want of the option's name. (QUIC tests, 2026-12-25.)
 - [x] **A70.** While `mutate.py` runs in a checkout, or a killed run has left a mutant
   there, `commit_checks.py` checks nothing and refuses (exit 2), naming the run and the
   command that waits for it. A run compares git's ids of its mutants with the index and
@@ -519,9 +519,10 @@ Done:
 
 ## B. check.py test, build and list
 
-- [ ] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and lists the
-  others at the end, and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
-  kept-and-drive self-reviews, 2026-12-24.)
+- [x] **B61.** `check.py test A,B,C -p PRESET` runs the names that the preset has and
+  lists the others at the end with the presets that have them (a name that none has
+  fails), and takes `-k` as `build` and `gate` do. (From the 12m dns-windows and
+  kept-and-drive self-reviews, 2026-12-24, as N105 and N84; tools batch 15, 2026-12-26.)
 - [ ] **B60.** `check.py run EXAMPLE [-p PRESET]` builds one example and runs it: three
   workers wrote a script for it. (From the 12m storage series self-review, 2026-12-24.)
 - [ ] **B4.** What a header change reaches, before a build. (From the 12g page-heap chunks
@@ -687,9 +688,9 @@ Done:
 
 ## C. check.py gate and lint
 
-- [ ] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
-  recorded time: it said 34 s for a gate of 4 min 45 s. (From the self-review of tools
-  batch 14, 2026-12-25.)
+- [x] **C79.** `check.py gate`'s estimate gives a total only when most of its steps have a
+  recorded time, and else names those without: it had said 34 s for a gate of 4 min 45 s.
+  (From the self-review of tools batch 14, 2026-12-25; tools batch 15.)
 - [x] **C78.** `check.py gate NAME --only early` runs `precheck`'s checks and the
   standalone step of the named components in one call, for each component's commit; the
   standalone step is left out where a whole gate leaves it out, and a check that fails
@@ -724,25 +725,30 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
-- [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
-  entries were called proven in a README before they had run. (From the 12m net-service
-  self-review, 2026-12-24, as I61 and N63.)
-- [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
-  not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
-  tests and said ok, since a test's command named its file inside one word
-  (`--mount /x.wasm=PATH`). (From the theme and WebAssembly self-review, 2026-12-24.)
-- [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
-  (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
-  2026-12-24.)
+- [x] **C73.** `check.py gate` names the branch's mutation entries that have no verdict
+  (`tools/mutate/unproven.py`), with the command that runs them: 16 entries were called
+  proven in a README before they had run. (From the 12m net-service self-review,
+  2026-12-24, as I61 and N63; tools batch 15, 2026-12-26.)
+- [x] **C72.** `check.py gate NAME` runs every test of the component, or names each that
+  it left out with the reason, and its verdict counts them. A component's tests are
+  `tools/own_tests.py`'s: those that its directory adds, scripts and checks that something
+  does not compile among them, and those of the root with its name. On linux-gcc 268 tests
+  of 38 components were in no gate; `website` ran two of four and no page test (N93, N82).
+  Wasm is a gate's preset for what only it has; tests that only an image's preset has are
+  named with the command. (From the theme and WebAssembly self-review, 2026-12-24; tools
+  batch 15, 2026-12-26.)
+- [x] **C71.** `check.py test NAME` with an unknown name suggests the nearest tests, the
+  one that runs an example of that name first, also in a list and for several presets.
+  (From the 12l net-low self-review, 2026-12-24, as N99; tools batch 15, 2026-12-26.)
 - [ ] **C70.** `check.py gate --only STEPS` lists the component's targets that no chosen step
   built, with their presets. `--only release,lint` passed for an example that no hosted
   compiler takes, and main's Linux builds broke. (From the cpu-defects self-review,
   2026-12-24.)
-- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`, `check_deps`,
-  `usage.py check`) before the tool tests of `deps` and stops there, also with `-k`, and says
-  "origin/main is N commits ahead of this branch". Two gates of minutes ended on such a
-  check, and one ran on a base 15 commits old. (From the firmware-guides self-review,
-  2026-12-24.)
+- [ ] **C69.** `check.py gate` runs the checks of a second (`boards.py check`,
+  `check_deps`, `usage.py check`) before the tool tests of `deps` and stops there, also
+  with `-k`. Two gates of minutes ended on such a check. (From the firmware-guides
+  self-review, 2026-12-24; that a gate says how far origin/main is ahead landed with tools
+  batch 15.)
 - [ ] **C68.** `check.py test --affected HEADER[,..] [--exclude REGEX]`: builds and runs the
   tests that use a changed header, which `affected-tests` only names. Its size on the preset
   first, against the tier's limit: `executor.hpp` has 426. (From the executor-defects
@@ -752,10 +758,11 @@ Done:
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
   its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
   lead, 2026-12-24.)
-- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
-  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
-  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
-  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
+- [x] **C66.** `check.py gate NAME` ends with "not passed on windows-clang at this code"
+  and the command when the component has tests there (`gate_checks.windows_note`). The
+  gate tests on linux-gcc, linux-clang and linux-asan; one that passed whole hid that
+  `json`, `nmea` and `wide` gave Windows another answer for `__int128`. (From the
+  math-defects self-review, 2026-12-24; that it is true after a pass, N106.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
@@ -2798,46 +2805,57 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
-- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's change made
-  stale (a type changed, and old entries no longer compiled, seen at the end); and
-  `commit_checks.py` leaves alone what a merge brings from main (it refused a merge for the
-  spaces at the ends of lines of a review's patch file). (From the self-review of Windows'
-  trust, 2026-12-26.)
-- [ ] **N106.** `check.py gate` says at its start how many commits main is ahead; and it printed
-  "not passed on windows-clang at this code" for two components right after their
-  windows-clang tests had passed in the same call: find out why. (From the self-review of
-  the test network, 2026-12-26.)
-- [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
-  skipped and named when others of the list exist, instead of refusing the list. (From the
-  same self-review as N104.)
+- [ ] **N108.** Small ones of the gate: `check.py test` runs a list of names in one ctest call
+  where the names need no filter, so that `-j` counts; `--check-spec` remarks on a variable
+  that the CMake reader does not know only when it could change the answer; and
+  tests/freestanding's `storage_probe.cpp` (54 s) and `device_probe.cpp` (40 s) are split,
+  which each cold gate waits for. (From the self-review of tools batch 15, 2026-12-26.)
+- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's
+  change made stale (a type changed, and old entries no longer compiled, seen at the end).
+  `tools/mutants_build.py` compiles new entries within a time; the touched ones need the
+  entries of each file that includes a changed header too. (From the self-review of
+  Windows' trust, 2026-12-26; that `commit_checks.py` leaves alone the lines and mutation
+  entries that a merge brings landed with tools batch 15.)
+- [x] **N106.** `check.py gate` says at its start how many commits main is ahead; and it no
+  longer prints "not passed on windows-clang at this code" for components whose
+  windows-clang tests just passed: the note's digest left the header sets out, which the
+  record's holds. (From the self-review of the test network, 2026-12-26; tools batch 15.)
+- [x] **N105.** `check.py test -p windows-clang A,B`: a test that only another preset has
+  is skipped and named when others of the list exist; the option `--skip-missing` is gone.
+  (From the same self-review as N104; B61, tools batch 15, 2026-12-26.)
 - [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
   names with none, a directory, an empty file, half a file, a missing one, and one file
   under both names; a line for each with status, signal, and whether the input changed. When
   the next batch of such examples comes. (From the self-review of 12l's first programs,
   2026-12-26.)
-- [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
-  exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
-  self-review of the root README, 2026-12-26.)
-- [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
-  included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
-  a CMake condition for false because it does not know the variable. (From the self-review of
-  net-windows, 2026-12-26.)
-- [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
-  link or compile something in one tree and not in the other. Three programs lost a guard in
-  a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
+- [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks
+  are checked to exist, by `tools/usage/usage.py check`, which `commit_checks.py` runs
+  after a change of that file. (From the self-review of the root README, 2026-12-26; tools
+  batch 15.)
+- [x] **N102.** `check.py gate --changed` takes the components that a branch changed,
+  documents included, in place of a list typed by hand (it did already); and
+  `mutate.py --check-spec`, for a test name that it does not find, names the variables of
+  CMake's that its reader does not know, with the condition that it took for empty. The
+  reader knows the compiler's id now, the one that was missing. (From the self-review of
+  net-windows, 2026-12-26; tools batch 15.)
+- [x] **N101.** `tools/build_diff.py PRESET [PATTERN] --base REV [--to REV]` names the
+  programs that link or compile something in one tree and not in the other, by two
+  configures and no build (78 s for windows-clang). Programs had lost a guard in a change
+  of `cmake/vtr.cmake`: its first line names them. (The same; tools batch 15.)
 - [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
   picture without its style sheet came once in some 50, unexplained. (From the self-review of
   the website's three previews, 2026-12-26.)
-- [ ] **N99.** `commit_checks.py` looks at the message file first and fails at once, and
-  `check.py test` offers the nearest names (`_runs` most of all) for one that it does not
-  know. (From the self-review of `web::client`, 2026-12-26.)
+- [x] **N99.** `commit_checks.py --message FILE` looks at the message file first and fails
+  at once, and `check.py test` offers the nearest names (`_runs` first) for one that it
+  does not know. (From the self-review of `web::client`, 2026-12-26; tools batch 15.)
 - [ ] **N98.** `ci/cost.py estimate` refuses a name that is no preset (it said 0 s for six
-  component names), and `check.py test --changed` runs the changed components' tests on
-  both compilers. (From the self-review of the everyday libraries, 2026-12-26.)
-- [ ] **N97.** `commit_checks.py` compiles the mutants of new and changed entries: two that
-  did not build were committed. And `no_shell_edits.py` refuses inline Python that writes
-  outside a checkout, or under `build/`, although its message says that it does not. (From
-  the self-reviews of Contour's page and library, 2026-12-26.)
+  component names). (From the self-review of the everyday libraries, 2026-12-26; its other
+  half, `check.py test --changed`, landed with tools batch 15.)
+- [ ] **N97.** (`commit_checks.py` compiles the mutants of new and changed entries, or
+  names them, since tools batch 15: two that did not build had been committed.)
+  `no_shell_edits.py` refuses inline Python that writes outside a checkout, or under
+  `build/`, although its message says that it does not. (From the self-reviews of
+  Contour's page and library, 2026-12-26.)
 - [ ] **N96.** `usage.py setup` counts the lines of each example before its first useful one,
   `usage.py openings` prints each guide's first paragraphs with its grade, and `decisions.py
   items NNNN ITEM` prints an item's whole text. (From the self-review of decision 0261,
@@ -2851,11 +2869,9 @@ Done:
   lines and every "dropped N records"; and `screenshots.py` prints the room left under the
   recording's size limit, with a warning under 10 %. (From the self-review of the
   recording, 2026-12-26.)
-- [ ] **N93.** `check.py gate website` runs two of the website's four host tests and none of
-  its browser tests, and says "its steps passed": a gate runs the tests of its component or
-  names those it left out. `mutate.py`, stopped by a signal, names `--skip-proven` for the
-  rest. `tools/browser/look.py` builds a page and takes it at given sizes. (From the
-  self-review of the demo songs, 2026-12-25.)
+- [ ] **N93.** `mutate.py`, stopped by a signal, names `--skip-proven` for the rest (the
+  gate that ran two of the website's tests is C72, done). `tools/browser/look.py` builds a
+  page and takes it at given sizes. (From the self-review of the demo songs, 2026-12-25.)
 - [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
@@ -2884,27 +2900,25 @@ Done:
   inputs, both compilers and "as in an image", instructions and times in one table; and
   `mutate.py --seeds N` for a test built from a generator: in how many seeds the mutant
   dies. (From the self-review of the router's matcher, 2026-12-25.)
-- [ ] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
-  kvm-x86_64: 64) keeps only the tests of its own directory (`tests_of`), and an image's
-  test is registered in the root `CMakeLists.txt`: `web_match_qemu` is "no test on
-  kvm-x86_64", and the run ends with 0 in 2 seconds. It keeps those that begin with the
-  component's name, and says that a run without any test is no pass. (The PC's lead, the
-  router's merge, 2026-12-25.)
+- [x] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
+  kvm-x86_64: 64) keeps the component's own as `tools/own_tests.py` has them, an image's
+  test that the root `CMakeLists.txt` registers among them (`web_match_qemu`), and
+  `--run` on a preset without any test fails: that is no pass. (The PC's lead, the
+  router's merge, 2026-12-25; tools batch 15, 2026-12-26.)
 - [ ] **N85.** `winvm.py run` says its parts with their minutes before it begins and does
   the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
   (From the self-review of Contour's installer, 2026-12-25.)
 - [ ] **N84.** `trace_names.py --dump IMAGE` prints the line table (function, file, line,
-  source, level), and `check.py test --skip-missing` serves one list of names that some
-  presets do not register (`*_linux`, `*_qemu`). (From the self-review of the error page,
+  source, level). (From the self-review of the error page,
   2026-12-25.)
 - [ ] **N83.** Three small ones from the self-review of 12m's failure reports (2026-12-25):
   `footprint.py diff` says when the target links none of the changed files; `insn.py
   --by-function` with a base prints both sides; `check.py build --at` accepts a directory
   under `build/scratch/`.
 - [ ] **N82.** `check.py test NAME --write-expected` for page tests, which lists the new
-  lines that hold "false" and asks to read them: the runner's own switch wrote a real fault
-  down as the expected text. And `check.py gate website` runs the site's script tests, not
-  `website_colors_runs` alone. (From the self-review of the website's part 2, 2026-12-25.)
+  lines that hold "false" and asks to read them: the runner's own switch wrote a real
+  fault down as the expected text. (That a gate runs the site's script tests is C72,
+  done.) (From the self-review of the website's part 2, 2026-12-25.)
 - [x] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its
   answer, `run --again PART` does one part of the experiment again, and `run --only PART`
   does it alone; the loud bass without an effect is a step of it. (From the self-review of

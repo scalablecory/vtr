@@ -15,11 +15,12 @@ _spec = importlib.util.spec_from_file_location('commit_checks', TOOLS / 'commit_
 commit_checks = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(commit_checks)
 
-EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'usage', 'lines',
-         'deps', 'boards', 'tool-tests']
-# Stands for each check: prints its arguments, and fails when the file `fail` names it.
+EVERY = ['plan', 'docs', 'indexes', 'decisions', 'py_lint', 'check-spec', 'mutants', 'usage',
+         'lines', 'deps', 'boards', 'tool-tests']
+# Stands for each check: prints its arguments and `note`, and fails when the file `fail` names it.
 SCRIPT = '''import os, sys
 print('ran', *sys.argv)
+print(open('note').read(), end='')
 print('the reason', file=sys.stderr)
 sys.exit(sys.argv[0] in open('fail').read().split())
 '''
@@ -31,8 +32,9 @@ class CommitChecks(unittest.TestCase):
         self.addCleanup(d.cleanup)
         self.root = Path(d.name)
         self.git('init', '-q')
-        self.write('.gitignore', 'fail\n')
+        self.write('.gitignore', 'fail\nnote\nmessage\n')
         self.write('fail', '')
+        self.write('note', '')
         for _, cmd, _ in commit_checks.CHECKS:
             self.write(cmd[0], SCRIPT)
         for f in ('PLAN.md', 'plan/a.md', 'design/decisions/0001-a.md', 'research/a.md',
@@ -76,22 +78,22 @@ class CommitChecks(unittest.TestCase):
 
     def test_a_change_runs_the_checks_that_read_it(self):
         for path, needed in (
-                ('README.md', []),
+                ('README.md', ['usage']),
                 ('PLAN.md', ['plan']),
                 ('plan/a.md', ['plan', 'indexes']),
                 ('design/decisions/0001-a.md', ['indexes']),
                 ('research/a.md', ['indexes']),
                 ('tools/a.py', ['py_lint', 'check-spec', 'tool-tests']),
                 ('tools/README.md', []),
-                ('tools/a_mutations.json', ['check-spec']),
+                ('tools/a_mutations.json', ['check-spec', 'mutants']),
                 ('tools/check-deps/rules.json', ['check-spec', 'deps', 'tool-tests']),
                 ('cmake/registry.json',
                  ['check-spec', 'usage', 'deps', 'boards', 'tool-tests']),
-                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards')]),
+                ('tools/plan.py', [c for c in EVERY if c not in ('deps', 'boards', 'mutants')]),
                 ('libraries/a.hpp', ['check-spec', 'deps', 'boards']),
                 ('libraries/a/README.md', []),
                 ('platforms/support/a.json', ['check-spec', 'boards']),
-                ('libraries/a_mutations.json', ['check-spec', 'boards']),
+                ('libraries/a_mutations.json', ['check-spec', 'mutants', 'boards']),
                 ('libraries/a/USAGE.md', ['usage']),
                 ('libraries/a/examples/a.out', ['check-spec', 'usage', 'boards'])):
             needed = [c for c in EVERY if c in {'docs', 'decisions', 'lines', *needed}]
@@ -132,7 +134,7 @@ class CommitChecks(unittest.TestCase):
         self.write('tools/a.py', 'theirs\n')
         self.commit()
         self.git('checkout', '-q', here)
-        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions', 'lines'])
+        self.assertEqual(self.ran('--since', 'other'), ['docs', 'decisions', 'usage', 'lines'])
 
     def test_an_unknown_revision_is_a_usage_error(self):
         with contextlib.redirect_stderr(io.StringIO()) as err, \
@@ -152,6 +154,29 @@ class CommitChecks(unittest.TestCase):
                 self.assertTrue(re.search(r'^==> %s: .*\n(.*\n)*the reason\n(.*\n)*'
                                           r'==> end of %s$' % (name, name), out, re.M), out)
                 self.assertEqual(out.count('ran '), 1)  # a check that passed prints a line
+
+    def test_a_bad_message_file_stops_it_before_any_check(self):
+        good = 'subject\n\nbody\n\nCo-Authored-By: A Name <a@b>\n'
+        path = self.root / 'message'
+        for text, why in ((None, 'cannot be read'), ('\n', 'is empty'),
+                          ('subject\n\nbody\n', 'does not end with a Co-Authored-By line'),
+                          (good + 'more\n', 'does not end with')):
+            with self.subTest(why):
+                if text is not None:
+                    path.write_text(text)
+                status, out = self.run_it('--message', str(path))
+                self.assertEqual((status, out.count('\n')), (2, 1), out)
+                self.assertIn(why, out)
+        self.assertIn('cannot be read', self.run_it('--message', str(self.root))[1])  # a directory
+        path.write_text(good)
+        self.ran('--message', str(path))
+
+    def test_the_notes_of_a_check_that_passed_are_shown(self):
+        self.write('note', '[note] 3 not known\nwords\n')
+        self.write('README.md', 'two\n')
+        out = self.run_it()[1]
+        self.assertIn('s\n    [note] 3 not known\n', out)
+        self.assertNotIn('words', out)
 
     def test_py_lint_is_given_the_commit_the_change_counts_from(self):
         base = self.git('rev-parse', 'HEAD')

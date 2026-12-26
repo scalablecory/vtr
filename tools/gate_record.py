@@ -101,6 +101,8 @@ class Tree:
         component's directory, whose examples and benchmarks may not be built: their sources
         count, and the headers of those that are."""
         def inputs(*of):
+            if not of:  # tests that need no target; ninja would take none for all
+                return [], []
             found = proven.run(['ninja', '-t', 'inputs', *of], build).splitlines()
             return found, [f for f in found if f.endswith(('.o', '.obj'))]
         lines, objects = inputs(*sorted(targets))

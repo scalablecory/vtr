@@ -1,0 +1,9 @@
+[
+ {"file": "tools/usage/usage_commands.py", "why": "a script that is gone passes", "from": "            out.append('line %d: there is no %s' % (line, script))", "to": "            pass", "cmd": "python3 tools/tests/test_usage_commands.py"},
+ {"file": "tools/usage/usage_commands.py", "why": "a script that cannot be run passes", "from": "        if not os.access(path, os.X_OK):", "to": "        if False:", "cmd": "python3 tools/tests/test_usage_commands.py"},
+ {"file": "tools/usage/usage_commands.py", "why": "what run.py refuses passes", "from": "            if e.code:", "to": "            if False:", "cmd": "python3 tools/tests/test_usage_commands.py"},
+ {"file": "tools/usage/usage_commands.py", "why": "a test's name is not looked up", "from": "{('tools/check.py', 'test'): (tests, 'test'),", "to": "{('tools/check.py', 'test'): ((), 'test'),", "cmd": "python3 tools/tests/test_usage_commands.py"},
+ {"file": "tools/usage/usage_commands.py", "why": "a component's name is not looked up", "from": "('tools/ci.sh', 'inner'): (components, 'component')}", "to": "('tools/ci.sh', 'inner'): ((), 'component')}", "cmd": "python3 tools/tests/test_usage_commands.py"},
+ {"file": "tools/usage/usage.py", "why": "the root README's commands are not looked at", "from": "for p in usage_commands.problems(text, root, *names)]", "to": "for p in ()]", "cmd": "python3 -m unittest -q -f tools/tests/test_usage.py"},
+ {"file": "tools/commit_checks.py", "why": "a change of the root README does not run the check of its commands", "from": "f == 'README.md' or under('tools/run',", "to": "under('tools/run',", "cmd": "python3 -m unittest -q -f tools/tests/test_commit_checks.py"}
+]

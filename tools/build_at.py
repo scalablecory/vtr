@@ -9,6 +9,7 @@ power cut. What such a run leaves is removed by the next one: a directory of thi
 
 `cached` is for tools that compare with a past revision again and again (`footprint.py
 diff`): it keeps the files per revision, preset and target."""
+import contextlib
 import fcntl
 import hashlib
 import json
@@ -121,14 +122,22 @@ def build(check, rev, preset, targets, out, root, base=None):
 
 def build_each(check, rev, preset, targets, out, root, base=None):
     """`build`, returning {target: its files in OUT}."""
-    base, out = base or BASE, os.path.abspath(out)
+    out = os.path.abspath(out)
     if os.path.realpath(out).startswith(os.path.join(os.path.realpath(root), 'build', '')):
         raise Failed('--out %s is in this tree\'s build/, which --at does not write to' % out)
+    with worktree(rev, root, base) as (sha, tree):
+        os.makedirs(out, exist_ok=True)
+        return in_worktree(check, sha, preset, targets, out, tree)
+
+
+@contextlib.contextmanager
+def worktree(rev, root, base=None):
+    """(the commit REV, the directory of a temporary worktree of it), removed at the end."""
+    base = base or BASE
     sha = git(root, 'rev-parse', '--verify', '--quiet', rev + '^{commit}').stdout.strip()
     if not sha:
         raise Failed('--at: no commit %s' % rev)
     os.makedirs(base, exist_ok=True)
-    os.makedirs(out, exist_ok=True)
     left = remove_leftovers(root, base)
     if left:
         print('build --at: removed %d worktree(s) a killed run left' % left)
@@ -143,7 +152,11 @@ def build_each(check, rev, preset, targets, out, root, base=None):
         fcntl.flock(owner, fcntl.LOCK_EX)
         json.dump({'made_by': OWNER, 'root': os.path.realpath(root)}, owner)
         owner.flush()
-        return in_worktree(check, sha, preset, targets, out, root, os.path.join(path, 'tree'))
+        tree = os.path.join(path, 'tree')
+        add = git(root, 'worktree', 'add', '--detach', tree, sha)
+        if add.returncode != 0:
+            raise Failed('git worktree add failed: ' + add.stderr.strip()[-300:])
+        yield sha, tree
     finally:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)  # removed whole, once begun
         remove(path, root)
@@ -162,10 +175,7 @@ def program(rev, preset, target, out, root):
     return os.path.join(out, target)
 
 
-def in_worktree(check, sha, preset, targets, out, root, tree):
-    add = git(root, 'worktree', 'add', '--detach', tree, sha)
-    if add.returncode != 0:
-        raise Failed('git worktree add failed: ' + add.stderr.strip()[-300:])
+def in_worktree(check, sha, preset, targets, out, tree):
     have = presets(tree)
     if preset not in have:
         raise Failed('%s has no preset %s; its presets: %s' % (sha[:12], preset,

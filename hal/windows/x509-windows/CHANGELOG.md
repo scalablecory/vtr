@@ -15,6 +15,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   mark for the end of trust is no end, and any other one ends it at once, as for Windows.
 - New: a distrusted certificate is known also with the other form of its ECDSA signature.
 - New: for a server whose authority is not in the list, Windows can be asked, without a
-  network; `tls::connect` does.
+  network; `tls::connect` does. The authority is shown to who asks, and not copied.
 - Known hazards (README): A good server can be unknown here; Asking lets Windows add to
   its own list; What the administrator added is in the list.

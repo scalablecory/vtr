@@ -415,6 +415,11 @@ class Commands(Tree):
         self.assertEqual(self.call(usage.cmd_sync, ())[0], 0)
         self.assertEqual(f.read_text(), shown % 'int main() {}')
         self.assertEqual(self.call(usage.cmd_check)[0], 0)
+        # A command that names a script that is not there.
+        f.write_text(shown.replace('make\n', 'tools/gone.sh\n') % 'int main() {}')
+        status, lines = self.call(usage.cmd_check)
+        self.assertEqual((status, lines[0]), (
+            1, 'usage: README.md: line 14: there is no tools/gone.sh'))
         # Code that no file holds is refused; only commands may stand without one.
         f.write_text(shown % 'int main() {}' + '```cpp\nint x;\n```\n')
         for command, args in ((usage.cmd_check, ()), (usage.cmd_sync, ((),))):
