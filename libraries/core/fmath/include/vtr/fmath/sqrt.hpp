@@ -17,7 +17,7 @@
 // so with -ffreestanding, or without optimization, it is a call to a libm that an image
 // does not have. __ARM_FP's bit 3 is double precision in hardware.
 #if __has_builtin(__builtin_elementwise_sqrt)
-#if defined(__SSE2__)
+#if defined(__SSE2__) || defined(__wasm__)
 #define VTR_FMATH_SQRT_ELEMENTWISE 1
 #elif defined(__ARM_FP)
 #if (__ARM_FP & 8) != 0

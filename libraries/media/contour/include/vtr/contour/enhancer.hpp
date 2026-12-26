@@ -76,7 +76,7 @@ inline audio::decibels room(const enhancer& how) noexcept {
 }
 
 namespace detail {
-// What runs in a chain; the calls are those of `audio::described`.
+// What runs in a chain; the calls are those of `audio::described`, and one more.
 template <unsigned Room>
 class running_enhancer {
 public:
@@ -102,6 +102,8 @@ public:
   }
   void process(std::span<double> frames) noexcept { filters_.process(frames); }
   void settle() noexcept { filters_.settle(); }
+  // For moving.hpp: another setting is on its way.
+  [[nodiscard]] bool changing() const noexcept { return filters_.changing(); }
 
 private:
   static std::expected<std::array<signal_filter::section_coefficients, 3>, audio::error>

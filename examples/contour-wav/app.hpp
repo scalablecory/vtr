@@ -12,9 +12,35 @@ struct workspace {
   std::span<vtr::audio_dynamics::group_state> dynamics_groups{};
   std::span<double> dynamics_bands{}, dynamics_energy{};
   std::span<vtr::audio_dynamics::group_geometry> dynamics_links{};
+  std::span<float> plain{}; // as many as `samples`, if `mixes_moved`
 };
 inline bool dynamics_enabled(settings cfg) noexcept {
   return cfg.dynamics.amount > 0 && cfg.strength > 0;
+}
+// The filter that moves runs before the others, so with a strength below 1 the sound as it came is
+// kept and mixed in here, and not by the cascade.
+inline bool mixes_moved(const settings& cfg) noexcept {
+  return cfg.movement != 0 && cfg.strength != 1;
+}
+// One block through the filter that moves. False for a sample that is no number: the filter would
+// never forget it.
+inline bool move(vtr::contour::movement_filter<most_moving_channels>& filter,
+                 std::span<float> samples, unsigned channels) noexcept {
+  std::array<double, most_moving_channels> all; // NOLINT: written before it is read
+  const auto frame = std::span(all).first(channels);
+  for (std::size_t at = 0; at < samples.size(); at += channels) {
+    for (unsigned channel = 0; channel < channels; ++channel) {
+      frame[channel] = static_cast<double>(samples[at + channel]);
+      if (!vtr::fmath::isfinite(frame[channel]))
+        return false;
+    }
+    filter.process(frame);
+    for (unsigned channel = 0; channel < channels; ++channel)
+      samples[at + channel] = static_cast<float>(frame[channel]);
+    if (at / channels % 64 == 63)
+      filter.settle();
+  }
+  return true;
 }
 // Source is positioned at first audio byte. Fixed 256-frame working blocks,
 // caller storage, partial I/O handling; same composition used by the file app
@@ -29,9 +55,16 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
   auto out = in;
   out.encoding = cfg.output;
   const auto channels = in.channels;
+  const bool moves = cfg.movement != 0, mixes = mixes_moved(cfg);
   if (!reader.ready() || !channels || work.samples.size() < 256u * channels ||
-      work.bytes.size() < 256u * channels * 8)
+      work.bytes.size() < 256u * channels * 8 || (mixes && work.plain.size() < 256u * channels))
     return std::unexpected(error::storage);
+  vtr::contour::movement_filter<most_moving_channels> movement;
+  if (moves && channels > most_moving_channels)
+    return std::unexpected(error::movement_channels);
+  if (moves && !movement.start(cfg.moving(), in.sample_rate, channels))
+    return std::unexpected(error::design);
+  const double gain = cfg.gain();
   const std::uint64_t real_frames = reader.data_bytes() / in.frame_bytes();
   const auto total = real_frames + cfg.tail_frames;
   std::array<std::byte, 80> header{};
@@ -39,8 +72,8 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
   if (!written)
     return std::unexpected(error::size_overflow);
   vtr::audio_process::basic_cascade<Stage> filter;
-  if (const auto r = filter.bind(sections, channels, {work.states, work.scratch}, cfg.strength,
-                                 cfg.gain(), stage);
+  if (const auto r = filter.bind(sections, channels, {work.states, work.scratch},
+                                 mixes ? 1 : cfg.strength, gain, stage);
       !r) {
     render_failure<Stage> f{error::process};
     f.source = origin::filter_bind;
@@ -68,6 +101,10 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
         return std::unexpected(error::conversion);
     } else
       std::fill(samples.begin(), samples.end(), 0.f);
+    if (mixes)
+      std::ranges::copy(samples, work.plain.begin());
+    if (moves && !move(movement, samples, channels))
+      return std::unexpected(error::process);
     const auto result = filter.process(samples, samples, frames);
     if (result.why == vtr::audio_process::reason::failed || result.produced != frames) {
       render_failure<Stage> f{error::process};
@@ -80,6 +117,11 @@ render_with_stage(Source& source, Sink& sink, const vtr::wav::reader& reader, se
       }
       return std::unexpected(f);
     }
+    if (mixes)
+      for (std::size_t i = 0; i < samples.size(); ++i)
+        samples[i] =
+            static_cast<float>(cfg.strength * static_cast<double>(samples[i]) +
+                               (1 - cfg.strength) * gain * static_cast<double>(work.plain[i]));
     if constexpr (!std::is_same_v<Observer, no_observer>) {
       if (auto observed = observer(samples); !observed)
         return std::unexpected(observed.error());

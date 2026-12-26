@@ -7,6 +7,7 @@
 #include <vtr/bench/bench.hpp>
 #include <vtr/contour/enhancer.hpp>
 #include <vtr/contour/model.hpp>
+#include <vtr/contour/moving.hpp>
 
 namespace {
 using vtr::contour::enhancer;
@@ -36,6 +37,27 @@ void one_millisecond(std::uint64_t n) {
     vtr::bench::do_not_optimize(block);
   }
 }
+// The knob that moves by itself, on a deep note that comes and goes four times a second, so that
+// it is on its way for most of the time.
+template <class Effect>
+void movement(std::uint64_t n, const Effect& how) {
+  static const auto song = [] {
+    std::array<float, 24000> made; // 250 ms of stereo
+    for (std::size_t i = 0; i < made.size(); ++i) {
+      const double at = static_cast<double>(i / 2) / 48000;
+      made[i] = static_cast<float>(0.5 * vtr::fmath::exp(-at / 0.1) *
+                                   vtr::fmath::sin(2 * vtr::fmath::pi * 55 * at));
+    }
+    return made;
+  }();
+  vtr::audio::chain sound{vtr::audio::stereo(48000), how};
+  std::array<float, 96> block;
+  for (std::uint64_t i = 0; i < n; ++i) {
+    __builtin_memcpy(block.data(), song.data() + i % 250 * block.size(), sizeof(block));
+    sound.process(block);
+    vtr::bench::do_not_optimize(block);
+  }
+}
 } // namespace
 
 BENCHMARK("contour: representative operation", n) {
@@ -53,4 +75,11 @@ BENCHMARK("contour: both knobs turned", n) {
 }
 BENCHMARK("contour: 1 ms of stereo", n) { one_millisecond<false>(n); }
 BENCHMARK("contour: 1 ms of stereo, both knobs turned", n) { one_millisecond<true>(n); }
+BENCHMARK("contour: 1 ms of a drum, orange", n) { movement(n, vtr::contour::orange); }
+BENCHMARK("contour: 1 ms of a drum, moving with a movement of 0", n) {
+  movement(n, vtr::contour::moving{.bass = 0.8});
+}
+BENCHMARK("contour: 1 ms of a drum, moving with a movement of 1", n) {
+  movement(n, vtr::contour::moving{.bass = 0.8, .movement = 1});
+}
 VTR_BENCH_MAIN

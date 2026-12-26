@@ -21,6 +21,8 @@ const char* diagnostic(wav_app::error code) noexcept {
     return "unsupported or malformed WAV layout";
   case e::unsupported_rate:
     return "sample rate must be between 10 kHz and 192 kHz";
+  case e::movement_channels:
+    return "a movement takes up to 32 channels; set movement = 0";
   case e::storage:
     return "insufficient caller workspace";
   case e::design:
@@ -202,6 +204,8 @@ int main(int argc, char** argv) {
   auto scratch = allocate<double>(size->scratch);
   const auto samples_count = std::size_t{256} * channels, bytes_count = samples_count * 8;
   auto samples = allocate<float>(samples_count);
+  const auto plain_count = wav_app::mixes_moved(*config) ? samples_count : 0;
+  auto plain = allocate<float>(plain_count);
   auto bytes = allocate<std::byte>(bytes_count);
   const bool dynamics = wav_app::dynamics_enabled(*config);
   const auto dynamic_size = vtr::audio_dynamics::requirements(channels);
@@ -217,7 +221,7 @@ int main(int argc, char** argv) {
   auto dynamic_energy = allocate<double>(dynamics ? dynamic_size->energy_scratch : 0);
   auto dynamic_links =
       allocate<vtr::audio_dynamics::group_geometry>(dynamics ? dynamic_size->link_groups : 0);
-  if (!states || !scratch || !samples || !bytes) {
+  if (!states || !scratch || !samples || !bytes || (plain_count && !plain)) {
     std::fprintf(stderr, "working storage allocation failed\n");
     return 1;
   }
@@ -242,7 +246,8 @@ int main(int argc, char** argv) {
       .dynamics_groups = {dynamic_groups.get(), dynamics ? dynamic_size->groups : 0},
       .dynamics_bands = {dynamic_bands.get(), dynamics ? dynamic_size->band_scratch : 0},
       .dynamics_energy = {dynamic_energy.get(), dynamics ? dynamic_size->energy_scratch : 0},
-      .dynamics_links = {dynamic_links.get(), dynamics ? dynamic_size->link_groups : 0}};
+      .dynamics_links = {dynamic_links.get(), dynamics ? dynamic_size->link_groups : 0},
+      .plain = {plain.get(), plain_count}};
   auto meter_state = allocate<vtr::audio_meter::channel_state>(report_meter ? channels : 0);
   vtr::audio_meter::processor meter;
   std::optional<vtr::audio_meter::fault> meter_fault;

@@ -47,7 +47,7 @@ double highest(const wav_app::memory_result& result) {
   }
   return most;
 }
-constexpr wav_app::knobs first = vtr::contour::orange;
+constexpr wav_app::knobs first{.bass = 0.8, .movement = 0.5};
 } // namespace
 
 TEST_CASE("visitor: a file that cannot be read any more is told at each place") {
@@ -94,7 +94,7 @@ TEST_CASE("visitor: a level is the fewest tenths that make the highest sample fi
   }
 }
 
-TEST_CASE("visitor: a treble has one level for each bass and both boosts, and nothing is cut off") {
+TEST_CASE("visitor: a treble has one level for each bass, movement and boost, none cut off") {
   for (const double height : {0.05, 0.99}) {
     const auto file = song(2, height);
     opened one(file);
@@ -104,18 +104,46 @@ TEST_CASE("visitor: a treble has one level for each bass and both boosts, and no
       REQUIRE(one.of->measure_loudest(treble));
       const double turned = one.of->turned_db();
       CHECK_EQ(turned < 0, height > 0.5);
-      CHECK(height < 0.5 || turned < last - 0.2); // the more treble, the further down
+      CHECK(height < 0.5 || turned < last - 0.15); // the more treble, the further down
       last = turned;
       double most = 0;
       for (const voice with : {voice::contour, voice::boost})
-        for (const double bass : {0.0, 0.6, 1.0}) {
-          wav_app::memory_result out;
-          REQUIRE(one.of->save({.bass = bass, .treble = treble}, out, with)); // or it would refuse
-          CHECK_EQ(one.of->turned_db(), turned);
-          most = std::max(most, highest(out));
-        }
+        for (const double bass : {0.0, 0.6, 1.0})
+          for (const double movement : {-1.0, 0.0, 1.0}) {
+            wav_app::memory_result out;
+            // Or it would refuse.
+            REQUIRE(
+                one.of->save({.bass = bass, .treble = treble, .movement = movement}, out, with));
+            CHECK_EQ(one.of->turned_db(), turned);
+            most = std::max(most, highest(out));
+          }
       CHECK(height < 0.5 || most > 0.98); // the loudest of them has no room left
     }
+  }
+}
+
+TEST_CASE("visitor: a note that swells is loudest as it rings, and has its room, too") {
+  constexpr std::size_t head = 44, frames = 96000;
+  std::vector<std::byte> file = song(1, 0);
+  file.resize(head);
+  for (std::size_t i = 0; i < frames; ++i) {
+    const double swells = 0.9 * static_cast<double>(i) / frames;
+    const double sample =
+        swells * std::sin(6.283185307179586 * 22 * static_cast<double>(i) / 48000);
+    const auto bits = static_cast<std::uint16_t>(static_cast<std::int16_t>(sample * 32767));
+    file.push_back(static_cast<std::byte>(bits & 255));
+    file.push_back(static_cast<std::byte>(bits >> 8));
+  }
+  REQUIRE(vtr::wav::write_header({vtr::audio_sample::format::pcm_s16, 1, 48000}, frames, file) ==
+          head);
+  opened one(file);
+  REQUIRE(one.of->open(file.size()) && one.of->measure_loudest());
+  const double turned = one.of->turned_db();
+  for (const double movement : {-1.0, 1.0}) {
+    wav_app::memory_result out;
+    REQUIRE(one.of->save({.bass = 1, .movement = movement}, out, voice::contour));
+    CHECK_EQ(one.of->turned_db(), turned);
+    CHECK_EQ(highest(out) > 0.97, movement > 0);
   }
 }
 
