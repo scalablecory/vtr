@@ -40,6 +40,7 @@
 #include <cstdint>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/failure.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
@@ -210,7 +211,12 @@ public:
       : ex_(&ex), host_(&host), turns_(ex, 1), raised_(ex, 0) {}
   bus(const bus&) = delete;
   bus& operator=(const bus&) = delete;
-  ~bus() { host_->disarm_card_interrupt(); }
+  // The controller has the address of the request that runs, which is in here.
+  ~bus() {
+    if (turns_.available() == 0 || waiting_) [[unlikely]]
+      vtr::panic("sdio: a bus was destroyed while an operation ran (await the operation first)");
+    host_->disarm_card_interrupt();
+  }
 
   // Resets the card's I/O side, finds the card, reads its description and sets the clock and
   // the bus width; with an answer missing before the card is selected, tries again, at most

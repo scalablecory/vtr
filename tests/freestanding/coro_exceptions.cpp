@@ -17,7 +17,9 @@
 //   throw requests it, and the join rethrows that exception after the last task;
 // - held: twenty tasks hold an exception_ptr across a suspension while another exception
 //   propagates through an await: twenty-two live, and nothing fails;
-// - cancel: a sleep a deadline cancels returns `canceled` as a value up two frames.
+// - cancel: a sleep a deadline cancels returns `canceled` as a value up two frames;
+// - parameter: an object passed by value lives as long after its call as `task`'s await
+//   relies on (coro/task.hpp's parameter_outlives_call).
 //
 // With VTR_CORO_EXCEPTIONS_FATAL defined the image runs those, then one case that must
 // panic, printing its first line: 1, a spawned task's escaping exception (the panic names
@@ -363,6 +365,26 @@ task<void> spawns_failing(vtr::exec::executor& ex) {
   co_return;
 }
 
+// `alive` while the object lives.
+struct sets_while_alive {
+  bool* alive;
+  explicit sets_while_alive(bool& at) noexcept : alive(&at) { at = true; }
+  sets_while_alive(const sets_while_alive&) = delete;
+  sets_while_alive& operator=(const sets_while_alive&) = delete;
+  ~sets_while_alive() { *alive = false; }
+};
+int takes_it(sets_while_alive given) { return *given.alive ? 1 : 0; }
+
+bool parameter_case() {
+  int (*const volatile call)(sets_while_alive) = &takes_it;
+  bool alive = false;
+  const bool outlives = call(sets_while_alive(alive)) == 1 && alive;
+  const bool ok = !alive && outlives == vtr::detail::parameter_outlives_call;
+  vtr::platform::print("coro parameter %s: it lives to the end of the %s\n", ok ? "ok" : "FAILED",
+                       outlives ? "full-expression" : "call");
+  return ok;
+}
+
 int fatal_case(int) {
   env e;
   vtr::platform::print("coro fatal: an exception escapes a spawned task\n");
@@ -380,6 +402,7 @@ int vtr::platform::app_main() noexcept {
   ok = join_case() && ok;
   ok = held_case() && ok;
   ok = cancel_case() && ok;
+  ok = parameter_case() && ok;
   if (VTR_CORO_EXCEPTIONS_FATAL != 0)
     return fatal_case(VTR_CORO_EXCEPTIONS_FATAL);
   vtr::platform::print("coro exceptions %s\n", ok ? "ok" : "FAILED");

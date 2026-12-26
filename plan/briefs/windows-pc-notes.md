@@ -20,6 +20,17 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`co_await` takes its task** (2026-12-26, 12m, `coro`): destroying a coroutine that waits
+  for a task destroys that task too; before, its frame could go on over freed memory.
+  hello_web +1,136 bytes of code on x86-64, 0 on AArch64. An await after `&&`, `||` or in
+  `?:` is refused by a lint check, since GCC 14 always runs it. An SD card, a USB stick, a
+  keyboard or a hub that is destroyed during its own request panics and says which it was.
+  **For you**, the same shape in your files, no caller known that meets it: `web`'s
+  `awaited_response` (`web/handler_task.hpp`) and `http`'s `finished` (`http/server.hpp`)
+  wait by a handle that outlives its waiter; in `tls-stream` a read lends the receive buffer
+  to the transport, and `~stream_state` asserts that no write runs, but not that no read does.
+  `hal/linux/uring`'s `tap_test` lists the packet contract's cases by name, so it does not run
+  the new one, `abandoned_receive`.
 - **main did not build for a board between 738c51eff and this commit** (2026-12-26, the PC's
   fault): `x509/system_trust.hpp` included `<vector>`, so `vtr_freestanding_probe` failed, and
   so would an image that includes `pem.hpp`, `x509-crypto`'s `chain.hpp` or `tls-connect`

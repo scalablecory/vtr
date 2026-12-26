@@ -76,6 +76,7 @@
 #include <span>
 #include <utility>
 #include <vtr/buffer/lease.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/coro/task.hpp>
 #include <vtr/coro/task_awaiter.hpp>
 #include <vtr/io/block.hpp>
@@ -158,6 +159,11 @@ public:
   disk(H& host, T& timers) noexcept : h_(&host), timers_(&timers) {}
   disk(const disk&) = delete;
   disk& operator=(const disk&) = delete;
+  // The controller has the address of the pipes and the buffers of the request that runs.
+  ~disk() {
+    if (busy_) [[unlikely]]
+      vtr::panic("usb: a disk was destroyed while a request ran (await the request first)");
+  }
 
   // Brings up `function` of `on`, as enumerate() left it: the bus reset before it ended
   // whatever command an earlier start() left. Errors: the requests' (host.hpp); timed_out;

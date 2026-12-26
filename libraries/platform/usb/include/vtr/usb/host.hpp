@@ -60,8 +60,10 @@
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/core/intrusive.hpp>
+#include <vtr/core/panic.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/completion.hpp>
 #include <vtr/io/error.hpp>
@@ -145,8 +147,33 @@ concept root_hub = requires(H& h, bool on) {
   h.set_port_reset(on);
 };
 
+// The coroutine that waits for a transfer, as a member of the awaiter that holds the
+// transfer. Destroyed while it waits, it panics: the controller has the transfer's address,
+// and the device may still write to its buffer, so neither can go before the completion.
+class transfer_waiter {
+public:
+  transfer_waiter() = default;
+  transfer_waiter(const transfer_waiter&) = delete;
+  transfer_waiter& operator=(const transfer_waiter&) = delete;
+  ~transfer_waiter() {
+    if (h_) [[unlikely]]
+      abandoned();
+  }
+  // Before the transfer is submitted.
+  void set(std::coroutine_handle<> waiting) noexcept { h_ = waiting; }
+  // The transfer has completed. The coroutine may destroy this object.
+  void resume() noexcept { std::exchange(h_, {}).resume(); }
+
+private:
+  [[noreturn, gnu::cold, gnu::noinline]] static void abandoned() noexcept {
+    vtr::panic("usb: a coroutine was destroyed while its transfer ran (cancel it, then await it)");
+  }
+  std::coroutine_handle<> h_{};
+};
+
 // Awaits one transfer: co_await usb::submit(hc, pipe, setup, lease, token) (control), or
-// without the setup packet (bulk, interrupt).
+// without the setup packet (bulk, interrupt). The coroutine must not be destroyed until the
+// transfer has completed: it panics (transfer_waiter).
 template <host_controller H>
 class transfer_awaiter {
 public:
@@ -162,7 +189,7 @@ public:
   transfer_awaiter& operator=(const transfer_awaiter&) = delete;
   bool await_ready() const noexcept { return false; }
   void await_suspend(std::coroutine_handle<> h) noexcept {
-    t_.waiter = h;
+    t_.waiter.set(h);
     h_->submit(t_);
   }
   io::completion<std::size_t> await_resume() noexcept {
@@ -171,7 +198,7 @@ public:
 
 private:
   struct node : transfer {
-    std::coroutine_handle<> waiter{};
+    transfer_waiter waiter;
   };
   static void done(transfer& t) noexcept { static_cast<node&>(t).waiter.resume(); }
   node t_{};

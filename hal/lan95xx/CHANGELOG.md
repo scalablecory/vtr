@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../design/decisions/0003-versioning-and-relea
 
 ## Unreleased
 
+- Fixed: a coroutine destroyed while it waited in a `receive()` left the controller with
+  the address of freed memory. It panics now, and so does a device destroyed before
+  `idle()`.
+  Usage guide unchanged: no call of it changes.
 - The guide's examples use `raspberry-pi`'s `pi::network_socket` (decision 0246), on the
   simulated Pi and for a real one, and sleep between interrupts.
 - The driver compiles for 32-bit targets, which it did not. Nothing else in it changed.
