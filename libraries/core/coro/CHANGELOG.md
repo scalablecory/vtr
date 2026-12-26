@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a coroutine destroyed while it waited for a task that somebody else had made left
+  that task running, and its end resumed freed memory. An await takes the task now, so it
+  is destroyed with the coroutine that waits for it.
+- Changed: `co_await std::move(t)` frees `t`'s frame, with its parameters and whatever
+  they hold, at the end of that statement, and leaves `t` empty. Before, the frame lived
+  until `t` went out of scope. For `co_await f()` nothing changes.
+- `task_awaiter` is one word, where it was two.
 - `vtr::start(shop, shop.order(), handler)` takes the frame around the task from where the
   member coroutines of `shop` have theirs, its `coroutine_frame_allocator()`: the memory
   is named once, in the class. `detached.hpp` says what a task that is given up by hand
