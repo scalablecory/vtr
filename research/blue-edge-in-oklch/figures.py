@@ -99,39 +99,26 @@ class Plot:
         self.pic.dot(*self.at(a, b), color, r)
 
 
-def strongest(space, light, hue):
-    """The picker's color: the first exit, in hex."""
-    c = most(space, light, hue)
+def picked(space, light, hue):
+    """The picker's color, at the first exit from sRGB, in hex."""
+    c = be.first_exit(space, 'sRGB', light, hue)
     return be.hex_of(be.BACK[space]([light, c * math.cos(math.radians(hue)),
                                      c * math.sin(math.radians(hue))]))
-
-
-def most(space, light, hue):
-    step = 0.03 if space == 'Oklab' else 12
-    a, b = math.cos(math.radians(hue)), math.sin(math.radians(hue))
-    lo = 0
-    while be.shows(space, 'sRGB', light, a * (lo + step), b * (lo + step), 1e-6):
-        lo += step
-    hi = lo + step
-    for _ in range(9):
-        mid = (lo + hi) / 2
-        lo, hi = (mid, hi) if be.shows(space, 'sRGB', light, a * mid, b * mid, 1e-6) else (lo, mid)
-    return lo
 
 
 def field():
     pic = Picture('field.svg', 760, 440, 'The picker\'s field, with the edge at blue')
     rows, cols = 50, 300
-    pic.text(30, 24, 'Oklch, hue 0 to 360: at each place the strongest color that sRGB has')
-    pic.image(30, 34, 700, 150, [[strongest('Oklab', 1 - (r + 0.5) / rows, (c + 0.5) * 360 / cols)
+    pic.text(30, 24, 'Oklch, hue 0 to 360: at each place the color at the first exit from sRGB')
+    pic.image(30, 34, 700, 150, [[picked('Oklab', 1 - (r + 0.5) / rows, (c + 0.5) * 360 / cols)
                                   for c in range(cols)] for r in range(rows)])
     for n, (space, name) in enumerate((('Oklab', 'Oklch'), ('CIELAB', 'CIELAB\'s LCh'))):
         light, _, h = be.corner(space, 'sRGB')
         top = 1 if space == 'Oklab' else 100
         x = 30 + n * 360
         pic.text(x, 224, '%s, 25 degrees on each side of blue\'s hue' % name)
-        pic.image(x, 234, 340, 170, [[strongest(space, top * (1 - (r + 0.5) / 60),
-                                                h - 25 + (c + 0.5) * 50 / 100)
+        pic.image(x, 234, 340, 170, [[picked(space, top * (1 - (r + 0.5) / 60),
+                                             h - 25 + (c + 0.5) * 50 / 100)
                                       for c in range(100)] for r in range(60)])
         y = 234 + 170 * (1 - light / top)
         pic.path([(x + 170, 404), (x + 170, 411)], INK)
@@ -146,10 +133,10 @@ def field():
 
 
 def curves():
-    pic = Picture('chroma-by-hue.svg', 760, 330, 'Largest chroma against hue near blue')
+    pic = Picture('chroma-by-hue.svg', 760, 330, 'The first exit against hue near blue')
     wide = Plot(pic, (55, 40, 370, 235), (-30, 30), (0, 110), (-30, -20, -10, 0, 10, 20, 30),
                 (0, 25, 50, 75, 100), 'degrees from blue\'s hue in Oklab',
-                'largest chroma, % of the gamut\'s blue')
+                'first exit, chroma in % of the gamut\'s blue')
     near = Plot(pic, (485, 40, 250, 235), (-1.2, 1.2), (60, 104), (-1.2, -0.6, 0, 0.6, 1.2),
                 (60, 70, 80, 90, 100), 'two columns of the picker', 'the same, near')
     for n, (gamut, (color, dash)) in enumerate(LINES.items()):
@@ -161,7 +148,12 @@ def curves():
             plot.line([(h, 100 * c) for _, h, c in side], color, dash)
         wide.pic.path([(75, 62 + 18 * n), (105, 62 + 18 * n)], color, dash)
         pic.text(111, 66 + 18 * n, gamut)
-    near.note(0.22, 87, 'a true jump', color=LINES['sRGB'][0])
+        if gamut == 'sRGB':  # the largest chroma, where it is not the first exit
+            near.line([(0, 100 * be.at_degrees(green[2:], 0)), (0, 100)]
+                      + [(h, 100 * c) for _, h, c in red if h < top[1]], color, width=0.9)
+    near.note(0.22, 89, 'the first exit jumps', color=LINES['sRGB'][0])
+    near.note(0.06, 80, 'thin: the largest', color=LINES['sRGB'][0])
+    near.note(0.06, 77, 'chroma jumps at 0', color=LINES['sRGB'][0])
     near.note(-0.55, 98.5, 'P3 climbs', 'end', LINES['P3'][0])
     pic.write()
 
@@ -178,10 +170,10 @@ def slices(space, name, title):
     outline = []
     for i in range(240):
         d = h + 0.2 + i * 1.5
-        r = most(space, light, d)
+        r = be.first_exit(space, 'sRGB', light, d)
         outline.append((r * math.cos(math.radians(d)), r * math.sin(math.radians(d))))
     for i, (p, q) in enumerate(zip(outline, outline[1:] + outline[:1])):
-        color = strongest(space, light, h + 0.2 + (i + 0.5) * 1.5)
+        color = picked(space, light, h + 0.2 + (i + 0.5) * 1.5)
         plot.line([(0, 0), p, q], color, fill=color, width=0.8)
     plot.line(outline + outline[:1], INK, width=1)
     a, b = math.cos(math.radians(h)), math.sin(math.radians(h))
@@ -237,7 +229,7 @@ def diagram():
         pic.path([(520, y - 4), (555, y - 4)], color, dash, 2.4)
         pic.text(562, y, gamut)
     y += 34
-    pic.text(520, y, 'One hue, from a blue to grey')
+    pic.text(520, y, 'One hue at one luminance')
     for space, (color, width) in styles.items():
         y += 20
         pic.path([(520, y - 4), (555, y - 4)], color, '', 1.8)
@@ -250,8 +242,9 @@ def diagram():
     pic.write()
 
 
-def hue_line(space, start, light=0.075):
-    """The colors of START's hue at one luminance, as points in the x, y diagram."""
+def hue_line(space, start, light=0.1077):
+    """The colors of START's hue at one luminance, as points in the x, y diagram. The luminance
+    is that of the observers' blues, whose dots stand beside these lines."""
     f = sp.SPACES[space]
     h = be.polar(f(sp.xyz(*start, light)))[1]
     points, x = [start], start[0]

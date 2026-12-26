@@ -188,6 +188,19 @@ Claude's reading:
   - [x] a short guide on the page ("How this works").
   - [ ] the target `theme_studio` builds the whole page, not the module alone: the obvious
     command left an old page in `site/`, and it was served (2026-12-25).
+- [ ] The hard edge at blue in the field (`research/blue-edge-in-oklch.md`, a paper the owner
+  asked for):
+  - [x] the paper, with its script and figures (2026-12-24);
+  - [x] the paper checked against its sources, an exact solution and an outside review: it
+    tells the first exit from the gamut from the largest chroma, which jump at different
+    hues (2026-12-25);
+  - [ ] `theme::fitted` turns `#0000ff`, given as its own tone, into `#0031e5`, and dulls the
+    other sRGB blues behind the gap too: `cut_to` (`vtr/theme/hex.hpp`) cuts to
+    `color::max_chroma`, the first exit, also when the wanted color is in the gamut. It could
+    look at the wanted color first;
+  - [ ] `max_chroma` (`vtr/color/gamut_edge.hpp`) is named for the largest chroma and returns
+    the first exit; its first comment and the README's Files line say "largest", too. The
+    Linux lead has claimed the header.
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when
