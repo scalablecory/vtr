@@ -51,11 +51,14 @@ Footprint gate: `web-server_footprint`, `web_server_plain_footprint`
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
   connections, whom it refuses, its lines.
+- `include/vtr/web/detail/own_text.hpp`, `src/own_text.cpp`: a text that an option keeps.
 
 ## Ownership, cancellation, allocation
 
-The network and the state objects outlive the call; options are copied, but for the texts
-in `web::called` and the memory in `web::arenas_from`. `serve` returns when its last
+The network and the state objects outlive the call, and so do the memory in
+`web::arenas_from` and a place in `web::kept_in`. All else is copied: a text in
+`web::called` or `web::kept_in` takes a block of the default pool each, which `serve`
+keeps to its end, and may be gone before it starts. `serve` returns when its last
 connection has ended, so nothing of it is left then.
 
 The token, or Ctrl-C, ends it in this order: the listener; connections without a request;
@@ -65,8 +68,11 @@ token can hold the end up longer, and the server says that it waits.
 
 Each connection has a frame, and a receive buffer of `limits::receive_bytes`, from the
 default pool and pages; a request takes a response buffer of 4 KiB and an arena, and gives
-them back. When there is no memory a request gets 503 at once, or its connection is
-closed; a 500, when it was the handler that got none.
+them back. A body lies in memory whole before its handler, or a route that takes none,
+sees it: 99.6 KiB for one of 64 KiB whose last byte does not come, for `times::body`. An
+answer that nobody reads is held whole for `times::sending`. When there is no memory a
+request gets 503 at once, or its connection is closed; a 500, when it was the handler that
+got none.
 
 With `web::https` each connection has 64 KiB of pages more, for its keys and records,
 wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
@@ -83,8 +89,11 @@ allowed, `invalid_argument` for `limits` or `times` that make no sense, and what
 network's `listen` throws. With `web::https` also `https_error`: a kept key that is
 damaged, a file that is something else, a name that no certificate can have; and what
 reading or writing the file throws. Nothing that was kept is written over then. Afterwards
-nothing that a client does is a failure. What a
-handler throws is a 500 to its client, without the text, and a line for the user.
+nothing that a client does is a failure. What a handler throws is a 500 to its client,
+without the text, and a line for the user: one a second, the last failure of a second with
+the number of those before it.
+
+An accept that fails for want of a descriptor is tried again each tenth of a second.
 
 ## Limits and frames
 
@@ -96,16 +105,28 @@ the ones after that are closed.
 
 ## Known hazards
 
-- **`web::from_everywhere` is everybody.** There is no password and no encryption: who
-  reaches the machine reads and uses the server.
-- **A GET that changes something can be sent by any website.** A page that somebody on
-  this machine opens may send one to 127.0.0.1, though it cannot read the answer; the
-  server refuses its other methods. A route that changes something takes PUT, POST or
-  DELETE.
+- **`web::from_everywhere` is everybody.** There is no password, and no encryption without
+  `web::https`: who reaches the machine reads and uses the server.
+- **Without it, it is every program on this machine**, those of its other users too: the
+  system does not keep them from a loopback address.
+- **A GET that changes something can be sent by any website.** A page that somebody opens
+  may send one to this server, though it cannot read the answer; the server refuses its
+  other methods. A route that changes something takes PUT, POST or DELETE.
+- **A website can read a server for everybody by a name of its own.** It has that name
+  point to the server's address (DNS rebinding), and a visitor's browser then takes the
+  server for the website. The server cannot tell such a name from one that its owner gave
+  it, so it answers, and takes changes from it too. With `web::https` the browser stops at
+  the certificate; else what only some may see needs a password of the program's.
+- **A page behind another name is another website's.** Where a server in front changes the
+  Host, or a page is opened by one name and asks another, its PUT, POST and DELETE are
+  refused until `web::called` has the name of the page.
+- **One client can take every place.** There is no limit on connections unless
+  `web::limits` sets one; then the program's descriptors are the limit, and a client that
+  says nothing holds one for 30 s (`times::silence`).
 - **A handler that computes holds up everybody.** All connections share one thread.
 - **Who can read the key's file can pose as the server.** On Linux it is made for its user
-  alone, and the server warns when others can read it. On Windows it is made for the user,
-  the system and administrators, and the server does not look again.
+  alone, and the server warns when others can read or change it, or own it. On Windows it
+  is made for the user, the system and administrators, and the server does not look again.
 
 ## Not supported
 
@@ -117,13 +138,17 @@ the ones after that are closed.
 - `web_server_clients_test` (10 cases): clients that are slow, silent or gone, that never
   read, that send a hundred requests in one piece, or no HTTP.
 - `web_server_caller_test` (4 cases): `web::testing::caller`.
-- `web_server_test` (16 cases), on a network that the test makes up: who is served, names
-  that only point here, each limit, failures, lines, a machine without other programs.
-- `web_server_end_test` (8 cases): the end with idle, half-sent, running, pipelined and
-  streaming requests, and with a handler that takes no notice.
-- `web_server_https_test` (17 cases): who believes the certificate; a kept one after a
-  restart, with other names, out of its dates, damaged at each byte, locked, readable by
-  others; the end during a handshake; clients that speak no TLS.
+- `web_server_test` (19 cases), on a network that the test makes up: who is served, names
+  that only point here, pages of other websites, each limit, failures, lines, a machine
+  without other programs, one without descriptors for a while.
+- `web_server_end_test` (10 cases): the end with idle, half-sent, running, pipelined and
+  streaming requests, with a handler that takes no notice, and by both ways at once.
+- `web_server_https_test` (20 cases): who believes the certificate; a kept one after a
+  restart, with other names, out of its dates, damaged at each byte, locked, open to
+  others, made by two at once; what stays of the key on the stack (19 cases where that
+  cannot be looked at); the end during a handshake; clients that speak no TLS.
+- `web_server_refused_1` to `web_server_refused_6`: an object that no handler takes, and
+  an option that is there twice, do not compile. Mutations: `tests/mutations.json`.
 - `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
   refused in turn, then all from there on; no page for a buffer or for a secure
   connection; no memory to begin.

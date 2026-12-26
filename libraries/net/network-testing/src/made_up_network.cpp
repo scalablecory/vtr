@@ -250,13 +250,23 @@ std::optional<secret_file> made_up_network::read_secret(std::string_view path,
     raise<io_failure>(secret_file_error::cannot_read);
   const std::size_t size = std::min(file.bytes.size(), out.size());
   std::copy_n(file.bytes.begin(), size, out.begin());
-  return secret_file{.size = size, .others_can_read = file.others_can_read};
+  return secret_file{.size = size,
+                     .others_can_read = file.others_can_read,
+                     .others_can_write = file.others_can_write};
 }
 void made_up_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
   made_up_file& file = state_->files[std::string(path)];
   if (file.locked)
     raise<io_failure>(secret_file_error::cannot_write);
-  file = {.bytes = {bytes.begin(), bytes.end()}, .others_can_read = state_->disk_without_rights};
+  file = {.bytes = {bytes.begin(), bytes.end()},
+          .others_can_read = state_->disk_without_rights,
+          .others_can_write = state_->disk_without_rights};
+}
+bool made_up_network::write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
+  if (state_->files.contains(path))
+    return false;
+  write_secret(path, bytes);
+  return true;
 }
 void made_up_network::disk_without_rights() noexcept { state_->disk_without_rights = true; }
 

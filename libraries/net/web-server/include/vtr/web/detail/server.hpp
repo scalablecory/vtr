@@ -165,9 +165,12 @@ public:
       co_await secured_.begin(*net_, all_.names,
                               [this](std::string_view text) noexcept { tell(text); });
     if constexpr (has_loopback<Network>())
-      tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody).view());
+      tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody, own_address())
+               .view());
     co_await exec::with_scope(
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
+    if (all_.untold != 0) // there was no memory for the task that tells it
+      tell(all_.last_untold.view());
   }
 
 private:
@@ -177,6 +180,14 @@ private:
     } catch (const failure& below) {
       raise_no_listener(below, port);
     }
+  }
+
+  // Where other machines reach this one, if its network knows.
+  [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept {
+    if constexpr (requires { net_->own_address(); })
+      return net_->own_address();
+    else
+      return {};
   }
 
   void tell(std::string_view text) noexcept {
@@ -196,19 +207,19 @@ private:
         all.cut.request_cancel();
       }
     } ends{all_};
-    {
-      io::linked_cancel_source over(scope.token());
-      if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
-        scope.start(watch_ctrl_c(over.source(), all_.ending.token()));
-      if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
-        scope.start(tell_address(all_.ending.token()));
-      co_await io::accept_loop(*listener_, loop, admission{this, &scope}, over.token());
-    }
+    // What these tasks refer to is the server's and the scope's, for they may outlive this one.
+    scope_ = &scope;
+    if constexpr (requires(io::cancel_token stop) { net_->ctrl_c(stop); })
+      scope.start(watch_ctrl_c(scope, all_.ending.token()));
+    if constexpr (!has_loopback<Network>() && requires { net_->own_address(); })
+      scope.start(tell_address(all_.ending.token()));
+    co_await io::accept_loop(*listener_, loop, admission{this, &scope}, scope.token());
     // In this order: nobody new, then who waits for nothing, then who has a request open.
     listener_.reset();
     all_.ending.request_cancel();
-    if (const unsigned awaited = all_.running - all_.streaming; awaited != 0)
-      tell(ending_line(awaited, by_key_).view());
+    const unsigned awaited = all_.running - all_.streaming, arriving = all_.begun - all_.running;
+    if (awaited + arriving != 0)
+      tell(ending_line(awaited, arriving, by_key_).view());
     if (all_.connections != 0)
       (void)co_await loop.sleep_for(all_.last_answers, all_.gone.token());
     all_.cut.request_cancel();
@@ -218,10 +229,39 @@ private:
       tell(waiting_line(all_.running).view());
   }
 
-  vtr::task<void> watch_ctrl_c(io::cancel_source& over, io::cancel_token until) {
+  // Asks the scope to stop, which ends the accept loop alone: the connections have tokens of
+  // their own.
+  vtr::task<void> watch_ctrl_c(exec::open_scope& scope, io::cancel_token until) {
     by_key_ = co_await net_->ctrl_c(until);
     if (by_key_)
-      over.request_cancel();
+      scope.cancel();
+  }
+
+  // A line for a handler that failed, now or when a second has passed since the last one.
+  void tell_failure(const http::request_head& head, const std::exception* thrown) noexcept {
+    const time::instant now = net_->loop().now();
+    if (now >= all_.quiet_until && !all_.tells_later) {
+      all_.quiet_until = now + time::seconds(1);
+      tell(failure_line(head.method, head.target, thrown, std::exchange(all_.untold, 0)).view());
+      return;
+    }
+    all_.last_untold = failure_line(head.method, head.target, thrown, all_.untold++);
+    if (all_.tells_later)
+      return;
+    try {
+      scope_->start(tell_later());
+    } catch (const vtr::out_of_space&) { // the next line, or the end, tells it
+    } catch (const std::bad_alloc&) {
+    }
+  }
+  vtr::task<void> tell_later() {
+    all_.tells_later = true;
+    exec::executor& loop = net_->loop();
+    (void)co_await loop.sleep_until(all_.quiet_until, all_.ending.token());
+    all_.tells_later = false;
+    all_.untold = 0;
+    all_.quiet_until = loop.now() + time::seconds(1);
+    tell(all_.last_untold.view());
   }
 
   // A machine has its address some time after it has started, and it may get another one: a
@@ -246,7 +286,10 @@ private:
     [[nodiscard]] bool valid() const noexcept { return to->all_.config.valid(); }
     io::accept_gate& gate() noexcept { return to->all_.stats.accept_gate; }
     std::uint64_t& accept_errors() noexcept { return to->all_.stats.accept_errors; }
-    [[nodiscard]] std::uint64_t active() const noexcept { return to->all_.connections; }
+    // None, so that the gate tries again after `backoff` when there is no descriptor. With some
+    // it waits until one of them ends, and they may stay for ever: a server in a program with
+    // files of its own runs out of descriptors by the program's hand too.
+    [[nodiscard]] std::uint64_t active() const noexcept { return 0; }
     [[nodiscard]] time::duration backoff() const noexcept { return to->all_.config.accept_backoff; }
     [[nodiscard]] time::duration reply_timeout() const noexcept {
       return to->all_.config.reject_timeout;
@@ -313,7 +356,6 @@ private:
       }
       stream.close();
     }
-    all_.stats.accept_gate.connection_ended();
   }
 
   // The same over TLS. A client that shakes no hands has the time of a request's head for it.
@@ -354,7 +396,6 @@ private:
         ++all_.stats.frame_refusals;
       }
     }
-    all_.stats.accept_gate.connection_ended();
   }
   // False when it came to nothing: the client went, sent what is no TLS, or was too slow, or
   // the server ends. Throws: out_of_space.
@@ -377,8 +418,7 @@ private:
   vtr::task<void> answer(Stream& stream, visit& of) {
     const auto failed = [this](const http::request_head& head,
                                const std::exception* thrown) noexcept {
-      if (all_.tells_failure(net_->loop().now()))
-        tell(failure_line(head.method, head.target, thrown, std::exchange(all_.untold, 0)).view());
+      tell_failure(head, thrown);
     };
     watched_handler<Router, decltype(failed)> handler(*router_, of, failed);
     http::connection<Stream, exec::executor, decltype(handler)> connection(
@@ -418,6 +458,7 @@ private:
   [[no_unique_address]] Told told_;
   [[no_unique_address]] Secured secured_;
   serving all_;
+  exec::open_scope* scope_ = nullptr;     // of `run`, while there are connections
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in
   std::uint16_t port_;                    // its own

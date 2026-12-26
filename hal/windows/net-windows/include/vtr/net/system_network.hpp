@@ -110,7 +110,7 @@ public:
 
   // The first bytes of the file `path` (UTF-8), which has a secret of the program's, into `out`;
   // nothing when there is no such file. For a small one when the program starts: it blocks.
-  // `others_can_read` is always false: who may read an old file is not looked at. Throws:
+  // Its two `others_can_...` are always false: who may open an old file is not looked at. Throws:
   // io_failure (secret_file_error::cannot_read).
   [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
                                                               std::span<std::byte> out);
@@ -118,6 +118,10 @@ public:
   // or a power cut it is the old one or the new one, whole. Throws: io_failure
   // (secret_file_error::cannot_write).
   static void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  // The same where there is no such file yet. False when there is one: it stays as it is, also
+  // when another program made it a moment ago. Throws: as write_secret.
+  [[nodiscard]] static bool write_new_secret(std::string_view path,
+                                             std::span<const std::byte> bytes);
 
   // The completion port below, for what this object has no call for: a file, another socket.
   [[nodiscard]] iocp::port& port() noexcept { return port_; }

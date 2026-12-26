@@ -81,7 +81,8 @@ struct request_options {
 struct client_options {
   tls::trust authorities = {}; // whom to believe over https; else whom this system trusts
   // The certificate of the one server that this client is for, which made it itself: it and no
-  // other is accepted, whatever the authorities say and wherever a redirect leads.
+  // other is accepted, whatever the authorities say and wherever a redirect leads. Its bytes, or
+  // its SHA-256 fingerprint as text ("AB:CD:..."), which is read when this is made.
   tls::exact_certificate exactly = {};
   tls::time_source clock = {}; // the time that certificates are checked by; else the network's
 };

@@ -13,6 +13,7 @@
 #include <type_traits>
 #include <vtr/arena/arena.hpp>
 #include <vtr/time/time.hpp>
+#include <vtr/web/detail/own_text.hpp>
 
 namespace vtr::web {
 
@@ -76,29 +77,23 @@ struct times {
   }
 };
 
-namespace detail {
-// A text that an option can keep a view of: not one that owns its bytes and is made in the call,
-// as `folder + "/house.key"`, which would be gone before the server starts.
-template <class Text>
-concept lasting_text =
-    std::convertible_to<Text, std::string_view> &&
-    (std::is_lvalue_reference_v<Text> || std::is_trivially_copyable_v<std::remove_cvref_t<Text>>);
-} // namespace detail
-
-// Names under which people reach a server that is for this machine alone, beside `localhost`:
-// web::called{"house.example"}. Host names and addresses, without `http://` and without a port.
-// The texts outlive the server.
+// Names under which people reach the server, beside `localhost`: web::called{"house.example"}.
+// Host names and addresses, without `http://` and without a port. A server that is for this
+// machine alone answers to them too, and pages of websites with these names may change things
+// here (vtr/web/serve.hpp, "Who reaches it").
+// It copies the texts, each into a block of the default pool, which the server keeps to its end.
+// Throws: out_of_space.
 template <std::size_t N>
 struct called {
   using serve_option = void;
-  std::array<std::string_view, N> names;
+  std::array<detail::own_text, N> names;
 
-  template <detail::lasting_text... Text>
+  template <std::convertible_to<std::string_view>... Text>
     requires(sizeof...(Text) == N)
-  constexpr called(Text&&... name) noexcept : names{std::string_view(name)...} {}
+  called(const Text&... name) : names{detail::own_text(name)...} {}
 };
-template <detail::lasting_text... Text>
-called(Text&&...) -> called<sizeof...(Text)>;
+template <std::convertible_to<std::string_view>... Text>
+called(const Text&...) -> called<sizeof...(Text)>;
 
 // Where every request's arena takes its memory, in place of the server's own: for a handler
 // that keeps an arena (http::request::take_arena) after the server has ended. It outlives them.

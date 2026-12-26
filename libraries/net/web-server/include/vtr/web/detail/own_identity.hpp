@@ -73,8 +73,8 @@ private:
 // "its certificate is its own, so browsers ask before they trust it: SHA-256 AB:CD:..."
 line certificate_line(std::span<const std::byte> der) noexcept;
 // "house.key holds the server's key, and others on this machine can read it: chmod 600 helps, or
-// another disk if that changes nothing"
-line readable_line(std::string_view path) noexcept;
+// another owner or disk if that changes nothing". One of the two is true.
+line open_file_line(std::string_view path, bool can_read, bool can_write) noexcept;
 // The answer to a client that speaks plain HTTP to a port for https; empty without a buffer.
 vtr::lease https_reply(buffer_pool& from) noexcept;
 

@@ -11,8 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
 - New: `client_error::certificate_distrusted`, for a server that the system distrusts. On
   Windows its lists are looked at, and Windows is asked for an authority that is missing.
-- New: `client_options::exactly`, one certificate that the server has to have, in place of
-  any authority, after a redirect too; `web::error::certificate_not_the_one`.
+- New: `client_options::exactly`, one certificate that the server has to have, by its
+  bytes or its fingerprint, in place of any authority, after a redirect too;
+  `web::error::certificate_not_the_one`.
 - A program that gives a `web::answer` or its client back out of `net::run`, whose network
   is gone then, no longer compiles, and the message says what to give back instead.
 - `web::error::local_name`: a name under `.local`, which this network does not ask anybody

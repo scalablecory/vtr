@@ -58,6 +58,7 @@ struct made_up_config {
 struct made_up_file {
   std::vector<std::byte> bytes;
   bool others_can_read = false;
+  bool others_can_write = false;
   bool locked = false; // it can be neither read nor written
 };
 
@@ -113,6 +114,7 @@ public:
   [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,
                                                        std::span<std::byte> out);
   void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  [[nodiscard]] bool write_new_secret(std::string_view path, std::span<const std::byte> bytes);
 
   // --- what the test says -------------------------------------------------------------------
 
@@ -146,7 +148,8 @@ public:
   [[nodiscard]] const std::vector<std::string>& told() const noexcept;
   // The files with secrets on this machine, by their paths, for the test to read and to change.
   [[nodiscard]] std::map<std::string, made_up_file, std::less<>>& files() noexcept;
-  // From now on others can read each file that is written, as on a stick, which has no rights.
+  // From now on others can read and change each file that is written, as on a stick, which has
+  // no rights.
   void disk_without_rights() noexcept;
 
   // Lets what is on its way arrive, for a look at a server after the program has ended. The

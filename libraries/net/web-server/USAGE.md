@@ -154,28 +154,42 @@ $ fg
   shows the fingerprint that the server has printed. If they are the same, going on is
   safe, and the browser remembers it.
 - **The file `porch.key` is the server.** Whoever has it can pose as this server. Where
-  others on the machine can read it, the server says so at its start. On Windows it does
-  not look: name a place in your own user folder, where nobody but you and the
+  others on the machine can read or change it, the server says so at its start. On Windows
+  it does not look: name a place in your own user folder, where nobody but you and the
   administrators can read. Back it up, or remove it to begin anew; then the browsers ask
   again.
+- **Give the file's whole path** in a program that is not always started from the same
+  folder, and each server a file of its own. A link by that name is followed, until the
+  server has to write a new certificate: then the new file takes the link's place.
 - **`web::called` names the server** as people write it: a name, or this machine's
-  address. With other names at the next start the key stays, but the certificate is made
-  anew, and browsers ask once more.
-- **Set `web::limits` here.** Without them a crowd can fill the machine's memory, at 64
-  KiB and more for each connection over https.
-- **A program that asks this server** trusts the certificate and nobody else with
-  `web::client web(net, {.exactly = ...})` ([web-client](../web-client/USAGE.md)).
+  address. With other names at the next start, or in another order, the key stays, but the
+  certificate is made anew, and browsers ask once more.
+- **Say how many you let in** with `web::limits{.connections = 200}`. Without it a crowd
+  can take all memory, at 64 KiB and more for each connection over https, or all
+  descriptors, of which a Linux program often has 1024. One machine is crowd enough: a
+  client that connects and says nothing keeps its place for 30 seconds
+  (`web::times::silence`). Who comes when the places are taken is told so over http; over
+  https the connection is closed.
+- **A program that asks this server** trusts it, and nobody else, by the fingerprint that
+  the server printed: `web::client web(net, {.exactly = "SHA-256 AB:CD:..."})`, with all
+  of it ([web-client](../web-client/USAGE.md)). After a new certificate it is another one.
 
 **With `web::from_everywhere` it is everybody.** There is no password: whoever reaches the
 port may switch the lamp. In a home behind a router that is your family and your guests;
-on a machine with a public address it is the world.
+on a machine with a public address it is the world. Without it, it is still every program
+on this machine, those of its other users too.
 
-Two checks also end with it. A server for this machine alone answers to `localhost`, to
-addresses such as `127.0.0.1` and `[::1]`, and to the names in `web::called`; and it
-refuses a change that a page of another website asks for. A server for everybody answers
-to every name and every website's page. So change nothing in a GET or a POST without a
-check of your own: any page can make the browser of somebody in the house send those. For
-a PUT, as here, a browser asks the server first, and gets no leave.
+**Pages of other websites** are open in the same browser as yours. What they may do here:
+
+- Change something with a PUT, POST or DELETE: no, that is a 403. Your own page may, when
+  it was opened at the name or address that it asks. If it comes from another name, or
+  through another server in front of this one, put that name in `web::called`.
+- Send a GET: yes, so a GET must change nothing. The browser does not show them the
+  answer.
+- Come under a name of their own that points to your machine, and read your answers: not
+  on a server for this machine alone, which answers to `localhost`, to addresses and to
+  the names in `web::called`, and to others with a 421. One for everybody cannot tell such
+  a name from yours; over https the browser stops at the certificate.
 
 A device without files keeps its key in flash or on a disk: `web::kept_in(place)`, with a
 place of [`kept`](../../storage/kept/USAGE.md).
@@ -223,13 +237,16 @@ off, at 23 degrees
 ```
 
 `web::serve` returns when Ctrl-C has been pressed and the last answer is out, so the line
-behind `net::run` is the place to save something. To end the server from your program, let
+behind `net::run` is the place for a last word. A second Ctrl-C skips it: what must not be
+lost is saved when it changes. To end the server from your program, let
 the work beside it return: `when_any` then stops the server through `stop`, and the open
 requests still get their answers. The options and `stop` can stand in any order.
 
 **One thread serves all.** A handler that computes for a second holds up everybody for
-that second. One that waits, for a file or another server, is a coroutine and holds up
-nobody.
+that second, and so does your own work beside the server. One that waits, for a file or
+another server, is a coroutine and holds up nobody; what it knew of your objects may have
+changed when it goes on. Give what it waits for its `io::cancel_token`, a parameter as the
+others, or the server's end waits for it.
 
 **Say what is too much.** `web::limits` has no limit on connections and requests unless
 you set one. Here the fifty-first connection is told to come back later, and a body of
@@ -240,7 +257,11 @@ server waits for whom, and `web::port{80}` where it serves.
 connection that waits takes 6.4 KiB of memory with GCC and 12.0 KiB with Clang, and half a
 KiB more after its first request. It reads into a buffer of 16 KiB of which only the used
 pages count. Over https each connection has 64 KiB more. While a request is answered it
-also holds 4 KiB for the answer, and what its handler takes from the request's arena.
+also holds 4 KiB for the answer, and what its handler takes from the request's arena: a
+long answer is there whole until the client has read it. A body is there whole too before
+the handler sees it, on every route. A client that keeps back the last byte of a body of
+64 KiB, the most without `web::limits{.body_bytes = ...}`, holds 100 KiB for as long as
+`web::times::body` lets it.
 
 ## When it goes wrong
 
@@ -253,12 +274,15 @@ Before it serves, `web::serve` throws, with a text for people as you saw above:
 - `vtr::invalid_argument`: a limit, a time or a name in `web::called` that makes no sense.
 - `vtr::malformed_data`: the kept key is damaged (`key_damaged`). Put a copy back, or
   remove the file. The server never writes over a file that it does not understand.
-- `vtr::io_failure`: the key's file cannot be read or written.
+- `vtr::io_failure`: the key's file cannot be read or written, or there are no random
+  numbers for a key. Also from `net::run`, on a Linux system that forbids io_uring.
+- `vtr::out_of_space`: there is not even memory to begin.
 
-Once it serves, no client ends it. One that is slow, silent or sends nonsense loses its
-own connection. When a handler throws, its client gets a 500 without the reason, and you
-get a line with it: `GET /porch failed: the lamp does not answer`. `web::tells{...}` takes
-these lines in place of the console.
+Once it serves, a client that is slow, silent or sends nonsense loses its own connection,
+and the server goes on. When a handler throws, its client gets a 500 without the reason,
+and you get a line with it: `GET /porch failed: the lamp does not answer`. There is one
+such line a second, which counts those that it stands for. `web::tells{...}` takes these
+lines in place of the console.
 
 When memory runs out a request gets a 503, or its connection is closed, and nobody waits.
 Over https that is not yet so: a machine whose memory is full can end the program, or

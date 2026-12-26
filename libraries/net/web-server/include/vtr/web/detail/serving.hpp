@@ -6,6 +6,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <type_traits>
@@ -28,6 +29,19 @@ namespace vtr::web::detail {
 // beyond them is closed at once.
 inline constexpr unsigned most_refusing = 16;
 
+// A line for people, cut where it is too long. What would move a terminal's cursor, or obey
+// somebody else, is a space in it: a line repeats what clients sent.
+class line {
+public:
+  line& operator<<(std::string_view text) noexcept;
+  line& operator<<(std::uint64_t number) noexcept;
+  [[nodiscard]] std::string_view view() const noexcept { return {text_, size_}; }
+
+private:
+  char text_[240];
+  std::size_t size_ = 0;
+};
+
 // One server. It outlives its connections.
 struct serving {
   // Throws: invalid_argument (bad_limits, bad_times).
@@ -48,13 +62,15 @@ struct serving {
   unsigned connections = 0; // open now
   unsigned running = 0;     // requests that are with a handler, or whose answer is on its way
   unsigned streaming = 0;   // those among them that send a stream, which the end cuts off
+  unsigned begun = 0;       // `running`, and those of which a part has come
   unsigned refusing = 0;    // connections over the limit that are still read
 
-  // Whether a failure gets its line now: one does each second, so that a client that makes many
-  // does not fill a log. `untold` counts the others until the next line.
-  bool tells_failure(time::instant now) noexcept;
-  unsigned untold = 0;
+  // Failures get one line each second, so that a client that makes many does not fill a log. Those
+  // that come before `quiet_until` are counted, and the last one's line is told then.
   time::instant quiet_until{};
+  unsigned untold = 0;
+  line last_untold;         // it says how many came before it; to tell when `untold` is not zero
+  bool tells_later = false; // a task waits to tell it
 
   io::cancel_source ending; // requested when nothing more is accepted
   io::cancel_source cut;    // requested when the time for the last answers is over
@@ -81,6 +97,8 @@ public:
   [[nodiscard]] const refusal* refuses(const http::request_head& head) const noexcept;
   // Its handler sends a stream, which has no end of its own: the server's end is the stream's.
   void streams() noexcept;
+  // A part of a request has come.
+  void begins() noexcept;
   void answered() noexcept;
 
   // http's token for the connection: it cuts what is being sent.
@@ -117,7 +135,7 @@ public:
     unregister();
     auto got = read_.await_resume();
     if (got.status && *got.status != 0) {
-      of_->asked = true;
+      of_->begins();
       of_->cut_idle = false; // it came first, so it is served
     }
     return got;
@@ -154,6 +172,9 @@ public:
   watched_stream(Below&& stream, visit& of) noexcept : Below(std::move(stream)), of_(&of) {}
 
   auto read(vtr::lease room, io::cancel_token stop = {}) {
+    // http reads on behind what it has: the start of a request that came with the last one.
+    if (room.size() != 0 && !of_->closing)
+      of_->begins();
     auto make = [this, room = std::move(room)](io::cancel_token either) mutable {
       return this->Below::read(std::move(room), either);
     };
@@ -168,29 +189,19 @@ private:
   visit* of_;
 };
 
-// A line for people, cut where it is too long.
-class line {
-public:
-  line& operator<<(std::string_view text) noexcept;
-  line& operator<<(std::uint64_t number) noexcept;
-  [[nodiscard]] std::string_view view() const noexcept { return {text_, size_}; }
-
-private:
-  char text_[240];
-  std::size_t size_ = 0;
-};
-
-// "serving on http://127.0.0.1:8080/"
-line serving_line(std::string_view scheme, const io::ipv6_endpoint& at,
-                  bool for_others_too) noexcept;
+// "serving on http://127.0.0.1:8080/", and where others may come too "and for other machines",
+// with "at http://192.0.2.7:8080/" when it is known that they reach it at `own`.
+line serving_line(std::string_view scheme, const io::ipv6_endpoint& at, bool for_others_too,
+                  std::optional<io::ipv6_address> own = {}) noexcept;
 // "GET /porch failed: the lamp does not answer", with "(and 3 more before)" where `untold` is 3.
 // Of the target only the path, for a query may hold what is nobody's business, and at most
 // `most_of_a_path` of it, so that the reason has room.
 inline constexpr std::size_t most_of_a_path = 80;
 line failure_line(std::string_view method, std::string_view target, const std::exception* thrown,
                   unsigned untold) noexcept;
-// "ending: 2 requests still get their answer", and after a Ctrl-C "(Ctrl-C again ends at once)"
-line ending_line(unsigned running, bool by_key) noexcept;
+// "ending: 2 requests still get their answer, and 1 is still being sent", of which one part may be
+// missing, and after a Ctrl-C "(Ctrl-C again ends at once)"
+line ending_line(unsigned running, unsigned arriving, bool by_key) noexcept;
 // "still waiting: 1 handler goes on after its request was stopped"
 line waiting_line(unsigned running) noexcept;
 

@@ -64,6 +64,49 @@ TEST_CASE("web server end: a request that is half there has the time to be sent 
     const std::string answer = co_await one.hear();
     CHECK(answer.ends_with("\r\n\r\noff"));
   });
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[1], "ending: 1 request is still being sent");
+}
+
+TEST_CASE("web server end: half a request behind another one has that time too") {
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    (void)co_await one.say(get("/porch") +
+                           "PUT /porch/on HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2");
+    (void)co_await on.sleep(100_ms);
+    on.stop();
+    (void)co_await on.sleep(1_s);
+    (void)co_await one.say("\r\n\r\nhi");
+    const std::string answers = co_await one.hear();
+    CHECK(has(answers, "\r\n\r\noffHTTP/1.1 204"));
+    CHECK(!one.was_reset);
+  });
+  CHECK(at.home.lamp);
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[1], "ending: 1 request is still being sent");
+}
+
+namespace {
+// A network that hears of Ctrl-C when the server has begun to end, a moment after its token.
+struct late_key : made_up_network {
+  task<bool> ctrl_c(io::cancel_token until) {
+    (void)co_await loop().sleep_for(1_h, until);
+    (void)co_await loop().sleep_for(10_ms);
+    co_return true;
+  }
+};
+} // namespace
+
+TEST_CASE("web server end: a Ctrl-C just behind the program's token changes nothing") {
+  scene_on<late_key> at;
+  play(at, [](scene_on<late_key>& on) -> task<void> {
+    (void)co_await on.sleep(100_ms);
+    on.stop();
+  });
+  CHECK_EQ(at.net.told().size(), 1u);
+  CHECK(at.ended - at.stopped < 20_ms);
 }
 
 TEST_CASE("web server end: what is open after the time for the last answers is cut off") {
@@ -85,6 +128,8 @@ TEST_CASE("web server end: what is open after the time for the last answers is c
         CHECK(thinks.closed);
       },
       web::times{.last_answers = 1_s});
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[1], "ending: 1 request still gets its answer, and 1 is still being sent");
   CHECK(at.home.stopped); // the handler's token said it
   CHECK(at.ended - at.stopped >= 1_s);
   CHECK(at.ended - at.stopped < 1100_ms);

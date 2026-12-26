@@ -123,7 +123,7 @@ bool own_identity::take_file(std::span<const std::byte> file,
                              std::span<const std::string_view> names,
                              std::optional<std::int64_t> now) {
   wiped<read_identity> found;
-  found.value = identity_of_file(file);
+  crypto::assign_secret(found.value, identity_of_file(file));
   switch (found.value.state) {
   case file_state::foreign:
     raise<state_conflict>(https_error::key_foreign);
@@ -223,12 +223,12 @@ vtr::lease https_reply(buffer_pool& from) noexcept {
                     reply.append(static_cast<std::uint32_t>(text.size())).begin());
   return reply;
 }
-line readable_line(std::string_view path) noexcept {
+line open_file_line(std::string_view path, bool can_read, bool can_write) noexcept {
   line out;
-  const std::string_view shown = path.substr(0, most_of_a_path);
-  out << shown
-      << " holds the server's key, and others on this machine can read it: chmod 600 helps, or "
-         "another disk if that changes nothing";
+  const std::string_view what = !can_write ? "read" : can_read ? "read and change" : "change";
+  out << path.substr(0, most_of_a_path)
+      << " holds the server's key, and others on this machine can " << what
+      << " it: chmod 600 helps, or another owner or disk if that changes nothing";
   return out;
 }
 

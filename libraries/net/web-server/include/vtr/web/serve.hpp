@@ -17,8 +17,10 @@
 // machine without an operating system has no others, so there it is everybody at once). And
 // only those that ask for `localhost`, an address, or a name in `web::called`: else any website
 // that somebody on this machine opens could read and use the server under a name of its own that
-// points here. Such a request is answered with 421, and one that a page of another website sent
-// to change something (any method but GET and HEAD) with 403.
+// points here. Such a request is answered with 421. With `web::from_everywhere` every name is
+// answered, for the server cannot know its own. With and without it, a request to change something
+// (any method but GET and HEAD) that a page of another website sent is answered with 403; its own
+// pages are those of the host that the request asks for, and of a name in `web::called`.
 //
 // How it ends. At `stop`, or the first Ctrl-C where the network hears of it, nobody new is let
 // in. A connection without a request is closed at once, and one with a request, from its first
@@ -34,8 +36,7 @@
 // What does not end it. A client that is slow, silent, wrong or gone costs its own connection.
 // A handler that throws is a 500 for its client and a line for the program's user, with the
 // exception's text, which the client does not get. When an accept fails, for want of a
-// descriptor or of memory, the server waits, and tries again when a connection has ended or
-// after a tenth of a second.
+// descriptor or of memory, the server waits and tries again every tenth of a second.
 //
 // When memory runs out, a request is answered with 503, or its connection closed where not even
 // that can be written. When it was the handler that got none, that is a failure of the handler's
@@ -48,8 +49,11 @@
 // the buffers and the limits are the program's.
 #pragma once
 
+#include <array>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -69,17 +73,29 @@ namespace detail {
 
 template <class T>
 inline constexpr bool is_stop_token = std::same_as<std::remove_cvref_t<T>, io::cancel_token>;
-template <class Option>
-void take_names(serving&, const Option&) noexcept {}
+template <class T>
+inline constexpr std::size_t names_told = 0;
 template <std::size_t N>
-void take_names(serving& all, const called<N>& option) noexcept {
-  all.names = option.names;
-}
-template <class Option>
-void look_at_names(const Option&) noexcept {}
+inline constexpr std::size_t names_told<called<N>> = N;
+template <class T>
+inline constexpr bool is_called_option = false;
 template <std::size_t N>
-void look_at_names(const called<N>& option) {
-  check_names(option.names);
+inline constexpr bool is_called_option<called<N>> = true;
+// The names of the option web::called, whose texts lie in `options`.
+template <class... Option>
+auto names_in(const std::tuple<Option...>& options) noexcept {
+  std::array<std::string_view, (0 + ... + names_told<Option>)> names;
+  std::apply(
+      [&](const auto&... each) {
+        [[maybe_unused]] const auto take = [&names]<class One>(const One& option) {
+          if constexpr (is_called_option<One>)
+            for (std::size_t i = 0; i < names.size(); ++i)
+              names[i] = option.names[i].view();
+        };
+        (take(each), ...);
+      },
+      options);
+  return names;
 }
 template <class T>
 inline constexpr bool is_tells = false;
@@ -111,6 +127,42 @@ Option option_of(const std::tuple<Given...>& given) {
     return Option{};
 }
 
+// Whether the server gives an object of the program's to anybody: to a handler, or to the router,
+// for the date, or for the page of a failure.
+template <class Api, class State>
+inline constexpr bool is_used = binds_state<Api, State> || date_source<State> ||
+                                error_handler<State> || std::same_as<State, cause_source>;
+template <class Option>
+concept secures = requires { typename Option::secured_by; };
+// Which option it is, whatever is in it: two of one kind are one too many.
+template <class T>
+struct option_kind {
+  using type = T;
+};
+template <std::size_t N>
+struct option_kind<called<N>> {
+  using type = called<0>;
+};
+template <class T>
+struct option_kind<tells<T>> {
+  using type = tells<void (*)(std::string_view) noexcept>;
+};
+template <secures T>
+struct option_kind<T> {
+  using type = not_secured;
+};
+template <class One, class... Arg>
+inline constexpr unsigned times_there =
+    (0U + ... +
+     (std::same_as<typename option_kind<One>::type,
+                   typename option_kind<std::remove_cvref_t<Arg>>::type>
+          ? 1U
+          : 0U));
+template <class... Arg>
+consteval bool options_once() noexcept {
+  return ((!serve_option<Arg> || times_there<std::remove_cvref_t<Arg>, Arg...> == 1) && ...);
+}
+
 // The options of a call, whose tuple stays where it is while the server runs.
 template <class... Option>
 struct told_by {
@@ -134,11 +186,8 @@ struct told_by {
 
 // The option that says how connections are secured (web::https), or that none is.
 inline constexpr not_secured nothing_secures;
-template <class Option>
-concept secures = requires { typename Option::secured_by; };
 template <class... Option>
 const auto& secured_with(const std::tuple<Option...>& options) noexcept {
-  static_assert((0 + ... + (secures<Option> ? 1 : 0)) <= 1, "web::serve: web::https once");
   constexpr std::size_t at = [] {
     std::size_t index = 0;
     (void)((secures<Option> ? false : (++index, true)) && ...);
@@ -172,13 +221,13 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
 
   const auto& security = secured_with(options);
   using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
-  if constexpr (std::same_as<security_type, in_the_clear>) // a certificate's names have more rules
-    std::apply([](const auto&... each) { (look_at_names(each), ...); }, options);
+  const auto names = names_in(options);
+  if constexpr (names.size() != 0 && std::same_as<security_type, in_the_clear>)
+    check_names(names); // a certificate's names have more rules
   server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type> it(
       net, app, told_by<Option...>::make(options), security, option_of<port>(options).number,
       everybody, option_of<limits>(options), option_of<times>(options), arenas);
-  serving& all_of_it = it.all();
-  std::apply([&all_of_it](const auto&... each) { (take_names(all_of_it, each), ...); }, options);
+  it.all().names = names;
   co_await it.run(option_of<io::cancel_token>(options));
 }
 
@@ -197,6 +246,16 @@ task<void> serve(Network& net, Args&&... args) {
       "name (home) and not made in the call or moved into it");
   static_assert((0 + ... + (detail::is_stop_token<Args> ? 1 : 0)) <= 1,
                 "web::serve: one stop token; join two of them with io::linked_cancel_source");
+  static_assert(detail::options_once<Args...>(),
+                "web::serve: an option is there twice; give all limits in one web::limits, and all "
+                "names in one web::called");
+  static_assert(((serve_option<Args> || detail::is_stop_token<Args> ||
+                  detail::is_used<Api, std::remove_reference_t<Args>>) &&
+                 ...),
+                "web::serve: no handler takes this object (its type is among the template "
+                "arguments above): it is no option of vtr/web/serve_options.hpp, and no handler of "
+                "the table has a parameter for it, or it is const. To end the server give the "
+                "token, stop.token()");
   auto state = std::tuple_cat(detail::as_state<Args>(args)...);
   return detail::serve_until_stopped<Api>(
       net, state, std::tuple_cat(detail::as_option<Args>(std::forward<Args>(args))...));

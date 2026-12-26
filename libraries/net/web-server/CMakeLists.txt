@@ -5,12 +5,35 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 vtr_library(NAME web-server KIND portable
   DEPS core allocators arena charconv coro time async-io buffer pools random executor http network
     web crypto tls tls-stream x509 x509-crypto
-  SOURCES src/serving.cpp src/own_identity.cpp)
+  SOURCES src/serving.cpp src/own_text.cpp src/own_identity.cpp)
 foreach(t web_server_test web_server_end_test web_server_clients_test web_server_caller_test)
   vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-server network-testing random charconv)
 endforeach()
 vtr_test(NAME web_server_https_test SOURCES tests/web_server_https_test.cpp
   DEPS web-server web-client tls-connect network-testing random)
+# Calls that must not compile, and say why (tests/web_server_refused.cpp): case 0 compiles. The
+# flags are web_server_https_test's, in a response file. On Linux alone: the check is the same code.
+if(TARGET web_server_https_test AND VTR_BUILD_TESTS AND NOT WIN32)
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/web_server_refused_flags.rsp)
+  set(includes "$<TARGET_PROPERTY:web_server_https_test,INCLUDE_DIRECTORIES>")
+  set(definitions "$<TARGET_PROPERTY:web_server_https_test,COMPILE_DEFINITIONS>")
+  file(GENERATE OUTPUT ${refused_flags} CONTENT
+    "-I$<JOIN:${includes},\n-I>\n$<$<BOOL:${definitions}>:-D$<JOIN:${definitions},\n-D>>\n")
+  set(refused_source ${CMAKE_CURRENT_SOURCE_DIR}/tests/web_server_refused.cpp)
+  set(refused_texts "compiles" "no handler takes this object" "no handler takes this object"
+    "an option is there twice" "an option is there twice" "an option is there twice"
+    "an option is there twice")
+  foreach(n RANGE 6)
+    add_test(NAME web_server_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${refused_flags} ${refused_source})
+    set_tests_properties(web_server_refused_${n} PROPERTIES TIMEOUT 60
+      LABELS "build-nothing;compiler-contract:${refused_source}")
+    if(NOT n EQUAL 0)
+      list(GET refused_texts ${n} text)
+      set_tests_properties(web_server_refused_${n} PROPERTIES PASS_REGULAR_EXPRESSION "${text}")
+    endif()
+  endforeach()
+endif()
 # Its page source is one that the test empties, so it is a program of its own.
 vtr_test(NAME web_server_memory_test SOURCES tests/web_server_memory_test.cpp
   DEPS web-server network-testing tls-connect REFUSES_NTH)

@@ -11,8 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   has none that helps: none of that name, an expired one, one with another key, or one
   that is trusted only for older certificates. Both on Windows, over `x509-windows`.
   `trust` takes a list with what its system knows.
-- New: `connect_options::exactly` trusts one certificate, byte for byte, in place of any
-  authority: a device's own. Its dates and its key are checked, the name is not.
+- New: `connect_options::exactly` trusts one certificate in place of any authority: a
+  device's own, named by its bytes or by its SHA-256 fingerprint. Its dates and its key are
+  checked, the name is not. `connect_error::bad_fingerprint` is for a text that is none.
   `connect_error::other_certificate` says that a server has another one.
 - Fix: it builds for a board again, without `<vector>`.
 - Known hazard (README): Windows is asked on the loop's thread.

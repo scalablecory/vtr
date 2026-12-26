@@ -11,7 +11,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   is open, it panics and says so; a coroutine that receives again and again kept it for
   good.
 - `system_network::read_secret` and `write_secret`: a small file for its user alone,
-  replaced whole, such as a server's key.
+  replaced whole, such as a server's key. `write_new_secret` makes it only where there is
+  none, so of two programs one wins; `read_secret` says whether others can read it, and
+  whether they can change it or own it.
 Usage guide unchanged: `web::kept_in` is how a program uses them.
 - The guide says how its programs run on Windows.
 - The guide tests its programs on a network that the test makes up (`network-testing`),

@@ -28,12 +28,13 @@ enum class connect_error : std::uint8_t {
   no_authorities,
   no_clock,
   clock_not_set,
-  bad_name, // neither a host name nor an address
+  bad_name,        // neither a host name nor an address
+  bad_fingerprint, // the text for `exactly` is none
   no_random_numbers,
   no_memory,
 };
 
-constexpr error_list<connect_error, 19> errors_of(connect_error) noexcept {
+constexpr error_list<connect_error, 20> errors_of(connect_error) noexcept {
   using enum connect_error;
   return {"tls connect",
           {{expired, "its certificate has expired"},
@@ -56,6 +57,8 @@ constexpr error_list<connect_error, 19> errors_of(connect_error) noexcept {
                       "not know, and the option `clock` was not given"},
            {clock_not_set, "this machine's clock is not set, so no certificate can be checked"},
            {bad_name, "that is not a name or an address that a certificate can be for"},
+           {bad_fingerprint, "the option `exactly` takes a certificate's SHA-256 fingerprint "
+                             "whole: 32 pairs of digits with colons between them"},
            {no_random_numbers, "this machine gives no random numbers"},
            {no_memory, "there is no memory left for a secure connection"}}};
 }
@@ -85,6 +88,7 @@ constexpr errc to_errc(connect_error code) noexcept {
   case clock_not_set:
     return errc::not_found;
   case bad_name:
+  case bad_fingerprint:
     return errc::invalid_argument;
   case no_random_numbers:
     return errc::io_failure;

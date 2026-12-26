@@ -9,7 +9,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `system_network::ctrl_c`, which waits for Ctrl-C or Ctrl-Break, and `tell`, which prints a
   line for the person at the console.
 - `system_network::read_secret` and `write_secret`, as `net-linux` has them: a small file
-  for its user, the system and administrators, replaced whole.
+  for its user, the system and administrators, replaced whole. `write_new_secret` makes it
+  only where there is none. A file in a directory that is missing is no file.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A refusal takes two seconds.
 - Known hazard (README): A good https server can be refused.

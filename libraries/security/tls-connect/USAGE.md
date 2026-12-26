@@ -159,11 +159,12 @@ each with a text for people. By kind:
 - `vtr::out_of_space`: no memory or socket is left.
 
 A device that made its own certificate, without an authority, is refused also when that
-certificate is in `.authorities`. Give the certificate to `.exactly` instead: then the
-server has to have this one, in its dates, and its key. The name does not matter, for
-whoever has the key is the one that you mean. Get the certificate from the device itself
-or compare its fingerprint there: over a network that others can change, the first one to
-answer may be somebody else.
+certificate is in `.authorities`. Give the certificate to `.exactly` instead, or its
+SHA-256 fingerprint, a text such as `AB:CD:...` with all 32 pairs: then the server has to
+have this one, in its dates, and its key. The name does not matter, for whoever has the
+key is the one that you mean. Get either from the device itself: over a network that
+others can change, the first one to answer may be somebody else. A text that is no
+fingerprint is a `vtr::invalid_argument` (`bad_fingerprint`).
 
 Each connection is one block of 64 KiB of pages, with every buffer in it, also while it is
 idle. Beside it only waiting calls take memory, for their frames.

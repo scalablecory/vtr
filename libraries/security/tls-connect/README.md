@@ -19,7 +19,7 @@ is for clients. A server, or a program that places each buffer itself, uses `tls
   from nobody that is trusted, distrusted by the system. There is no option that turns the
   check off.
 - For a device that made its own certificate, `exactly`: that one certificate, and no
-  other.
+  other, named by its bytes or by its SHA-256 fingerprint as a person reads it.
 - A list that comes from a system also says whom the system distrusts, and finds an
   authority that it did not show (`x509::system_trust`; today `x509-windows`).
 
@@ -91,10 +91,10 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 
 ## Verification
 
-- `tls_connect_test` (25 cases), against servers on the loopback interface: a word there
+- `tls_connect_test` (26 cases), against servers on the loopback interface: a word there
   and back; ALPN; a certificate out of its dates, for another name, from nobody, a
   device's own, one that a system distrusts; `exactly`, with the right one and each wrong
-  one; one whose authority only the system knows, or
+  one, by its bytes and by its fingerprint; one whose authority only the system knows, or
   is in the list expired, with another key, with a date or with a key that is too small; a
   clock that was never set; each thing that a server can do wrong; what a bare network
   lacks; a stop and the time limit at each step; streams that go while they send, and

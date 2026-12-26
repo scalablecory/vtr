@@ -146,6 +146,20 @@ stack) go together.
       - [ ] On Windows nobody looks whether others can read a key's file that somebody
             else has made.
       - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+    - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
+          can stop taking connections for as long as one of its own stays open. After an
+          accept without a free descriptor `io::accept_gate` waits for one of the server's
+          connections to end, without a timer, when it has any. That is right when its
+          connections hold the descriptors. When something else in the process, or another
+          process (ENFILE), had taken them and gives them back, nothing of the server's
+          ends, and nobody gets in while an events page or a kept connection stays open.
+          Seen with a program that opened files up to its limit for a moment beside
+          `web::serve`. That server now tells the gate that it has no connections, so it
+          tries again after `accept_backoff`
+          (`libraries/net/web-server/include/vtr/web/detail/server.hpp`, `active`), at the
+          cost of ten failed accepts a second while there is none. All other servers over
+          the gate still wait. A fix for all: `wait_for_close` gets a bound, the later of
+          `accept_backoff` and, say, a second.
     - [ ] Every nested `co_await` in the tree: Clang places the frame of an awaited callee
           in its caller's, once per call site, side by side though only one runs at a
           time. Seen first in `http` (the Linux lead's), whose idle connection takes 12.0

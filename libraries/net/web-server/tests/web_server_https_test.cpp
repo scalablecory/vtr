@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 #include <vtr/random/entropy.hpp>
+#include <vtr/testing/own_stack.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/web/client.hpp>
 #include <vtr/x509-crypto/own_certificate.hpp>
@@ -100,16 +101,127 @@ TEST_CASE("web server https: the kept one is the same after a restart, and nothi
   CHECK_EQ(at.net.told()[0], at.net.told()[2]);
 }
 
-template <class Path>
-concept path_taken = requires(Path&& path) { web::kept_in(static_cast<Path &&>(path)); };
-
-TEST_CASE(
-    "web server https: a path that is made in the call, and gone after it, does not compile") {
-  CHECK(!path_taken<std::string>);
-  CHECK(path_taken<std::string&>);
-  CHECK(path_taken<std::string_view>);
-  CHECK(path_taken<const char*>);
+TEST_CASE("web server https: the text of its path may be gone when it starts") {
+  scene at;
+  io::cancel_source stop;
+  stop.request_cancel();
+  for (const bool made_in_the_call : {false, true})
+    net::run(at.net, [&](auto& net) {
+      char place[] = "a-folder-with-a-long-name/one.key";
+      const std::string folder = "another-folder-with-a-long-name/";
+      task<void> later = web::serve<lamp_api>(
+          net, at.home, stop.token(),
+          web::https{.credentials = made_in_the_call ? web::kept_in(folder + "two.key")
+                                                     : web::kept_in(place)});
+      std::ranges::fill(place, 'x');
+      return later;
+    });
+  CHECK_EQ(at.net.files().size(), 2u);
+  CHECK(at.net.files().contains("a-folder-with-a-long-name/one.key"));
+  CHECK(at.net.files().contains("another-folder-with-a-long-name/two.key"));
 }
+
+namespace {
+// A machine on which another server makes the file at the moment when this one is about to.
+struct rival : made_up_network {
+  std::vector<std::byte> theirs;
+  bool link_to_nowhere = false; // the name is taken, and there is no file
+  bool write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
+    if (!link_to_nowhere)
+      made_up_network::write_secret(path, theirs);
+    return !link_to_nowhere && made_up_network::write_new_secret(path, bytes);
+  }
+};
+} // namespace
+
+TEST_CASE("web server https: of two that make the file at once, both have the key that is in it") {
+  scene first;
+  play(first, ask_once, kept);
+  scene_on<rival> at;
+  at.net.theirs = file_of(first.net);
+  play(
+      at,
+      [](scene_on<rival>& on) -> task<void> {
+        on.stop();
+        co_return;
+      },
+      kept);
+  CHECK(file_of(at.net) == file_of(first.net));
+  CHECK_EQ(at.net.told()[0], first.net.told()[0]); // the fingerprint
+
+  scene_on<rival> nowhere;
+  nowhere.net.link_to_nowhere = true;
+  io::cancel_source stop;
+  stop.request_cancel();
+  std::string why;
+  try {
+    net::run(nowhere.net, [&](auto& net) {
+      return web::serve<lamp_api>(net, nowhere.home, kept, stop.token());
+    });
+  } catch (const io_failure& e) {
+    why = e.what();
+  }
+  CHECK(has(why, "cannot be written"));
+}
+
+TEST_CASE("web server https: a client trusts the fingerprint as the server printed it") {
+  scene at;
+  const auto client = [](scene& on) -> task<void> {
+    const std::string line = on.net.told().at(0);
+    for (const std::string& text : {line.substr(line.find("SHA-256")),
+                                    "SHA-256 " + std::string(95, '0').replace(2, 1, ":")}) {
+      try {
+        web::client web(on.net, {.exactly = text});
+        auto page = co_await web.get(address);
+        on.got.emplace_back(co_await page.text());
+      } catch (const vtr::failure& e) {
+        on.got.emplace_back(e.what());
+      }
+    }
+    on.stop();
+  };
+  play(at, client, web::https{});
+  REQUIRE(at.got.size() == 2u);
+  CHECK_EQ(at.got[0], "off");
+  CHECK(has(at.got[1], "whole: 32 pairs"));
+}
+
+#if defined(VTR_TESTING_OWN_STACK)
+TEST_CASE("web server https: nothing of its key stays on the stack") {
+  scene made;
+  play(made, ask_once, kept);
+  const std::vector<std::byte> file = file_of(made.net), key = key_in(file);
+  const auto left = [&key](auto work) {
+    testing::own_stack stack;
+    stack.run(work);
+    return stack.holds(key) || stack.holds(std::span(key).first(16));
+  };
+  CHECK(left([&key] { // what is there is found
+    volatile std::byte copy[32];
+    std::ranges::copy(key, copy);
+  }));
+  CHECK(!left([&file] {
+    web::detail::own_identity who;
+    (void)who.take_file(file, {}, std::nullopt);
+  }));
+  CHECK(!left([&file] {
+    web::detail::own_identity who;
+    (void)who.take_file(file, {}, std::nullopt);
+    web::detail::wiped<web::kept_identity> keep;
+    who.to_keep(keep.value);
+    web::detail::wiped<std::array<std::byte, web::detail::most_identity_file>> out;
+    (void)web::detail::file_of_identity(keep.value, out.value);
+  }));
+  CHECK(!left([&file] {
+    scene at;
+    file_of(at.net) = file;
+    io::cancel_source stop;
+    stop.request_cancel();
+    net::run(at.net,
+             [&](auto& net) { return web::serve<lamp_api>(net, at.home, stop.token(), kept); });
+  }));
+}
+#endif
 
 TEST_CASE("web server https: its names are localhost, the loopback addresses and those called") {
   scene at;
@@ -190,11 +302,19 @@ TEST_CASE("web server https: a key that others can read is told, and served with
   play(at, ask_once, kept);
   at.net.files()[std::string(key_file)].others_can_read = true;
   play(at, ask_once, kept);
-  REQUIRE(at.net.told().size() == 5u);
-  CHECK_EQ(at.net.told()[2],
-           "house.key holds the server's key, and others on this machine can read it: chmod 600 "
-           "helps, or another disk if that changes nothing");
-  CHECK_EQ(at.got[1], "off");
+  at.net.files()[std::string(key_file)].others_can_write = true;
+  play(at, ask_once, kept);
+  at.net.files()[std::string(key_file)].others_can_read = false;
+  play(at, ask_once, kept);
+  REQUIRE(at.net.told().size() == 11u);
+  const auto said = [](std::string_view what) {
+    return "house.key holds the server's key, and others on this machine can " + std::string(what) +
+           " it: chmod 600 helps, or another owner or disk if that changes nothing";
+  };
+  CHECK_EQ(at.net.told()[2], said("read"));
+  CHECK_EQ(at.net.told()[5], said("read and change"));
+  CHECK_EQ(at.net.told()[8], said("change"));
+  CHECK_EQ(at.got[3], "off");
 }
 
 TEST_CASE("web server https: a disk that knows no rights is told when the key is made, and once") {

@@ -93,6 +93,27 @@ bool write_new(const std::wstring& path, std::span<const std::byte> bytes) {
          written == size && ::FlushFileBuffers(file.handle) != 0;
 }
 
+// Writes the file whole, in the place of an old one if it `replaces`. False when it does not and
+// there is one. Throws: cannot_write.
+bool write_whole(std::string_view path, std::span<const std::byte> bytes, bool replaces) {
+  const std::wstring to = wide(path);
+  // Beside it, and with this process's number: two programs do not write into one file.
+  const std::wstring made = to + L"." + std::to_wstring(::GetCurrentProcessId()) + L".new";
+  (void)::DeleteFileW(made.c_str()); // of an earlier process with this number, which was ended
+  if (to.empty() || !write_new(made, bytes)) {
+    (void)::DeleteFileW(made.c_str());
+    raise<io_failure>(secret_file_error::cannot_write);
+  }
+  const DWORD how = MOVEFILE_WRITE_THROUGH | (replaces ? MOVEFILE_REPLACE_EXISTING : 0U);
+  if (::MoveFileExW(made.c_str(), to.c_str(), how) != 0)
+    return true;
+  const DWORD why = ::GetLastError();
+  (void)::DeleteFileW(made.c_str());
+  if (!replaces && (why == ERROR_ALREADY_EXISTS || why == ERROR_FILE_EXISTS))
+    return false;
+  raise<io_failure>(secret_file_error::cannot_write);
+}
+
 } // namespace
 
 std::optional<secret_file> system_network::read_secret(std::string_view path,
@@ -100,27 +121,22 @@ std::optional<secret_file> system_network::read_secret(std::string_view path,
   const opened file(::CreateFileW(wide(path).c_str(), GENERIC_READ,
                                   FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr));
-  if (!file.there() && ::GetLastError() == ERROR_FILE_NOT_FOUND)
+  const DWORD why = file.there() ? ERROR_SUCCESS : ::GetLastError();
+  if (why == ERROR_FILE_NOT_FOUND || why == ERROR_PATH_NOT_FOUND) // or its directory is not there
     return std::nullopt;
   if (!file.there() || ::GetFileType(file.handle) != FILE_TYPE_DISK)
     raise<io_failure>(secret_file_error::cannot_read);
   DWORD size = 0;
   if (::ReadFile(file.handle, out.data(), static_cast<DWORD>(out.size()), &size, nullptr) == 0)
     raise<io_failure>(secret_file_error::cannot_read);
-  return secret_file{.size = size, .others_can_read = false};
+  return secret_file{.size = size, .others_can_read = false, .others_can_write = false};
 }
 
 void system_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
-  const std::wstring to = wide(path);
-  // Beside it, and with this process's number: two programs do not write into one file.
-  const std::wstring made = to + L"." + std::to_wstring(::GetCurrentProcessId()) + L".new";
-  (void)::DeleteFileW(made.c_str()); // of an earlier process with this number, which was ended
-  if (to.empty() || !write_new(made, bytes) ||
-      ::MoveFileExW(made.c_str(), to.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) ==
-          0) {
-    (void)::DeleteFileW(made.c_str());
-    raise<io_failure>(secret_file_error::cannot_write);
-  }
+  (void)write_whole(path, bytes, true);
+}
+bool system_network::write_new_secret(std::string_view path, std::span<const std::byte> bytes) {
+  return write_whole(path, bytes, false);
 }
 
 } // namespace vtr::net

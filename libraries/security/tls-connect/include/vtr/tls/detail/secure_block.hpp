@@ -20,6 +20,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/crypto/bytes.hpp>
 #include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/crypto/sha2.hpp>
 #include <vtr/exec/executor.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
@@ -118,11 +119,12 @@ public:
   [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
 
 private:
-  // The server's own certificate when it is `expected`, byte for byte, and in its dates. That
-  // the server has its key is for the caller to check, as with every other.
-  result<x509::public_key_view>
-  the_one(certificate_chain chain, std::span<const std::byte> expected, std::int64_t now) noexcept {
-    if (chain.empty() || !std::ranges::equal(chain[0], expected)) {
+  // The server's own certificate when it is the one with the SHA-256 `expected`, and in its
+  // dates. That the server has its key is for the caller to check, as with every other.
+  result<x509::public_key_view> the_one(certificate_chain chain,
+                                        const exact_certificate::digest& expected,
+                                        std::int64_t now) noexcept {
+    if (chain.empty() || crypto::sha256::hash(chain[0]) != expected) {
       why_ = connect_error::other_certificate;
       return std::unexpected(alert::bad_certificate);
     }

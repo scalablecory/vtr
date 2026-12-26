@@ -15,8 +15,8 @@ constexpr refusal for_another_name{
          "addresses. The name in this request only points here. Its program can allow the name,\n"
          "with web::called.\n"};
 constexpr refusal from_another_site{
-    403, "This server is for the machine that it runs on, and a page of another website sent\n"
-         "this request. Its program can allow that website's name, with web::called.\n"};
+    403, "A page of another website sent this request, and only this server's own pages may\n"
+         "change something here. Its program can allow that website's name, with web::called.\n"};
 constexpr refusal too_many{503, "Too many requests at the same time.\n"};
 
 constexpr char lower(char c) noexcept {
@@ -43,46 +43,57 @@ bool is_address(std::string_view host) noexcept {
          std::ranges::all_of(host, [](char c) { return c == '.' || (c >= '0' && c <= '9'); });
 }
 
-bool allows(std::string_view host, const serving& all) noexcept {
-  return same_name(host, "localhost") || std::ranges::any_of(all.names, [&](std::string_view name) {
-           return same_name(host, name);
-         });
+bool is_called(std::string_view host, const serving& all) noexcept {
+  return std::ranges::any_of(all.names,
+                             [&](std::string_view name) { return same_name(host, name); });
 }
-// Whether a page of this origin comes from this machine, or from a website that is allowed. An
-// address says so only if it is the machine's own: others have pages too.
-bool allows_origin(std::string_view origin, const serving& all) noexcept {
+// Whether a page of this origin may change something here. `asked` is the request's own host.
+// For this machine alone: its own pages, at whatever port. An address says so only if it is a
+// loopback one: others have pages too. For everybody: the pages that came from here, under the
+// name or address that this request has too.
+bool allows_origin(std::string_view origin, std::string_view asked, const serving& all) noexcept {
   const std::size_t scheme = origin.find("://");
   if (scheme == std::string_view::npos)
     return false; // "null": a page that hides where it comes from
   const std::string_view host = host_of(origin.substr(scheme + 3));
-  return allows(host, all) || host == "[::1]" || (host.starts_with("127.") && is_address(host));
+  if (is_called(host, all))
+    return true;
+  if (all.for_everybody)
+    return !host.empty() && same_name(host, asked);
+  return same_name(host, "localhost") || host == "[::1]" ||
+         (host.starts_with("127.") && is_address(host));
+}
+
+// The size of the buffers that requests are read into. Throws: bad_limits, bad_times.
+std::uint32_t looked_at(const web::limits& most, const web::times& waits) {
+  if (!most.valid())
+    raise<invalid_argument>(serve_error::bad_limits);
+  if (!waits.valid())
+    raise<invalid_argument>(serve_error::bad_times);
+  return std::max(most.receive_bytes, most.header_bytes);
+}
+
+// "http://127.0.0.1:8080/"
+void add_address(line& out, std::string_view scheme, const io::ipv6_endpoint& at) noexcept {
+  out << scheme << "://";
+  if (at.is_v4())
+    out << io::text(at.v4()).c_str() << "/";
+  else
+    out << io::text(at).c_str() << "/";
 }
 
 } // namespace
 
 serving::serving(const web::limits& most, const web::times& waits, alloc::arena_memory* given)
-    : requests(std::max(most.receive_bytes, most.header_bytes)), answers(4096),
+    : requests(looked_at(most, waits)), answers(4096),
       arenas(given != nullptr ? given : &own_arenas), most_connections(most.connections),
       most_requests(most.requests), last_answers(waits.last_answers) {
-  if (!most.valid())
-    raise<invalid_argument>(serve_error::bad_limits);
-  if (!waits.valid())
-    raise<invalid_argument>(serve_error::bad_times);
   config.limits.max_head = most.header_bytes;
   config.limits.max_body = most.body_bytes;
   config.idle_timeout = waits.silence;
   config.head_timeout = waits.head;
   config.body_timeout = waits.body;
   config.write_timeout = waits.sending;
-}
-
-bool serving::tells_failure(time::instant now) noexcept {
-  if (now < quiet_until) {
-    ++untold;
-    return false;
-  }
-  quiet_until = now + time::seconds(1);
-  return true;
 }
 
 visit::visit(serving& of) noexcept : hard(of.cut.token()), all(&of) {
@@ -96,24 +107,25 @@ visit::~visit() {
 }
 
 const refusal* visit::refuses(const http::request_head& head) const noexcept {
-  if (!all->for_everybody) {
-    // A page of any website can have its own name point to this machine, and then reads what is
-    // served here as its own (DNS rebinding). It cannot do so with an address or `localhost`.
-    const std::string_view host = host_of(head.host);
-    if (!is_address(host) && !allows(host, *all))
-      return &for_another_name;
-    // Such a page may also send a request here without seeing the answer. A browser names the
-    // page's origin then (RFC 6454 7), but for a GET.
-    const std::string_view origin = head.find("Origin");
-    if (!origin.empty() && head.method != "GET" && head.method != "HEAD" &&
-        !allows_origin(origin, *all))
-      return &from_another_site;
-  }
+  // A page of any website can have its own name point to this machine, and then reads what is
+  // served here as its own (DNS rebinding). It cannot do so with an address or `localhost`. One
+  // for everybody cannot tell such a name from one that its owner gave it.
+  const std::string_view host = host_of(head.host);
+  if (!all->for_everybody && !is_address(host) && !same_name(host, "localhost") &&
+      !is_called(host, *all))
+    return &for_another_name;
+  // Such a page may also send a request here without seeing the answer. A browser names the
+  // page's origin then (RFC 6454 7), but for a GET.
+  const std::string_view origin = head.find("Origin");
+  if (!origin.empty() && head.method != "GET" && head.method != "HEAD" &&
+      !allows_origin(origin, host, *all))
+    return &from_another_site;
   return all->running < all->most_requests ? nullptr : &too_many;
 }
 const refusal* visit::admit(const http::request_head& head) noexcept {
   const refusal* const no = refuses(head);
   if (no == nullptr) {
+    begins(); // it may have come whole with the one before, and then nothing was read for it
     ++all->running;
     counted_ = true;
   }
@@ -125,7 +137,12 @@ void visit::streams() noexcept {
   if (all->ending.requested())
     hard.source().request_cancel();
 }
+void visit::begins() noexcept {
+  all->begun += asked ? 0 : 1;
+  asked = true;
+}
 void visit::answered() noexcept {
+  all->begun -= asked ? 1 : 0;
   if (streams_)
     --all->streaming;
   if (counted_)
@@ -143,8 +160,15 @@ void visit::ends(io::cancel_registration* self) noexcept {
 line& line::operator<<(std::string_view text) noexcept {
   const std::size_t fits = std::min(text.size(), sizeof text_ - size_);
   // One line stays one, and moves no cursor, also when what was thrown repeats a client's words.
-  for (const char c : text.substr(0, fits))
-    text_[size_++] = static_cast<unsigned char>(c) < 0x20 || c == 0x7f ? ' ' : c;
+  for (const char c : text.substr(0, fits)) {
+    const auto byte = static_cast<unsigned char>(c);
+    // U+0080 to U+009F, which some terminals obey as they do ESC and a letter.
+    const bool second_control =
+        size_ != 0 && text_[size_ - 1] == '\xc2' && byte >= 0x80 && byte < 0xa0;
+    if (second_control)
+      text_[size_ - 1] = ' ';
+    text_[size_++] = byte < 0x20 || byte == 0x7f || second_control ? ' ' : c;
+  }
   return *this;
 }
 line& line::operator<<(std::uint64_t number) noexcept {
@@ -152,16 +176,17 @@ line& line::operator<<(std::uint64_t number) noexcept {
   return *this << std::string_view(digits, charconv::format_integer(number, digits));
 }
 
-line serving_line(std::string_view scheme, const io::ipv6_endpoint& at,
-                  bool for_others_too) noexcept {
+line serving_line(std::string_view scheme, const io::ipv6_endpoint& at, bool for_others_too,
+                  std::optional<io::ipv6_address> own) noexcept {
   line out;
-  out << "serving on " << scheme << "://";
-  if (at.is_v4())
-    out << io::text(at.v4()).c_str() << "/";
-  else
-    out << io::text(at).c_str() << "/";
+  out << "serving on ";
+  add_address(out, scheme, at);
   if (for_others_too)
     out << " and for other machines";
+  if (for_others_too && own) {
+    out << " at ";
+    add_address(out, scheme, {*own, at.port()});
+  }
   return out;
 }
 line failure_line(std::string_view method, std::string_view target, const std::exception* thrown,
@@ -177,10 +202,18 @@ line failure_line(std::string_view method, std::string_view target, const std::e
                             : std::string_view("it threw what is no std::exception"));
   return out;
 }
-line ending_line(unsigned running, bool by_key) noexcept {
+line ending_line(unsigned running, unsigned arriving, bool by_key) noexcept {
   line out;
-  out << "ending: " << std::uint64_t{running}
-      << (running == 1 ? " request still gets its answer" : " requests still get their answer");
+  out << "ending: ";
+  if (running != 0)
+    out << std::uint64_t{running}
+        << (running == 1 ? " request still gets its answer" : " requests still get their answer");
+  if (arriving != 0)
+    out << (running != 0 ? ", and " : "") << std::uint64_t{arriving}
+        << (running != 0    ? ""
+            : arriving == 1 ? " request"
+                            : " requests")
+        << (arriving == 1 ? " is still being sent" : " are still being sent");
   if (by_key)
     out << " (Ctrl-C again ends at once)";
   return out;

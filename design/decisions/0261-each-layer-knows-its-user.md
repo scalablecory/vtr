@@ -430,9 +430,10 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
 - **Only this machine** means its browser too, which has pages of others open. A Host that
   is another name is refused with 421, against names that are pointed here (DNS
   rebinding), and a change that another website's page asks for with 403. `web::called`
-  allows a name. With `from_everywhere` both checks are off, since the server cannot know
-  its names. The alternative, checks by `web::called` there too, would refuse a phone that
-  uses an address or a name that nobody listed.
+  allows a name. With `from_everywhere` every name is answered, since the server cannot
+  know its own; the alternative, 421 there too, would refuse a phone that uses a name that
+  nobody listed. A change is taken from a page whose origin has the request's own Host, or
+  a name in `web::called`, and refused from every other.
 - **The end** has a time, 5 s (`times::last_answers`); what is open then is cut off. A
   handler that ignores its token is waited for, with a line that says so, and a second
   Ctrl-C ends the program. The alternative, to return without it, would leave it running
@@ -444,7 +445,9 @@ exec::when_all(web::serve<lamp_api>(net, home), watch_the_door(net, home));
   others can read is told, and served with; refusing it would stop a device whose disk
   has no rights.
 - **A client of such a server** takes its certificate alone (`exactly` of `web::client`
-  and `tls::connect`), byte for byte, in its dates, whatever its name and the authorities.
+  and `tls::connect`), in its dates, whatever its name and the authorities. It is named by
+  its bytes or by the fingerprint that the server prints; compared is the SHA-256 of all
+  bytes, which nobody can make a second certificate for.
 - **In three steps.** `serve` over plain HTTP. Then HTTPS with HTTP/1.1, over
   `tls-stream` and `own_certificate`, as `examples/https` joins them: it needs nothing
   from web-host, so it waits for nobody. Then HTTP/2, HTTP/3 and the certificate that

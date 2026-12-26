@@ -33,9 +33,10 @@ Footprint gate: none (hosted, on Windows alone)
 - `src/system_network.cpp`: making the port and saying why there is none; what a connection
   asks for; IPv4 connections where there is no IPv6; the time of day.
 - `src/console.cpp`: Ctrl-C and Ctrl-Break, and lines for the console.
-- `src/secret_file.cpp`: `read_secret` and `write_secret`, a small file for its user, the
-  system and administrators, replaced whole. It does not look whether others can read a
-  file that somebody else has made.
+- `src/secret_file.cpp`: `read_secret`, `write_secret` and `write_new_secret`, a small
+  file for its user, the system and administrators, replaced whole or made where there was
+  none. It does not look whether others can read or change a file that somebody else has
+  made.
 
 ## Ownership, cancellation, allocation
 
@@ -90,8 +91,8 @@ packets.
   (**by injection only**). Mutations: `tests/mutations.json`.
 - `net_windows_console_test` (2 cases), in a console of its own without a window: Ctrl-C and
   Ctrl-Break heard by all who wait; the second one ends the program.
-- `net_windows_secret_file_test` (2 cases): a file that is written, read and replaced for
-  its user alone, and what cannot be done.
+- `net_windows_secret_file_test` (3 cases): a file that is written, read and replaced for
+  its user alone, a new one that takes nobody's place, and what cannot be done.
 - `net_windows_guide_test_runs`, `net_windows_guide_hour_runs` and
   `net_windows_guide_cost_runs`: programs of `net-linux`'s guide, from the same sources;
   the last gives the sizes on Windows (`tests/guide_cost.out`).

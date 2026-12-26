@@ -118,6 +118,10 @@ public:
   // Writes the file, for this user alone to read. After a failure or a power cut it is the old
   // one or the new one, whole. Throws: io_failure (secret_file_error::cannot_write).
   static void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  // The same where there is no such file yet. False when there is one, or a link by its name:
+  // it stays as it is, also when another program made it a moment ago. Throws: as write_secret.
+  [[nodiscard]] static bool write_new_secret(std::string_view path,
+                                             std::span<const std::byte> bytes);
 
   // The ring below, for what this object has no call for: a file, another socket.
   [[nodiscard]] uring::ring& ring() noexcept { return ring_; }

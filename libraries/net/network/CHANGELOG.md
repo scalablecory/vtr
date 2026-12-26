@@ -9,9 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The concept promises that bytes which have arrived win over a cancel, and the contract
   suite has a case for it. `testing/system_network_checks.hpp` has what a system's own
   network must pass.
-- `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
-  concept asks for neither.
-Usage guide unchanged: a program names a file for `web::kept_in`, and calls neither.
+- `secret_file.hpp`: the types of a system network's `read_secret`, `write_secret` and
+  `write_new_secret`. The concept asks for none of them.
+Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
 - `run_on<Network>(launch)`, which each system's `net::run(launch)` calls: a program that
   returns a part of that network no longer compiles (`needs_network`).
 - `needs_network` knows `std::span`, the network's loop, a task that is not awaited, and

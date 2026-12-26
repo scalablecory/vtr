@@ -44,6 +44,29 @@ TEST_CASE("web server: another port, for other machines, and lines for somebody 
 }
 
 namespace {
+// A machine with other programs on it, whose network knows its address.
+struct known_machine : made_up_network {
+  [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept {
+    return io::ipv6_address::mapped(io::ipv4_address::from_octets(192, 0, 2, 7));
+  }
+};
+} // namespace
+
+TEST_CASE("web server: where others reach it is said when its network knows, and only to others") {
+  const auto client = [](scene_on<known_machine>& on) -> task<void> {
+    on.stop();
+    co_return;
+  };
+  scene_on<known_machine> at;
+  play(at, client, web::from_everywhere{});
+  play(at, client);
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[0], "serving on http://127.0.0.1:8080/ and for other machines at "
+                             "http://192.0.2.7:8080/");
+  CHECK_EQ(at.net.told()[1], "serving on http://127.0.0.1:8080/");
+}
+
+namespace {
 // A machine without an operating system: nobody else is on it, and it gets its address late.
 struct machine : made_up_network {
   static constexpr bool has_loopback = false;
@@ -100,6 +123,7 @@ TEST_CASE("web server: limits and times that make no sense are refused before it
   refused(web::limits{.requests = 0}, web::serve_error::bad_limits);
   refused(web::limits{.header_bytes = 0}, web::serve_error::bad_limits);
   refused(web::limits{.receive_bytes = 0}, web::serve_error::bad_limits);
+  refused(web::limits{.header_bytes = 0, .receive_bytes = 0}, web::serve_error::bad_limits);
   refused(web::limits{.receive_bytes = web::limits::most_bytes + 1}, web::serve_error::bad_limits);
   refused(web::limits{.header_bytes = web::limits::most_bytes + 1}, web::serve_error::bad_limits);
   refused(web::limits{.body_bytes = ~std::uint64_t{0}}, web::serve_error::bad_limits);
@@ -135,18 +159,33 @@ TEST_CASE("web server: what is no name in web::called is refused before it liste
 }
 
 namespace {
-template <class Text>
-concept name_taken = requires(Text&& text) { web::called{static_cast<Text &&>(text)}; };
+// Both names are gone, and their places used again, before the server starts.
+task<void> serve_with_passing_names(scene& on) {
+  char place[] = "porch.example";
+  std::string made = "house-with-a-long-name-of-its-own";
+  task<void> later =
+      web::serve<lamp_api>(on.net, on.home, web::called{place, made + ".local"}, on.token->token());
+  std::ranges::fill(place, 'x');
+  std::ranges::fill(made, 'x');
+  return later;
+}
+task<void> ask_by_passing_names(scene& on) {
+  for (const char* host : {"porch.example", "house-with-a-long-name-of-its-own.local"})
+    on.got.push_back(co_await answer_to(on.net, get("/porch", host)));
+  on.stop();
+}
 } // namespace
 
-TEST_CASE("web server: a name that is made in the call, and gone after it, does not compile") {
-  CHECK(!name_taken<std::string>);
-  CHECK(!name_taken<const std::string>);
-  CHECK(name_taken<std::string&>);
-  CHECK(name_taken<const std::string&>);
-  CHECK(name_taken<std::string_view>);
-  CHECK(name_taken<const char*>);
-  CHECK(name_taken<const char (&)[6]>);
+TEST_CASE("web server: the texts of web::called may be gone when it starts") {
+  scene at;
+  io::cancel_source stop;
+  at.token = &stop;
+  net::run(at.net, [&](auto&) {
+    return when_both(serve_with_passing_names(at), ask_by_passing_names(at));
+  });
+  REQUIRE(at.got.size() == 2u);
+  for (const std::string& answer : at.got)
+    CHECK(answer.starts_with("HTTP/1.1 200"));
 }
 
 TEST_CASE("web server: a name that only points to this machine is refused, unless it is allowed") {
@@ -172,9 +211,9 @@ TEST_CASE("web server: a name that only points to this machine is refused, unles
 }
 
 namespace {
-std::string put_from(std::string_view origin) {
-  return "PUT /porch/on HTTP/1.1\r\nHost: localhost:8080\r\nOrigin: " + std::string(origin) +
-         "\r\n\r\n";
+std::string put_from(std::string_view origin, std::string_view host = "localhost:8080") {
+  return "PUT /porch/on HTTP/1.1\r\nHost: " + std::string(host) +
+         "\r\nOrigin: " + std::string(origin) + "\r\n\r\n";
 }
 } // namespace
 
@@ -203,18 +242,38 @@ TEST_CASE("web server: a page of another website cannot change anything here") {
     CHECK_EQ(at.got[i].substr(0, 12), i < 5 ? "HTTP/1.1 403" : "HTTP/1.1 204");
 }
 
-TEST_CASE("web server: one for everybody refuses no name and no website") {
+TEST_CASE("web server: one for everybody refuses no name, and changes nothing for other pages") {
   scene at;
   play(
       at,
       [](scene& on) -> task<void> {
         const std::string named = co_await answer_to(on.net, get("/porch", "any.example"));
         CHECK(named.starts_with("HTTP/1.1 200"));
-        const std::string put = co_await answer_to(on.net, put_from("https://any.example"));
-        CHECK(put.starts_with("HTTP/1.1 204"));
+        // The page of another website, that of an address beside this one, and one of the
+        // visitor's own machine; then pages that came from here, and one that is allowed.
+        const std::pair<const char*, const char*> asked[] = {
+            {"192.0.2.9:8080", "https://evil.example"},
+            {"192.0.2.9:8080", "http://192.0.2.90:8080"},
+            {"192.0.2.9:8080", "http://localhost:3000"},
+            {"192.0.2.9:8080", "null"},
+            {"192.0.2.9:8080", "http://"},
+            {"", "http://"},
+            {"192.0.2.9:8080", "http://192.0.2.9:8080"},
+            {"lamp.example", "https://Lamp.Example"},
+            {"[2001:db8::7]:8080", "http://[2001:db8::7]:8080"},
+            {"192.0.2.9:8080", "https://app.example"}};
+        for (const auto& [host, origin] : asked)
+          on.got.push_back(co_await answer_to(on.net, put_from(origin, host)));
+        // A program that is no browser names no page.
+        on.got.push_back(co_await answer_to(
+            on.net, "PUT /porch/on HTTP/1.1\r\nHost: 192.0.2.9\r\nContent-Length: 0\r\n\r\n"));
         on.stop();
       },
-      web::from_everywhere{});
+      web::from_everywhere{}, web::called{"app.example"});
+  REQUIRE(at.got.size() == 11u);
+  for (std::size_t i = 0; i < at.got.size(); ++i)
+    CHECK_EQ(at.got[i].substr(0, 12), i < 6 ? "HTTP/1.1 403" : "HTTP/1.1 204");
+  CHECK(has(at.got[0], "web::called"));
 }
 
 TEST_CASE("web server: a handler that throws is a 500, a line for the user, and no more") {
@@ -235,6 +294,19 @@ TEST_CASE("web server: a failure's line has no query, no second line, and room f
   struct repeats : std::exception {
     const char* what() const noexcept override { return "no lamp \"x\nserving on evil\x1b[2J\""; }
   };
+  // The second row of control characters too, as UTF-8 has them; and no other letter.
+  struct in_two_bytes : std::exception {
+    const char* what() const noexcept override {
+      return "\xc2\x9b"
+             "2J \xc2\x80\xc2\x9f k\xc3\xbc"
+             "che \xc2\xa0 5 \xc2\xb0";
+    }
+  };
+  CHECK_EQ(
+      web::detail::failure_line("GET", "/", &static_cast<const std::exception&>(in_two_bytes()), 0)
+          .view(),
+      "GET / failed:   2J      k\xc3\xbc"
+      "che \xc2\xa0 5 \xc2\xb0");
   const repeats thrown;
   CHECK_EQ(web::detail::failure_line("GET", "/lamp?key=secret", &thrown, 0).view(),
            "GET /lamp failed: no lamp \"x serving on evil [2J\"");
@@ -259,10 +331,94 @@ TEST_CASE("web server: many failures get one line a second, which counts the oth
     }
     on.stop();
   });
-  REQUIRE(at.net.told().size() == 4u);
-  CHECK_EQ(at.net.told()[1], "GET /broken failed: timed out");
-  CHECK_EQ(at.net.told()[2], "GET /broken failed (and 49 more before): timed out");
-  CHECK_EQ(at.net.told()[3], "GET /broken failed (and 49 more before): timed out");
+  // A round's first at once, its last when the second is over: 50 in all.
+  REQUIRE(at.net.told().size() == 7u);
+  for (const std::size_t round : {1u, 3u, 5u}) {
+    CHECK_EQ(at.net.told()[round], "GET /broken failed: timed out");
+    CHECK_EQ(at.net.told()[round + 1], "GET /broken failed (and 48 more before): timed out");
+  }
+}
+
+TEST_CASE("web server: the last failure of a second is told when that is over, or at the end") {
+  static constexpr std::string_view two = "HEAD /broken HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  for (const bool ends_first : {false, true}) {
+    scene at;
+    time::instant told_at{};
+    std::vector<std::string> lines;
+    static bool soon;
+    soon = ends_first;
+    play(
+        at,
+        [](scene& on) -> task<void> {
+          caller one(on.net);
+          (void)co_await one.connect();
+          (void)co_await one.say(get("/broken") + std::string(two));
+          (void)co_await on.sleep(soon ? 100_ms : 1_min);
+          on.stop();
+        },
+        web::tells{[&](std::string_view line) noexcept {
+          lines.emplace_back(line);
+          told_at = at.net.loop().now();
+        }});
+    REQUIRE(lines.size() == 3u);
+    CHECK_EQ(lines[1], "GET /broken failed: timed out");
+    CHECK_EQ(lines[2], "HEAD /broken failed: timed out");
+    if (ends_first)
+      CHECK(told_at == at.stopped);
+    else
+      CHECK(at.stopped - told_at > 58_s);
+  }
+}
+
+namespace {
+// A machine whose descriptors are all taken for a while, by the program itself or by others.
+struct full_machine : made_up_network {
+  bool full = false;
+  struct listener_type : made_up_network::listener_type {
+    using below = made_up_network::listener_type;
+    using operation = decltype(std::declval<below&>().accept(io::cancel_token{}));
+    struct refusing {
+      const bool* full;
+      operation inner;
+      bool await_ready() { return *full || inner.await_ready(); }
+      template <class Waiter>
+      auto await_suspend(Waiter waiter) {
+        return inner.await_suspend(waiter);
+      }
+      auto await_resume() -> decltype(inner.await_resume()) {
+        if (*full)
+          return std::unexpected(io::error::no_descriptors);
+        return inner.await_resume();
+      }
+    };
+    listener_type(below&& taken, const bool& is_full) noexcept
+        : below(std::move(taken)), full(&is_full) {}
+    refusing accept(io::cancel_token stop = {}) { return {full, below::accept(stop)}; }
+    const bool* full;
+  };
+  listener_type listen(const io::ipv6_endpoint& at) { return {made_up_network::listen(at), full}; }
+};
+} // namespace
+
+TEST_CASE(
+    "web server: after a time without descriptors it accepts again, whoever stays connected") {
+  scene_on<full_machine> at;
+  play(at, [](scene_on<full_machine>& on) -> task<void> {
+    caller stays(on.net), lost(on.net);
+    (void)co_await stays.connect();
+    (void)co_await stays.say(get("/news"));
+    (void)co_await stays.hear(100_ms);
+    on.net.full = true;
+    (void)co_await lost.connect(); // its accept fails
+    (void)co_await on.sleep(1_s);
+    on.net.full = false;
+    (void)co_await on.sleep(200_ms);
+    on.got.push_back(co_await answer_to(on.net, get("/porch")));
+    CHECK(!stays.closed);
+    on.stop();
+  });
+  REQUIRE(at.got.size() == 1u);
+  CHECK(at.got[0].starts_with("HTTP/1.1 200"));
 }
 
 TEST_CASE("web server: over the limit of requests is 503, and the connection stays") {

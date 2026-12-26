@@ -80,7 +80,7 @@ struct connect_options {
   time::duration within = time::seconds(30); // for all of it: name, connection and handshake
   trust authorities = {};
   // The server's own certificate, when it made it itself: it and no other is accepted, in place
-  // of what the authorities say.
+  // of what the authorities say. Its bytes, or its SHA-256 fingerprint as text ("AB:CD:...").
   exact_certificate exactly = {};
   time_source clock = {};
   // What the client can speak, the favorite first (ALPN, RFC 7301), as {"h2", "http/1.1"}; the

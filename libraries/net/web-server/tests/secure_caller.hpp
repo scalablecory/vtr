@@ -16,7 +16,7 @@
 namespace lamp_house {
 
 inline constexpr std::string_view key_file = "house.key";
-inline constexpr web::https kept{.credentials = web::kept_in(key_file)};
+inline const web::https kept{.credentials = web::kept_in(key_file)};
 
 inline std::vector<std::byte>& file_of(made_up_network& net) {
   return net.files()[std::string(key_file)].bytes;

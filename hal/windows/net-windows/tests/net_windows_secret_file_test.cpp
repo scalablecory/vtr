@@ -109,6 +109,22 @@ TEST_CASE("net windows secret file: written, read and replaced, for its user alo
     CHECK(rule.find(all) == std::wstring::npos);
 }
 
+TEST_CASE("net windows secret file: a new one takes nobody's place") {
+  const directory at;
+  const std::string path = at / "house.key";
+  CHECK(system_network::write_new_secret(path, bytes_of("first")));
+  CHECK_EQ(read(path), "first");
+  CHECK(!system_network::write_new_secret(path, bytes_of("second")));
+  CHECK_EQ(read(path), "first");
+  CHECK_EQ(at.files(), 1u);
+  // Where the directory is missing there is no file, and none can be made.
+  CHECK_EQ(read(at / "nowhere/a.key"), "none");
+  CHECK_EQ(failure_of([&] {
+             (void)system_network::write_new_secret(at / "nowhere/a.key", bytes_of("x"));
+           }),
+           "cannot write");
+}
+
 TEST_CASE("net windows secret file: what cannot be read or written is said") {
   const directory at;
   const std::string path = at / "house.key";

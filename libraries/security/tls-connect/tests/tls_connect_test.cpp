@@ -586,6 +586,42 @@ TEST_CASE("tls connect: one exact certificate is accepted, by any name, and no o
   CHECK_EQ(lamp.met_with({.exactly = std::span<const std::byte>()}), other);
 }
 
+TEST_CASE("tls connect: the fingerprint of the exact certificate is as good as its bytes") {
+  device lamp;
+  device impostor;
+  const std::string shown(x509_crypto::fingerprint(lamp.own.der()).view());
+  CHECK_EQ(lamp.met_with({.exactly = shown}), "hello\n");
+  CHECK_EQ(lamp.met_with({.exactly = "SHA-256 " + shown}), "hello\n");
+  std::string small = shown;
+  for (char& c : small)
+    c = c >= 'A' && c <= 'F' ? static_cast<char>(c - 'A' + 'a') : c;
+  CHECK_EQ(lamp.met_with({.exactly = small.c_str()}), "hello\n");
+  constexpr std::string_view other =
+      "authentication_failure: its certificate is not the one that is expected of it";
+  CHECK_EQ(impostor.met_with({.exactly = shown}), other);
+  for (const std::size_t at : {std::size_t{0}, shown.size() - 1}) { // each digit counts
+    std::string near = shown;
+    near[at] = near[at] == '0' ? '1' : '0';
+    CHECK_EQ(lamp.met_with({.exactly = near}), other);
+  }
+  // What is no fingerprint is told to who wrote it, and lets nobody in.
+  std::string dashes = shown;
+  dashes[2] = '-';
+  std::string letter = shown;
+  letter[94] = 'G';
+  for (const std::string& none :
+       {std::string(), std::string("SHA-256 "), shown.substr(0, 92), shown.substr(0, 94),
+        shown + ":", shown + "0", " " + shown, "SHA-1 " + shown, dashes, letter}) {
+    bool refused = false;
+    try {
+      (void)tls::exact_certificate(none);
+    } catch (const vtr::invalid_argument& e) {
+      refused = e.is(tls::connect_error::bad_fingerprint);
+    }
+    CHECK(refused);
+  }
+}
+
 TEST_CASE("tls connect: with `exactly` no authority is asked, and none helps") {
   device lamp;
   meeting usual; // whose certificate an authority has signed
