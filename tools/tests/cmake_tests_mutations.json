@@ -1,4 +1,7 @@
 [
+ {"file": "tests/windows/CMakeLists.txt", "why": "an application is built where no gate looks for its tests",
+  "from": "contour-windows ${CMAKE_BINARY_DIR}/vtr/contour-windows)", "to": "contour-windows contour-windows)",
+  "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "a label added to a test replaces those it had", "from": "kept = self.labels.get(test, []) if 'APPEND' in a[1:at] else []", "to": "kept = []", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "set_property adds to a test's labels without APPEND", "from": "kept = self.labels.get(test, []) if 'APPEND' in a[1:at] else []", "to": "kept = self.labels.get(test, [])", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},
  {"file": "tools/cmake_tests.py", "why": "a test's labels are not read from set_tests_properties", "from": "        if 'LABELS' in properties:", "to": "        if False:", "cmd": "python3 -m unittest -q tools/tests/test_cmake_tests.py"},

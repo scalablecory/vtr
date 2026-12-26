@@ -2788,9 +2788,11 @@ Done:
   `usage.py openings` prints each guide's first paragraphs with its grade, and `decisions.py
   items NNNN ITEM` prints an item's whole text. (From the self-review of decision 0261,
   2026-12-26.)
-- [ ] **N95.** `check.py gate contour-windows` fails on windows-clang with "unknown target
-  'vtr/contour-windows/all'": the gate asks for a target that does not exist, though the
-  component's four tests pass by name. (Contour's refit, 2026-12-26.)
+- [x] **N95.** `check.py gate contour-windows` finds the component's four tests on
+  windows-clang: `tests/windows` builds it in `vtr/contour-windows`, where a gate looks, and
+  no longer in a directory of its own, which gave "unknown target 'vtr/contour-windows/all'".
+  `test_cmake_tests.py` refuses an application that is built elsewhere. (Contour's refit,
+  2026-12-26.)
 - [ ] **N94.** `hello_qemu_test.py`, when a line is missing on the console, prints the nearest
   lines and every "dropped N records"; and `screenshots.py` prints the room left under the
   recording's size limit, with a warning under 10 %. (From the self-review of the
