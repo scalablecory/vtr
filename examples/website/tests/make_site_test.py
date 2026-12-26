@@ -128,7 +128,8 @@ class FromTheTree(unittest.TestCase):
 
     def test_the_disclaimer_is_there_once_and_the_marker_leads_to_it(self):
         text = ' '.join(re.sub(r'<[^>]+>', '', self.first).split())
-        for said in ('No human has reviewed the code', "It isn't meant for professional projects"):
+        for said in ('this code is full of bugs', 'the quality is uneven',
+                     'no human has reviewed any of it', "It isn't meant for professional projects"):
             self.assertEqual(text.count(said), 1)
         header = self.first[self.first.index('<header'):self.first.index('</header>')]
         self.assertRegex(header, r'<a class="told" href="./#notice">.*AI-written experiment</a>')
