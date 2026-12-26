@@ -207,6 +207,14 @@ TEST_CASE("a volume beside a damaged one is taken only with the program's file o
     // What another system has is no neighbor that could be meant.
     card linux_beside(divided(0x83, is_first, "/theirs.txt"));
     CHECK(rig(linux_beside).append(ours, "1\n").ok());
+    // Nor is a sound volume of Windows, whose partition has a type for files.
+    auto with_ntfs = divided(0x07, is_first, "/theirs.txt");
+    std::byte* const first = &with_ntfs[(is_first ? 2048 : 2048 + 4096) * 512];
+    std::memcpy(first, "\xeb\x52\x90NTFS    ", 11);
+    first[510] = std::byte{0x55};
+    first[511] = std::byte{0xaa};
+    card ntfs_beside(with_ntfs);
+    CHECK(rig(ntfs_beside).append(ours, "1\n").ok());
   }
 }
 
@@ -224,9 +232,17 @@ std::vector<std::byte> with_partitions(std::span<const std::uint8_t> types) {
 
 TEST_CASE("erase_and_format() takes the only partition for files, and leaves all else") {
   constexpr std::uint8_t mine = kit::is_exfat ? 0x07 : 0x0c, linux = 0x83;
-  for (const bool is_first : {false, true}) {
+  for (const int way : {0, 1, 2, 3}) {
+    const bool is_first = way % 2 == 1, has_gpt = way > 1;
     const std::uint8_t types[] = {is_first ? mine : linux, is_first ? linux : mine};
-    const auto before = with_partitions(types); // as a cut in an erase leaves it
+    auto before = with_partitions(types); // as a cut in an erase leaves it
+    if (has_gpt) {
+      const pt::guid files = pt::type_guid::basic_data, other{.bytes = {0xaf, 0x3d}};
+      const pt::gpt_spec parts[] = {
+          {.type = is_first ? files : other, .first = 2048, .last = 2048 + 4095},
+          {.type = is_first ? other : files, .first = 2048 + 4096, .last = 2048 + 2 * 4096 - 1}};
+      REQUIRE(pt::build_gpt(before, 512, {.bytes = {9}}, parts));
+    }
     card one(before);
     rig r(one);
     REQUIRE(run(r.in, r.on.erase_and_format()).ok());
