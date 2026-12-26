@@ -395,19 +395,25 @@ not depend on `log`: each part that reports takes a `Reports` parameter (`report
 without the option has no log code and no report calls. The exception is the fetcher,
 whose type handlers name: its resolver holds a `dns_hook` (a function and its context),
 null in a program without the log, so a program that fetches without the log pays one null
-check per lookup, and its fetcher a `web::fetch_hook`, unset without the log, one test per
-get. `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
-display's entry.
+check per lookup. Its fetcher carries a `web::fetch_hook` on the Linux and simulated
+hosts, unset without the log (one test per get); a UEFI image chooses the type as it is
+built, the hook with `EVENT_LOG` (which defines `VTR_WEB_HOST_EVENT_LOG`), else none, no
+field and no test (`uefi_routes.hpp`'s size assertions hold the hookless fetcher and the
+connectors to their references, settings and counters). `vtr_app(... EVENT_LOG [DISPLAY])`
+links `log` (and `log-linux`, `text-grid`) and the display's entry.
 
 What takes time is a `log::operation` (decision 0244): a request (its start when its head
 has come, its end with the status), the fetcher's get (under the request whose handler
-took a `web::cause`, a step when it connects), each DNS lookup, TLS handshake, NTP query,
+took a `web::cause`, a step when it connects; its lookups under it), each DNS lookup, TLS
+handshake (under its connection, as the connection's requests are), NTP query,
 mDNS claim (probes and announcing as its steps; failed when the address goes, cancelled
 when it probes again) and the DHCP exchange (from `dhcp::client`'s `state_changed`). The
 start line shows `>` and the operation's number, its steps `~`, its end `<` (`x` failed)
 with the time since the start; a child says `(in #N)`. A request's line leaves the
-console `operation_columns` for the mark, the number and the time. Parents are passed,
-never ambient: a handler's `web::cause`, the get's `parent`. With
+console `operation_columns` for the mark, the number and the time. Parents are passed: a
+handler's `web::cause`, the get's `parent`; a fetch's lookups take the fetch that started
+last, since `dns::connector` carries nothing to its resolver and asks every lookup before
+the get first suspends (`host_events::lookup_parts`). With
 `web::event_log_levels{}.with(category, level)` each category's level is a run-time byte
 too (`log::logger::set_level`; the twin's `environment::set_level`), starting where
 `with` puts it; above the option's compile-time minimum, nothing is in the program.

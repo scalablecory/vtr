@@ -46,6 +46,20 @@ std::string_view get_text(seen& s) {
 }
 
 struct api : web::routes<web::post<"/text", post_text>, web::get<"/text", get_text>> {};
+
+// Body routes and a bodyless one that take the request's cause: its id as the body ("#7").
+std::string caused_text(web::cause why) { return "#" + std::to_string(why.id); }
+std::string_view post_caused(seen& s, text_body body, web::cause why) {
+  s.body = caused_text(why) + " " + std::string(body.text);
+  ++s.posts;
+  return "taken";
+}
+std::string_view get_caused(seen& s, web::cause why) {
+  s.body = caused_text(why);
+  ++s.gets;
+  return "got";
+}
+struct caused_api : web::routes<web::post<"/text", post_caused>, web::get<"/text", get_caused>> {};
 struct plain_api : web::routes<web::get<"/text", get_text>> {};
 // A body route chosen by Accept: matched twice (before the body and after), answered once.
 struct negotiated_api : web::routes<web::post<"/text", post_text, web::accepts<"text/plain">>> {};
@@ -118,9 +132,12 @@ struct pull_fixture {
 
   // `method /text` with `reader`'s body (declared `length` long, or chunked when 0) to
   // `r`, the router's answer run to its end: the status and body it wrote.
+  // With `causes`, it holds `why` during the router's call alone and none when the answer is
+  // awaited, as a host's request wrapper sets it (web_host's caused_call).
   template <class Router>
-  std::pair<std::uint16_t, std::string> send(Router& r, std::string_view method,
-                                             scripted_reader& reader, std::uint64_t length) {
+  std::pair<std::uint16_t, std::string>
+  send(Router& r, std::string_view method, scripted_reader& reader, std::uint64_t length,
+       web::cause_source* causes = nullptr, web::cause why = {}) {
     http::request_head head{};
     head.method = method;
     head.target = "/text";
@@ -137,7 +154,12 @@ struct pull_fixture {
     {
       http::response rs(out);
       bool done = false;
-      vtr::start_detached(run(r, rq, rs, &done));
+      if (causes != nullptr)
+        causes->current = why;
+      auto pulled = r(rq, rs);
+      if (causes != nullptr)
+        causes->current = {};
+      vtr::start_detached(run(std::move(pulled), &done));
       REQUIRE(done); // the reader never suspends: the answer ends within the call
       answer.first = rs.status;
       const auto bytes = out.bytes();
@@ -149,9 +171,8 @@ struct pull_fixture {
     return answer;
   }
 
-  template <class Router>
-  static vtr::task<void> run(Router& r, const http::request& rq, http::response& rs, bool* done) {
-    co_await r(rq, rs);
+  static vtr::task<void> run(web::pulled_response pulled, bool* done) {
+    co_await std::move(pulled);
     *done = true;
   }
 
@@ -357,4 +378,36 @@ TEST_CASE("web pull: a route that binds no body is answered without reading it")
   CHECK_EQ(body, "got");
   CHECK_EQ(reader.reads, 0u);
   CHECK_EQ(s.gets, 1u);
+}
+
+TEST_CASE("web pull: a body route's handler binds the cause the source held at the router's "
+          "call, after its body was read, and the source holds none after") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::cause_source source;
+  web::router<caused_api, seen, web::cause_source> r(s, source);
+  scripted_reader reader{.pieces = {"ab", "cd"}};
+  const auto [status, body] = f.send(r, "POST", reader, 4, &source, web::cause{7});
+  CHECK_EQ(status, 200);
+  CHECK_EQ(body, "taken");
+  CHECK_EQ(s.posts, 1u);
+  CHECK_EQ(s.body, "#7 abcd");
+  CHECK_EQ(reader.reads, 3u); // the body was pulled before the call
+  CHECK_EQ(source.current.id, 0u);
+  // Another request's cause is its own.
+  scripted_reader next{.pieces = {"ef"}};
+  (void)f.send(r, "POST", next, 2, &source, web::cause{9});
+  CHECK_EQ(s.body, "#9 ef");
+}
+
+TEST_CASE("web pull: in a body-route table, a route that binds no body binds the cause too") {
+  pull_fixture<64 * 1024> f;
+  seen s;
+  web::cause_source source;
+  web::router<caused_api, seen, web::cause_source> r(s, source);
+  scripted_reader reader{.pieces = {pattern(10, 'a')}};
+  const auto [status, body] = f.send(r, "GET", reader, 10, &source, web::cause{7});
+  CHECK_EQ(body, "got");
+  CHECK_EQ(s.body, "#7");
+  CHECK_EQ(source.current.id, 0u);
 }

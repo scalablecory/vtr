@@ -443,9 +443,12 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 33 cases include a
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 35 cases include a
   request's end when its response's last byte is sent (at once for the greeting, after
   round trips with a "sending" step for `/big`, twice on one host), its parent connection,
+  an HTTPS connection as the parent of its handshake and of its request (a plain one
+  beside it of its own), a fetch's lookup as the fetch's child (two fetches at once each
+  with its own),
   the mDNS address lines (every address advertised named after a gain, a loss and a mixed
   change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
   63-byte hostname; no address left), the application's fetcher type selected only when a
@@ -485,7 +488,8 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   listens on IPv4 alone. `hello_web_uncovered_linux` (`tests/uncovered_linux_test.py`),
   the program built with `HELLO_EVENTS_UNCOVERED`: the Linux host panics at start, its
   leaf not covering `uncovered.local`, and serves nothing. `hello_web_events6_twin`
-  (`sim/events6_twin_test.cpp`, 4 cases), that program on the simulated host: a name with
+  (`sim/events6_twin_test.cpp`, 5 cases), that program on the simulated host: a
+  dual-stack fetch's AAAA and A lookups both the fetch's children, a name with
   an AAAA record alone fetched over IPv6 from the SLAAC address, one with an A record
   alone over IPv4, with no DHCPv6 server the lease's DNS server at its mapped address, and
   on an IPv6-only segment the DNS server DHCPv6 names. `hello_web_events_refused_0` to
