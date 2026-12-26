@@ -101,6 +101,19 @@ class NewEntries(unittest.TestCase):
                               return_value=([('x_mutations.json', 1, verdict)], 1)):
                 self.assertIn('mutants_build: %d new' % new, self.run_it()[1])
 
+    def test_the_entries_that_a_merge_brings_are_not_compiled(self):
+        broken = self.entry('a.cpp', 'return 1;', 'return 1')
+        first = mutate_tree.git(self.root, 'rev-parse', 'HEAD')
+        for branch, spec in (('work', 'y_mutations.json'), ('main', 'z.txt')):
+            mutate_tree.git(self.root, 'checkout', '-q', '-B', branch, first)
+            self.write(spec, json.dumps([broken]))
+            mutate_tree.git(self.root, 'add', '-A')
+            mutate_tree.git(self.root, 'commit', '-q', '-m', branch)
+        mutate_tree.git(self.root, 'merge', '-q', '--no-commit', '--no-ff', 'work')
+        self.assertIn('mutants_build: 0 new', self.run_it()[1])
+        self.spec(self.old, broken)  # the merger's own
+        self.assertIn('mutants_build: 1 new, 0 built, 1 did not', self.run_it()[1])
+
     def test_without_namespaces_only_python_is_compiled(self):
         self.spec(self.old, self.entry('a.cpp', 'return 1;', 'return 1'),
                   self.entry('t.py', '1', '2'))

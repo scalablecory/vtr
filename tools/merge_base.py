@@ -16,6 +16,11 @@ def is_ancestor(root, rev, of='HEAD'):
     return git(root, 'merge-base', '--is-ancestor', rev, of).returncode == 0
 
 
+def merging(root):
+    """Whether a merge is begun and not committed: MERGE_HEAD is then what it brings."""
+    return git(root, 'rev-parse', '--verify', '--quiet', 'MERGE_HEAD').returncode == 0
+
+
 def behind(root):
     """The line that says how far origin/main, as last fetched, is ahead of HEAD: what a branch
     has not merged may make its gate say something else on main. None without an origin/main."""

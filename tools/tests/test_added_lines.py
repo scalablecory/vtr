@@ -87,6 +87,23 @@ class AddedLines(unittest.TestCase):
         self.write('a.txt', 'both\n')
         self.assertEqual(self.look(), ['a.txt: still in conflict'])
 
+    def test_what_a_merge_brings_is_not_the_mergers(self):
+        self.git('checkout', '-q', '-b', 'work')
+        self.write('theirs.txt', 'theirs \n')
+        self.commit()
+        self.git('checkout', '-q', 'main')
+        self.write('b.txt', 'b\n')
+        self.commit()
+        self.git('merge', '--no-commit', '--no-ff', 'work')
+        self.write('b.txt', 'b\nours \n')
+
+        def named():
+            return added_lines.own(str(self.root), 'HEAD')
+        self.assertEqual(named(), ['b.txt:2: trailing whitespace.'])
+        self.write('theirs.txt', 'theirs \nmore \n')
+        self.assertEqual(named(), ['b.txt:2: trailing whitespace.',
+                                   'theirs.txt:2: trailing whitespace.'])
+
     def test_the_command_fails_when_it_names_one(self):
         def status(*args):
             return subprocess.run([sys.executable, str(TOOL), *args], cwd=self.root,

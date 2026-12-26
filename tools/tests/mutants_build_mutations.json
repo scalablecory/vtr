@@ -8,6 +8,8 @@
  {"file": "tools/commit_checks.py", "why": "a bad message is told after the checks", "from": "    why = a.message is not None and bad_message(a.message)", "to": "    why = None", "cmd": "python3 tools/tests/test_commit_checks.py"},
  {"file": "tools/commit_checks.py", "why": "an empty message passes", "from": "    if not lines:\n        return 'is empty'", "to": "    if not lines:\n        return None", "cmd": "python3 tools/tests/test_commit_checks.py"},
  {"file": "tools/commit_checks.py", "why": "a message without its attribution passes", "from": "lines[-1], re.I):", "to": "lines[-1], re.I) and False:", "cmd": "python3 tools/tests/test_commit_checks.py"},
+ {"file": "tools/mutants_build.py", "why": "the entries that a merge brings are compiled", "from": "    if merge_base.merging(root):", "to": "    if False:", "cmd": "python3 tools/tests/test_mutants_build.py"},
+ {"file": "tools/lint/added_lines.py", "why": "the lines that a merge brings are the merger's", "from": "    if found and merge_base.merging(root):", "to": "    if False:", "cmd": "python3 tools/tests/test_added_lines.py"},
  {"file": "tools/commit_checks.py", "why": "the notes of a check that passed are lost", "from": "                          if line.startswith('[note]')), end='')", "to": "                          if False), end='')", "cmd": "python3 tools/tests/test_commit_checks.py"},
  {"file": "tools/commit_checks.py", "why": "a changed spec's mutants are not compiled", "from": "     lambda f: f.endswith('mutations.json') and not f.startswith('plan/')),", "to": "     lambda f: False),", "cmd": "python3 tools/tests/test_commit_checks.py"}
 ]

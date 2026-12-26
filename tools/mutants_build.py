@@ -5,7 +5,8 @@
 
 An entry whose mutant does not compile proves nothing, and only a run says so. This compiles the
 mutant of each entry that is not in its spec at REV (HEAD) and that no run has judged, a header's
-in a unit that includes it, as the first step of `tools/mutate.py` does. No oracle runs, and no
+in a unit that includes it, as the first step of `tools/mutate.py` does. While a merge is not
+committed, the entries that it brings are left alone. No oracle runs, and no
 file of the checkout changes: each compiler alone finds the mutant at the file's path.
 
 It ends after S seconds (30). An entry that it did not reach, and one that nothing here compiles (a
@@ -20,6 +21,7 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
+import merge_base  # noqa: E402
 from mutate import apply  # noqa: E402
 from mutate import compile as compile_  # noqa: E402
 from mutate import spec as specs  # noqa: E402
@@ -32,8 +34,11 @@ def check(root, rev, seconds=30, jobs=compile_.JOBS):
     """({(spec, index): why its mutant does not build}, {(spec, index): why it is not known}, how
     many were looked at)."""
     entries = {(spec, i): m for spec, i, m in unproven.branch_entries(root, rev)}
+    if merge_base.merging(root):  # what the merge brings is not this commit's
+        ours = {(spec, i) for spec, i, _ in unproven.branch_entries(root, 'MERGE_HEAD')}
+        entries = {at: m for at, m in entries.items() if at in ours}
     new = [(spec, i) for spec, i, verdict in unproven.unproven(root, rev)[0]
-           if verdict not in BUILT]
+           if verdict not in BUILT and (spec, i) in entries]
     broken, unknown, tree, dbs = {}, {}, apply.Tree(root), {}
     if not new:
         return broken, unknown, 0
