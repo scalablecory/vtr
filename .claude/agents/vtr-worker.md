@@ -522,6 +522,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   on linux-gcc and linux-clang. A forced one-line edit in an off-limits component's tests
   (a dead variable `-Werror` now rejects) is made and reported.
 - A decision record names code symbols only after the first build has fixed their shape.
+  Before you send a proposal, hold its own example programs against its own rules, and open
+  the headers they rest on. While a part of it is being judged, work on what the answer
+  cannot change.
 - A defect seen in a QEMU run is reproduced offline (the twin, a stand-in server) before
   a second boot; each boot after that tests a fix.
 - Run the release and lint steps of each component that gained a file right after its
