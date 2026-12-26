@@ -36,6 +36,7 @@ KIT = ('signtool.exe', 'makecat.exe', 'mssign32.dll', 'wintrust.dll', 'wintrust.
        'Microsoft.Windows.Build.Appx.AppxSip.dll.manifest',
        'Microsoft.Windows.Build.Appx.AppxPackaging.dll.manifest',
        'Microsoft.Windows.Build.Appx.OpcServices.dll.manifest')
+ALSO = ('cut_off.exe', 'plant.dll')  # programs of ours that try the installer
 
 
 @dataclasses.dataclass(frozen=True)
@@ -43,12 +44,24 @@ class Files:
     """What goes into the machine and is not made here."""
     kit: Path  # the folder of the SDK's signtool.exe
     effects: Path  # with the DLLs of quieter, vendor and contour
-    contour: Path  # contour.exe
+    contour: Path  # contour.exe, with those of ALSO beside it
+
+    def built(self):
+        return [self.contour, *map(self.contour.with_name, ALSO)] + [
+            self.effects / effect.dll for effect in (infs.QUIETER, infs.VENDOR, infs.CONTOUR)]
 
     def missing(self):
-        need = [self.kit / name for name in KIT]
-        need += [self.effects / effect.dll for effect in (infs.QUIETER, infs.VENDOR, infs.CONTOUR)]
-        return [str(path) for path in [*need, self.contour] if not path.is_file()]
+        need = [self.kit / name for name in KIT] + self.built()
+        return [str(path) for path in need if not path.is_file()]
+
+    def kept(self, folder):
+        """The same with copies of what was built, so that a run of hours tries one build,
+        whatever is built meanwhile."""
+        shutil.rmtree(folder, ignore_errors=True)
+        folder.mkdir()
+        for path in self.built():
+            shutil.copyfile(path, folder / path.name)
+        return Files(self.kit, folder, folder / self.contour.name)
 
 
 def step(do, **values):
@@ -119,6 +132,7 @@ class Experiment:
         self.vm, self.files, self.say = vm, files, say
         self._path = vm.home / 'results.json'
         self.results = json.loads(self._path.read_text()) if self._path.exists() else {}
+        self._beside = []  # files that a start takes along, for `ask`
 
     def part(self, name, do):
         """Does a part once, and keeps what it found."""
@@ -134,6 +148,33 @@ class Experiment:
             self.say(f'{name}: {json.dumps(found)}')
         return self.results[name]
 
+    def forget(self, *parts):
+        """So that the next run does them again. The results until now stay beside the new."""
+        unknown = [part for part in parts if part not in self.results]
+        if unknown:
+            raise machine.Stopped(f'not done yet: {", ".join(unknown)}; there are: '
+                                  + ', '.join(self.results))
+        if parts:
+            number = 1 + len(list(self._path.parent.glob('results-*.json')))
+            shutil.copyfile(self._path, self._path.with_name(f'results-{number}.json'))
+        for part in parts:
+            del self.results[part]
+
+    def ask(self, script, snapshot='base', beside=()):
+        """Runs a PowerShell script of ours in the machine as it was at `snapshot`, or as the
+        last start left it (None). It has what job.ps1 has: $out, $Stick, Run, Must and each
+        step. Returns its words, and how much quieter than at `base` it played the soft tone.
+        """
+        if snapshot:
+            self.vm.restore(snapshot)
+        self._beside = [script, *beside]
+        try:
+            out = self.start(f'ask-{script.stem}', step('ask', script=script.name))
+        finally:
+            self._beside = []
+        said = (out / 'answer.txt').read_text(encoding='utf-8-sig', errors='replace')
+        return said, self._drop(out) if self.results.get('base') else None, out
+
     def _folder(self, steps, packages, setup):
         """All that the machine gets for one start."""
         folder = self.vm.home / 'files'
@@ -145,7 +186,11 @@ class Experiment:
             sound.tone(folder / f'tones/{tone}.wav', hertz, db, 3)
         for tool in KIT:
             shutil.copyfile(self.files.kit / tool, folder / 'kit' / tool)
-        shutil.copyfile(self.files.contour, folder / 'kit/contour.exe')
+        for file in (self.files.contour, *map(self.files.contour.with_name, ALSO)):
+            shutil.copyfile(file, folder / 'kit' / file.name)
+        (folder / 'ask').mkdir()
+        for file in self._beside:
+            shutil.copyfile(file, folder / 'ask' / file.name)
         for effect, texts in packages.items():
             its = folder / 'packages' / effect.word.lower()
             its.mkdir(parents=True)
@@ -157,9 +202,11 @@ class Experiment:
             (folder / 'Autounattend.xml').write_text(answer.text(), encoding='utf-8')
         return folder
 
-    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=()):
+    def start(self, name, *steps, packages=None, iso=None, sound_as='card', keys=(), on=None,
+              within=START_S, whole=True):
         """One start of the machine. Returns the folder of its results. `keys` are pressed after
-        each picture.
+        each picture. `on`: {words: what to do with the running machine when the guest says them
+        (the step `say`)}. Not `whole`: the machine loses its power, and leaves no results.
         """
         stick.make(self.vm.stick, self._folder(steps, packages or {}, iso is not None))
         number = 1 + (len(list(self.vm.runs.iterdir())) if self.vm.runs.exists() else 0)
@@ -168,8 +215,10 @@ class Experiment:
             if iso:
                 self._watch_setup(running)
             else:
-                self._watch(running, START_S, keys)
+                self._watch(running, within, keys, on or {})
         out = run / 'out'
+        if not whole:
+            return out
         stick.results(self.vm.stick, out)
         if not (out / 'done.txt').exists():
             why = out / 'error.txt'
@@ -187,11 +236,18 @@ class Experiment:
         Experiment._watch(running, SETUP_S)
 
     @staticmethod
-    def _watch(running, within, keys=()):
+    def _watch(running, within, keys=(), on=()):
         """Waits for the end, with a picture each half minute for whoever looks for a reason."""
-        began, taken = time.monotonic(), set()
+        began, taken, heard = time.monotonic(), set(), 0
 
         def look():
+            nonlocal heard
+            said = [line[5:].strip() for line in running.console().splitlines()
+                    if line.startswith('vtr: ')]
+            for words in said[heard:]:
+                heard += 1
+                if words in on:
+                    on[words](running)
             half = int(time.monotonic() - began) // 30
             if half not in taken and running.on():
                 taken.add(half)
@@ -255,9 +311,9 @@ class Experiment:
         except ValueError as why:
             raise machine.Stopped(f'the sound card: {why}') from None
 
-    def _packages(self, effect, form, outside=False):
+    def _packages(self, effect, form, outside=False, **how):
         card = self.card(Path(self.results['base']['out'])) if form == 'card' else None
-        return {effect: infs.package(effect, form, card, outside)}
+        return {effect: infs.package(effect, form, card, outside, **how)}
 
     def _from_base(self, test_mode):
         self.vm.restore('base')
@@ -265,9 +321,9 @@ class Experiment:
             self.vm.secure_boot(False)  # Windows refuses test mode while it is on
             self.start('test-mode', step('test_mode'))
 
-    def _install(self, name, effect, form):
+    def _install(self, name, effect, form, **how):
         self.start(name, step('install', effect=effect.word.lower(), outside=False),
-                   packages=self._packages(effect, form))
+                   packages=self._packages(effect, form, **how))
 
     # --- Steps 5, 6, 7 and 9, for one form.
     def form(self, form):

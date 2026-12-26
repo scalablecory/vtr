@@ -6,15 +6,25 @@ It ran on 2026-12-25, with build 26300 of the evaluation, and took about an hour
 record has the results. It is for trying each later Windows too, and the installer.
 
 ```sh
-tools/check.py build -p windows-clang quieter_effect,vendor_effect,contour_effect,contour
+tools/check.py build -p windows-clang \
+  quieter_effect,vendor_effect,contour_effect,contour,cut_off,plant
 tools/winvm/winvm.py --home FOLDER --images FOLDER prove
 tools/winvm/winvm.py --home FOLDER --images FOLDER run --iso WINDOWS.iso
+tools/winvm/winvm.py --home FOLDER --images FOLDER ask QUESTION.ps1 THEN.ps1
 ```
 
 The ISO is the evaluation of Windows 11 Enterprise, English, x64, which its user registers
 for and downloads. `run` needs nobody: it sets Windows up, does the steps and prints what
 it found. After a stop the same command goes on after the last finished part. `report`
-prints what is known, `check` says what is missing, `delete` removes the machine.
+prints what is known, `check` says what is missing, `delete` removes the machine. `run
+--again PART` does a finished part again, and keeps the old results beside the new; `run
+--only PART PART` does these alone. A run copies the built programs when it begins, so a
+build in the meantime does not change what it tries.
+
+`ask` is for one question to Windows, without a new step: each PowerShell script is one
+start of the machine, the first on the snapshot `base` and each other on what the one
+before left. It prints what the script says, and how much quieter the soft tone was if the
+script played it (`Do-play`). A script may use all that `guest/job.ps1` has.
 
 ## The machine
 
@@ -47,6 +57,19 @@ machine, and goes with it.
 | 9 | the removal, with what Windows leaves of the extension cleaned up; a restart; the comparison with step 4 |
 | 10 | a DLL without any signature, with the engine's process protected and not |
 
+The parts named "contour.exe: ..." try `contour install` and `contour remove`, and each
+says itself what is wrong, by a list that has to be empty:
+
+| part | what it looks for |
+|---|---|
+| installed and removed | the bass is up after a restart, and not after the removal; what is left of the registry, the files and the certificates; the volume |
+| cut off, the power goes | the program killed, or the machine switched off, after each step; then `contour remove` |
+| the card begins anew, the card is taken out | the card's driver installed again; the card gone and back, and removed while it is gone |
+| other cards | a card on USB, two cards, two of one model, one with a microphone |
+| beside a maker's effect | each way that a driver has to name one: heard together, or refused with nothing changed |
+| without rights, planted files | Windows' question answered with no and with yes; programs that wait in the folder, on the path and in the environment |
+| while it plays, sleep, an hour | the knobs, on and off during a tone; the machine asleep; an hour of sound |
+
 Not done by it: spatial sound, which a person switches on in the settings, and sound of
 more than two channels, which QEMU cannot record. If a pack is not heard, the report names
 the pictures of the settings, where it would have to be chosen. Each start leaves a
@@ -60,12 +83,17 @@ picture for each half minute.
   runs alone.
 - `sound.py`: writes tones and measures them in a recording. It also runs alone.
 - `answer.py`: the answer file for the setup, and its check against Microsoft's pages.
+- `installer.py`: the parts for the program that installs, and what it has to know of
+  Windows: a vendor's effect that its driver names alone, and loud bass without an effect.
 - `infs.py`: the installation files of each form, and the catalogues' lists.
-- `guest/agent.ps1`, `guest/job.ps1`: what runs inside. They refuse any other computer.
+- `guest/agent.ps1`, `guest/job.ps1`, `guest/installer.ps1`: what runs inside. They refuse
+  any other computer.
 - `proof.py`: what `prove` shows. `on_windows.py`, `inf_read.cpp`: what this computer's
   Windows can say of the files, which it only reads.
 
-The effects are in `examples/contour-windows/machine/`. `signtool` and `makecat` come from
+The effects are in `examples/contour-windows/machine/`, with `cut_off`, which stops an
+installation after a step, and `plant`, a DLL that says when a program has loaded it.
+`signtool` and `makecat` come from
 the Windows SDK, and go into the machine only.
 
 ## Verification
