@@ -1,195 +1,161 @@
 # vtr
 
-C++23 systems libraries written from scratch: an executor, io_uring, a TCP/IP stack, DHCP,
-DNS, mDNS, HTTP/1.1 and HTTP/2, TLS 1.3, storage and device drivers. Each library builds
-and ships on its own, and they also compose into an application image that boots
-directly on a virtual machine, with no operating system underneath it.
+vtr is a set of C++23 libraries written from scratch: TCP/IP, TLS 1.3 and HTTP/3, file
+systems, device drivers, timekeeping, color and sound. Each is made to work alone in
+another program. Together they also make programs that boot with no operating system.
 
-> **This project is purely vibe-coded.** It was written by AI agents. Some areas have had
-> more guided input than others. No code has been reviewed by a person. Horrible bugs
-> will exist. I make no claims about its quality or its fitness for any purpose. It is an
-> experiment in large-scale, agent-centric development of a complex project.
+**[See what it does](https://scalablecory.github.io/vtr/)**: a C++ file that boots as a
+web server, a theme made from one color, and a bass boost to hear on a song.
 
-## A web API that boots without an OS
+> **This is an experiment.** How far can AI agents get on a hugely complex code base,
+> working on their own for a long time? Agents wrote vtr, and an experienced systems
+> engineer guided the design in places. No human has reviewed the code, and there are
+> plenty of bugs in it. It isn't meant for professional projects, so please don't use it as
+> if it were. It has [no license](#license) yet.
 
-![The event log's operations on the QEMU display, from boot through a mix of HTTP/1.1, HTTP/2 and HTTP/3 requests](examples/hello-web/docs/event-log.gif)
+## What is in it
 
-*The image's screen under QEMU, from boot: it gets an address, sets its clock from public
-time servers and one on the home network, and answers three clients at once. A request is
-handled in microseconds once its head has arrived, while its connection stays live in the
-Network zone.*
+[libraries/README.md](libraries/README.md) lists every library. By area:
 
-hello-web is one C++ file that a virtual machine boots directly: there is no operating
-system under it. The network stack, TLS 1.3, HTTP/1.1, HTTP/2 and HTTP/3 over QUIC, DHCP,
-DNS, mDNS, NTP, the network driver and the runtime in it are all this project's own code,
-written from scratch; only the C++ standard library's headers come from the toolchain.
-Part of [hello.cpp](examples/hello-web/hello.cpp):
+- [Networking](libraries/net/README.md): Ethernet, TCP/IP, DHCP, DNS, mDNS, NTP, QUIC,
+  HTTP/1.1 to HTTP/3, and a web framework on top.
+- [Security](libraries/security/README.md): cryptography, certificates and TLS 1.3.
+- [Storage](libraries/storage/README.md): partitions, FAT and exFAT, SD cards and flash.
+- [Formats](libraries/formats/README.md): JSON.
+- [Media](libraries/media/README.md): color and themes, text on a screen, filters and
+  effects for sound.
+- [Time](libraries/time/README.md): measuring clocks and steering them.
+- [Core](libraries/core/README.md): memory, buffers, coroutines and numbers.
+- [I/O](libraries/io/README.md): what a stream, a datagram socket and a disk have in
+  common everywhere, the executor that runs the code waiting on them, and a simulator for
+  tests.
+- [Platform](libraries/platform/README.md): how firmware and buses describe a machine, and
+  USB.
+- [Systems and devices](hal/README.md): io_uring, Windows, Hyper-V, processors, network
+  cards and disks.
 
+Only the last of these names an operating system or a device. A program chooses its parts
+from there when it is compiled, so the same web server is a Linux process, an image that
+boots, and a simulated machine whose network loses packets in the tests.
+[ARCHITECTURE.md](ARCHITECTURE.md) explains how that works.
+
+## Use one library
+
+vtr has no license yet, so no rights are granted to use, modify or redistribute it. This is
+how a program takes a library, for the day when it has one.
+
+Put a copy of this repository, or a link to it, in your project as `vtr`, and name the
+library in your `CMakeLists.txt`:
+
+<!-- example: tests/consumer/first/CMakeLists.txt -->
+```cmake
+cmake_minimum_required(VERSION 3.28)
+project(settings LANGUAGES CXX)
+
+include(vtr/cmake/vtr.cmake) # vtr is a copy of the repository
+vtr_require(json)
+
+add_executable(settings settings.cpp)
+target_link_libraries(settings PRIVATE vtr::json)
+```
+
+This is `settings.cpp`:
+
+<!-- example: tests/consumer/first/settings.cpp -->
 ```cpp
-std::string_view hello() {
-  return "Hello from vtr!\n";
+// Reads a server's settings from JSON, and says what is wrong with those it cannot use.
+#include <cstdint>
+#include <print>
+#include <string>
+#include <string_view>
+#include <vtr/json/json.hpp>
+
+namespace json = vtr::json;
+
+struct settings {
+  std::string host;
+  std::uint16_t port = 0;
+  static constexpr auto json = json::members();
+};
+
+void start(std::string_view text) {
+  if (const auto wanted = json::read<settings>(text))
+    std::println("{}, port {}", wanted->host, wanted->port);
+  else
+    std::println("settings:{}", json::explain(text, wanted.error()));
 }
 
-web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
-  if (id < db.count)
-    return db.items[id];
-  return web::not_found();
-}
-
-using api = web::routes<
-  web::get<"/", hello, web::accepts<"text/plain">>,
-  web::get<"/", dashboard, web::accepts<"text/html">>,
-  web::get<"/items/{id}", find>,
-  web::get<"/items", list>,
-  web::post<"/items", add>,
-  web::get<"/now", now>,
-  web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
-  web::get<"/ntp", web::time_status_json, web::accepts<"application/json">>,
-  web::get<"/stability", web::stability_json>,
-  web::get<"/metrics", web::metrics_json>,
-  web::get<"/metrics.js", metrics_panel>,
-  web::events<"/log", web::log_stream>,
-  web::get<"/log.js", log_panel>,
-  web::get<"/waterfall.js", waterfall_panel>,
-  web::get<"/cert", web::tls_identity_page>,
-  web::get<"/fail", fail>,
-  web::get<"/fail/plain", fail_plain>
->;
-
-int vtr::platform::app_main() noexcept {
-  return web::run<api>(
-    store{},
-    web::tls_identity{},
-    web::https{},
-    web::h2{},
-    web::ntp("pool.ntp.org", {.local = "time.home.arpa"}),
-    web::stability{},
-    web::metrics{},
-    web::mdns("vtr"),
-    web::ipv6{},
-    web::link_local{},
-    web::error_page{},
-    web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug),
-    web::live_log{},
-    web::zoned_display{hello_web::display_look}
-  );
+int main() {
+  start(R"({"host": "example.org", "port": 8080})");
+  start(R"({"host": "example.org", "port": 80800})");
 }
 ```
 
-<!-- generated by tools/readme_image.py: do not edit by hand -->
-The x86-64 image, `hello_web.efi`, is **1,824,768 bytes**:
-[what is in it](showcases/hello-web.md#what-is-in-the-image).
-<!-- end generated -->
-
-<img src="examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
-
-*What a browser gets at `/` from the booted image under QEMU: one static page whose script
-reads the image's own routes, the clock and NTP state from `/ntp`, the clock's stability
-from `/stability`, the counters from `/metrics`, and the event log streamed live over
-server-sent events from `/log`, drawn twice: as the display's lanes and zones, and as
-lines. Taken in headless Chromium by
-`tools/screenshots/screenshots.py`; the build is in
-[docs/README.md](examples/hello-web/docs/README.md).*
-
-**[The hello-web showcase](showcases/hello-web.md)** has the whole file and what each
-part does, the error pages, the size of each part of the image, and how prepared
-responses and per-request arenas serve a request. [All showcases](showcases/README.md).
-
-## The project
-
-- **Libraries first.** Each component has its own API, tests, fuzz targets, benchmarks and
-  README. The HTTP stack is meant to stand as a library on Linux with io_uring for people
-  who never boot an image.
-- **An image is a composition.** A bootable application is the same libraries linked with
-  native adapters (boot, CPU, interrupts, drivers) instead of hosted ones. No library
-  depends on a platform.
-- **Three implementations of each I/O abstraction.** Streams, datagrams, packet devices,
-  block devices and clocks each get a Linux, a no-OS and a simulated implementation. An
-  abstraction counts as settled only when all three pass one shared contract test suite.
-- **Every composition has a simulated twin,** run in ctest with fixed seeds and injected
-  link faults.
-- **Strict pay-for-use.** A feature an application doesn't select adds no code, no state
-  and no work.
-
-Tested today, all on Linux and QEMU:
-- the Linux host, on io_uring or on the native stack over a TAP device;
-- x86-64 UEFI (`q35`, with virtio-net, e1000e or igb);
-- AArch64 (`virt`, Raspberry Pi 3B and Zero 2 W through `raspi3b`, `xlnx-zcu102`);
-- the microcontroller profiles, Cortex-M33 (`mps2-an505`) and RISC-V (`virt`).
-
-Physical hardware and the clouds are the last phases of the plan. None of it is a
-supported platform yet. [Board support](platforms/support/README.md) shows, for each
-board, what is emulated, modeled, unfinished or not started.
-
-**Status.** Milestones M1 to M4 are declared: the web application on QEMU and Linux;
-multicore; a second architecture; HTTPS on the project's own TLS. The roadmap is in
-[PLAN.md](PLAN.md). No API is final, nothing is released, and no license is granted.
-
-## Finding your way around
-
-```text
-libraries/   portable libraries by area: core io net platform time media security storage
-             formats
-hal/         everything that names an OS, device, hypervisor or firmware API
-platforms/   composition roots: boards, images, the web hosts
-examples/    applications: hello-web, the M1 web-app, and others
-showcases/   walk-throughs of what the libraries do together, starting with hello-web
-tests/       cross-library conformance, interoperability and simulation tests
-benchmarks/  cross-library and end-to-end benchmarks
-design/      architecture and the decision records
-research/    the standards register, compliance matrices, studies of other projects
-hardware/    board projects (KiCad, generated from Python)
-tools/       build, test, lint, footprint and QEMU tooling
-```
-
-- [ARCHITECTURE.md](ARCHITECTURE.md): the concepts, the layers and the build shapes, in
-  two screens.
-- [showcases/README.md](showcases/README.md): the showcases, hello-web first.
-- [libraries/README.md](libraries/README.md) and [hal/README.md](hal/README.md): every
-  component by area, each linking to its own README.
-- [libraries/USAGE.md](libraries/USAGE.md): the usage guides, each library in a real
-  program, and how far each one is from shippable.
-- [examples/hello-web/README.md](examples/hello-web/README.md): the demo's builds,
-  variants (HTTPS, mDNS) and tests.
-- [examples/web-app/README.md](examples/web-app/README.md): the M1 application and its
-  builds on every board.
-- [design/decisions/README.md](design/decisions/README.md): every decision, with its
-  reasoning.
-- [research/README.md](research/README.md): standards and compliance matrices.
-- [PLAN.md](PLAN.md): the roadmap; work items are in [plan/](plan/).
-- [tools/README.md](tools/README.md): every tool.
-
-## Building
-
-There is one CMake preset per profile. Use the helper, which builds what a test needs and
-runs it:
+Build it and run it:
 
 ```sh
-tools/check.py test hello_web_twin                 # the twin, on linux-gcc
-tools/check.py build -p kvm-x86_64 hello_web       # the x86-64 UEFI image
-tools/run.py hello-web --host uefi-x86_64 --port 8080   # boot it; curl localhost:8080
+cmake -B build -DCMAKE_CXX_COMPILER=g++-14
+cmake --build build
+./build/settings
 ```
 
-Hosted presets (`linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`,
-`linux-coverage`, `linux-fma`, `linux-aarch64`) build Linux executables. `windows-clang`
-builds Windows ones from WSL2, for the components that support it. `kvm-x86_64`,
-`kvm-x86_64-1core` and `qemu-aarch64` build UEFI images and run them under QEMU.
-`qemu-aarch64-kernel` builds AArch64 kernel images for the board models. `qemu-cortex-m`
-and `qemu-riscv32` build the constrained profile, which has no heap. `wasm` builds
-WebAssembly modules and tests them in a headless browser.
+<!-- output: tests/consumer/first/settings.out -->
+```text
+example.org, port 8080
+settings:1:33: number out of range (/port)
+  {"host": "example.org", "port": 80800}
+                                  ^
+```
 
-Toolchains:
-- GCC 14 and Clang 20 on Linux;
-- Clang 20 for the images and WebAssembly, and for Windows with the headers and libraries
-  of Visual Studio's Build Tools, and LLVM 20's development headers (decision 0210);
-- `arm-none-eabi` and `riscv-none-elf` GCC for the microcontrollers.
+You need Linux, GCC 14 or Clang 20, CMake 3.28 and Python 3.
+[In your own program](libraries/USAGE.md#in-your-own-program) has the other ways, Windows
+among them. The [usage guides](libraries/USAGE.md) show the libraries in real programs,
+[JSON](libraries/formats/json/USAGE.md) too, and say how finished each one is.
 
-The language baseline is C++23. Testing runs in three tiers, under `tools/ci.sh`:
-- `inner`: one module, under 5 minutes;
-- `outer`: the changed components' own tests on one compiler (linux-gcc), under 20
-  minutes;
-- `last-line`: the whole tree, every compiler, the sanitizers, fuzzing and every preset,
-  under 60 minutes.
+## Build and test vtr
+
+You need GCC 14, Clang 20 with its `lld`, `llvm` and `clang-format`, Ninja, ccache, Python
+3 and CMake 4.5 (Ubuntu 24.04's 3.28 is too old here).
+[`tools/ci/setup-github.sh`](tools/ci/setup-github.sh) installs the Ubuntu packages on a
+build server and names them all.
+
+```sh
+tools/ci.sh inner json                    # build a library and run all its tests
+tools/check.py test json_reader_test      # build and run one test
+```
+
+## Boot a program without an operating system
+
+[hello-web](examples/hello-web/README.md) is a web server in one C++ file. On an x86-64
+Linux machine with KVM, this builds its image and boots it in a virtual machine:
+
+```sh
+tools/qemu/build-qemu.sh     # once: builds QEMU into ~/.local/opt
+tools/run.py hello-web --host uefi-x86_64 --port 8080
+curl localhost:8080          # in another terminal
+```
+
+It answers `Hello from vtr!`, and shows a dashboard to a browser. Beyond the tools above
+it needs OVMF, `mtools` and `dosfstools`; the first script names at its top what QEMU is
+built with. [The walk-through](showcases/hello-web.md) explains the program part by part.
+
+## Before you change something
+
+- [CLAUDE.md](CLAUDE.md): the rules that a change follows, for agents and people.
+- [INTENT.md](INTENT.md): what the project is meant to be.
+- [cmake/README.md](cmake/README.md#the-presets-cmakepresetsjson): the presets for other
+  compilers, systems and boards.
+- [tools/README.md](tools/README.md): every tool.
+- [design/decisions/](design/decisions/README.md): why things are as they are.
+- [research/](research/README.md): the standards, and how far each one is met.
+
+## Where it stands
+
+The tests run on Linux, some libraries' on Windows too. Images boot in QEMU, for x86-64,
+AArch64, Cortex-M33 and RISC-V, and on Hyper-V. None has run on a physical board yet:
+[board support](platforms/support/README.md) says for each board what is emulated, what is
+only modeled and what is not started. No API is final, and nothing has been released.
+[PLAN.md](PLAN.md) has what is done and what comes next.
 
 ## License
 

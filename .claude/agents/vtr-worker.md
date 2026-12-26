@@ -181,12 +181,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   component's best showcase, `research/` matrices and every `mutations.json` included:
   `check_release` and docs-check refuse a removed name, and an entry quoting the old line
   goes stale), before the first gate and again after each merge of main. A changed line
-  that a program prints is looked for in the Python drivers and QEMU tests as they write it,
-  as a regular expression too (`HTTP/1\.1`), and an image test that reads it boots once
-  before the commit. After each merge
-  of main, run `check.py gate A,B,C --only release,lint` once, every component in one call
-  (its tidy takes about 4 minutes, and a loop of calls repeats it), before any long gate:
-  main brings new guide and page rules. After each commit that changes a library, run
+  that a program prints is looked for in the Python drivers and QEMU tests as they write
+  it, as a regular expression too (`HTTP/1\.1`), and an image test that reads it boots
+  once before the commit. After each merge of main, run
+  `check.py gate A,B,C --only release,lint` once, every component in one call (its tidy
+  takes about 4 minutes, and a loop of calls repeats it), before any long gate: main
+  brings new guide and page rules. After each commit that changes a library, run
   `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack and quic each alone, and price every gate first with
@@ -198,12 +198,12 @@ On the Windows PC (`uname -r` says `microsoft`):
   read with `screen_text` show what the item claims, and after every item of the batch
   that draws into the pictures (a page, a status bar, a caption's subject, a source file
   whose line numbers they show): a retake taken earlier is taken again. The pictures'
-  readers are the showcase, the root README, `readme_image.py` and the website
-  (`examples/website`'s `make_site.py`, its `lines.toml` rows and caption checks): a
-  retake updates and tests each. Before the first trial, a GIF's byte budget is worked out
-  from the last GIF's bytes per frame and the frames the run needs. After changing a
-  guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from
-  it; the `usage-guide` skill is the procedure.
+  readers are the showcase, the showcases' index and the website (`examples/website`'s
+  `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
+  each. Before the first trial, a GIF's byte budget is worked out from the last GIF's
+  bytes per frame and the frames the run needs. After changing a guide's example,
+  `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from it; the
+  `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
   counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
@@ -260,15 +260,16 @@ On the Windows PC (`uname -r` says `microsoft`):
 - When main has moved, merge it before the first full two-compiler run, not after. The merge
   is a call of its own: look at its result before you start jobs on the tree.
 - Splitting a file is a commit of its own, before the change that needed it.
+- Read the brief again before the closing checks, not only before the report.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
   For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route,
-  what reads a stranger's bytes, a client too)
-  ask the lead for a fresh reader when the first tests are green, before mutants,
-  documents and gates. For a fast path that may answer before the full one, give the
+  what reads a stranger's bytes, a client too) ask the lead for a fresh reader when the
+  first tests are green, before mutants, documents and gates; the fixes of findings about
+  lifetimes get a second look by the same reader. For a fast path that may answer before the full one, give the
   reader the list of what may come first, with the test of each.
 - What a design says no stranger can do, and the state that a user's computer is most often
   in (sound plays, a call is on), are tried in the first round that runs at all, with a

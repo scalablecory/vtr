@@ -20,6 +20,26 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The root README is new** (2026-12-26, the owner: "update the readme.md to be less of a
+  showcase (that is more the github pages app now)"). hello-web's code, recording and size
+  are gone from it, so a change of `hello.cpp` reaches the showcase and the site, and no
+  longer the README; `tools/readme_image.py` writes the showcase alone. Its first program is
+  `tests/consumer/first/`, built by `consumer_first`. For you: `CLAUDE.md` says "presets in
+  `README.md`", and they are in `cmake/README.md` now; and `tools/run.py hello-web --host
+  linux --port 18080` ends with "cannot listen on port 443" for an ordinary user, because
+  the `linux` entry of `tools/run_apps.json` passes no `--https-port`.
+- **`net::run` and `web::client` on Windows** (2026-12-26, decision 0261's slice 2,
+  `hal/windows/net-windows`). In your files, each a line that changes nothing that runs:
+  `using lives_on_network = ...` in `http/pipeline.hpp`, `ntp/full_client.hpp`, `pool.hpp`
+  and `server.hpp`, so that a program that returns one from `net::run` does not compile;
+  their tests ran on linux-gcc and windows-clang. In net-linux, for programs on it: a
+  coroutine that nobody waits for and that still reads an open stream as the network goes is
+  a panic by name now, after a second, where the ring could wait for ever. `~ring` itself
+  still can, for a coroutine that receives again after each end: it is your file. **A
+  question, not urgent:** should `~ring` refuse an open descriptor that has an operation
+  under way, as Windows' `~port` does? A program on a bare ring would gain it too. In
+  `cmake/vtr.cmake` the guard against listening for other computers goes by dependency on
+  `iocp`; `windows_programs_guarded` looks at the finished build.
 - **29,696 bytes of `.rodata` for one line in hello-web.** `struct api : web::routes<...> {};`
   in place of `using api = web::routes<...>;` shortens every type name that holds the table;
   `.text` stays the same (kvm-x86_64, measured at cbbd0acbe by the PC for the study

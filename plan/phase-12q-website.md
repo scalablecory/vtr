@@ -354,5 +354,20 @@ Claude's reading:
   - [ ] The owner's remarks on it.
   - [ ] The workflow has not run with it: whether the first page's layout and the way over
     the studio hold with a runner's fonts is shown by the wide letters here alone.
+- [x] The root README is the project's front door, and the showing is the site's. The
+  owner (2026-12-26): "have a background agent update the readme.md to be less of a
+  showcase (that is more the github pages app now). make it link to the live page
+  (`https://scalablecory.github.io/vtr/`). and just rethink the README.md in general: make
+  sure it is appropriate for the project, well structured, cohesive." What vtr is, the
+  site, the notice, the areas, a first program (`tests/consumer/first/`, which
+  `consumer_first` builds from outside the repository), building and testing, booting an
+  image, where it stands. `tools/usage/usage.py check` holds its code blocks to the files.
+  - [ ] `tools/run.py hello-web` on its default host, `linux`, ends with "cannot listen on
+    port 443" for a user who is not root: `--port` moves the HTTP port alone.
+  - [ ] The root `CMakeLists.txt` and `CMakePresets.json` say CMake 3.28, and 3.28.3
+    cannot generate the tree (`WHOLE_ARCHIVE` in `examples/website/CMakeLists.txt`); 4.5.1
+    can. The lowest that can is not known.
+  - [ ] The README's installing of tools, QEMU's build among them, was not tried on a
+    machine that has none of them.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

@@ -134,7 +134,7 @@ second as a pointer.
 | Netns tests re-exec under `unshare -Urn` | enforced by the helper | `rules/tests.md` |
 | Tier details (ledgers, carry-over) | | `tools/README.md` |
 | `wait.py`, `soak/summary.py`, `ab.py`, `bump.py` and the other tools | | `tools/README.md` |
-| Presets and what each builds | | `README.md` |
+| Presets and what each builds | | `cmake/README.md` |
 
 ### `plan/rules.md`
 
