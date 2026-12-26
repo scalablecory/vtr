@@ -20,6 +20,27 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Contour has an installer for Windows 11** (decision 0254, items 17 to 19, still
+  proposed): `contour install` and `contour remove`, tried in a virtual machine
+  (`tools/winvm/`) and on no real computer. ccache does not see what `#embed` takes in: a
+  program that embeds a built file is compiled without it (`vtr_carries_effect`).
+- **The error page is new** (the owner, 2026-12-25, in several rounds; phase 12q has the
+  words): the failure's message, type, place and source line first, its cause inside it,
+  then the calls in words. Two switches the owner asked for: `web::error_page{.shown,
+  .source_lines}` at run time and `web::error_page_without_source` at compile time. A
+  source of symbols may have a `place_at`. The line table is `VTL3`, so images rebuild it;
+  hello_web grows by 3,168 bytes (x86-64) and 4,256 (AArch64). In your
+  `showcases/hello-web.md` it changed what "`fail` and `fail_plain`" say of the page, the
+  two pictures' alt texts and caption, the bullets on `web::error_page{}` and on function
+  names, and the sizes. New pictures of the page come from
+  `tools/screenshots/error_pages.py`. The PC has `zopflipng` now (the owner allowed it).
+- **TechEmpower's benchmarks are in M6** (the owner, 2026-12-25: "add to the plan for m6:
+  techempower benchmarks"): phase 12h, a section of its own. Nobody has claimed it. The
+  project was archived in March 2026, so vtr runs the tests itself. A database client is
+  the largest part and none is planned elsewhere.
+- **The router may not stay a trie** (decision 0259, being measured; our claim): the owner
+  asked on 2026-12-25 for other ways to be tried too. What a table accepts and answers
+  does not change.
 - **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
   hand-written `switch` over the path's characters". The matcher goes by path segment: a
   trie with one function for each node, which compares its literal children one after the

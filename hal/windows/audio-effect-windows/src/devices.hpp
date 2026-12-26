@@ -24,6 +24,13 @@ private:
   HKEY key_ = nullptr;
 };
 
+// Windows' text as UTF-8, and back.
+std::string utf8(const wchar_t* text);
+std::wstring wide(const std::string& text);
+
+// Windows' own list of outputs. COM need not be set up. Throws as `outputs`.
+reference<IMMDeviceEnumerator> devices();
+
 // The outputs that `from` has. One that goes away meanwhile is left out. Throws as `outputs`.
 std::vector<output> read_outputs(IMMDeviceEnumerator& from);
 

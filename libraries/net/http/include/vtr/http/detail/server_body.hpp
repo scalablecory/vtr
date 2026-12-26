@@ -48,7 +48,9 @@ private:
 // trailers() holds a chunked body's trailer fields). An error ends the body for good:
 // timed_out (408 is answered if the response has not started), invalid_argument
 // (malformed framing, 400/413/431), no_buffer_space (the arena's memory refused the
-// trailers: 503), connection_reset (the peer went away).
+// trailers: 503), connection_reset (the client closed its side before the body's end:
+// 400; or the peer went away: no answer). After an error a streaming handler's response is
+// given up: what it writes is not sent.
 template <io::byte_stream Stream, io::timer_service Timers, class Handler, class Frames>
 class connection<Stream, Timers, Handler, Frames>::body_reader {
 public:
@@ -118,6 +120,11 @@ public:
         ++c_->stats_->timeouts;
         co_return fail(io::error::timed_out, 408, "request body timeout");
       }
+      // The client closed its side before the body's end (RFC 9112 section 8: an
+      // incomplete message): answered 400 if no response has started. A read that failed
+      // (a reset, the server's stop) has no one to answer.
+      if (r == read_result::eof)
+        co_return fail(io::error::connection_reset, 400, "request body incomplete");
       if (r != read_result::data)
         co_return fail(io::error::connection_reset, 0, "");
     }
@@ -183,13 +190,22 @@ private:
       take_into_ = nullptr;
     }
   }
+  // The body ends for good. A streaming handler's response is given up at once (abort():
+  // nothing it writes afterwards goes out), so a body not received whole is never answered
+  // with the handler's success: the connection answers the failure's status after the
+  // handler if no response has started, else closes.
   io::result<std::span<const std::byte>> fail(io::error e, std::uint16_t status,
                                               const char* why) noexcept {
     error_ = e;
     status_ = status;
     why_ = why;
+    if (out_ != nullptr)
+      out_->abort();
     return std::unexpected(e);
   }
+  // The client went before the body's end: its status (400, or none) stands over a
+  // handler's throw.
+  [[nodiscard]] bool cut() const noexcept { return error_ == io::error::connection_reset; }
   // Drops the piece handed out last: kept trailer bytes move down behind the head, the
   // unprocessed rest behind them.
   void compact() noexcept {
@@ -230,6 +246,8 @@ private:
   // Where take_arena() asked the arena to go at the body's end; cleared by the connection
   // once the handler call ends, since `into` may not outlive it.
   alloc::arena* take_into_ = nullptr;
+  // A streaming handler's response (set by stream_request), aborted when the body fails.
+  response_stream* out_ = nullptr;
   std::uint16_t status_ = 0;
   const char* why_ = "";
   bool finished_, ended_ = false, continued_ = false;

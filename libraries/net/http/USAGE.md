@@ -108,14 +108,10 @@ struct word_counter {
     for (;;) {
       // io::result<std::span<const std::byte>>: a piece, borrowed until the next read.
       auto piece = co_await body.read();
-      if (!piece && piece.error() == vtr::io::error::connection_reset) {
-        // The client stopped sending before the end: what this writes is the answer.
-        out.status = 400;
-        (void)co_await out.write("the text was cut off\n");
-        co_return;
-      }
+      // Cut off, too large, too slow or not HTTP: the server answers 400, 413, 408 or 400
+      // (or closes when the client is gone), whatever the handler writes after.
       if (!piece)
-        co_return; // too large, too slow or not HTTP: the server answers 413, 408 or 400
+        co_return;
       if (piece->empty())
         break; // the end of the text
       bytes += piece->size();
@@ -372,12 +368,11 @@ second keeps `read` going for ever.
 The server answers what it can tell from the wire before or without the handler. A
 handler whose `body.read()` fails learns the reason from `piece.error()`, a
 `vtr::io::error`: `timed_out` (408), `invalid_argument` (413, 431 or 400),
-`no_buffer_space` (503), or `connection_reset` when the client stopped sending or went.
-For the first three the server sends the answer below, as long as no buffer of the
-response has gone out. For `connection_reset` there is no answer of the server's: what the
-handler wrote goes out, an empty 200 if it wrote nothing, so `word_counter` answers 400
-itself. A handler whose response has already started when its body fails calls
-`out.abort()`, or the client takes what it wrote for a whole answer.
+`no_buffer_space` (503), or `connection_reset` when the client stopped sending (400) or
+went. From that failure on the handler's response is given up: what it writes, flushes or
+finishes after it is not sent, and the server sends the answer below, as long as no buffer
+of the response has gone out; when one has, the connection closes and the client sees the
+response cut short, never a whole one. A client that went (a reset) gets nothing.
 
 | What the client did | What it gets | Counted in `server_stats` |
 |---|---|---|
@@ -387,13 +382,14 @@ itself. A handler whose response has already started when its body fails calls
 | sent a body over `limits.max_body` | 413; a client still sending may see a reset before it reads it | `bad_requests` |
 | sent a head over `limits.max_head` (8192 bytes with its fields) | 431, or 414 for a long target | `bad_requests`, unless the connection's buffer filled first |
 | sent broken framing: two different lengths, a bad chunk, `Transfer-Encoding` with `Content-Length` | 400 | `bad_requests` |
+| closed its side before the end of its body (a declared length, or the last chunk) | 400, whatever the handler wrote after; after the head went out, a cut connection | `bad_requests` |
 | asked for an `Expect` other than `100-continue`, a transfer coding other than chunked, or an HTTP version other than 1.x | 417, 501, 505 | `bad_requests` |
 | came when `connections` were open | 503 with `Retry-After: 1`, or a close when no response buffer is free | `rejected_connections` |
 | came when a pool or the memory was empty | 503, or a close with no answer when no response buffer is left | `no_buffer`, `arena_refusals`, `frame_refusals` (not every path counts) |
 | met a handler that threw | 500 before the head went out; after it, a cut connection | `handler_failures` |
 
-A test of the first program's handler, on simulated time, shows three of the rows, the
-answer to a cut-off body, and a success:
+A test of the first program's handler, on simulated time, shows four of the rows and a
+success:
 
 <!-- example: examples/http_count_test.cpp#cases -->
 ```cpp
@@ -441,17 +437,19 @@ a text in pieces of 3 bytes
   after 30 s of virtual time
 4 of 100 bytes, then the client stops sending
   HTTP/1.1 400 Bad Request
-  the text was cut off
+  request body incomplete
 a text of 70000 bytes
   HTTP/1.1 413 Content Too Large
   content too large
 a length and chunks at once
   HTTP/1.1 400 Bad Request
   both transfer-encoding and content-length
-requests 3, bad 3, timeouts 1
+requests 3, bad 4, timeouts 1
 ```
 
-The cut-off body is counted as a request: the 400 is the handler's own. The 503 for one
+The cut-off body's 400 is the server's, counted in `bad_requests` with the 408, the 413
+and the smuggling attempt's 400; `requests` counts the requests a handler was called
+for. The 503 for one
 connection too many can reach the client as a reset when its request had already arrived;
 `server_config::lingering_rejections` (an `unsigned`, 0 unless set) is how many such
 connections at once are closed gracefully instead.
@@ -589,10 +587,6 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - `config.limits.max_body = 1ull << 30;` breaks 3: a handler that reads its body itself,
   so that it need not fit, is still held to the 64 KiB of a buffered one unless the
   program says otherwise. Wanted: a limit that the handler sets for the bodies it reads.
-- `if (!piece && piece.error() == vtr::io::error::connection_reset) {` breaks 3: a body
-  cut short by the client is answered with whatever the handler wrote, an empty 200 by
-  default, where every other failed body gets the server's error. Wanted: the server's 400
-  for it, as for broken framing (RFC 9112 section 8).
 - `config.body_timeout = vtr::time::seconds(600);` breaks 3: the body's deadline is one
   for the whole body, so a large upload needs it raised by a guess at the link's speed,
   and a slow handler spends the client's time. Wanted: a deadline on progress (so many

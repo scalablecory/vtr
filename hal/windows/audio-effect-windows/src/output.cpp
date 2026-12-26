@@ -23,6 +23,8 @@ void check(HRESULT got) {
     raise<io_failure>(output_error::untold);
 }
 
+} // namespace
+
 std::string utf8(const wchar_t* text) {
   const int bytes = WideCharToMultiByte(CP_UTF8, 0, text, -1, nullptr, 0, nullptr, nullptr);
   std::string made(static_cast<std::size_t>(std::max(bytes, 1)), '\0');
@@ -38,6 +40,7 @@ std::wstring wide(const std::string& text) {
   return made;
 }
 
+namespace {
 // A value of a store, given back when it goes. VT_EMPTY when it cannot be read.
 class value {
 public:
@@ -77,6 +80,8 @@ output read(IMMDevice& device) {
   return made;
 }
 
+} // namespace
+
 reference<IMMDeviceEnumerator> devices() {
   // COM for threads that did not set it up. It stays for the rest of the program: a store that a
   // program holds needs it.
@@ -88,7 +93,6 @@ reference<IMMDeviceEnumerator> devices() {
                          __uuidof(IMMDeviceEnumerator), made.any()));
   return made;
 }
-} // namespace
 
 std::vector<output> read_outputs(IMMDeviceEnumerator& from) {
   std::string first;
@@ -134,6 +138,8 @@ IAudioSystemEffectsPropertyStore* open_store(IMMDeviceEnumerator& from,
     throw std::bad_alloc(); // NOLINT: what the standard library throws for it
   if (got == E_ACCESSDENIED)
     raise<state_conflict>(settings_error::no_right);
+  if (got == HRESULT_FROM_WIN32(ERROR_NOT_FOUND)) // the keys of an installation are not there
+    raise<state_conflict>(settings_error::elsewhere);
   if (FAILED(got))
     raise<io_failure>(settings_error::store);
   return store;

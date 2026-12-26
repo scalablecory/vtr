@@ -3,13 +3,19 @@ project(vtr-audio-effect-windows VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME audio-effect-windows KIND hosted DEPS core audio audio-effect
-  SOURCES src/effect_object.cpp src/exports.cpp src/locked_pages.cpp src/output.cpp
+  SOURCES src/audio_service.cpp src/driver_package.cpp src/effect_keys.cpp src/effect_object.cpp src/exports.cpp
+    src/install_steps.cpp src/installation.cpp src/locked_pages.cpp src/output.cpp
     src/settings.cpp src/store.cpp src/testing_engine.cpp src/testing_engine_here.cpp
-    src/testing_watch.cpp)
-target_link_libraries(vtr_audio_effect_windows PUBLIC ole32 advapi32 cfgmgr32)
+    src/testing_watch.cpp src/this_computer_drivers.cpp src/this_computer_files.cpp
+    src/this_computer_signing.cpp src/this_computer_sound.cpp)
+# The second line is for `installation` alone: a program without it imports none of them.
+target_link_libraries(vtr_audio_effect_windows PUBLIC ole32 advapi32 cfgmgr32
+  crypt32 ncrypt newdev setupapi shell32)
 include(${CMAKE_CURRENT_LIST_DIR}/audio_effect.cmake)
 
 vtr_test(NAME audio_effect_object_test SOURCES tests/audio_effect_windows_object_test.cpp
+  DEPS audio-effect-windows)
+vtr_test(NAME audio_effect_install_test SOURCES tests/audio_effect_windows_install_test.cpp
   DEPS audio-effect-windows)
 if(VTR_BUILD_EXAMPLES OR VTR_BUILD_TESTS)
   # Beside the programs that load it.
@@ -30,6 +36,11 @@ vtr_example(NAME audio_effect_night_try
   DEPS audio-effect-windows OUTPUT examples/night_try.out)
 vtr_example(NAME audio_effect_night_knobs SOURCES examples/night_knobs.cpp
   DEPS audio-effect-windows OUTPUT examples/night_knobs.out)
+# Compiled and never run by a test: it changes the computer.
+vtr_example(NAME audio_effect_night_install
+  SOURCES tests/audio_effect_windows_night_install.cpp DEPS audio-effect-windows)
+vtr_carries_effect(audio_effect_night_install night
+  tests/audio_effect_windows_night_install.cpp)
 foreach(user IN ITEMS audio_effect_settings_test audio_effect_night_try
     audio_effect_night_knobs)
   if(TARGET ${user})

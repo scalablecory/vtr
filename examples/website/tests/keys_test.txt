@@ -28,7 +28,7 @@ what a screen reader gets:
   link "Full size"
   heading "This is an experiment"
   heading "Exceptions, with no operating system"
-  image "500 Internal Server Error for GET /fail. The exception order_failed, "the order could not ship", and the trace of its throw; caused by vtr::state_conflict, "out of range", thrown in take, which ship called."
+  image "500 Internal Server Error for GET /fail. "The order could not ship": order_failed, thrown from fail while handling the root cause, "out of range": vtr::state_conflict, thrown from take, which ship called. Each call of hello.cpp has its line of the source."
   heading "One color makes this page's theme"
   slider "Hue" = 38 degrees
   link "Open the theme studio"

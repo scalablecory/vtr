@@ -195,11 +195,11 @@ SHOTS = [
     ('event-log.png', 'display',
      'The animation\'s last frame, for places that do not animate.'),
     ('error-page-fail.png', 'fail.html',
-     'GET /fail with web::error_page{}: the vtr::failure kind, its code and what(), and the '
-     'stack trace of the raise.'),
+     'GET /fail with web::error_page{}: the exception and the one it was thrown while '
+     'handling, then the calls that led to each, hello.cpp\'s with their source lines.'),
     ('error-page-fail-plain.png', 'fail-plain.html',
      'GET /fail/plain: an exception of the application\'s own type, its what() with <, & '
-     'and " escaped, and the trace of its throw.'),
+     'and " escaped, and the calls that led to its throw.'),
     ('dashboard.png', 'dashboard',
      'GET / in headless Chromium after the traffic: the dashboard\'s clock and NTP sources '
      'from /ntp, the clock\'s stability (ADEV, MDEV and TDEV) from /stability, the server '

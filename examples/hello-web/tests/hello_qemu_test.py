@@ -396,50 +396,62 @@ def check_time(addr, tls, source, rtc=True):
 
 
 # What hello_web's error page holds for each failing route: /fail raises a vtr::failure and
-# wraps it in its own order_failed (std::throw_with_nested), shown first, the failure
-# under "caused by" (decision 0107 item 8); /fail/plain throws the application's own
-# exception; each exception has the trace of its throw, its frames and the type named from
-# the image's embedded table (decision 0107 item 10), and the page the image line
+# wraps it in its own order_failed (std::throw_with_nested), shown first, thrown while the
+# failure, the root cause, was handled (decision 0107 item 8); /fail/plain throws the
+# application's own exception; each exception has the calls that led to it, named with the
+# type from the image's embedded table (decision 0107 item 10), and the page the image line
 # tools/symbolize/symbolize.py reads.
 PAGE_PARTS = {
-    '/fail': ('<title>500 Internal Server Error</title><style>', 'exception: order_failed\n',
-              'what: the order could not ship\n',
-              'caused by: vtr::state_conflict\ncode: out of range\nwhat: out of range\n'
-              'trace (the throw first):\n<span class="platform">'),
-    '/fail/plain': ('<title>500 Internal Server Error</title><style>', 'exception: oops\n',
-                    'what: &lt;oops&gt; &amp; &quot;why&quot;\n',
-                    'trace (the throw first):\n<span class="platform">'),
+    '/fail': ('<title>500 Internal Server Error</title>',
+              '<h1>the order could not ship</h1>\n<p><b>order_failed</b> <i>thrown from</i> '
+              '<b>fail(...)</b> at <b>hello.cpp:',
+              '<section><p>It was thrown while handling this, the root cause:</p>\n'
+              '<h2>out of range</h2>\n<p><b>vtr::state_conflict</b> <i>thrown from</i> '
+              '<b>take(...)</b> at <b>hello.cpp:',
+              'exception: order_failed\nwhat: the order could not ship\nthrown from: fail(...) ',
+              'thrown while handling this, the root cause:\nexception: vtr::state_conflict\n'
+              'what: out of range\ncode: out of range\nthrown from: take(...) at hello.cpp:',
+              "calls, the latest first (*: the application's own code):\n  #0 0x"),
+    '/fail/plain': ('<title>500 Internal Server Error</title>',
+                    '<h1>&lt;oops&gt; &amp; &quot;why&quot;</h1>\n<p><b>oops</b> ',
+                    'exception: oops\nwhat: &lt;oops&gt; &amp; &quot;why&quot;\n',
+                    "calls, the latest first (*: the application's own code):\n  #0 * 0x"),
 }
 # Each page's image line, and the frames that name the route's functions, each classed by
-# the image's table (decision 0107 item 10a): the application's starred in a shaded span,
-# the platform's muted (inside the trace's platform span), under the legend. /fail's
-# order_failed left fail's coroutine: its awaited frames are fail's (the application's),
-# then the router's through to the detached task that runs the connection (the
-# platform's), and its cause follows. The cause, a raise, is vtr::raise's own frame first
-# (the platform's), then the application's take() and the coroutine ship's that called it
-# (the table names them by their arguments elided); after the machine frames, the
-# coroutine it left first, ship's, then one line for the awaited frames the trace above
-# holds too (examples/hello-web/sim/twin_test.cpp, fail_outer to fail_awaited: change
-# both). The plain throw's first frame is fail_plain()'s, the application's.
+# the image's table (decision 0107 item 10a). First the layout: the application's calls
+# shaded, each with its place and its source line, take() and the coroutine ship's that
+# called it, then the coroutine that awaits them. Then the text behind it, the application's
+# starred. /fail's order_failed left fail's coroutine: its awaited frames are fail's (the
+# application's), then the router's through to the detached task that runs the connection
+# (the platform's), and its cause follows. The cause, a raise, is vtr::raise's own frame
+# first (the platform's), then take()'s and ship's (the table names them by their arguments
+# elided); after the machine frames, the coroutine it left first, ship's, then one line for
+# those the trace above holds too (examples/hello-web/sim/twin_test.cpp, fail_layout to
+# fail_awaited, and hello_linux_test.py's FAIL_PAGES: change all three). The plain throw's
+# first frame is fail_plain()'s, the application's.
 PAGE_IMAGE = re.compile(r'^image: build [0-9a-f]{40} at 0x[0-9a-f]{16}$', re.M)
-APP = r'<span class="app">  #%s \* 0x[0-9a-f]+ %s</span>$'
-LEGEND = "</span>  (* the application's frames; the others are the platform's)\n"
+SHADED = (r'<div class="app"><b>%s\(\.\.\.\)</b> at <b>hello\.cpp:\d+</b>'
+          r'<code>%s</code></div>\n')
+CALLED = r'^  #%s \* 0x[0-9a-f]+ %s at hello\.cpp:\d+\n       %s$'
+AWAITED = r'^  #\d+ \* 0x[0-9a-f]+ %s\(\.\.\.\), which begins at hello\.cpp:\d+ \(awaited\)\n'
+RAISED = r'vtr::raise&lt;vtr::state_conflict&gt;\(vtr::errc::out_of_range\);'
 PAGE_NAMED = {
-    '/fail': (re.compile(r'^<span class="platform">  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
+    '/fail': (re.compile(SHADED % ('take', RAISED) + SHADED % ('ship', r'take\(db, 9\);') +
+                         r'<p class="by">awaited by</p>\n'
+                         r'<div class="app"><b>fail\(\.\.\.\)</b>, which begins at '
+                         r'<b>hello\.cpp:\d+</b></div>\n<details><summary>[1-9]\d* platform '),
+              re.compile(r'^  #0 0x[0-9a-f]+ vtr::raise&lt;\.\.\.&gt;'
                          r'\(\.\.\.\)\+0x[0-9a-f]+$', re.M),
-              re.compile(r'^' + APP % ('1', r'take\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
-              re.compile(r'^' + APP % ('2', r'ship\(\.\.\.\)\+0x[0-9a-f]+'), re.M),
-              re.compile(r'^' + APP % (r'\d+', r'fail\(\.\.\.\) \(awaited\)') + r'\n'
+              re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
+              re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
+              re.compile(AWAITED % 'fail' +
                          r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\)'
                          r' \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                          r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
-                         r'</span>caused by: vtr::state_conflict\n', re.M),
-              re.compile(r'^' + APP % (r'\d+', r'ship\(\.\.\.\) \(awaited\)') + r'\n'
-                         r'  \([1-9]\d* awaited frames as above\)\n'
-                         + re.escape(LEGEND), re.M)),
-    '/fail/plain': (re.compile(r'^<span class="platform">'
-                               + APP % ('0', r'fail_plain\(\)\+0x[0-9a-f]+'), re.M),
-                    re.compile(re.escape(LEGEND))),
+                         r'\nthrown while handling this, the root cause:\n', re.M),
+              re.compile(AWAITED % 'ship' +
+                         r'  \(from here the same [1-9]\d* coroutines as above\)$', re.M)),
+    '/fail/plain': (re.compile(CALLED % ('0', r'fail_plain\(\)', r'throw oops\{\};'), re.M),),
 }
 
 # The page the image embeds (decision 0116 item 1).

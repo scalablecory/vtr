@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Fixed: a request body the client ends early (its side closed before a declared length
+  or the last chunk, RFC 9112 section 8) is never answered with a success. The server
+  answers 400 ("request body incomplete", counted in `bad_requests`) when no response has
+  started, whatever the handler wrote, finished or threw after the failure, and closes the
+  connection, the response cut short, when one has; a peer that reset gets no answer.
+  Every body failure under a streaming handler, or in the drain after it, now gives its
+  response up at once: `out`'s writes, flushes and finish return false and send nothing.
+  A buffered handler's cut body is answered 400 too (it was closed without an answer).
+  Known hazard removed: "A body that the client ends early gets the handler's answer".
+  The usage guide's `word_counter` loses its own 400 for a cut body; its test's output
+  says the server's ("request body incomplete", and `bad 4`).
+
 - Added: the usage guide, `USAGE.md`, and its examples: `http_first` (a counter of the
   words of an upload of any size, its body read as it comes), `http_report` (a report of
   millions of rows written as the client takes it), `http_fetch` (the client against

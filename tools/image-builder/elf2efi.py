@@ -113,9 +113,7 @@ def main(src, dst, subsystem=10, app_sources=(), source_root=None, lines=False):
     _, _, image_start, names_rva = trace_names.symbols(elf)
     if names_rva is not None:
         try:
-            names = trace_names.table(elf, src, app_sources, source_root)
-            if lines:
-                names = trace_names.followed(names, trace_names.lines(src, image_start))
+            names = trace_names.tables(elf, src, app_sources, source_root, image_start, lines)
         except trace_names.Unclassable as e:
             sys.exit('elf2efi: %s: the name table cannot class its functions: %s' % (src, e))
         if names_rva != image_end:
