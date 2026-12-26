@@ -164,9 +164,9 @@ struct scenario {
                frames),
         cmem(std::make_unique<storage>()), client(cmem->memory()) {
     if (watch != nullptr)
-      fx.ex.spawn(serve_watched(server, ep, fx.stop.token(), served, *watch));
+      fx.ex.spawn(serve_watched(server, ep, halt.token(), served, *watch));
     else
-      fx.ex.spawn(serve(server, ep, fx.stop.token(), served));
+      fx.ex.spawn(serve(server, ep, halt.token(), served));
   }
   ~scenario() { (void)fx.shutdown(); }
   bool run() {
@@ -175,6 +175,9 @@ struct scenario {
   }
 
   fixture fx;
+  // The server's stop: the fixture's (every task's), or this one's alone (`stop_server`).
+  io::linked_cancel_source halt{fx.stop.token()};
+  void stop_server() noexcept { halt.source().request_cancel(); }
   h3::server_config config;
   std::unique_ptr<server_side<Slots>> srv;
   quic::endpoint ep;
@@ -235,5 +238,53 @@ struct awaited_handler {
     ++finished;
   }
 };
+
+// Makes the quiet client take a turn (and send what was queued since): the server's
+// connection in slot `slot` sends it a PING.
+template <class Scenario>
+void poke(Scenario& sc, std::size_t slot = 0) {
+  (void)sc.srv->conn[slot].ping();
+  sc.server.datagram_driver().wake();
+}
+
+// Another client, at an address and port of its own, with its own stop; it asks "/" and
+// keeps its connection open.
+struct peer {
+  peer(fixture& f, io::ipv4_endpoint at, std::uint8_t seed)
+      : fx(&f), sock(*socket_t::bind(f.net, at)), mem(std::make_unique<storage>()),
+        conn(mem->memory()), tls({.seed = seed}) {
+    app.close_when_done = false;
+    app.requests.push_back(get("/"));
+  }
+  peer(const peer&) = delete;
+  peer& operator=(const peer&) = delete;
+  ~peer() { // its driver, if it runs, ends before what it uses goes
+    stop.request_cancel();
+    if (started)
+      (void)fx->run_until([this] { return done; }, time::seconds(5));
+  }
+  fixture* fx;
+  socket_t sock;
+  std::unique_ptr<storage> mem;
+  quic::connection conn;
+  quic::testing::fake_tls tls;
+  h3::testing::client app;
+  io::cancel_source stop;
+  bool started = false, done = false; // its driver was started, and has returned
+};
+
+inline task<void> dial(fixture& f, peer& p) {
+  p.started = true;
+  quic::driver_stats st;
+  quic::driver<socket_t, exec::executor> d(p.sock, f.ex, f.datagrams, st);
+  if (p.conn.connect(f.qcfg(), p.tls, quic::to_path(f.server_ep), f.ex.now()))
+    co_await d.run(p.conn, p.app, p.stop.token());
+  p.done = true;
+}
+
+// An address of the simulated network's 10.0.0.0/24 (the server is 10.0.0.1).
+inline io::ipv4_endpoint at(std::uint8_t host, std::uint16_t port) {
+  return {io::ipv4_address::from_octets(10, 0, 0, host), port};
+}
 
 } // namespace http3_server_scenario

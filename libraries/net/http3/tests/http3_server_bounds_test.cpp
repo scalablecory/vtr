@@ -47,14 +47,6 @@ template <class Scenario>
 void settle(Scenario& sc, time::duration span = time::milliseconds(200)) {
   (void)sc.fx.run_until([] { return false; }, span);
 }
-// Makes the quiet client take a turn (and send what was queued since): the server's
-// connection in slot `slot` sends it a PING.
-template <class Scenario>
-void poke(Scenario& sc, std::size_t slot = 0) {
-  (void)sc.srv->conn[slot].ping();
-  sc.server.datagram_driver().wake();
-}
-
 } // namespace
 
 namespace {
@@ -73,10 +65,10 @@ bool refusals_release(refusal what) {
   bool seen = false;
   for (std::size_t at = 0; at < 24; ++at) {
     Handler h{};
+    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
     scenario<Handler, Frames> sc(h);
     if constexpr (requires { h.ex; })
       h.ex = &sc.fx.ex;
-    heap_gate g;
     gate(sc, g);
     sc.app.close_when_done = false;
     sc.app.requests.push_back(get("/a"));
@@ -177,9 +169,9 @@ task<void> trickle(scenario<big_streamer>& sc, std::size_t octets, time::duratio
 TEST_CASE("http3 server: a response the client stops taking is reset at its stall deadline") {
   for (const bool whole : {true, false}) { // queued after the handler ended, or while it waits
     big_streamer streamer;
+    heap_gate g; // before the scenario: what it holds goes back to it at the scenario's end
     scenario<big_streamer> sc(streamer, {.latency = time::milliseconds(5)}, 1,
                               stall_config(stall, whole));
-    heap_gate g;
     gate(sc, g);
     sc.app.close_when_done = false;
     // A first response, read whole, so what the connection holds is measured after it.
@@ -254,44 +246,6 @@ TEST_CASE("http3 server: valid refuses a negative stall deadline") {
 }
 
 namespace {
-
-// Another client, at an address and port of its own, with its own stop.
-struct peer {
-  peer(fixture& f, io::ipv4_endpoint at, std::uint8_t seed)
-      : fx(&f), sock(*socket_t::bind(f.net, at)), mem(std::make_unique<storage>()),
-        conn(mem->memory()), tls({.seed = seed}) {
-    app.close_when_done = false;
-    app.requests.push_back(get("/"));
-  }
-  peer(const peer&) = delete;
-  peer& operator=(const peer&) = delete;
-  ~peer() { // its driver, if it runs, ends before what it uses goes
-    stop.request_cancel();
-    if (started)
-      (void)fx->run_until([this] { return done; }, time::seconds(5));
-  }
-  fixture* fx;
-  socket_t sock;
-  std::unique_ptr<storage> mem;
-  quic::connection conn;
-  quic::testing::fake_tls tls;
-  h3::testing::client app;
-  io::cancel_source stop;
-  bool started = false, done = false; // its driver was started, and has returned
-};
-
-task<void> dial(fixture& f, peer& p) {
-  p.started = true;
-  quic::driver_stats st;
-  quic::driver<socket_t, exec::executor> d(p.sock, f.ex, f.datagrams, st);
-  if (p.conn.connect(f.qcfg(), p.tls, quic::to_path(f.server_ep), f.ex.now()))
-    co_await d.run(p.conn, p.app, p.stop.token());
-  p.done = true;
-}
-
-io::ipv4_endpoint at(std::uint8_t host, std::uint16_t port) {
-  return {io::ipv4_address::from_octets(10, 0, 0, host), port};
-}
 
 using three_slots = scenario<buffered_handler, alloc::default_pool, 3>;
 

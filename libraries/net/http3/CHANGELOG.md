@@ -40,6 +40,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   hazard narrowed: a slow client can hold its slot, and one address every slot, is now
   that many addresses that each keep taking can hold every slot.
   Usage guide: its frictions and the table of what a client gets say what is now.
+- Fixed: `serve`'s stop now drains (RFC 9114 5.2): each connection is sent a GOAWAY
+  naming the first request stream not taken, so a later request is refused and those
+  taken go on with their handlers (whose stop now comes at the drain's end, not at
+  serve's stop); a connection whose handshake ends after the stop is closed
+  (H3_NO_ERROR); a connection its client leaves open is closed at the new
+  `server_config::drain_timeout` (5 s; H3_NO_ERROR), counted in `drain_closes`; `serve`
+  returns once every QUIC slot has ended. The known hazard "A stop sends no GOAWAY" is
+  removed (`http3_server_stop_test`). The test client keeps the server's GOAWAY
+  identifiers (`goaways`).
 
 - `server::serve(ep, stop, watch)`: the same serve, and after each turn of a connection
   `watch.turned(conn)`, so a host can follow each connection's handshake (web-host's

@@ -443,9 +443,9 @@ TEST_CASE("http3 server: a streaming write past the window waits for QUIC to tak
   streaming_handler h{.pieces = 64, .size = 4096};
   h3::server_config cfg;
   cfg.write_window = 8192;
+  heap_meter meter; // before the scenario: what it holds goes back to it at the scenario's end
   scenario<streaming_handler> sc(h, {.latency = time::milliseconds(5)}, 1, cfg);
   sc.app.requests.push_back(get("/big"));
-  heap_meter meter;
   sc.fx.memory.take = meter_take;
   sc.fx.memory.give = meter_give;
   sc.fx.memory.ctx = &meter;

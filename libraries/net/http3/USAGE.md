@@ -477,6 +477,8 @@ or in each connection's `stats` (`connection.hpp`), which `protocol_answers` add
 | sent nothing for `read_timeout` (30 s) while a handler waits in a body read | 408, if no response has begun | `read_timeouts` | `detail/server_stream.hpp:71` |
 | took nothing for `write_timeout` (10 s) while a streaming write waits | the stream is reset | `write_timeouts` | `detail/server_stream.hpp:206` |
 | took none of a response's queued octets for `stall_timeout` (when set) | the stream is reset (H3_REQUEST_CANCELLED), a handler still writing stopped | `stall_timeouts` | `src/response.cpp:317` |
+| opened a request after the stop's GOAWAY | the stream is reset (H3_REQUEST_REJECTED) | | `src/connection.cpp:169` |
+| kept its connection open past the stop's `drain_timeout` (5 s) | the connection closes (H3_NO_ERROR) | `drain_closes` | `detail/server_impl.hpp:305` |
 | connected from an address with `max_connections_per_address` (when set) connections live | the connection closes at its handshake's end (H3_EXCESSIVE_LOAD) | `address_refusals` | `detail/server_impl.hpp:202` |
 | broke a rule of RFC 9114 4.2 or 4.3.1 in a request, or a Content-Length | the stream is reset (H3_MESSAGE_ERROR) | `protocol_answers` | `src/response.cpp:72` |
 | broke the framing or QPACK on any stream, a request's included (RFC 9114 7.1, RFC 9204) | the connection closes with its H3 or QPACK code | | `src/request.cpp:130`, `:137`, `:194`, `:200`, `:449` |
@@ -749,11 +751,11 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
 - "It is not a client and does not push" breaks 4: a program cannot ask another HTTP/3
   server; the test client is hosted and gathers bodies whole. Wanted: `http3::client`,
   its bodies read in pieces.
-- `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 4: a stop
-  ends the server's loop without a GOAWAY, a drain or a CONNECTION_CLOSE
-  (`server_connection::shutdown` is never called), so its clients hear nothing until their
-  idle timeout; a server cannot be restarted gracefully. Wanted: `serve`'s stop sends
-  GOAWAY, lets the requests begun end within a bound, then closes each connection.
+- `vtr::exec::run(executor, server.serve(endpoint, stop.token()), ring);` breaks 2: a stop
+  sends GOAWAY and lets the requests begun end, but a connection its client keeps open
+  after its answers holds the stop for all of `drain_timeout`, since the server closes
+  nothing early (QUIC tells it no "everything sent was acknowledged"). Wanted: a close
+  once a connection's last response is acknowledged.
 - `const vtr::http3::server_config config{.server_name = "station"};` breaks 2:
   `stall_timeout` and
   `max_connections_per_address` are off unless set, so a first program that does not know

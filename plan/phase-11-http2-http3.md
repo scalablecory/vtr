@@ -380,21 +380,37 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           its slot (QUIC's idle timeout ends only a silent one); what QUIC's own stream
           buffer holds of a response is not timed. Wanted: a bound on a connection no
           request uses, and a minimum rate if the owner wants one (nginx has none).
-  - [ ] A stop sends no GOAWAY and does not drain the requests in flight (the guide,
-        2026-12-25; a README hazard; filed by the lead). RFC 9114 5.2's level for a
-        server's graceful shutdown is quoted before the fix; then GOAWAY with the last
-        stream ID served, in-flight requests finished up to a bound, the rest refused.
-        RFC 9114 5.2, SHOULD: "Servers SHOULD send a GOAWAY frame when the closing of a
-        connection is known in advance, even if the advance notice is small"; "Requests
-        or pushes with the indicated identifier or greater are rejected ... by the sender
-        of the GOAWAY"; "Upon sending a GOAWAY frame, the endpoint SHOULD explicitly
-        cancel ... any requests ... that have identifiers greater than or equal to the
-        one indicated"; "Once all accepted requests and pushes have been processed, the
-        endpoint can permit the connection to become idle, or it MAY initiate an
-        immediate closure"; "An endpoint that completes a graceful shutdown SHOULD use the
-        H3_NO_ERROR error code when closing the connection." No MUST binds the server's
-        own shutdown (the MUSTs are on the identifiers: never greater than a previous
-        GOAWAY's, and none new from the receiver).
+  - [x] A stop sends GOAWAY and drains the requests in flight (the guide, 2026-12-25; a
+        README hazard; filed by the lead). Landed: serve's stop sends each connection a
+        GOAWAY naming the first request stream not taken, a later request refused with
+        H3_REQUEST_REJECTED and those taken going on (the handlers' stop now comes at the
+        drain's end); a connection whose handshake ends after the stop is closed
+        (H3_NO_ERROR); a connection left open is closed at `server_config::drain_timeout`
+        (5 s; H3_NO_ERROR, `drain_closes`); serve returns once every QUIC slot has ended.
+        `http3_server_stop_test` (10 cases); the README hazard is removed. RFC 9114 5.2,
+        SHOULD: "Servers SHOULD send a GOAWAY frame when the closing of a connection is
+        known in advance, even if the advance notice is small"; "Requests or pushes with
+        the indicated identifier or greater are rejected ... by the sender of the GOAWAY";
+        "Upon sending a GOAWAY frame, the endpoint SHOULD explicitly cancel ... any
+        requests ... that have identifiers greater than or equal to the one indicated";
+        "Once all accepted requests and pushes have been processed, the endpoint can
+        permit the connection to become idle, or it MAY initiate an immediate closure";
+        "An endpoint that completes a graceful shutdown SHOULD use the H3_NO_ERROR error
+        code when closing the connection." No MUST binds the server's own shutdown (the
+        MUSTs are on the identifiers: never greater than a previous GOAWAY's, and none new
+        from the receiver).
+    - [ ] A connection its client keeps open after its last answer holds the stop for all
+          of `drain_timeout`: the server closes early only what has ended, since quic
+          offers no "every octet sent was acknowledged" (closing on `in_flight() == 0`
+          would race a loss declared just before the turn). Wanted: such a signal in
+          quic, then a close once a connection's last response is acknowledged.
+    - [ ] quic: `connection::close` times the closing period from the connection's last
+          event (`now_`), so a close of a connection quiet for longer than three PTOs
+          ends it at its next timer check, before its CONNECTION_CLOSE is sent. Repro:
+          `http3_server_stop_test` "closes at its drain deadline" without the
+          `c.on_timeout(now)` before the close in `server::drain` (the client stays
+          established). http3 works around it; the fix is in quic (close taking `now`,
+          or the driver's turn moving the clock).
 - [x] Fuzz targets reach an open QUIC connection and the HTTP/3 server (WR-T7, M; from
       the whole-repository review, placed by the lead 2026-12-23, the first of its
       findings to take). `quic_connection_fuzz` (`libraries/net/quic/fuzz/

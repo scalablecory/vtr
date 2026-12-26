@@ -108,8 +108,13 @@ request's head; their body reader takes a 4096-octet piece buffer
 (`body_reader::chunk_bytes`) from the request's arena at its first read, reads QUIC no
 further than that buffer, and waits for input at most `read_timeout` (408); a body past
 `max_body` is 413. A mixed handler's request it does not stream is gathered first. A
-peer's reset or the connection's end cancels the request's stop token; `serve` returns
-after the driver's loop and every request's task has ended.
+peer's reset or the connection's end cancels the request's stop token. `serve`'s stop
+sends each connection a GOAWAY (RFC 9114 5.2: a request opened later is refused with
+H3_REQUEST_REJECTED, one taken goes on), closes a connection whose handshake ends after
+it (H3_NO_ERROR), leaves each connection to its client to close for at most
+`drain_timeout` and closes the rest then (H3_NO_ERROR, `drain_closes`); `serve` returns
+once every QUIC slot has ended, the handlers still running stopped, and every request's
+task has ended.
 
 Cancellation: a peer's RESET_STREAM drops the request's record (and a section it left
 unread is cancelled on the decoder stream, RFC 9204 4.4.2); a peer's STOP_SENDING drops
@@ -145,14 +150,15 @@ coroutines; `server` has one frame per running awaited or streaming request (the
 handler's own frames beside it) and a session record per QUIC connection, both on the
 heap.
 
-`server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout`
-30 s; `stall_timeout` and `max_connections_per_address` none (the web hosts set
-`stall_timeout` to HTTP/1.1's `write_timeout`). Measured on the usage guide's first program (`examples/http3_first.cpp`, with
-`tools/frames/frames.py list` and `sizeof`): a streaming request's task frame is 800 bytes
-with GCC 14 and each `response_stream::write` a frame of 272 bytes from the default frame
-pool; with Clang 20 the task's frame is 1744 bytes, the handler's and its writes' frames
-elided into it. One connection slot of that program (a `connection_storage<16, 8192,
-4096, 64>`, its `quic::connection` and the TLS session) is 367,856 bytes with GCC 14.
+`server_config`'s defaults: `write_timeout` 10 s, `write_window` 32 KiB, `read_timeout` 30
+s, `drain_timeout` 5 s; `stall_timeout` and `max_connections_per_address` none (the web
+hosts set `stall_timeout` to HTTP/1.1's `write_timeout`). Measured on the usage guide's
+first program (`examples/http3_first.cpp`, with `tools/frames/frames.py list` and
+`sizeof`): a streaming request's task frame is 800 bytes with GCC 14 and each
+`response_stream::write` a frame of 272 bytes from the default frame pool; with Clang 20
+the task's frame is 1744 bytes, the handler's and its writes' frames elided into it. One
+connection slot of that program (a `connection_storage<16, 8192, 4096, 64>`, its
+`quic::connection` and the TLS session) is 367,856 bytes with GCC 14.
 
 ## Known hazards
 
@@ -165,8 +171,6 @@ elided into it. One connection slot of that program (a `connection_storage<16, 8
   all. A connection with no request open, kept alive by the client's PINGs, holds its
   slot too: QUIC's idle timeout ends only a silent one. What QUIC's own stream buffer
   holds of a response is not timed (it is bounded by the stream's size).
-- **A stop sends no GOAWAY.** Stopping the server ends its connections without a GOAWAY
-  and without finishing the requests in flight. Open in phase 11 under the HTTP/3 item.
 
 Every other input the tests and the fuzz target reach is refused with its code or
 answered, and nothing waits on memory.
@@ -194,6 +198,10 @@ What each test checks is in `tests/README.md`.
 - `http3_server_bounds_test` (7 cases, the same bench): a 503 the heap refuses releasing
   its request, the stall deadline (reset at it, never for a client that keeps taking),
   the connections per address (refused past it, a handshake never done not counted).
+- `http3_server_stop_test` (10 cases, the same bench): the stop's GOAWAY, a request taken
+  let end and a later one refused, a connection still open closed at `drain_timeout`
+  (also beside a stall deadline, and at once with zero), a later handshake closed, serve
+  returning at once with no connection open, and serving again.
 - `http3_frame_fuzz`, `http3_server_fuzz`: the frame reader, and a client's streams into
   the server connection.
 - The usage guide's examples (`http3_first_runs` asked by curl over HTTP/3,

@@ -51,7 +51,18 @@ What each test checks; the README's Verification is the summary.
   also while the ended connection's handler still runs (its state held); a client whose
   handshake never completed (its Initial, then silence) not counted. The stall case
   measures the heap after a first exchange and finds it there again after the reset.
-- `http3_server_scenario.hpp`: the bench both server tests share (the simulator's network,
+- `http3_server_stop_test`: serve's stop (RFC 9114 5.2). The GOAWAY at once, naming stream
+  4 after one request; that request's handler not stopped (its whole second) and answered,
+  serve returning when the client closes, not at `drain_timeout`; a request opened after
+  the GOAWAY reset with H3_REQUEST_REJECTED, never given to the handler; a connection its
+  client keeps open closed at `drain_timeout` with H3_NO_ERROR (idle, and with an hour's
+  handler running, which is stopped), counted, also when an earlier stall deadline took
+  the server's timer, and at once with a deadline of zero; a second client's handshake
+  ending after the stop closed with H3_NO_ERROR, never served; serve returning at once
+  with no connection open (stopped before its first turn, and after the last
+  connection's end); a second serve serving until its own stop; `valid` refusing a
+  negative `drain_timeout`.
+- `http3_server_scenario.hpp`: the bench the server tests share (the simulator's network,
   a server with its QUIC slots, the test client, metered heaps).
 
 ## Fuzzing, the examples, freestanding
