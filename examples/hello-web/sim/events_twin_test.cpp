@@ -94,6 +94,8 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   CHECK(fetch->id != request->id);
   CHECK(lookup->id != fetch->id);
   CHECK(lookup->id != request->id);
+  CHECK_EQ(lookup->parent, fetch->id); // the fetch's lookup is its child
+  CHECK(fetch < lookup);
   CHECK_EQ(connected->id, fetch->id);
   CHECK_EQ(fetched->id, fetch->id);
   CHECK_EQ(fetched->parent, request->id);
@@ -111,6 +113,37 @@ TEST_CASE("hello-web events twin: a request is an operation, and its upstream fe
   CHECK(status->quiet); // so the console prints no line for it
   CHECK(answered < status);
   CHECK(status < closed);
+}
+
+TEST_CASE("hello-web events twin: two fetches at once each have their own lookup as a child, "
+          "the second started while the first's lookup waits") {
+  twin t(1, sim::link_config{.latency = milliseconds(20)});
+  REQUIRE(t.started == 0);
+  reply first, second;
+  t.sim.ex.spawn(get(t.sim.hosts[3]->net, t.client_pool, "/fetch", &first));
+  t.sim.ex.spawn(get(t.sim.hosts[3]->net, t.client_pool, "/fetch", &second));
+  REQUIRE(t.sim.run_until([&] { return first.code != 0 && second.code != 0; }, seconds(120)));
+  CHECK_EQ(first.code, 200);
+  CHECK_EQ(second.code, 200);
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  std::vector<const hello_twin::logged_op*> fetches, lookups, found;
+  for (const hello_twin::logged_op& op : ops) {
+    if (op.what == log::kind::start && op.line.starts_with("I http > GET upstream.test/"))
+      fetches.push_back(&op);
+    if (op.what == log::kind::start && op.line.starts_with("I dns > A upstream.test"))
+      lookups.push_back(&op);
+    if (op.what == log::kind::done && op.line.starts_with("I dns A upstream.test → "))
+      found.push_back(&op);
+  }
+  REQUIRE(fetches.size() == 2u);
+  REQUIRE(lookups.size() == 2u);
+  REQUIRE(found.size() == 2u);
+  // The two overlap: the second fetch starts before the first lookup is answered.
+  CHECK(fetches[1] < found[0]);
+  CHECK(fetches[0]->id != fetches[1]->id);
+  CHECK_EQ(lookups[0]->parent, fetches[0]->id);
+  CHECK_EQ(lookups[1]->parent, fetches[1]->id);
 }
 
 namespace {
@@ -305,6 +338,41 @@ TEST_CASE("hello-web events twin: a line of HTTP/1.1 says TLS on the HTTPS port 
   REQUIRE(cut.size() == 2u);
   CHECK(cut[0].ends_with(" HTTP/1.1 TLS"));
   CHECK_EQ(cut[0].size(), cut[1].size());
+}
+
+TEST_CASE("hello-web events twin: an HTTPS connection is the parent of its handshake and of the "
+          "requests on it, the handshake ending before the first request starts") {
+  twin t;
+  CHECK_EQ(t.request_secure("/").code, 200);
+  CHECK_EQ(t.request("/").code, 200); // a plain connection beside it: another parent
+  (void)t.logged();
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const auto find = [&](log::kind what, std::string_view line) -> const hello_twin::logged_op* {
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == what && op.line.starts_with(line))
+        return &op;
+    return nullptr;
+  };
+  const auto* secure = find(log::kind::start, "I net > HTTPS client 10.0.0.4");
+  const auto* plain = find(log::kind::start, "I net > HTTP client 10.0.0.4");
+  const auto* shake = find(log::kind::start, "I tls > handshake from 10.0.0.4");
+  const auto* shaken = find(log::kind::done, "I tls handshake, ALPN");
+  REQUIRE(secure != nullptr);
+  REQUIRE(plain != nullptr);
+  REQUIRE(shake != nullptr);
+  REQUIRE(shaken != nullptr);
+  std::vector<const hello_twin::logged_op*> requests;
+  for (const hello_twin::logged_op& op : ops)
+    if (op.what == log::kind::start && op.line.starts_with("I http > 10.0.0.4 GET / HTTP/1.1"))
+      requests.push_back(&op);
+  REQUIRE(requests.size() == 2u);
+  CHECK(secure->id != plain->id);
+  CHECK_EQ(secure->parent, 0u);
+  CHECK_EQ(shake->parent, secure->id);
+  CHECK_EQ(shaken->id, shake->id);
+  CHECK_EQ(requests[0]->parent, secure->id);
+  CHECK_EQ(requests[1]->parent, plain->id);
+  CHECK(shaken < requests[0]); // the handshake precedes the request it carries
 }
 
 TEST_CASE("hello-web events twin: a handshake the client refuses is logged as a warning with "

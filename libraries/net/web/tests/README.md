@@ -74,7 +74,9 @@ What each test covers, the evidence behind the README's Verification.
   refuses it, a failed body left to the server, a route without a body answered unread, a
   body route chosen by Accept saying Vary once though matched twice, and a `json_limit`: a
   declared length over it refused before a byte is read, a chunked body as soon as it
-  passes it, a body given whole, exactly the limit taken (12 cases).
+  passes it, a body given whole, exactly the limit taken, and the cause a host's source
+  held at the router's call bound by a body route's handler after its body is read and by
+  a bodyless route of the table, the source holding none after (14 cases).
 - `web_fetch_test`: a fetch by name on the simulator: the answer in the arena, the Host
   field, each connector outcome, not HTTP, a hang-up, too large, a silent upstream and
   its timeout decided per get, a stop, no arena room, a refused target, an empty pool, a

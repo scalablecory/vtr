@@ -144,6 +144,7 @@ struct zoned_stats {
   std::uint64_t still = 0;            // paint() calls that found nothing to draw
   std::uint64_t rows_drawn = 0;       // zone rows redrawn
   std::uint64_t pixels_presented = 0; // pixels copied to the framebuffer
+  std::uint64_t copies = 0;           // rectangles copied (adjacent parts of a frame joined)
   std::uint64_t untracked = 0;        // operations started when every slot of a zone was live
   std::uint64_t orphans = 0;          // ends and progress of no line the sink holds
   std::uint64_t frame_ns_last = 0;    // the paint task's timing of its frames
@@ -286,8 +287,18 @@ private:
   void draw_zone(std::size_t zone, time::instant now) noexcept;
   void draw_row(std::size_t zone, std::size_t row, const line* shown, bool pinned,
                 time::instant now) noexcept;
+  // Queues `area` of the canvas for the screen: a frame's parts are copied together when it
+  // is drawn whole (flush_presents), so a screen read while a frame is drawn sees the last
+  // frame's status and zones together, not this frame's count over the last one's rows.
+  // Joined to the last queued when it continues it downward; past pending_rects queued,
+  // those are copied first.
   void present(const rect& area) noexcept;
+  // Copies the queued rectangles to the screen, in the order queued.
+  void flush_presents() noexcept;
 
+  static constexpr std::size_t pending_rects = 16;
+  std::array<rect, pending_rects> pending_{}; // queued by present, copied by flush_presents
+  std::uint8_t pending_used_ = 0;
   surface canvas_;
   text_grid::framebuffer_view screen_;
   zoned_config config_;

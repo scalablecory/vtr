@@ -138,16 +138,17 @@ pixel is still written least significant byte first), more than 8 lanes or 4 zon
   0, 255 and between, the surface's refusals, fills and text clipped at every edge and at
   the integer limits, the clip, text pixels per font bit and scale, U+FFFD, the ellipsis,
   and presenting in three pixel formats with the stride untouched.
-- `canvas_zoned_test` (32 cases): the status bar's busy share (none until given, at most
-  100%), records into lines (start, progress, status, done, failed, cancelled, event,
-  drops), operations live at once among events counted in flight, an end's text without
-  its start's repeated (and a colon after it), long labels cut with an ellipsis, a bar's
-  least width and its place at the window's edge, a live bar's bright head and an ended
-  bar's faint fill, a live bar past the drawn sub-rows taking an ended bar's row but never
-  a live one's, a lane's sub-rows and its "+N" badge, a lane's height with 1, 2, 3 and 8
-  bars and with every lane busy, its step a frame within the height, an event's tick,
-  zones side by side, pinning, slots run out, counts, the marks' pixels, repaint only of
-  what changed, and the paint task's timing.
+- `canvas_zoned_test` (33 cases): the status bar's busy share (none until given, at most
+  100%), a frame copied to the screen in one pass once drawn whole, records into lines
+  (start, progress, status, done, failed, cancelled, event, drops), operations live at
+  once among events counted in flight, an end's text without its start's repeated (and a
+  colon after it), long labels cut with an ellipsis, a bar's least width and its place at
+  the window's edge, a live bar's bright head and an ended bar's faint fill, a live bar
+  past the drawn sub-rows taking an ended bar's row but never a live one's, a lane's
+  sub-rows and its "+N" badge, a lane's height with 1, 2, 3 and 8 bars and with every lane
+  busy, its step a frame within the height, an event's tick, zones side by side, pinning,
+  slots run out, counts, the marks' pixels, repaint only of what changed, and the paint
+  task's timing.
 - `canvas_zoned_screen`: the example's frame read back from its pixels by
   `tools/test-runner/screen_text.py`, the reader the images' QEMU tests use.
 - `canvas_zoned_fuzz`: any sequence of operations and texts, the framebuffer's padding

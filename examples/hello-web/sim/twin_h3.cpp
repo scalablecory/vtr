@@ -32,10 +32,12 @@
 #include <vtr/x509/certificate.hpp>
 
 #include "h2_frames.hpp"
+#include "h3_client.hpp"
 #include "ipv6_link.hpp"
 #include "read_all.hpp"
 #include "tls_client.hpp"
 #include "twin.hpp"
+#include <hello_web/waterfall_js.hpp>
 
 using namespace vtr;
 using namespace vtr::time;
@@ -44,104 +46,15 @@ using std::string_view_literals::operator""sv;
 
 namespace {
 
-// Accepts the leaf whose key has `pin` (mirrored in twin_https.cpp's pinned_authenticator:
-// change both).
-struct pinned {
-  static constexpr std::size_t max_chain = 1;
-  std::string pin;
-  unsigned accepted = 0, refused = 0;
-  tls::result<x509::public_key_view> authenticate(tls::certificate_chain chain, std::string_view,
-                                                  std::int64_t) noexcept {
-    if (chain.empty()) {
-      ++refused;
-      return std::unexpected(tls::alert::bad_certificate);
-    }
-    const auto leaf = x509::parse(chain[0]);
-    if (!leaf || leaf->key.algorithm != x509::key_algorithm::ec_p256) {
-      ++refused;
-      return std::unexpected(tls::alert::bad_certificate);
-    }
-    std::array<char, web_host::self_signed::pin_text_size> text{};
-    web_host::write_pin(crypto::sha256::hash(leaf->key.spki), text);
-    if (std::string_view(text.data(), text.size()) != pin) {
-      ++refused;
-      return std::unexpected(tls::alert::bad_certificate);
-    }
-    ++accepted;
-    return leaf->key;
-  }
-};
-
-using client_session = quic::tls_client_session<tls::default_provider, pinned>;
-using client_storage = quic::connection_storage<16, 65536, 8192, 128>;
-using socket_type = net::legacy::udp_socket;
-constexpr std::string_view h3_alpn[] = {"h3"};
-
-// The client's QUIC and TLS: fixed seeds, the host's uptime as its clock. Neither copied
-// nor moved: the configs point at the members.
-struct quic_client {
-  explicit quic_client(exec::executor& ex) : clock{&ex} {
-    for (std::size_t i = 0; i < key.size(); ++i)
-      key[i] = static_cast<std::byte>(0x51 + i);
-    tls_cfg.alpn = h3_alpn;
-  }
-  quic_client(const quic_client&) = delete;
-  quic_client& operator=(const quic_client&) = delete;
-
-  random::seeded_source entropy{0x68337477};
-  crypto::hmac_drbg drbg =
-      *crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(entropy)});
-  web_host::uptime_clock<exec::executor> clock;
-  pinned auth;
-  client_session::config tls_cfg{.random = drbg,
-                                 .clock = tls::clock_ref(clock),
-                                 .authenticator = auth,
-                                 .server_name = "vtr.local"};
-  std::array<std::byte, 32> key{};
-  fixed_buffer_pool<2048, 64> datagrams;
-  quic::config config() {
-    quic::config c{.entropy = random::entropy_ref(entropy), .static_key = key};
-    c.local_cid_length = 8;
-    return c;
-  }
-};
-
-// What one connection's fetch saw.
-struct fetched {
-  bool connected = false;       // the handshake completed
-  bool ended = false;           // the driver's run returned
-  std::uint64_t advertised = 0; // the server's max_udp_payload_size, once connected
-};
-
-// Runs `app` over a fresh QUIC connection from the client host to `to` (the application's
-// port 443, an io::ipv4_endpoint or an io::ipv6_endpoint, over a socket of that family)
-// until it closes or `stop`.
-template <class Endpoint>
-task<void> fetch(net::stack& from, exec::executor& ex, quic_client& side,
-                 http3::testing::client& app, Endpoint to, io::cancel_token stop, fetched* out) {
-  constexpr bool v6 = std::is_same_v<Endpoint, io::ipv6_endpoint>;
-  using socket = std::conditional_t<v6, net::legacy::udp6_socket, socket_type>;
-  auto bound = [&] {
-    if constexpr (v6)
-      return net::legacy::udp6_bind(from, 0);
-    else
-      return net::legacy::udp_bind(from, 0);
-  }();
-  if (!bound) {
-    out->ended = true;
-    co_return;
-  }
-  auto storage = std::make_unique<client_storage>();
-  quic::connection conn(storage->memory());
-  client_session tls(side.tls_cfg);
-  quic::driver_stats stats;
-  quic::driver<socket, exec::executor> driver(*bound, ex, side.datagrams, stats);
-  if (conn.connect(side.config(), tls, quic::to_path(to), ex.now()))
-    co_await driver.run(conn, app, stop);
-  out->connected = conn.handshake_confirmed() || app.closed();
-  out->advertised = conn.peer_parameters().max_udp_payload_size;
-  out->ended = true;
-}
+using hello_h3::client_session;
+using hello_h3::client_storage;
+using hello_h3::exchange;
+using hello_h3::fetch;
+using hello_h3::fetched;
+using hello_h3::get;
+using hello_h3::pinned;
+using hello_h3::quic_client;
+using hello_h3::socket_type;
 
 // GET `path` over plain HTTP on `to` (tls_client.hpp's get, over either family).
 template <class Endpoint>
@@ -157,15 +70,6 @@ task<void> get_plain(net::stack& client, buffer_pool& pool, Endpoint to, std::st
   std::string text;
   co_await hello_twin::read_all(*s, pool, &text);
   hello_tls::parse_reply(text, out);
-}
-
-using exchange = http3::testing::exchange;
-
-exchange get(std::string path) {
-  exchange x;
-  x.path = std::move(path);
-  x.authority = "vtr.local";
-  return x;
 }
 
 // hello's twin with a QUIC client beside it.
@@ -330,6 +234,75 @@ TEST_CASE("hello-web h3 twin: an HTTP/3 connection's handshake is an operation, 
   CHECK_EQ(count_of(lines, "I tls > QUIC handshake from 10.0.0.4"), std::size_t{1});
   CHECK_EQ(count_of(lines, "I tls handshake, ALPN h3 "), std::size_t{1});
   CHECK_EQ(count_of(lines, "W tls handshake failed"), std::size_t{0});
+}
+
+TEST_CASE("hello-web h3 twin: an HTTP/3 connection is an operation, the parent of its handshake "
+          "and of its requests, each request ending when its response's FIN went out") {
+  constexpr duration one_way = milliseconds(10);
+  h3_twin host(1, sim::link_config{.latency = one_way});
+  // A window under waterfall.js's size: its response's rest and FIN wait for the client's
+  // MAX_DATA, a round trip after its handler answered; "/" fits at once.
+  host.client.max_data = 2048;
+  REQUIRE(hello_web::waterfall_js.size() > host.client.max_data);
+  const auto got = host.fetch_all({get("/"), get("/waterfall.js")});
+  REQUIRE(got.size() == 2);
+  CHECK_EQ(got[0].status, 200u);
+  CHECK_EQ(got[1].status, 200u);
+  CHECK_EQ(got[1].response_body.size(), hello_web::waterfall_js.size());
+  (void)host.sim.run_until([] { return false; }, seconds(1)); // the client's close arrives
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(host.env.log);
+  const auto find = [&](log::kind what, std::string_view prefix) -> const hello_twin::logged_op* {
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == what && op.line.starts_with(prefix))
+        return &op;
+    return nullptr;
+  };
+  const auto* conn = find(log::kind::start, "I net > QUIC client 10.0.0.4");
+  const auto* shake = find(log::kind::start, "I tls > QUIC handshake from 10.0.0.4");
+  const auto* small = find(log::kind::start, "I http > 10.0.0.4 GET / HTTP/3");
+  const auto* script = find(log::kind::start, "I http > 10.0.0.4 GET /waterfall.js HTTP/3");
+  REQUIRE(conn != nullptr);
+  REQUIRE(shake != nullptr);
+  REQUIRE(small != nullptr);
+  REQUIRE(script != nullptr);
+  CHECK_EQ(conn->parent, 0u);
+  CHECK_EQ(shake->parent, conn->id);
+  CHECK_EQ(small->parent, conn->id);
+  CHECK_EQ(script->parent, conn->id);
+  const auto* small_end = find(log::kind::done, "I http 10.0.0.4 GET / HTTP/3 200");
+  const auto* script_end = find(log::kind::done, "I http 10.0.0.4 GET /waterfall.js HTTP/3 200");
+  REQUIRE(small_end != nullptr);
+  REQUIRE(script_end != nullptr);
+  // "/"'s FIN went in the turn that answered it, before any reply could come back; the
+  // script's a round trip after its answer: its end waited for it.
+  CHECK(small_end->elapsed < one_way + one_way);
+  CHECK(script_end->elapsed >= small_end->elapsed + one_way + one_way);
+  const auto* closed = find(log::kind::done, "I net closed after 2 requests");
+  REQUIRE(closed != nullptr);
+  CHECK_EQ(closed->id, conn->id);
+}
+
+TEST_CASE("hello-web h3 twin: each QUIC connection counts its own requests, the slot of an "
+          "earlier one taken by a later one") {
+  h3_twin host;
+  REQUIRE(host.fetch_all({get("/"), get("/items/1")}).size() == 2);
+  (void)host.sim.run_until([] { return false; }, seconds(2)); // its slot is free again
+  REQUIRE(host.fetch_all({get("/")}).size() == 1);
+  (void)host.sim.run_until([] { return false; }, seconds(2));
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(host.env.log);
+  std::vector<std::uint32_t> conns;
+  std::vector<std::string> ends;
+  for (const hello_twin::logged_op& op : ops)
+    if (op.what == log::kind::start && op.line.starts_with("I net > QUIC client 10.0.0.4"))
+      conns.push_back(op.id);
+  REQUIRE(conns.size() == 2);
+  for (const std::uint32_t id : conns)
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == log::kind::done && op.id == id)
+        ends.push_back(op.line.substr(0, op.line.rfind(' ', op.line.rfind(' ') - 1)));
+  REQUIRE(ends.size() == 2);
+  CHECK_EQ(ends[0], "I net closed after 2 requests"sv);
+  CHECK_EQ(ends[1], "I net closed after 1 request"sv);
 }
 
 TEST_CASE("hello-web h3 twin: an HTTP/3 handshake the client refuses ends with the client's "

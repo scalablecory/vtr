@@ -448,8 +448,9 @@ PAGE_NAMED = {
               re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
               re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
               re.compile(AWAITED % 'fail' +
-                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\)'
-                         r' \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
+                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;'
+                         r'::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n'
+                         r'(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                          r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
                          r'\nthrown while handling this, the root cause:\n', re.M),
               re.compile(AWAITED % 'ship' +
@@ -556,6 +557,27 @@ def read_log(addr, tls, count):
         return 'GET /log: %s' % e
     finally:
         c.close()
+
+
+# The console is settled once it writes nothing new for SETTLED_S; it is waited for at most
+# SETTLE_WAIT_S (a console that never settles goes on; the line checks then judge).
+SETTLED_S = 0.5
+SETTLE_WAIT_S = 10
+
+
+def wait_settled(out, quiet_s, wait_s):
+    """Waits until the plain console has grown by nothing for QUIET_S, at most WAIT_S: the
+    image's log ring has written its backlog. Whether it settled."""
+    deadline = time.monotonic() + wait_s
+    size, since = len(hello_lab.plain(out)), time.monotonic()
+    while time.monotonic() < deadline:
+        time.sleep(0.1)
+        now = len(hello_lab.plain(out))
+        if now != size:
+            size, since = now, time.monotonic()
+        elif time.monotonic() - since >= quiet_s:
+            return True
+    return False
 
 
 def check_fail(addr, error_page):
@@ -1353,6 +1375,9 @@ def scenario_whole(run):
     """Every step of the docstring, with what the other options add to them."""
     args = run.args
     run.check_routes()
+    # The routes' burst leaves the image's log ring a backlog the serial console drains
+    # slowly; /fail's lines, which LOG_LINES needs, would be dropped behind it.
+    wait_settled(run.out, SETTLED_S, SETTLE_WAIT_S)
     must(check_fail(run.addr, args.error_page))
     synced = time.monotonic()
     for scheme in run.schemes:

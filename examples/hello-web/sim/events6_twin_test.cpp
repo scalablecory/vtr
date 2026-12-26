@@ -171,6 +171,29 @@ TEST_CASE("hello-web events6 twin: with web::ipv6 the fetcher asks AAAA and fetc
   CHECK_EQ(t.lines("I dns AAAA upstream.test → 2001:db8:76::3").size(), 1u);
 }
 
+TEST_CASE("hello-web events6 twin: both of a dual-stack fetch's lookups, AAAA and A, are the "
+          "fetch's children") {
+  twin t(true, addr(3), on_prefix(3));
+  CHECK_EQ(t.request("/fetch").first, 200);
+  (void)t.lines("");
+  const std::vector<hello_twin::logged_op> ops = hello_twin::logged_ops(t.env.log);
+  const auto find = [&](std::string_view line) -> const hello_twin::logged_op* {
+    for (const hello_twin::logged_op& op : ops)
+      if (op.what == vtr::log::kind::start && op.line.starts_with(line))
+        return &op;
+    return nullptr;
+  };
+  const auto* fetch = find("I http > GET upstream.test/");
+  const auto* aaaa = find("I dns > AAAA upstream.test");
+  const auto* a = find("I dns > A upstream.test");
+  REQUIRE(fetch != nullptr);
+  REQUIRE(aaaa != nullptr);
+  REQUIRE(a != nullptr);
+  CHECK(aaaa->id != a->id);
+  CHECK_EQ(aaaa->parent, fetch->id);
+  CHECK_EQ(a->parent, fetch->id);
+}
+
 TEST_CASE("hello-web events6 twin: the fetcher reaches a name with an A record alone over "
           "IPv4") {
   twin t(true, addr(3), io::ipv6_address{});

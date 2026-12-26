@@ -357,7 +357,10 @@ path (`request_line.hpp`); on the native stack a request ends when its response'
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
 a "sending" step when it waits for the window, and each server connection is an operation,
 the parent of its handshake and requests (`delivery.hpp`, decision 0244 A1; a Linux
-socket's request ends at its write); each DNS answer of the NTP service's and the
+socket's request ends at its write); each HTTP/3 connection is one too ("QUIC client
+{peer}", to its closing or draining), the parent of its QUIC handshake and requests, and
+an HTTP/3 request ends when the packet carrying its response's FIN went to the socket, on
+every host (`h3_handshakes.hpp`); each DNS answer of the NTP service's and the
 fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its
 failure (an HTTP/3 connection's too, from its first Initial to its confirmation or close,
 `h3_handshakes.hpp`), the NTP pool's sources added and replaced, each source's state
@@ -396,19 +399,25 @@ not depend on `log`: each part that reports takes a `Reports` parameter (`report
 without the option has no log code and no report calls. The exception is the fetcher,
 whose type handlers name: its resolver holds a `dns_hook` (a function and its context),
 null in a program without the log, so a program that fetches without the log pays one null
-check per lookup, and its fetcher a `web::fetch_hook`, unset without the log, one test per
-get. `vtr_app(... EVENT_LOG [DISPLAY])` links `log` (and `log-linux`, `text-grid`) and the
-display's entry.
+check per lookup. Its fetcher carries a `web::fetch_hook` on the Linux and simulated
+hosts, unset without the log (one test per get); a UEFI image chooses the type as it is
+built, the hook with `EVENT_LOG` (which defines `VTR_WEB_HOST_EVENT_LOG`), else none, no
+field and no test (`uefi_routes.hpp`'s size assertions hold the hookless fetcher and the
+connectors to their references, settings and counters). `vtr_app(... EVENT_LOG [DISPLAY])`
+links `log` (and `log-linux`, `text-grid`) and the display's entry.
 
 What takes time is a `log::operation` (decision 0244): a request (its start when its head
 has come, its end with the status), the fetcher's get (under the request whose handler
-took a `web::cause`, a step when it connects), each DNS lookup, TLS handshake, NTP query,
+took a `web::cause`, a step when it connects; its lookups under it), each DNS lookup, TLS
+handshake (under its connection, as the connection's requests are), NTP query,
 mDNS claim (probes and announcing as its steps; failed when the address goes, cancelled
 when it probes again) and the DHCP exchange (from `dhcp::client`'s `state_changed`). The
 start line shows `>` and the operation's number, its steps `~`, its end `<` (`x` failed)
 with the time since the start; a child says `(in #N)`. A request's line leaves the
-console `operation_columns` for the mark, the number and the time. Parents are passed,
-never ambient: a handler's `web::cause`, the get's `parent`. With
+console `operation_columns` for the mark, the number and the time. Parents are passed: a
+handler's `web::cause`, the get's `parent`; a fetch's lookups take the fetch that started
+last, since `dns::connector` carries nothing to its resolver and asks every lookup before
+the get first suspends (`host_events::lookup_parts`). With
 `web::event_log_levels{}.with(category, level)` each category's level is a run-time byte
 too (`log::logger::set_level`; the twin's `environment::set_level`), starting where
 `with` puts it; above the option's compile-time minimum, nothing is in the program.
@@ -470,8 +479,9 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/h3_handshakes.hpp`: `h3_handshakes`, each HTTP/3
-  connection's handshake as an event log operation, read after each turn of the HTTP/3
-  server; `quic_peer`.
+  connection and its handshake as event log operations, read after each turn of the HTTP/3
+  server and after its packets went, its requests' ends armed as their FINs go; `h3_told`
+  (the logged handler, told each call's connection); `quic_peer`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
   `announced_handler` (a handler with them as its `always_fields`), `h3_announced_handler`
   (one that also names HTTP/3 for HTTP/2's ALTSVC frame), `h2_alt_svc` and
