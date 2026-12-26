@@ -257,7 +257,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `footprint.py diff --symbols TARGET[,TARGET] -p PRESET[,PRESET]` and `insn.py BIN
   --base-rev` take it by default. A change to a hot path of the runtime (throw, allocate,
   resume) runs `insn.py` at its first build: it needs no quiet window.
-- When main has moved, merge it before the first full two-compiler run, not after.
+- When main has moved, merge it before the first full two-compiler run, not after. The merge
+  is a call of its own: look at its result before you start jobs on the tree.
+- Splitting a file is a commit of its own, before the change that needed it.
 - What can still change a header comes before the mutation run: both compilers, the header
   compiled alone, the 32-bit images, `ci.sh deps`.
 - A new enumerator changes every `switch` over its type. A line that it forces in a

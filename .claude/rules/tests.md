@@ -407,6 +407,10 @@ A benchmark of a state machine asserts the state that its name says ("locked", "
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
 
+A page test that holds its page in a frame: an `IntersectionObserver` without a `root` ignores
+its margin there, so what loads "when near" gets `root: document` and a test at the margin's
+edge; and one frame shows one page for the whole test (after a second one Tab stops working).
+
 What installs itself is removed in a test after every setting has been changed, and what is
 left is read as names and values. A setting whose meaning or unit changes gets a new place in
 the store in the same commit, with a test that the old value is ignored.

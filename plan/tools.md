@@ -2794,6 +2794,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
+  picture without its style sheet came once in some 50, unexplained. (From the self-review of
+  the website's three previews, 2026-12-26.)
 - [ ] **N99.** `commit_checks.py` looks at the message file first and fails at once, and
   `check.py test` offers the nearest names (`_runs` most of all) for one that it does not
   know. (From the self-review of `web::client`, 2026-12-26.)
