@@ -136,6 +136,7 @@ TEST_CASE("without a name for its file a drive takes neither of a FAT and an exF
   disk one = divided(std::array{part{fat_type, &fat}, part{exfat_type, &exfat}});
   rig r(one, {});
   CHECK(r.append("x").is(drive_error::which_partition));
+  CHECK_EQ(r.in.reads, 3u); // the table and two first blocks: neither is mounted
 }
 
 TEST_CASE("two volumes of one kind are refused, beside one of the other kind too") {
@@ -317,12 +318,15 @@ TEST_CASE("a card with the program's file is repaired without a question, and th
 
 TEST_CASE("a new volume is of the old one's kind, and on an empty disk of the kind for its size") {
   constexpr std::uint64_t gib = 1u << 21; // blocks
+  disk large_fat = fat_disk("/x");
+  large_fat.blocks = 33 * gib;
   struct {
     disk one;
     bool gets_exfat;
   } cases[] = {{fat_disk("/x"), false},          {exfat_disk("/x"), true},
                {{.blocks = 4096}, false},        {{.blocks = 32 * gib}, false},
-               {{.blocks = 32 * gib + 1}, true}, {{.blocks = 128 * gib}, true}};
+               {{.blocks = 32 * gib + 1}, true}, {{.blocks = 128 * gib}, true},
+               {large_fat, false}};
   for (auto& [one, gets_exfat] : cases) {
     rig r(one);
     REQUIRE(r.run(r.on.erase_and_format({.label = "GATE"})).ok());
