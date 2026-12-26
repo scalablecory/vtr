@@ -350,7 +350,8 @@ request with its peer's address (a mapped IPv4 one as IPv4), its status and time
 (`logged_handler` around the application's handler, which asks the servers for the peer:
 `http::peer_handler`; info below 400, notice for 4xx, warning for 5xx, error when the
 handler threw; a request an events route streams is reported when its stream ends, with
-its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), the line
+its peer too: `http::peer_streaming_handler`, on HTTP/1.1, HTTP/2 and HTTP/3), HTTP/1.1
+on the HTTPS port named "HTTP/1.1 TLS" (HTTP/2 and HTTP/3 are over TLS alone), the line
 fitted to a 100-column console with an IPv6 peer by cutting a long method and then the
 path (`request_line.hpp`); on the native stack a request ends when its response's last
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
@@ -847,9 +848,10 @@ the image's life.
   pool, kisses, step and selection, the status line before and after synchronizing, the
   RTC seed and its failures), `hello_web_events_twin` (an awaited answer and throw, an
   events route streamed through `logged_handler`, the fetcher's lookups, a TLS handshake
-  and its failure), `hello_web_linux` (stderr plain on a pipe, coloured on a pty, plain
-  with `NO_COLOR`, the NTP lines), `hello_web_events_linux` (the realtime Date without
-  `web::ntp`, the TLS line, the HTTPS budget under a limit of 8), `hello_web_qemu` (the
-  console's lines, and the screendump equal to them pixel for pixel with the status line
-  read back, on q35's VGA and AArch64's ramfb). The report calls' cost without the log:
-  none, by `footprint.py diff --symbols` (`examples/hello-web/README.md`).
+  and its failure, "TLS" on HTTP/1.1's lines over it and on no plaintext one),
+  `hello_web_linux` (stderr plain on a pipe, coloured on a pty, plain with `NO_COLOR`, the
+  NTP lines), `hello_web_events_linux` (the realtime Date without `web::ntp`, the TLS
+  line, the HTTPS budget under a limit of 8), `hello_web_qemu` (the console's lines, and
+  the screendump equal to them pixel for pixel with the status line read back, on q35's
+  VGA and AArch64's ramfb). The report calls' cost without the log: none, by
+  `footprint.py diff --symbols` (`examples/hello-web/README.md`).

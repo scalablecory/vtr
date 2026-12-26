@@ -201,6 +201,7 @@ public:
 
   operation_parts op{};       // the connection's operation (id 0: none); set by its owner
   std::uint32_t requests = 0; // requests started on it; counted by the events
+  bool secure = false;        // on the HTTPS port; set by the events when it starts
 
 private:
   template <class Events>

@@ -124,7 +124,8 @@ image the clock starts at the firmware's RTC and gives its time at once: `/now` 
 with `"quality":"rtc"`, and every line is stamped with it marked `~HH:MM:SS.cc`, then with
 NTP's `HH:MM:SS.mmm` from NTP's first adjustment, which is the RTC's error, not years (the
 uptime `+S.mmm` only on a host with neither). With `web::https` each TLS handshake is a
-line too (its ALPN). `hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an
+line too (its ALPN), and a request over HTTP/1.1 on that port says `HTTP/1.1 TLS`.
+`hello_web` is built with `vtr_app(... EVENT_LOG DISPLAY)`; an
 application that does not pass `web::event_log` links none of the log, and its parts'
 report calls cost nothing (`hello_minimal_footprint_no_log` and `_no_display`).
 
@@ -449,22 +450,23 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 35 cases include a
-  request's end when its response's last byte is sent (at once for the greeting, after
-  round trips with a "sending" step for `/big`, twice on one host), its parent connection,
-  an HTTPS connection as the parent of its handshake and of its request (a plain one
-  beside it of its own), a fetch's lookup as the fetch's child (two fetches at once each
-  with its own),
-  the mDNS address lines (every address advertised named after a gain, a loss and a mixed
-  change, four long IPv6 ones among them, and each one lost; logged whole or not at all; a
-  63-byte hostname; no address left), the application's fetcher type selected only when a
-  route binds it; an awaited answer and an awaited throw each logged once, an events route
-  (`/ticks`) streamed through the host's logged handler, its events in order and the
-  request logged once when its stream ends, the live log (`/log`, with `web::live_log`)
-  streaming each record in order as the console colours it with its sequence number as its
-  id, a reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest
-  lines, past what it holds as `dropped N`, and an id it never wrote, out of range or not
-  a number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 36 cases include
+  HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
+  when its response's last byte is sent (at once for the greeting, after round trips with
+  a "sending" step for `/big`, twice on one host), its parent connection, an HTTPS
+  connection as the parent of its handshake and of its request (a plain one beside it of
+  its own), a fetch's lookup as the fetch's child (two fetches at once each with its
+  own), the mDNS address
+  lines (every address advertised named after a gain, a loss and a mixed change, four long
+  IPv6 ones among them, and each one lost; logged whole or not at all; a 63-byte hostname;
+  no address left), the application's fetcher type selected only when a route binds it; an
+  awaited answer and an awaited throw each logged once, an events route (`/ticks`)
+  streamed through the host's logged handler, its events in order and the request logged
+  once when its stream ends, the live log (`/log`, with `web::live_log`) streaming each
+  record in order as the console colours it with its sequence number as its id, a
+  reconnecting client's Last-Event-ID resumed after (at the ring's last and oldest lines,
+  past what it holds as `dropped N`, and an id it never wrote, out of range or not a
+  number, as `dropped unknown`; over HTTP too), a stalled reader told `dropped N` while
   the logger runs on, a reader stalled at the TCP level (over HTTP and HTTPS) and one that
   stops acknowledging altogether (held until the 30 s write timeout) each while 300 other
   requests and a pipelined pair are served with no 503, a gone client's slot freed (its

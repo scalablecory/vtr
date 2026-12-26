@@ -309,7 +309,35 @@ TEST_CASE("hello-web events twin: an HTTPS handshake is logged with its ALPN") {
   const auto shaken = t.lines("I tls handshake,");
   REQUIRE(shaken.size() == 1u);
   CHECK(shaken[0].starts_with("I tls handshake, ALPN (none) "));
+  CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 TLS 200 ").size(), 1u);
+}
+
+TEST_CASE("hello-web events twin: a line of HTTP/1.1 says TLS on the HTTPS port alone, a throw's "
+          "too") {
+  twin t;
+  CHECK_EQ(t.request_secure("/").code, 200);
+  CHECK_EQ(t.request_secure("/fetch/fail").code, 500);
+  CHECK_EQ(t.lines("I http > 10.0.0.4 GET / HTTP/1.1 TLS").size(), 1u);
+  CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 TLS 200 ").size(), 1u);
+  CHECK_EQ(t.lines("E http 10.0.0.4 GET /fetch/fail HTTP/1.1 TLS threw: 500 ").size(), 1u);
+  // The connection's line says HTTPS already; the request that threw updates none.
+  CHECK_EQ(t.lines("I net > HTTPS client 10.0.0.4").size(), 2u);
+  CHECK_EQ(t.lines("I net ~ HTTP/1.1 · 1 request").size(), 1u);
+  CHECK_EQ(t.request("/").code, 200);
+  CHECK_EQ(t.request("/fetch/fail").code, 500);
+  CHECK_EQ(t.lines("I http > 10.0.0.4 GET / HTTP/1.1").size(), 2u); // both, one of them TLS
+  CHECK_EQ(t.lines("I http > 10.0.0.4 GET / HTTP/1.1 TLS").size(), 1u);
   CHECK_EQ(t.lines("I http 10.0.0.4 GET / HTTP/1.1 200 ").size(), 1u);
+  CHECK_EQ(t.lines("E http 10.0.0.4 GET /fetch/fail HTTP/1.1 threw: 500 ").size(), 1u);
+  CHECK_EQ(t.lines("I net ~ HTTP/1.1 · 1 request").size(), 2u);
+  // A target too long for a line gives way to the longer name: both lines end at one column.
+  const std::string path = "/" + std::string(120, 'a');
+  CHECK_EQ(t.request_secure(path).code, 404);
+  CHECK_EQ(t.request(path).code, 404);
+  const auto cut = t.lines("I http > 10.0.0.4 GET /aaa");
+  REQUIRE(cut.size() == 2u);
+  CHECK(cut[0].ends_with(" HTTP/1.1 TLS"));
+  CHECK_EQ(cut[0].size(), cut[1].size());
 }
 
 TEST_CASE("hello-web events twin: an HTTPS connection is the parent of its handshake and of the "

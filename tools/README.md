@@ -278,23 +278,27 @@ Components:
   and the log then show, and fails on any script exception, console error or failed
   request), and writes them under `examples/hello-web/docs/` through `png.py` (indexed
   when it can be, then the first PNG optimizer found: oxipng, zopflipng, optipng; none
-  refuses). Dev tools (decision 0111): oxipng from `cargo install --locked oxipng`
-  (rustup's cargo; the binary lands in `~/.cargo/bin`, or with `--root ~/.local` in
-  `~/.local/bin`, both searched), and Playwright's headless Chromium
-  (`npx playwright install chromium` puts `chromium_headless_shell-*` in
-  `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
-  (no GIF tool needed). HTTP starts after basic readiness and the first NTP clock
-  adjustment; final capture still waits for genuine live ensemble refinement. Boot and
-  background convergence play at 4x, driven HTTP at 2x. `capture-timing.json` records boot
-  to first request, first response and ensemble readiness in real seconds, separately from
-  encoded playback timing. Tests `tools/tests/test_screenshots.py`,
-  `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
-  `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`),
-  `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
-  a local stand-in for the image, the operations panel's lanes and zones drawn from
-  console lines, a live bar's sub-row and the bars across uptime's change to UTC; about 30
-  s), `test_screenshots_live_ntp.py` and `test_screenshots_live_net.py` (fixtures, no
-  QEMU), mutations `tools/tests/screenshots_mutations.json`, 227 entries, four expected
+  refuses). `--recording` takes the event log's two pictures alone, with no browser, and
+  keeps the captions, day and build of the others. `recording.py` has the requests that
+  end the recording, over connections still open in its last frame, and refuses a capture
+  that shows a public address of the connection it was taken on. Dev tools (decision
+  0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary lands in
+  `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched), and
+  Playwright's headless Chromium (`npx playwright install chromium` puts
+  `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event log's
+  animation is written by `gif.py` (no GIF tool needed). HTTP starts after basic readiness
+  and the first NTP clock adjustment; final capture still waits for genuine live ensemble
+  refinement. Boot and background convergence play at 4x, driven HTTP at 2x.
+  `capture-timing.json` records boot to first request, first response and ensemble
+  readiness in real seconds, separately from encoded playback timing. Tests
+  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
+  `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
+  `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
+  headless Chromium against a local stand-in for the image, the operations panel's lanes
+  and zones drawn from console lines, a live bar's sub-row and the bars across uptime's
+  change to UTC; about 30 s), `test_screenshots_live_ntp.py`,
+  `test_screenshots_live_net.py` and `test_screenshots_recording.py` (fixtures, no QEMU),
+  mutations `tools/tests/screenshots_mutations.json`, 253 entries, four expected
   survivors, each with its reason in its `why` (among them the run's traffic start,
   recorded only under QEMU, and the dashboard's wait on its log lines: the fixture's lines
   always come before the server panel's refresh, which is waited on too). `error_pages.py`

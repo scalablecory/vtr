@@ -48,14 +48,19 @@ VTR_WASM_EXPORT(open) int open(double size) {
   made = new (place) file_visitor(chosen_file{});
   return visitor().open(static_cast<std::uint64_t>(size));
 }
-VTR_WASM_EXPORT(measure) int measure(double strength, double bass_db, double treble_db, int hold) {
-  return visitor().measure(turned(strength, bass_db, treble_db, hold));
+// `with` is a `wav_app::voice`: 1 Contour, 2 the ordinary boost.
+VTR_WASM_EXPORT(measure)
+int measure(double strength, double bass_db, double treble_db, int hold, int with) {
+  return visitor().measure(turned(strength, bass_db, treble_db, hold),
+                           static_cast<wav_app::voice>(with));
 }
-// Instead of `measure`, with the `peak` that it gave for these knobs.
+// Instead of `measure`, with the `peak` that it gave for the same.
 VTR_WASM_EXPORT(set_peak) void set_peak(double peak) { visitor().set_peak(peak); }
-VTR_WASM_EXPORT(apply) int apply(double strength, double bass_db, double treble_db, int hold) {
+VTR_WASM_EXPORT(apply)
+int apply(double strength, double bass_db, double treble_db, int hold, int with) {
   result_file out;
-  return visitor().apply(turned(strength, bass_db, treble_db, hold), out);
+  return visitor().apply(turned(strength, bass_db, treble_db, hold), out,
+                         static_cast<wav_app::voice>(with));
 }
 VTR_WASM_EXPORT(said) unsigned said(unsigned) { return shared.answer(visitor().said()); }
 // The sentence for a browser that takes no more of the result.
