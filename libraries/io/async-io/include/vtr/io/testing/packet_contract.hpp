@@ -15,6 +15,8 @@
 //   static constexpr bool refuses_vlan_tag = true; // the device's own frame limit is the
 //                               // MTU and header, tag or not (a USB ECM function's
 //                               // wMaxSegmentSize): tagged_frame then expects the refusal
+//   static constexpr bool refuses_abandoned_receive = true; // destroying a coroutine that
+//                               // waits for a receive panics: abandoned_receive checks nothing
 // The device's failures throw, as concepts.hpp's packet_device says (decision 0096): cases
 // check try_transmit's invalid_argument for a frame the device cannot carry, an
 // 802.1Q-tagged frame of the MTU (packet.hpp's frame_fits), and io_failure from receive
@@ -118,6 +120,37 @@ vtr::task<void> cancel_receive(F& f, report& r) {
   co_await f.inject(std::span<const std::byte>(frame.data(), n));
   auto c = co_await d.receive(f.buffer());
   VTR_CONTRACT(r, c.status && *c.status == n);
+}
+
+template <class F>
+vtr::task<void> receive_and_drop(F& fixture) {
+  (void)co_await fixture.device().receive(fixture.buffer());
+}
+
+// Receives abandoned by destroying the coroutine that waits for each: the device receives the
+// next frame, and the buffers go back to their pool. The frame's receive may have left its
+// own with the device, in place of the one it gave. Nothing for a fixture with
+// refuses_abandoned_receive (the header comment).
+template <class F>
+vtr::task<void> abandoned_receive(F& fixture, report& rep) {
+  if constexpr (!requires { requires F::refuses_abandoned_receive; }) {
+    const std::size_t free_before = fixture.buffers_free();
+    for (int i = 0; i < 3; ++i) {
+      const vtr::task<void> waiting = receive_and_drop(fixture);
+      waiting.handle().resume();
+      VTR_CONTRACT(rep, !waiting.done());
+    }
+    {
+      std::array<std::byte, 128> frame{};
+      const std::size_t n = make_frame(frame, mac_address{{0x02, 0, 0, 0, 0, 1}}, 50, 11);
+      co_await fixture.inject(std::span<const std::byte>(frame.data(), n));
+      const auto c = co_await fixture.device().receive(fixture.buffer());
+      VTR_CONTRACT(rep, c.status && *c.status == n);
+      VTR_CONTRACT(rep, std::memcmp(c.buffer.bytes().data(), frame.data(), n) == 0);
+    }
+    VTR_CONTRACT(rep, fixture.buffers_free() + 1 >= free_before);
+  }
+  co_return;
 }
 
 // try_transmit refuses a frame the device cannot carry with invalid_argument (decision 0096
@@ -247,13 +280,9 @@ vtr::task<void> failed_device_throws(F& fixture, report& rep) {
 // The contract's cases by name, so an implementation's tests can run each as its own test
 // case (run_packet_case) or all in order (run_packet_contract). failed_device_throws is
 // last: the device stays failed.
-inline constexpr const char* packet_case_names[] = {"identity",
-                                                    "transmit",
-                                                    "receive",
-                                                    "cancel_receive",
-                                                    "transmit_refuses",
-                                                    "tagged_frame",
-                                                    "failed_device_throws"};
+inline constexpr const char* packet_case_names[] = {
+    "identity",          "transmit",         "receive",      "cancel_receive",
+    "abandoned_receive", "transmit_refuses", "tagged_frame", "failed_device_throws"};
 
 template <class F>
 report run_packet_case(F& f, std::string_view name) {
@@ -267,6 +296,7 @@ report run_packet_case(F& f, std::string_view name) {
       {"transmit", &transmit<F>},
       {"receive", &receive<F>},
       {"cancel_receive", &cancel_receive<F>},
+      {"abandoned_receive", &abandoned_receive<F>},
       {"transmit_refuses", &transmit_refuses<F>},
       {"tagged_frame", &tagged_frame<F>},
       {"failed_device_throws", &failed_device_throws<F>},

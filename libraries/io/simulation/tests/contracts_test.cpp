@@ -484,6 +484,12 @@ TEST_CASE("sim: packet contract: a canceled receive returns its buffer; receivin
   print(r);
   CHECK(r.ok());
 }
+TEST_CASE("sim: packet contract: an abandoned receive gives its buffer back; receiving goes on") {
+  packet_fixture f;
+  auto r = io::testing::run_packet_case(f, "abandoned_receive");
+  print(r);
+  CHECK(r.ok());
+}
 TEST_CASE("sim: packet contract: a frame the port cannot carry throws invalid_argument") {
   packet_fixture f;
   auto r = io::testing::run_packet_case(f, "transmit_refuses");

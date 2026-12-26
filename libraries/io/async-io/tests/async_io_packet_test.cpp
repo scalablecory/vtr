@@ -161,12 +161,14 @@ struct loop_device {
   std::size_t tag_room = vlan_tag_bytes; // bytes past MTU + 14 a tagged frame may use
   bool takes_empty = false;              // sends an empty frame instead of refusing it
   bool keeps_refused = false;            // holds a refused frame's lease (a leak)
+  bool keeps_abandoned = false;          // holds an abandoned receive's lease (a leak)
   bool transmit_throws = false;          // every try_transmit throws io_failure
   error fault = error::io_failure;       // what a failed device throws
   bool transmit_closed = false;          // a failed device's try_transmit throws closed
   bool failed = false;
   std::vector<std::vector<std::byte>> wire, inbox;
   vtr::lease held;
+  std::vector<vtr::lease> kept;
 
   struct receive_op;
   receive_op* waiter = nullptr;
@@ -182,6 +184,14 @@ struct loop_device {
     std::coroutine_handle<> handle{};
     bool canceled = false;
 
+    ~receive_op() {
+      reg.unregister();
+      if (dev->waiter != this)
+        return;
+      dev->waiter = nullptr; // abandoned
+      if (dev->keeps_abandoned)
+        dev->kept.push_back(std::move(buffer));
+    }
     bool await_ready() noexcept {
       canceled = token.requested();
       return canceled || dev->failed || !dev->inbox.empty();
@@ -243,10 +253,11 @@ struct loop_device {
 };
 static_assert(packet_device<loop_device>);
 
-template <bool RefusesTag = false>
+template <bool RefusesTag = false, bool RefusesAbandoned = false>
 struct loop_fixture {
   using device_type = loop_device;
   static constexpr bool refuses_vlan_tag = RefusesTag;
+  static constexpr bool refuses_abandoned_receive = RefusesAbandoned;
   vtr::fixed_buffer_pool<2048, 8> pool; // before dev, which may hold a lease from it
   loop_device dev;
   device_type& device() { return dev; }
@@ -300,6 +311,19 @@ TEST_CASE("async-io: the packet suite's refusal case fails a device that sends a
   REQUIRE(!result.ok());
   CHECK_EQ(std::string_view(result.expr),
            std::string_view("fixture.buffers_free() == free_before"));
+}
+
+TEST_CASE("async-io: the packet suite fails a device that keeps an abandoned receive's buffer, "
+          "unless its fixture says that it refuses one") {
+  loop_fixture<> leak;
+  leak.dev.keeps_abandoned = true;
+  const auto result = testing::run_packet_case(leak, "abandoned_receive");
+  REQUIRE(!result.ok());
+  CHECK_EQ(std::string_view(result.expr),
+           std::string_view("fixture.buffers_free() + 1 >= free_before"));
+  loop_fixture<false, true> refuses;
+  refuses.dev.keeps_abandoned = true;
+  CHECK(testing::run_packet_case(refuses, "abandoned_receive").ok());
 }
 
 TEST_CASE("async-io: the packet suite's tagged_frame case fails a device that refuses the tag "
