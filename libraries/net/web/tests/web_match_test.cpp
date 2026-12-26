@@ -139,12 +139,16 @@ TEST_CASE("web: a table's overlaps are those of its routes two by two") {
 }
 
 TEST_CASE("web: each path goes to its route with its captures, as it was sent") {
-  for (const match_cases::match_case& c : match_cases::cases) {
-    const exact path(c.path);
-    const auto got = match<match_cases::api>(c.method, path.view);
-    CHECK_EQ(got.route, c.route);
-    CHECK_EQ(agrees(c, got, path.view) ? ""sv : c.path, ""sv); // names a path that fails
-  }
+  const auto check = []<class Table>(std::span<const match_cases::match_case> cases) {
+    for (const match_cases::match_case& c : cases) {
+      const exact path(c.path);
+      const auto got = match<Table>(c.method, path.view);
+      CHECK_EQ(got.route, c.route);
+      CHECK_EQ(agrees(c, got, path.view) ? ""sv : c.path, ""sv); // names a path that fails
+    }
+  };
+  check.operator()<match_cases::api>(match_cases::cases);
+  check.operator()<match_cases::captures_only>(match_cases::capture_cases);
 }
 
 TEST_CASE("web: what follows a path in its buffer does not take part in the match") {

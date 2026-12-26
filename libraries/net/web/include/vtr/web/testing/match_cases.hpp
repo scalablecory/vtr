@@ -92,7 +92,8 @@ using api = web::routes<web::get<"/", any<>>,                                // 
                         web::get<"/t/{id}/{name}/{on}", any<u32, sv, bool>>, // 21
                         web::get<"/raw/{path...}", any<sv>>>;                // 22
 
-// A request to `api` and the route that takes it (-1: none), with its captures.
+// A request to a table and the route that takes it (-1: none), with its captures: `cases`
+// are of `api`, `capture_cases` of `captures_only`.
 struct match_case {
   sv method, path;
   int route;
@@ -230,6 +231,48 @@ inline constexpr match_case cases[] = {
     {"GET", "/a/m%6D/b/%63", 19},
     {"GET", "/a/m%6D/b/d", 18, {"m%6D", "d"}},
     {"GET", "/a/x/b/%63", 18, {"x", "%63"}},
+    // Paths that end where a text or a capture would go on.
+    {"GET", "/a/x", -1},
+    {"GET", "/a/x/", -1},
+    {"GET", "/a/x/b", -1},
+    {"GET", "/t/1", -1},
+    {"GET", "/t/1/two", -1},
+    // As many bytes as the copy of a path holds: every segment longer than the longest text.
+    {"GET",
+     "/%74wenty-four-characters!!/twenty-four-characters!!/twenty-four-characters!!/"
+     "twenty-four-characters!!/twenty-four-characters!!/twenty-four-characters!!",
+     -1},
+};
+
+// No route is a text alone, so that a capture's '%' is no reason to walk a path again.
+using captures_only = web::routes<web::get<"/c/{v}", any<sv>>,             // 0
+                                  web::get<"/dd/{path...}", any<sv>>,      // 1
+                                  web::get<"/c/{v}/one/{w}", any<sv, sv>>, // 2
+                                  web::get<"/c/{v}/two/{w}", any<sv, sv>>, // 3
+                                  web::get<"/e/{on}/z", any<bool>>,        // 4
+                                  web::put<"/e/{v}/z", any<sv>>>;          // 5
+
+inline constexpr match_case capture_cases[] = {
+    {"GET", "/", -1},
+    {"GET", "/c/a", 0, {"a"}},
+    {"GET", "/c/%61", 0, {"%61"}},
+    {"GET", "/c/a%", 0, {"a%"}},
+    {"GET", "/dd/a/b", 1, {"a/b"}},
+    {"GET", "/dd/%61/b", 1, {"%61/b"}},
+    {"GET", "/dd/a%", 1, {"a%"}},
+    {"GET", "/dd", -1}, // a character short of the second text of the switch
+    {"GET", "/c/a/one/b", 2, {"a", "b"}},
+    {"GET", "/c/a/two/b", 3, {"a", "b"}},
+    {"GET", "/c/%61/tw%6F/b", 3, {"%61", "b"}},
+    {"GET", "/c/a/", -1}, // ends before the byte that tells the two apart
+    {"GET", "/c/a/one/", -1},
+    {"GET", "/e/true/z", 4, {"true"}},
+    {"PUT", "/e/true/z", 5, {"true"}},
+    {"PUT", "/e/tru%65/z", 5, {"tru%65"}},
+    {"GET", "/e/tru%65/z", -1}, // decoded it is a boolean, as sent it is none
+    {"GET", "/%65/true/z", 4, {"true"}},
+    {"PUT", "/%65/tru%65/z", 5, {"tru%65"}},
+    {"GET", "/%65/tru%65/z", -1},
 };
 
 // Whether `got` is what the case says; its captures lie in `path`, which is what was sent.

@@ -205,7 +205,7 @@ struct tree_builder {
     nd.text_may_match = w.text_may_match || text;
     if (text) {
       where on = w;
-      if (nd.ends != 0 && nd.rests == 0 && w.known == 0)
+      if (nd.ends != 0)
         on.known = 1; // a path that ends here goes no further
       nd.text = texts(from[1], from[2], on);
     }

@@ -151,13 +151,9 @@ private:
       return go<nd.next>(s, sink, p, n);
     } else {
       if constexpr (nd.ends > 0) {
-        if (n == 0) {
-          if constexpr (nd.rests == 0) {
-            return leaf<N, nd.first_end, nd.ends>(s, sink, p, n);
-          } else if (answer<nd.first_end, nd.ends>(s, sink)) { // "/", which a catch-all takes too
-            return true;
-          }
-        }
+        static_assert(nd.rests == 0); // a catch-all follows a '/', where no path of these ends
+        if (n == 0)
+          return leaf<N, nd.first_end, nd.ends>(s, sink, p, n);
       }
       constexpr way first = nd.after(way::none);
       if constexpr (nd.after(first) != way::none)
