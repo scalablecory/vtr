@@ -15,6 +15,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   device's own, named by its bytes or by its SHA-256 fingerprint. Its dates and its key are
   checked, the name is not. `connect_error::bad_fingerprint` is for a text that is none.
   `connect_error::other_certificate` says that a server has another one.
+- Out of time on a network that knows its machine's trouble (`net::trouble_of`), `connect`
+  and `over` throw that: `net::connect_error::no_cable`, `no_address` or `not_running`.
+  Usage guide unchanged: its programs run on a system's network, which tells of no trouble.
 - Fix: it builds for a board again, without `<vector>`.
 - Known hazard (README): Windows is asked on the loop's thread.
 - For tests: a server's end with the certificate and the manners that a test wants.

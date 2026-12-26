@@ -240,15 +240,15 @@ Claude's reading, the protocol both leads follow:
   lead: "find opportunities for us to add a compositional layer that takes fine-grained
   protocol work and exposes it with a refined mondern easy to consume API ... it's important
   for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
-  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 4**,
+  shared item). Decision 0261 has landed, a proposal, with **its slices 1 to 5**,
   the network and `web::client` on Linux, on Windows and in a test, and `web::serve` with
   `web::https{}` over HTTP/1.1: `network`, `net-linux`, `net-windows`, `network-testing`,
   `web-client`, `web-server`, `tls-connect`, the redirect rules in `uri` and `x509`'s
   `issue_for_names`; the PC keeps these for corrections, with `hal/windows/x509-windows` and
-  `x509`'s lists of authorities and of distrusted certificates. **Now: slice 5**,
-  `net::machine` in `libraries/net/net-config`, then **slice 7**, a name such as
-  `coffee.local` for a program on Linux and Windows, there too. `platform::pc` and `platforms/` stay yours:
-  slice 5 shows its program in an image of its own under an `examples/` directory.
+  `x509`'s lists of authorities and of distrusted certificates. `net::machine` is in
+  `libraries/net/net-config`, its program in `examples/fridge/`. **Now: slice 7**, a name
+  such as `coffee.local` for a program on Linux and Windows, in `net-config` too.
+  `platform::pc` and `platforms/` stay yours.
   `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
   lack goes into the notes to you. If you have a start-up or server call of this kind
   planned or under way, say so here.

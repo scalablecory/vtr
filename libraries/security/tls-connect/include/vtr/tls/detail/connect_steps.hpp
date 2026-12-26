@@ -77,6 +77,15 @@ connect_and_shake(Network& net, Names& names, std::string_view host, std::uint16
   co_return co_await shake_hands(net, std::move(*open), host, options, stop);
 }
 
+// The time is over. Throws: the network's own trouble (net::trouble_of), else connect_error
+// (timed_out).
+template <class Network>
+[[noreturn]] void raise_too_late(const Network& net) {
+  if (const auto own = net::trouble_of(net))
+    raise<connection_failure>(*own);
+  raise_error(connect_error::timed_out);
+}
+
 // The result of a call that was given no token.
 template <class T>
 task<T> never_stopped(task<std::optional<T>> work) {

@@ -10,6 +10,11 @@
 // program that spawned a service that never ends does not return from it, and one that throws
 // while such a service runs ends with a panic, because nobody could stop it. Start those in
 // exec::with_scope, which stops them with the rest.
+//
+// A coroutine that was let go with vtr::start_detached is nobody's: `run` waits for it for a while
+// at most. What it refers to, the network and its executor too, must live as long as it does, so
+// spawn what uses the network. When one still sleeps at the end, a network that has `tell(line)`
+// says so.
 #pragma once
 
 #include <array>
@@ -18,6 +23,7 @@
 #include <exception>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vtr/core/panic.hpp>
@@ -89,9 +95,55 @@ left_running(const std::exception_ptr& failure) noexcept {
   vtr::panic(text);
 }
 
+// A network that does something of its own beside the program, as asking for its address: `run`
+// calls start() before the program, and leave() when the program and all that it spawned have
+// ended; has_left() is then soon true, whatever the other end of the cable does. What the
+// network does is no task that executor::spawn started, so those that are left are the program's.
+template <class Network>
+concept works_beside = requires(Network& net, const Network& looked_at) {
+  net.start();
+  { net.leave() } noexcept -> std::same_as<void>;
+  { looked_at.has_left() } noexcept -> std::same_as<bool>;
+};
+
+// How long after its program such a network's `run` returns at the latest, if the network has
+// left by then: a coroutine that nobody counts (vtr::start_detached) and that still sleeps goes on
+// in the next run, if there is one. Whoever is waited for is spawned.
+inline constexpr time::duration network_leaves_within = time::seconds(10);
+
+// Whether something of the program's is under way, beside `own_timers` timers. In a network that
+// works too the loop is never still, and only what was spawned is seen.
+template <class Network>
+bool program_busy(const exec::executor& loop, std::size_t own_timers = 0) noexcept {
+  if constexpr (works_beside<Network>)
+    return loop.stats().live_tasks != 0;
+  else
+    return still_busy(loop, own_timers);
+}
+
+// The network ends what it does itself.
+template <class Network>
+void leave(Network& net) noexcept {
+  if constexpr (works_beside<Network>) {
+    net.leave();
+    exec::event_loop(net.loop(), [&] { return net.has_left(); }, net);
+  }
+}
+
+// The network has left and has no timer any more: those that are set are of coroutines that nobody
+// waits for. That is well for one that only blinks a lamp, and nobody can tell it from others.
+template <class Network>
+void tell_of_sleepers(Network& net) noexcept {
+  if constexpr (requires { net.tell(std::string_view()); })
+    if (net.loop().armed_timers() != 0)
+      net.tell("net::run: a task that nobody waits for (vtr::start_detached) still sleeps; what it "
+               "uses, this network too, must live as long as it does");
+}
+
 } // namespace detail
 
-// Throws: what `launch` and its task throw.
+// Throws: what `launch` and its task throw, and what the network's own start throws, before
+// `launch` is called.
 template <network Network, std::invocable<Network&> Launch>
 auto run(Network& net, Launch&& launch) {
   using given = std::invoke_result_t<Launch&, Network&>;
@@ -100,6 +152,8 @@ auto run(Network& net, Launch&& launch) {
       "net::run: launch(net) returns a vtr::task");
   using result = typename detail::task_result<given>::type;
   exec::executor& loop = net.loop();
+  if constexpr (detail::works_beside<Network>)
+    net.start();
   std::optional<given> work;
   std::exception_ptr failure;
   try {
@@ -116,13 +170,29 @@ auto run(Network& net, Launch&& launch) {
     {
       io::cancel_source late;
       const exec::executor::deadline limit(loop, late, loop.now() + detail::leave_within);
-      exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+      exec::event_loop(
+          loop, [&] { return late.requested() || !detail::program_busy<Network>(loop, 1); }, net);
     }
-    if (detail::still_busy(loop))
+    if (detail::program_busy<Network>(loop))
       detail::left_running(failure);
+    detail::leave(net);
+    if constexpr (detail::works_beside<Network>)
+      detail::tell_of_sleepers(net);
     std::rethrow_exception(std::move(failure)); // NOLINT(performance-move-const-arg)
   }
-  exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
+  if constexpr (detail::works_beside<Network>) {
+    exec::event_loop(loop, [&] { return !detail::program_busy<Network>(loop); }, net);
+    const time::instant until = loop.now() + detail::network_leaves_within;
+    detail::leave(net);
+    {
+      io::cancel_source late;
+      const exec::executor::deadline limit(loop, late, until);
+      exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
+    }
+    detail::tell_of_sleepers(net);
+  } else {
+    exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
+  }
   if constexpr (!std::is_void_v<result>)
     return work->handle().promise().take();
 }
