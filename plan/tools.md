@@ -758,10 +758,11 @@ Done:
   has them) and says "not run" for each. `dns-failures` changed what a repeated lookup gives;
   its gate passed, and `iocp_layers_test` in `tests/windows/` failed at the merge. (The PC
   lead, 2026-12-24.)
-- [ ] **C66.** `check.py gate NAME` ends with "windows-clang: not run" when the registry
-  lists the component for Windows. The gate tests on linux-gcc, linux-clang and
-  linux-asan; one that passed whole hid that `json`, `nmea` and `wide` gave Windows
-  another answer for `__int128`. (From the math-defects self-review, 2026-12-24.)
+- [x] **C66.** `check.py gate NAME` ends with "not passed on windows-clang at this code"
+  and the command when the component has tests there (`gate_checks.windows_note`). The
+  gate tests on linux-gcc, linux-clang and linux-asan; one that passed whole hid that
+  `json`, `nmea` and `wide` gave Windows another answer for `__int128`. (From the
+  math-defects self-review, 2026-12-24; that it is true after a pass, N106.)
 - [x] **C62.** No step of a gate passes with nothing checked and no word of it. The
   release step of a Windows component read linux-gcc's manifest, which has none, and said
   ok: `check_release.py --only NAME` now finds a component that another preset has and
