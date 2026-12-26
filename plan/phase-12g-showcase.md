@@ -2190,13 +2190,23 @@ line), each part's absence still proven by a footprint gate.
                 loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
                 operation's end ...", `test_screenshots_dashboard`'s "an ended request's
                 acknowledgment is a tick ...".
-            - [ ] The console prints the acknowledgment as a line of its own ("I http ~
-                  #N acked at ..."), one more line per native-stack request, which roughly
-                  doubles the log's HTTP lines. The lead (2026-12-26): it stays in `/log`'s
-                  events, where the panel draws its tick, and on the display's ended line,
-                  but the console's text log leaves it out, as it leaves out quiet
-                  statuses. Test: hello_web_qemu's console holds no "acked at" line, and
-                  /log's events still carry it.
+            - [x] The console leaves the acknowledgment out: it is an aside
+                  (`operation::aside`, `log::site::aside`), which the console sink prints
+                  only with `console_options::asides` and text_grid's log sinks never
+                  draw; `/log`'s sink sets it, so the panel still draws its tick, and the
+                  zoned display still shows it on the ended line. The lead (2026-12-26):
+                  it stays in `/log`'s events and on the display, but the console's text
+                  log leaves it out, as it leaves out quiet statuses. Console lines per
+                  native-stack request: one fewer (none for the acknowledgment). hello_web
+                  +24 symbol bytes on kvm-x86_64 (console_sink::write +16), +28 on
+                  qemu-aarch64; hello_minimal and web_app_uefi +0 on both. Tests:
+                  hello_web_qemu's check_acked (the console holds no "acked at" line,
+                  `/log` carries one for a GET / made while it streams; one kvm-x86_64
+                  run, 22.9 s), log_operation_test's "an aside is a progress record the
+                  console prints only when asked for asides", text_grid_log_test's "an
+                  operation's aside draws no row ...", hello_web_events_twin's "the live
+                  log's sink writes an aside the console leaves out, and no status" and
+                  the input-tap case's `aside` check.
           - [x] A request's steps are quiet statuses (decision 0244 A2), its line's state
                 on the display, which the console and /log leave out (2026-12-26): a
                 streamed request says "streaming" from its start (a held stream's line no
@@ -2378,6 +2388,18 @@ line), each part's absence still proven by a footprint gate.
               console's lines pixel for pixel (hello_qemu_test's check_screen_shows), its
               status line a host's with no NTP and a row a fetch's 200. hello_web (and the
               Hyper-V image) keep the zoned display.
+          - [x] The console no longer drops lines in the test's burst (ten `/log` reads
+                back to back), which made every run fail on main at 9b93861d7 (the replay
+                against a screen that had the dropped lines): `log::queued_sink` lets a
+                record its console prints nothing for (a status, an aside) go without a
+                slot (`prints`), which took the burst's drops from 39 to 9, and
+                hello_web_events' option sets `console_records` to 128, at 115,200 baud
+                about 70 lines behind there. check_screen_shows now fails with "the
+                console dropped N records: the replay can't stand for the screen" after a
+                drop notice, before comparing cells. Tests: log_queued_test's "a record
+                the sending sink prints nothing for takes no slot ..." and its twin
+                without `prints`, the console's and the paced console's `prints` cases,
+                hello_web_events_qemu.
         - [x] The README's GIF and screenshots retaken (2026-12-25, at ed4384346, after
               j4 and j5's busy share; 0.4 s a frame, as 0.33 s made 1,011,442 bytes, over
               MAX_GIF_BYTES): event-log.gif 815,257 bytes, 56 frames. Read with
@@ -2398,22 +2420,33 @@ line), each part's absence still proven by a footprint gate.
               bytes on kvm-x86_64 (+636 on qemu-aarch64); hello_minimal, web_app_uefi and
               hello_web_events +0. Tests: hello_web_twin's "/metrics' display object
               carries the paint task's frames ...", hello_web_qemu's check_display.
-        - [ ] Retake the pictures on the live network after the j5 and j6 batch. The
-              2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
-              under its fetch, a body route's handler under its request, an HTTPS
-              connection's handshake and requests under it, each HTTP/3 connection a line
-              of its own in the Network zone with its handshake and requests under it,
-              an HTTP/3 request ending when its FIN went, the GIF's "in flight" count
+        - [x] The pictures retaken on the live network after the j5 and j6 batch
+              (2026-12-26, at 147c5752e, under the measurement lock, load 0.92 at the
+              start and 5.20 at the end; `screenshots.py --live-net`: pool.ntp.org
+              resolved to real pool servers, time.home.arpa to the LAN's time server, no
+              added delay): event-log.gif 893,242 bytes in 43 frames, opening on the
+              boot's timeline and ending with the QR code of the guest's own address under
+              QEMU's NAT, the dashboard open in a browser through the traffic (its
+              stream's row marked "you" in frames 12 to 19); dashboard.png with the page's
+              own rows marked "you". No shown path, on the display or the page, holds the
+              page's tag, and the page's log leaves out the console's asides ("acked at",
+              the boot's steps). The captions in SHOTS, docs/README.md and the showcase,
+              and the website's reader of the last frame (eight lanes, the QR corner),
+              follow. The 2026-12-25 batch changed what they would show: a fetch's DNS
+              lookup drawn under its fetch, a body route's handler under its request, an
+              HTTPS connection's handshake and requests under it, each HTTP/3 connection a
+              line of its own in the Network zone with its handshake and requests under
+              it, an HTTP/3 request ending when its FIN went, the GIF's "in flight" count
               taken from a frame drawn whole, and the browser panel's bars on free
               sub-rows with times kept across the uptime-to-UTC switch. The README's, the
-              showcase's and docs/README.md's captions are rewritten with the retake.
-              The 2026-12-26 observation batch changes them too: an HTTPS request's bar
-              ends when the TLS record holding its response's last byte is sent; a
-              request's line on the native stack gains ", acked at T" and its lane a tick
-              at the client's acknowledgment (the display and the browser panel); a
-              streamed request's line says "streaming" and a posted item's "reading body"
-              while they last; and the server panel's /metrics table gains a "display" row
-              (the paint task's frames, longest and mean frame).
+              showcase's and docs/README.md's captions are rewritten with the retake. The
+              2026-12-26 observation batch changes them too: an HTTPS request's bar ends
+              when the TLS record holding its response's last byte is sent; a request's
+              line on the native stack gains ", acked at T" and its lane a tick at the
+              client's acknowledgment (the display and the browser panel); a streamed
+              request's line says "streaming" and a posted item's "reading body" while
+              they last; and the server panel's /metrics table gains a "display" row (the
+              paint task's frames, longest and mean frame).
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
           `/waterfall.js`, 3,551 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
@@ -2468,12 +2501,103 @@ line), each part's absence still proven by a footprint gate.
             display's busy share is the time outside the run loop's idle waits ...",
             canvas_zoned_test's "the status bar shows the busy share ...",
             hello_web_qemu's ZONED_COUNTS (screen_text's new `read_counts`).
-      - [ ] The causal chain: a start's parent is in its console and `/log` line ("(in
-            #N)"), but neither the display nor the dashboard's operations panel draws it,
-            nor highlights a selected request's chain.
-      - [ ] The QR code for `http://vtr.local`, a visitor's own request highlighted, boot
-            as the first screen's timeline, and what a live operation waits on: not
-            started (each needs drawing and state the sink lacks; the QR code an encoder).
+      - [x] The causal chain: with `zoned_config::chain` (hello-web's `display_look`) the
+            display marks the newest request's chain, the newest start in a served lane
+            not under another request, the operations it runs under and those under it,
+            by the records' parent ids, each a strip of its lane's colour at its row's
+            left edge. The dashboard's zones (`zones.js`, from `waterfall.js`) mark the
+            same chain from the "(in #N)" parents `/log`'s lines name, for the row pointed
+            at or clicked. Bytes, hello_web against the chain's merge base: in_chain +585
+            / +460 and draw_row +528 / +388 (kvm-x86_64 / qemu-aarch64); hello_minimal and
+            web_app_uefi +0 on both. Tests: canvas_chain_test (5 cases),
+            test_screenshots_dashboard's "a row pointed at or clicked marks its chain by
+            the parents the lines name", hello_web_qemu's check_chain (of the Web zone's
+            requests the newest alone is marked, a tie of starts in one millisecond
+            taken as one), screen_text's `chain`.
+      - [x] The QR code: `libraries/formats/qr` encodes ISO/IEC 18004 byte mode at every
+            level and version, its mask chosen by the penalty rules, at run time and in
+            a constant expression (its README). With `zoned_config::scan_code`
+            (hello-web's `display_look`), the display draws a version 2-M code of
+            `http://` and the leased IPv4 address in the waterfall's right corner, encoded
+            again when the lease changes and blank without one, captioned with the name
+            mDNS answers for now (`vtr.local`, or `vtr-2.local` once renamed). The
+            console's display line ends `, code 160`. The address, not the mDNS name:
+            a phone's browser that resolves no `.local` still opens it. Bytes, hello_web
+            against the merge base (qr's encoder, the corner and item 1's +24/+28
+            included): kvm-x86_64 symbols +21,341, qemu-aarch64 +16,444; hello_minimal
+            and web_app_uefi +0 on both. Tests: canvas_scan_test (5 cases);
+            hello_web_qemu's check_scan_code, which reads the code back from the
+            screendump (screen_text's `read_code`, a decoder of versions 1 and 2) and
+            compares it with the status bar's address, and the caption with the name;
+            test_screen_text's ScanCodeReadTest, over a symbol libzbar also decodes.
+        - [ ] The sink's code members (a `scan_symbol` of 82 bytes, the caption's 48 and
+              three flags) are in every `zoned_sink`, with `scan_code` or without:
+              strict pay-for-use would make the code a template argument or a part the
+              host gives. Only hello_web builds the sink today, and it selects the code.
+        - [ ] A version 2 symbol's encoder still links `draw_version` (446 bytes on
+              kvm-x86_64), which no version below 7 calls: `if constexpr` on the bound
+              would drop it.
+        - [ ] An image with an IPv6 address and no IPv4 lease leaves the corner blank:
+              the code holds IPv4 alone (`http://[...]` for SLAAC's address would need
+              version 3 or 4).
+      - [x] A visitor's own request highlighted: the dashboard tags itself (seven base-36
+            characters from `crypto.getRandomValues`) and adds `?you=` to every request it
+            makes, `/log`'s included; the routes ignore the query, so no answer changes.
+            `zones.js` says "you" on the rows that carry the page's tag, and the display
+            does the same from the records alone (`zoned_config::visitor_key`,
+            `visitor_stream`): the visitor is the tag of the newest stream request in a
+            served lane, so two pages behind one address are told apart. Bytes, hello_web
+            over the chain's commit: +1,458 / +1,752 (kvm-x86_64 / qemu-aarch64);
+            hello_minimal and web_app_uefi +0. Tests: canvas_visitor_test (4 cases),
+            test_screenshots_dashboard's "the page tags its requests and its zones mark
+            its own rows you", hello_web_twin's tag case, hello_web_qemu's check_visitor
+            (a tagged stream and GET /metrics the visitor's, an untagged one from the same
+            address not).
+      - [x] Boot as the first screen's timeline: with web::zoned_display the UEFI host
+            records the boot's steps as `cat::boot` asides (`log::logger::aside_at`), each
+            at the instant it happened: the platform ready with its memory (at the
+            platform's own "boot:" total, `host_boot.hpp`), the NIC up (when its bring-up
+            returned), the listeners (when the drain starts), the first address, and with
+            web::ntp the clock synchronized (at NTP's first adjustment). `/log` and the
+            display show them, the console none (it printed those steps itself); one
+            record each per boot, none per request. hello-web's BOOT lane is in the Web
+            zone, so the first screen is the timeline until requests push it out; the
+            dashboard's panels have the lane too. Bytes, hello_web against the merge base
+            with items 1 to 6: kvm-x86_64 symbols +27,335 (+2,992 over the stage before
+            this item and log.js's; `push<at_stamp>` +646), qemu-aarch64 +22,080 (+2,700);
+            hello_minimal and web_app_uefi +0 on both. Tests: log_operation_test's "an
+            aside event carries the instant it is given ...", test_screenshots_dashboard's
+            "a boot step is a row of the web zone ...", hello_web_qemu's check_boot_screen
+            (the first screen's BOOT rows in order) and check_boot_log (`/log`'s boot
+            lines in order, the platform's and the NIC's at the instants the console
+            printed, the clock's within 10 ms of NTP's adjustment line, none on the
+            console), on kvm-x86_64 and qemu-aarch64.
+        - [ ] The address's and the clock's steps are each recorded once by a flag
+              (`boot_seen`); no test renews the lease or loses it before the first
+              address, so a second record would pass unseen.
+        - [ ] A Hyper-V machine (machine_clock other than the platform's clock) records
+              no "platform ready" step: its stage counters are not on the stack's clock.
+        - [ ] On qemu-aarch64's 800x600 screen the Web zone holds five rows and the
+              start column is cut, so the first screen shows the newest steps without
+              their times.
+      - [ ] What a live operation waits on ("timer, 180 ms left"): not built. The waits
+            the event log already sees say it now: "reading body" and "streaming" for a
+            request, "sending N" for a held response, a pending NTP query. The waits a
+            reader would want named (a TCP send window, a DNS answer, an HTTP/2 or HTTP/3
+            stream's flow-control credit, a TLS record) are inside `tcp`, `dns`, `http`
+            and `tls`, whose waiting points do not report to the event log; naming them
+            needs a hook in each, behind the same static knob, which is work in those
+            libraries.
+      - [ ] `hello_web_trace_names_size` fails on kvm-x86_64: hello_web's name table is
+            80,000 bytes against its 65,536 (main at 966ebfad3091: 79,267; this batch
+            +733, 27 functions). Main's first-parent history first passed the budget at
+            3b0f5d9d6 (the web::h3 merge): 61,108 to 72,062 bytes, 2,038 to 2,443
+            functions and 19 to 25 types (rows +4,908, restarts +288, names +5,974; QUIC
+            and HTTP/3's own functions). Bytes per function stay about 30 (48,777 for
+            1,584 at 0bd7bba34, 30.6 now), so no commit jumped out of line with the code
+            it added. 40 names keep a return type (6,356 bytes) and local entities carry
+            their enclosing function's whole parameter list. The budget is left as it
+            is; the lead is to make it per function.
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:
@@ -2509,8 +2633,23 @@ line), each part's absence still proven by a footprint gate.
             without its style, is 1,483 bytes (from 3,523), and dashboard.js draws its
             charts from the sheet's properties. hello.cpp holds only the two names it
             uses. hello_minimal +0 (kvm-x86_64, qemu-aarch64).
-        - [ ] log.js colours the live log's lines with its own ANSI palette, not the
-              theme's properties.
+        - [x] log.js colours the live log's lines from `/theme.css`'s properties, part by
+              part: the time text-faint, the level's letter and a warning's or error's
+              message in the level's status colour, the category in its lane's (soft text
+              for one with no lane), an operation's mark in its end's. log.js is 2,138
+              bytes. Tests: test_screenshots_dashboard's "the log colours each part of a
+              line from the theme's properties", hello_web_twin's style sheet case (each
+              property log.js reads).
+        - [x] Eight lanes (BOOT the eighth), as `theme::distinct({.least_apart = 0.03})`:
+              the lightness staggered, and the lanes' least difference asserted at 0.03 in
+              Oklab under normal, protan, deutan and tritan vision, light and dark.
+              With `categories()` it was asserted at 0.02 to normal vision alone; the
+              rest were remarks: 0.0273 (light, lanes 1 and 5, protan) at 7 lanes, 0.0249
+              (light, lanes 0 and 7, deutan) at 8. Text stays at 4.5:1 on its surface and
+              the bars at 3:1 (`for_marks`).
+          - [ ] The lanes against the status colours stay remarks under protan vision:
+                0.0200 (light, lane 1 and info) and 0.0211 (dark, lane 3 and info),
+                below 0.05; `clear_of` at 0.03 or 0.04 does not compile.
         - [ ] The theme as an example in color's (or theme's) USAGE.md: those components
               are the Windows PC's; hello-web's colors.cpp is the example to take.
       - [x] (j6a) A theming library, libraries/media/theme (`vtr::theme`, on `color`

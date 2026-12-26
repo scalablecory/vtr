@@ -324,3 +324,28 @@ TEST_CASE("log paced: through a text_target, a moved sink renders into its own w
   using shared = log::paced_console<uart_port, exec::executor, false, log::text_target>;
   CHECK_EQ(sent_by_moved<shared>(), std::string(hello_line));
 }
+
+TEST_CASE("log paced: it prints nothing for a status or an aside, as its console, and a "
+          "line for the rest") {
+  manual_clock clock;
+  using rec_logger = log::logger<log::config, log::sinks<log::recording_sink<8>>>;
+  rec_logger records{time::clock_ref(clock),
+                     log::sinks<log::recording_sink<8>>(log::recording_sink<8>{})};
+  auto request = records.start<log::cat::http, "GET /">();
+  request.status<"streaming">();
+  request.aside<"acked at {t}">(time::milliseconds(5));
+  request.done<"200">();
+  records.drain_some(8);
+  const auto& seen = records.sinks().get<0>();
+  REQUIRE(seen.size() == 4);
+  fixture f;
+  CHECK(f.sink().prints(seen[0]));
+  CHECK(!f.sink().prints(seen[1]));
+  CHECK(!f.sink().prints(seen[2]));
+  CHECK(f.sink().prints(seen[3]));
+  exec::executor ex{time::clock_ref(clock)};
+  uart_model uart{&clock};
+  const paced feed(uart_port{&uart}, ex, {.colors = false, .asides = true});
+  CHECK(feed.prints(seen[2]));
+  CHECK(!feed.prints(seen[1]));
+}

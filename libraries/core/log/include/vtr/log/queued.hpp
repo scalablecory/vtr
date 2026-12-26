@@ -10,7 +10,8 @@
 // sink fell behind" (a `log` warning) goes out through the sending sink where the gap is,
 // before the first record queued after it, or, when no record came after the gap, once the
 // queue is empty. Nothing waits for room: a record that does not fit is dropped for this
-// sink only.
+// sink only. A record the sending sink prints nothing for (its `prints`: a console's status
+// or aside) is not queued at all, so it takes no slot and is no drop.
 //
 // The queue's records are the owner's (`slots`, which must outlive the sink; a record is
 // 192 bytes): a host takes them from its page heap with the sink. With none (the heap had
@@ -40,7 +41,8 @@ namespace vtr::log {
 // How long the sink waits after a send threw before it sends the next record.
 inline constexpr time::duration queued_failure_pause = time::milliseconds(100);
 
-// The notice of the records a queued sink dropped (the header comment).
+// The notice of the records a queued sink dropped (the header comment);
+// examples/hello-web/tests/serial_stall_qemu_test.py matches it: change both.
 inline constexpr const site& queued_drop_site =
     site_of<level::warning, cat::log, "dropped {records} records: this sink fell behind">;
 
@@ -55,8 +57,15 @@ public:
   queued_sink(queued_sink&&) noexcept = default;
   queued_sink& operator=(queued_sink&&) = delete;
 
-  // The drain's: queues a copy of `rec`, or drops it when the queue is full.
+  // The drain's: queues a copy of `rec`, or drops it when the queue is full. A record the
+  // sending sink says it prints nothing for (its `prints`, where it has one: a console's
+  // status or aside) is let go here, so it takes no slot and is no drop.
   void write(const record& rec) noexcept {
+    if constexpr (requires(const Sink& s) {
+                    { s.prints(rec) } -> std::same_as<bool>;
+                  })
+      if (!sink_.prints(rec))
+        return;
     if (count_ == slots_.size()) {
       ++dropped_;
       return;

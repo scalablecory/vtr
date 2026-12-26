@@ -4,6 +4,20 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Added: `logger::aside_at`, an event that is an aside, stamped with the instant given
+  rather than now, for a step taken before the logger could record it; and the category
+  `cat::boot`, a host's steps from power-on to serving.
+  Usage guide unchanged: its examples log as they happen; a record stamped in the past is
+  for a host's boot timeline, which the web host's README shows.
+
+- Changed: `queued_sink::write` lets a record go without a slot when its sending sink
+  says it prints nothing for it (`prints`, where the sink has one), so a status or an
+  aside no longer fills a console's queue and makes it drop lines in a burst.
+  `console_sink::prints` and `paced_console::prints` say it: not for a status, nor for an
+  aside without `console_options::asides`.
+  Usage guide unchanged: what a queued console prints is the same; only the records it
+  never printed no longer take its slots.
+
 - Operations (decision 0244): `logger::start` returns an `operation` token
   (`vtr/log/operation.hpp`) whose `progress`, `done`, `failed` and `cancel` write records
   of a new `kind` carrying the operation's id, its parent's and its start's instant; a
@@ -21,6 +35,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   operation's state now, its site marked `site::quiet`; the console sink leaves it out.
   `site_of` takes the mark as a fifth parameter (default false).
 - Usage guide updated: the watering example's valve states "flowing" with `status`.
+- `operation::aside`: a progress record marked `site::aside`, which the console sink
+  prints only when `console_options::asides` is set (the web host's live log sets it, so
+  `/log` keeps a request's "acked at" and the console leaves it out). `site_of` takes the
+  mark as a sixth parameter (default false); a site is never both quiet and an aside.
+- Usage guide unchanged: none of its examples has a step for a feed alone.
 
 - `queued_sink` (`vtr/log/queued.hpp`): a sending sink behind a queue of its own, which
   the drain fills at once, so that a slow one (the paced console) falls behind alone. It

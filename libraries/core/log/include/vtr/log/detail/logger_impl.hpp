@@ -35,6 +35,8 @@ void logger<Config, Sinks>::push(const site& where, const Stamp& stamp, const A&
     slot->at = stamp.at;
     slot->op = stamp.id;
     slot->values[record::link_slot].link = {stamp.started.ns, stamp.parent};
+  } else if constexpr (std::same_as<Stamp, at_stamp>) {
+    slot->at = stamp.at;
   } else {
     slot->at = clock_.now();
   }

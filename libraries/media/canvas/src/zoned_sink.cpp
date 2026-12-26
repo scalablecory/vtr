@@ -2,6 +2,7 @@
 // warning, and the counts. Drawing is in zoned_draw.cpp.
 #include <algorithm>
 #include <cstring>
+#include <string_view>
 #include <vtr/canvas/zoned_sink.hpp>
 #include <vtr/log/text.hpp>
 
@@ -83,7 +84,34 @@ bool zoned_config::valid() const noexcept {
   for (const zone_spec& zone : zones)
     if (zone.weight == 0)
       return false;
+  if (scan_code && lanes.size() < scan_code_lanes)
+    return false;
   return !zones.front().beside;
+}
+
+void zoned_sink::scan_code(const scan_symbol* code, std::string_view caption) noexcept {
+  if (!config_.scan_code)
+    return;
+  char kept[code_caption_bytes];
+  const std::uint8_t used = keep(kept, caption);
+  bool same = (code != nullptr) == has_code_ && used == code_caption_used_ &&
+              std::memcmp(kept, code_caption_, used) == 0;
+  if (same && code != nullptr) {
+    same = code->size() == code_.size();
+    for (int y = 0; same && y < code_.size(); ++y)
+      for (int x = 0; same && x < code_.size(); ++x)
+        same = code->dark(x, y) == code_.dark(x, y);
+  }
+  if (same) // asked again each second: nothing to draw
+    return;
+  has_code_ = code != nullptr;
+  if (has_code_)
+    code_ = *code;
+  std::memcpy(code_caption_, kept, used);
+  code_caption_used_ = used;
+  code_dirty_ = true;
+  changed_ = true;
+  wake();
 }
 
 zoned_sink::zoned_sink(surface canvas, text_grid::framebuffer_view screen,
@@ -101,14 +129,79 @@ int zoned_sink::lane_of(std::uint16_t category) const noexcept {
   return -1;
 }
 
-zoned_sink::line* zoned_sink::find(std::uint32_t id) noexcept {
+const zoned_sink::line* zoned_sink::find(std::uint32_t id) const noexcept {
   if (id == 0)
     return nullptr;
   for (std::size_t z = 0; z < config_.zones.size(); ++z)
-    for (line& entry : zones_[z].lines)
+    for (const line& entry : zones_[z].lines)
       if (entry.order != 0 && entry.id == id && entry.state != line_state::event)
         return &entry;
   return nullptr;
+}
+
+zoned_sink::line* zoned_sink::find(std::uint32_t id) noexcept {
+  // The same search; the line is this sink's own, so it may be changed.
+  return const_cast<line*>(static_cast<const zoned_sink*>(this)->find(id));
+}
+
+bool zoned_sink::in_chain(const line& entry) const noexcept {
+  if (chain_root_ == 0 || entry.id == 0) // no root without zoned_config::chain (begin)
+    return false;
+  if (entry.id == chain_root_)
+    return true;
+  // Under it: a parent of the entry, within chain_depth, is the root.
+  std::uint32_t up = entry.parent;
+  for (int step = 0; step < chain_depth && up != 0; ++step) {
+    if (up == chain_root_)
+      return true;
+    const line* parent = find(up);
+    up = parent != nullptr ? parent->parent : 0;
+  }
+  // Above it: the entry is a parent of the root, within chain_depth.
+  const line* root = find(chain_root_);
+  up = root != nullptr ? root->parent : 0;
+  for (int step = 0; step < chain_depth && up != 0; ++step) {
+    if (up == entry.id)
+      return true;
+    const line* parent = find(up);
+    up = parent != nullptr ? parent->parent : 0;
+  }
+  return false;
+}
+
+namespace {
+// The tag after `key` in `label`: up to a space, `&` or the end.
+std::string_view tag_after(std::string_view label, std::string_view key) noexcept {
+  const std::size_t at = label.find(key);
+  if (at == std::string_view::npos)
+    return {};
+  const std::string_view rest = label.substr(at + key.size());
+  return rest.substr(0, rest.find_first_of(" &"));
+}
+} // namespace
+
+void zoned_sink::take_visitor(std::string_view label) noexcept {
+  if (label.find(config_.visitor_stream) == std::string_view::npos)
+    return;
+  const std::string_view tag = tag_after(label, config_.visitor_key);
+  if (tag.empty() || tag.size() > sizeof visitor_)
+    return;
+  std::memcpy(visitor_, tag.data(), tag.size());
+  visitor_used_ = static_cast<std::uint8_t>(tag.size());
+}
+
+bool zoned_sink::visitors(const line& entry) const noexcept {
+  if (visitor_used_ == 0)
+    return false;
+  // Each place the key is in the label, until one holds the whole tag.
+  std::string_view label{entry.label, entry.label_used};
+  for (std::size_t at = label.find(config_.visitor_key); at != std::string_view::npos;
+       at = label.find(config_.visitor_key)) {
+    label.remove_prefix(at + config_.visitor_key.size());
+    if (label.substr(0, label.find_first_of(" &")) == std::string_view(visitor_, visitor_used_))
+      return true;
+  }
+  return false;
 }
 
 zoned_sink::bar* zoned_sink::find_bar(std::size_t lane, std::uint32_t id) noexcept {
@@ -174,6 +267,7 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
   }
   *entry = line{};
   entry->id = id;
+  entry->parent = live ? rec.parent() : 0;
   entry->order = ++lines_made_;
   entry->started = rec.at;
   entry->ended = rec.at;
@@ -185,6 +279,15 @@ void zoned_sink::begin(const log::record& rec, std::size_t lane, line_state stat
   entry->start_used = static_cast<std::uint8_t>(at.text().size());
   if (live)
     ++live_;
+  // The chain's root: a request (a served lane's start) whose parent is no request, so a
+  // fetch a request starts is in its chain and does not take its place.
+  if (config_.chain && live && config_.lanes[lane].served) {
+    const line* parent = find(entry->parent);
+    if (parent == nullptr || !config_.lanes[parent->lane].served)
+      chain_root_ = id;
+  }
+  if (!config_.visitor_key.empty() && live && config_.lanes[lane].served)
+    take_visitor({entry->label, entry->label_used});
 }
 
 void zoned_sink::end(const log::record& rec, line_state state) noexcept {
@@ -306,6 +409,8 @@ zoned_sink::row_view zoned_sink::shown(std::size_t zone, std::size_t row) const 
   return {.id = entry.id,
           .state = entry.state,
           .pinned = z.pinned[row],
+          .chain = z.chain[row],
+          .you = z.you[row],
           .start = {entry.start, entry.start_used},
           .category = config_.lanes[entry.lane].name,
           .label = {entry.label, entry.label_used},

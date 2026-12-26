@@ -44,9 +44,14 @@ EMPTY = {'/ntp': {'time': {}, 'system': {}, 'sources': []},
          '/metrics': {'uptime_s': 3.5}}
 # The operations panel's colours, the theme's property names (colors.cpp's css_sheet): each
 # lane's own, so a test can tell which lane a pixel is drawn in.
-LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000']
+LANE_INK = ['#ff0000', '#ffff00', '#00ff00', '#00ffff', '#0000ff', '#ff00ff', '#ff8000',
+            '#8000ff']
+# The log's own (log.js): the time, the levels' and the operations' marks.
+LOG_INK = {'text-faint': '#555555', 'info-text': '#0000aa', 'warning-text': '#aaaa00',
+           'danger-text': '#aa0000', 'success-text': '#00aa00'}
 THEME = (':root{color-scheme:light dark;--track:#202020;--text:#ffffff;--text-soft:#888888;'
          + ''.join('--lane-%d:%s;' % (n, ink) for n, ink in enumerate(LANE_INK))
+         + ''.join('--%s:%s;' % role for role in LOG_INK.items())
          + '}\n').encode()
 # /log's lines as the console writes them (vtr/log/console.hpp): an HTTP request still
 # live, a DNS lookup it started that ended in 14 ms, an NTP query that failed, an event.
@@ -80,17 +85,20 @@ class Image:
                       '/metrics.js': (APP / 'metrics.js').read_bytes(),
                       '/log.js': (APP / 'log.js').read_bytes(),
                       '/waterfall.js': (APP / 'waterfall.js').read_bytes(),
+                      '/zones.js': (APP / 'zones.js').read_bytes(),
                       # The image's is the theme's (colors.cpp, made when it compiles); the
                       # page's panels fill without it, the operations' colours from THEME.
                       '/theme.css': THEME}
         self.files.update(files or {})
         self.requests, self.log, self.stop = 0, queue.Queue(), threading.Event()
+        self.targets = []  # each request's target, its query included, in arrival order
         # /log ends a second after its lines are sent. Until then the page is as if the log
         # had filled, so /stability is answered only once the browser asks for /log again:
         # it has marked the panel stale by then.
         self.log_ends = False
         self.log_ended = False
         self.reconnected = threading.Event()
+        self.stream_delay = 0  # seconds before /log's head: a stream slow to open
         for line in lines:
             self.log.put(line)
         image = self
@@ -109,13 +117,16 @@ class Image:
                 self.wfile.write(body)
 
             def do_GET(self):
-                if self.path == '/log':
+                # Routed without the query, as web::router routes; the targets kept.
+                path = self.path.split('?')[0]
+                image.targets.append(self.path)
+                if path == '/log':
                     return image.stream(self)
-                if self.path in image.files:
-                    kind = 'text/html' if self.path == '/' else \
-                        'text/css' if self.path.endswith('.css') else 'text/javascript'
-                    return self.send(200, kind, image.files[self.path])
-                if self.path == '/metrics' and '/metrics' not in image.routes:
+                if path in image.files:
+                    kind = 'text/html' if path == '/' else \
+                        'text/css' if path.endswith('.css') else 'text/javascript'
+                    return self.send(200, kind, image.files[path])
+                if path == '/metrics' and '/metrics' not in image.routes:
                     body = {'uptime_s': 93784.2,
                             'http': {'active_now': 1, 'requests': image.requests},
                             'requests': {'http1': {'2xx': image.requests, '4xx': 0}},
@@ -124,10 +135,10 @@ class Image:
                                                   'buffers': 4, 'leased': 1,
                                                   'bytes': 65536, 'failures': 0}],
                                        'pools_unlisted': 0}}
-                elif self.path in image.routes:
-                    if image.log_ends and self.path == '/stability':
+                elif path in image.routes:
+                    if image.log_ends and path == '/stability':
                         image.reconnected.wait(60)
-                    body = image.routes[self.path]
+                    body = image.routes[path]
                 else:
                     return self.send(404, 'text/plain', b'not found\n')
                 if isinstance(body, int):
@@ -146,6 +157,7 @@ class Image:
             self.stop.wait()
             handler.close_connection = True
             return
+        self.stop.wait(self.stream_delay)
         handler.send_response(200)
         handler.send_header('Content-Type', 'text/event-stream')
         handler.end_headers()
@@ -306,6 +318,188 @@ class DashboardTest(unittest.TestCase):
                 page.wait_until("({operations: [0, 1, 2].map(z => document.getElementById("
                                 "'z' + z).textContent).join().includes('%s')})" % until, 10)
                 return page.evaluate(expression)
+
+    def test_a_row_pointed_at_or_clicked_marks_its_chain_by_the_parents_the_lines_name(self):
+        # A connection (#40) with a handshake (#44) and two requests (#41, #43) on it; #41
+        # started a lookup (#42), which started a connect (#45), which carries a fetch (#46,
+        # in the Web zone, so above its parent's zone: found on a second pass). Pointing at
+        # #41 marks it, its connection and the three below it, each with its own lane's
+        # colour, and not the handshake or the other request; leaving the zone clears them;
+        # a click keeps the mark after the pointer leaves, and a second click lets it go.
+        lines = ('info +3.000 I net  > #40 client 10.0.0.4',
+                 'info +3.001 I tls  > #44 handshake (in #40)',
+                 'info +3.002 I http > #41 GET /a (in #40)',
+                 'info +3.003 I dns  > #42 lookup up.test (in #41)',
+                 'info +3.004 I net  > #45 connect up.test (in #42)',
+                 'info +3.005 I http > #46 GET up.test/ (in #45)',
+                 'info +3.010 I http > #43 GET /b (in #40)')
+        marked = ("[...document.querySelectorAll('.zones span')].filter(s => s.style.boxShadow)"
+                  ".map(s => [+s.dataset.id, getComputedStyle(s).boxShadow.split(')')[0]"
+                  " + ')'])")
+        row = "document.querySelector('.zones span[data-id=\"41\"]')"
+        zone = "document.getElementById('z0')"
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({operations: document.getElementById('z0').textContent"
+                                ".includes('GET /b')})", 10)
+                self.assertEqual(page.evaluate(marked), [])
+                page.evaluate(row + ".dispatchEvent(new MouseEvent('mouseover', "
+                              "{bubbles: true}))")
+                page.wait_until("({marked: %s.length > 0})" % marked, 5, pause=0.1)
+                hovered = sorted(page.evaluate(marked))
+                page.evaluate(zone + ".dispatchEvent(new MouseEvent('mouseleave'))")
+                page.wait_until("({cleared: %s.length == 0})" % marked, 5, pause=0.1)
+                page.evaluate(row + ".click()")
+                page.evaluate(zone + ".dispatchEvent(new MouseEvent('mouseleave'))")
+                page.wait_until("({marked: %s.length > 0})" % marked, 5, pause=0.1)
+                kept = sorted(page.evaluate(marked))
+                page.evaluate(row + ".click()")
+                page.wait_until("({cleared: %s.length == 0})" % marked, 5, pause=0.1)
+        http, dns, net = 'rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(255, 0, 255)'
+        self.assertEqual(hovered, [[40, net], [41, http], [42, dns], [45, net], [46, http]])
+        self.assertEqual(kept, hovered)
+
+    def test_the_log_colours_each_part_of_a_line_from_the_themes_properties(self):
+        # Lines as /log sends them, the console's SGR codes in them (vtr/log/console.hpp):
+        # an info start, a warning's failure, an error, a cancelled end and a done one, and a
+        # line of no category the page knows. Each span's colour is the property's, never the
+        # SGR palette's.
+        sgr = lambda code, text: '\x1b[%dm%s\x1b[0m' % (code, text)
+        lines = ('info ' + '+3.000 ' + sgr(37, 'I') + ' ' + sgr(36, 'dns') + '  ' +
+                 sgr(97, '>') + ' #4 lookup a.test',
+                 'warning +3.010 ' + sgr(93, 'W') + ' ' + sgr(94, 'ntp') + '  ' + sgr(91, 'x') +
+                 ' #5 (20 ms) ' + sgr(93, 'no reply'),
+                 'err +3.020 ' + sgr(91, 'E') + ' ' + sgr(37, 'http') + ' ' +
+                 sgr(91, 'GET /fail threw: 500'),
+                 'info +3.030 ' + sgr(37, 'I') + ' ' + sgr(96, 'mdns') + ' ' + sgr(93, '<') +
+                 ' #6 (2 s) cancelled',
+                 'info +3.040 ' + sgr(37, 'I') + ' ' + sgr(36, 'dns') + '  ' + sgr(92, '<') +
+                 ' #4 (40 ms) a.test → 10.0.0.9',
+                 'info +3.050 ' + sgr(37, 'I') + ' ' + sgr(95, 'shop') + ' order 7')
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({log: document.getElementById('l').textContent"
+                                ".includes('order 7')})", 10)
+                spans = page.evaluate(
+                    "[...document.querySelectorAll('#l div')].slice(-6).map(d => [...d.children]"
+                    ".filter(s => s.textContent.trim()).map(s => [s.textContent.trim(), "
+                    "getComputedStyle(s).color]))")
+        rgb = lambda ink: 'rgb(%d, %d, %d)' % tuple(int(ink[n:n + 2], 16) for n in (1, 3, 5))
+        faint, text = rgb(LOG_INK['text-faint']), 'rgb(255, 255, 255)'
+        warn, danger = rgb(LOG_INK['warning-text']), rgb(LOG_INK['danger-text'])
+        dns, ntp, http, mdns = (rgb(LANE_INK[n]) for n in (2, 6, 0, 4))
+        self.assertEqual(spans[0][:4], [['+3.000', faint], ['I', text], ['dns', dns],
+                                        ['>', text]])
+        self.assertEqual(spans[1][:4], [['+3.010', faint], ['W', warn], ['ntp', ntp],
+                                        ['x', danger]])
+        self.assertEqual(spans[1][-1], ['no reply', warn])  # a warning's message
+        self.assertEqual(spans[2][1:], [['E', danger], ['http', http],
+                                        ['GET /fail threw: 500', danger]])
+        self.assertEqual(spans[3][2:4], [['mdns', mdns], ['<', warn]])  # cancelled
+        self.assertEqual(spans[4][3], ['<', rgb(LOG_INK['success-text'])])  # done
+        # An info's message has no colour of its own: the page's text (the stand-in's theme
+        # gives the body none, so black).
+        self.assertEqual(spans[4][-1][1], 'rgb(0, 0, 0)')
+        self.assertEqual(spans[5][2], ['shop', 'rgb(136, 136, 136)'])  # no lane: text-soft
+
+    def test_the_displays_asides_are_drawn_and_the_log_leaves_them_out_as_the_console(self):
+        # A host's boot step as /log sends it (an aside event of cat::boot), beside a DNS one
+        # whose lane is another zone's, and a request's acknowledgment (an aside progress
+        # after its end): the zones and the waterfall draw them, the text log has no line
+        # for either; another progress, and the request's own lines, are lines.
+        lines = ('info +1.192 I boot platform ready, 208 MiB of memory in 9 regions',
+                 'info +1.300 I dns  > #4 lookup a.test',
+                 'info +3.000 I http > #41 GET / HTTP/1.1',
+                 'info +3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
+                 'info +3.090 I http ~ #41 acked at 90.000 ms',
+                 'info +3.095 I dns  ~ #4 acked at upstream',
+                 'info +3.100 I mdns vtr.local announced')
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({log: document.getElementById('l').textContent"
+                                ".includes('announced')})", 10)
+                web = page.evaluate("document.getElementById('z0').textContent")
+                log = page.evaluate("[...document.querySelectorAll('#l div')]"
+                                    ".map(d => d.textContent)")
+                ticks = page.evaluate("bars[0].filter(b => b.tick).map(b => b.s)")
+        self.assertIn('• BOOT platform ready, 208 MiB', web)  # the row cut at 800 px
+        self.assertEqual(ticks, [3.09])
+        self.assertTrue(log == ['+1.300 I dns  > #4 lookup a.test',
+                                '+3.000 I http > #41 GET / HTTP/1.1',
+                                '+3.002 I http < #41 (2 ms) 10.0.0.4 GET / HTTP/1.1 200',
+                                '+3.095 I dns  ~ #4 acked at upstream',
+                                '+3.100 I mdns vtr.local announced'], log)
+
+    def test_the_page_tags_its_requests_and_its_zones_mark_its_own_rows_you(self):
+        # Every request the page's script makes carries the page's tag, /log's and each fetch's;
+        # of four lines from one address, the two with that tag say "you" at their label's
+        # end and those with another page's tag, or one that starts with it, do not.
+        image = Image(lines=())
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({tag: typeof you == 'string' && you.length == 7})", 10)
+                tag = page.evaluate('you')
+                for n, query in enumerate(('?you=' + tag, '?a=1&you=' + tag, '?you=zz00zz0',
+                                           '?you=' + tag + 'x')):
+                    image.log.put('info +3.%03d I http > #%d 10.0.0.4 GET /metrics%s HTTP/1.1'
+                                  % (n, 50 + n, query))
+                image.log.put('info +3.009 I mdns fetch /x?you=' + tag +
+                              '&you=zz00zz0&b=2&you=k done')
+                page.wait_until("({rows: document.getElementById('z0').textContent"
+                                ".split('\\n').length == 5 && document.getElementById('l')"
+                                ".textContent.includes('done')})", 10)
+                rows = page.evaluate("document.getElementById('z0').textContent")
+                log = page.evaluate("[...document.querySelectorAll('#l div')]"
+                                    ".map(d => d.textContent)")
+        # A live row ends in its label, the state's "…" and the time so far ("0.1 s").
+        rows = [row.split() for row in rows.split('\n')[1:]]
+        self.assertEqual([row[-4] == 'you' for row in rows], [True, True, False, False], rows)
+        # No path shown holds a tag, this page's or another's: the rows and the log's lines
+        # read as the paths were asked for.
+        self.assertEqual([row[4] for row in rows], ['/metrics', '/metrics?a=1', '/metrics',
+                                                    '/metrics'], rows)
+        self.assertTrue(log[-5:] == ['+3.000 I http > #50 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.001 I http > #51 10.0.0.4 GET /metrics?a=1 HTTP/1.1',
+                                     '+3.002 I http > #52 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.003 I http > #53 10.0.0.4 GET /metrics HTTP/1.1',
+                                     '+3.009 I mdns fetch /x?b=2 done'], log)
+        # The page's own files load before its script runs, untagged; what the script asks
+        # for carries the tag.
+        later = [target for target in image.targets if target not in image.files]
+        self.assertTrue(later and all(target.endswith('you=' + tag) for target in later),
+                        later)
+        self.assertTrue(any(target.startswith('/log?') for target in later), later)
+        self.assertTrue(any(target.startswith('/metrics?') for target in later), later)
+
+    def test_the_held_dashboard_is_open_with_its_tagged_stream_while_the_block_runs(self):
+        # The animation's page (held_dashboard): by the block's start its /log stream, with
+        # the page's tag, is open, so the display already knows it as the visitor; a stream
+        # slow to open is waited for.
+        image = Image(lines=())
+        image.stream_delay = 1.5
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.held_dashboard(SHELL, 800, profile, image.url, 10) as page:
+                tag = page.evaluate('you')
+                state = page.evaluate('feed.readyState')
+                streams = [t for t in image.targets if t.startswith('/log?')]
+        self.assertEqual(state, 1)  # OPEN
+        self.assertEqual(streams, ['/log?you=' + tag])
 
     def test_a_live_bar_takes_a_sub_row_no_bar_holds_at_its_start_ended_ones_included(self):
         # A lookup of 1 ms, drawn 6 px wide (about 50 ms), then one 9 ms after its end: on

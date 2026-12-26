@@ -91,7 +91,7 @@ options from the state.
 | `web::metrics{}` | `<vtr/web/metrics.hpp>` | the host's counters at `/metrics` as one JSON document (decision 0116 amendment A1): uptime, the HTTP server's and the router's, the handler's answers by HTTP version and status class (`request_counter` on the served handler; HTTP/3's in a row of its own, amendment A6), the TLS part's with `https`, HTTP/3's service's with `h3` (`fill_h3`), and the native stack's IP and TCP (UEFI and the twin; not Linux, whose kernel owns them), the DHCP client's (UEFI, the only host that runs one), the mDNS responder's with `mdns`, and the memory gauges (amendment A3: the page heap's pages where the build has one, the default pool's chunks, each of the host's buffer pools, listed once at start in a `pool_registry` only this option builds, and the request arenas), and with `zoned_display` and a display the paint task's frames and its longest and mean frame (`fill_display`: UEFI, the only host with a display), which `web::metrics_json` answers through the host view | all |
 | `web::event_log{}` (`event_log_at<level>`; `event_log_levels{}.with(category, level)` for levels that change while it runs) | `<vtr/web/log.hpp>` | logs each request, DNS lookup, TLS handshake, NTP query, mDNS claim, upstream fetch and lease as an operation (its start, its steps and its end, tied by id and under its parent: decision 0244), and the carrier's changes (below) | all |
 | `web::live_log{.records = 64}` | `<vtr/web/live_log.hpp>` | with `event_log`, the log's lines as server-sent events at an events route of `web::log_stream` (decision 0116 amendment A2): one ring of `records` lines formatted as the console colours them, a position per stream, a stream that falls behind the ring sent one `dropped` event with how many it skipped; the logger never waits | all |
-| `web::zoned_display{config}` | `<vtr/web/zoned_display.hpp>` | with `event_log`, the display drawn as canvas's zoned sink instead of a text grid: a status bar (with the core's busy share: the run loop times its idle waits), a waterfall of the last seconds with a lane per category, zones of evolving operations (an activity ring, then a check or a cross); the console says `display: WxH, zoned, scale S, N lanes, zones W:W:W` | UEFI (no display elsewhere) |
+| `web::zoned_display{config}` | `<vtr/web/zoned_display.hpp>` | with `event_log`, the display drawn as canvas's zoned sink instead of a text grid: a status bar (with the core's busy share: the run loop times its idle waits), a waterfall of the last seconds with a lane per category, zones of evolving operations (an activity ring, then a check or a cross); the console says `display: WxH, zoned, scale S, N lanes, zones W:W:W`; with the config's `scan_code`, a QR code of `http://` and the leased IPv4 address in the waterfall's corner (encoded again when the lease changes, none without one), captioned with the name mDNS answers for now (with `mdns`), and the line ends `, code W` (the corner's width); the boot's steps as `boot` records, each at the instant it happened (the platform ready with its memory, the NIC up, the listeners, the first address, with `ntp` the clock synchronized), asides that `/log` and the display show and the console, which printed those steps already, does not: one each per boot | UEFI (no display elsewhere) |
 | `web::connection_limit{N}` | `<vtr/web_host/options.hpp>` (every `run` includes it) | serves N connections at once over every port, 32 without it (below); 0 panics | all |
 
 ```cpp
@@ -359,7 +359,8 @@ TLS the last byte of the record holding it, which the TLS stream's pump hook pla
 response sealed into one record with the next's first bytes ends with that record, the
 client unable to read it sooner), with a "sending" step when it waits for the window, an
 "acked at" record after its end when the peer acknowledges that byte (the UEFI host and a
-twin given an input tap; a Linux socket's kernel takes the acknowledgments), a quiet
+twin given an input tap; a Linux socket's kernel takes the acknowledgments), an aside that
+`/log` and the display show and the console leaves out (`log::site::aside`), a quiet
 status (the display's state of its line) "streaming" for a streamed request and "reading
 body" for a pulling route's request with a body (`request_step`), and each server
 connection is an operation, the parent of its handshake and requests (`delivery.hpp`,
@@ -651,6 +652,8 @@ an image on this host for a file that calls `run_services` itself.
 - `uefi/include/vtr/web_host/host_https.hpp`, `host_h2.hpp`, `host_mdns.hpp`
   (`ready_line`), `host_test_services.hpp` (`use_segmentation`), `host_ntp.hpp`,
   `host_ipv6.hpp` (`ipv6_console_line`), `host_link_local.hpp`: the UEFI host's parts.
+- `uefi/include/vtr/web_host/host_boot.hpp`: `note_nic`, `noted_nic`, `platform_ready`:
+  the boot steps taken before the event log exists, for its boot timeline.
 - `uefi/include/vtr/web_host/host_input.hpp`: `host_input`, `pass_host_input`: the image's
   input tap, which its receive loop calls with the event log and the event log's part
   listens to for the acknowledgments.

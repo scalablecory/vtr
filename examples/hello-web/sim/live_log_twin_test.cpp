@@ -10,9 +10,12 @@
 #include <string>
 #include <string_view>
 #include <vtr/io/stream_util.hpp>
+#include <vtr/log/logger.hpp>
+#include <vtr/log/operation.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/tls_stream/stream.hpp>
 #include <vtr/web/live_log.hpp>
+#include <vtr/web_host/log_feed_sink.hpp>
 
 #include "events_twin.hpp"
 
@@ -197,6 +200,41 @@ TEST_CASE("hello-web events twin: each live-log line carries its sequence number
   CHECK_EQ(after1.dropped, 0u);
   // The oldest line the ring holds is 0: an id of 0 resumes at 1, nothing dropped.
   CHECK_EQ(resume_with("0", 4, 3).text, line_event(1) + line_event(2) + line_event(3));
+}
+
+namespace {
+struct still_clock {
+  time::instant now() const noexcept { return time::instant{1'000'000'000}; }
+};
+} // namespace
+
+TEST_CASE("hello-web events twin: the live log's sink writes an aside the console leaves out, "
+          "and no status") {
+  twin t;
+  web::log_feed feed(t.sim.ex, 4);
+  web::host_view view;
+  view.show_live_log(feed);
+  still_clock clock;
+  using sink = web_host::log_feed_sink<false>;
+  log::logger<log::config, log::sinks<sink>> lg{time::clock_ref(clock),
+                                                log::sinks<sink>(sink(feed, time::instant{}))};
+  auto request = lg.start<log::cat::http, "GET /">();
+  request.status<"streaming">();
+  request.aside<"acked at {t}">(milliseconds(82));
+  request.done<"200">();
+  (void)lg.drain_some(8);
+  stalled_out out(t.sim.ex);
+  out.stalled = false;
+  t.sim.ex.spawn(stream_to(out, view));
+  (void)t.sim.run_until([&] { return out.flushes >= 1 && feed.streams() == 1; }, seconds(1));
+  (void)t.sim.run_until([] { return false; }, milliseconds(1));
+  const std::string text = out.text;
+  out.stop_source.request_cancel();
+  (void)t.sim.run_until([&] { return feed.streams() == 0; }, seconds(1));
+  // Three lines: the start, the aside and the end; the status is none.
+  CHECK_EQ(feed.next(), 3u);
+  CHECK(text.find("acked at 82.000 ms") != std::string::npos);
+  CHECK(text.find("streaming") == std::string::npos);
 }
 
 TEST_CASE("hello-web events twin: a Last-Event-ID of the feed's last line sends nothing until "

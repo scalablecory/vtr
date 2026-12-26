@@ -34,6 +34,37 @@ std::string_view number(std::span<char> out, std::uint64_t value) noexcept {
   return text.text();
 }
 
+// `label` as a row shows it, into `out`: each query parameter `key`'s (zoned_config's
+// visitor_key: `you=` and its tag, whoever's) taken out with one separator, so `/a?you=t&b`
+// reads `/a?b` and `/a?b&you=t` `/a?b`; the key elsewhere stays. The tag is a mark, never a
+// path a reader is shown (row_view::you says whose it is).
+std::string_view untagged(std::string_view label, std::string_view key,
+                          char (&out)[label_bytes]) noexcept {
+  std::size_t used = 0;
+  const auto put = [&](std::string_view part) noexcept {
+    std::memcpy(out + used, part.data(), part.size());
+    used += part.size();
+  };
+  for (std::size_t at = label.find(key); at != std::string_view::npos; at = label.find(key)) {
+    // What comes before the key as shown: a separator a parameter taken out before it left.
+    put(label.substr(0, at));
+    label.remove_prefix(at);
+    const char before = used > 0 ? out[used - 1] : '\0';
+    if (before != '?' && before != '&') {
+      put(label.substr(0, 1));
+      label.remove_prefix(1);
+      continue;
+    }
+    // The parameter and one separator: the next one's when another follows, else its own.
+    const std::size_t end = std::min(label.find_first_of(" &"), label.size());
+    const bool more = end < label.size() && label[end] == '&';
+    used -= more ? 0 : 1;
+    label.remove_prefix(more ? end + 1 : end);
+  }
+  put(label);
+  return {out, used};
+}
+
 // The activity ring's phases: one turn in 18 frames of frame_interval.
 constexpr std::uint64_t ring_phases = 18;
 // The places screen_text.py reads back (zoned_layout.hpp holds them for both).
@@ -72,8 +103,16 @@ void zoned_sink::lay_out() noexcept {
   at.lane_pitch = lane_pitch * scale; // the usual: each lane's share of the waterfall's height
   const std::int32_t waterfall_end = at.lane_top + lanes * at.lane_pitch + waterfall_foot * scale;
   at.waterfall = {0, at.status.bottom(), wide, waterfall_end - at.status.bottom()};
+  // With scan_code, the code's corner at the right end: its lanes, live counts and caption
+  // end before it. Mirrored in tools/test-runner/screen_text.py's read_waterfall, which takes
+  // the corner's width from the console's display line: change both.
+  at.waterfall_right = config_.scan_code ? wide - code_width * scale : wide;
+  at.code = config_.scan_code ? rect{at.waterfall_right, at.status.bottom(), code_width * scale,
+                                     at.waterfall.height - scale}
+                              : rect{};
   const std::int32_t track_left = margin * scale + lane_names * scale;
-  at.tracks = {track_left, at.lane_top, wide - margin * scale - lane_counts * scale - track_left,
+  at.tracks = {track_left, at.lane_top,
+               at.waterfall_right - margin * scale - lane_counts * scale - track_left,
                lanes * at.lane_pitch};
   at.row_height = row_height * scale;
   lane_shown_.fill(lane_pitch_for(0) * scale); // every lane idle until a bar comes
@@ -223,9 +262,10 @@ void zoned_sink::draw_frame() noexcept {
   draw_text(canvas_, margin * scale, caption_y, text.text(), colors.text_faint, scale);
   constexpr std::string_view note = "each bar runs from start to finish";
   draw_text(canvas_,
-            layout_.waterfall.width - margin * scale -
+            layout_.waterfall_right - margin * scale -
                 static_cast<std::int32_t>(text_width(note, scale)),
             caption_y, note, colors.text_faint, scale);
+  code_dirty_ = true; // the corner drawn again over the frame's ground
   // The zones' bands: an outline, then the band inside it. (The lanes' names move with their
   // lanes: draw_lane draws them.)
   for (std::size_t z = 0; z < config_.zones.size(); ++z) {
@@ -271,6 +311,39 @@ void zoned_sink::draw_status() noexcept {
   x = draw_text(canvas_, x, y, b, colors.text, scale);
   draw_text(canvas_, x, y, done, colors.text_faint, scale);
   present(area);
+}
+
+void zoned_sink::draw_code() noexcept {
+  const rect& corner = layout_.code;
+  if (corner.empty() || !code_dirty_)
+    return;
+  code_dirty_ = false;
+  const zoned_palette& colors = config_.palette;
+  const std::int32_t scale = layout_.scale;
+  fill(canvas_, corner, colors.ground);
+  // The code's square with its quiet zone, light (the palette's text), at the corner's right
+  // above the screen's margin; its dark modules in the ground's colour; the caption under
+  // it, centred, cut to the corner's width.
+  const std::int32_t module = code_module * scale;
+  const std::int32_t whole = (scan_symbol::max_size + 2 * code_quiet) * module;
+  const std::int32_t left = corner.right() - margin * scale - whole;
+  const std::int32_t top = corner.top + caption_top * scale;
+  if (has_code_) {
+    const std::int32_t inset = (code_quiet + (scan_symbol::max_size - code_.size()) / 2) * module;
+    fill(canvas_, {left, top, whole, whole}, colors.text);
+    for (int y = 0; y < code_.size(); ++y)
+      for (int x = 0; x < code_.size(); ++x)
+        if (code_.dark(x, y))
+          fill(canvas_, {left + inset + x * module, top + inset + y * module, module, module},
+               colors.ground);
+  }
+  const std::string_view caption(code_caption_, code_caption_used_);
+  const auto width = static_cast<std::int32_t>(
+      std::min<std::int64_t>(text_width(caption, scale), corner.width - margin * scale));
+  draw_text(canvas_, std::max(corner.left, left + (whole - width) / 2),
+            top + whole + code_caption_gap * scale, caption, colors.text_soft, scale,
+            corner.width - margin * scale);
+  present(corner);
 }
 
 bool zoned_sink::step_lanes(time::instant now) noexcept {
@@ -327,7 +400,7 @@ bool zoned_sink::draw_waterfall(time::instant now) noexcept {
   const std::int32_t scale = layout_.scale;
   const bool moving = step_lanes(now);
   // The lanes' area, names included, drawn whole: a lane's height change moves the ones below.
-  const rect area{20 * scale, layout_.lane_top, layout_.waterfall.width - 40 * scale,
+  const rect area{20 * scale, layout_.lane_top, layout_.waterfall_right - 40 * scale,
                   static_cast<std::int32_t>(config_.lanes.size()) * layout_.lane_pitch};
   fill(canvas_, area, config_.palette.ground);
   bool shown = false;
@@ -463,7 +536,7 @@ bool zoned_sink::draw_lane(std::size_t lane, std::int32_t top, time::instant now
     log::write_unsigned(text, live);
     text.write(" live");
     const std::int32_t width = static_cast<std::int32_t>(text_width(text.text(), scale));
-    draw_text(canvas_, layout_.waterfall.width - 20 * scale - width, text_top, text.text(),
+    draw_text(canvas_, layout_.waterfall_right - 20 * scale - width, text_top, text.text(),
               colors.text_soft, scale);
   }
   return shown;
@@ -480,6 +553,10 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   char took[24];
   std::string_view elapsed;
   signature sig;
+  const bool chained = shown != nullptr && in_chain(*shown);
+  z.chain[row] = chained;
+  const bool yours = shown != nullptr && visitors(*shown);
+  z.you[row] = yours;
   if (shown != nullptr) {
     const bool live = shown->state == line_state::live;
     if (shown->state != line_state::event) {
@@ -488,7 +565,8 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
       elapsed = text.text();
     }
     sig.add(shown->order);
-    sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u));
+    sig.add(static_cast<std::uint64_t>(shown->state) | (pinned ? 0x100u : 0u) |
+            (chained ? 0x200u : 0u) | (yours ? 0x400u : 0u));
     sig.add({shown->text, shown->text_used});
     sig.add(elapsed);
     if (live)
@@ -507,6 +585,11 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   const line_state state = shown->state;
   if (state == line_state::live)
     fill_rounded(canvas_, area, 4 * scale, colors.live_row);
+  // In the newest request's chain: a strip in its lane's colour at the row's left edge,
+  // left of the mark's box (layout::chain_strip wide; screen_text.py reads it).
+  if (chained)
+    fill(canvas_, {area.left, area.top + 3 * scale, chain_strip * scale, area.height - 6 * scale},
+         lane.ink);
   // The mark, in its box at the row's left.
   const std::int32_t box = mark_box * scale;
   const rect mark{area.left + 4 * scale, area.top + (area.height - box) / 2, box, box};
@@ -564,8 +647,19 @@ void zoned_sink::draw_row(std::size_t zone, std::size_t row, const line* shown, 
   const std::int32_t label_right = state == line_state::event
                                        ? area.right() - 4 * scale - duration_width - 10 * scale
                                        : state_left - 10 * scale;
-  draw_text(canvas_, x, text_top, {shown->label, shown->label_used}, colors.text, scale,
-            label_right - x);
+  // The visitor's own: "you" in its lane's colour at the label column's end, the label cut
+  // short of it (layout::you_glyphs; screen_text.py reads it so).
+  // On the column's glyph cells, so the reader's cells find it.
+  const std::int32_t cell = glyph_width * scale;
+  const std::int32_t label_cells = (label_right - x) / cell;
+  const std::int32_t you_cells = yours && label_cells > you_glyphs ? you_glyphs : 0;
+  char label[label_bytes];
+  std::string_view drawn{shown->label, shown->label_used};
+  if (!config_.visitor_key.empty())
+    drawn = untagged(drawn, config_.visitor_key, label);
+  draw_text(canvas_, x, text_top, drawn, colors.text, scale, (label_cells - you_cells) * cell);
+  if (you_cells != 0)
+    draw_text(canvas_, x + (label_cells - you_cells + 1) * cell, text_top, "you", lane.ink, scale);
   color state_ink = colors.text_soft;
   if (state == line_state::live)
     state_ink = lane.ink;
@@ -631,6 +725,7 @@ bool zoned_sink::paint(time::instant now) noexcept {
     painted_ = true;
   }
   draw_status();
+  draw_code();
   if (changed_ || bars_shown_)
     bars_shown_ = draw_waterfall(now);
   for (std::size_t z = 0; z < config_.zones.size(); ++z)

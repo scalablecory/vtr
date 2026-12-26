@@ -58,6 +58,7 @@ inline constexpr category http{5, "http", 7};
 inline constexpr category tls{6, "tls", 5};
 inline constexpr category mdns{7, "mdns", 14};
 inline constexpr category net{8, "net", 3};
+inline constexpr category boot{9, "boot", 13}; // a host's steps from power-on to serving
 inline constexpr std::uint16_t app_first = 64;
 } // namespace cat
 
@@ -141,6 +142,10 @@ struct site {
   // its line's current state, which the line-per-record sinks (the console, text_grid's
   // log sink) leave out; only kind::progress sites have it.
   bool quiet = false;
+  // An aside (operation::aside): a progress record that the console and text_grid's log
+  // sink leave out, and that the sinks for a reader who asked for every record (the web
+  // host's live log, a recording) keep. Only kind::progress sites have it, never with quiet.
+  bool aside = false;
   const category* cat = nullptr;
   std::string_view text;
   std::uint8_t field_count = 0;

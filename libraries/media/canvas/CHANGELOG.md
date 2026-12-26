@@ -6,6 +6,28 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- Added: `zoned_config::scan_code` and `zoned_sink::scan_code`: a QR code (`qr`'s
+  version 2 symbol, `scan_symbol`) drawn in the waterfall's right corner with a caption
+  under it, the lanes and their counts ending before the corner; `valid()` refuses it
+  with fewer than `scan_code_lanes` lanes, whose height holds it. A config without it
+  draws as before and keeps no code; its members are there, unused (a `scan_symbol` of
+  82 bytes, the caption's 48 and three flags, in a sink of 35,520 bytes on x86-64), for
+  a sink only hello-web's image builds. Depends on `qr`.
+  Usage guide unchanged: the guide's example draws no code; the image that does is
+  hello-web's.
+- Added: `zoned_config::chain` and `row_view::chain`: the newest request's chain (the
+  request, what it runs under and what runs under it, by the records' parent ids) marked
+  by a strip of its lane's colour at each row's left edge (`layout::chain_strip`). Each
+  line keeps its parent's id and each zone a flag per row, also without `chain`.
+  Usage guide unchanged: its example marks no chain.
+- Added: `zoned_config::visitor_key` and `visitor_stream`, `row_view::you` and
+  `layout::you_glyphs`: a visitor's own requests (the tag after the key in the newest
+  request for the stream) say "you" in their lane's colour at the label column's end.
+  Each sink keeps the tag (`visitor_tag_bytes`) and each zone a flag per row, also
+  without the key. With the key, a row's label is drawn without the key's query
+  parameters, anybody's (`row_view::label` keeps them): the tag is a mark, not a path.
+  Usage guide unchanged: its example has no visitor.
+
 - Changed: a progress record after an operation's end (a web host's "acked at", a sent
   response's acknowledgment) is added to the ended line's text past a comma, where it was
   counted as an orphan (`zoned_stats::orphans`).
