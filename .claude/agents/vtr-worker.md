@@ -324,7 +324,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
   remark that a sentence is unclear is answered first with "can it go?". Text that answers
   what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
-  nothing) and their answers, read by somebody else before the code.
+  nothing) and their answers, read by somebody else before the code. A control with
+  choices is first a table, each choice and what it does, sent to the lead: a choice that
+  does less than its neighbors shows there.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

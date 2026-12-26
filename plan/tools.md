@@ -2822,6 +2822,9 @@ Done:
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
   a gate needs; "a full disk" says which file was lost, stdout or one that the program
   writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N127.** `tools/probe.py --same-code REV` compiles a probe against the headers of a
+  base revision too, and says whether the machine code is the same. (12o third color,
+  2026-12-26.)
 - [ ] **N126.** `tools/footprint/size_table.py COMPONENT` builds the programs that a small file
   names and prints the README's size table, or says that the table is old; and a gate
   says when a test is far past its usual time ("still running, usually 1 s"). (12m
