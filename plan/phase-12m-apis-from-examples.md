@@ -125,6 +125,13 @@ stack) go together.
             other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
             `lan95xx`, `usb`'s ECM) have not run under it.
       - [ ] A machine with a fixed address, or without IPv6.
+      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
+            returns with the same address does not ask again whether its name is taken,
+            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
+      - [ ] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, its goodbye makes the neighbors forget it. The one that stays has
+            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
+            that goodbye unread. Read, not tested. Goes with G.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
           The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,

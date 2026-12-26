@@ -30,9 +30,10 @@ the second against it: copies diverge. If extracting is out of scope, say so in 
 and put a "mirrored in `<path>`: change both" comment on each copied block.
 
 **A finished layer** (one call over several protocols, decision 0261) starts with a page of
-four short tables, read by a fresh reader before the first file: strangers (what each may
+five short tables, read by a fresh reader before the first file: strangers (what each may
 cause), waits (who ends each), what is shared (files, ports, clocks, and who else uses them
-at that moment), references (what outlives what). A repair reads its rows again. Two of the
+at that moment), references (what outlives what), and events against states, each event also
+twice (a cable, a sleep, another network). A repair reads its rows again. Two of the
 thing at once, in threads and in processes, belong to the first round that runs. Changes
 below the layer are merged before it.
 

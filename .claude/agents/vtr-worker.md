@@ -204,8 +204,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack and quic each alone, and price every gate first with
-  `tools/ci/cost.py estimate`: netstack took 21 minutes (a cold linux-asan build 6 of
-  them; keep linux-asan built in the background while developing), quic 23 (its interop
+  `tools/ci/cost.py estimate`: netstack took 11.5 minutes (21 with a cold linux-asan: keep
+  it built in the background while developing; after the last merge of main build the
+  gate's presets side by side again before the gate), quic 23 (its interop
   cases 11 of linux-gcc's step). Run `check.py gate NAME --only release,lint` right after
   writing a README, CHANGELOG or guide: its failures otherwise surface only at the full
   gate. A retake of screenshots or a GIF that you will commit comes after trial frames
