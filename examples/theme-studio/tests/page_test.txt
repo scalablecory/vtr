@@ -1,4 +1,4 @@
-in a lower window: the field and the first line in sight: true, the field at its lowest: true
+in a lower window: the field and its sliders in sight: true, the field at its lowest: true
 the field has more height again: true
 first: Everything here can be read and told apart, does not compile: false
 in sight together: true
@@ -21,7 +21,7 @@ mended: true, Everything here can be read and told apart, rgb(128, 68, 242), clo
 the line of it lights up: true
 the part that the keys chose: Main button, 0
 the field moved by: 0
-its line is in sight: true
+its line is in sight in the box: true
 given: true, Second buttonlight
 for both: true, false
 taken back at its line: true

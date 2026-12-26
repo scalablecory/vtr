@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
 <title>The studio, as a person uses it</title>
-<style>iframe { border: 0; width: 1366px; height: 620px }</style>
+<style>iframe { border: 0; width: 1366px; height: 540px }</style>
 <iframe id="page" src="/index.html"></iframe>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
@@ -49,15 +49,15 @@ const inSight = (what) => { const box = find(what).getBoundingClientRect(); retu
 
 // As it was loaded, in a window so low that the field gives up some of its height.
 const fieldHigh = () => find("#canvas").offsetHeight;
-say("in a lower window", `the field and the first line in sight: ${["#field", "#strength", "#output .line"].every(inSight)}, the field at its lowest: ${fieldHigh() === 72}`);
+say("in a lower window", `the field and its sliders in sight: ${["#field", "#strength"].every(inSight)}, the field at its lowest: ${fieldHigh() === 160}`);
 frame.style.height = "1000px";
 await drawn();
-say("the field has more height again", fieldHigh() > 120);
+say("the field has more height again", fieldHigh() > 350);
 frame.style.height = "650px";
 await drawn();
 // The first view, on a low screen.
 say("first", `${title()}, does not compile: ${!find("#not-yet").hidden}`);
-say("in sight together", ["#field", "#strength", lightButton, darkButton, "#output .line:nth-child(5)"].every(inSight));
+say("in sight together", ["#field", "#strength", lightButton, darkButton].every(inSight));
 say("no wider than the window", page.document.documentElement.scrollWidth <= page.innerWidth);
 say("the first snippet", await has("theme::from(0x6d5dfc);\n"));
 
@@ -118,7 +118,7 @@ say("the line of it lights up", [...page.document.querySelectorAll(".line.fresh"
 
 // A color of its own for a part, with the keyboard alone.
 find('[data-form="0"] .view:not([hidden]) .part').focus();
-for (let i = 0; i < 5; ++i) press("ArrowDown");
+for (let i = 0; i < 6; ++i) press("ArrowDown"); // the third color's part is among them: it is a triad
 press("Enter");
 await drawn();
 say("the part that the keys chose", `${find("#shades [aria-pressed=true]").textContent}, ${find("#where :checked").value}`);
@@ -127,7 +127,7 @@ await choose('[data-form="0"] .btn.second');
 await type("#hex", "#0369a1");
 page.scrollTo(0, 0);
 const around = find("#output").getBoundingClientRect(), line = find(".line.fresh").getBoundingClientRect();
-say("its line is in sight", inSight(".line.fresh") && line.top >= around.top && line.bottom <= around.bottom + 1);
+say("its line is in sight in the box", line.top >= around.top && line.bottom <= around.bottom + 1);
 say("given", `${await has(".with(theme::light, second, 0x0369a1)")}, ${find("#chips [aria-pressed=true]").textContent}`);
 await choose('#where [value="2"]');
 await type("#hex", "#0ea5e9");

@@ -28,6 +28,7 @@
 </header>
 <main id="studio" hidden>
 <div class="work">
+<div class="side" id="color-side">
 <section class="picker" aria-label="Color">
   <div class="mover" id="mover">
   <div class="chips" id="chips" role="group" aria-label="The color that you move"></div>
@@ -51,12 +52,12 @@
   </div>
   </div>
   <div class="recipe">
-    <fieldset class="switch harmonies" id="harmony"><legend>Second color</legend><p class="about" id="about-harmony"></p><div class="positions">
-      <label><input type="radio" name="harmony" value="0"><i></i><span>Neighbor</span></label>
-      <label><input type="radio" name="harmony" value="1"><i></i><span>Triad</span></label>
-      <label><input type="radio" name="harmony" value="2"><i></i><span>Split</span></label>
-      <label><input type="radio" name="harmony" value="3"><i></i><span>Opposite</span></label>
-      <label><input type="radio" name="harmony" value="4"><i></i><span>My own</span></label>
+    <fieldset class="switch harmonies" id="harmony"><legend>Goes with it</legend><p class="about" id="about-harmony"></p><div class="positions">
+      <label><input type="radio" name="harmony" value="0"><b class="partners"><i></i><i></i></b><span>Neighbor</span></label>
+      <label><input type="radio" name="harmony" value="1"><b class="partners"><i></i><i></i></b><span>Triad</span></label>
+      <label><input type="radio" name="harmony" value="2"><b class="partners"><i></i><i></i></b><span>Split</span></label>
+      <label><input type="radio" name="harmony" value="3"><b class="partners"><i></i><i></i></b><span>Opposite</span></label>
+      <label><input type="radio" name="harmony" value="4"><b class="partners"><i></i><i></i></b><span>My own</span></label>
     </div></fieldset>
     <div class="reach">
     <fieldset class="switch choice" id="contrast"><legend>Contrast</legend><div class="positions">
@@ -68,7 +69,13 @@
     <p class="proof"><i aria-hidden="true"></i> Your screen has P3 when you see a square in this one.</p>
   </div>
 </section>
+<section class="notes" id="verdict" aria-labelledby="notes-title">
+  <h2 id="notes-title"></h2>
+  <ul id="notes"></ul>
+</section>
+</div>
 
+<div class="side" id="use-side">
 <section class="previews" aria-label="The theme in use">
   <div class="bar">
     <div class="tabs" id="views" role="tablist" aria-label="What to look at">
@@ -101,7 +108,6 @@
   </div>
 </section>
 
-<aside>
   <section class="code" aria-label="Take it with you">
     <div class="bar">
       <div class="tabs" id="outputs" role="tablist" aria-label="Written as">
@@ -121,11 +127,7 @@
     <label class="pin" id="hdr-row" hidden><input type="checkbox" id="hdr" aria-labelledby="hdr-name" aria-describedby="hdr-why"><span><span id="hdr-name">Rec. 2020 colors on HDR screens, too</span> <small id="hdr-why">Such monitors say that they have P3 alone. What one cannot show it cuts, which can turn a hue.</small></span></label>
     </div></div>
   </section>
-  <section class="notes" id="verdict" aria-labelledby="notes-title">
-    <h2 id="notes-title"></h2>
-    <ul id="notes"></ul>
-  </section>
-</aside>
+</div>
 </div>
 <div class="below">
   <div id="notice-box" hidden><p id="notice" role="status"></p> <button type="button" class="quiet" id="notice-close">Close</button></div>

@@ -22,15 +22,18 @@ const second = "second on-second second-hover second-active";
 const danger = "danger on-danger danger-hover danger-active";
 
 const form = () => [
-  surface("card", "surface",
-    part("title", "text", make("h3", {}, "Invite your team")),
+  // In two halves, which a wide and low preview has beside each other. What has the third color
+  // keeps its room in a theme of two.
+  surface("card halves", "surface",
+    block("", part("title", "text", make("h3", {}, "Invite your team")),
+    part("third-tag", "third on-third third-hover third-active", "Team plan"),
     part("soft", "text-soft", "They get a link by mail, good for a week."),
     block("label", "Name"),
     part("box focused hint-text", "raised outline text-faint focus", "As it should appear"),
     block("label", "Mail"),
     part("box wrong", "raised outline text", "ada@example"),
-    part("wrong-text", "danger-text", "This address has no ending."),
-    block("row", part("btn accent", accent, "Send invite"), part("btn second", second, "Add one"),
+    part("wrong-text", "danger-text", "This address has no ending.")),
+    block("", block("row", part("btn accent", accent, "Send invite"), part("btn second", second, "Add one"),
       part("btn danger", danger, "Remove"), part("btn disabled", "disabled border", "Resend")),
     block("row", part("tag success", "success-tint success-text", "\u2713 Joined"),
       part("tag warning", "warning-tint warning-text", "! Expires soon"),
@@ -40,27 +43,27 @@ const form = () => [
       part("tag full warning", "warning on-warning", "3 expire"),
       part("tag full danger", "danger on-danger", "1 lost"),
       part("tag full info", "info on-info", "4 sent")),
-    part("aside", "accent-tint accent-text", "Three seats are left on this plan.")),
+    part("aside", "accent-tint accent-text", "Three seats are left on this plan."))),
 ];
 
 const reading = () => [
-  surface("card", "surface",
-    part("second-text", "second-text", "Field notes"),
-    part("title", "text", make("h3", {}, "The river in the first week of spring")),
+  surface("card halves", "surface",
+    block("", part("second-text", "second-text", "Field notes"),
+    part("title", "text", make("h3", {}, "The river in spring")),
     part("faint", "text-faint", "14 March, six minutes to read"),
-    make("p", { class: "prose" }, "The ice went on Tuesday. By noon the water stood a hand below the ",
-      part("link", "accent-text", "old mark on the bridge"),
-      ", and the first grebes were back on the bend, two weeks before ",
+    make("p", { class: "prose" }, "The ice went on Tuesday. The first grebes are back, two weeks before ",
       part("link", "accent-text", "last year\u2019s count"), "."),
     part("divider", "border"),
-    part("soft", "text-soft", "The gauge is read at eight in the morning. Rain of the day before is counted with it."),
-    part("aside", "accent-tint accent-text", "The path along the east bank is closed until April."),
+    part("soft", "text-soft", "The water is measured at eight.")),
+    block("",
+    part("aside", "accent-tint accent-text", "The east path is closed."),
     block("row", part("tag second", "second-tint second-text", "River"),
-      part("tag second", "second-tint second-text", "Birds")),
+      part("tag second", "second-tint second-text", "Birds"),
+      part("tag third", "third-tint third-text", "Spring")),
     surface("menu", "raised", part("entry", "text", "Save for later"),
       part("entry soft", "text-soft", "Send to a friend"),
       part("entry off-text", "disabled", "Print")),
-    block("row", part("btn accent", accent, "Read the next one"), part("btn second", second, "Follow"))),
+    block("row", part("btn accent", accent, "Read on"), part("btn second", second, "Follow")))),
 ];
 
 // Made-up numbers: trips a month, in thousands. The order of the names is the order of the

@@ -111,7 +111,7 @@ say("the strength, moved", `from ${before} to ${strength()}`);
 await look("the strength has the keyboard");
 await tabTo("#harmony input");
 await key("ArrowRight");
-say("the second color", find("#harmony :checked + i + span").textContent);
+say("the second color", find("#harmony :checked ~ span").textContent);
 
 // Undo as far as it goes, and all the way back.
 await tabTo("#undo", { shift: true });

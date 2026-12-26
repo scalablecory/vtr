@@ -4,6 +4,7 @@
 // answers is put on the page as text.
 import { Module } from "./module.js";
 import { drawCharts, make, makePreviews } from "./preview.js";
+import { standIn } from "./third-stand-in.js";
 
 const $ = (id) => document.getElementById(id);
 const rows = (text) => text.split("\n").filter(Boolean).map((line) => line.split("\t"));
@@ -24,7 +25,7 @@ const gamutNames = ["sRGB", "P3"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
   "A close neighbor on the color circle: calm.",
-  "A third of the circle away, as in a triad.",
+  "Three colors, evenly around the circle.",
   "Next to the opposite: strong, and does not fight.",
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
@@ -53,10 +54,10 @@ let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
-// As studio.css has them: in one column, and with room for all that wears the theme at once.
+// As studio.css has them: in one column, or beside each other.
 const oneColumn = matchMedia("(max-width: 1080px)");
-const allViews = matchMedia("(min-width: 2200px) and (min-height: 1060px)");
-const isShown = (name) => allViews.matches || view === name;
+// The light preview over the dark one, each as wide as the column (studio.css).
+const stacked = matchMedia("(min-width: 1081px) and (max-width: 1639px)");
 // Whether the screen says that it has Display P3, or Rec. 2020, and this browser can draw in it.
 // A window moves between screens, so the answer changes.
 const p3Screen = matchMedia("(color-gamut: p3)"), rec2020Screen = matchMedia("(color-gamut: rec2020)");
@@ -89,6 +90,7 @@ const pageForm = () => {
 const formOf = (who) => (who.form === 2 ? pageForm() : who.form);
 const colorOf = (who) => who.kind === "seed" ? module.ask("seed")
   : who.kind === "second" ? module.ask("partner", "", ownHarmony)
+  : who.kind === "third" ? module.ask("other_partner", "", ownHarmony)
   : module.ask("color_of", who.role, formOf(who));
 const same = (a, b) => a.kind === b.kind && a.role === b.role && a.form === b.form;
 
@@ -109,6 +111,7 @@ function put() {
   shownColor = module.ask("held");
   if (target.kind === "seed") module.call("set_seed");
   else if (target.kind === "second") module.call("set_second");
+  else if (target.kind === "third") module.call("set_third");
   else if (!module.tell("give", target.role, target.form))
     notice("This theme has as many colors of its own as it can hold.");
   later();
@@ -340,6 +343,9 @@ function drawChips(given) {
   const own = module.call("harmony") === ownHarmony;
   const chips = [{ who: { kind: "seed" }, says: "Your color" },
     { who: { kind: "second" }, says: "Second color", small: own ? "" : "found for you", off: own && "second" }];
+  const third = module.call("third");
+  if (third) chips.push({ who: { kind: "third" }, says: "Third color", small: third === 1 ? "found for you" : "", off: "third" });
+  else if (module.call("can_find_third")) chips.push({ who: { kind: "no third" }, says: "Add a third color" });
   for (const [form, role] of given)
     chips.push({ who: { kind: "role", role, form: Number(form) }, says: words.get(role),
       small: formNames[form], off: `${formNames[form]}.${role}` });
@@ -350,6 +356,11 @@ function drawChips(given) {
       patch(), says, small ? make("small", {}, small) : "");
     button.onclick = () => aim(who);
     const chip = make("div", { class: "chip" }, button);
+    if (who.kind === "no third") {
+      chip.classList.add("offer");
+      button.removeAttribute("aria-pressed");
+      button.onclick = () => change(() => module.call("find_third"));
+    }
     if (off) {
       const remove = make("button", { type: "button", class: "off", "data-at": "off " + off,
         "aria-label": `Take back: ${says} ${small}` }, "\u00d7");
@@ -362,15 +373,14 @@ function drawChips(given) {
     $("chips").scrollLeft = chosen.offsetLeft - ($("chips").clientWidth - chosen.offsetWidth) / 2;
   });
   chips.forEach(({ who }, i) => {
-    paint($("chips").children[i].querySelector("i"), colorOf(who));
+    if (who.kind !== "no third") paint($("chips").children[i].querySelector("i"), colorOf(who));
   });
 }
 
-// Beside the previews the window is used to its end, by the field and by the box of the snippet,
-// and the verdict under them is still in sight. In a low window the box keeps six lines, for which
-// the field gives up some of its height. In a wide one the box has a column of its own, and is as
-// high as its text while the window holds it. What stands around them is as high as the letters
-// of this system make it, so it is measured.
+// Beside the previews the field gets all the height that the window has, with the verdict under it
+// still in sight. The box of the snippet, under the previews, goes to the end of the window, and
+// has a usual snippet's height where that is less. What stands around them is as high as the
+// letters of this system make it, so it is measured.
 function fit() {
   if (oneColumn.matches) return $("studio").removeAttribute("style");
   const box = (at) => at.getBoundingClientRect();
@@ -378,30 +388,25 @@ function fit() {
   const [picker, code, output] = [".picker", ".code", ".output"].map((each) => document.querySelector(each));
   const field = $("canvas").offsetHeight, wide = $("canvas").offsetWidth;
   const line = parseFloat(getComputedStyle(output).lineHeight);
-  const top = box(code).top + scrollY, title = $("notes-title").offsetHeight;
+  const under = $("notes-title").offsetHeight + 24;
+  const canvas = between(160, innerHeight - under - (box(picker).bottom + scrollY - field), wide * 0.7);
   const least = code.offsetHeight - output.offsetHeight + 6 * line + 2;
-  let canvas, high;
-  if (box(code).left > box(picker).right) {
-    // The first remark is in sight with the verdict, below the field and what belongs to it.
-    canvas = between(72, innerHeight - title - 150 - (box(picker).bottom + scrollY - field), wide * 0.9);
-    high = Math.max(least, innerHeight - 24 - top);
-  } else {
-    // Both get larger together: the first 126 pixels are the field's, then each has a half, and the
-    // field what the box has no use for. In a high window the first remark is in sight, too.
-    const more = (allViews.matches ? 5 : 20) * line, under = title + (allViews.matches ? 110 : 10);
-    const room = innerHeight - under - (top - field), free = room - least;
-    canvas = free < 126 ? Math.max(72, free) : between(126, Math.max(126 + (free - 126) / 2, free - more), wide * 0.6);
-    high = between(least, room - canvas, least + more);
-  }
+  const high = between(least, innerHeight - 16 - (box(code).top + scrollY), least + 6 * line);
   $("studio").style.setProperty("--canvas-high", `${Math.round(canvas)}px`);
   $("studio").style.setProperty("--code-high", `${high}px`);
 }
 
 // In one column the row of a part goes with the field, which stays in sight while the part is
-// changed.
+// changed, and the remarks come last: above the previews they would move them.
 function placeRow() {
-  if (oneColumn.matches) $("mover").append($("role-row"));
-  else $("shown").before($("role-row"));
+  if (oneColumn.matches) {
+    $("mover").append($("role-row"));
+    $("shown").after($("series"));
+  } else {
+    $("shown").before($("role-row"));
+    $("role-row").append($("series"));
+  }
+  $(oneColumn.matches ? "use-side" : "color-side").append($("verdict"));
 }
 // Does what changes the height of the page above `at`, and leaves `at` where the eye had it, but
 // below the field that stays.
@@ -441,15 +446,20 @@ function drawRole() {
 function drawRecipe() {
   const which = module.call("harmony");
   choose("harmony", which);
-  document.querySelectorAll("#harmony i").forEach((each, i) => {
+  // Each choice shows all the partners that it finds.
+  document.querySelectorAll("#harmony .partners").forEach((partners, i) => {
     const none = i === ownHarmony && which !== ownHarmony;
-    each.classList.toggle("none", none);
+    const [first, other] = partners.children;
+    const others = none ? "" : module.ask("other_partner", "", i);
+    first.classList.toggle("none", none);
+    other.hidden = !others;
     if (none) {
-      each.style.background = "";
-      delete each.dataset.color;
+      first.style.background = "";
+      delete first.dataset.color;
     } else {
-      paint(each, module.ask("partner", "", i));
+      paint(first, module.ask("partner", "", i));
     }
+    if (others) paint(other, others);
   });
   [...$("about-harmony").children].forEach((each, i) => each.classList.toggle("now", i === which));
   choose("contrast", module.call("high_contrast"));
@@ -458,7 +468,7 @@ function drawRecipe() {
 // ---- the previews
 
 function partsOf(form) {
-  return [...forms[form].querySelectorAll(".view:not([hidden]) .part, .level")];
+  return [...forms[form].querySelectorAll(".view:not([hidden]) .part:not(.away), .level")];
 }
 // The part that shows a role: one that is about it first.
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
@@ -498,7 +508,7 @@ function drawPreviews() {
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
     form.querySelector(".head small").textContent = seenBy();
-    for (const each of form.querySelectorAll(".view")) each.hidden = !isShown(each.dataset.view);
+    for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
   });
   document.querySelectorAll(".chosen").forEach((each) => {
     each.classList.remove("chosen");
@@ -512,19 +522,15 @@ function drawPreviews() {
     }
   }
   const charted = module.call("charted");
-  const lines = charted || members, wide = allViews.matches ? 640 : 400;
+  const lines = charted || members, wide = stacked.matches ? 480 : 400;
   if ($("shown").dataset.lines !== `${lines} ${wide}`) {
     $("shown").dataset.lines = `${lines} ${wide}`;
     drawCharts($("shown"), lines, wide);
   }
   $("members").value = lines;
   $("chart-in").textContent = charted ? "Take them out of the theme" : "Add them to the theme";
-  $("series").classList.toggle("away", !isShown("chart"));
+  $("series").classList.toggle("away", view !== "chart" || (!oneColumn.matches && target.kind === "role"));
   for (const each of $("views").children) select(each, each.dataset.view === view);
-  $("views").hidden = allViews.matches;
-  // Without its tabs it is no panel of one.
-  if (allViews.matches) for (const each of ["role", "aria-labelledby"]) $("shown").removeAttribute(each);
-  else $("shown").setAttribute("role", "tabpanel");
 }
 function select(tab, selected) {
   tab.setAttribute("aria-selected", selected);
@@ -569,7 +575,7 @@ function drawNotes() {
 // The marks stand at their parts. Their places change with the view and the page's width, not
 // with a color.
 function placeMarks(anew = false) {
-  const key = JSON.stringify([view, allViews.matches, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
+  const key = JSON.stringify([view, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
   if (!anew && $("shown").dataset.marks === key) return;
   $("shown").dataset.marks = key;
   $("shown").querySelectorAll(".mark").forEach((each) => each.remove());
@@ -763,7 +769,9 @@ function takePaste() {
 
 function draw() {
   frame = 0;
-  module.call("refresh", isShown("chart") ? members : 0);
+  module.call("refresh", view === "chart" ? members : 0);
+  if (target.kind === "third" && !module.call("third")) aim({ kind: "seed" });
+  document.querySelectorAll("[data-roles*=third]").forEach((each) => each.classList.toggle("away", !module.call("third")));
   takeScreens();
   takeEyes();
   const dark = pageForm();
@@ -891,7 +899,7 @@ function listen() {
     at.focus({ preventScroll: true });
   };
   oneColumn.addEventListener("change", placeRow);
-  allViews.addEventListener("change", later);
+  stacked.addEventListener("change", later);
   $("notice-close").onclick = () => {
     notice("");
     $("knob").focus({ preventScroll: true });
@@ -902,6 +910,11 @@ function listen() {
     module.call("keep_second");
     aim({ kind: "second" });
   });
+  // A triad has three colors. Pressed again after the third was taken away, it brings it back; a
+  // choice that is already made sends no change.
+  $("harmony").querySelector("[value='1']").onclick = () => {
+    if (module.call("harmony") === 1 && !module.call("third")) change(() => module.call("set_harmony", 1));
+  };
   $("contrast").onchange = () => change(() => module.call("set_contrast", Number(chosenIn("contrast"))));
   $("pin").onchange = () => change(() => module.call("set_pinned", Number($("pin").checked)));
   $("oklch").onchange = () => change(() => module.call("set_unrounded", Number($("oklch").checked)));
@@ -936,7 +949,7 @@ function listen() {
       const step = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[event.key];
       if (!step) return;
       event.preventDefault();
-      const all = [...at.closest(".view").querySelectorAll(".part")];
+      const all = [...at.closest(".view").querySelectorAll(".part:not(.away)")];
       const next = all[(all.indexOf(at) + step + all.length) % all.length];
       at.tabIndex = -1;
       next.tabIndex = 0;
@@ -1025,6 +1038,7 @@ addEventListener("error", (event) => stop(event.error ?? event.message));
 addEventListener("unhandledrejection", (event) => stop(event.reason));
 
 module = await Module.load("./theme_studio.wasm");
+standIn(module);
 const roleNames = rows(module.ask("role_names"));
 words = new Map(roleNames);
 briefs = new Map(roleNames.map(([role, , brief]) => [role, brief]));

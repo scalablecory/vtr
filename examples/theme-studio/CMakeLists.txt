@@ -11,7 +11,8 @@ if(CMAKE_SYSTEM_PROCESSOR STREQUAL "wasm32")
   # The page as a server needs it: these files and no other. Its letters, buttons and header are
   # those of the website's pages, from their own sheet.
   set(site ${CMAKE_CURRENT_BINARY_DIR}/site)
-  set(page page/index.html ../website/page/site.css page/studio.css page/studio.js page/preview.js)
+  set(page page/index.html ../website/page/site.css page/studio.css page/studio.js page/preview.js
+      page/third-stand-in.js)
   set(files ${page})
   list(TRANSFORM files PREPEND ${CMAKE_CURRENT_SOURCE_DIR}/)
   add_custom_target(theme_studio_site ALL

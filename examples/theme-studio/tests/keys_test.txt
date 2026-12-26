@@ -5,6 +5,7 @@ at first: every control is there: true, without a name or a state: 0
   combobox "This page is" = as your system (expanded false, hasPopup menu)
   button "Your color" (pressed)
   button "Second color found for you"
+  button "Add a third color"
   slider "Hue and lightness" = #6d28d9, hue 293 degrees, lightness 49 percent
   textbox "Color" = #6d28d9
   slider "Hue" = 293 degrees
@@ -18,6 +19,7 @@ at first: every control is there: true, without a name or a state: 0
   radio "Standard" (checked)
   radio "High"
   combobox "Colors up to" = sRGB (expanded false, hasPopup menu)
+  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   tab "A form" (selected)
   tab "A page to read"
   tab "A chart"
@@ -71,8 +73,7 @@ at first: every control is there: true, without a name or a state: 0
   button "Copy"
   button "Take back: .partner(theme::harmony::triad);"
   checkbox "Keep exactly these colors"
-  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
-the Tab key stops at: how | page-look | Your color | Second colorfound for you | Hue and lightness | hex | hue | lightness | strength |  |  | range | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Take back: .partner(theme::harmony::triad); | pin | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0.
+the Tab key stops at: how | page-look | Your color | Second colorfound for you | Add a third color | Hue and lightness | hex | hue | lightness | strength |  |  | range | !The main button is hard to see on a field or menu.In the dark form. Contrast 2.25. It needs 3.0. | tab-form | eyes | Page | Card | Field or menu | Invite your team: Text | Page | Card | Field or menu | Invite your team: Text | The main button is hard to see on a field or menu. | tab-cpp | paste | copy | output | Take back: .partner(theme::harmony::triad); | pin
 without a ring: 0
 the guide: open: true, at: guide-title
 with the guide: every control is there: true, without a name or a state: 0
@@ -118,9 +119,9 @@ a note is open: every control is there: true, without a name or a state: 0
   slider "Lightness" = 49 percent
   radio "Triad" (checked)
   radio "Split"
+  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   button "The main button is hard to see on a field or menu." (hasPopup dialog)
   button "Take back: .partner(theme::harmony::triad);"
-  button "The main button is hard to see on a field or menu. In the dark form. Contrast 2.25. It needs 3.0." (hasPopup dialog)
   button "Make the main button lighter #8044f2"
   button "Leave it as it is"
 Tab from the note: tab-cpp
@@ -150,6 +151,4 @@ the chart: every control is there: true, without a name or a state: 0
   button "Trips a month: Text"
   button "In thousands. The numbers are made up.: Quiet text"
   slider "Month" = Dec: Metro 70, Bus 51, Bicycle 10, Tram 35, Ferry 4
-  combobox "Colors of the chart" = 5 (expanded false, hasPopup menu)
-  button "Add them to the theme"
 a month back: Nov: Metro 73, Bus 53, Bicycle 15, Tram 36, Ferry 6

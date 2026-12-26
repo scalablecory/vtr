@@ -68,7 +68,11 @@ main select { font: inherit; color: var(--text); background: var(--raised); bord
 /* Not bold: that is wider, and the colors after it would move. */
 .chip:has([aria-pressed=true]) { background: var(--accent); }
 .chip:has([aria-pressed=true]) :is(button, small) { color: var(--on-accent); }
-.chip [aria-pressed=true] i, .harmonies :checked + i { outline: 2px solid var(--on-accent); }
+/* What it offers is not there yet. */
+.chip.offer { border-style: dashed; background: none; }
+.chip.offer i { box-shadow: none; display: grid; place-items: center; border: 2px solid var(--outline); }
+.chip.offer i::after { content: "+" / ""; font: 600 1rem/1 var(--plain); }
+.chip [aria-pressed=true] i, .harmonies :checked + .partners i { outline: 2px solid var(--on-accent); }
 .chip :focus-visible { outline-offset: -1px; }
 
 .field { position: relative; touch-action: none; cursor: crosshair; }
@@ -112,6 +116,7 @@ main input[type=range]::-moz-range-thumb { box-sizing: border-box; height: 26px;
 .harmonies .positions { grid-column: 1 / -1; }
 .harmonies label { display: grid; justify-items: center; gap: 2px; padding: 0.35rem 1px 0.2rem; font-size: var(--small); }
 .harmonies label span { color: inherit; }
+.harmonies .partners { display: flex; gap: 0.375rem; font-size: inherit; }
 .harmonies i.none { box-shadow: inset 0 0 0 2px var(--outline); background: none; }
 /* The words for all choices lie over each other: there is always room for the longest. */
 .about { display: grid; font-size: var(--small); }
@@ -131,11 +136,10 @@ main input[type=range]::-moz-range-thumb { box-sizing: border-box; height: 26px;
   .range select { flex: none; }
 }
 
-/* What is moved stands beside what it changes: on a low screen both are in sight. */
-.work { display: grid; grid-template: "picker previews" auto "aside previews" 1fr / 26.5rem minmax(0, 1fr); gap: 0.9rem 1.5rem; align-items: start; }
-.picker { grid-area: picker; }
-.previews { grid-area: previews; }
-aside { grid-area: aside; min-width: 0; }
+/* What is moved stands beside what it changes: on a low screen both are in sight. The field is the
+   largest thing on the page. */
+.work { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1.5rem; align-items: start; }
+.side { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.9rem; }
 .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.75rem; margin-bottom: 0.4rem; }
 .bar > .tabs { margin-right: auto; }
 .previews .bar { min-height: 2.4rem; }
@@ -146,7 +150,8 @@ aside { grid-area: aside; min-width: 0; }
 /* Bold by a stroke: bold letters are wider, and the tabs after it would move. */
 .tabs [aria-selected=true] { color: var(--text); -webkit-text-stroke: 0.045em; border-bottom: 4px solid var(--accent-text); padding-bottom: calc(0.2rem - 2px); }
 .hint, .series, .eyes { color: var(--text-soft); }
-/* Under the charts, where it pushes nothing down as it comes. */
+/* Under the charts in one column, and else in the row over them: it pushes nothing down as it
+   comes. */
 .series { display: flex; flex-wrap: wrap; align-items: center; justify-content: end; gap: 0.5rem 0.75rem; margin-top: 0.6rem; }
 .eyes.other { color: var(--text); } /* the previews are not what most people see */
 .eyes.other select { border-color: var(--accent-text); }
@@ -159,7 +164,9 @@ aside { grid-area: aside; min-width: 0; }
 .shades [aria-pressed=true] i { outline: 2px solid var(--on-accent); }
 /* One row beside the field, whose colors scroll when wide letters leave them too little. */
 @media (min-width: 1081px) {
-  .role-row { flex-wrap: nowrap; }
+  .role-row { flex-wrap: nowrap; min-height: 2.9rem; margin-bottom: 0.3rem; }
+  .series { flex: none; flex-wrap: nowrap; margin: 0 0 0 auto; }
+  .role-row .away, .hint:has(~ .series:not(.away)) { display: none; }
   .shades { flex: 0 1 auto; min-width: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
   .shades button { padding: 0.25rem 0.5rem 0.25rem 0.3rem; gap: 0.3rem; }
   .shades i { width: 1.1rem; height: 1.1rem; }
@@ -167,6 +174,10 @@ aside { grid-area: aside; min-width: 0; }
   .shades button, .role-row > .quiet, #where { flex: none; }
 }
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+/* The snippet is below the previews: they are always as high as the highest view. */
+.shown { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
+.view { grid-area: 2 / 1; }
+.view[hidden] { display: block !important; visibility: hidden; }
 
 /* The box and the verdict under it are one piece. The box has a height of its own, so that
    neither longer code nor the other switches of the sheet move what is below it. */
@@ -194,7 +205,7 @@ aside { grid-area: aside; min-width: 0; }
 .pin input { flex: none; accent-color: var(--accent); width: 1.1rem; height: 1.1rem; margin: 0.1rem 0 0; }
 .pin small { display: block; color: var(--text-soft); font-size: var(--small); }
 
-.notes { border: 2px solid var(--outline); border-top: 0; background: var(--surface); }
+.notes { border: 2px solid var(--outline); background: var(--surface); }
 .notes h2 { display: flex; align-items: center; gap: 0.6rem; padding: 0.45rem 0.8rem; font: 600 var(--base)/1.4 var(--plain); }
 .notes h2::before { content: "\2713" / ""; flex: none; display: grid; place-items: center; width: 1.375rem; height: 1.375rem; background: var(--success); color: var(--on-success); font-size: 0.875rem; }
 .notes[data-weight="2"] h2::before { content: "!" / ""; background: var(--danger); color: var(--on-danger); }
@@ -273,7 +284,7 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 .box.wrong { border-color: var(--danger); }
 .wrong-text { display: inline-block; color: var(--danger-text); font-size: 13.5px; margin-top: 5px; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; margin-top: 14px; }
-.btn { font-weight: 600; font-size: 14px; line-height: 1; padding: 10px 14px; border-radius: 8px; user-select: none; }
+.btn { font-weight: 600; font-size: 14px; line-height: 1; padding: 10px 11px; border-radius: 8px; user-select: none; }
 .btn.accent { background: var(--accent); color: var(--on-accent); }
 .btn.accent:hover { background: var(--accent-hover); }
 .btn.accent:active { background: var(--accent-active); }
@@ -290,17 +301,23 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 .tag.danger { background: var(--danger-tint); color: var(--danger-text); }
 .tag.info { background: var(--info-tint); color: var(--info-text); }
 .tag.second { background: var(--second-tint); color: var(--second-text); }
+.tag.third { background: var(--third-tint); color: var(--third-text); }
+.halves > * { position: relative; }
+/* At the right end of the title's line. */
+.third-tag { position: absolute; top: 0; right: 0; background: var(--third); color: var(--on-third); border-radius: 6px; padding: 4px 9px; font-size: 13px; line-height: 1.2; font-weight: 600; user-select: none; }
+.third-tag:hover { background: var(--third-hover, var(--third)); }
+.third-tag:active { background: var(--third-active, var(--third)); }
 .tag.full.success { background: var(--success); color: var(--on-success); }
 .tag.full.warning { background: var(--warning); color: var(--on-warning); }
 .tag.full.danger { background: var(--danger); color: var(--on-danger); }
 .tag.full.info { background: var(--info); color: var(--on-info); }
 .aside { background: var(--accent-tint); color: var(--accent-text); border-radius: 8px; padding: 9px 12px; font-size: 14px; margin-top: 14px; }
-.divider { height: 1px; background: var(--border); margin: 16px 0; border: 6px solid transparent; border-width: 6px 0; background-clip: padding-box; box-sizing: content-box; }
+.divider { height: 1px; background: var(--border); margin: 5px 0; border: 6px solid transparent; border-width: 6px 0; background-clip: padding-box; box-sizing: content-box; }
 .link { color: var(--accent-text); text-decoration: underline; text-underline-offset: 3px; }
-.shown .prose { font-size: 15px; line-height: 1.65; margin-top: 12px; }
+.shown .prose { font-size: 15px; line-height: 1.55; margin-top: 8px; }
 .second-text { color: var(--second-text); font-weight: 650; font-size: 13.5px; }
 .menu { background: var(--raised); border: 1px solid var(--border); border-radius: 9px; padding: 6px; margin-top: 14px; box-shadow: 0 6px 20px #0002; font-size: 14px; }
-.menu > * { display: block; padding: 5px 9px; }
+.menu > * { display: block; padding: 2px 9px; }
 .off-text { color: var(--disabled); }
 
 .plot { display: block; width: 100%; height: auto; margin-top: 10px; touch-action: pan-y; }
@@ -318,70 +335,71 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
 #part-done { display: none; }
 
 /* A low window: the title, what to do and what is about the page in one line. */
-@media (min-width: 1081px) and (max-height: 860px), (min-width: 1081px) and (max-width: 1759px) and (max-height: 1000px) {
-  main { padding-top: 0.7rem; }
+@media (min-width: 1081px) and (max-height: 1100px) {
+  main { padding-top: 0.9rem; }
   .top { padding-bottom: 0.5rem; }
   .top nav { margin-bottom: 0.4rem; }
   .opening { grid-template: "title words acts" auto / auto minmax(0, 1fr) auto; gap: 0 1.5rem; }
   .top.small h1 { font-size: 2.125rem; }
-  .work { gap: 0.6rem 1.25rem; }
+  .opening p { margin: 0; font-size: 1rem; line-height: 1.35; }
+}
+/* The light preview over the dark one, each with its halves beside each other, so that both are in
+   sight beside the field. */
+@media (min-width: 1081px) and (max-width: 1639px) {
+  .pair { grid-template-columns: minmax(0, 1fr); }
+  .halves { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr); gap: 0 0.9rem; }
+  [data-view=reading] .halves { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .chart { display: grid; grid-template: "plot when" auto "plot legend" 1fr / minmax(0, 1fr) 8.5rem; gap: 0 1rem; }
+  .plot { grid-area: plot; margin-top: 4px; }
+  .legend { grid-template-columns: 1fr; gap: 0; margin-top: 2px; font-size: 13px; }
+  .halves > :last-child > :first-child { margin-top: 0; }
+}
+@media (min-width: 1081px) and (max-height: 860px), (min-width: 1081px) and (max-width: 1759px) and (max-height: 1000px) {
+  main { padding-top: 0.6rem; }
+  .side { gap: 0.6rem; }
   .recipe { gap: 0.4rem; }
   .harmonies i { width: 1.125rem; height: 1.125rem; }
   .code { padding-block: 0.4rem 0.5rem; }
   .pins { padding-top: 0.25rem; }
-  .pair { gap: 0.75rem; }
+  .pair { gap: 0.6rem; }
   /* The samples in it are narrower than elsewhere: their buttons and tags stay in one row. */
-  .shown { padding: 9px 9px 10px; }
-  .card { padding: 12px 11px 14px; }
-  .row { gap: 6px; }
-  .btn { padding: 10px 9px; font-size: 13.5px; }
-  .tag { padding: 3px 7px; }
-  .opening p { margin: 0; font-size: 1rem; line-height: 1.35; }
+  .shown { padding: 8px 9px 9px; }
+  .shown > .head { margin-bottom: 8px; }
+  .card { padding: 10px 11px 12px; }
+  .role-row { min-height: 2.4rem; margin-bottom: 0.2rem; }
+  .soft { font-size: 13px; line-height: 1.35; }
+  .label { margin: 6px 0 3px; font-size: 13px; line-height: 1.4; }
+  .box { padding: 6px 9px; font-size: 14px; }
+  .wrong-text { margin-top: 3px; font-size: 13px; line-height: 1.35; }
+  .row { gap: 6px; margin-top: 11px; }
+  .aside { margin-top: 11px; padding: 7px 10px; }
+  .btn { padding: 10px 7px; font-size: 13px; }
+  .tag { padding: 3px 5px; font-size: 12.5px; }
+  .shown .prose { font-size: 14px; line-height: 1.5; margin-top: 6px; }
+  .divider { margin: 4px 0; }
+  .menu { margin-top: 9px; padding: 3px; }
+  .menu > * { padding: 2px 8px; }
 }
 /* The window of a small laptop: the first lines of the snippet are in it. */
 @media (min-width: 1081px) and (max-height: 720px) {
   main { padding-top: 0.5rem; }
   .harmonies i { width: 1rem; height: 1rem; }
 }
-/* A wide one: the code has a column of its own, where nothing is below it that it could move, the
-   field the height that this leaves, and the letters are those of the other pages. The title
-   stands over the work, whose edges are not those of the way between the pages. */
+/* A wide one: the previews beside each other, the switches of the snippet in the row of its
+   buttons, and the letters of the other pages. The title stands over the work, whose edges are not
+   those of the way between the pages. */
+@media (min-width: 1640px) {
+  .work { grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 1.75rem; }
+  .code { display: grid; grid-template: "tabs pins paste copy" auto "text text text text" minmax(0, 1fr) / auto minmax(0, 1fr) auto auto; gap: 0.5rem 0.75rem; align-items: center; }
+  .code .bar { display: contents; }
+  .code .tabs { grid-area: tabs; margin-right: 1rem; }
+  .pins { grid-area: pins; padding: 0; align-items: center; }
+  .output { grid-area: text; align-self: stretch; }
+}
 @media (min-width: 1760px) {
-  :root { --tool: max(var(--side), (100vw - 210rem) / 2); --base: 1.0625rem; --small: 0.9375rem; }
-  main { padding-top: 1.5rem; }
+  :root { --tool: max(var(--side), (100vw - 160rem) / 2); --base: 1.0625rem; --small: 0.9375rem; }
   .opening { margin-inline: calc(var(--tool) - max(var(--side), (100vw - var(--wide)) / 2)); }
   .output { font-size: 0.875rem; }
-}
-@media (min-width: 1760px) and (max-width: 2199px), (min-width: 1760px) and (max-height: 1059px), (min-width: 3000px) {
-  .work { grid-template: "picker previews code" auto "notes previews code" 1fr / 28rem minmax(0, 1fr) 26rem; gap: 1rem 1.75rem; }
-  aside { display: contents; }
-  .code { grid-area: code; height: auto; min-height: 0; max-height: var(--code-high, none); }
-  /* The switches are over the text, which gets longer when they are used. */
-  .code .bar { order: -2; }
-  .pins { order: -1; padding: 0 0 0.75rem; }
-  .output { flex: 0 1 auto; }
-  .notes { grid-area: notes; border-top: 2px solid var(--outline); }
-}
-@media (min-width: 2200px) and (max-width: 2999px) and (min-height: 1060px) {
-  .work { grid-template-columns: 38rem minmax(0, 1fr); gap: 1rem 1.75rem; }
-}
-/* A wide and a high one: no tabs, all that wears the theme is there at once (studio.js). */
-@media (min-width: 2200px) and (min-height: 1060px) {
-  /* The place of the tabs is that of the row for a part. */
-  .previews { display: grid; grid-template: "part series bar" auto "shown shown shown" auto / minmax(0, 1fr) auto auto; column-gap: 1.5rem; }
-  .previews .bar { grid-area: bar; margin-bottom: 0.5rem; }
-  .pair { grid-area: shown; }
-  .series { grid-area: series; margin: 0 0 0.5rem; }
-  .shown { display: grid; grid-template: "head head" auto "form reading" auto "chart chart" auto / 1fr 1fr; gap: 14px; align-items: stretch; align-content: start; }
-  .shown > .head { grid-column: 1 / -1; margin: 0; }
-  .shown > [data-view=chart] { grid-column: 1 / -1; }
-  .shown .card { height: 100%; }
-  .chart { display: grid; grid-template: "plot when" auto "plot legend" 1fr / minmax(0, 1fr) 11rem; gap: 0 1.5rem; }
-  .plot { grid-area: plot; }
-  .legend { grid-template-columns: 1fr; gap: 6px; }
-}
-@media (min-width: 3000px) and (min-height: 1060px) {
-  .work { grid-template-columns: 44rem minmax(0, 1fr) 34rem; }
 }
 
 /* One column. While a part is changed, what changes it stays in sight at the top, as low as it can
@@ -391,13 +409,9 @@ main:has(.below > div:not([hidden])) { padding-bottom: 6rem; }
   .top nav { margin-bottom: 1rem; }
   .opening p { margin-top: 0.5rem; }
   .work { display: flex; flex-direction: column; align-items: stretch; }
-  .picker { display: contents; }
+  .side, .picker { display: contents; }
   .recipe { margin: 0; }
   .output { flex: none; height: 22em; }
-  /* The snippet is below the previews: they are as high as the highest view. */
-  .shown { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; }
-  .view { grid-area: 2 / 1; }
-  .view[hidden] { display: block !important; visibility: hidden; }
   .mover .role-row { margin: 9px 0 0; }
   .mover.stays { position: sticky; top: 0; z-index: 3; margin: 0 calc(-1 * var(--tool)); padding: 10px var(--tool); background: var(--ground); border-bottom: 2px solid var(--outline); }
   .stays .chips { display: none; }

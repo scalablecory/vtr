@@ -64,7 +64,7 @@ const part = [
   ["another part", `${colored}, .role-row *`, press('[data-form="1"] .soft')],
   ["the seed again", `${colored}, .role-row *`, press("#chips button")],
 ];
-// Windows of a usual height, and those in which all that wears the theme is there at once.
+// Windows of a usual height, and large ones.
 const pushed = [];
 for (const [high, widths, wide] of [[800, [1920, 1280, 1040, 700, 390, 320], [1920, 1280, 1100]], [1300, [2560], [2560]], [2000, [3840], [3840]]]) {
   frame.style.height = `${high}px`;
@@ -74,8 +74,8 @@ say("pressing and turning moves", list(pushed));
 
 // At every size: nothing reaches beyond the window or is cut off, and what a person needs to make
 // a theme is in the first window from 1280 by 800 on.
-const beyond = [], below = [];
-const needed = ["#field", "#hex", "#strength", "#harmony", "#contrast", "#range", "#copy", "#output", "#pin-row", "#notes-title",
+const beyond = [], below = [], small = [];
+const needed = ["#field", "#hex", "#strength", "#harmony", "#contrast", "#range", "#notes-title",
   '[data-form="0"] .btn.accent', '[data-form="1"] .btn.accent'];
 for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720, 1300], [721, 1300], [800, 1300], [1080, 800], [1081, 800],
   [1280, 800], [1400, 900], [1759, 1000], [1760, 950], [1920, 950], [2199, 1300], [2200, 1300], [2560, 1300], [3000, 1300], [3840, 2000]]) {
@@ -87,10 +87,19 @@ for (const [wide, high] of [[320, 700], [360, 700], [390, 844], [404, 844], [720
     const holds = each.matches(".output, select, textarea, input, .page-look, .mover, .ends, .ends *");
     if (each.clientWidth && over > 1 && !holds) beyond.push(`${at} ${nameOf(each)} is cut off by ${over}`);
   }
-  if (wide >= 1280) below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
+  if (wide < 1280) continue;
+  below.push(...needed.filter((what) => !inSight(find(what))).map((what) => `${at} ${what}`));
+  if (wide >= 1760 && !["#copy", "#pin-row", "#output .line"].every((what) => inSight(find(what)))) below.push(`${at} the snippet`);
+  // The field is what a person came for: nothing on the page has more room, and no window more
+  // than three columns.
+  const area = (each) => each.offsetWidth * each.offsetHeight;
+  if (all(".shown, .code, .notes").some((each) => area(each) >= area(find("#canvas")))) small.push(at);
+  const lefts = new Set(all(".picker, .shown, .code, .notes").map((each) => Math.round(each.getBoundingClientRect().left)));
+  if (lefts.size > 3) small.push(`${at} ${lefts.size} columns`);
 }
 say("beyond the window, or cut off", list(beyond));
 say("below the first window", list(below));
+say("the field is not the largest, or a fourth column", list(small));
 
 // The title and the edges of the work are one line at every width beside each other.
 const edges = [];
@@ -101,21 +110,12 @@ for (const [wide, high] of [[1280, 800], [1759, 1000], [1760, 950], [1920, 950],
 }
 say("the title and the work have other edges", list(edges));
 
-// In a column of its own the snippet's box is as high as its text, and ends in the window.
+const tops = () => all(".shown").map((each) => each.getBoundingClientRect().top);
 await size(1920, 950);
-const codeHigh = () => find(".code").getBoundingClientRect();
-const plain = codeHigh().height;
-press("#tab-css")();
-await drawn();
-say("the snippet's box at 1920", `no empty room: ${plain < 340}, the long sheet ends in the window: ${codeHigh().bottom <= 950}, longer than the C++: ${codeHigh().height > 2 * plain}`);
-press("#tab-cpp")();
-
-await size(2560, 1300);
-const views = ["form", "reading", "chart"].map((view) => find(`[data-form="1"] [data-view="${view}"]`));
-const tops = all(".shown").map((each) => each.getBoundingClientRect().top);
-say("in a large window", `the form, the page and the chart at once: ${views.every(inSight)}, without tabs: ${!isSeen(find("#tab-form"))}, light and dark beside each other: ${tops[0] === tops[1]}`);
-await size(1366, 650);
-say("and back", `one at a time: ${views.map(isSeen).join()}, with tabs: ${isSeen(find("#tab-form"))}`);
+const wide = tops();
+await size(1366, 800);
+const narrow = tops();
+say("light and dark", `beside each other in a wide window: ${wide[0] === wide[1]}, over each other in a narrow one: ${narrow[0] < narrow[1]}`);
 
 // All words of the studio itself can be read, whatever color a person makes a theme from. The
 // previews are the theme as it is, whose remarks the library makes.
