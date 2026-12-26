@@ -4,7 +4,7 @@
 <style>iframe { border: 0; width: 1366px; height: 650px }</style>
 <iframe id="page"></iframe>
 <script type="module">
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { sliders } from "/sliders.js";
 
 const lines = [];
@@ -40,6 +40,7 @@ await until(() => {
 }, "the page's window");
 await until(() => frame.contentDocument.getElementById("studio")?.hidden === false, "the studio");
 const page = frame.contentWindow, find = (what) => page.document.querySelector(what);
+await letters(page);
 // Two frames on, and the field in all its pixels: 50 in a row are the first, coarse picture.
 const drawn = async () => {
   do await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));

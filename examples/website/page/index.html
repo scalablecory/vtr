@@ -64,12 +64,12 @@
     </div>
   </div>
   <div class="try">
-    <label class="live" for="hue" hidden>Hue</label>
+    <div class="live turn" hidden><label for="hue">Hue</label>
+      <button type="button" id="back" class="away">Back to orange</button></div>
     <input class="live" type="range" id="hue" min="0" max="100" step="0.5" value="0" hidden>
     <pre><code>constexpr auto look = theme::from(<b id="seed">{{seed}}</b>);
 constexpr theme::checked&lt;look&gt; colors;</code></pre>
-    <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>
-      <button type="button" id="back" hidden>Back to orange</button></p>
+    <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a></p>
     <p>There you choose any color and see it on a form, a page and a chart, with the C++ and
       the style sheet that it gives. It goes on beyond sRGB, to the colors of Display P3 and
       Rec. 2020 where your screen has them.</p>

@@ -1,5 +1,6 @@
 /* What the studio has beyond site.css, the style of all pages of the website: its letters, sizes,
-   buttons, switches and sliders are from there. Every color here is a role of the theme that the
+   buttons, switches and sliders are from there. Each system has other letters, some a fifth wider
+   than Windows': nothing here may count on the width of a word. Every color here is a role of the theme that the
    page wears: the one of the seeds alone, on the root, so that its text can be read whatever a
    person gives a button. The two previews have the whole theme in the same properties.
    What is square belongs to the studio. What is round is a sample, of somebody else's program. */
@@ -179,7 +180,6 @@ aside { grid-area: aside; min-width: 0; }
 /* The switches of the C++ and those of the sheet lie over each other. */
 .pins { display: grid; padding-top: 0.5rem; }
 .pins > div { grid-area: 1 / 1; display: grid; align-content: start; gap: 0.5rem; }
-.pins > .away { visibility: hidden; }
 .pin { display: flex; gap: 0.6rem; align-items: start; line-height: 1.35; }
 .pin input { accent-color: var(--accent); width: 1.1rem; height: 1.1rem; margin: 0.1rem 0 0; }
 .pin small { display: block; color: var(--text-soft); font-size: var(--small); }

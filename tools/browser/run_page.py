@@ -2,14 +2,16 @@
 """Runs a test page in a headless browser and checks what it reports.
 
     run_page.py --mount / DIR [--mount /lib DIR2 ...] [--expect FILE] [--timeout 60]
-                [--shot FILE.png] [--size 1280x900] [--screen srgb|p3]
+                [--shot FILE.png] [--size 1280x900] [--screen srgb|p3] [--calm]
                 [--case WORDS] [--write-expected] PAGE
 
 Serves the mounted folders on localhost (a mount can also name one file), opens PAGE in a frame and
 waits for its report. The page imports `report` from /_test/page.js (page.js here), and an error
 that it does not catch is a report that failed. A page that imports /_test/tree.js, too, can ask the
-browser what a screen reader gets, and press real keys; it gives no picture. --case runs the parts
-of the page (`part` in page.js) whose name has WORDS, and looks for their text in FILE.
+browser what a screen reader gets, and press real keys; it gives no picture. At the address
+PAGE?runner a page that calls `letters` (page.js) has the letters of GitHub's runner, and one that
+never calls it fails. --calm is a person whose system asks for less motion. --case runs the parts of
+the page (`part` in page.js) whose name has WORDS, and looks for their text in FILE.
 --write-expected makes what the page reports the text of FILE and prints what that changes. For a
 run by check.py both are in the environment: VTR_PAGE_CASE="a fault" and VTR_PAGE_WRITE=1. Exit
 status: 0 the page passed, and with --expect its text is FILE's; 1 not; 77 no browser on this
@@ -34,7 +36,9 @@ TYPES = {'.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=u
          '.css': 'text/css; charset=utf-8', '.wasm': 'application/wasm', '.svg': 'image/svg+xml',
          '.txt': 'text/plain; charset=utf-8'}
 TREE = '/_test/tree.js'
-OURS = ('/_test/page.js', TREE)  # beside this file
+OURS = ('/_test/page.js', '/_test/letters.js', TREE)  # beside this file
+# The letters of this system that letters.js asks for as /_test/letters/NAME.
+FONTS = '/usr/share/fonts/truetype/dejavu'
 MOST_REPORT = 16 << 20
 NO_BROWSER = 77  # ctest's SKIP_RETURN_CODE (cmake/vtr-wasm.cmake)
 
@@ -51,7 +55,7 @@ class Site(http.server.ThreadingHTTPServer):
 
     def __init__(self, mounts, page, timeout):
         super().__init__(('127.0.0.1', 0), Request)
-        self.mounts = sorted(mounts, key=lambda m: -len(m[0]))
+        self.mounts = sorted([*mounts, ('/_test/letters', FONTS)], key=lambda m: -len(m[0]))
         self.frame = FRAME % page
         self.timeout_seconds = timeout
         self.reached = False  # the browser asked for the frame
@@ -62,6 +66,12 @@ class Site(http.server.ThreadingHTTPServer):
         self.tools = None  # the browser's, for a page that names tree.js
         if source and TREE.encode() in Path(source).read_bytes():
             self.tools = browser.Tools(lambda: self.reached, self.reported.is_set)
+
+    def handle_error(self, request, client_address):
+        """Says nothing of a browser that ended with a connection open: a page's report is what
+        counts, and the trace would stand above it as if it were the fault."""
+        if not isinstance(sys.exception(), ConnectionError):
+            super().handle_error(request, client_address)
 
     def file_of(self, path):
         """The file that PATH names, or None: never one outside of its mount."""
@@ -202,6 +212,7 @@ def main(argv):
     parser.add_argument('--shot', metavar='PNG')
     parser.add_argument('--size', default='1280x900')
     parser.add_argument('--screen', choices=sorted(browser.SCREENS))
+    parser.add_argument('--calm', action='store_true')
     parser.add_argument('--case', default=os.environ.get('VTR_PAGE_CASE'), metavar='WORDS')
     parser.add_argument('--write-expected', action='store_true',
                         default=os.environ.get('VTR_PAGE_WRITE') == '1')
@@ -224,7 +235,8 @@ def main(argv):
         page += ('&' if '?' in page else '?') + 'case=' + urllib.parse.quote(args.case)
     report, missing = run(args.mount, page, args.timeout,
                           lambda url, seconds, tools: browser.visit(
-                              found, url, seconds, args.shot, (width, height), args.screen, tools))
+                              found, url, seconds, args.shot, (width, height), args.screen, tools,
+                              ('calm',) if args.calm else ()))
     status, lines = judge(report, missing, expected)
     if args.write_expected and status == 0:
         lines = record(report, args.expect)

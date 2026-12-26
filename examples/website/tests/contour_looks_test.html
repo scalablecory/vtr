@@ -102,10 +102,13 @@ for (const each of all("details")) each.open = true;
 // Whatever is turned or chosen, everything stays where it is.
 const parts = all(".knob > *, .tool > *, .positions label, .key, #chart, .curve summary, #numbers, .own li, figure");
 const places = () => parts.map((each) => [box(each).top + page.scrollY, box(each).height].map(Math.round).join("+"));
-const shifts = new Set();
+const shifts = new Set(), tight = [];
 for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   frame.style.width = `${wide}px`;
   await drawn();
+  const lamps = all(".lamps button").map(box);
+  if (lamps.some(({ left }, i) => i && left < lamps[i - 1].right + 4) || lamps.at(-1).right > wide - 12) tight.push(`${wide} the lamps`);
+  if ($("demo-says").getClientRects().length > 1) tight.push(`${wide} the demo's button has two lines`);
   let before = null;
   for (const which of ["contour", "boost", "original"]) for (const movement of [0, -1, 0.35, 1]) for (const [bass, treble] of [[0.8, 0], [0, 0], [1, 1]]) {
     doc.querySelector(`[value="${which}"]`).click();
@@ -118,6 +121,7 @@ for (const wide of [1920, 1280, 960, 700, 480, 420, 404, 390, 360, 320]) {
   }
 }
 say("turning and choosing moves", [...shifts].join(" | "));
+say("without room", tight.join(" | "));
 doc.querySelector('[value="contour"]').click();
 for (const [id, value] of Object.entries({ bass: 0.8, treble: 0, movement: 0 })) $(id).value = value;
 $("bass").dispatchEvent(new page.Event("input", { bubbles: true }));

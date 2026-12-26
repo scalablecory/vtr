@@ -23,6 +23,7 @@
 .board summary { display: grid; grid-template-columns: 18rem 1fr; gap: 0.25rem 1.5rem; align-items: center; font-weight: 400; }
 .board summary::before { margin-top: 0; }
 .board summary b { font-size: 1.0625rem; }
+.board .one { font-style: normal; white-space: nowrap; } /* "(x86-64)" does not break at its hyphen */
 .board summary span { color: var(--text-soft); font-size: 0.9375rem; }
 .board summary span span { display: flex; flex-wrap: wrap; gap: 3px; }
 .square, .dot { display: inline-block; background: var(--level); border: 2px solid var(--edge); }

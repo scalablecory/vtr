@@ -92,7 +92,8 @@ def board(name, path, counts, page):
         said += '; of those tested, %d changed since' % later
     return ('<details class="board"><summary><b>%s</b> <span><span aria-hidden="true">%s</span> '
             '%s</span></summary>\n<p>%s</p>\n<ul>%s</ul>\n<p>%s</p></details>' % (
-                html.escape(name), squares, said, tree.prose(about), listed,
+                re.sub(r'(\(\S+\))', r'<i class="one">\1</i>', html.escape(name)), squares, said,
+                tree.prose(about), listed,
                 tree.link(path, 'The tests, and what is left to do')))
 
 

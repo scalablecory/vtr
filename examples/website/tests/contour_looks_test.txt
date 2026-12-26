@@ -3,6 +3,7 @@ the warmth in the text: that of the table: true
 the movement in the text: that of the table: true
 the measured dots: beside their lines by 0.16 dB, and the text says no more than that rounded up: true
 turning and choosing moves: none
+without room: none
 at first:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
