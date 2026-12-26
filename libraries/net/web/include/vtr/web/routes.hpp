@@ -12,7 +12,7 @@
 // the handler's parameter (bind.hpp), or, last, a catch-all "{name...}" that takes the
 // rest of the path after its '/', possibly empty. A group prefixes its routes' patterns
 // ("" in a group is the prefix itself); groups nest. The router (router.hpp) dispatches
-// a table through a trie over path segments built at compile time.
+// a table by code generated from its patterns' texts (decision 0259).
 //
 // Precedence: at each segment a literal is tried first, then the captures (integers,
 // booleans, text), then a catch-all; a request the first branch's routes do not take (a

@@ -6,6 +6,9 @@ vtr_library(NAME web KIND portable DEPS core allocators arena uri http dns throw
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
+# The matcher by itself; tests/freestanding/web_match.cpp runs its cases in an image.
+vtr_test(NAME web_match_test SOURCES tests/web_match_test.cpp DEPS web random)
+vtr_test(NAME web_large_table_test SOURCES tests/web_large_table_test.cpp DEPS web)
 vtr_test(NAME web_heads_test SOURCES tests/web_heads_test.cpp DEPS web)
 vtr_test(NAME web_created_test SOURCES tests/web_created_test.cpp DEPS web)
 vtr_test(NAME web_event_format_test SOURCES tests/web_event_format_test.cpp DEPS web)

@@ -3,8 +3,7 @@
 - Status: proposed
 - Date: 2026-12-25
 - Phase: 12i
-- Governs: `libraries/net/web/include/vtr/web/detail/match.hpp`,
-  `libraries/net/web/include/vtr/web/detail/table.hpp`
+- Governs: `libraries/net/web/`
 
 ## Context
 

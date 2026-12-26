@@ -5,7 +5,7 @@ Status: experimental (0.1.0). Decision 0101.
 Names: target `vtr::web`, include `<vtr/web/...>`, namespace `vtr::web`.
 
 A typed router over `http`'s plain handler: the route table is a type, matched by code
-generated at compile time from a trie of its patterns, and each route's captures, query
+generated at compile time from its patterns' texts, and each route's captures, query
 parameters, state and request are bound to its handler's parameters. Overlapping routes
 are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415, 501) are values. It is
 freestanding, allocates only from the request's arena, and does no I/O of its own: `http`
@@ -216,10 +216,20 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   kinds and their syntax, the limits.
 - `include/vtr/web/detail/handler.hpp`: a handler's parameters and the capture kinds
   they give.
-- `include/vtr/web/detail/table.hpp`: flattening a table, the conflict rules and their
-  diagnostics, the trie built by constant evaluation.
-- `include/vtr/web/detail/match.hpp`: the generated matcher: node functions, method,
-  predicates, negotiation.
+- `include/vtr/web/detail/table.hpp`: flattening a table, and what is worked out of it
+  while compiling: its tree, overlaps, methods and predicate fields.
+- `include/vtr/web/detail/tree.hpp`: how the patterns' texts are told apart (decision
+  0259): the tree of lengths, bytes and comparisons.
+- `include/vtr/web/detail/overlap.hpp`: which patterns share a path, the conflict rules
+  and their diagnostics.
+- `include/vtr/web/detail/match.hpp`: the generated matcher: a function per node of the
+  tree, captures, and the second walk of a path with escapes.
+- `include/vtr/web/detail/words.hpp`: a path's comparison, a segment's end and '%', by
+  words; decoding the escapes of unreserved characters.
+- `include/vtr/web/detail/choose.hpp`: which of a path's routes takes the request: method,
+  predicates, negotiation; the state of a match.
+- `include/vtr/web/testing/match_cases.hpp`: tables and paths for the matcher, with the
+  route and captures each gives, for its hosted test and its image's.
 - `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters, then calling
   its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
@@ -244,8 +254,8 @@ outlive it. Matching borrows from the request: captures, query values and predic
 are views into the request's head until bound. A capture or query value without an escape
 is bound as a view into the request; one with an escape is decoded into the request's
 arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a 405 and of
-`OPTIONS *` is a constant built at compile time, one per trie leaf's method set
-(`detail/allow.hpp`); only a 405 whose path reached leaves of different sets (a table
+`OPTIONS *` is a constant built at compile time, one per method set of a pattern's routes
+(`detail/allow.hpp`); only a 405 whose path reached patterns of different sets (a table
 where matching falls through, a literal's refusal tried again as a capture) builds their
 union in the same arena. Every such view lives as long as the request; a handler that
 keeps one copies it. The router allocates nothing else, holds no buffer, and has no
@@ -312,14 +322,17 @@ in this component.
 - Per pattern: `detail::max_segments` segments; per route: `detail::max_predicates`
   predicates; per table: `detail::max_routes` routes and 32 distinct methods. Each is a
   compile error when exceeded.
-- The trie and the route information are constant data; a router object holds its state
+- The tree and the route information are constant data; a router object holds its state
   references and its counters (`router_stats`, the last route).
 - An events route: the router's `stream()` frame and the route handler's frame per
   stream, and one frame per `event_writer` send while it is awaited, each from
   `vtr::task`'s allocation (`vtr/coro/frame.hpp`); the server holds at most one response
   buffer for the stream.
-- Per request, on the stack: one view per trie level, the fields and query parameters the
-  predicates read, and a few words of bookkeeping.
+- Per request, on the stack: a view and a pointer per segment of the deepest pattern, the
+  fields and query parameters the predicates read, and a few words of bookkeeping. A path
+  with an escape that no route took as it stands is walked again over a copy on the stack:
+  a segment more than the deepest pattern has, each two characters longer than the longest
+  literal segment ("false" at least).
 - Coroutine frames: one per coroutine handler call, in the request's arena (when the
   handler binds the request, in an arena apart over the same memory, with the
   `frame_arena` itself), none of the router's own; a
@@ -392,8 +405,11 @@ in this component.
 ## Verification
 
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
-- Matching, captures, escapes, refusals and `Allow` (39 cases of `web_test`); bindings (24
-  cases of `web_bind_test`); predicates and negotiation (20 cases of
+- Matching, captures, escapes, refusals and `Allow` (40 cases of `web_test`); the matcher
+  by itself, its reads within the path, a table's overlaps against all pairs of random
+  ones (10 cases of `web_match_test`), its paths in an image, 32-bit ones too
+  (`web_match_qemu`), and 200 routes at Clang's default limit (`web_large_table_test`);
+  bindings (24 cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of

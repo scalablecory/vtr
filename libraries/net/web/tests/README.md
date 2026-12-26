@@ -8,9 +8,20 @@ What each test covers, the evidence behind the README's Verification.
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
   catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
   and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
-  one), HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise,
-  target forms, the Date source (an optional one too), `unavailable`'s 503 and
-  Retry-After rounded up to a power of two (39 cases).
+  one), HEAD, method case, 501 (before a malformed target's 400) and a routed custom
+  method, `OPTIONS *` and "*" otherwise, target forms and the empty path, the Date source
+  (an optional one too), `unavailable`'s 503 and Retry-After rounded up to a power of two
+  (40 cases).
+- `web_match_test`: the matcher without a router (`vtr/web/testing/match_cases.hpp`): each
+  path's route and captures, escaped and not, each path an allocation of its own size and
+  again inside a longer text that would complete it; texts below a catch-all; refusals'
+  methods; more lengths and bytes than one switch has cases; many captures; a segment's
+  end and '%' against a loop over the bytes on 20,000 random texts, every octet's escape,
+  where the decoded copy is cut; the overlaps of 5,000 random tables against all pairs (10
+  cases). `web_match_qemu` (`tests/freestanding/web_match.cpp`) runs the paths in an
+  image.
+- `web_large_table_test`: 200 routes compile at Clang's default limit of
+  constant-evaluation steps, and each takes its path (1 case).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
