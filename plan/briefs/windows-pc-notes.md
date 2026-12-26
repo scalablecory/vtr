@@ -26,7 +26,6 @@ Since a596484f9:
   its frame goes; what `vtr::callback` returns is awaited at once, and no longer compiles
   when it is kept in a variable and awaited by name. The `kernel_gem_zcu102_qemu` image
   failed since d2112b986 and is repaired.
-
 - **`tools/usage/careless.py` tries more, in a cage** (2026-12-26, N104): lost output (a cut
   pipe, a full disk), extra and empty words, input in pieces; it found 55 bad runs in 37
   examples, and the PC's are repaired. **For you**, by it: `uring_disk` returns 0 after
