@@ -432,7 +432,11 @@ class FakeInstaller(FakeWindows):
                 self.refuses, self.maker = form['named'] in ('efx', 'postmix'), True
             for words in one.get('commands', []) if one['do'] in (
                     'contour', 'while_it_plays') else []:
-                lines.append(f'> {words}\n= {self._run("contour", words)}\nsaid\n')
+                said = 'said'
+                if words == 'status' and self.there == 'nothing':
+                    may = not self.refuses or 'status' in self.bad
+                    said = f'Contour {"can" if may else "cannot"} be added here.'
+                lines.append(f'> {words}\n= {self._run("contour", words)}\n{said}\n')
             if one['do'] == 'cut_off':
                 lines.append(f'> {one["words"]}\n= {self._run("cut_off", one["words"])}\n')
             elif one['do'] == 'remains':
@@ -541,6 +545,12 @@ class Installer(InFolder):
         self.assertEqual(sorted(wrong), sorted(
             f'{named}: keys 1, packages 2' for named in (*infs.NAMED, 'every list')
             if named not in ('efx', 'postmix')))
+
+    def test_a_status_that_promises_what_install_refuses(self):
+        wrong = self.wrong(self.run_with('status'))
+        self.assertEqual(wrong, {"beside a maker's effect": [
+            f'{named}: status and install differ: Contour can be added here.\n'
+            for named in ('efx', 'postmix')]})
 
     def test_a_tone_that_does_not_change_with_the_commands(self):
         wrong = self.wrong(self.run_with(turned=[-12.0] * 4 + [-7.0] + [-12.0] * 9))

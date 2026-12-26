@@ -3,7 +3,8 @@ contour: more bass and treble for what programs play through an output of Window
   contour install        adds it to an output; it tells what that does, and asks
   contour remove         takes all of it away again
 
-  contour status         what is set, on every output
+  contour status         what is set, on every output; before it is installed, which
+                         outputs can have it. It changes nothing
   contour on             or off
   contour strength 0.5   from 0, the sound as it came, to 1
   contour bass 5         decibels, from -11.7 to 5.5

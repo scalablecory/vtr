@@ -21,7 +21,8 @@ constexpr string_view help =
     "  contour install        adds it to an output; it tells what that does, and asks\n"
     "  contour remove         takes all of it away again\n"
     "\n"
-    "  contour status         what is set, on every output\n"
+    "  contour status         what is set, on every output; before it is installed, which\n"
+    "                         outputs can have it. It changes nothing\n"
     "  contour on             or off\n"
     "  contour strength 0.5   from 0, the sound as it came, to 1\n"
     "  contour bass 5         decibels, from -11.7 to 5.5\n"
@@ -288,7 +289,7 @@ answer run(std::span<const string_view> words, computer& on) {
       string say = away ? not_here : "Contour is not installed on this computer. ";
       say += "The sound of these outputs is as Windows makes it:\n";
       for (const auto& each : all)
-        say += "  " + name_of(each) + "\n";
+        say += "  " + name_of(each) + "\n" + (away ? "" : "    " + prospect(each, on) + "\n");
       return {0, say};
     }
     if (asked.does == what::status) {
