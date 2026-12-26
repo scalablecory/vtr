@@ -65,8 +65,7 @@
 //
 // Requests must be destroyed before the client. Frames: every member coroutine (begin,
 // the writes, finish, flush, the waits, receive, read) takes its frame from `Frames`;
-// a send started inside another adds one write frame (io::write_all_gather when the
-// stream has no write_gather).
+// a send inside another adds a write frame (io::write_all_gather without a write_gather).
 #pragma once
 
 #include <coroutine>
@@ -208,6 +207,7 @@ class pipelined_client {
   enum class rstate : std::uint8_t { none, body, done };
 
 public:
+  using lives_on_network = void; // net::needs_network
   static constexpr std::uint64_t unknown_length = ~std::uint64_t{0};
   static constexpr unsigned max_fields = 8;
   class request;

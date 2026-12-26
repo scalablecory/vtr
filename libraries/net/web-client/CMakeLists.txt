@@ -6,28 +6,41 @@ vtr_library(NAME web-client KIND portable
   DEPS core allocators arena coro time async-io buffer pools executor dns uri http tls x509
     network tls-connect
   SOURCES src/answer.cpp src/kept_text.cpp src/place.cpp)
-# On the network of the system that is built for. Each names uring, the sockets of the one
-# there is so far: none is registered where there is no io_uring.
-foreach(t web_client_test web_client_redirect_test web_client_https_test web_client_unasked_test)
-  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-linux uring)
+# On the network of the system that is built for, and some of its sockets without vtr.
+set(plain_sockets tests/web_client_plain_sockets_linux.cpp)
+if(WIN32)
+  set(plain_sockets tests/web_client_plain_sockets_windows.cpp)
+endif()
+vtr_test(NAME web_client_test SOURCES tests/web_client_test.cpp ${plain_sockets}
+  DEPS web-client net-system)
+foreach(t web_client_redirect_test web_client_unasked_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS web-client net-system)
 endforeach()
-vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp
-  DEPS web-client net-linux uring)
+# These two also take the network's own resolver, for addresses that it answers by itself.
+vtr_test(NAME web_client_https_test SOURCES tests/web_client_https_test.cpp
+  DEPS web-client net-system ASKS_NAMES)
+vtr_test(NAME web_client_memory_test SOURCES tests/web_client_memory_test.cpp ${plain_sockets}
+  DEPS web-client net-system ASKS_NAMES)
 if(TARGET web_client_memory_test)
   set_target_properties(web_client_memory_test PROPERTIES VTR_OWN_SYSTEM_PAGES TRUE)
   target_compile_definitions(web_client_memory_test PRIVATE VTR_ALLOC_SANITIZERS_TAKE_NEW=0)
 endif()
 vtr_benchmark(NAME web_client_bench SOURCES benchmarks/web_client_bench.cpp
-  DEPS web-client net-linux uring)
+  DEPS web-client net-system)
 vtr_example(NAME report SOURCES examples/report.cpp DEPS web-client net-linux uring x509
   OUTPUT examples/report.out DRIVER examples/report.py)
 vtr_example(NAME web_client_app_test SOURCES examples/web_client_app_test.cpp
-  DEPS web-client net-linux uring OUTPUT examples/web_client_app_test.out)
-vtr_example(NAME trains SOURCES examples/trains.cpp examples/small_web.py
-  DEPS web-client net-linux uring json
+  DEPS web-client net-system OUTPUT examples/web_client_app_test.out)
+# Their servers: on Linux small_web.py's, on Windows in the program, as small_web.py says.
+set(small_web examples/small_web.py)
+if(WIN32)
+  list(APPEND small_web tests/web_client_small_web_windows.cpp)
+endif()
+vtr_example(NAME trains SOURCES examples/trains.cpp ${small_web}
+  DEPS web-client net-system json ASKS_NAMES
   OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web-client)
-vtr_example(NAME fetch SOURCES examples/fetch.cpp DEPS web-client net-linux uring
-  OUTPUT examples/fetch.out DRIVER examples/fetch.py)
+vtr_example(NAME fetch SOURCES examples/fetch.cpp ${small_web} DEPS web-client net-system
+  ASKS_NAMES OUTPUT examples/fetch.out DRIVER examples/fetch.py)
 # What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
 # GCC makes one for each read, so there the last digit depends on how the bytes arrive.
 set(web_cost_output "")

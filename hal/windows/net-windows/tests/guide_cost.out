@@ -1,0 +1,4 @@
+the network:    488 bytes
+a listener:      40 bytes
+a resolver:    5280 bytes
+a connection:    32 bytes

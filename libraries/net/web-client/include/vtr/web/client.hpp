@@ -106,6 +106,7 @@ class client {
   using exchange_type = detail::exchange<Network, Names, WithTls>;
 
 public:
+  using lives_on_network = void; // net::needs_network
   // Names are looked up as this system does.
   explicit client(Network& net, client_options options = {}) noexcept
       : common_{&net, nullptr, options.authorities, options.clock} {}

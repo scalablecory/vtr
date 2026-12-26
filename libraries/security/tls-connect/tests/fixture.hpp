@@ -17,8 +17,10 @@ namespace fixture {
 using namespace vtr;
 using net::testing::made_up_names;
 using credentials = tls::testing::test_credentials;
-using secure = tls::secure_stream<uring::tcp6_stream>;
-using secure_server = tls::testing::secure_peer<uring::tcp6_stream>;
+using stream_type = net::system_network::stream_type;
+using listener_type = net::system_network::listener_type;
+using secure = tls::secure_stream<stream_type>;
+using secure_server = tls::testing::secure_peer<stream_type>;
 
 inline constexpr io::ipv6_address loopback = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
 

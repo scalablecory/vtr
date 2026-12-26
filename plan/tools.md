@@ -2536,7 +2536,7 @@ Done:
 - [ ] **K8.** A check that hello-web's README line count matches `hello.cpp`. (From the
   12g dashboard self-review, 2026-12-17.)
 - [ ] **K9.** Rename `tools/readme_image.py` to a name for what it now checks (the
-  showcase and the README's teaser), in an upkeep pass. (From the showcase self-review,
+  showcase), in an upkeep pass. (From the showcase self-review,
   2026-12-16.)
 - [ ] **K10.** `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
   screendumps. (From the 12g screenshots self-review, 2026-12-15.)
@@ -2794,6 +2794,16 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
+  exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
+  self-review of the root README, 2026-12-26.)
+- [ ] **N102.** `check.py gate --changed`: the components that a branch changed, documents
+  included, in place of a list typed by hand; and `mutate.py --check-spec` says when it took
+  a CMake condition for false because it does not know the variable. (From the self-review of
+  net-windows, 2026-12-26.)
+- [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
+  link or compile something in one tree and not in the other. Three programs lost a guard in
+  a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
 - [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
   picture without its style sheet came once in some 50, unexplained. (From the self-review of
   the website's three previews, 2026-12-26.)

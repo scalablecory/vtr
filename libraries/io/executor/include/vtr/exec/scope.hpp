@@ -25,6 +25,7 @@ namespace vtr::exec {
 
 class task_scope {
 public:
+  using lives_on_network = void; // as its executor may: net::needs_network
   explicit task_scope(executor& ex) noexcept : ex_(&ex) {}
   task_scope(const task_scope&) = delete;
   task_scope& operator=(const task_scope&) = delete;

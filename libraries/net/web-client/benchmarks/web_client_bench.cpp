@@ -18,11 +18,13 @@ using namespace vtr;
 
 namespace {
 
+using stream_type = net::system_network::stream_type;
+
 constexpr io::ipv6_address here = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
 constexpr std::string_view page = "HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\n21.5 degrees";
 
 struct plain_end {
-  uring::tcp6_stream stream;
+  stream_type stream;
   std::byte heard[2048];
   task<bool> hears(io::cancel_token stop) {
     const auto got = co_await stream.read(lease::borrow(heard), stop);
@@ -36,7 +38,7 @@ struct plain_end {
 };
 
 // Answers each request, which comes whole over this interface.
-task<void> serve(uring::tcp6_stream stream, io::cancel_token stop) {
+task<void> serve(stream_type stream, io::cancel_token stop) {
   plain_end peer{std::move(stream), {}};
   std::string text(page);
   try {
@@ -45,8 +47,8 @@ task<void> serve(uring::tcp6_stream stream, io::cancel_token stop) {
   } catch (const failure&) { // the client hung up
   }
 }
-task<void> serve_securely(net::system_network& net, uring::tcp6_stream stream,
-                          tls::testing::identity who, io::cancel_token stop) {
+task<void> serve_securely(net::system_network& net, stream_type stream, tls::testing::identity who,
+                          io::cancel_token stop) {
   tls::testing::secure_peer peer(net, std::move(stream), who);
   try {
     const bool shaken = co_await peer.greet(stop);
@@ -59,7 +61,7 @@ task<void> serve_securely(net::system_network& net, uring::tcp6_stream stream,
   }
   co_await peer.quiet();
 }
-task<void> open(net::system_network& net, uring::tcp6_listener& door,
+task<void> open(net::system_network& net, net::system_network::listener_type& door,
                 const tls::testing::test_credentials* who, io::cancel_token stop) {
   while (true) {
     auto stream = co_await door.accept(stop);

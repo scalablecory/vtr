@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Takes hello-web's screenshots (showcases/hello-web.md, the root README's teaser) from the booted
+"""Takes hello-web's screenshots (showcases/hello-web.md, the website) from the booted
 image, not drawn: the event log on the QEMU display (an animated GIF from boot through the traffic,
 and its last frame as a PNG), the error page for GET /fail and /fail/plain as a headless browser
 shows it, and the dashboard at GET / live in headless Chromium. Writes them under
@@ -16,7 +16,7 @@ usage: tools/screenshots/screenshots.py [--image IMG] [--no-build] [--out DIR]
 machine without Playwright's Chromium: docs/README.md keeps the lines of the other
 pictures and says of which run they are.
 
-README/showcase captures use --live-net (live_net.py): one boot on QEMU's user-mode
+The showcase's captures use --live-net (live_net.py): one boot on QEMU's user-mode
 network, NAT through the host's own connection, with host forwards for the driven HTTP/1.1,
 HTTP/2 and HTTP/3; no namespace, dnsmasq, chronyd, relay or netem. The guest resolves
 pool.ntp.org and time.home.arpa through QEMU's DNS forwarder (the host's resolver) and
@@ -137,7 +137,7 @@ STEP_PAUSE_S = 0.4
 # client one wide-area hop away sees it. On the lab's LAN every exchange (a request, a
 # handshake, a lookup, an NTP query) ends in microseconds and draws as a mark; at this delay
 # handshakes, lookups and queries last long enough to be seen in flight together. The
-# showcase's and the README's captions say so.
+# showcase's captions say so.
 LAB_DELAY_MS = 150
 ATTEMPTS = 2  # boots, again when the first adjustment's line is missing from the console
 # The animation plays this many times faster than the run took (the owner, 2026-12-15):

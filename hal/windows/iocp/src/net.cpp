@@ -6,6 +6,8 @@
 #include <vtr/io/gather.hpp>
 #include <vtr/iocp/net.hpp>
 
+#include <mstcpip.h>
+
 namespace vtr::iocp {
 
 namespace {

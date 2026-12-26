@@ -1,4 +1,4 @@
-# net-linux: a Linux program's sockets, names and timers in one object
+# net-linux: a program's sockets, names and timers in one object
 
 Your program has a protocol of its own, over TCP or UDP. It wants several things to go on
 at once, without threads. `net::run` gives it a network: connections, listeners, the names
@@ -8,7 +8,7 @@ protocol over TLS [tls-connect](../../../libraries/security/tls-connect/USAGE.md
 start with the same line. A program that waits for one server and does nothing else
 meanwhile needs none of this; `getaddrinfo` and `connect` do.
 
-It needs Linux 5.11 or later with io_uring, which some containers forbid.
+It needs Linux 5.11 or later with io_uring, which some containers forbid, or Windows.
 
 ## A first program
 
@@ -61,7 +61,10 @@ ding! ::ffff:127.0.0.1
 
 `net::run` returns when the program's task has ended, and so has everything that it
 started. IPv4 callers come as `::ffff:` addresses, so one listener serves both. Link
-`vtr::net-system`: that is this library on Linux.
+`vtr::net-system`: that is this library on Linux, and on Windows
+[net-windows](../../windows/net-windows/README.md), over which these programs run as they
+stand. A connection that is refused is given up there after two seconds, and Windows'
+firewall may ask the person at the screen about the bell.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
@@ -135,7 +138,7 @@ calls of [network](../../../libraries/net/network/README.md).
 
 <!-- example: examples/net_linux_cost.cpp#cost -->
 ```cpp
-auto door = net.listen({io::ipv6_address::any(), 0});
+auto door = net.listen({io::ipv6_address::loopback(), 0});
 auto names = net.resolver();
 const auto before = alloc::default_pool::stats().allocations;
 auto caller = co_await net.connect(door.local_endpoint());
@@ -154,7 +157,8 @@ a resolver:    5304 bytes
 a connection:    24 bytes
 ```
 
-The network also has a ring, in the kernel's memory, and room for 1,024 operations at a
+That is on Linux; on Windows each is about the same. The network also has a ring, in the
+kernel's memory, and room for 1,024 operations at a
 time, which grows. A connection has no buffer: a read fills yours. What waits takes memory
 for its frame alone. A resolver is only there while you keep it.
 
