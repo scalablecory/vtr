@@ -18,6 +18,21 @@ timers and the coroutines around them. Example: `libraries/net/ntp`
 decisions into plain functions first. Test and mutate the core before writing the driver,
 while state no test can tell apart is still cheap to remove. Advice; not checked.
 
+## Questions before the first test, for whatever talks to a peer
+
+Answer them in the scratch plan; each answer is a test, against a peer that misbehaves. The
+other side is a stranger to a client too.
+
+- What may the peer send while I am not asking, and at each place where a connection is put
+  back for later use? Can it answer before I have finished?
+- For each loop on input: what ends it when the peer never does, and what may it pile up?
+- What if the clock, the authorities, the name servers or the entropy are wrong?
+- For each header, method and value that a caller may give: who acts on it, we or the peer?
+- For each error: who reads it, and can they do what it says?
+- Is each number in the documents the bound of the whole, or of one step?
+- Where does each secret lie after its last use?
+- Is a name compared in the same form in which it is used?
+
 ## Requirements, deviations and evidence
 
 - What `implemented`, `partial` and `untested` mean, the protocol-deviation rule (none on

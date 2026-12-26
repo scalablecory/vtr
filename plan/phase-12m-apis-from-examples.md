@@ -72,7 +72,10 @@ stack) go together.
             cannot open there. The Linux lead's file.
       - [ ] `network` has no guide of its own: `net-linux`'s shows its calls. Who writes a
             network for another system, or a library over the concept, has the headers.
-    - [ ] Slice 2: the same on Windows, over `iocp`.
+    - [ ] Slice 2: the same on Windows, over `iocp`. The concept says, and the contract suite
+          tests on each system, that bytes already received win over a cancel.
+    - [ ] A server that misbehaves on demand in `net::testing` (a list of steps: these bytes,
+          a wait, a close, a reset, a byte a second), for `web-client`'s and `dns`' tests.
     - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
           limit.
