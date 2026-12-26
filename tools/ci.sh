@@ -127,8 +127,9 @@ deps_checks() {
   python3 tools/check-deps/docs_check.py &&
     python3 tools/indexes.py check &&
     python3 tools/plan.py check &&
-    # The usage guides' index, their code blocks (each its example's text), and phase
-    # 12l's batch lists (tools/usage/usage.py index and sync write the first two).
+    # The usage guides' index, their code blocks and the root README's (each its example's
+    # text), and phase 12l's batch lists (tools/usage/usage.py index and sync write all but
+    # the last).
     python3 tools/usage/usage.py check &&
     # Each board's support page is what its manifest, tests and plan items give
     # (tools/boards.py write).
@@ -140,8 +141,7 @@ deps_checks() {
     # The text grid's font header is what its source generates.
     python3 tools/font/gen_font.py --check &&
     # showcases/hello-web.md shows examples/hello-web/hello.cpp and its vtr_app call as they
-    # are, the root README an excerpt (their image numbers are `readme_image.py measure
-    # --check`'s, which needs a build).
+    # are (its image numbers are `readme_image.py measure --check`'s, which needs a build).
     python3 tools/readme_image.py sources &&
     # Every test case a compliance matrix or survey row quotes exists (a text scan; the
     # rest of the matrices' checks are `ci.sh compliance`'s).

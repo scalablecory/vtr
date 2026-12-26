@@ -2536,7 +2536,7 @@ Done:
 - [ ] **K8.** A check that hello-web's README line count matches `hello.cpp`. (From the
   12g dashboard self-review, 2026-12-17.)
 - [ ] **K9.** Rename `tools/readme_image.py` to a name for what it now checks (the
-  showcase and the README's teaser), in an upkeep pass. (From the showcase self-review,
+  showcase), in an upkeep pass. (From the showcase self-review,
   2026-12-16.)
 - [ ] **K10.** `tools/screenshots/screenshots.py --keep DIR`: keep a run's logs and
   screendumps. (From the 12g screenshots self-review, 2026-12-15.)

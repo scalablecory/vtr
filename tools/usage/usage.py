@@ -4,7 +4,8 @@ guides' code blocks.
 
     tools/usage/usage.py status [--batch N] [NAME...]
     tools/usage/usage.py refresh NAME...    the examples' format, outputs and guide
-    tools/usage/usage.py sync [NAME...]     each guide's code blocks from its examples
+    tools/usage/usage.py sync [NAME...]     each guide's code blocks from its examples;
+                                            without a name the root README's too
     tools/usage/usage.py numbers [NAME...]  numbers in the guides that nothing holds
     tools/usage/usage.py index              writes libraries/USAGE.md's generated part
     tools/usage/usage.py check              in tools/ci.sh deps
@@ -39,9 +40,10 @@ windows-clang), writes the outputs (one that holds `...` is only compared) and s
 outputs it names: from then on they are the claim. `sync` rewrites the text of the blocks, never
 their markers or the prose around them, but for the sentence above the list of frictions and the
 line that ends the first section, a link to "In your own program". That is a part of the index file
-whose code blocks are whole files, which `index` writes too. `check` fails when the index is stale,
-a guide's block is not its example's text, one of those two lines is missing, or an open phase 12l
-lists what is no component or one twice.
+whose code blocks are whole files, which `index` writes too. So are the root README's, but for
+its `sh` blocks: commands, which no file holds. `check` fails when the index is stale, a guide's
+block is not its example's text or the README's not its file's, one of those two lines is missing,
+or an open phase 12l lists what is no component or one twice.
 
 `numbers` lists each number with a unit in a guide's text that neither an example's output
 nor the README has. It is for a reader to look through: many are fair, as an input is.
@@ -74,6 +76,7 @@ import usage_refresh  # noqa: E402
 STEPS = ('guide', 'blocks', 'examples', 'grade', '12m', 'release', 'readme')
 MISSING, FAIL = '-', 'FAIL'
 INDEX = 'libraries/USAGE.md'
+README = 'README.md'
 TOOL = 'tools/usage/usage.py'
 WIDTH = 90
 
@@ -302,6 +305,15 @@ def with_index(root, dirs):
     return text, generated_block.splice(new, index_body(root, dirs), INDEX, TOOL, 'PLAN.md')
 
 
+def with_readme(root):
+    """(the root README's text, what it should be)"""
+    text = (root / README).read_text(encoding='utf-8')
+    try:
+        return text, guide.with_files(root, text, but=('sh',))
+    except ValueError as e:
+        raise ValueError('%s: %s' % (README, e)) from e
+
+
 def index_from(d, root):
     """The path of the index in a link of the guide in directory d."""
     return pathlib.PurePath(os.path.relpath(root / INDEX, d)).as_posix()
@@ -338,6 +350,15 @@ def cmd_sync(root, dirs, names, out=print):
         if new != text:
             (d / 'USAGE.md').write_text(new, encoding='utf-8')
             out('usage: %s: USAGE.md is written' % name)
+    if not names:
+        try:
+            text, new = with_readme(root)
+            if new != text:
+                (root / README).write_text(new, encoding='utf-8')
+                out('usage: %s is written' % README)
+        except ValueError as e:
+            out('usage: %s' % e)
+            status = 1
     if not status:
         out('usage: sync: every block is its example\'s text')
     return status
@@ -381,6 +402,12 @@ def cmd_check(root, dirs, out=print):
         text, new = with_index(root, dirs)
         if text != new:
             problems.append('%s is stale: run `%s index`' % (INDEX, TOOL))
+    except (OSError, ValueError) as e:
+        problems.append(str(e))
+    try:
+        text, new = with_readme(root)
+        if text != new:
+            problems.append('%s: a code block is not its file: run `%s sync`' % (README, TOOL))
     except (OSError, ValueError) as e:
         problems.append(str(e))
     for name, d, text in guides(root, dirs):

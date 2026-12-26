@@ -4,7 +4,8 @@
   run.py WAY --cxx COMPILER [--toolchain FILE]
 
 WAY is a directory here with the program's CMakeLists.txt: `include` (vtr's CMake file and
-vtr_require), `subdirectories` (add_subdirectory of two libraries), `package` (each library
+vtr_require), `first` (the project that the root README shows, whole: its program must print
+its settings.out), `subdirectories` (add_subdirectory of two libraries), `package` (each library
 installed, then find_package), `own_pages` (programs that bring their own page source, and
 one that takes no memory), `traced` (throw-trace's guide's project, which lies with its
 examples; its program prints where it threw) or `every_library` (all that a hosted build
@@ -31,6 +32,7 @@ LIBRARIES = ('coro', 'pools')
 OFF = ['-DVTR_BUILD_%s=OFF' % kind for kind in ('TESTS', 'EXAMPLES', 'BENCHMARKS')]
 HELLO = {'hello': 'hello from vtr\n'}
 PRINTS = {'include': HELLO, 'subdirectories': HELLO, 'package': HELLO,
+          'first': {'settings': (HERE / 'first' / 'settings.out').read_text()},
           'own_pages': {'own_file': 'from its own source\n',
                         'own_library': 'from its own source\n', 'takes_none': 'no buffer\n'},
           'traced': {'bakery': ('6.00 euros\n', 'std::invalid_argument: stod\n',
@@ -43,7 +45,7 @@ TRACED = ROOT / 'libraries/core/throw-trace/examples'
 TARGETS = {'every_library': ('headers_extensions_ON', 'headers_extensions_OFF')}
 # vtr's page source is in a program when its name for the reuse list is.
 PAGE_SOURCE = 'vtr::alloc::(anonymous namespace)::reuse'
-WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none', 'bakery')
+WITHOUT_PAGE_SOURCE = ('own_file', 'own_library', 'takes_none', 'bakery', 'settings')
 # A file of the project's own that uses no vtr: both compilers' default is gnu++17.
 PLAIN = '''#if __cplusplus >= 202002L || defined(__STRICT_ANSI__)
 #error "vtr changed the including project's C++ standard or its extensions"

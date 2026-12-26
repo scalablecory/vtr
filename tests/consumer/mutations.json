@@ -1,4 +1,8 @@
 [
+  {"file": "tests/consumer/first/settings.cpp",
+   "why": "the root README's program prints something else than the README says",
+   "from": "std::println(\"{}, port {}\",", "to": "std::println(\"{}:{}\",",
+   "cmd": "python3 tests/consumer/run.py first --cxx /usr/bin/g++-14"},
   {"file": "hal/windows/log-windows/CMakeLists.txt",
    "why": "a project for Windows that requires log-windows does not configure",
    "from": "if(TARGET log_windows_console_test)", "to": "if(TRUE)",

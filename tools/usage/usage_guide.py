@@ -421,13 +421,16 @@ def how_problems(text, index):
             'or the line is elsewhere (tools/usage/usage.py sync repairs it)']
 
 
-def with_files(d, text):
+def with_files(d, text, but=()):
     """`text`, a document in directory d that is no guide, with each code block replaced by
-    the whole file that the marker above it names, relative to d; ValueError on a bad one."""
+    the whole file that the marker above it names, relative to d; ValueError on a bad one.
+    A block without a marker is left as it is when its language is one of `but`."""
     lines = text.split('\n')
     for b in reversed(blocks(text)):
+        if b.path is None and b.language in but:
+            continue
         f = pathlib.Path(d) / (b.path or '')
-        if b.kind != 'example' or b.region or not f.is_file():
+        if b.kind not in ('example', 'output') or b.region or not f.is_file():
             raise ValueError('line %d: a code block is a whole file, which `<!-- example: '
                              'path -->` names on the line above it' % b.line)
         lines[b.start:b.end] = f.read_text(encoding='utf-8').rstrip('\n').split('\n')

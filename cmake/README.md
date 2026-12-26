@@ -11,6 +11,26 @@ builds are in `toolchains/`.
 - `registry.json`: the one list of components, areas and profiles that CMake and the
   tools read (through `tools/registry.py`).
 
+## The presets (`CMakePresets.json`)
+
+There is one preset per profile, and each builds in `build/<preset>/`. `tools/check.py`
+takes one with `-p`; without it, it takes `linux-gcc`.
+
+| Presets | What they build |
+|---|---|
+| `linux-gcc`, `linux-clang`, `linux-asan`, `linux-tsan`, `linux-fuzz`, `linux-coverage`, `linux-fma`, `linux-aarch64` | Linux programs, the unit tests and the simulated twins |
+| `windows-clang` | Windows programs, from WSL2, for the components that support it |
+| `kvm-x86_64`, `kvm-x86_64-1core`, `qemu-aarch64` | UEFI images, which run under QEMU |
+| `qemu-aarch64-kernel` | AArch64 kernel images for the board models |
+| `qemu-cortex-m`, `qemu-riscv32` | the constrained profile, which has no heap |
+| `wasm` | WebAssembly modules, tested in a headless browser |
+
+The compilers: GCC 14 and Clang 20 on Linux; Clang 20 for the images and WebAssembly, and
+for Windows with the headers and libraries of Visual Studio's Build Tools, and LLVM 20's
+development headers (decision 0210); `arm-none-eabi` and `riscv-none-elf` GCC for the
+microcontrollers. CMake 3.28.3, Ubuntu 24.04's, cannot generate this tree, though it
+builds a project that uses vtr; CMake 4.5 does both.
+
 ## The compile profile (`vtr.cmake`)
 
 | Target | What it adds |
