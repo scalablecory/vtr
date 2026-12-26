@@ -84,10 +84,10 @@ def enter(names):
     threading.Thread(target=_serve, args=(server, names), daemon=True).start()
 
 
-def run(*arguments):
+def run(*arguments, status=0):
     """Runs the example, whose command this script was given, and shows its command line. One
-    that says NO_RING and nothing else ends this script as a skipped test; any other failure is
-    an exception."""
+    that says NO_RING and nothing else ends this script as a skipped test; any other end than
+    with `status` is an exception."""
     print('$', pathlib.Path(sys.argv[1]).name, *arguments, flush=True)
     try:
         p = subprocess.run(sys.argv[1:] + list(arguments), stdout=subprocess.PIPE, timeout=30)
@@ -99,4 +99,5 @@ def run(*arguments):
     if p.returncode == 1 and printed.rstrip('\r\n') == NO_RING:
         print('SKIP:', NO_RING, flush=True)
         sys.exit(77)
-    p.check_returncode()
+    if p.returncode != status:
+        raise subprocess.CalledProcessError(p.returncode, p.args)

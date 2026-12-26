@@ -1,0 +1,9 @@
+[
+ {"file": "tools/usage/watched.py", "from": "            seen.add(file.stat().st_mode & 0o777)", "to": "            seen = {file.stat().st_mode & 0o777}", "cmd": "python3 -m unittest -q -f -k test_a_key_that_is_narrowed tools/tests/test_watched.py", "why": "only the rights at the end are looked at"},
+ {"file": "tools/usage/watched.py", "from": "            os.umask(0)", "to": "            os.umask(0o077)", "cmd": "python3 -m unittest -q -f -k test_a_key_that_is_narrowed tools/tests/test_watched.py", "why": "the user's own mask hides the rights that the program asked for"},
+ {"file": "tools/usage/watched.py", "from": "    if ended != 0 or rights != {0o600}:", "to": "    if rights != {0o600}:", "cmd": "python3 -m unittest -q -f -k test_a_program_that_fails tools/tests/test_watched.py", "why": "a program that failed after it made its key passes"},
+ {"file": "tools/usage/watched.py", "from": "        if program.read(4) != b'\\x7fELF':", "to": "        if False:", "cmd": "python3 -m unittest -q -f -k test_a_script tools/tests/test_watched.py", "why": "a script is watched, whose children do the work"},
+ {"file": "tools/usage/watched.py", "from": "None if stopped == signal.SIGTRAP else stopped", "to": "None", "cmd": "python3 -m unittest -q -f -k test_a_signal tools/tests/test_watched.py", "why": "a signal for the program is lost"},
+ {"file": "tools/usage/watched.py", "from": "                file.chmod(changed_to)", "to": "                pass", "cmd": "python3 -m unittest -q -f -k test_a_key_that_is_right tools/tests/test_watched.py", "why": "a disk without rights is an ordinary one"},
+ {"file": "tools/usage/watched.py", "from": "    if ended != 1 or file.exists():", "to": "    if ended != 1:", "cmd": "python3 -m unittest -q -f -k test_a_refusal_that_leaves tools/tests/test_watched.py", "why": "a key that stayed for others to read passes"}
+]
