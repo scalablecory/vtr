@@ -35,8 +35,12 @@ int main() {
       good += celsius;
     }
   }
+  if (!std::feof(stdin) || minutes == 0)
+    return std::fprintf(stderr, "reading %d is no number\n", minutes + 1), 1;
   std::printf("average: %.2f C, with all of them %.2f C\n", good / (minutes - thrown_out),
               all / minutes);
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the average"), 1;
 }
 ```
 
@@ -128,6 +132,8 @@ for (double ms; std::scanf("%lf", &ms) == 1;) {
   most.add(ms);
   kept.push_back(ms);
 }
+if (!std::feof(stdin) || kept.empty())
+  return std::fprintf(stderr, "time %zu is no number\n", kept.size() + 1), 1;
 std::printf("average              %6.1f ms\n", every.mean());
 std::printf("half were faster than %5.1f ms\n", half.value());
 std::printf("99%% were faster than %6.1f ms\n", most.value());

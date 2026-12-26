@@ -9,6 +9,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - The concept promises that bytes which have arrived win over a cancel, and the contract
   suite has a case for it. `testing/system_network_checks.hpp` has what a system's own
   network must pass.
+- `secret_file.hpp`: the types of a system network's `read_secret` and `write_secret`. The
+  concept asks for neither of them.
+Usage guide unchanged: a program names a file for `web::kept_in`, and calls none of them.
 - `run_on<Network>(launch)`, which each system's `net::run(launch)` calls: a program that
   returns a part of that network no longer compiles (`needs_network`).
 - `needs_network` knows `std::span`, the network's loop, a task that is not awaited, and
@@ -24,4 +27,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   and one for a read whose stop came before it.
 - `connect_error::local_name`: a name under `.local`, which this network does not ask
   anybody for, is told apart from one that does not exist.
-- Known hazard (README): A service that never ends keeps `run` from returning.
+- `connect_error::no_cable`, `no_address` and `no_name_server`, from a network that knows
+  them (`trouble()`, `trouble_of`); and `run` starts and ends what a network does beside
+  its program (`start`, `leave`, `has_left`), for 10 s after the program at most. The
+  concept `network` is as it was.
+- `connect_error::not_running`: the `run` of such a network has ended, or not begun.
+- `run` tells such a network, if it has `tell(line)`, that a task which nobody waits for
+  still sleeps when it returns.
+- Known hazards (README): A service that never ends keeps `run` from returning. A task
+  that nobody waits for can outlive what it uses.

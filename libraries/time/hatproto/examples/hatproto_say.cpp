@@ -17,8 +17,9 @@ int main(int count, char** words) {
   const std::vector<std::string_view> rest(words + 2, words + count);
   const auto length = hatproto::format_command(line, words[1], rest);
   if (!length) {
-    std::puts("a command is a name in capitals and up to 8 words, without , * $ or !");
+    std::fputs("a command is a name in capitals and up to 8 words, without , * $ or !\n", stderr);
     return 1;
   }
-  std::fwrite(line.data(), 1, *length, stdout);
+  if (std::fwrite(line.data(), 1, *length, stdout) != *length || std::fflush(stdout) != 0)
+    return std::perror("the command is not sent"), 1;
 }

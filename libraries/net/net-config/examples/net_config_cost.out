@@ -1,9 +1,9 @@
 leased_address:  1072 bytes
 any_address:     1352 bytes
-any_address6:    1440 bytes
+any_address6:    1448 bytes
 machine_name:    1720 bytes, with a service 2992
 service_browser: 464 bytes
 lone_service_browser: 704 bytes
-resolver:        3440 bytes, with IPv6 3512
+resolver:        3448 bytes, with IPv6 3520
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour

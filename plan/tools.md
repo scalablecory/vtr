@@ -2658,6 +2658,12 @@ Done:
     its comment.
 - [x] `build-target:` labels on the interop and script tests, `build-nothing`, and
   `tools/tests/build_target_labels.py linux-gcc --check` in `ci.sh deps` (bbaeaa933).
+- [ ] **M60.** A test with `REFUSES_NTH` compiles the sources of every library below it
+  into itself, so weak definitions meet strong ones: `throw-trace`'s `uncaught.cpp`
+  replaces `coro`'s `escaped_detached`, and on Windows `web`'s `error_page.cpp` does not
+  link. `libraries/net/web-server/CMakeLists.txt` filters both out by hand for
+  `web_server_memory_test`. Wanted: `_vtr_refuses_nth` in `cmake/vtr.cmake` leaves such
+  sources in their libraries. (From the Windows PC's `web::serve` worker, 2026-12-26.)
 
 ## N. Other tools
 
@@ -2809,16 +2815,43 @@ Done:
   second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
   `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a
   whole preset. (12m, files on a card of any kind, 2026-12-26.)
+- [ ] **N115.** The gate of a component with a new public header runs
+  `consumer_every_library` (half a minute): two libraries had one name in one namespace,
+  and only the outer tier's dependents saw it, after 16 minutes. (The PC's lead, at the
+  merge of `web::serve`, 2026-12-26.)
+- [ ] **N114.** `tools/check.py test A,B -p P` ends with a count, `6 of 13 passed, 7 not in
+  this preset`; and `gate --presets P --only tests` leaves out, with a line, a component
+  that has no test there, where it fails today. (From the self-review of 12l's
+  careless.py, 2026-12-26.)
+- [ ] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what a gate of these
+  components will need, and the gate's estimate says when the tree is cold: a gate of eight
+  took 29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From
+  the self-review of `web::serve`, 2026-12-26.)
+- [ ] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
+  header, and the gate runs those of a `testing/` header, the images' included. A changed
+  contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of
+  coro's second batch, 2026-12-26.)
 - [ ] **N111.** Small ones for pages: the comparison of places as a function in
   `tools/browser/page.js`, given the controls and what must stay; `run_page.py` prints the
   console's errors when a page gives no report; and `precheck` names every component that
   the branch changed. (From the self-review of Contour's movement, 2026-12-26.)
-- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
-  test's fixtures require and builds what is missing (five whole runs did not try
-  `wav_meter`, whose input another test writes); it ends with one list of all that was not
-  tried, each with its reason; it does not run programs that a mutation run left in
-  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
-  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence. (From the self-review
+  of careless.py's second part, 2026-12-26.)
+  - [x] It runs the tests that a test's fixtures require and builds what is missing (five
+        whole runs did not try `wav_meter`, whose input another test writes); it ends with
+        one list of all that was not tried, each with its reason; it does not run programs
+        that a mutation run left in `build/`. `--all` runs every example once, where a
+        search of the sources chose before: that had left out those that read their input
+        by `scanf` or name their words other than `argv`, with 19 bad runs among them.
+  - [ ] `check.py gate` runs it over a component's changed examples, since nothing runs it
+        today. The command is there:
+        `tools/usage/careless.py --component NAME --since REV`, exit 0 (none changed, or
+        none bad), 1 (bad) and 2 (nothing could be run: no such revision, a build that
+        fails, a mutation run in the tree). What it could not try it lists, and does not
+        fail for it. The line in `tools/gate.py` waits for a merge.
+  - [ ] Not tried by any run, as no command line of theirs succeeds in the cage: 35 of 586
+        examples, most of them the network's, which want a peer. A cage with a peer in it
+        is a larger work.
 - [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
   over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
   to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
@@ -2861,12 +2894,14 @@ Done:
         line).
   - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`) ends with an
         uncaught exception for a directory; `uring_disk` returns 0 after
-        `failed: I/O failure`; `http_fetch` and `whos_there`, and of the drives'
-        `fat_card` and `partition_file`, return 0 when their output cannot be written;
-        `fat_first` and `exfat_first` return 0 on a full disk; `grid_first` (`text-grid`)
-        leaves half a picture there and does not say so.
-  - [ ] An example that is not built counts as bad: `--all` says so, but does not build
-    it.
+        `failed: I/O failure`; `http_fetch`, `quic_hq` and `whos_there`, and of the
+        drives' `fat_card` and `partition_file`, return 0 when their output cannot be
+        written; `fat_first` and `exfat_first` return 0 on a full disk; `grid_first`
+        (`text-grid`) leaves half a picture there and does not say so. `contour_listen`
+        (`contour`) takes `4,5` and `4x` for 4, writes over a song that is called
+        `contour.wav.part`, and fails without a word when the band's file cannot be
+        written.
+  - [x] An example that is not built is built first (N110).
   - [ ] Not tried: a path inside a word (`--in=FILE`), a directory as an input, files that
         an example finds below its directory, and two runs at once.
 - [x] **N103.** The scripts, hosts, tests and components in the root README's `sh` blocks

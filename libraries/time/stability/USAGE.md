@@ -46,6 +46,8 @@ int main() {
   for (const auto& over : clock.table()) // 1, 10, 100, ... seconds, as far as it has them
     std::printf("%5.0f s     %.2e          %.2e  %.2e\n", over.span.seconds(), over.deviation,
                 over.low, over.high);
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the table"), 1;
 }
 ```
 

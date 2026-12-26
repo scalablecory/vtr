@@ -509,7 +509,7 @@ over the register models, and QEMU's `usb-storage` over both controllers with FA
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
 `usb_shared_bus_test`, `xhci_shared_bus_test`: several hubs at once.
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
-the root ports. `usb_sockets_test` (12 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
+the root ports. `usb_sockets_test` (13 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
 of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
 `kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases

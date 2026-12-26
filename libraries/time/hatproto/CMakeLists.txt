@@ -18,7 +18,7 @@ vtr_example(NAME hatproto_read SOURCES examples/hatproto_read.cpp DEPS hatproto
 vtr_example(NAME hatproto_watch SOURCES examples/hatproto_watch.cpp DEPS hatproto
   OUTPUT examples/hatproto_watch.out DRIVER examples/hatproto_play.py ARGS watch.txt)
 vtr_example(NAME hatproto_say SOURCES examples/hatproto_say.cpp DEPS hatproto
-  OUTPUT examples/hatproto_say.out ARGS BAUD 230400)
+  OUTPUT examples/hatproto_say.out DRIVER examples/hatproto_say.py)
 vtr_example(NAME hatproto_command SOURCES examples/hatproto_command.cpp DEPS hatproto
   OUTPUT examples/hatproto_command.out)
 vtr_example(NAME hatproto_noise SOURCES examples/hatproto_noise.cpp DEPS hatproto

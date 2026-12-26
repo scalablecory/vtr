@@ -30,6 +30,10 @@ instead of only at reviews.
   rough version, before the work around it is finished. It blocks nothing. What nobody
   asked for by name goes to them as one sentence before it is built: what a person comes
   to it for.
+- **A new function names the program that wants it.** The brief's first step is that
+  program written with what is there, in another shape too and not only the same shape
+  without the function. When a second design fails for the cause of the first, or a line
+  limit is passed, ask to see that program again before a third.
 - **Keep the slots full.** When a worker reports, merge it, then refill its slot in the
   same turn: the next item in the plan's order or, when that collides with a running
   worker's files, work in an area no worker touches (the header splits of

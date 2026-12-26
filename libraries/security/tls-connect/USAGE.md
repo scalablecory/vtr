@@ -147,8 +147,9 @@ Until there is a connection you see a `net::connect_error`, then a `tls::connect
 each with a text for people. By kind:
 
 - `vtr::authentication_failure`: the certificate is `expired`, `not_yet_valid`, for an
-  `other_name`, from an `unknown_authority`, `distrusted` by the system, or a
-  `bad_certificate`. There is no option that accepts it all the same.
+  `other_name`, from an `unknown_authority`, `distrusted` by the system, a
+  `bad_certificate`, or not the one that `.exactly` names (`other_certificate`). There is
+  no option that accepts any certificate.
 - `vtr::connection_failure`: no such name, nobody there, `cut_off`, `refused`,
   `timed_out`.
 - `vtr::protocol_failure`: `not_tls`, or `no_common_version`: only TLS 1.3 is spoken here,
@@ -158,7 +159,12 @@ each with a text for people. By kind:
 - `vtr::out_of_space`: no memory or socket is left.
 
 A device that made its own certificate, without an authority, is refused also when that
-certificate is in `.authorities`.
+certificate is in `.authorities`. Give the certificate to `.exactly` instead, or its
+SHA-256 fingerprint, a text such as `AB:CD:...` with all 32 pairs: then the server has to
+have this one, in its dates, and its key. The name does not matter, for whoever has the
+key is the one that you mean. Get either from the device itself: over a network that
+others can change, the first one to answer may be somebody else. A text that is no
+fingerprint is a `vtr::invalid_argument` (`bad_fingerprint`).
 
 Each connection is one block of 64 KiB of pages, with every buffer in it, also while it is
 idle. Beside it only waiting calls take memory, for their frames.
@@ -236,5 +242,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   and two loops. Wanted: `while (const auto line = co_await io::read_line(mail))`.
 - "Nobody asks Microsoft." breaks 4: on Windows a few good servers are refused. Wanted: it
   is asked, beside the loop.
-- "Trusting one exact certificate" breaks 4: a device's own certificate cannot be
-  accepted. Wanted: `{.exactly = its_certificate}`.

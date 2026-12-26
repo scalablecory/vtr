@@ -13,19 +13,26 @@ enum class error : std::uint8_t {
   bad_address,
   bad_method,
   bad_field,
-  request_too_large, // its address and fields are over 8 KiB
+  request_too_large,     // its address and fields are over 8 KiB
+  exactly_without_https, // a client with `exactly` was asked for an http address
   // The way there.
   no_such_name,
   local_name, // one under .local, which nobody here answers
   names_silent,
   names_failed,
   nobody_answers,
+  // The same way, where the network knows that it is this machine's own trouble.
+  no_cable,
+  no_address,
+  no_name_server,
+  not_running, // its net::run is over
   // Who answers there, over https.
   certificate_expired,
   certificate_not_yet_valid,
   certificate_for_another_name,
   certificate_from_nobody,
-  certificate_distrusted, // this system refuses it, or one above it, whoever signed it
+  certificate_distrusted,  // this system refuses it, or one above it, whoever signed it
+  certificate_not_the_one, // that the client's `exactly` names
   certificate_refused,
   not_tls,
   no_common_tls,
@@ -49,7 +56,7 @@ enum class error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<error, 32> errors_of(error) noexcept {
+constexpr error_list<error, 38> errors_of(error) noexcept {
   using enum error;
   return {"web",
           {{bad_address, "that is not a web address: it begins with http:// or https:// and a "
@@ -58,18 +65,26 @@ constexpr error_list<error, 32> errors_of(error) noexcept {
            {bad_field, "a field of the request has a name or a value that cannot be sent, or is "
                        "the client's own to write"},
            {request_too_large, "the address and the fields of the request are over 8 KiB"},
+           {exactly_without_https, "over http:// a server shows no certificate, and this client "
+                                   "accepts one alone: ask by https://"},
            {no_such_name, "there is no such name"},
            {local_name, "names under .local are found on the local network, by mDNS, which was "
                         "not asked"},
            {names_silent, "no name server answered"},
            {names_failed, "the name servers could not say, or none is set"},
            {nobody_answers, "nobody answers there"},
+           {no_cable, "this machine has no link: no cable is plugged in, or its other end is off"},
+           {no_address, "this machine has no address: nobody on its network gave it one"},
+           {no_name_server, "this machine was not told of any name server"},
+           {not_running, "this machine's network does not run: the program that net::run was "
+                         "given has ended, or not begun"},
            {certificate_expired, "its certificate has expired"},
            {certificate_not_yet_valid, "its certificate is not valid yet"},
            {certificate_for_another_name, "its certificate is for another name"},
            {certificate_from_nobody, "its certificate is from nobody that is trusted here"},
            {certificate_distrusted, "its certificate, or one that vouches for it, is on this "
                                     "system's list of those not to trust"},
+           {certificate_not_the_one, "its certificate is not the one that is expected of it"},
            {certificate_refused, "its certificate cannot be accepted"},
            {not_tls, "it does not speak https there"},
            {no_common_tls, "it does not speak TLS 1.3, or none of the ciphers known here"},
@@ -98,6 +113,7 @@ constexpr errc to_errc(error code) noexcept {
   case bad_method:
   case bad_field:
   case request_too_large:
+  case exactly_without_https:
     return errc::invalid_argument;
   case no_such_name:
   case local_name:
@@ -111,11 +127,17 @@ constexpr errc to_errc(error code) noexcept {
   case names_failed:
   case nobody_answers:
     return errc::host_unreachable;
+  case no_cable:
+  case no_address:
+  case no_name_server:
+  case not_running:
+    return errc::network_unreachable;
   case certificate_expired:
   case certificate_not_yet_valid:
   case certificate_for_another_name:
   case certificate_from_nobody:
   case certificate_distrusted:
+  case certificate_not_the_one:
   case certificate_refused:
     return errc::authentication;
   case not_tls:

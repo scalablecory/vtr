@@ -41,7 +41,8 @@ Each header opens with its contract; `## Files` says which holds what. The entry
   digitalSignature, extKeyUsage serverAuth, the caller's subjectKeyIdentifier, a
   subjectAltName of the dNSName and the addresses); `p256_spki`, a P-256 key's
   SubjectPublicKeyInfo; `leaf_bound`, the buffer a profile needs. A host computes the
-  key identifier (RFC 7093 method 1) and signs: x509 hashes nothing.
+  key identifier (RFC 7093 method 1) and signs: x509 hashes nothing. `issue_for_names` is
+  the same for a server with several names.
 - `vtr/x509/der_writer.hpp`: `der::writer`, DER elements into a caller's buffer, lengths
   backpatched in place.
 
@@ -76,7 +77,8 @@ Footprint gate: `x509_footprint`
 - `include/vtr/x509/error.hpp`: `error` for the reader, the profile and validation, with
   `to_alert` and `to_string`.
 - `include/vtr/x509/der_writer.hpp`: `der::writer`, `length_size` and `element_size`.
-- `include/vtr/x509/issue.hpp`: `leaf_profile`, `issue`, `p256_spki`, `leaf_bound`.
+- `include/vtr/x509/issue.hpp`: `leaf_profile`, `issue`, `issue_for_names`,
+  `p256_spki`, `leaf_bound`.
 - `include/vtr/x509/detail/oids.hpp`: the profile's object identifiers as DER content
   octets.
 - `src/der.cpp`: integer, OID, bit string and time decoding.

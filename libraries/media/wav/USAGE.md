@@ -63,10 +63,53 @@ player that knows nothing else, write
 
 `wav::load("chime.wav")` gives the sound back. For a sound card or a program that wants
 another rate than the file has, `wav::load("chime.wav", {.rate = 44100})` gives it at that
-one. **Title, artist and pictures of a file are not kept:** `load` a song and `save` it
-over the original, and they are gone.
+one.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Change a recording
+
+Load it, change its samples, save it. This one lets the last second fade away; both names
+come from the command line.
+
+<!-- example: examples/wav_fade.cpp#change -->
+```cpp
+if (wav::replaces(argv[2], argv[1])) {
+  std::printf("%s: %s\n", argv[2], describe(wav::file_error::same_file));
+  return 1;
+}
+auto song = wav::load(argv[1]);
+if (!song) {
+  std::printf("%s: %s\n", argv[1], describe(song.error()));
+  return 1;
+}
+
+// The last second, or all of a song that is shorter.
+const auto second = std::size_t(song->rate) * song->channels;
+const auto end = std::span(song->samples).last(std::min(second, song->samples.size()));
+for (std::size_t i = 0; i < end.size(); ++i)
+  end[i] *= float(end.size() - i) / float(end.size());
+
+if (const auto saved = wav::save(argv[2], *song); !saved) {
+  std::printf("%s: %s\n", argv[2], describe(saved.error()));
+  return 1;
+}
+```
+
+<!-- output: examples/wav_fade.out -->
+```text
+$ ./wav_fade song.wav faded.wav
+faded.wav: 3.0 seconds
+$ ./wav_fade song.wav ./song.wav
+./song.wav: this is the file that is being read: write to another one, and rename it then
+```
+
+`save` would write over the recording as readily as anywhere else, since `load` is through
+with the file by then. So the program asks `replaces` first. It knows the recording by
+another path or a link too, and as `song.wav.part`, where a recording lies that was
+stopped. To change a file in its place, leave the question out: the old file stays until
+the new one is whole. **Title, artist and pictures of a file are not kept:** save a song
+over the original, and they are gone.
 
 ## Record without knowing how long it will last
 

@@ -104,12 +104,69 @@ stack) go together.
           bytes, a wait, a close, a reset, a byte a second): `net::testing::server`, of E.
       - [ ] It speaks TCP. `dns`' tests want one that answers datagrams: on the made-up
             network UDP reaches this machine alone.
-    - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
+    - [x] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
           the watch on the cable; a connect waits for the first address within its own
-          limit.
+          limit, and its error says whether the cable, the address, the name server or the
+          other end is missing (`net_machine_test`). It passes `network`'s contract in an
+          image (`fridge_network_contract_qemu`), and the record's fridge is a program,
+          an image and a test (`examples/fridge/`: `fridge_test`, `fridge_qemu`,
+          `fridge_cable_qemu`, `fridge_server_qemu`).
+      - [x] After each return of the cable the routers are asked again, and an IPv6
+            address that none repeats goes, with its connections (`net_machine_test`,
+            "carried to another network, its IPv6 connections end and its address goes").
+      - [ ] `partial`: a machine with a DHCPv6 server's address alone, moved within ten
+            seconds to a network with a router and a silent DHCPv6 server, keeps that
+            address until its lease ends. DHCPv6's Confirm gets no answer there (RFC 8415
+            18.2.3); the router's prefixes could tell.
+      - [ ] The office of `net-config-testing` answers a name question from its nearer
+            IPv6 address and not from the one asked at, and its router answers no
+            solicitation. `udp6_socket` has no `send_from` as `udp_socket` has.
+      - [ ] It has been tried with the simulated card and the e1000e of QEMU alone. The
+            other cards with `link_up()` and `link_changed()` (`virtio`, `raspberry-pi`,
+            `lan95xx`, `usb`'s ECM) have not run under it.
+      - [ ] A machine with a fixed address, or without IPv6.
+      - [ ] It does not tell its `machine_name` that the cable is back: a machine that
+            returns with the same address does not ask again whether its name is taken,
+            unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
+      - [ ] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, its goodbye makes the neighbors forget it. The one that stays has
+            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
+            that goodbye unread. Read, not tested. Goes with G.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
-          The Linux lead's files.
+          The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,
+          which goes then (`net::board` is its concept); in `image.cpp` the line
+          `static pc_board<e1000::e1000e_chip> pc;` becomes `static platform::pc pc;`,
+          and the others stay as they are.
+    - [ ] Four things that slice 5 found in `netstack` and works around (the Linux lead's
+          files):
+      - [ ] The stack takes a packet from the cable whose source is the machine's own
+            address, when its Ethernet source is another card's (`stack_input.cpp` and
+            `stack_ipv6.cpp` refuse multicast, broadcast and loopback sources; read, not
+            tested). RFC 1122 3.2.1.3 rules out only some sources; a program that trusts
+            its own address is what suffers. Wanted: dropped and counted, as
+            `bad_source` is.
+      - [ ] It has no loopback: `net::machine` reaches itself through a neighbor that
+            does not exist (`net_config/detail/self_reach.hpp`).
+      - [ ] A read whose token was requested before it began gives data that is there;
+            `net::network` promises that too only for a cancel that comes later.
+      - [ ] A listener on port 0 is not given a free port; `net::machine` looks for one.
+    - [x] `stack::end_connections()` in `netstack`, for `net::machine`: every connection
+          ends with `connection_aborted` at this end. With the cable in, each sends the
+          reset of an ABORT call (RFC 9293 3.10.5) while the address is still the
+          machine's, and nothing later; with the cable out nothing is sent, as the
+          machine drops the frames. A program that does not call it links nothing of it
+          (its own source file; `netstack_ipv6_test`, "end_connections ends IPv4 and IPv6
+          connections").
+    - [x] `stack::look_at_link` and `stack::ask_routers_again` in `netstack`, for
+          `net::machine`: no check and no question while the cable is out; when it is in
+          again, up to three router solicitations, 4 s apart (RFC 4861 6.3.7), and DAD of
+          the addresses whose check was interrupted, or of all on another link (RFC 4862
+          5.4). Linked only by a call (its own source file; `netstack_ipv6_test`, the
+          cases of `netstack_ask_routers_test.cpp`).
+      - [ ] Other programs on a real card do not call it: an image that starts before its
+            link is up sends its DAD and its solicitations into nothing, and has an IPv6
+            address when the router next speaks by itself. The Linux lead's.
     - [ ] The guides' examples take `exec::run(ring, launch)` or the network in place of a
           ring, a clock and an executor of their own.
   - [ ] B. `web::client` (record, "B. A page or an API by its URL"): what 12i's B2 plans
@@ -133,12 +190,44 @@ stack) go together.
         `libraries/net/web/include/vtr/web/router.hpp`,
         `libraries/net/http/include/vtr/http/server.hpp`. New: libraries/net/web-server,
         namespace `vtr::web`.
-    - [ ] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
-          as one option, none set unless told, and an end that answers the open requests.
-    - [ ] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
+    - [x] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
+          as one option, none set unless told, and an end that answers the open requests
+          (`libraries/net/web-server/include/vtr/web/serve.hpp`).
+    - [x] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
           `web::kept_in(...)`, which keeps key and certificate in a file or in flash
-          (`libraries/security/x509-crypto/include/vtr/x509-crypto/own_certificate.hpp`,
+          (`libraries/net/web-server/include/vtr/web/https.hpp`,
           `kept::value`), so that a browser trusts a device once.
+      - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
+            a connection waits for ever: TSM-1, the Linux lead's, with a patch.
+      - [ ] `web_server_bench`'s numbers, in a quiet window, for the README.
+      - [ ] On Windows nobody looks whether others can read a key's file that somebody
+            else has made.
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
+    - [ ] For the Linux lead (`async-io`, `http`, `http2`, `platforms/web-host`): a server
+          can stop taking connections for as long as one of its own stays open. After an
+          accept without a free descriptor `io::accept_gate` waits for one of the server's
+          connections to end, without a timer, when it has any. That is right when its
+          connections hold the descriptors. When something else in the process, or another
+          process (ENFILE), had taken them and gives them back, nothing of the server's
+          ends, and nobody gets in while an events page or a kept connection stays open.
+          Seen with a program that opened files up to its limit for a moment beside
+          `web::serve`. That server now tells the gate that it has no connections, so it
+          tries again after `accept_backoff`
+          (`libraries/net/web-server/include/vtr/web/detail/server.hpp`, `active`), at the
+          cost of ten failed accepts a second while there is none. All other servers over
+          the gate still wait. A fix for all: `wait_for_close` gets a bound, the later of
+          `accept_backoff` and, say, a second.
+    - [ ] Every nested `co_await` in the tree: Clang places the frame of an awaited callee
+          in its caller's, once per call site, side by side though only one runs at a
+          time. Seen first in `http` (the Linux lead's), whose idle connection takes 12.0
+          KiB with Clang and 6.4 KiB with GCC. Its locals are not the cause.
+          `connection::run` is 5,712 bytes, 136 of them its own: `one_request` 4,344,
+          `send_error` 648 and `finish` 584. `send_error` is in it three times and `send`,
+          536 bytes, five times. GCC's `run` is 216 bytes. To see it:
+          `tools/frames/frames.py list build/linux-clang/vtr/web-server/porch_lamp 'connection.*run' --nested`,
+          with `libraries/net/web-server/examples/porch_lamp.cpp` as the program. A fix to
+          check: one call site for the answers that refuse, or frames of the rare callees
+          that are taken when they run.
     - [ ] HTTP/2, HTTP/3 and the certificate that follows the addresses, out of
           `platforms/web-host/`, with 12i's A1. The Linux lead's files.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
@@ -147,19 +236,21 @@ stack) go together.
     - [x] Slice 1: the stream as one object that owns transport, buffers and state;
           `tls::connect` and `tls::over(net, stream, name)`, `finish()`, and the mail
           example (`libraries/security/tls-connect/examples/mail_hello.cpp`).
-    - [ ] Trusting one exact certificate. A device that made its own (`x509-crypto`'s
-          `own_certificate`) is refused also when that certificate is in `.authorities`,
-          because it has no mark of an authority (`tls_connect_test`, "a device's own
-          certificate"). A client of `web::serve`'s kept certificate (slice 4) needs it.
-          Wanted: an option that names the certificate, compared byte for byte in place of
-          the chain, with its dates still checked.
+    - [x] Trusting one exact certificate: `connect_options::exactly`, compared byte for
+          byte in place of the chain, with its dates and its key still checked, and
+          `web::client`'s option of the same name.
+      - [ ] Whoever does not use it pays for it: 40 bytes in each client and 32 in each
+            secure connection, for the fingerprint. Accepted for now: a connection has
+            59,072 bytes, and the option is one that a program sets when it runs.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
     - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
           up, with names, a clock, a date, a cable and an authority of its own
           (`libraries/net/network-testing/`). It passes the contract suite of the systems'
           networks. The office stays for programs on the native stack.
-      - [ ] `net::testing::office` is a `net::network` too, with slice 5's `net::machine`.
+      - [x] A program for a `net::network` runs in `net::testing::office` too, on slice
+            5's `net::machine` with a `net::testing::office_board`
+            (`net_config_testing_test`, `net_machine_test`).
       - [ ] A program that waits for what never comes ends the whole test program, and the
             tests after it do not run. An exception needs a way to destroy tasks that
             wait: `exec::executor` keeps no list of the frames that it spawned, and
@@ -205,8 +296,6 @@ stack) go together.
         item.
       - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
         `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
-      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
-        (slice 4 above).
       - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
       - Holds 3: the program's functions take any network and any resolver.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -228,14 +317,29 @@ stack) go together.
       - Holds 1: a page is one call with its address, and a client is one line.
       - Holds 2: each failure is thrown with a text that says which step failed.
       - Holds 5: no example reaches inside the library or works around a defect.
+- [ ] `web-server` ([guide](../libraries/net/web-server/USAGE.md)): new with
+      decision 0261. Target example: examples/porch_lamp_https.cpp, for strangers too.
+      - "HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority." breaks 4: wanted
+        `web::https{.credentials = web::from_files("site.pem", "site.key")}`.
+      - "Without memory for a frame of its sender the program ends," breaks 2: wanted that
+        the connection is closed, as over http (TSM-1).
+      - "Several threads: a second server on the same port, in a thread of its own."
+        breaks 4: wanted `web::threads{4}`.
+      - What its author would miss first for a device at home, in this order (2026-12-26):
+        a name in place of an address (0261's G, joined to `serve` in one line); a password
+        with a limit on guesses, since `from_everywhere` lets everybody on the network in;
+        a short way to trust the device's own certificate, its fingerprint shown where it
+        can be compared; a limit on connections that comes with `from_everywhere`, and
+        TSM-1; then page text and live updates with less code.
+      - Holds 1: a server is one call, with the program's own objects.
+      - Holds 3: port, reach, limits, times, https and the key's place are options.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `tls-connect` ([guide](../libraries/security/tls-connect/USAGE.md)): new with
       decision 0261. Target example: examples/mail_hello.cpp, as the record's D has it.
       - `out.set_region(0, static_cast<std::uint32_t>(bye.size()));` breaks 1: wanted
         `io::write_text(mail, "a1 LOGOUT\r\n")`, of the `async-io` item.
       - `while (const auto line = lines.next(rest)) {` breaks 1: wanted
         `io::read_line(mail)`, of the same item.
-      - "Trusting one exact certificate" breaks 4: wanted `{.exactly = its_certificate}`
-        (D above).
       - Holds 2: each reason to refuse a server has a text and a kind of its own.
       - Holds 3: time limit, authorities, clock and protocols are options with defaults,
         and the resolver is one argument.
@@ -306,6 +410,65 @@ stack) go together.
         name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
+- [ ] Shared: one call for the end of a program that prints. A proposal (2026-12-26, from
+      12l's examples); the PC's lead has read it and takes A: what `main` returns stands in
+      `main`. In `libraries/core/core`, with the examples moved over to it. The user
+      is somebody who writes a command-line program and types `> sum.txt` behind it. When
+      the disk is full, `printf` and `main`'s `return 0` both say that all went well. So
+      38 sources under `libraries/` and `hal/` ask `fflush`, most by lines like these:
+
+      ```cpp
+      if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+        return std::perror("the sum cannot be written"), 1;
+      return good ? 0 : 1;
+      ```
+
+      It is also not quite right. When a flush in the middle of the program has failed,
+      the one at the end returns 0; and with an unbuffered output it always does. Only
+      `std::ferror(stdout)` still knows. A person should not have to know that.
+      - **A, recommended: what `main` returns.** One line in place of three, in the same
+        place, and it says what it does:
+
+        ```cpp
+        return vtr::end_of_output(good ? 0 : 1);        // charconv_first
+        return vtr::end_of_output();                    // nmea_where, which returned nothing
+        return vtr::end_of_output(same ? 0 : 1, 2);     // crypto_first: 1 is "not the same",
+                                                        // so lost output has to be 2
+        ```
+
+        It flushes, asks `ferror` too, writes "the output cannot be written: No space left
+        on device" to stderr, and returns the second number (1 unless given) in place of
+        the first. It does nothing for a `return 0` further up, nor for `std::exit`.
+      - **B: a guard, `main`'s first line.** `vtr::fail_on_lost_output();`, or with `(2)`.
+        Every way out is covered, `std::exit` too, and nobody can forget one. But it works
+        from `std::atexit`: the status that `main` returns is no longer the program's,
+        which a reader of `main` does not see; a handler cannot change the status but with
+        `_Exit`, so what would run after it does not run. For a program with many ways to
+        succeed.
+      - **C: nothing in `main`;** including the header is enough, by a static object. The
+        shortest guide, and the wrong one: an include with an effect, a global initializer
+        that strict pay-for-use forbids, no way to say `crypto_first`'s 2 (it gave 1), and
+        it is gone without a word when somebody tidies the include away.
+      - Tried: the three examples in all three forms, with GCC and Clang into `/dev/full`,
+        and on Windows with a standard output that cannot be written (`charconv_first` and
+        `crypto_first`; `nmea_where` is not built there). Each returned 0 when all was
+        well and failed with the reason when not. Windows says "Bad file descriptor" in
+        that trial; a disk that is really full was not tried there. `crypto_first` for
+        Windows grew by 28 KB, `charconv_first` by 0.5 to 1.
+      - What others do. Python flushes at its end, reports the error and exits with 120
+        (B, in the runtime); perl does the same with 1; `echo`, `awk` and `sort` fail with
+        a message, GNU's by `atexit(close_stdout)` (B). These were run. Known but not run
+        here: Rust's `println!` panics at the failed write, and Go's `fmt.Println` returns
+        an error that hardly anybody reads, so a Go program is silent as in C.
+      - None of them helps a program without an end: `nmea_where` on a live receiver goes
+        on for days after the disk is full. It has to ask in its loop; the sketch's
+        `vtr::output_arrived()`, on which all three stand, is that question.
+      - A program that a person copies needs the header with it, as it needs the other
+        `vtr` headers that it includes.
+      - Where it would live: a hosted-only header of its own in `core`,
+        `<vtr/core/output.hpp>`, that no other header includes, so an image and a program
+        that does not call it stay at +0 bytes. Then the 38 are converted, with their
+        guides, in one batch.
 
 Each batch of 12l appends its components' items under its own heading below.
 
@@ -358,7 +521,8 @@ Each batch of 12l appends its components' items under its own heading below.
           is being destroyed. Awaited by its name it does not compile.
     - [ ] The address sanitizer sees a freed frame until its memory is taken again. It
           does not see one whose address a new frame has got, nor a frame from another
-          allocator than `default_pool`.
+          allocator than `default_pool`. Freed blocks held back for a while under it would
+          show the first; the price is the tests that count blocks.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
@@ -1253,8 +1417,8 @@ Each batch of 12l appends its components' items under its own heading below.
       Target example: examples/web_target.cpp (new): the lamps, their switch and their
       changes in thirty lines, with no pool, no `snprintf` and no polling loop.
       - `vtr::http::serve(*listener, executor, executor, requests, answers, app, config,
-        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(home,
-        executor, at)`.
+        stats, connections, stop.token())` breaks 1: wanted `web::serve<site>(net, home)`,
+        which `web-server` has now (0261, C): the guide's first program is to use it.
       - `return std::string_view(home.lamps[id].on ? "on\n" : "off\n");` breaks 1: wanted
         a result that takes the literal.
       - `size += each.name.size() + std::strlen(": off\n");` breaks 1: wanted
@@ -1698,6 +1862,15 @@ and is not changed, so nothing that is new here is used by an image yet.
         and an event.
       - "A long outage makes the next poll late" breaks 4: wanted a `max_poll_interval`
         default that recovers within the hour.
+- [ ] `net-config` ([guide](../libraries/net/net-config/USAGE.md)): a device's program
+      needs a board that somebody else wrote. Target example: `examples/fridge/image.cpp`:
+      the fridge's `main` without a header of its own for the PC below it.
+      - "a board that comes with the library" breaks 4: wanted `static platform::pc pc;`,
+        slice 5's other half (the Linux lead's files).
+      - Holds 1: the device's own code is `report`, and it is the one that runs on Linux.
+      - Holds 2: each failure says in words which part is missing.
+      - Holds 3: the parts can be taken alone, and a test's office takes the same program.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `net-config-testing` ([guide](../libraries/net/net-config-testing/USAGE.md)): an
       office that ends a test by itself, and whose cable is a part of it. Target example:
       `libraries/net/net-config-testing/examples/office_unplugged.cpp`: the ticket

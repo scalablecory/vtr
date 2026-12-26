@@ -10,7 +10,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   closed. When an operation is still under way after a second on a stream or socket that
   is open, it panics and says so; a coroutine that receives again and again kept it for
   good.
+- `system_network::read_secret` and `write_secret`: a small file for its user alone,
+  replaced whole, such as a server's key. `lock_secret` lets one writer at a time look at
+  it and replace it, of all threads and programs; `read_secret` says whether others can
+  read it, and whether they can change it or own it.
+Usage guide unchanged: `web::kept_in` is how a program uses them.
 - The guide says how its programs run on Windows.
 - The guide tests its programs on a network that the test makes up (`network-testing`),
   one of them for an hour of its time.
+- `system_network::ctrl_c`, which waits for Ctrl-C or `kill`, and `tell`, which prints a line
+  for the person at the console. A line for a pipe whose reader has gone is lost, and does not
+  end the program.
 - Known hazard (README): Two networks in one program are two loops.
