@@ -145,8 +145,15 @@ The order is the close-out's ("Limitations and recommended order of further work
       (2026-12-26): "lets drop Texture from vtr." Nobody proposes added overtones or noise
       for Contour again unless the owner asks.
 - [ ] A cooler bass boost, without texture (the owner, the same day: "how to make an even
-      cooller bass boost?"). An idea not yet tried: Contour's own knob moved by the bass's
-      envelope, so that the hill slides down as a blow blooms. Heard before it is built.
+      cooller bass boost?"): Contour's own knob moved by each blow of the bass. The owner
+      heard three trials beside the same amount of bass held still: "deeper as it rings and
+      deeper as it hits are both interesting", then "it gets less exciting when held still.
+      build the knob". One knob: plain Contour in the middle, deeper as it hits to the left,
+      deeper as it rings to the right.
+  - [ ] In `libraries/media/contour`, `contour_wav` and the website's Contour page (decision
+        0263); 0 is Contour bit for bit and costs nothing.
+  - [ ] The owner hears the library's own version on the website's page.
+  - [ ] In `contour-windows`, with a round in the test machine.
 - [ ] Evaluate profile-level strength mapping, digital response fitting and live
       transitions against the acceptance experiments of
       `research/projects/smartvektor/beyond-patents.md`. Playback-specific
