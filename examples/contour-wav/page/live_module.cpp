@@ -22,14 +22,18 @@ wav_app::live& playing() noexcept {
 VTR_WASM_TEXT(shared)
 
 // 0 when Contour does not take such a sound, or a knob is no number.
-VTR_WASM_EXPORT(start) int start(double rate, unsigned channels, double bass, double treble) {
-  player = wav_app::live::of(rate, channels, {.bass = bass, .treble = treble}, lately);
+VTR_WASM_EXPORT(start)
+int start(double rate, unsigned channels, double bass, double treble, double movement) {
+  player = wav_app::live::of(rate, channels, {.bass = bass, .treble = treble, .movement = movement},
+                             lately);
   count = channels;
   return player.has_value();
 }
-VTR_WASM_EXPORT(set) int set(double bass, double treble) {
-  return playing().set({.bass = bass, .treble = treble});
+VTR_WASM_EXPORT(set) int set(double bass, double treble, double movement) {
+  return playing().set({.bass = bass, .treble = treble, .movement = movement});
 }
+// Where the bass knob is just now, for `move`.
+VTR_WASM_EXPORT(place) double place() { return playing().place(); }
 // A `wav_app::voice`: 0 the song as it is, 1 with Contour, 2 with the ordinary boost.
 VTR_WASM_EXPORT(hear) void hear(unsigned which) {
   VTR_ASSERT(which <= 2);
@@ -54,6 +58,15 @@ VTR_WASM_EXPORT(play) unsigned play(unsigned most) {
 VTR_WASM_EXPORT(shape_of) int shape_of(double rate, double bass, double treble) {
   shape = wav_app::curve::of(rate, {.bass = bass, .treble = treble});
   return shape.has_value();
+}
+// The shape while the bass knob is at `to` by itself; the next `shape_of` is one at rest.
+VTR_WASM_EXPORT(move) void move(double to) {
+  VTR_ASSERT(shape.has_value());
+  shape->move(to);
+}
+// The deepest place that it gets to, for `move`.
+VTR_WASM_EXPORT(deepest) double deepest(double bass, double movement) {
+  return vtr::contour::deepest_place({.bass = bass, .movement = movement});
 }
 // The pitch in the bass that is raised the most, 0 when none is.
 VTR_WASM_EXPORT(top_hz) double top_hz() {

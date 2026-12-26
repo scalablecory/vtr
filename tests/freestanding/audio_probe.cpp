@@ -15,6 +15,7 @@
 #include <vtr/audio_sample/dither.hpp>
 #include <vtr/audio_transition/switcher.hpp>
 #include <vtr/contour/enhancer.hpp>
+#include <vtr/contour/moving.hpp>
 #include <vtr/filter_design/named.hpp>
 #include <vtr/filter_design/response.hpp>
 #include <vtr/gain_curve/leveler.hpp>
@@ -90,6 +91,10 @@ bool audio_probe(std::span<const std::byte> file, std::span<float> room, double 
   good = good && bell.play(sound, {.again = true}) && bell.fade_to(sound, audio::duration(1)) &&
          bell.fill(room) == 0 && box.process(room) == 0 &&
          box.set(vtr::contour::enhancer{.bass = 0.1, .treble = 1}).has_value();
+  constexpr vtr::contour::moving rings{.bass = 0.8, .movement = 1};
+  audio::chain drum{audio::stereo(48000), audio::gain(-room_for_any_movement(rings)), rings};
+  good = good && drum.process(room) == 0 &&
+         drum.set(vtr::contour::moving{.bass = 0.8, .movement = -1}).has_value();
 
   vtr::audio_effect::running<warm> knobs({.rate = 48000, .channels = 2});
   const auto told = vtr::audio_effect::read_wave_format(file);

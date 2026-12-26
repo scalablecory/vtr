@@ -59,8 +59,8 @@ Footprint gate: `audio_footprint`.
 ## Files
 
 - `include/vtr/audio/effects.hpp`: the effects as descriptions, without a state.
-- `include/vtr/audio/chain.hpp`: `chain` and what makes one, and the program's own
-  effects.
+- `include/vtr/audio/chain.hpp`: `chain` and what makes one, the program's own effects, and
+  what runs for an effect (`running`).
 - `include/vtr/audio/band.hpp`: one band held back where it is loud, and what runs for it.
 - `include/vtr/audio/limiter.hpp`: the limiter, and what runs for it.
 - `include/vtr/audio/rate.hpp`: the change of the rate, and the chain around it.
