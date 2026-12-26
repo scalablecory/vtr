@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `follow_redirect` (`vtr/uri/redirect.hpp`, decision 0261): the address that a server's
+  Location means to a client, without I/O. Only http and https, never from https to http,
+  without a name and password, with the old address's fragment when the new one has none,
+  and whether the origin is still the same. Nothing else includes the header.
+  Usage guide unchanged: whoever fetches pages uses `web::client`, which calls it.
 - Addresses put together, and links kept on a site (decision 0255): `resolve_same_origin`,
   `same_origin`, `encode`, `find_mistake`, and in `vtr/uri/text.hpp` `with_query`,
   `with_path` (from a list in braces or a `std::span`), `form`, `explain` and the arena
