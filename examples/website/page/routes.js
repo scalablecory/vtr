@@ -11,7 +11,9 @@ const shortest = Math.min(...varied.map(({ dataset }) => `${dataset.before}0${da
 
 const mark = (kind, text) => {
   const out = document.createElement(kind);
-  out.textContent = text;
+  // A long name breaks where tree.py lets it.
+  out.append(...text.split(/(?<=::|\(|_|\w\/)(?=\w)/).flatMap((piece, i) =>
+    (i ? [document.createElement("wbr"), piece] : [piece])));
   return out;
 };
 const listed = (names) => names.flatMap((name, i) =>

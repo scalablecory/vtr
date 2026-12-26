@@ -51,11 +51,12 @@
 }
 .color :focus-visible { outline-color: var(--on-accent); }
 .color .go { background: var(--on-accent); color: var(--accent); }
-.try label { font-weight: 600; }
+.turn { display: flex; justify-content: space-between; align-items: baseline; }
+.turn label { font-weight: 600; }
 .try pre { background: var(--raised); color: var(--text); padding: 1rem; margin-block: 1.25rem; white-space: pre-wrap; }
 .try b { background: var(--accent-tint); font-weight: 600; }
-#back { background: none; border: 0; padding: 0.7rem; text-decoration: underline; }
-#hue { height: 3rem; margin: 0.5rem 0 0; background: var(--track, var(--accent-tint)); border: 3px solid var(--on-accent); }
+#back { background: none; border: 0; padding: 0.5rem 0 0.5rem 1rem; text-decoration: underline; }
+#hue { height: 3rem; margin: 0; background: var(--track, var(--accent-tint)); border: 3px solid var(--on-accent); }
 #hue::-webkit-slider-thumb { width: 1.2rem; height: 3.8rem; border: 3px solid var(--on-accent); }
 #hue::-moz-range-thumb { width: 0.9rem; height: 3.4rem; border: 3px solid var(--on-accent); }
 .strips { max-width: 38rem; margin-bottom: 1.25rem; font-size: 0.875rem; } /* a figure in the text */
@@ -74,7 +75,7 @@
   .color { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .color-words, .try { display: contents; }
   .color h2, .running { order: -2; }
-  .try label, #hue { order: -1; }
+  .turn, #hue { order: -1; }
   #hue { margin-bottom: 1.75rem; }
 }
 @media (max-width: 48rem) {

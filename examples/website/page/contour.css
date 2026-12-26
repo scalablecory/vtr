@@ -145,6 +145,7 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
   .picture { height: 15rem; }
   .player { gap: 0.75rem 1rem; }
   .tool .play { min-width: 7rem; padding-inline: 1rem; }
+  .tool #demo { font-size: 1.1875rem; padding-inline: 1rem; }
   .positions { grid-template-columns: minmax(0, 1fr); }
   .switch label { padding-block: 0.5rem; }
   .switch label + label { border-left: 0; border-top: 2px solid var(--outline); }
@@ -153,5 +154,9 @@ figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
 @media (max-width: 24rem) {
   .picture { font-size: 0.8125rem; }
   #chart { font-size: 0.75rem; }
+  .lamps button { font-size: 0.8125rem; }
+  .tool #demo { font-size: 1.0625rem; }
+  #red { translate: -100%; margin-left: 0.625rem; text-align: right; } /* it ends where the knob does */
+  #red::before { margin-right: 0; }
 }
 @media (pointer: coarse) { .or { display: none; } } /* a finger drops no files */

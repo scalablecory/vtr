@@ -51,8 +51,8 @@
   },
   {
     "file": "examples/website/page/hello-web.js",
-    "from": "  if (chosen && !oneColumn.matches) bringIntoView();",
-    "to": "  if (chosen && !oneColumn.matches && false) bringIntoView();",
+    "from": "  if (chosen) bringIntoView();",
+    "to": "  if (chosen && oneColumn.matches) bringIntoView();",
     "test": "website_hello_test",
     "preset": "wasm",
     "why": "the screen is whole beside the last line in a low window"
@@ -98,11 +98,11 @@
   },
   {
     "file": "examples/website/page/hello-web.js",
-    "from": "  if (chosen && oneColumn.matches) chosen.after(answer);",
-    "to": "  if (chosen && oneColumn.matches && false) chosen.after(answer);",
+    "from": "    below = line.bottom + 8 - words.top;",
+    "to": "    below = 0;",
     "test": "website_hello_test",
     "preset": "wasm",
-    "why": "on a telephone the words stand under the line that was chosen"
+    "why": "on a telephone the words lie over the line that was chosen"
   },
   {
     "file": "examples/website/page/first.js",
@@ -279,7 +279,7 @@
  {"file": "examples/website/page/first_contour.js", "from": "at(Number(knob.value))", "to": "at(0.6)", "test": "website_first_test", "preset": "wasm", "why": "the knob moves nothing"},
  {"file": "examples/website/page/first_contour.js", "from": "    knob.setAttribute(\"aria-valuetext\", says);\n", "to": "", "test": "website_keys_test", "preset": "wasm", "why": "a screen reader gets the knob's place and not what it does"},
  {"file": "examples/website/page/first.css", "from": "#curves .ours { stroke: var(--accent-text);", "to": "#curves .ours { stroke: var(--accent-tint);", "test": "website_first_test", "preset": "wasm", "why": "Contour's line is too pale to be seen"},
- {"file": "examples/website/page/first.css", "from": "  .try label, #hue { order: -1; }\n", "to": "", "test": "website_first_test", "preset": "wasm", "why": "in one column the slider comes after all that explains it"},
+ {"file": "examples/website/page/first.css", "from": "  .turn, #hue { order: -1; }\n", "to": "", "test": "website_first_test", "preset": "wasm", "why": "in one column the slider comes after all that explains it"},
  {"file": "examples/website/page/first.css", "from": "/ minmax(0, 5fr) minmax(0, 6fr);", "to": "/ minmax(0, 1fr) minmax(0, 6fr);", "test": "website_first_test", "preset": "wasm", "why": "hello-web's preview is much higher than the others"},
  {"file": "examples/website/page/way.css", "from": "  nav span { display: none; }\n", "to": "", "test": "website_first_test", "preset": "wasm", "why": "on a telephone the way between the pages takes three lines"},
  {"file": "examples/website/page/way.css", "from": ".site a { color: inherit;", "to": ".site a { color: var(--accent-tint);", "test": "website_first_test", "preset": "wasm", "why": "the way above the studio cannot be read"},
@@ -325,5 +325,21 @@
  {"file": "examples/website/page/contour.js", "from": "  chart.move(0);\n  if (sound) rest", "to": "  if (sound) rest", "test": "website_contour_test", "preset": "wasm", "why": "the picture stays where the song was stopped, not where the knob is set"},
  {"file": "examples/website/page/contour.css", "from": ".curve:not(:has(#deep[d])) .deep { visibility: hidden; }", "to": ".curve:not(:has(#deep[d])) .deep { display: none; }", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "the word for the dashed line comes and goes, and all below it moves"},
  {"file": "examples/website/page/contour.css", "from": "@container (max-width: 23rem) { .knob output { grid-column: 1 / -1;", "to": "@container (max-width: 2rem) { .knob output { grid-column: 1 / -1;", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "in a narrow column what a knob says takes a second line, and all below it moves"},
- {"file": "examples/website/page/contour.css", "from": "{ -webkit-text-stroke: 0.045em; color", "to": "{ font-weight: 700; color", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "the chosen button is wider and takes a second line, and all below it moves"}
+ {"file": "examples/website/page/contour.css", "from": "{ -webkit-text-stroke: 0.045em; color", "to": "{ font-weight: 700; color", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "the chosen button is wider and takes a second line, and all below it moves"},
+ {"file": "tools/browser/page.js", "from": "      if (by.every((far) => Math.abs(far) <= 1)) continue;\n", "to": "      if (by.every((far) => Math.abs(far) <= 1000)) continue;\n", "test": "website_first_test", "preset": "wasm", "why": "a control that pushes the page about is not seen"},
+ {"file": "examples/website/page/site.css", "from": ".away { visibility: hidden; }", "to": ".away { display: none; }", "test": "website_first_test", "preset": "wasm", "why": "the way back to orange pushes the slider down when it comes"},
+ {"file": "examples/website/page/hello-web.css", "from": ".room { display: grid; visibility: hidden; }", "to": ".room { display: none; }", "test": "website_hello_test", "preset": "wasm", "why": "the words of a line push down what is below them"},
+ {"file": "examples/website/page/hello-web.css", "from": ".say:has(.answer:empty), .say.past { display: none; }", "to": ".say:has(.answer:empty) { display: none; }", "test": "website_hello_test", "preset": "wasm", "why": "a line's words stay over the rest of the page"},
+ {"file": "examples/website/page/hello-web.css", "from": "#steps { height: 11.4em; }", "to": "#steps { height: 6.6em; }", "test": "website_hello_test_runner", "preset": "wasm", "why": "on a telephone the steps of a path are cut off"},
+ {"file": "examples/website/page/hello-web.css", "from": "#steps { height: 6.6em; overflow: auto;", "to": "#steps { min-height: 1em; overflow: auto;", "test": "website_hello_test", "preset": "wasm", "why": "each path that is tried moves what is below its steps"},
+ {"file": "examples/website/page/hello-web.js", "from": "  chosen.focus({ preventScroll: true });\n", "to": "", "test": "website_hello_test", "preset": "wasm", "why": "closing the words loses the keyboard's place"},
+ {"file": "examples/website/page/way.css", "from": "@media (max-width: 76rem) {", "to": "@media (max-width: 62rem) {", "test": "website_lists_test_runner", "preset": "wasm", "why": "one link alone falls into a second line"},
+ {"file": "examples/website/page/way.css", "from": "  nav { display: grid; grid-template-columns: repeat(3, auto);", "to": "  nav { grid-template-columns: repeat(3, auto);", "test": "website_lists_test_runner", "preset": "wasm", "why": "on the narrowest telephones a link is alone in a line"},
+ {"file": "examples/website/tree.py", "from": "(::|\\(|_|(?<=", "to": "(::|\\(|(?<=", "test": "website_routes_test", "preset": "linux-clang", "why": "a long name breaks in the middle of a word"},
+ {"file": "examples/website/lists.py", "from": "r'<i class=\"one\">\\1</i>'", "to": "r'\\1'", "test": "website_lists_make_test", "preset": "linux-clang", "why": "x86-64 breaks at its hyphen"},
+ {"file": "examples/website/page/contour.css", "from": "  .tool #demo { font-size: 1.0625rem; }\n", "to": "", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "on a small telephone the words of the first button take two lines"},
+ {"file": "examples/website/page/contour.css", "from": "#red { translate: -100%;", "to": "#red { translate: -50%;", "test": "website_contour_looks_test_runner", "preset": "wasm", "why": "on a small telephone the last lamp stands beyond the knob's end"},
+ {"file": "examples/website/page/site.css", "from": "@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }", "to": "", "test": "website_calm_test", "preset": "wasm", "why": "things glide for who asked for less motion"},
+ {"file": "examples/website/page/recording.js", "from": "let paused = calm.matches;", "to": "let paused = false;", "test": "website_calm_test", "preset": "wasm", "why": "the recording plays by itself for who asked for less motion"},
+ {"file": "examples/website/page/hello-web.js", "from": "screen.calm ? \"auto\" : \"smooth\"", "to": "\"smooth\"", "test": "website_calm_test", "preset": "wasm", "why": "the page glides to a chosen line's screen for who asked for less motion"}
 ]

@@ -4,7 +4,7 @@
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
 <iframe id="page" src="/vtr/hello-web.html"></iframe>
 <script type="module">
-import { letters, report, until } from "/_test/page.js";
+import { letters, pushes, report, until } from "/_test/page.js";
 import { looks, texts } from "./contrast.js";
 
 const lines = [];
@@ -103,10 +103,22 @@ option("web::h3{}").click();
 await drawn();
 find("#program").scrollIntoView({ block: "end" });
 await drawn();
-say("a line there", `its words come after it: ${option("web::h3{}").nextElementSibling === find("#answer")}, with the rows: ${find("#answer samp").checkVisibility()}, the screen in sight: ${find("#glass").getBoundingClientRect().top >= 0}`);
+const sheet = () => find("#say").getBoundingClientRect();
+say("a line there", `its words at the bottom of the window: ${Math.abs(sheet().bottom - page.innerHeight) < 1}, with the rows: ${find("#answer samp").checkVisibility()}, the screen in sight: ${find("#glass").getBoundingClientRect().top >= 0}`);
+find("#sizes").scrollIntoView();
+await until(() => !find("#say").checkVisibility(), "the words to go with the program");
+find("#program").scrollIntoView();
+await until(() => find("#say").checkVisibility(), "the words to come back");
 frame.style.width = "1280px";
 await drawn();
-say("wide again", `under the screen: ${find("#answer").parentElement.matches(".screen")}, without the rows: ${!find("#answer samp").checkVisibility()}`);
+say("wide again", `under the screen: ${Math.abs(sheet().top - find("#glass").getBoundingClientRect().bottom) < 1}, without the rows: ${!find("#answer samp").checkVisibility()}, a button to close them: ${find("#close").checkVisibility()}`);
+frame.style.width = "390px";
+await drawn();
+find("#close").click();
+say("closed", `answer: "${find("#answer").textContent}", the keyboard is on the line: ${doc.activeElement === option("web::h3{}")}`);
+option("web::h3{}").click();
+frame.style.width = "1280px";
+await drawn();
 
 // ---- the server's error page, in its frame: shown, without scripts, lower than the window; and,
 // in a frame that can be looked into, its folds open and it asks for nothing
@@ -164,13 +176,14 @@ for (const high of [600, 700, 900, 1100])
       line.click();
       await drawn();
       const glass = find("#glass").getBoundingClientRect(), at = line.getBoundingClientRect();
-      const stacked = line.nextElementSibling === find("#answer"), words = find("#answer .part, #answer").getBoundingClientRect();
+      const stacked = page.getComputedStyle(find("#say")).position === "fixed", words = find("#answer .part, #answer").getBoundingClientRect();
       forms_seen.add(stacked ? "one column" : "two columns");
       const hit = doc.elementFromPoint(at.left + 20, at.top + 5);
       const wrong = [
         [glass.top < -1 || glass.bottom > high + 1, "the screen is cut"],
         [glass.height > high * (stacked ? 0.41 : 0.73), "the screen is too high"],
         [!line.contains(hit), "the line is covered"],
+        [stacked && at.bottom > sheet().top, "the words lie over the line"],
         [words.top > high - 20, "the words are not seen"],
         [doc.documentElement.scrollWidth > wide, "wider than the window"],
       ].filter(([is]) => is).map(([, what]) => what);
@@ -180,6 +193,28 @@ for (const high of [600, 700, 900, 1100])
   }
 say("windows", `${windows}, ${[...forms_seen].sort().join(" and ")}, wrong: ${bad.join("; ")}`);
 frame.removeAttribute("style");
+
+// ---- whatever is pressed or typed, the rest of the page stays where it is
+const paths = [...all("#lengths tr[data-path]").map((each) => each.dataset.path), "asdf", "/items/x", "/é", ""];
+const pushed = await pushes(frame, [
+  ["Pause", "#pause", () => find("#pause").click()], ["Play", "#pause", () => find("#pause").click()],
+  ...options.map((each) => [each.textContent.slice(0, 16), "#say", () => each.click()]),
+  ["the last again", "#say", () => options.at(-1).click()],
+  ...["/ntp", "", "/items/x"].map((path) => [`the path "${path}"`, "#steps", () => go(path)]),
+  ...all(".examples button").map((each) => [`the example ${each.textContent}`, "#steps", () => each.click()]),
+]);
+say("pressing moves", pushed.join(" | "));
+const cut = [];
+for (const wide of [1920, 1280, 1040, 960, 700, 480, 404, 390, 360, 320]) {
+  frame.style.width = `${wide}px`;
+  await drawn();
+  for (const path of paths) {
+    go(path);
+    if (find("#steps").scrollHeight > find("#steps").clientHeight) cut.push(`${wide} ${path}`);
+  }
+}
+frame.removeAttribute("style");
+say("steps that have to be scrolled", cut.join(", "));
 
 // ---- what it asks for, and keeps
 const asked = page.performance.getEntriesByType("resource").map(({ name }) => name);

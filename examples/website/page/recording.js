@@ -19,7 +19,8 @@ export function recording({ moving, held = () => false, shown = () => {} }) {
     const moves = started && !paused && !held(), wanted = moves ? moving : STILL;
     if (screen.getAttribute("src") !== wanted) screen.src = wanted;
     pause.textContent = paused ? "Play" : "Pause";
-    pause.hidden = held();
+    pause.hidden = false;
+    pause.classList.toggle("away", held());
     shown(!paused && !held());
   }
   function play() {

@@ -39,6 +39,50 @@ export async function letters(page) {
   dressed = true;
 }
 
+// Whether what a person presses pushes the rest of a page about. `acts` are [name, own, press]: each
+// is pressed in turn, at each width of the frame that has the page, and may change what it is about,
+// the elements that the selector `own` takes; nothing beside those or below them may move. Gives a
+// text for each act after which something did, with the first thing that moved.
+export async function pushes(frame, acts, widths = [1920, 1280, 1040, 960, 700, 480, 404, 390, 360, 320]) {
+  const page = frame.contentWindow, out = [];
+  const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+  for (const wide of widths) {
+    frame.style.width = `${wide}px`;
+    await drawn();
+    for (const [name, own, press] of acts) {
+      const moved = stands(page, own), at = page.scrollY;
+      press();
+      await drawn();
+      page.scrollTo({ top: at, behavior: "instant" }); // it may have brought something into sight
+      const what = moved();
+      if (what) out.push(`${wide} wide, ${name}: ${what}`);
+    }
+  }
+  return out;
+}
+
+// Remembers where everything stands on the window `page`. The function that it gives says what
+// begins more than a pixel from there now, the first thing alone, or "".
+function stands(page, own) {
+  const seen = (each) => each.checkVisibility({ visibilityProperty: true });
+  const place = (each) => {
+    const { left, top } = each.getBoundingClientRect();
+    return [left + page.scrollX, top + page.scrollY];
+  };
+  const before = [...page.document.querySelectorAll("body *")]
+    .filter((each) => each.localName !== "wbr" && seen(each) && !each.closest(own) && !each.parentElement.closest("svg"))
+    .map((each) => [each, place(each)]);
+  return () => {
+    for (const [each, was] of before) {
+      if (!each.isConnected || !seen(each)) continue;
+      const by = place(each).map((now, i) => Math.round(now - was[i]));
+      if (by.every((far) => Math.abs(far) <= 1)) continue;
+      return `${each.id || `${each.localName} "${each.textContent.trim().slice(0, 20)}"`} by ${by}`;
+    }
+    return "";
+  };
+}
+
 addEventListener("error", (event) => {
   report(false, `${event.message} (${event.filename}:${event.lineno})`);
 });

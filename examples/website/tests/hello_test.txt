@@ -41,14 +41,17 @@ text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
 text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
 390 wide: no wider than the window: true
 320 wide: no wider than the window: true
-a line there: its words come after it: true, with the rows: true, the screen in sight: true
-wide again: under the screen: true, without the rows: true
+a line there: its words at the bottom of the window: true, with the rows: true, the screen in sight: true
+wide again: under the screen: true, without the rows: true, a button to close them: false
+closed: answer: "", the keyboard is on the line: true
 the error page: refused: , scripts: false, limited at 1280 and 390: true,true, "the order could not ship", a fold opens: true, asks for: 0
 the sizes 1280 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 700 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 390 wide: bars: true, long enough: true, uneven: false, cut: none
 the sizes 320 wide: bars: true, long enough: true, uneven: false, cut: none
 windows: 108, one column and two columns, wrong: none
+pressing moves: none
+steps that have to be scrolled: none
 asked for beyond its own folder: none
 links of its own: some: true, broken: none
 links elsewhere: https://github.com/scalablecory/vtr

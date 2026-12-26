@@ -174,7 +174,7 @@ class Boards(unittest.TestCase):
         page = lists.boards(reader())
         self.assertEqual((page['count'], page['hardware']),
                          ('2', 'Only the One (x) has recorded runs on the real thing.'))
-        self.assertIn('<b>One (x)</b>', page['boards'])
+        self.assertIn('<b>One <i class="one">(x)</i></b>', page['boards'])
         self.assertIn('</span> 1 tested, 1 modeled; of those tested, 1 changed since</span>',
                       page['boards'])
         self.assertIn('</span> 1 unstarted</span>', page['boards'])

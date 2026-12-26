@@ -29,6 +29,7 @@ import measured  # noqa: E402
 import opening  # noqa: E402
 import routes  # noqa: E402
 import song  # noqa: E402
+import tree  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
@@ -227,9 +228,9 @@ def options(program, screen, groups):
         number = len(list_of)
         code.append('    <span class="option" data-line="%d" data-places="%s">%s</span>' % (
             number, ';'.join('%d,%d,%d,%d' % place for place in places),
-            html.escape(inner, quote=False)))
+            tree.code(inner)))
         list_of.append('<dt><code>%s</code></dt><dd id="line-%d">%s</dd>' % (
-            html.escape(inner.rstrip(','), quote=False), number, said))
+            tree.code(inner.rstrip(',')), number, said))
     if known:
         raise Stale('hello.cpp no longer has ' + ', '.join(known))
     return '\n'.join(code), main.count('\n') + 1, '\n'.join(list_of)

@@ -2,6 +2,7 @@
    between the pages is in way.css, and what one page has alone in the sheet of its name. */
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+.away { visibility: hidden; } /* it keeps its room, so that nothing moves when it comes and goes */
 :root {
   --wide: 84rem;
   --side: clamp(1rem, 4vw, 3.5rem);
@@ -54,6 +55,9 @@ figure { margin: 0; }
 figcaption { display: flex; gap: 0.4rem 1rem; align-items: baseline; padding: 0.6rem 0; font-size: 0.875rem; color: var(--text-soft); }
 figcaption > span { flex: 1; }
 figcaption button { background: none; border: 0; padding: 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+/* As wide as the longer of its two words. */
+#pause { display: inline-grid; }
+#pause::after { content: "Pause"; height: 0; visibility: hidden; }
 figcaption a { white-space: nowrap; }
 
 details { border-top: 1px solid var(--border); max-width: 60rem; }

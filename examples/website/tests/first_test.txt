@@ -20,6 +20,8 @@ lightness over the hues: vtr's is one: true, HSL's is not: true, in the text: tr
 a blue one: 0x2b97ff, 252 degrees, /vtr/theme-studio/#seed=2b97ff&made=cc912e6d
 back: true, true, theme-studio/, the button is gone: true
 windows: 28, wrong: none
+pressing and turning moves: none
+a slider that grows: 1280 wide, it
 the ways on: See what each line does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
 the studio has the page's color: true
 a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&made=7d9e8796
