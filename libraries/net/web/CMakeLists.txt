@@ -11,10 +11,14 @@ vtr_test(NAME web_match_test SOURCES tests/web_match_test.cpp DEPS web random)
 # Tables drawn at random against a reference: other tables with another first number.
 if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
   set(match_tables ${CMAKE_CURRENT_BINARY_DIR}/match_tables.hpp)
-  add_custom_command(OUTPUT ${match_tables} VERBATIM
-    COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/match_tables.py 1 40
-      ${match_tables}
+  set(draw ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/match_tables.py 1 40
+    ${match_tables})
+  add_custom_command(OUTPUT ${match_tables} VERBATIM COMMAND ${draw}
     DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/match_tables.py)
+  # clang-tidy reads the test in a tree that is configured and not built.
+  if(NOT EXISTS ${match_tables})
+    execute_process(COMMAND ${draw} COMMAND_ERROR_IS_FATAL ANY)
+  endif()
   vtr_test(NAME web_match_tables_test SOURCES tests/web_match_tables_test.cpp ${match_tables}
     DEPS web random)
   if(TARGET web_match_tables_test)
