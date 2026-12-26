@@ -4,11 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <iterator>
 #include <print>
 #include <span>
+#include <sstream>
 #include <string>
-#include <string_view>
 #include <vector>
 #include <vtr/acpi/acpi.hpp>
 
@@ -16,7 +15,7 @@ namespace acpi = vtr::acpi;
 
 struct piece {
   std::uint64_t address;
-  std::vector<char> bytes;
+  std::string bytes;
 };
 std::vector<piece> memory;
 
@@ -54,13 +53,22 @@ void non_maskable(const acpi::tables& pc) {
 
 int main(int argc, char** argv) {
   for (int i = 1; i + 1 < argc; i += 2) {
-    std::ifstream file(argv[i + 1], std::ios::binary);
-    memory.push_back(
-        {std::stoull(argv[i], nullptr, 16), {std::istreambuf_iterator<char>(file), {}}});
+    std::ostringstream bytes;
+    if (!(bytes << std::ifstream(argv[i + 1], std::ios::binary).rdbuf())) {
+      std::println("{}: cannot be read, or is empty", argv[i + 1]);
+      return 1;
+    }
+    memory.push_back({std::stoull(argv[i], nullptr, 16), bytes.str()});
+  }
+  if (memory.empty()) {
+    std::println("usage: acpi_processors ADDRESS FILE [ADDRESS FILE]..., the root pointer first");
+    return 1;
   }
   acpi::tables pc;
-  if (memory.empty() || !pc.init(memory.front().address, look))
+  if (const auto ready = pc.init(memory.front().address, look); !ready) {
+    std::println("{}", describe(ready.error()));
     return 1;
+  }
 
   // guide: use
   plan(pc, 0, 64);
@@ -68,8 +76,12 @@ int main(int argc, char** argv) {
   non_maskable(pc);
   // guide: end
 
-  std::vector<char>& tables = memory.back().bytes;
-  const std::size_t madt = std::string_view(tables.data(), tables.size()).find("APIC");
+  std::string& tables = memory.back().bytes;
+  const std::size_t madt = tables.find("APIC");
+  if (madt == std::string::npos || tables.size() - madt <= 60) {
+    std::println("no table of processors in the last file");
+    return 1;
+  }
   // guide: damage
   tables[madt + 60] ^= 1; // one bit, in the table of processors
   std::println("one bit wrong: a table of {} bytes, {} processors in it", pc.find("APIC").size(),

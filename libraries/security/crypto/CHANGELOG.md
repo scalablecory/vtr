@@ -6,6 +6,8 @@ unlicensed (decision 0001).
 
 ## 0.1.0 (unreleased)
 
+- The example `crypto_backup` says that it cannot read a directory; it said
+  `std::bad_alloc`.
 - New, for programs (decision 0242): `box` locks content under a key and a name, with a
   nonce that it draws itself. `box::key`, `ed25519::key`, `ecdsa_p256_sha256::key` and
   `ecdsa_p384_sha384::key` are private keys that are never empty, and signers are made of

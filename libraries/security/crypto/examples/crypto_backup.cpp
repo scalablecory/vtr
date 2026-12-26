@@ -16,9 +16,11 @@ namespace crypto = vtr::crypto;
 using vtr::random::system_source;
 
 std::vector<std::byte> load(const std::string& name) {
-  std::ifstream file(name, std::ios::binary | std::ios::ate);
-  std::vector<std::byte> bytes(file ? static_cast<std::size_t>(file.tellg()) : 0);
-  if (!file.seekg(0).read(reinterpret_cast<char*>(bytes.data()), std::ssize(bytes)))
+  std::ifstream file(name, std::ios::binary);
+  if (!file || !std::filesystem::is_regular_file(name)) // a folder opens too, and has no bytes
+    throw std::runtime_error("cannot read " + name);
+  std::vector<std::byte> bytes(std::filesystem::file_size(name));
+  if (!file.read(reinterpret_cast<char*>(bytes.data()), std::ssize(bytes)))
     throw std::runtime_error("cannot read " + name);
   return bytes;
 }

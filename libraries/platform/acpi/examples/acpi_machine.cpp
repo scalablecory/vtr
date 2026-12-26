@@ -3,21 +3,24 @@
 #include <cstddef>
 #include <cstdint>
 #include <fstream>
-#include <iterator>
 #include <map>
 #include <print>
 #include <span>
+#include <sstream>
 #include <string>
-#include <vector>
 #include <vtr/acpi/acpi.hpp>
 
 namespace acpi = vtr::acpi;
 
 int main(int argc, char** argv) {
-  std::map<std::uint64_t, std::vector<char>> memory;
+  std::map<std::uint64_t, std::string> memory;
   for (int i = 1; i + 1 < argc; i += 2) {
-    std::ifstream file(argv[i + 1], std::ios::binary);
-    memory[std::stoull(argv[i], nullptr, 16)].assign(std::istreambuf_iterator<char>(file), {});
+    std::ostringstream bytes;
+    if (!(bytes << std::ifstream(argv[i + 1], std::ios::binary).rdbuf())) {
+      std::println("{}: cannot be read, or is empty", argv[i + 1]);
+      return 1;
+    }
+    memory[std::stoull(argv[i], nullptr, 16)] = bytes.str();
   }
 
   // Where the program finds `size` bytes of the machine's memory; null if they were not saved.

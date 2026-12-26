@@ -16,25 +16,39 @@ alone, so is a loop over the bytes.
 ## A first program
 
 A mail travels as lines that end with CR LF. A line with only a dot ends it, so a dot
-that begins any other line is sent twice. This one was cut in two bad places:
+that begins any other line is sent twice. This program prints a mail while it arrives, and
+stops where the mail ends:
 
 <!-- example: examples/parse_first.cpp -->
 ```cpp
-// A mail as it came from the network, in three pieces. One cut is between CR and LF, the other
-// inside the five bytes that end the mail.
+// Prints a mail while it comes in on standard input, in whatever pieces it comes.
 #include "mail_text.hpp"
 #include <cstdio>
 #include <span>
-#include <string_view>
+#include <unistd.h>
+#include <vtr/parse/feeder.hpp>
 
 int main() {
-  constexpr std::string_view first = "Hello,\r", second = "\n..bashrc is back.\r\n.",
-                             third = "\r\n";
-  const std::span<const char> pieces[] = {first, second, third};
+  using vtr::parse::status;
+  const auto print = [](std::span<const char> text) {
+    std::fwrite(text.data(), 1, text.size(), stdout);
+    std::fflush(stdout); // so that you see each piece as it comes
+  };
 
-  auto print = [](std::span<const char> text) { std::fwrite(text.data(), 1, text.size(), stdout); };
-  if (vtr::parse::run(mail_text{}, pieces, print) != vtr::parse::status::done) {
-    std::puts("(the rest of the mail is missing)");
+  vtr::parse::feeder<mail_text> mail;
+  status so_far = status::need_more;
+  while (so_far == status::need_more) {
+    char buffer[4096];
+    const auto got = read(STDIN_FILENO, buffer, sizeof buffer);
+    if (got <= 0) {
+      std::puts("\n(the rest of the mail is missing)");
+      return 1;
+    }
+    std::span<const char> piece(buffer, static_cast<std::size_t>(got));
+    so_far = mail.feed(piece, print);
+  }
+  if (so_far == status::failed) {
+    std::puts("\n(a line of it does not end with CR LF)");
     return 1;
   }
 }
@@ -42,14 +56,31 @@ int main() {
 
 <!-- output: examples/parse_first.out -->
 ```text
+$ (printf 'Hello,\r'; sleep 1; printf '\n..bashrc is back.\r\n.'; sleep 1; printf '\r\n') | ./parse_first
 Hello,
 .bashrc is back.
+$ printf 'Hello,\r\nthe key is' | ./parse_first
+Hello,
+the key is
+(the rest of the mail is missing)
+$ printf 'Hello,\n.\r\n' | ./parse_first
+Hello,
+(a line of it does not end with CR LF)
 ```
 
-`run` calls `print` with one part of the text after another. The parts of the mail's lines
-are views into the pieces; nothing was copied. The pieces may also be one
-`std::string_view`. `run` ends with the first message: what comes after this mail it does
-not read. For one message after another there is the `feeder` below. Link `vtr::parse`.
+The first mail comes in three pieces, a second apart, and is cut in two bad places: one
+between CR and LF, the other inside the five bytes that end the mail. The program has no
+line about either.
+
+To type one yourself, start `nc -l 127.0.0.1 2525 | ./parse_first`, and in another
+terminal `nc -C 127.0.0.1 2525`: with `-C` it ends your lines as a mail server wants them.
+Each line appears on the other side, until you send a dot alone.
+
+`feed` calls `print` with one part of the text after another. The parts of the mail's
+lines are views into `buffer`; nothing was copied. It says `done` when a mail has ended:
+[one mail after another](#read-into-the-same-buffer-again-and-again) needs a loop around
+it. For a text that is in memory already, in one piece or a list of them, there is
+`vtr::parse::run(mail_text{}, text, print)`. Link `vtr::parse`.
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 

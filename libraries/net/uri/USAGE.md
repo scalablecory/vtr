@@ -10,6 +10,11 @@ Here an address is checked from its first character to its last, and then given 
 its parts. A name becomes a safe part of an address in one call, and one more says whether
 a link stays on your site, as a browser would read it.
 
+**To fetch what is behind an address, you need none of this:**
+[`web-client`](../web-client/USAGE.md) takes the address as people write it, and follows
+its redirects. This library is for a program that looks at addresses itself, or makes
+them.
+
 **When you must read an address exactly as a browser does, take
 [ada](https://github.com/ada-url/ada)**. Browsers follow another standard, which repairs
 where this one, RFC 3986, refuses.
@@ -23,8 +28,10 @@ Boost.
 
 <!-- example: examples/uri_first.cpp -->
 ```cpp
-// Says where a link really goes, before anybody follows it.
+// Says where links really go, before anybody follows them. Takes one on each line.
+#include <iostream>
 #include <print>
+#include <string>
 #include <string_view>
 #include <vtr/uri/text.hpp>
 
@@ -41,19 +48,14 @@ void show(std::string_view link) {
 }
 
 int main() {
-  show("https://www.mybank.example@login.example/account");
-  show("http://[2001:db8::7]:8080/status");
-  show("/news/today.html");
-  show("mailto:ann@example.com");
-  show("https:/login.example/account");
-  show("localhost:8080/status");
-  show("https://example.com/my report.pdf");
-  show("https://ann:secret@example.com/100%");
+  for (std::string link; std::getline(std::cin, link);)
+    show(link);
 }
 ```
 
 <!-- output: examples/uri_first.out -->
 ```text
+$ ./uri_first < links.txt
 https://www.mybank.example@login.example/account goes to login.example
 http://[2001:db8::7]:8080/status goes to [2001:db8::7]
 /news/today.html names no server
@@ -62,7 +64,15 @@ https:/login.example/account names no server
 localhost:8080/status names no server
 no address: a space after https://example.com/my
 no address: a % without two hex digits behind it after https://***@example.com/100
+$ grep -oE 'https?://[^" <>]+' page.html | ./uri_first
+https://www.mybank.example.accounts.example/login goes to www.mybank.example.accounts.example
+https://help.example/?id=7&amp;from=mail goes to help.example
 ```
+
+Start it without the `<`, paste a link and press Enter; Ctrl-D ends it. A link from a
+stranger is safer there than on the command line, where a `&` or `$(...)` in it would run
+as a command. The second run takes the links out of a saved page, as they stand there:
+`&amp;` is how a page writes `&`.
 
 `parse` splits a link into `scheme`, `authority`, `path`, `query` and `fragment`, views
 into your text. `host()`, `port()` and `userinfo()` take the second of these apart;

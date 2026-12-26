@@ -19,25 +19,33 @@ alone there is also fast_float, headers with no heap; it writes no numbers.
 
 <!-- example: examples/charconv_first.cpp -->
 ```cpp
-// Adds up what people typed into a form, and says what was wrong with the rest.
+// Adds up what somebody typed, and says what was wrong with the rest: charconv_first 12.50 7
 #include <cstdio>
+#include <span>
 #include <vtr/charconv/floating.hpp>
 
 namespace cc = vtr::charconv;
 
-int main() {
+int main(int argc, char** argv) {
   double sum = 0;
-  for (const char* typed : {"12.50", "7", ".25", "3,20", "12x", "", "1e999"})
-    if (const auto amount = cc::to_double(typed))
+  int left_out = 0;
+  for (const char* typed : std::span(argv, argc).subspan(1))
+    if (const auto amount = cc::to_double(typed)) {
       sum += *amount;
-    else
+    } else {
       std::printf("\"%s\": %s\n", typed, cc::describe(amount.error()));
+      ++left_out;
+    }
   std::printf("sum: %s\n", cc::fixed(sum, 2).c_str());
+  return left_out == 0 ? 0 : 1;
 }
 ```
 
 <!-- output: examples/charconv_first.out -->
 ```text
+$ ./charconv_first 12.50 7 .25
+sum: 19.75
+$ ./charconv_first 12.50 7 .25 3,20 12x '' 1e999
 "3,20": invalid number
 "12x": invalid number
 "": invalid number
@@ -49,6 +57,9 @@ sum: 19.75
 text for each of the two reasons. `to_double` takes `-3.5`, `.25`, `5.` and `1.5e-3`, with
 a point and never a comma. `fixed(sum, 2)` is the number with two digits after the point.
 Link `vtr::charconv`.
+
+The program adds up what it can and still ends with status 1 when it left something out:
+a script that calls it then notices.
 
 In a longer text, such as `12.5 kg`, find the end of the number yourself and give the
 function that part: `to_double(typed.substr(0, typed.find(' ')))` for a

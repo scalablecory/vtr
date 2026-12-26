@@ -2801,11 +2801,16 @@ Done:
 - [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
   skipped and named when others of the list exist, instead of refusing the list. (From the
   same self-review as N104.)
-- [ ] **N104.** `tools/usage/careless.py NAME` (does not exist): runs an example that takes file
+- [x] **N104.** `tools/usage/careless.py NAME`: runs an example that takes file
   names with none, a directory, an empty file, half a file, a missing one, and one file
-  under both names; a line for each with status, signal, and whether the input changed. When
-  the next batch of such examples comes. (From the self-review of 12l's first programs,
-  2026-12-26.)
+  under both names; a line for each with status, signal, and whether the input changed.
+  Good input comes from the example's own test. (From the self-review of 12l's first
+  programs, 2026-12-26.) Over the tree it found 8 examples that a directory ends with an
+  exception, and 5 that succeed or say nothing when a file is missing or wrong; repaired
+  but for the next line.
+  - [ ] Not repaired, as others work there: `tls_first` (`tls-stream`), `x509_first`,
+        `x509_crypto_document` end with an uncaught exception for a directory, and
+        `uring_disk` returns 0 after `failed: I/O failure`.
 - [ ] **N103.** The scripts, hosts and test names in the root README's `sh` blocks are checked to
   exist (`tools/usage/usage.py check` holds the other blocks to their files). (From the
   self-review of the root README, 2026-12-26.)

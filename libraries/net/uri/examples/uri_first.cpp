@@ -1,5 +1,7 @@
-// Says where a link really goes, before anybody follows it.
+// Says where links really go, before anybody follows them. Takes one on each line.
+#include <iostream>
 #include <print>
+#include <string>
 #include <string_view>
 #include <vtr/uri/text.hpp>
 
@@ -16,12 +18,6 @@ void show(std::string_view link) {
 }
 
 int main() {
-  show("https://www.mybank.example@login.example/account");
-  show("http://[2001:db8::7]:8080/status");
-  show("/news/today.html");
-  show("mailto:ann@example.com");
-  show("https:/login.example/account");
-  show("localhost:8080/status");
-  show("https://example.com/my report.pdf");
-  show("https://ann:secret@example.com/100%");
+  for (std::string link; std::getline(std::cin, link);)
+    show(link);
 }

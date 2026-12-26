@@ -6,6 +6,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 - Experimental: `web::client`, which asks a web server by its address over http and https,
   and `web::answer` (decision 0261).
+- The example `report` says so when the file of the authority cannot be read; a directory
+  ended it with an exception that nobody caught.
 - It runs on Windows, over `net-windows`; `trains` and `fetch` print the same there.
 - A program that gives a `web::answer` or its client back out of `net::run`, whose network
   is gone then, no longer compiles, and the message says what to give back instead.
