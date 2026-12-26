@@ -29,6 +29,7 @@ cites the decision records behind it.
 | [`qpack`](qpack/README.md) | QPACK (RFC 9204): HTTP/3's field compression, sans-I/O |
 | [`http2`](http2/README.md) | HTTP/2 with HPACK, reusing `http`'s handler types |
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
+| [`web-client`](web-client/README.md) | Asks a web server by its address, over http and https |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 | [`http3`](http3/README.md) | HTTP/3 (RFC 9114) server connection over `quic`, into `http`'s request type |
@@ -45,13 +46,15 @@ dns      <- mdns
 http, field-coding <- http2
 field-coding <- qpack
 http, qpack, quic <- http3
+dns      <- network
+network, uri, http <- web-client
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:
 they are written over `async-io`'s concepts, so one client runs on kernel sockets, on
 `netstack` and in the simulator. `http` needs no executor, `uring`, TCP or TLS (a
 checked rule). Outside the area: `ntp` uses `time/` (`timebase`, `estimation`), `quic`
-uses `security/` (`crypto`, `tls`).
+uses `security/` (`crypto`, `tls`), `web-client` too (`tls-connect`).
 
 ## Shared conventions
 

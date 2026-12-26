@@ -1,0 +1,66 @@
+// What a web::answer stands for: the part that does not know which network it came over
+// (vtr/web/answer.hpp). The rest is detail/exchange.hpp.
+#pragma once
+
+#include <cstddef>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vtr/arena/arena_from.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/http/parser.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/web/client_error.hpp>
+
+namespace vtr::web::detail {
+
+// Throws `code` as the kind that its errc belongs to.
+[[noreturn]] void raise_error(error code);
+// Throws a failure of net::connect or tls::connect again as web::error; one that is of neither
+// is what it was. Called from its handler.
+[[noreturn]] void raise_as_web_error(const failure& below);
+// The error for the code with which http or the stream under it ended.
+[[nodiscard]] error error_for(errc code) noexcept;
+
+// One request, from its address to the end of its answer.
+class open_answer {
+public:
+  open_answer(exec::executor& on, time::duration limit) noexcept : loop(&on), within(limit) {}
+  open_answer(const open_answer&) = delete;
+  open_answer& operator=(const open_answer&) = delete;
+
+  // The next piece of the body, empty at its end or when `stop` came first. Throws: web::error.
+  virtual task<std::optional<std::span<const std::byte>>> piece(io::cancel_token stop) = 0;
+  // Hangs up, so that every piece from here on throws `code`.
+  virtual void give_up(error code) noexcept = 0;
+  // Ends it: closes what is open and gives back the memory, this object's too.
+  virtual void go() noexcept = 0;
+
+  // The head as it came, whose texts are in `heads`: status, fields and what `reason()` says.
+  // Throws: web::error (no_memory).
+  void keep_head(const http::response_head& came);
+
+  exec::executor* loop;
+  time::duration within; // the request's, for `text` again
+  // The addresses, one behind the other as redirects come, and the texts of the request.
+  alloc::standalone_arena words{alloc::default_heap};
+  alloc::standalone_arena heads{alloc::default_heap}; // the latest answer's head and trailers
+  std::string_view address;                           // the one asked last, in `words`
+  http::response_head head;
+  std::string_view reason;     // in `heads`
+  bool finished = false;       // the body was read to its end
+  std::optional<error> broken; // why there is no more of it, though it has not ended
+  std::string text;            // all of it, once `text` was called
+
+protected:
+  ~open_answer() = default;
+};
+
+// The text of `one`, all that is left; empty when `stop` came first. Throws: web::error.
+task<std::optional<std::string_view>> read_text(open_answer& one, std::size_t limit,
+                                                io::cancel_token stop);
+
+} // namespace vtr::web::detail

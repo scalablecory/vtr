@@ -270,11 +270,11 @@ block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref
 
 // secure_stream::finish. A read of what the server still says, and its goodbye.
 template <io::converted_stream Stream>
-task<void> finish(secure_block<Stream>& block) {
+task<void> finish(secure_block<Stream>& block, time::duration within) {
   block.state().shutdown_write();
   block.let_goodbye_out();
   io::cancel_source late;
-  const exec::executor::deadline limit(block.loop(), late, block.loop().now() + time::seconds(5));
+  const exec::executor::deadline limit(block.loop(), late, block.loop().now() + within);
   std::byte dropped[256];
   for (bool more = true; more;) {
     try {

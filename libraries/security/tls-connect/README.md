@@ -1,0 +1,81 @@
+# tls-connect
+
+Status: experimental (0.1.0). Decision 0261 (D).
+
+Names: target `vtr::tls-connect`, include `<vtr/tls/...>`, namespace `vtr::tls`.
+
+A secure connection to a server by its name, for a program that speaks a protocol of its
+own, or one that vtr has no library for. One call looks the name up, connects, shakes
+hands and checks who answers, and gives an `io::byte_stream` that owns all its memory. It
+is for clients. A server, or a program that places each buffer itself, uses `tls-stream`.
+
+- `tls::connect(net, host, port)`: by name, with the authorities and the time of the
+  network's system, or those that the options name.
+- `tls::over(net, stream, name)`: over a connection that is open already.
+- One time limit for all of it, and a token that stops it at each step.
+- A text for each reason to refuse a server: expired, not yet valid, for another name,
+  from nobody that is trusted. There is no option that turns the check off.
+
+API: `vtr/tls/connect.hpp` (`connect`, `over`, `connect_options`, `trust`,
+`time_source`), `vtr/tls/connect_error.hpp` (`connect_error`), `vtr/tls/secure_stream.hpp`
+(`secure_stream`).
+
+Untrusted input: none of its own (records, handshake and certificates are parsed by `tls` and `x509`, fuzzed there)
+
+## Files
+
+- `include/vtr/tls/connect.hpp`: the calls and their options.
+- `include/vtr/tls/connect_error.hpp`: why there is no secure connection.
+- `include/vtr/tls/secure_stream.hpp`: the stream.
+- `include/vtr/tls/detail/connect_steps.hpp`: finding, connecting, shaking hands.
+- `include/vtr/tls/detail/secure_block.hpp`: what one connection consists of, and how it
+  ends.
+- `include/vtr/tls/testing/secure_peer.hpp`: a server's end, for tests.
+- `include/vtr/tls/testing/test_credentials.hpp`: a certificate, its authority and a clock,
+  for tests.
+
+## Ownership, cancellation, allocation
+
+A `secure_stream` owns one block of pages with the transport, the keys, the buffers and
+the frames that its end needs. Moving it moves a pointer. When it goes it hangs up. A send
+that the system still has ends by itself within a second, and the block goes back then; the
+network has to outlive that, as `net::run` sees to.
+
+A token that is given to `connect` or `over` stops them at every step, and they give an
+empty `std::optional`. Reads and writes take one too, as `tls-stream` has them.
+
+### Errors
+
+`connect` throws `net::connect_error` until there is a connection and `tls::connect_error`
+after it; the headers list the kinds. There is then no stream, and the connection is
+closed. A read or write throws what `tls::stream` throws; a server that hangs up without a
+goodbye is `connection_reset`. `close`, `abort` and the destructor throw nothing.
+
+## Limits and frames
+
+59,088 bytes for each connection on a 64-bit machine, which are 64 KiB of pages: a record
+in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshake.
+
+## Known hazards
+
+- **The network outlives a stream by a second.** A program that has a loop of its own, and
+  not `net::run`, turns it until its timers are gone.
+
+## Not supported
+
+- Servers, client certificates, TLS 1.2, resuming a session.
+- Trusting one exact certificate: a device's own, which no authority signed, is refused
+  also when it is in the list.
+
+## Verification
+
+- `tls_connect_test` (15 cases), against servers on the loopback interface: a word there and
+  back; ALPN; a certificate out of its dates, for another name, from nobody, a device's own;
+  each thing that a server can do wrong; what a bare network lacks; a stop and the time
+  limit at each step; streams that go while they send.
+- `tls_connect_memory_test` (1 case): no memory left.
+- Mutations: `tests/mutations.json`.
+
+## Benchmarks
+
+None yet.

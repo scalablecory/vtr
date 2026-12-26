@@ -1,0 +1,17 @@
+$ fetch http://lab.example/
+21.5 degrees
+$ fetch http://lab.example/old
+21.5 degrees
+$ fetch http://lab.example/secure
+nobody else has read this
+$ fetch http://lab.example/nothing
+404 Not Found
+there is no such page
+$ fetch https://www.lab.example/back
+www.lab.example: it redirects from https to http, which is not followed
+$ fetch https://www.lab.example/away
+false.example: its certificate is from nobody that is trusted here
+$ fetch http://nowhere.example/
+nowhere.example: there is no such name
+$ fetch lab.example
+lab.example: that is not a web address: it begins with http:// or https:// and a host, and has no spaces

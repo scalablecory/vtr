@@ -1,0 +1,26 @@
+cmake_minimum_required(VERSION 3.28)
+project(vtr-web-client VERSION 0.1.0 LANGUAGES CXX)
+include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
+
+vtr_library(NAME web-client KIND portable
+  DEPS core allocators arena coro time async-io buffer pools executor dns uri http tls x509
+    network tls-connect
+  SOURCES src/answer.cpp src/place.cpp)
+# On the network of the system that is built for. Each names uring, the sockets of the one
+# there is so far: none is registered where there is no io_uring.
+vtr_example(NAME trains SOURCES examples/trains.cpp DEPS web-client net-linux uring json
+  OUTPUT examples/trains.out DRIVER examples/trains.py FOOTPRINT web)
+vtr_example(NAME fetch SOURCES examples/fetch.cpp DEPS web-client net-linux uring
+  OUTPUT examples/fetch.out DRIVER examples/fetch.py)
+# What it prints is the compiler's: how many frames a request has is Clang's or GCC's choice.
+set(web_cost_output "")
+if(NOT CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_CROSSCOMPILING OR CMAKE_CXX_FLAGS)
+  # no output to compare with
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/g++-14" AND CMAKE_BUILD_TYPE STREQUAL "Debug")
+  set(web_cost_output OUTPUT examples/web_client_cost.gcc.out DRIVER examples/web_client_cost.py)
+elseif(CMAKE_CXX_COMPILER STREQUAL "/usr/bin/clang++-20" AND
+       CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+  set(web_cost_output OUTPUT examples/web_client_cost.clang.out DRIVER examples/web_client_cost.py)
+endif()
+vtr_example(NAME web_client_cost SOURCES examples/web_client_cost.cpp
+  DEPS web-client net-linux uring ${web_cost_output})

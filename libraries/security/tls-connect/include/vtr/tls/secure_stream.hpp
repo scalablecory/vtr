@@ -22,6 +22,7 @@
 #include <vtr/coro/task.hpp>
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/concepts.hpp>
+#include <vtr/time/time.hpp>
 #include <vtr/tls/detail/secure_block.hpp>
 
 namespace vtr::tls {
@@ -60,9 +61,11 @@ public:
     block_->state().abort();
   }
 
-  // Says goodbye, waits for the server's for five seconds at most, and hangs up. What the server
+  // Says goodbye, waits for the server's for `within` at most, and hangs up. What the server
   // still says before is dropped. Throws: as shutdown_write.
-  task<void> finish() { return detail::finish(*block_); }
+  task<void> finish(time::duration within = time::seconds(5)) {
+    return detail::finish(*block_, within);
+  }
 
   // What the server chose of `connect_options::alpn`; empty when it chose none.
   [[nodiscard]] std::string_view alpn() const noexcept { return block_->client().alpn(); }

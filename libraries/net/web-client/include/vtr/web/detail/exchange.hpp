@@ -1,0 +1,367 @@
+// One request of a web::client over its network: the way to the server, the redirects, and the
+// answer until its end (vtr/web/client.hpp). Included by that header.
+//
+// http::client writes and reads. It is made anew for each connection, over a pool of this
+// request's own, so that an idle connection holds no buffer.
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vtr/allocators/pool.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/http/client.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/net/connect.hpp>
+#include <vtr/net/network.hpp>
+#include <vtr/pools/paged_buffer_pool.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/tls/connect.hpp>
+#include <vtr/uri/redirect.hpp>
+#include <vtr/web/detail/open_answer.hpp>
+#include <vtr/web/detail/place.hpp>
+#include <vtr/web/detail/wire.hpp>
+
+namespace vtr::web::detail {
+
+// What the requests of one client have in common.
+template <net::network Network, class Names>
+struct common {
+  using stream_type = typename Network::stream_type;
+  // A plain connection that waits for the next request to the same server.
+  struct idle_connection {
+    std::string name;
+    std::uint16_t port = 0;
+    time::instant since;
+    stream_type stream;
+  };
+  static constexpr std::size_t max_idle = 4;
+  // Servers hang up after some seconds or minutes, and what lies between may forget sooner.
+  static constexpr time::duration idle_for = time::seconds(30);
+
+  Network* net;
+  Names* names; // null: the network's own, made for each lookup
+  tls::trust authorities = {};
+  tls::time_source clock = {};
+  std::string host = {}; // whom the last request was at
+  std::array<std::optional<idle_connection>, max_idle> idle = {};
+
+  // In place of the oldest when there is no room. Without memory for it, it is closed.
+  void keep(std::string_view name, std::uint16_t port, stream_type stream) noexcept {
+    const auto before = [](const auto& one, const auto& other) {
+      return !one || (other && one->since < other->since);
+    };
+    auto& place = *std::ranges::min_element(idle, before);
+    try {
+      place.emplace(std::string(name), port, net->loop().now(), std::move(stream));
+    } catch (const std::bad_alloc&) {
+      place.reset();
+    }
+  }
+  std::optional<stream_type> take(std::string_view name, std::uint16_t port) noexcept {
+    std::optional<stream_type> found;
+    for (auto& each : idle) {
+      if (each && net->loop().now() - each->since > idle_for)
+        each.reset();
+      if (!found && each && each->port == port && each->name == name) {
+        found.emplace(std::move(each->stream));
+        each.reset();
+      }
+    }
+    return found;
+  }
+};
+
+// What the program asks for. Its views live until the answer's head is there.
+struct asked_for {
+  std::string_view method, address, body;
+  std::span<const http::field> fields;
+};
+
+template <net::network Network, class Names, bool WithTls>
+class exchange final : public open_answer {
+  using common_type = common<Network, Names>;
+  using stream_type = typename Network::stream_type;
+  using wire_type = wire<stream_type, WithTls>;
+  using http_type = http::client<wire_type, stoppable_time>;
+
+  static constexpr std::uint32_t buffer_bytes = 16384;
+  static constexpr int max_redirects = 10;
+  static constexpr time::duration silence = time::seconds(30); // of a server in its body
+  static constexpr std::string_view protocols[] = {"http/1.1"};
+
+public:
+  exchange(common_type& shared, time::duration limit) noexcept
+      : open_answer(shared.net->loop(), limit), shared_(&shared), time_(shared.net->loop()) {
+    config_.lim.max_head = buffer_bytes;
+    config_.max_request_head = 8192; // the text of request_too_large says it
+    // The program's own limit ends each of these steps.
+    config_.write_timeout = config_.head_timeout = std::max(within, time::milliseconds(1));
+  }
+
+  // In memory of its own, until `go`. Throws: web::error (no_memory).
+  static exchange* make(common_type& shared, time::duration limit) {
+    void* const room = alloc::default_pool::allocate<sizeof(exchange), alignof(exchange)>();
+    if (room == nullptr)
+      raise_error(error::no_memory);
+    return ::new (room) exchange(shared, limit);
+  }
+  void go() noexcept override {
+    this->~exchange();
+    alloc::default_pool::deallocate<sizeof(exchange), alignof(exchange)>(this);
+  }
+
+  // Asks, and asks again where the server says, until there is the head of an answer. False
+  // when `stop` came first. Throws: web::error, and what the resolver throws.
+  task<bool> ask(asked_for what, io::cancel_token stop) {
+    if (!is_method(what.method))
+      raise_error(error::bad_method);
+    const auto copied = words.copy(what.address);
+    if (!copied)
+      raise_error(error::no_memory);
+    address = *copied;
+    shared_->host.clear();
+    going_along fields;
+    for (int redirects = 0;; ++redirects) {
+      there_ = place_of(address, words);
+      shared_->host.assign(there_.name);
+      const http::prepared_request request{what.method, there_.target,
+                                           image_of(what.fields, fields, words)};
+      const bool answered = co_await ask_there(request, what.body, stop);
+      if (!answered)
+        co_return false;
+      const std::string_view location = head.find("Location");
+      if (!is_redirect(head.status) || location.empty())
+        co_return true;
+      if (redirects == max_redirects)
+        raise_error(error::too_many_redirects);
+      const auto next = uri::follow_redirect(address, location, words);
+      if (!next)
+        raise_error(why_not(next.error()));
+      if (becomes_get(head.status, what.method)) {
+        what.method = "GET";
+        what.body = {};
+        fields.body = false;
+      }
+      fields.same_origin = fields.same_origin && next->same_origin; // it never comes back
+      address = next->address;
+      if (!finished && head.body == http::response_framing::length &&
+          head.content_length <= buffer_bytes)
+        co_await skip_body(stop);
+      hang_up();
+    }
+  }
+
+  task<std::optional<std::span<const std::byte>>> piece(io::cancel_token stop) override {
+    if (finished)
+      co_return std::nullopt;
+    if (!broken && !stop.requested()) {
+      time_.stop = stop;
+      const auto got = co_await http_->read();
+      time_.stop = {};
+      if (got && !got->empty())
+        co_return *got;
+      if (got) {
+        end_well();
+        co_return std::nullopt;
+      }
+      give_up(stop.requested() ? error::cut_off : why(got.error()));
+    }
+    if (!stop.requested())
+      raise_error(*broken);
+    give_up(error::cut_off); // what comes after the stop has a hole
+    co_return std::nullopt;
+  }
+  void give_up(error code) noexcept override {
+    if (!broken)
+      broken = code;
+    hang_up();
+  }
+
+private:
+  ~exchange() = default; // by `go`
+
+  static error why_not(uri::redirect_refusal said) noexcept {
+    switch (said) {
+    case uri::redirect_refusal::insecure:
+      return error::insecure_redirect;
+    case uri::redirect_refusal::no_room:
+      return error::no_memory;
+    default:
+      return error::bad_redirect;
+    }
+  }
+
+  // Reads the few words that come with a redirect, so that the connection can stay, or end
+  // well. When they do not come, it ends anyhow.
+  task<void> skip_body(io::cancel_token stop) {
+    time_.stop = stop;
+    bool more = true;
+    while (more) {
+      const auto got = co_await http_->read();
+      more = got && !got->empty();
+      if (got && !more)
+        end_well();
+    }
+    time_.stop = {};
+  }
+
+  // One request to one server, over a connection that was kept if there is one. False when
+  // `stop` came first.
+  task<bool> ask_there(const http::prepared_request& request, std::string_view body,
+                       io::cancel_token stop) {
+    finished = false;
+    // The server may close a kept connection just when it is used again. Only what does no harm
+    // twice is sent on one, as nobody knows then whether it arrived.
+    bool kept = false;
+    if (!there_.secure && is_safe(request.method) && body.empty()) {
+      if (auto idle = shared_->take(there_.name, there_.port)) {
+        wire_.open(std::move(*idle));
+        kept = true;
+      }
+    }
+    while (true) {
+      if (!wire_.is_open()) {
+        const bool open = co_await reach(stop);
+        if (!open)
+          co_return false;
+      }
+      const auto failed = co_await talk(request, body, stop);
+      if (!failed)
+        break;
+      const bool was_dead = kept && !wire_.marks.heard && *failed == error::cut_off;
+      hang_up();
+      if (stop.requested())
+        co_return false;
+      if (!was_dead)
+        raise_error(*failed);
+      kept = false;
+    }
+    if (head.body == http::response_framing::none)
+      end_well();
+    co_return true;
+  }
+
+  // Opens the wire. False when `stop` came first. Throws: web::error.
+  task<bool> reach(io::cancel_token stop) {
+    try {
+      if (there_.secure) {
+        const bool open = co_await reach_securely(stop);
+        co_return open;
+      }
+      auto made = co_await reach_plainly(stop);
+      if (made)
+        wire_.open(std::move(*made));
+      co_return made.has_value();
+    } catch (const failure& below) {
+      raise_as_web_error(below);
+    }
+  }
+  task<std::optional<stream_type>> reach_plainly(io::cancel_token stop) {
+    Network& net = *shared_->net;
+    if (shared_->names != nullptr)
+      return net::connect(net, *shared_->names, there_.name, there_.port, stop);
+    return reach_by_own_names(net, there_, stop);
+  }
+  // The network's resolver, some kilobytes, is there only while there is a name to look up.
+  static task<std::optional<stream_type>> reach_by_own_names(Network& net, const place& there,
+                                                             io::cancel_token stop) {
+    auto names = net.resolver();
+    co_return co_await net::connect(net, names, there.name, there.port, stop);
+  }
+
+  task<bool> reach_securely(io::cancel_token stop) {
+    if constexpr (WithTls) {
+      auto made = co_await shake_hands(stop);
+      if (made)
+        wire_.open(std::move(*made));
+      co_return made.has_value();
+    } else {
+      raise_error(error::no_authorities);
+      co_return false;
+    }
+  }
+  auto shake_hands(io::cancel_token stop)
+    requires WithTls
+  {
+    Network& net = *shared_->net;
+    const tls::connect_options how{.within = config_.head_timeout,
+                                   .authorities = shared_->authorities,
+                                   .clock = shared_->clock,
+                                   .alpn = protocols};
+    if (shared_->names != nullptr)
+      return tls::connect(net, *shared_->names, there_.name, there_.port, how, stop);
+    return tls::connect(net, there_.name, there_.port, how, stop);
+  }
+
+  // Sends the request and reads the head of its answer. Why there is none, or empty.
+  task<std::optional<error>> talk(const http::prepared_request& request, std::string_view body,
+                                  io::cancel_token stop) {
+    time_.stop = stop;
+    config_.read_timeout = config_.head_timeout;
+    http_.emplace(wire_, time_, buffers_, config_, stats_);
+    if (!http_->begin(request, there_.host))
+      raise_error(error::request_too_large);
+    if (!body.empty() || has_a_body(request.method))
+      http_->set_content_length(body.size());
+    const bool sent = co_await send(body);
+    if (!sent)
+      co_return why(wire_.marks.failure.value_or(errc::no_buffer_space));
+    heads.reset();
+    const auto came = co_await http_->receive(heads);
+    time_.stop = {};
+    if (!came)
+      co_return why(came.error());
+    keep_head(**came);
+    config_.read_timeout = silence;
+    co_return std::nullopt;
+  }
+
+  // Out of line, or Clang puts its 3 KiB into the frame that waits for the answer.
+  [[gnu::noinline]] task<bool> send(std::string_view body) {
+    const bool written = co_await http_->write_borrowed(std::as_bytes(std::span(body)));
+    if (!written)
+      co_return false;
+    const bool ended = co_await http_->finish();
+    co_return ended;
+  }
+
+  // The error for a code of http's, which has one for a broken wire and for a broken answer.
+  [[nodiscard]] error why(errc code) const noexcept {
+    return wire_.marks.failure == errc::io_failure ? error::cut_off : error_for(code);
+  }
+
+  // The answer is whole: its connection waits for another request, or is told goodbye.
+  void end_well() noexcept {
+    finished = true;
+    const bool again = http_->reusable() && !wire_.is_secure();
+    http_.reset();
+    if (again)
+      shared_->keep(there_.name, there_.port, wire_.take_plain());
+    else
+      wire_.say_goodbye();
+  }
+  void hang_up() noexcept {
+    http_.reset();
+    wire_.close();
+  }
+
+  common_type* shared_;
+  place there_; // whom it is asking, for what
+  stoppable_time time_;
+  http::client_config config_;
+  http::client_stats stats_;
+  paged_buffer_pool<> buffers_{buffer_bytes};
+  wire_type wire_;
+  std::optional<http_type> http_;
+};
+
+} // namespace vtr::web::detail

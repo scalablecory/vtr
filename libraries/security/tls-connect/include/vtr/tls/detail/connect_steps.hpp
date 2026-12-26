@@ -17,10 +17,11 @@ task<std::optional<typename Network::stream_type>> reach(Network& net, Names& na
                                                          io::cancel_token stop) {
   return net::connect(net, names, host, port, stop);
 }
+// Out of line, or Clang puts the resolver into the frame that waits for the handshake.
 template <class Network>
-task<std::optional<typename Network::stream_type>> reach(Network& net, own_names<Network>&,
-                                                         std::string_view host, std::uint16_t port,
-                                                         io::cancel_token stop) {
+[[gnu::noinline]] task<std::optional<typename Network::stream_type>>
+reach(Network& net, own_names<Network>&, std::string_view host, std::uint16_t port,
+      io::cancel_token stop) {
   auto names = net.resolver();
   co_return co_await net::connect(net, names, host, port, stop);
 }
@@ -37,9 +38,10 @@ clock_ref clock_of(Network& net, const time_source& option) {
 }
 
 template <class Network, class Stream>
-task<std::optional<secure_stream<Stream>>> shake_hands_trusting(
-    Network& net, Stream stream, std::string_view name, std::span<const x509::certificate> trusted,
-    const connect_options& options, io::cancel_token stop) {
+task<std::optional<secure_stream<Stream>>>
+shake_hands_trusting(Network& net, Stream stream, std::string_view name,
+                     std::span<const x509::certificate> trusted, const connect_options& options,
+                     io::cancel_token stop) {
   auto block = make_block(net.loop(), net.entropy(), clock_of(net, options.clock), trusted,
                           std::move(stream), name, options.alpn);
   const bool secure = co_await block->shake_hands(stop);
@@ -50,10 +52,9 @@ task<std::optional<secure_stream<Stream>>> shake_hands_trusting(
 
 // Empty when `stop` came first. `options` lives until the task has ended.
 template <class Network, class Stream>
-task<std::optional<secure_stream<Stream>>> shake_hands(Network& net, Stream stream,
-                                                       std::string_view name,
-                                                       const connect_options& options,
-                                                       io::cancel_token stop) {
+task<std::optional<secure_stream<Stream>>>
+shake_hands(Network& net, Stream stream, std::string_view name, const connect_options& options,
+            io::cancel_token stop) {
   if (options.authorities.given())
     co_return co_await shake_hands_trusting(net, std::move(stream), name,
                                             *options.authorities.given(), options, stop);

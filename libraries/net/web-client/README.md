@@ -1,0 +1,85 @@
+# web-client
+
+Status: experimental (0.1.0). Decision 0261 (B).
+
+Names: target `vtr::web-client`, include `<vtr/web/...>`, namespace `vtr::web`.
+
+Asks a web server by its address, for a program that uses a web service or loads a file.
+It is made from a network in one line and does what a person means by an address: names,
+https, redirects. It is one request and one answer over HTTP/1.1, and no browser: it keeps
+no cookies and unpacks nothing.
+
+- `get`, `post`, and `request` with any other method; fields of the program's own.
+- One time limit for everything until the head of the answer; a token stops every step.
+- The answer: status, fields, its body as one text with a limit or in pieces.
+- Up to ten redirects, never from https to http; passwords and cookies stay with the
+  origin that they are for.
+- https is checked against the system's authorities, or the program's.
+- A plain connection is kept for the next request.
+
+API: `vtr/web/client.hpp` (`client`, `client_options`, `request_options`, `fields`),
+`vtr/web/answer.hpp` (`answer`), `vtr/web/client_error.hpp` (`error`).
+
+Examples: `examples/trains.cpp` (a web service that speaks JSON), `examples/fetch.cpp` (a
+body of any length), `examples/web_client_cost.cpp` (what a request takes).
+
+Untrusted input: none of its own (answers are parsed by `http`, addresses and redirects by `uri`, TLS by `tls` and `x509`, each fuzzed there)
+Footprint gate: `web-client_footprint`
+
+## Files
+
+- `include/vtr/web/client.hpp`: the client and its options.
+- `include/vtr/web/answer.hpp`, `src/answer.cpp`: the answer.
+- `include/vtr/web/client_error.hpp`: why there is none.
+- `include/vtr/web/detail/exchange.hpp`: one request, from its address to its end, and the
+  connections that are kept.
+- `include/vtr/web/detail/open_answer.hpp`: the part of it that every network shares.
+- `include/vtr/web/detail/place.hpp`, `src/place.cpp`: an address taken apart; which fields
+  go along.
+- `include/vtr/web/detail/wire.hpp`: a plain or secure connection, and the time, as `http`
+  takes them.
+
+## Ownership, cancellation, allocation
+
+The network outlives the client, and the client its answers. A call reads what it is given
+until its task has ended. An answer owns its request's memory: an object of the default
+pool, one or two pages for texts, and a buffer of 16 KiB while the head or the body comes,
+two while a request goes out. https adds the block of `tls-connect`. An idle client holds
+up to four plain connections and no buffer.
+
+A token stops a call at every step: the lookup, the connection, the handshake, the head,
+and the body in `read` and `text`. The connection is closed then.
+
+### Errors
+
+Everything is thrown as `web::error`; `client.hpp` lists the kinds. After a throw from
+`get` there is no answer, and `client::host()` says whom it was at. After one from `read`
+the answer keeps its head, and each further `read` throws the same. An answer with another
+status than 200, a 404 or a 500, is a value.
+
+## Limits and frames
+
+Ten redirects; four idle connections, 30 seconds each; 8 KiB for the address and fields of
+a request, 16 KiB for the head of an answer; 1 MiB for `text` unless told; 30 seconds of
+silence in a body. `examples/web_client_cost.cpp` counts the allocations.
+
+## Known hazards
+
+- **An address from a stranger reaches your own network.** The client goes where the
+  address and its redirects say, also to 127.0.0.1 or a router. A server that fetches
+  addresses for others checks them first, with a resolver of its own.
+
+## Not supported
+
+- HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
+- Bodies that are sent in pieces.
+- Keeping an https connection for the next request.
+
+## Verification
+
+- `trains_runs`, `fetch_runs`: the examples against servers of Python and OpenSSL, by name,
+  with an authority that the system there trusts.
+
+## Benchmarks
+
+None yet.

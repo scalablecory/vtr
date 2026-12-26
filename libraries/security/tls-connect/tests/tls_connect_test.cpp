@@ -1,0 +1,474 @@
+// tls::connect and tls::over against servers on the loopback interface: what they send, whom
+// they refuse and what they say of it, and that they can be stopped at each step.
+#include "fixture.hpp"
+#include <chrono>
+#include <functional>
+#include <vtr/crypto/ecdsa.hpp>
+#include <vtr/io/stream_util.hpp>
+#include <vtr/net/run.hpp>
+#include <vtr/testing/testing.hpp>
+#include <vtr/x509-crypto/own_certificate.hpp>
+#include <vtr/x509/pem.hpp>
+
+using namespace fixture;
+
+namespace {
+
+// What the server does with its one connection, beyond a handshake.
+enum class manner {
+  echo,        // says back what it hears, then goodbye
+  cut,         // says a word and hangs up without a goodbye
+  mute,        // shakes hands and says nothing, no goodbye either
+  silent,      // never answers the client's first message
+  hangs_up,    // reads the client's first message and hangs up
+  plain,       // speaks no TLS
+  old,         // the alert of a server that has no TLS 1.3
+  refuses,     // the alert of a server that has no such name
+  never_reads, // shakes hands, and then takes nothing
+  absent       // is not there: the port is closed
+};
+
+task<void> say_raw(uring::tcp6_stream& to, std::string text) {
+  (void)co_await io::write_all(to, bytes_of(text), {}, io::write_option::flush);
+}
+
+// What a server saw of its client.
+struct seen {
+  std::string heard, alpn;
+  bool refused = false, goodbye = false;
+};
+
+task<void> serve(net::system_network& net, uring::tcp6_listener& door, tls::testing::identity who,
+                 manner how, seen& saw, io::cancel_token stop) {
+  auto below = co_await door.accept(stop);
+  if (!below)
+    co_return;
+  if (how == manner::silent || how == manner::hangs_up || how == manner::plain ||
+      how == manner::old || how == manner::refuses) {
+    std::byte hello[4096];
+    try {
+      (void)co_await below->read(vtr::lease::borrow(hello), stop);
+      if (how == manner::plain)
+        co_await say_raw(*below, "HTTP/1.0 400 Bad Request\r\n\r\n");
+      if (how == manner::old) // a record with the alert protocol_version
+        co_await say_raw(*below, std::string("\x15\x03\x03\x00\x02\x02\x46", 7));
+      if (how == manner::refuses) // unrecognized_name
+        co_await say_raw(*below, std::string("\x15\x03\x03\x00\x02\x02\x70", 7));
+      if (how != manner::hangs_up)
+        (void)co_await below->read(vtr::lease::borrow(hello), stop); // until the client goes
+    } catch (const vtr::failure&) {                                  // it went
+    }
+    co_return;
+  }
+  secure_server peer(net, std::move(*below), who);
+  const bool secure = co_await peer.greet(stop);
+  saw.refused = peer.refused();
+  saw.alpn = peer.alpn();
+  if (secure) {
+    try {
+      if (how == manner::echo) {
+        saw.heard = co_await peer.hear(stop);
+        co_await peer.say(saw.heard);
+        co_await peer.finish();
+        saw.goodbye = true;
+      } else if (how == manner::cut) {
+        co_await peer.say("cut");
+      } else {
+        (void)co_await net.loop().sleep_for(time::seconds(60), stop);
+      }
+    } catch (const vtr::failure&) { // the client went without a goodbye
+    }
+  }
+  co_await peer.quiet();
+}
+
+// A client that says hello and hears the answer.
+task<std::string> greet(secure stream) {
+  std::string hello = "hello\n", heard(64, '\0');
+  (void)co_await io::write_all(stream, bytes_of(hello));
+  const auto got =
+      co_await stream.read(vtr::lease::borrow(std::as_writable_bytes(std::span(heard))));
+  heard.resize(*got.status);
+  co_await stream.finish();
+  co_return heard;
+}
+
+// One client against one server.
+struct meeting {
+  credentials theirs;
+  std::span<const std::string_view> server_alpn;
+  std::string_view host = "server.test";
+  manner how = manner::echo;
+  bool lookup_hangs = false;
+  seen saw;
+
+  using act = std::function<task<std::string>(net::system_network&, made_up_names&, std::uint16_t)>;
+
+  static task<std::string> both(net::system_network& net, meeting& self, const act& client) {
+    auto door = net.listen({loopback, 0});
+    const std::uint16_t port = door.local_endpoint().port();
+    if (self.how == manner::absent)
+      door.close();
+    made_up_names names(net.loop(),
+                        {{std::string(self.host), loopback, dns::status::ok, self.lookup_hangs}});
+    io::cancel_source over;
+    if (self.how != manner::absent)
+      net.loop().spawn(
+          serve(net, door, self.theirs.who(self.server_alpn), self.how, self.saw, over.token()));
+    std::string end;
+    try {
+      end = co_await client(net, names, port);
+    } catch (const vtr::failure& e) {
+      end = told(e);
+    }
+    if (self.how != manner::echo)
+      over.request_cancel();
+    while (net.loop().stats().live_tasks != 0) {
+      if (self.how == manner::echo && end != "hello\n")
+        over.request_cancel();
+      (void)co_await net.loop().sleep_for(time::milliseconds(1));
+    }
+    co_return end;
+  }
+  std::string run(const act& client) {
+    return net::run([&](auto& net) { return both(net, *this, client); });
+  }
+  // The client that greets, with `options`.
+  std::string greeting(tls::connect_options options) {
+    return run([&](auto& net, auto& names, std::uint16_t port) {
+      return say_hello(net, names, host, port, options);
+    });
+  }
+  static task<std::string> say_hello(net::system_network& net, made_up_names& names,
+                                     std::string_view host, std::uint16_t port,
+                                     tls::connect_options options) {
+    co_return co_await greet(co_await tls::connect(net, names, host, port, options));
+  }
+};
+
+std::string refusal(manner how) {
+  meeting one;
+  one.how = how;
+  return one.greeting(one.theirs.options());
+}
+
+double seconds_of(const std::function<void()>& call) {
+  const auto start = std::chrono::steady_clock::now();
+  call();
+  return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+}
+
+// A network without a list of authorities and without the time, as a board's is.
+struct bare_network : net::system_network {
+  void authorities() = delete;
+  void wall_clock() = delete;
+};
+static_assert(net::network<bare_network>);
+
+} // namespace
+
+TEST_CASE("tls connect: a word there and back, and a goodbye from both") {
+  meeting one;
+  CHECK_EQ(one.greeting(one.theirs.options()), "hello\n");
+  CHECK_EQ(one.saw.heard, "hello\n");
+  CHECK(one.saw.goodbye);
+}
+
+TEST_CASE("tls connect: the server chooses of what the client can speak") {
+  static constexpr std::string_view both[] = {"h2", "http/1.1"}, old[] = {"http/1.1"};
+  const auto chosen = [](std::span<const std::string_view> servers) {
+    meeting one;
+    one.server_alpn = servers;
+    auto options = one.theirs.options();
+    options.alpn = both;
+    const std::string client =
+        one.run([&](auto& net, auto& names, std::uint16_t port) -> task<std::string> {
+          return [](auto& net_, auto& names_, std::uint16_t port_,
+                    tls::connect_options with) -> task<std::string> {
+            auto stream = co_await tls::connect(net_, names_, "server.test", port_, with);
+            std::string alpn(stream.alpn());
+            (void)co_await greet(std::move(stream));
+            co_return alpn;
+          }(net, names, port, options);
+        });
+    CHECK_EQ(client, one.saw.alpn);
+    return client;
+  };
+  CHECK_EQ(chosen(old), "http/1.1");
+  CHECK_EQ(chosen({}), "");
+}
+
+TEST_CASE("tls connect: a certificate out of its dates") {
+  const auto at = [](std::uint64_t ms) {
+    meeting one;
+    one.theirs.clock.ms = ms;
+    const std::string end = one.greeting(one.theirs.options());
+    CHECK(one.saw.refused); // the server hears of it
+    return end;
+  };
+  CHECK_EQ(at(1'830'000'000'000), "authentication_failure: its certificate has expired"); // 2027
+  CHECK_EQ(at(1'750'000'000'000), "authentication_failure: its certificate is not valid yet");
+  CHECK_EQ(at(5'000), "state_conflict: this machine's clock is not set, so no certificate can be "
+                      "checked"); // 1970
+}
+
+TEST_CASE("tls connect: a certificate for another name") {
+  meeting one;
+  one.host = "other.test";
+  CHECK_EQ(one.greeting(one.theirs.options()),
+           "authentication_failure: its certificate is for another name");
+  one.host = "::1"; // an address is a name too, and the certificate is not for it
+  CHECK_EQ(one.greeting(one.theirs.options()),
+           "authentication_failure: its certificate is for another name");
+}
+
+TEST_CASE("tls connect: a certificate from nobody that is trusted") {
+  constexpr std::string_view nobody =
+      "authentication_failure: its certificate is from nobody that is trusted here";
+  meeting one;
+  auto options = one.theirs.options();
+  options.authorities = std::span<const x509::certificate>();
+  CHECK_EQ(one.greeting(options), nobody);
+  // Without the option it is the system's own list that decides.
+  x509::certificate_list known;
+  bool has_list = true;
+  try {
+    known = net::system_network::authorities();
+  } catch (const vtr::failure&) {
+    has_list = false;
+  }
+  options.authorities = {};
+  const std::string by_system = one.greeting(options);
+  if (has_list)
+    CHECK_EQ(by_system, nobody);
+  else
+    CHECK(by_system.contains("authorities"));
+}
+
+TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {
+  // It has no mark of an authority, and nothing here trusts one exact certificate.
+  random::system_source chance;
+  const auto key = x509_crypto::own_certificate::key::generate(chance);
+  const x509_crypto::own_certificate own("server.test", key, chance);
+  const std::span<const std::byte> chain[] = {own.der()};
+  const tls::testing::signer signs(key);
+  x509::certificate_list mine;
+  REQUIRE(mine.add(own.der()).has_value());
+  meeting one;
+  const std::string end = one.run([&](auto& net, auto&, std::uint16_t) {
+    return [](net::system_network& on, tls::testing::identity who,
+              tls::connect_options with) -> task<std::string> {
+      auto door = on.listen({loopback, 0});
+      made_up_names names(on.loop(), {{"server.test", loopback}});
+      seen saw;
+      io::cancel_source over;
+      on.loop().spawn(serve(on, door, who, manner::echo, saw, over.token()));
+      std::string told_;
+      try {
+        told_ = co_await greet(
+            co_await tls::connect(on, names, "server.test", door.local_endpoint().port(), with));
+      } catch (const vtr::failure& e) {
+        told_ = told(e);
+      }
+      over.request_cancel();
+      (void)co_await on.loop().sleep_for(time::milliseconds(20));
+      co_return told_;
+    }(net, {.chain = chain, .key = signs}, {.authorities = mine});
+  });
+  CHECK_EQ(end, "authentication_failure: its certificate cannot be accepted");
+}
+
+TEST_CASE("tls connect: each thing that a server can do wrong has a text of its own") {
+  CHECK_EQ(refusal(manner::hangs_up),
+           "connection_failure: it hung up before the connection was secure");
+  CHECK_EQ(refusal(manner::plain), "protocol_failure: it does not speak TLS");
+  CHECK_EQ(refusal(manner::old),
+           "protocol_failure: it does not speak TLS 1.3, or none of the ciphers known here");
+  CHECK_EQ(refusal(manner::refuses), "connection_failure: it refused the secure connection");
+  CHECK_EQ(refusal(manner::absent), "connection_failure: nobody answers there");
+  // After the handshake: an answer without a goodbye is no whole one.
+  meeting one;
+  one.how = manner::cut;
+  const std::string end = one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](auto& on, auto& known, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      auto stream = co_await tls::connect(on, known, "server.test", at, with);
+      std::byte room[64];
+      const auto first = co_await stream.read(vtr::lease::borrow(room));
+      CHECK(first.status && *first.status == 3);
+      (void)co_await stream.read(vtr::lease::borrow(room));
+      co_return "an end";
+    }(net, names, port, one.theirs.options());
+  });
+  CHECK_EQ(end, "connection_failure: connection reset");
+}
+
+TEST_CASE("tls connect: what the network does not know has to be given") {
+  const auto with = [](tls::connect_options options) {
+    bare_network bare;
+    return net::run(bare, [&](auto& net) {
+      return [](bare_network& on, tls::connect_options given) -> task<std::string> {
+        auto door = on.listen({loopback, 0}); // and nobody accepts
+        auto to = co_await on.connect({loopback, door.local_endpoint().port()});
+        try {
+          (void)co_await tls::over(on, std::move(*to), "server.test", given);
+        } catch (const vtr::failure& e) {
+          co_return told(e);
+        }
+        co_return "secure";
+      }(net, options);
+    });
+  };
+  credentials theirs;
+  auto options = theirs.options();
+  options.within = time::milliseconds(20);
+  CHECK_EQ(with(options), "connection_failure: there was no secure connection in time");
+  options.clock = {};
+  CHECK(with(options).starts_with("state_conflict: nothing says what time it is"));
+  options.authorities = {};
+  CHECK(with(options).starts_with("state_conflict: nothing says which authorities to trust"));
+}
+
+TEST_CASE("tls connect: a name that no certificate can be for") {
+  meeting one;
+  one.how = manner::silent;
+  for (const std::string_view name : {"", "a b", "server..test", "-x.test"}) {
+    one.host = name;
+    const std::string end = one.run([&](auto& net, auto&, std::uint16_t port) {
+      return [](net::system_network& on, std::string_view who, std::uint16_t at,
+                tls::connect_options with) -> task<std::string> {
+        auto to = co_await on.connect({loopback, at});
+        (void)co_await tls::over(on, std::move(*to), who, with);
+        co_return "secure";
+      }(net, name, port, one.theirs.options());
+    });
+    CHECK_EQ(end, "invalid_argument: that is not a name or an address that a certificate can be "
+                  "for");
+  }
+}
+
+namespace {
+// Stops, or lets the time run out, while the client waits at one step.
+std::string ends_early(manner how, bool lookup_hangs, bool by_token) {
+  meeting one;
+  one.how = how;
+  one.lookup_hangs = lookup_hangs;
+  auto options = one.theirs.options();
+  options.within = by_token ? time::seconds(60) : time::milliseconds(20);
+  return one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+              tls::connect_options with, bool token) -> task<std::string> {
+      io::cancel_source stop;
+      const exec::executor::deadline soon(
+          on.loop(), stop, on.loop().now() + (token ? time::milliseconds(20) : time::seconds(60)));
+      const auto made = co_await tls::connect(on, known, "server.test", at, with, stop.token());
+      co_return made ? "secure" : "stopped";
+    }(net, names, port, options, by_token);
+  });
+}
+} // namespace
+
+TEST_CASE("tls connect: stopped at each step, and out of time at each step") {
+  constexpr std::string_view late = "connection_failure: there was no secure connection in time";
+  const double took = seconds_of([&] {
+    for (int again = 0; again < 3; ++again) {
+      CHECK_EQ(ends_early(manner::silent, true, true), "stopped"); // the lookup
+      CHECK_EQ(ends_early(manner::silent, true, false), late);
+      CHECK_EQ(ends_early(manner::silent, false, true), "stopped"); // the handshake
+      CHECK_EQ(ends_early(manner::silent, false, false), late);
+    }
+  });
+  CHECK(took < 10);
+  CHECK_EQ(ends_early(manner::mute, false, true), "secure"); // the token came too late
+}
+
+TEST_CASE("tls connect: a stop before the start") {
+  meeting one;
+  one.how = manner::silent;
+  CHECK_EQ(one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      io::cancel_source stop;
+      stop.request_cancel();
+      const auto made = co_await tls::connect(on, known, "server.test", at, with, stop.token());
+      co_return made ? "secure" : "stopped";
+    }(net, names, port, one.theirs.options());
+  }),
+           "stopped");
+}
+
+TEST_CASE("tls connect: a stream that goes while it sends takes its memory with it") {
+  // A server that takes nothing: the client's records stay at the system.
+  meeting one;
+  one.how = manner::never_reads;
+  const double took = seconds_of([&] {
+    const std::string end = one.run([&](auto& net, auto& names, std::uint16_t port) {
+      return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+                tls::connect_options with) -> task<std::string> {
+        auto stream = co_await tls::connect(on, known, "server.test", at, with);
+        std::string much(std::size_t{16} << 20, 'x');
+        io::cancel_source stop;
+        const exec::executor::deadline soon(on.loop(), stop,
+                                            on.loop().now() + time::milliseconds(50));
+        const auto sent = co_await io::write_all(stream, bytes_of(much), stop.token());
+        co_return sent.status ? "all taken" : "stopped";
+      }(net, names, port, one.theirs.options());
+    });
+    CHECK_EQ(end, "stopped");
+  });
+  CHECK(took < 10);
+}
+
+TEST_CASE("tls connect: finish does not wait for a server that says no goodbye") {
+  meeting one;
+  one.how = manner::mute;
+  time::duration took{};
+  const std::string end = one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+              tls::connect_options with, time::duration& waited) -> task<std::string> {
+      auto stream = co_await tls::connect(on, known, "server.test", at, with);
+      const auto start = on.loop().now();
+      co_await stream.finish(time::milliseconds(30));
+      waited = on.loop().now() - start;
+      std::byte room[8];
+      (void)co_await stream.read(vtr::lease::borrow(room)); // it is closed
+      co_return "still open";
+    }(net, names, port, one.theirs.options(), took);
+  });
+  CHECK_EQ(end, "state_conflict: closed");
+  CHECK(took >= time::milliseconds(30) && took < time::seconds(5));
+}
+
+TEST_CASE("tls connect: a goodbye goes out also when the stream goes at once") {
+  meeting one;
+  const std::string end = one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      auto stream = co_await tls::connect(on, known, "server.test", at, with);
+      std::string hello = "hello\n";
+      (void)co_await io::write_all(stream, bytes_of(hello));
+      stream.shutdown_write();
+      co_return hello;
+    }(net, names, port, one.theirs.options());
+  });
+  CHECK_EQ(end, "hello\n");
+  CHECK_EQ(one.saw.heard, "hello\n");
+  CHECK(!one.saw.refused);
+}
+
+TEST_CASE("tls connect: moved and assigned, a stream stays one connection") {
+  static_assert(io::converted_stream<secure>);
+  static_assert(secure::memory <= 65536);
+  meeting one;
+  CHECK_EQ(one.run([&](auto& net, auto& names, std::uint16_t port) {
+    return [](net::system_network& on, made_up_names& known, std::uint16_t at,
+              tls::connect_options with) -> task<std::string> {
+      auto first = co_await tls::connect(on, known, "server.test", at, with);
+      CHECK(first.peer_endpoint().port() == at);
+      secure second = std::move(first);
+      first = std::move(second);
+      co_return co_await greet(std::move(first));
+    }(net, names, port, one.theirs.options());
+  }),
+           "hello\n");
+}
