@@ -13,7 +13,15 @@ const thrown = (what) => {
 };
 const url = "/wasm_probe.wasm";
 
-let probe = await Module.load(url);
+// The function of the page's that the module imports.
+const fill = (to, count, seed) => {
+  if (seed < 0) throw new RangeError("the page has no such bytes");
+  probe.view(to, count).fill(seed);
+  return seed + 0.5;
+};
+const load = () => Module.load(url, { fill });
+
+let probe = await load();
 probe.call("constructed");
 line("constructors ran", probe.call("constructed"));
 line("memory functions", probe.call("memory_fault"));
@@ -29,16 +37,21 @@ line("still answers", probe.ask("echo", "yes"));
 const kept = probe.bytes(probe.call("text_at"), 3);
 probe.ask("echo", "abc");
 line("bytes are a copy", kept.join(" "));
+line("the module asks the page", probe.call("filled", 7)); // 7.5 thousand, and 5 + 3 * 7
+line("the page throws", thrown(() => probe.call("filled", -1)));
+line("after that", thrown(() => probe.call("constructed")));
+line("a page without the function", await Module.load(url).then(() => "loaded", (e) => e.constructor.name));
+probe = await load();
 
 // The path of the file in a panic is this checkout's.
 const short = (text) => text.replace(/\(.*\/(\w+\.\w+):\d+\)/, "($1)");
 line("panic", short(thrown(() => probe.call("fail"))));
 line("after it", short(thrown(() => probe.ask("echo", "yes"))));
 
-probe = await Module.load(url);
+probe = await load();
 line("a length past the buffer", short(thrown(() => probe.call("echo", 65))));
 
-probe = await Module.load(url);
+probe = await load();
 line("a deep call", probe.call("dig", 100) !== undefined);
 const dug = thrown(() => probe.call("dig", 100000));
 line("no more stack", dug.startsWith("ModuleStopped, RuntimeError"));

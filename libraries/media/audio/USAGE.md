@@ -464,7 +464,8 @@ take seconds. What is pressed meanwhile waits, and the last wish wins.
 
 Two more effects follow the sound: `hold_back` turns down one band while it is too loud,
 and `duck` a whole sound while a voice speaks.
-[`audio-dynamics`](../audio-dynamics/USAGE.md) shows both.
+[`audio-dynamics`](../audio-dynamics/USAGE.md) shows both. For a display,
+`sound.turned<audio::held_band>()` says how far the band is down after the last block.
 
 `set(gain(-3_dB))` finds the effect by its type. All filters of one steepness are one
 type, so with two of them say which: `set<1>(audio::peak(1_kHz, 3_dB))`, the first being

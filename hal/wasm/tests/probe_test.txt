@@ -9,6 +9,10 @@ half a character more: RangeError, echo: the text is too long for the module
 no such export: TypeError, the module has no nothing()
 still answers: yes
 bytes are a copy: 121 101 115
+the module asks the page: 7526
+the page throws: ModuleStopped, RangeError: the page has no such bytes
+after that: ModuleStopped, RangeError: the page has no such bytes
+a page without the function: LinkError
 panic: ModuleStopped, asked to fail (wasm_probe.cpp)
 after it: ModuleStopped, asked to fail (wasm_probe.cpp)
 a length past the buffer: ModuleStopped, assertion failed: length <= Size (module.hpp)

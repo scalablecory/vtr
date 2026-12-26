@@ -2772,6 +2772,20 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
+  tests have not all passed at this tree" for a test that no stage of the run selects:
+  `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
+  changed between the two is not tested again when its record is stale. The changed stage
+  should take those tests in. `ci.sh inner NAME` gets past it. (The PC's lead, a round that
+  failed twice with no failing test, 2026-12-25.)
+- [ ] **N91.** `tools/browser/look.py` takes a script to put into the page; `check.py test`
+  takes a pattern that names several tests; and the check for words cut off or on each
+  other, written for the page of Contour, runs over every page of the site. (From the
+  self-review of the page of Contour, 2026-12-25.)
+- [ ] **N90.** A script that compares themes at a revision with the tree's, for N brands in
+  both modes: how many changed, in which roles and by how much, and any new finding of
+  `check`; and `tools/probe.py --base-rev REV`, a probe against the headers of a revision, as
+  `insn.py` has it. (From the self-review of the blue gap, 2026-12-25.)
 - [ ] **N89.** `tools/browser/look.py` types text into a field (a word `type=SELECTOR=TEXT`);
   the page tests' runner shows what differs from an expected text and writes the new one
   when asked (`--accept`); the hook on shell edits lets a relative path under a checkout's

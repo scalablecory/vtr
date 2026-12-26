@@ -91,10 +91,16 @@ band-pass feedback, output low-frequency damping, high-frequency adjustment,
 high-frequency damping and high-frequency phase offset subsystems.
 
 The description says frequency-dependent feedback offsets can span several
-milliseconds relative to other frequencies (Figure 4). It describes damping as
-controlling output decay after a threshold gain, while Figure 5 illustrates
-frequency-domain roll-off at the bass and treble extremes. Figure 6 shows
-adjustable peak frequency and gain at both ends of the audio band.
+milliseconds relative to other frequencies (Figure 4), "creating a perception of added
+loudness, spaciousness, and image broadening"; the application does not say this. It
+describes damping as "a controlled decay of the output signal magnitude after the signal
+reaches a threshold gain determined in conjunction with a setting", against "excess
+speaker diaphragm displacement and speaker resonance", while Figure 5 illustrates
+frequency-domain roll-off at the bass and treble extremes. The text does not say whether
+the threshold is on the level of the music or on the gain at a frequency, and neither
+document draws a circuit that measures a level; so `contour`'s `hold`, which follows how
+loud the bass is, is this project's own (decision 0085). Figure 6 shows adjustable peak
+frequency and gain at both ends of the audio band.
 
 Independent granted claim 1 enumerates the system's subsystems, including both
 bass and treble processing. Claims 2-7 add frequency-dependent/non-linear gain,

@@ -266,7 +266,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   batch until the answer. Asked to justify something already begun, say that it is begun,
   and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
-  the page's own mutations and a fresh reader come after their last remark. A request of
+  the page's own mutations come after their last remark, its test of looks (contrast, words
+  cut off or on each other, narrow widths) with its first version, and a fresh reader
+  before each time they see it. A page that waits for remarks is merged meanwhile. A request of
   theirs that changes the files under test ends the running check. Looks go to them as a
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
@@ -398,7 +400,10 @@ On the Windows PC (`uname -r` says `microsoft`):
   `MEASURE: ...`, and carry on; never queue on the lock with a long `--wait`. On `PAUSE`,
   stop your builds and ctest runs, let a mutation run, gate or QEMU test past half
   finish, reply `paused` and end your turn; start nothing until `RESUME`. Where the
-  harness then wants a report, `paused` and what is left in two lines is one.
+  harness then wants a report, `paused` and what is left in two lines is one; when a report
+  of yours has already been delivered, send them with `SendMessage`. A change to a hot
+  function is timed, old against new, at its first build. A report's numbers are taken
+  after the last change of a constant.
 - Other workers: the brief names the components and files they are changing; don't
   touch them, and ask the lead when you need their state or the brief names none and you
   are unsure. Git refuses your commands outside your own worktree: another worktree is

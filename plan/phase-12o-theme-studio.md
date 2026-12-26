@@ -194,13 +194,17 @@ Claude's reading:
   - [x] the paper checked against its sources, an exact solution and an outside review: it
     tells the first exit from the gamut from the largest chroma, which jump at different
     hues (2026-12-25);
-  - [ ] `theme::fitted` turns `#0000ff`, given as its own tone, into `#0031e5`, and dulls the
-    other sRGB blues behind the gap too: `cut_to` (`vtr/theme/hex.hpp`) cuts to
-    `color::max_chroma`, the first exit, also when the wanted color is in the gamut. It could
-    look at the wanted color first;
+  - [x] `theme::fitted` gives `#0000ff` back from its tone, and every other color that the
+    gamut has, also in sRGB's, P3's and Rec. 2020's decimals; behind the gap beside blue it
+    goes on to what a screen shows without a visible difference, as the picker does. Themes
+    of nearly pure blues have purer hover and pressed colors (2026-12-25);
+  - [ ] the way over that gap is tried for every color that is cut, whatever its hue: `derive`
+    with `check` takes about 8 % longer (1.15 s before and 1.23 s now for 4,000 themes, GCC
+    14 -O2, three runs each, on a machine in use). `theme_bench`'s table in the README is
+    from before: measure it in a quiet window, and look for a cheap test for a gap;
   - [ ] `max_chroma` (`vtr/color/gamut_edge.hpp`) is named for the largest chroma and returns
-    the first exit; its first comment and the README's Files line say "largest", too. The
-    Linux lead has claimed the header.
+    the first exit, as its comments say now: `first_exit_chroma` would be true. The Linux
+    lead has claimed the header.
 - [ ] Hosting the page publicly is the owner's decision when it is ready.
 
 ## Reached when

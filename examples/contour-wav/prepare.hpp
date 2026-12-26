@@ -1,6 +1,11 @@
 #pragma once
-#include "config.hpp"
 #include "failure.hpp"
+#include "settings.hpp"
+#include <algorithm>
+#include <expected>
+#include <limits>
+#include <span>
+#include <vtr/wav/wav.hpp>
 namespace wav_app {
 inline std::expected<std::size_t, failure>
 prepare(vtr::wav::description format, settings cfg,
@@ -8,7 +13,8 @@ prepare(vtr::wav::description format, settings cfg,
   if (cfg.bands.size() > std::numeric_limits<std::size_t>::max() - 4 ||
       sections.size() < cfg.bands.size() + 4)
     return std::unexpected(error::storage);
-  const auto base = vtr::contour::prepare(format.sample_rate, cfg.knobs);
+  const auto base = cfg.listener ? vtr::contour::filters_for(format.sample_rate, *cfg.listener)
+                                 : vtr::contour::prepare(format.sample_rate, cfg.knobs);
   if (!base)
     return std::unexpected(base.error() == vtr::contour::error::invalid_rate
                                ? error::unsupported_rate

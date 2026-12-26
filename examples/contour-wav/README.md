@@ -54,6 +54,19 @@ Q positive, gain within ±120 dB. There is no fixed band count: caller storage a
 the app's 64 KiB text limit bound it. Duplicate scalar keys, unknown keys and
 invalid/nonfinite numbers fail, rather than being silently ignored.
 
+Instead of `bass` and `treble`, the knobs of the library's `enhancer` can be given:
+
+```ini
+bass_db = 5
+treble_db = 4
+hold = on
+```
+
+`bass_db` and `treble_db` are decibels at 60 Hz and at 16 kHz against 1 kHz, which stays
+as loud as it was; a knob beyond its range stands at its end. `hold`, `on` or `off`, holds
+a loud bass back. They refuse to stand beside `bass`, `treble` or, for `hold = on`, a
+`dynamics_` key, since that would be two settings of one thing.
+
 `gain_db` follows the blend and accepts -120..60 dB. Output formats: `pcm8`,
 `pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating output preserves
 finite values above full scale. Integer output rejects overrange samples unless
@@ -76,6 +89,30 @@ config errors, truncation and input/output alias preservation. Native reference
 tests use committed 80-digit fixtures; fuzz targets cover WAV, sample decoding
 and config parsing. Exact validation results and open performance measurements
 are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).
+
+## In a web page
+
+`page/` is the same program for a browser, built on the preset `wasm`; the website's page
+of Contour uses it. The file never leaves the browser.
+
+- `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, turns the sound
+  down as little as it must to fit, and has a sentence for each file that it cannot take.
+  `page/worker.js` runs it beside the page and reads the file piece by piece.
+- `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
+  with Contour, and with an ordinary boost as strong (`page/ordinary.hpp`: a peak at 60 Hz
+  and a shelf), all equally loud at 1 kHz. `page/player.js` runs it in the browser's
+  audio thread. It measures how long a block takes there and does no more at once than
+  fits in a third of the time: on a slow computer a turned knob is heard later, and
+  nothing crackles. When not even the least work fits, it says so, and the song goes on as
+  it is.
+
+The result is the command's, byte for byte, with `strength`, `bass_db`, `treble_db`,
+`hold`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
+`contour_wav_same_as_page` compares the two. `contour_page_visitor_test` and
+`contour_page_live_test` test the two headers on a computer, `contour_page_test` and
+`contour_live_page_test` the scripts in a browser. `contour_page_fuzz` gives the visitor
+any bytes as a file; the two scripts are not fuzzed, since they pass on the bytes of the
+file and look at none. The mutations are in `page/tests/mutations.json`.
 
 ## Optional bass dynamics
 

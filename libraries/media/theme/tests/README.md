@@ -7,6 +7,10 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 
 - Colors: the 24 bits in a pixel, in CSS and in Oklch; numbers above 0xffffff and numbers
   that are not finite; greys without a hue; chroma cut to what sRGB has.
+- `fitted` gives a color back from its tone: every color on the twelve edges of the cube,
+  5,832 through it, and 10,240 beside pure blue, where the way out from grey leaves sRGB
+  and comes back. There a tone in the digits of a style sheet, or stronger than any blue,
+  is still blue, and more chroma asked for gives no less.
 - Harmonies: each turn measured in Oklch; mixes; ramps with even steps and one hue; the
   two exceptions, yellow towards amber and pastels gaining chroma.
 - Readable shades: the contrast on every ground, that a shade a little nearer would not
@@ -20,7 +24,8 @@ The evidence behind the Verification summary in `../README.md`. Mutations are in
 - The seeds unchanged; where each harmony puts the partner; a grey brand; the accent's
   three reasons to move; hover and active in both modes; the red of danger beside a red
   brand.
-- Hover and pressed go the same way from a yellow, a pale pink, a green, white and black.
+- Hover and pressed go the same way from a yellow, a pale pink, a green, white and black,
+  and from `#0000ff` and `#0010f8` they keep the hue, with hardly any green.
 - Overrides: what follows and what stays, one mode over both, any order; where two of the
   surfaces go when the third is given, or the third when two are.
 - Additions: each rule builder, what several calls ask together, sets of sets, categories
@@ -81,6 +86,8 @@ A program of its own, since a mutant of a rule can keep its themes from compilin
 ## theme_wide_test
 
 - `given_color`: the first gamut that has a color, its digits, the nearest elsewhere.
+- A shade that a gamut has is fitted to it unchanged, in all its decimals: 8,392 colors
+  each of sRGB, P3 and Rec. 2020, those beside pure blue among them.
 - Which themes a recipe has; that the one for sRGB is that of the nearest color.
 - Themes of many seeds beyond sRGB, without a finding, with every contrast measured again
   on colors cut to each narrower gamut; that a fill keeps the given color and its text

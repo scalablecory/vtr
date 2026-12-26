@@ -258,6 +258,25 @@ public:
     return set<detail::place_of<Effect, Effects...>()>(how);
   }
 
+  // How far an effect turns its part of the sound down at the end of the last block, 0 dB or
+  // less, for a display: `sound.turned<held_band>()`. For effects whose `running` has
+  // `turned()`; the place is named as for `set`.
+  template <std::size_t Place>
+    requires(Place < sizeof...(Effects))
+  [[nodiscard]] decibels turned() const noexcept
+    requires requires(
+        const std::tuple_element_t<Place, std::tuple<detail::running<Effects, Room>...>>& runs) {
+      runs.turned();
+    }
+  {
+    return std::get<Place>(running_).turned();
+  }
+  template <described Effect>
+    requires(times<Effect> == 1)
+  [[nodiscard]] decibels turned() const noexcept {
+    return turned<detail::place_of<Effect, Effects...>()>();
+  }
+
   // How much of the effects is heard: 0 is the sound as it came, 1 as it goes out of the
   // last effect, and between them is the mixture. Glides there in 20 ms. What is outside
   // is taken for the nearer end; what is no number changes nothing.

@@ -30,16 +30,20 @@ std::expected<void, error> write_all(Sink& sink, std::span<const std::byte> byte
   }
   return {};
 }
+// With `why`, a header that is refused leaves there what is wrong with it.
 template <class Source>
-std::expected<vtr::wav::reader, error> inspect(Source& source) {
+std::expected<vtr::wav::reader, error> inspect(Source& source, vtr::wav::error* why = nullptr) {
   vtr::wav::reader reader;
   std::array<std::byte, 4096> scratch{};
   while (!reader.ready()) {
     auto window = std::span(scratch).first(reader.window());
     if (auto r = read_exact(source, window); !r)
       return std::unexpected(r.error());
-    if (!reader.feed(window))
+    if (const auto fed = reader.feed(window); !fed) {
+      if (why)
+        *why = fed.error();
       return std::unexpected(error::malformed_wav);
+    }
   }
   return reader;
 }

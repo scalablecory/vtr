@@ -237,9 +237,8 @@ Claude's reading, the protocol both leads follow:
 - **PC lead, phase 12q, the website** (2026-12-25, the owner: "claim the phase and have a
   background agent work on it"): `plan/phase-12q-website.md`, `examples/website/`,
   `examples/theme-studio/` and `hal/wasm/` as far as the site needs, and
-  `.github/workflows/website.yml`. Both parts have landed (decision 0258); what stays is
-  part 3 (routes on the first page, a page that puts Contour on a visitor's `.wav` file,
-  with a module in `examples/` for it) and the open items. It reads and never changes your
+  `.github/workflows/website.yml`. All parts have landed (decision 0258), the routes and the
+  page of Contour too; what stays is the open items. It reads and never changes your
   guides, hello-web's source and the README. The next free decision number is 0260.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the

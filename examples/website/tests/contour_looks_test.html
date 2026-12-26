@@ -1,0 +1,132 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The page of Contour: what is seen of it, and its keys</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<iframe id="page" src="/vtr/contour.html"></iframe>
+<script type="module">
+// What it does with a file is in contour_test.html.
+import { letters, report, until } from "/_test/page.js";
+import { connect } from "/_test/tree.js";
+import { wav } from "/_sounds/sounds.js";
+import { contrast, looks, numbers, ringed, texts, under } from "./contrast.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
+const frame = document.getElementById("page");
+await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
+const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
+const all = (what) => [...doc.querySelectorAll(what)];
+const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+const words = (at) => at.textContent.trim().replace(/\s+/g, " ");
+const { tree, press } = await connect();
+await letters(page);
+await until(() => /slides/.test($("lean").getAttribute("aria-label")) && /However|however/.test($("lift").getAttribute("aria-label")), "the pictures");
+
+// The numbers of the text against those that the pictures compute.
+const slides = $("lean").getAttribute("aria-label").match(/from (\d+ Hz) to (\d+ Hz)/).slice(1);
+say("the tops in the first lines", `those of the picture: ${slides.every((hz) => words(doc.querySelector("header p")).includes(hz))}`);
+const [soft, loud] = [/Held back: \+([\d.]+) dB while/, /and \u2212([\d.]+) dB where/].map((what) => Number(what.exec($("lift").getAttribute("aria-label"))[1]));
+const hold = all("h2").find((each) => /hold itself/.test(each.textContent)).nextElementSibling;
+say("what hold does, in words", `as in the picture: ${words(hold).includes(`its ${soft} dB`) && words(hold).includes(`${loud} dB below`)}`);
+
+const choose = (name, bytes) => {
+  const data = new page.DataTransfer();
+  data.items.add(new page.File([bytes], name));
+  $("file").files = data.files;
+  $("file").dispatchEvent(new page.Event("change", { bubbles: true }));
+};
+// Whatever the page can show: a player, a line for the boost, a saved file, or a refusal.
+const states = {
+  "at first": async () => {},
+  "with a song": async () => {
+    choose("A song with a rather long name, as they have.wav", wav({ format: "s16", rate: 44100, channels: 2, frames: 44100 }));
+    await until(() => $("player").checkVisibility() && /softer/.test($("level").textContent), "the player");
+    $("plain").click();
+    $("save").click();
+    await until(() => $("saved").textContent, "a result");
+  },
+  "with hold": async () => { $("hold").click(); },
+  "refused": async () => {
+    choose("no.wav", new TextEncoder().encode("GIF89a and more"));
+    await until(() => $("refused").checkVisibility(), "a refusal");
+  },
+};
+
+const seen = (at) => at.checkVisibility() && !at.closest("[hidden]");
+const line = "#line, #beside, .picture .way, .picture .now, .picture .level";
+const faintDrawing = () => all(`svg.picture text, #chart text, .picture .mark, #summit-dot, ${line}`).filter(seen).filter((each) => {
+  const look = page.getComputedStyle(each), text = each.localName === "text";
+  return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (text ? 4.5 : 3);
+}).map((each) => each.id || each.getAttribute("class") || each.textContent);
+// The words in a picture: inside of it, and beside each other.
+const box = (at) => at.getBoundingClientRect();
+const cut = () => all("svg.picture, #chart").filter(seen).flatMap((svg) => [...svg.querySelectorAll("text")].filter(seen).filter((each) => {
+  const [a, b] = [box(each), box(svg)];
+  return a.left < b.left - 1 || a.right > b.right + 1 || a.top < b.top - 1 || a.bottom > b.bottom + 1;
+}).map(words));
+const over = () => all("svg.picture, #chart").filter(seen).flatMap((svg) => {
+  const each = [...svg.querySelectorAll("text")].filter(seen);
+  return each.flatMap((one, i) => each.slice(i + 1).filter((other) => {
+    const [a, b] = [box(one), box(other)];
+    return a.left < b.right && b.left < a.right && a.top + 3 < b.bottom && b.top + 3 < a.bottom;
+  }).map((other) => `${words(one)} and ${words(other)}`));
+});
+
+for (const each of all("details")) each.open = true;
+const forms = Object.entries(await looks());
+for (const [state, make] of Object.entries(states)) {
+  await make();
+  lines.push(`${state}:`);
+  for (const [name, form] of forms) {
+    doc.documentElement.style.cssText = form;
+    await drawn();
+    const { count, faint } = texts(page), drawing = faintDrawing();
+    say(`  in ${name}`, `enough looked at: ${count > 40}, too faint: ${[...new Set([...faint, ...drawing])].join(" | ") || "none"}`);
+  }
+  doc.documentElement.removeAttribute("style");
+  for (const wide of [1280, 960, 700, 480, 390, 320]) {
+    frame.style.width = `${wide}px`;
+    await drawn();
+    await drawn(); // the pictures are drawn again for their new size
+    const beyond = all("main *, header p, h1").filter((each) => !each.closest("svg, .wide") && seen(each) && box(each).right > wide + 0.5);
+    say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.id || each.localName).join(" ") || "none"}, words cut off: ${cut().join(" | ") || "none"}, on each other: ${over().join(" | ") || "none"}`);
+  }
+  frame.style.width = "1280px";
+  await drawn();
+}
+for (const each of all("details")) each.open = false;
+await states["with a song"]();
+if ($("hold").checked) $("hold").click();
+await drawn();
+
+const broken = [];
+for (const each of all("a[href]").map(({ href }) => new URL(href)).filter(({ origin, protocol }) => origin === page.location.origin && protocol !== "blob:")) {
+  if (!(await fetch(each.pathname.replace(/\/$/, "/index.html"))).ok) broken.push(each.pathname);
+  else if (each.pathname === page.location.pathname && each.hash && !$(each.hash.slice(1))) broken.push(each.hash);
+}
+say("the way to the others", `here is: ${all("nav [aria-current]").map(words)}, broken: ${broken.join(" ") || "none"}`);
+
+const useful = new Set(["button", "checkbox", "heading", "image", "progressbar", "slider", "status"]);
+lines.push("what a screen reader gets:");
+for (const { role, name, value } of (await tree(page)).filter(({ role }) => useful.has(role)))
+  lines.push(`  ${role} "${name}"${role === "slider" ? ` = ${value}` : ""}`);
+
+// Every stop of the Tab key, and that each is seen. The button for a file is an input with a label.
+frame.focus();
+doc.body.tabIndex = -1;
+doc.body.focus(); // so that Tab begins at the top, wherever the focus was
+const stops = [], unseen = [];
+for (let i = 0; i < 60; ++i) {
+  await press("Tab");
+  await drawn();
+  const on = doc.activeElement;
+  if (!document.hasFocus() || document.activeElement !== frame || on === doc.body) break;
+  const name = on.getAttribute("aria-label") ?? (on.id || words(on));
+  stops.push(name);
+  if (!ringed(on.id === "file" ? $("choose") : on)) unseen.push(name);
+}
+say("the Tab key stops at", stops.join(" | "));
+say("without a ring that is seen", unseen.join(" | "));
+
+await report(true, lines.join("\n") + "\n");
+</script>

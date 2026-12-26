@@ -32,9 +32,11 @@ sounds and units it has too. It moves no samples to a loudspeaker, and files are
 API:
 
 - `vtr/audio/effects.hpp`: the effects.
-- `vtr/audio/band.hpp`: `hold_back`, `holding`, `held_band`.
+- `vtr/audio/band.hpp`: `hold_back`, `holding`, `held_band`; and `config_of`, the same
+  band for a cascade of `audio-dynamics`.
 - `vtr/audio/chain.hpp`: `chain`, `chain_for`, `apply`, which includes the effects; and
-  `described`, what another library's effect provides.
+  `described`, what another library's effect provides. A chain's `turned<held_band>()`
+  says how far the band is down now, for a display.
 - `vtr/audio/limiter.hpp`: `limiter`.
 - `vtr/audio/rate.hpp`: `to_rate`, and the chain that has one.
 - `vtr/audio/player.hpp`: `player`, `playback`, `any_rate`, `same_rate`.
@@ -183,7 +185,8 @@ copying the program's own effects throws.
   refusals, and that nothing on the audio thread allocates.
 - `audio_change_test`: a changed filter against one that always ran, wishes that wait, and
   steps against the sound's own.
-- `audio_band_test`: how far a tone goes down, against the settings' own arithmetic.
+- `audio_band_test`: how far a tone goes down, against the settings' own arithmetic, and
+  what `turned` says of it.
 - `audio_duck_test`: how far and how fast the music goes down, for which other sounds.
 - `audio_player_test`: every place of a fade, presses during one, and what is refused.
 - `audio_limiter_test`: nothing over the ceiling at five rates, and nothing else changed.

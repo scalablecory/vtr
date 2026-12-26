@@ -130,6 +130,12 @@ document.body.dataset.ready = "";
 
 A pointer is a number for the page. How long the array is, both sides have to know.
 
+It works the other way round, too. For a file that is too large for the module's memory,
+declare a function with `VTR_WASM_IMPORT(read)` and pass yours to
+`Module.load(url, { read })`: the module calls it for each piece, and it writes the bytes
+into `module.view(at, length)`. It has to answer at once, so it cannot `await`; in a
+worker the browser's `FileReaderSync` reads that way.
+
 ## When it goes wrong
 
 - **The C++ panics,** on a failed `VTR_ASSERT` for instance. The call on the page throws

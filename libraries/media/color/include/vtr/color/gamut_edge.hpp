@@ -1,6 +1,7 @@
-// How strong a color can be: the largest chroma an RGB space shows at one lightness and hue
-// of Oklch. It draws the edge of a color picker (one call for each row or column, not a
-// gamut_map for each pixel), and picks the strongest chroma a set of hues has in common.
+// How strong a color can be: the chroma at which the way out from grey first leaves an RGB
+// space, at one lightness and hue of Oklch. It draws the edge of a color picker (one call for
+// each row or column, not a gamut_map for each pixel), and picks the strongest chroma a set of
+// hues has in common.
 //
 //   const double most = max_chroma<srgb>(0.7, 145);   // L 0.7, a green: 0.220
 #pragma once

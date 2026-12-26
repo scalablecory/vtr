@@ -13,6 +13,11 @@ it but for a link back.
 - The libraries can be searched by the words of their names, sentences and first programs.
   A guide's grade has other words there: "polished" is `shippable`, "rough edges" is
   `informed demo`.
+- `contour.html` plays a WAV file of the visitor's through
+  [Contour](../../libraries/media/contour/USAGE.md), switches between the song, Contour
+  and an ordinary boost, and saves the result; the file stays in the browser. Its pictures
+  say what makes Contour more than a boost: all settings of the bass knob at once, for
+  both, and how much a soft and a loud bass is raised.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs
@@ -76,6 +81,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   `page/site.css` and `page/parts/` are for every page.
 - `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
   libraries with their first programs, and the boards.
+- `page/contour.html`, `page/contour.js`, `page/contour.css`: the page of Contour;
+  `page/contour_chart.js` is the chart beside the knobs, `page/contour_pictures.js` the
+  two others. The player and the module are [contour-wav](../contour-wav/README.md)'s.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `page/routes.js`: the steps of a path that is typed in the routes' section.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
@@ -108,6 +116,15 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
   filter of the libraries, with a pointer and with keys; each board's squares and
   functions as its line counts them; both pages' contrast, widths and links.
+- `website_contour_test` (the same way): Contour's page with a file, by keys and by
+  dropping: what is heard of three tones with each choice, the two pictures' words, a
+  dragged top, the dot of the song, what is saved, files that are none, a slow computer,
+  and browsers that lack something.
+- `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
+  page before a file, with a song, with the bass held back and with a refusal: the
+  contrast of its texts and pictures in light and dark, that no word is cut off or on
+  another from 320 to 1280 pixels wide, its links, each stop of the Tab key, and what a
+  screen reader gets.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.
