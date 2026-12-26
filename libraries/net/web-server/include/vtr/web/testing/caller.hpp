@@ -33,6 +33,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/io/legacy.hpp>
 #include <vtr/net/network.hpp>
+#include <vtr/net/run.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/web/serve.hpp>
