@@ -1,12 +1,10 @@
 #!/usr/bin/env python3
-"""Keep the hello-web showcase (showcases/hello-web.md) and the root README's teaser of it
-true to the tree.
+"""Keep the hello-web showcase (showcases/hello-web.md) true to the tree.
 
   readme_image.py sources
       The showcase's first `cpp` block is examples/hello-web/hello.cpp byte for byte, and
-      its first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call; the
-      README's first `cpp` block is an excerpt: each of its lines a line of hello.cpp, in
-      hello.cpp's order. Exit 1 naming each mismatch (`ci.sh deps` runs it).
+      its first `cmake` block is that directory's `vtr_app(NAME hello_web ...)` call. Exit 1
+      naming each mismatch (`ci.sh deps` runs it).
   readme_image.py measure [--build] [--elf ELF] [--efi EFI] [--minimal-efi EFI] [--map MAP]
                           [--check] [--date YYYY-MM-DD]
       Measures the kvm-x86_64 hello_web image: the size of hello_web.efi, the .text,
@@ -26,9 +24,8 @@ true to the tree.
       either belongs to the first vtr type it was compiled for. It also gives the
       size of tests/hello-minimal's hello_minimal.efi, the same table with no option, for
       comparison. Rewrites the showcase's "What is in the image" block between its generated
-      markers, dated today (--date to set it), and the README's one-line size block. --check
-      writes nothing and exits 1 when the numbers in either drifted (the showcase block's own
-      date is kept for the comparison). --build builds both
+      markers, dated today (--date to set it). --check writes nothing and exits 1 when the
+      numbers drifted (the block's own date is kept for the comparison). --build builds both
       images first (`tools/check.py build -p kvm-x86_64 hello_web,hello_minimal`); without
       it they must exist.
   readme_image.py layout [--elf ELF] [--efi EFI]
@@ -55,7 +52,6 @@ import generated_block  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TOOL = 'tools/readme_image.py'
-README = 'README.md'
 SHOWCASE = 'showcases/hello-web.md'
 APP_DIR = 'examples/hello-web'
 APP = 'hello_web'
@@ -96,12 +92,9 @@ def app_call(cmake, name):
 
 
 def source_problems(root=ROOT):
-    """A line for each way the showcase's hello-web blocks differ from the example, and the
-    README's excerpt from hello.cpp."""
+    """A line for each way the showcase's hello-web blocks differ from the example."""
     with open(os.path.join(root, SHOWCASE)) as f:
         showcase = f.read()
-    with open(os.path.join(root, README)) as f:
-        readme = f.read()
     with open(os.path.join(root, APP_DIR, 'hello.cpp')) as f:
         source = f.read()
     with open(os.path.join(root, APP_DIR, 'CMakeLists.txt')) as f:
@@ -116,27 +109,7 @@ def source_problems(root=ROOT):
     elif first_block(showcase, 'cmake') != call:
         problems.append('%s: the first cmake block is not %s/CMakeLists.txt\'s %s'
                         % (SHOWCASE, APP_DIR, call.strip()))
-    excerpt = excerpt_problem(first_block(readme, 'cpp'), source)
-    if excerpt:
-        problems.append('%s: the first cpp block is not an excerpt of %s/hello.cpp%s'
-                        % (README, APP_DIR, excerpt))
     return problems
-
-
-def excerpt_problem(shown, source):
-    """'' when every line of shown is a line of source, in source's order (lines may be left
-    out between them); else ' (line N ...)' naming the first that is not."""
-    if not shown:
-        return ' (it has none)'
-    lines = source.splitlines()
-    at = 0
-    for i, line in enumerate(shown.splitlines()):
-        while at < len(lines) and lines[at] != line:
-            at += 1
-        if at == len(lines):
-            return ' (line %d is not a later line of hello.cpp)' % (i + 1)
-        at += 1
-    return ''
 
 
 def first_difference(shown, source):
@@ -484,18 +457,11 @@ def render(m, groups, date, compiled_by):
     return '\n'.join(lines)
 
 
-def render_line(m):
-    """The README's size block: the image's size, then the link to the showcase's table on a
-    line of its own, so that no wrap splits it."""
-    return ('The x86-64 image, `%s.efi`, is **%s bytes**:\n[what is in it](%s#what-is-in-the-'
-            'image).' % (APP, format(m['file'], ','), SHOWCASE))
-
-
-def current_block(readme):
-    """The generated block's body in readme, or None."""
-    start = generated_block.begin(TOOL).search(readme)
-    end = readme.find(generated_block.END, start.end()) if start else -1
-    return readme[start.end():end].strip('\n') if start and end >= 0 else None
+def current_block(text):
+    """The generated block's body in text, or None."""
+    start = generated_block.begin(TOOL).search(text)
+    end = text.find(generated_block.END, start.end()) if start else -1
+    return text[start.end():end].strip('\n') if start and end >= 0 else None
 
 
 def drift(old, new):
@@ -518,15 +484,13 @@ def cmd_measure(a, root=ROOT, out=print):
             out('readme_image: %s does not exist; pass --build to build it' % path)
             return 2
     groups = load_parts(a.parts)
-    texts, olds = {}, {}
-    for rel in (SHOWCASE, README):
-        with open(os.path.join(root, rel)) as f:
-            texts[rel] = f.read()
-        olds[rel] = current_block(texts[rel])
-        if olds[rel] is None:
-            out('readme_image: %s has no `<!-- generated by %s -->` block' % (rel, TOOL))
-            return 2
-    kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', olds[SHOWCASE])
+    with open(os.path.join(root, SHOWCASE)) as f:
+        text = f.read()
+    old = current_block(text)
+    if old is None:
+        out('readme_image: %s has no `<!-- generated by %s -->` block' % (SHOWCASE, TOOL))
+        return 2
+    kept = re.search(r'measured on (\d{4}-\d{2}-\d{2})', old)
     date = a.date or (kept.group(1) if a.check and kept else datetime.date.today().isoformat())
     link_map = a.map or os.path.splitext(elf)[0] + '.map'
     if not os.path.exists(link_map):
@@ -541,39 +505,31 @@ def cmd_measure(a, root=ROOT, out=print):
     rest = file_bytes(numbers)['headers']
     if not 0 <= rest <= HEADERS_BOUND:
         out('readme_image: the headers and alignment row is %s bytes, outside 0 to %s: '
-            'a section no row counts? See `%s layout`; %s and %s are unchanged'
-            % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL, SHOWCASE, README))
+            'a section no row counts? See `%s layout`; %s is unchanged'
+            % (format(rest, ','), format(HEADERS_BOUND, ','), TOOL, SHOWCASE))
         return 1
-    news = {SHOWCASE: render(numbers, groups, date, compiler(build_dir)),
-            README: render_line(numbers)}
+    new = render(numbers, groups, date, compiler(build_dir))
     if a.check:
-        drifted = [rel for rel in news if olds[rel] != news[rel]]
-        if not drifted:
-            out('readme_image: %s and %s match %s' % (SHOWCASE, README,
-                                                      os.path.relpath(elf, root)))
+        if old == new:
+            out('readme_image: %s matches %s' % (SHOWCASE, os.path.relpath(elf, root)))
             return 0
-        for rel in drifted:
-            out('readme_image: %s\'s image numbers drifted; run %s measure to rewrite them. '
-                'Now:' % (rel, TOOL))
-            for line in drift(olds[rel], news[rel]):
-                out('  ' + line)
+        out('readme_image: %s\'s image numbers drifted; run %s measure to rewrite them. Now:'
+            % (SHOWCASE, TOOL))
+        for line in drift(old, new):
+            out('  ' + line)
         return 1
-    for rel, new in news.items():
-        text = generated_block.splice(texts[rel], new, rel, TOOL, rel)
-        if text != texts[rel]:
-            with open(os.path.join(root, rel), 'w') as f:
-                f.write(text)
-        out('readme_image: %s %s' % (rel, 'rewritten' if text != texts[rel] else 'unchanged'))
+    if old != new:
+        with open(os.path.join(root, SHOWCASE), 'w') as f:
+            f.write(generated_block.splice(text, new, SHOWCASE, TOOL, SHOWCASE))
+    out('readme_image: %s %s' % (SHOWCASE, 'rewritten' if old != new else 'unchanged'))
     return 0
 
 
 def main(argv=None, root=ROOT, out=print):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
-    sub.add_parser('sources', help='the showcase shows hello.cpp and its vtr_app call, the '
-                   'README an excerpt')
-    m = sub.add_parser('measure', help='measure the image and rewrite the showcase\'s and the '
-                       'README\'s blocks')
+    sub.add_parser('sources', help='the showcase shows hello.cpp and its vtr_app call')
+    m = sub.add_parser('measure', help='measure the image and rewrite the showcase\'s block')
     m.add_argument('--build', action='store_true', help='build the kvm-x86_64 image first')
     m.add_argument('--elf', help='the image ELF (default: the kvm-x86_64 build tree\'s)')
     m.add_argument('--efi', help='the PE image (default: the ELF\'s name with .efi)')

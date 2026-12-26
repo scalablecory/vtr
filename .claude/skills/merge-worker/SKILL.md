@@ -463,16 +463,16 @@ Then update what the lead owns: the `PLAN.md` status row and "Last updated", and
   run, not one to resume: its last line and `status outer` say over budget, and the next
   run redoes its work, so the fix is to the tier (what it builds or runs), never a second
   run.
-- **The hello-web showcase and the root README's teaser** (the owner, 2026-12-15): after a
-  merge that changes `examples/hello-web/hello.cpp`, its CMake line, its options or
-  anything the image links, update `showcases/hello-web.md` in the same turn: its code
-  block is the file verbatim and the README's is an excerpt of it (`ci.sh deps` runs
-  `tools/readme_image.py sources`), the walk-through, the feature bullets and the test
-  paragraph say what it does now, the memory table is `hello_web_memory`'s output, and
-  "What is in the image" and the README's size line are remeasured:
+- **The hello-web showcase** (the owner, 2026-12-15): after a merge that changes
+  `examples/hello-web/hello.cpp`, its CMake line, its options or anything the image links,
+  update `showcases/hello-web.md` in the same turn: its code block is the file verbatim
+  (`ci.sh deps` runs `tools/readme_image.py sources`), the walk-through, the feature
+  bullets and the test paragraph say what it does now, the memory table is
+  `hello_web_memory`'s output, and "What is in the image" is remeasured:
   `tools/readme_image.py measure --build` (one kvm-x86_64 build of `hello_web`; `--check`
   reports drift without writing; a new namespace goes into
-  `tools/readme_image_parts.json` when "Other" grows). Commit it before pushing.
+  `tools/readme_image_parts.json` when "Other" grows). Commit it before pushing. The root
+  README holds nothing of hello-web but the commands that boot it.
 - **Push main** once the checks pass (the owner, 2026-12-15): `tools/merge.py push`, after
   each worker merge, each self-review merge and the lead's own commits that follow. It
   pushes only to `main`, never with force, and refuses when `merge.py check` or a test of
