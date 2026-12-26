@@ -277,6 +277,11 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
+- **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
+  `sync` and `core`, and `libraries/formats/json`: enumerations by name, a timer that
+  repeats, a started task with an owner, a value that was not sent comes back, a list of
+  errors that cannot miss one. Additions; a caller of yours changes only if it does not
+  compile otherwise (item 3).
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256
