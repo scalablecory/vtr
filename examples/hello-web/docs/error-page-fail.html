@@ -2,17 +2,17 @@
 <html lang="en"><head><meta charset="utf-8"><title>500 Internal Server Error</title><meta name="viewport" content="width=device-width"><style>:root{color-scheme:light dark;background:Canvas;--soft:light-dark(#59626e,#a0a9b4);--loud:light-dark(#b3261e,#ff9d94)}body{max-width:52rem;margin:auto;padding:2rem 1.25rem;font:1rem/1.5 system-ui,sans-serif;overflow-wrap:anywhere}p,h1,h2{margin:0}h1,h2{line-height:1.25;color:var(--loud)}h1{margin-top:1.5rem;font-size:1.875rem}h2{font-size:1.375rem}.led{margin:2.5rem 0 .5rem;font-size:1rem;font-weight:400;color:inherit}section{margin:1rem 0 0 .25rem;padding-left:1.25rem;border-left:3px solid var(--loud)}i,summary,pre,.by{color:var(--soft);font-style:normal}b,div,summary,pre{font-family:ui-monospace,Consolas,Menlo,monospace;font-size:.875rem}div,summary,.by{padding:.25rem .75rem}.app{background:#8882;print-color-adjust:exact}summary{cursor:pointer}pre{margin:0;padding-left:2.25rem;white-space:pre-wrap}.raw{margin-top:2.5rem}.raw::details-content{content-visibility:visible;height:0;overflow:hidden}.raw[open]::details-content{height:auto}code{display:block;color:var(--soft);font:.875rem/1.5 ui-monospace,Consolas,Menlo,monospace}</style></head>
 <body><p><i>500 Internal Server Error: GET /fail</i></p>
 <h1>the order could not ship</h1>
-<p><b>order_failed</b> <i>thrown from</i> <b>fail(...)</b> at <b>hello.cpp:104</b><code>std::throw_with_nested(order_failed{});</code></p>
+<p><b>order_failed</b> <i>thrown from</i> <b>fail(...)</b> at <b>hello.cpp:108</b><code>std::throw_with_nested(order_failed{});</code></p>
 <section><p>It was thrown while handling this, the root cause:</p>
 <h2>out of range</h2>
-<p><b>vtr::state_conflict</b> <i>thrown from</i> <b>take(...)</b> at <b>hello.cpp:87</b><code>vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);</code></p>
+<p><b>vtr::state_conflict</b> <i>thrown from</i> <b>take(...)</b> at <b>hello.cpp:91</b><code>vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);</code></p>
 </section><h2 class="led">The calls that led to <b>vtr::state_conflict</b>, the latest first (shaded: the application's own code):</h2>
 <details><summary>1 platform call</summary><pre>vtr::raise&lt;...&gt;(...)
 </pre></details>
-<div class="app"><b>take(...)</b> at <b>hello.cpp:87</b><code>vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);</code></div>
-<div class="app"><b>ship(...)</b> at <b>hello.cpp:92</b><code>take(db, 9);</code></div>
+<div class="app"><b>take(...)</b> at <b>hello.cpp:91</b><code>vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);</code></div>
+<div class="app"><b>ship(...)</b> at <b>hello.cpp:96</b><code>take(db, 9);</code></div>
 <p class="by">awaited by</p>
-<div class="app"><b>fail(...)</b>, which begins at <b>hello.cpp:100</b></div>
+<div class="app"><b>fail(...)</b>, which begins at <b>hello.cpp:104</b></div>
 <details><summary>7 platform coroutines</summary><pre>vtr::web::router&lt;...&gt;::pull_body(...)
 vtr::http::connection&lt;...&gt;::respond_awaited(...)
 vtr::http::connection&lt;...&gt;::pulled_request(...)
@@ -29,61 +29,61 @@ vtr::exec::event_loop&lt;...&gt;(...)
 vtr::web::uefi_host::run_loop&lt;...&gt;(...)
 vtr::web::uefi_host::run_services&lt;...&gt;(...)
 </pre></details>
-<div class="app"><b>vtr::platform::app_main()</b> at <b>hello.cpp:139</b><code>return web::run&lt;api&gt;( ...</code></div>
+<div class="app"><b>vtr::platform::app_main()</b> at <b>hello.cpp:144</b><code>return web::run&lt;api&gt;( ...</code></div>
 <details><summary>2 platform calls</summary><pre>(anonymous namespace)::run_on_main_stack(...)
 efi_main
 </pre></details>
 <h2 class="led">The calls that led to <b>order_failed</b>, the latest first:</h2>
 <details><summary>1 platform call</summary><pre>std::throw_with_nested&lt;...&gt;(...)
 </pre></details>
-<div class="app"><b>fail(...)</b> at <b>hello.cpp:104</b><code>std::throw_with_nested(order_failed{});</code></div>
+<div class="app"><b>fail(...)</b> at <b>hello.cpp:108</b><code>std::throw_with_nested(order_failed{});</code></div>
 <p class="by">awaited by the platform, as above</p>
 <details class="raw"><summary>All of it as text, with addresses, for a bug report</summary><pre>500 Internal Server Error
 
 request: GET /fail
 exception: order_failed
 what: the order could not ship
-thrown from: fail(...) at hello.cpp:104
+thrown from: fail(...) at hello.cpp:108
        std::throw_with_nested(order_failed{});
-image: build c0626b39b5c67727fa72e3923663a4f44e000d7f at 0x000000000e505000
+image: build 40eca73559c5469c9d76d37a767761c512c0d450 at 0x000000000e504000
 calls, the latest first (*: the application's own code):
-  #0 0xe505195 std::throw_with_nested&lt;...&gt;(...)+0x35
-  #1 * 0xe5779a5 fail(...) at hello.cpp:104
+  #0 0xe504195 std::throw_with_nested&lt;...&gt;(...)+0x35
+  #1 * 0xe576c65 fail(...) at hello.cpp:108
        std::throw_with_nested(order_failed{});
-  #2 0xe518e5b vtr::start_detached(...)+0xeb
-  #3 0xe595f83 vtr::io::accept_loop&lt;...&gt;(...)+0x253
-  #4 0xe5cb483 vtr::net::stack::poll()+0xc3
-  #5 0xe518fed vtr::exec::event_loop&lt;...&gt;(...)+0x15d
-  #6 0xe5087ec vtr::web::uefi_host::run_loop&lt;...&gt;(...)+0x10c
-  #7 0xe5077b8 vtr::web::uefi_host::run_services&lt;...&gt;(...)+0x1a8
-  #8 * 0xe505396 vtr::platform::app_main() at hello.cpp:139
+  #2 0xe517e5b vtr::start_detached(...)+0xeb
+  #3 0xe595243 vtr::io::accept_loop&lt;...&gt;(...)+0x253
+  #4 0xe5ca743 vtr::net::stack::poll()+0xc3
+  #5 0xe517fed vtr::exec::event_loop&lt;...&gt;(...)+0x15d
+  #6 0xe5077ec vtr::web::uefi_host::run_loop&lt;...&gt;(...)+0x10c
+  #7 0xe5067b8 vtr::web::uefi_host::run_services&lt;...&gt;(...)+0x1a8
+  #8 * 0xe504396 vtr::platform::app_main() at hello.cpp:144
        return web::run&lt;api&gt;( ...
-  #9 0xe5bb519 (anonymous namespace)::run_on_main_stack(...)+0x3f9
-  #10 0xe5bac8c efi_main+0x37c
+  #9 0xe5ba7d9 (anonymous namespace)::run_on_main_stack(...)+0x3f9
+  #10 0xe5b9f4c efi_main+0x37c
 its coroutines, the running one first, each awaited by the next:
-  #11 * 0xe5779e0 fail(...), which begins at hello.cpp:100 (awaited)
-  #12 0xe591620 vtr::web::router&lt;...&gt;::pull_body(...) (awaited)
-  #13 0xe5926c0 vtr::http::connection&lt;...&gt;::respond_awaited(...) (awaited)
-  #14 0xe593420 vtr::http::connection&lt;...&gt;::pulled_request(...) (awaited)
-  #15 0xe593ec0 vtr::http::connection&lt;...&gt;::one_request(...) (awaited)
-  #16 0xe594b60 vtr::http::connection&lt;...&gt;::run(...) (awaited)
-  #17 0xe595250 vtr::web_host::https_server&lt;...&gt;::run_plain&lt;...&gt;(...) (awaited)
-  #18 0xe579500 vtr::detail::run_detached(...) (awaited)
+  #11 * 0xe576ca0 fail(...), which begins at hello.cpp:104 (awaited)
+  #12 0xe5908e0 vtr::web::router&lt;...&gt;::pull_body(...) (awaited)
+  #13 0xe591980 vtr::http::connection&lt;...&gt;::respond_awaited(...) (awaited)
+  #14 0xe5926e0 vtr::http::connection&lt;...&gt;::pulled_request(...) (awaited)
+  #15 0xe593180 vtr::http::connection&lt;...&gt;::one_request(...) (awaited)
+  #16 0xe593e20 vtr::http::connection&lt;...&gt;::run(...) (awaited)
+  #17 0xe594510 vtr::web_host::https_server&lt;...&gt;::run_plain&lt;...&gt;(...) (awaited)
+  #18 0xe5787c0 vtr::detail::run_detached(...) (awaited)
 
 thrown while handling this, the root cause:
 exception: vtr::state_conflict
 what: out of range
 code: out of range
-thrown from: take(...) at hello.cpp:87
+thrown from: take(...) at hello.cpp:91
        vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);
 calls, the latest first (*: the application's own code):
-  #0 0xe50515a vtr::raise&lt;...&gt;(...)+0x3e
-  #1 * 0xe50511c take(...) at hello.cpp:87
+  #0 0xe50415a vtr::raise&lt;...&gt;(...)+0x3e
+  #1 * 0xe50411c take(...) at hello.cpp:91
        vtr::raise&lt;vtr::state_conflict&gt;(vtr::errc::out_of_range);
-  #2 * 0xe577825 ship(...) at hello.cpp:92
+  #2 * 0xe576ae5 ship(...) at hello.cpp:96
        take(db, 9);
   (from here the same 9 calls as above)
 its coroutines, the running one first, each awaited by the next:
-  #12 * 0xe577870 ship(...), which begins at hello.cpp:91 (awaited)
+  #12 * 0xe576b30 ship(...), which begins at hello.cpp:95 (awaited)
   (from here the same 8 coroutines as above)
 </pre></details></body></html>
