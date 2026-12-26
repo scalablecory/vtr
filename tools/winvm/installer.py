@@ -68,7 +68,8 @@ def left(found):
     return wrong + [f'{name}: {what}' for name, what in (
         ('keys', found['keys']), ('packages', found['packages']), ('folders', folders),
         ('journal', found['journal']), ('key', found['key']), ('listed', found['listed']),
-        ('components', found['components']), ('cards', found['cards'])) if what]
+        ('components', found['components']), ('cards', found['cards']),
+        ('settings', found['settings'])) if what]
 
 
 def is_whole(found):
@@ -136,8 +137,12 @@ def whole(its):
     heard = its.start(f'{name}-play', play('soft', 'soft-bass'), contour(STATUS), step('report'))
     loudest = its.start(f'{name}-loud', play('bass', level=1.0))
     half = its.start(f'{name}-half', play('bass', level=0.5))
-    gone = its.start(f'{name}-remove', contour(REMOVE, STATUS), REMAINS)
-    wrong += refused(gone) + left(remains(gone)[0])
+    gone = its.start(f'{name}-remove', contour('bass 0.8'), REMAINS, contour(REMOVE, STATUS),
+                     REMAINS)
+    turned, bare = remains(gone)
+    wrong += refused(gone) + left(bare)
+    if not turned['settings']:
+        wrong.append('no setting is stored where it is looked for')
     after = its.start(f'{name}-removed', step('wait', seconds=60), REMAINS,
                       play('soft', 'soft-bass'), step('state'))
     wrong += left(remains(after)[0]) + remains(after)[0]['folders']
@@ -155,7 +160,7 @@ def whole(its):
             'loud bass at volume 1.0': its.levels(loudest, BASS),
             'loud bass at volume 0.5': its.levels(half, BASS),
             'after its removal, soft down': its._drop(after),
-            'volumes': [remains(one)[0]['volume'] for one in (first, gone, after)],
+            'volumes': [remains(one)[-1]['volume'] for one in (first, gone, after)],
             'left_count': len(places), 'left': [' | '.join(place) for place in places][:80],
             'said': answers(first) + answers(gone)}
 

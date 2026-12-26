@@ -39,6 +39,10 @@ std::vector<output> read_outputs(IMMDeviceEnumerator& from);
 // effect is installed.
 IAudioSystemEffectsPropertyStore* open_store(IMMDeviceEnumerator& from,
                                              const std::string& output_id, const GUID& id);
+// Forgets what programs stored for the effect `id`, on every output that has a store for it, also
+// on those that are not connected, where Windows opens it. While the effect is installed: without
+// its keys nothing opens the store. Throws as `outputs`; an output that refuses is passed over.
+void forget_settings(IMMDeviceEnumerator& from, const GUID& id);
 
 // Whether AudioEngine\AudioProcessingObjects below `root` has the effect `id`.
 bool lists_effect(HKEY root, const GUID& id) noexcept;

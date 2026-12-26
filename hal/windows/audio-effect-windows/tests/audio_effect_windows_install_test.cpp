@@ -266,6 +266,7 @@ struct fake_computer final : win::computer {
   std::optional<win::journal> written;
   bool program = false, files = false, listed = false, key = false, made = false, trusted = false;
   bool effect = false, card = false, in_keys = false, there = true;
+  bool settings = false; // a listener's
   win::volume loud{.level = 0.3F, .muted = true};
   win::trial tried = win::trial::heard;
 
@@ -390,6 +391,9 @@ struct fake_computer final : win::computer {
     at([] {});
     return tried;
   }
+  void forget_settings() override {
+    at([&] { settings = settings && !in_keys; }); // without the keys Windows opens no store
+  }
 };
 // How many calls a whole installation makes, and a whole removal.
 int calls_of(fake_computer& on, bool remove) {
@@ -424,7 +428,9 @@ TEST_CASE("install: whole, it leaves the effect, its program and its entry, and 
   CHECK_EQ(on.calls, calls + 1);
   // The volume that was set since is kept.
   on.loud = {.level = 0.8F};
+  on.settings = true;
   win::remove_from(on, {}, at);
+  CHECK(!on.settings);
   CHECK(on.loud == win::volume{.level = 0.8F});
   on.loud = before.loud;
   CHECK(on == before);

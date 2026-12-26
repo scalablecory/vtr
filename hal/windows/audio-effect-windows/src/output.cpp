@@ -117,6 +117,18 @@ std::vector<output> read_outputs(IMMDeviceEnumerator& from) {
   return made;
 }
 
+namespace {
+HRESULT store_at(IMMDevice& device, const GUID& id, IAudioSystemEffectsPropertyStore** out) {
+  PROPVARIANT whose;
+  PropVariantInit(&whose);
+  whose.vt = VT_CLSID;
+  GUID mine = id;
+  whose.puuid = &mine; // ours: it is not to be cleared
+  return device.Activate(__uuidof(IAudioSystemEffectsPropertyStore), CLSCTX_INPROC_SERVER, &whose,
+                         reinterpret_cast<void**>(out));
+}
+} // namespace
+
 IAudioSystemEffectsPropertyStore* open_store(IMMDeviceEnumerator& from,
                                              const std::string& output_id, const GUID& id) {
   reference<IMMDevice> device;
@@ -125,15 +137,8 @@ IAudioSystemEffectsPropertyStore* open_store(IMMDeviceEnumerator& from,
       throw std::bad_alloc(); // NOLINT: what the standard library throws for it
     raise<state_conflict>(output_error::gone);
   }
-  PROPVARIANT whose;
-  PropVariantInit(&whose);
-  whose.vt = VT_CLSID;
-  GUID mine = id;
-  whose.puuid = &mine; // ours: it is not to be cleared
   IAudioSystemEffectsPropertyStore* store = nullptr;
-  const HRESULT got =
-      device->Activate(__uuidof(IAudioSystemEffectsPropertyStore), CLSCTX_INPROC_SERVER, &whose,
-                       reinterpret_cast<void**>(&store));
+  const HRESULT got = store_at(*device, id, &store);
   if (got == E_OUTOFMEMORY)
     throw std::bad_alloc(); // NOLINT: what the standard library throws for it
   if (got == E_ACCESSDENIED)
@@ -143,6 +148,19 @@ IAudioSystemEffectsPropertyStore* open_store(IMMDeviceEnumerator& from,
   if (FAILED(got))
     raise<io_failure>(settings_error::store);
   return store;
+}
+
+void forget_settings(IMMDeviceEnumerator& from, const GUID& id) {
+  reference<IMMDeviceCollection> all;
+  check(from.EnumAudioEndpoints(eRender, DEVICE_STATEMASK_ALL, all.out()));
+  UINT count = 0;
+  check(all->GetCount(&count));
+  for (UINT i = 0; i < count; ++i) {
+    reference<IMMDevice> device;
+    reference<IAudioSystemEffectsPropertyStore> store;
+    if (SUCCEEDED(all->Item(i, device.out())) && SUCCEEDED(store_at(*device, id, store.out())))
+      (void)store->ResetUserPropertyStore();
+  }
 }
 
 bool lists_effect(HKEY root, const GUID& id) noexcept {

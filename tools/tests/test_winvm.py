@@ -422,6 +422,8 @@ class FakeInstaller(FakeWindows):
                 'files': ['Contour.exe'] * there, 'key': there, 'listed': there,
                 'journal': ('whole ' if whole else 'begun ') + '1 loud card' if there else '',
                 'components': int(there), 'cards': int(there), 'outputs': [],
+                'settings': 0 if 'no settings' in self.bad else
+                2 * (self.turned != (0.6, 0) and (there or 'settings' in self.bad)),
                 'volume': f'level {self.asked if "volume" in self.bad else 1}'}
 
     def start(self, name, *steps, on=None, within=0, whole=True, **how):
@@ -549,7 +551,7 @@ class Installer(InFolder):
 
     def test_knobs_that_do_not_turn(self):
         wrong = self.wrong(self.run_with('deaf'))
-        self.assertEqual(list(wrong), ['its curves'])
+        self.assertEqual(list(wrong), ['installed and removed', 'its curves'])
         self.assertIn('bass 1, treble 1: status says said, bass 0.6, treble 0\n',
                       wrong['its curves'])
         self.assertIn('bass 1, treble 1: 10000 Hz is 8.9 dB down, not 6.7', wrong['its curves'])
@@ -559,6 +561,14 @@ class Installer(InFolder):
         self.assertEqual(wrong, {'its curves': [
             f'bass {bass}, treble {treble}: 10000 Hz is None dB down, not {want[10000]}'
             for (bass, treble), want in installer.CURVES.items()]})
+
+    def test_settings_that_stay_after_the_removal(self):
+        self.assertEqual(self.wrong(self.run_with('settings')), {
+            'installed and removed': ['settings: 2'] * 2})
+
+    def test_settings_that_were_never_seen_prove_nothing(self):
+        self.assertEqual(self.wrong(self.run_with('no settings')), {'installed and removed': [
+            'no setting is stored where it is looked for']})
 
     def test_a_help_that_is_not_the_one_in_the_file(self):
         self.assertEqual(self.wrong(self.run_with('help')), {

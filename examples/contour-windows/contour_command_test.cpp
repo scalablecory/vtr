@@ -10,6 +10,9 @@
 #include <optional>
 #include <vtr/audio_effect/testing/engine.hpp>
 #include <vtr/testing/testing.hpp>
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
 
 namespace {
 namespace fx = vtr::audio_effect;
@@ -143,7 +146,10 @@ TEST_CASE("contour command: status shows every output, the default one first") {
 
 TEST_CASE(
     "contour command: help is the text in contour_help.out, and asks nothing of the computer") {
-  std::ifstream file("contour_help.out", std::ios::binary);
+  std::string beside(1000, '\0'); // the test itself, whatever folder it is started in
+  beside.resize(GetModuleFileNameA(nullptr, beside.data(), 1000));
+  beside.erase(beside.find_last_of('\\') + 1);
+  std::ifstream file(beside + "contour_help.out", std::ios::binary);
   const std::string want(std::istreambuf_iterator<char>(file), {});
   REQUIRE(want.size() > 100);
   desk here{"Speakers"};

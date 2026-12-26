@@ -57,6 +57,8 @@ public:
   // Nothing if the output does not come back: `try_it` then finds that it cannot be opened.
   virtual void set_volume(const std::string& card, const volume&) = 0;
   virtual trial try_it(const std::string& card) = 0;
+  // What a listener has set, on every output. Only while the effect is in the cards' keys.
+  virtual void forget_settings() = 0;
 
 protected:
   ~computer() = default;
