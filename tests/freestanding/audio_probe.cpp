@@ -85,7 +85,7 @@ bool audio_probe(std::span<const std::byte> file, std::span<float> room, double 
   const chime sound{beep};
   audio::player bell(audio::stereo(48000));
   using vtr::contour::orange;
-  audio::chain box{audio::stereo(48000), audio::gain(-room(orange)), orange,
+  audio::chain box{audio::stereo(48000), audio::gain(-vtr::contour::room(orange)), orange,
                    audio::hold_back(60_Hz, {.threshold = -25_dB, .ratio = 3})};
   good = good && bell.play(sound, {.again = true}) && bell.fade_to(sound, audio::duration(1)) &&
          bell.fill(room) == 0 && box.process(room) == 0 &&
