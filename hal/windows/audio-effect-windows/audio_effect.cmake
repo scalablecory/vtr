@@ -41,13 +41,16 @@ function(vtr_audio_effect)
 endfunction()
 
 # vtr_carries_effect(<program> <effect> <source>): the program's source has
-# `#embed "<effect>.dll"`. The compiler writes the DLL into the object's dependencies. But a
-# compiler cache (ccache 4.9) does not know #embed, and would give back an object with an older
-# DLL inside: so nothing of the program comes from there.
+# `#embed "<effect>.dll"`. Two things would put an older DLL inside:
+# - A compiler cache (ccache 4.9) does not know #embed: nothing of the program comes from there.
+# - `add_dependencies` lets the source compile once the DLL's sources are compiled, before the
+#   DLL is linked anew: so the source depends on the DLL's file (OBJECT_DEPENDS).
 function(vtr_carries_effect program effect source)
   if(TARGET ${program})
+    get_target_property(built_in ${effect} BINARY_DIR)
     set_source_files_properties(${source} PROPERTIES
-      COMPILE_OPTIONS "--embed-dir=$<TARGET_FILE_DIR:${effect}>")
+      OBJECT_DEPENDS ${built_in}/${effect}.dll
+      COMPILE_OPTIONS "--embed-dir=${built_in}")
     set_target_properties(${program} PROPERTIES CXX_COMPILER_LAUNCHER "")
     add_dependencies(${program} ${effect})
   endif()
