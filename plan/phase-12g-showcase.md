@@ -2420,7 +2420,15 @@ line), each part's absence still proven by a footprint gate.
               bytes on kvm-x86_64 (+636 on qemu-aarch64); hello_minimal, web_app_uefi and
               hello_web_events +0. Tests: hello_web_twin's "/metrics' display object
               carries the paint task's frames ...", hello_web_qemu's check_display.
-        - [ ] Retake the pictures on the live network after the j5 and j6 batch. The
+        - [x] The pictures retaken on the live network after the j5 and j6 batch
+              (2026-12-26, at dfa7746ae, under the measurement lock, load 0.93 at the
+              start; `screenshots.py --live-net`: pool.ntp.org resolved to real pool
+              servers, time.home.arpa to the LAN's time server, no added delay):
+              event-log.gif 855,277 bytes in 42 frames, opening on the boot's timeline
+              and ending with the QR code of the guest's own address under QEMU's NAT;
+              dashboard.png with the page's own rows marked "you". The captions in
+              SHOTS, docs/README.md and the showcase, and the website's reader of the
+              last frame (eight lanes, the QR corner), follow. The
               2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
               under its fetch, a body route's handler under its request, an HTTPS
               connection's handshake and requests under it, each HTTP/3 connection a line
@@ -2577,6 +2585,16 @@ line), each part's absence still proven by a footprint gate.
             and `tls`, whose waiting points do not report to the event log; naming them
             needs a hook in each, behind the same static knob, which is work in those
             libraries.
+      - [ ] `hello_web_trace_names_size` fails on kvm-x86_64: hello_web's name table is
+            80,000 bytes against its 65,536 (main at 966ebfad3091: 79,267; this batch
+            +733, 27 functions). Main's first-parent history first passed the budget at
+            3b0f5d9d6 (the web::h3 merge): 61,108 to 72,062 bytes, 2,038 to 2,443
+            functions and 19 to 25 types (rows +4,908, restarts +288, names +5,974; QUIC
+            and HTTP/3's own functions). Bytes per function stay about 30 (48,777 for
+            1,584 at 0bd7bba34, 30.6 now), so no commit jumped out of line with the code
+            it added. 40 names keep a return type (6,356 bytes) and local entities carry
+            their enclosing function's whole parameter list. The budget is left as it
+            is; the lead is to make it per function.
     - [ ] (j6) The theme from `libraries/media/color` (the owner, 2026-12-24: "part of
           12g should be making use of the media color library to create a color theme
           with fantastic color theory."). Claude's reading:
