@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs contour_first (the command given) in a directory with a band.wav: a deep, a middle and
-a high tone, with the deep one soft, then loud, and at a sample rate that Contour does not
-take. Shows what the program says, and what became of each tone."""
+a high tone, the deep one almost at full scale, and again at a sample rate that Contour does not
+take. Shows what the program says, what became of each tone, and the highest sample."""
 import math
 import pathlib
 import struct
@@ -12,7 +12,7 @@ import tempfile
 
 def recording(rate, bass):
     """Two seconds, one channel of 32-bit floats."""
-    tones = ((60, bass), (1000, 0.05), (min(16000, 0.4 * rate), 0.05))
+    tones = ((30, bass), (1000, 0.05), (min(10000, 0.4 * rate), 0.05))
     samples = [sum(size * math.sin(2 * math.pi * hz * n / rate) for hz, size in tones)
                for n in range(2 * rate)]
     sound = struct.pack(f'<{len(samples)}f', *samples)
@@ -32,8 +32,8 @@ def height(content, rate, hz):
 
 
 command = [str(pathlib.Path(sys.argv[1]).resolve()), *sys.argv[2:]]
-for name, rate, bass in (('a soft bass', 48000, 0.02), ('a loud bass', 48000, 0.5),
-                         ('8000 samples a second', 8000, 0.02)):
+for name, rate, bass in (('48000 samples a second', 48000, 0.9),
+                         ('8000 samples a second', 8000, 0.9)):
     before = recording(rate, bass)
     with tempfile.TemporaryDirectory() as directory:
         folder = pathlib.Path(directory)
@@ -46,5 +46,8 @@ for name, rate, bass in (('a soft bass', 48000, 0.02), ('a loud bass', 48000, 0.
         if (folder / 'better.wav').exists():
             after = (folder / 'better.wav').read_bytes()
             grown = {hz: 20 * math.log10(height(after, rate, hz) / height(before, rate, hz))
-                     for hz in (60, 1000, 16000)}
+                     for hz in (30, 1000, 10000)}
             print('  ' + ', '.join(f'{hz} Hz {db:+z.1f}' for hz, db in grown.items()) + ' dB')
+            sound = after[after.index(b'data') + 8:]
+            samples = struct.unpack(f'<{len(sound) // 4}f', sound)
+            print(f'  the highest sample is {max(samples):.2f}')

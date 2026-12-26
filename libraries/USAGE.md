@@ -100,7 +100,7 @@ For a program without an operating system, start from a
 - [audio-transition](media/audio-transition/USAGE.md): change the sound without a click. **informed demo**
 - [canvas](media/canvas/USAGE.md): shapes and a live log on a bare framebuffer. **informed demo**
 - [color](media/color/USAGE.md): colors that blend, match and read well. **informed demo**
-- [contour](media/contour/USAGE.md): more bass and more shine, with two knobs. **informed demo**
+- [contour](media/contour/USAGE.md): deep bass, and voices as they were. **informed demo**
 - [filter-design](media/filter-design/USAGE.md): from "less mud" to the numbers a filter runs on. **shippable**
 - [gain-curve](media/gain-curve/USAGE.md): how much to turn a loud sound down. **shippable**
 - [signal-envelope](media/signal-envelope/USAGE.md): follow how loud it is, smoothly. **shippable**

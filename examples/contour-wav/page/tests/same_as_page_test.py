@@ -5,7 +5,8 @@
 page_test.txt has what the page's module gave in a browser (contour_page_test compares it on the
 preset `wasm`): for each file its form, the knobs, how far it was turned down, and the SHA-256 of
 the file and of the result. This makes the same file, asks contour_wav, and compares. It also
-checks the turn: with a tenth of a decibel less the command refuses the result as too loud."""
+checks the turn, which is one for all knobs: where they ask for the most, the command refuses the
+result of a tenth of a decibel less as too loud."""
 import hashlib
 import re
 import struct
@@ -15,9 +16,9 @@ import tempfile
 from pathlib import Path
 
 FORMATS = {'u8': (1, 1), 's16': (1, 2), 's24': (1, 3), 's32': (1, 4), 'f32': (3, 4), 'f64': (3, 8)}
-LINE = re.compile(r'(\w+), (\d+) Hz, channels (\d+), frames (\d+), tidy (\w+), strength (\S+), '
-                  r'bass (\S+), treble (\S+), hold (\w+): input (\w+), bits (\d+), '
-                  r'turned (\S+), result (\w+)')
+LINE = re.compile(r'(\w+), (\d+) Hz, channels (\d+), frames (\d+), tidy (\w+), '
+                  r'bass (\S+), treble (\S+): input (\w+), bits (\d+), turned (\S+), '
+                  r'result (\w+)')
 
 
 def sample(kind, value, low):
@@ -58,7 +59,7 @@ def main():
     lines = LINE.findall(Path(__file__).with_name('page_test.txt').read_text(encoding='utf-8'))
     assert len(lines) >= 10, 'page_test.txt has %d results' % len(lines)
     assert {line[0] for line in lines} == set(FORMATS)
-    turns = 0
+    turns = full = 0
     with tempfile.TemporaryDirectory() as folder:
         source, out, config = (Path(folder) / name for name in ('in.wav', 'out.wav', 'settings'))
         for kind, rate, channels, frames, tidy, *knobs, given, bits, turned, result in lines:
@@ -69,10 +70,8 @@ def main():
 
             def run(gain, knobs=knobs, bits=bits):
                 out.unlink(missing_ok=True)
-                hold = {'true': 'on', 'false': 'off'}[knobs[3]]
-                config.write_text(
-                    'strength = %s\nbass_db = %s\ntreble_db = %s\nhold = %s\ngain_db = %s\n'
-                    'output = pcm%s\n' % (*knobs[:3], hold, gain, bits))
+                config.write_text('bass = %s\ntreble = %s\ngain_db = %s\noutput = pcm%s\n'
+                                  % (*knobs, gain, bits))
                 return subprocess.run([*command, str(source), str(out), str(config)],
                                       capture_output=True, text=True, timeout=60, check=False)
 
@@ -82,9 +81,10 @@ def main():
             if float(turned) < 0:
                 turns += 1
                 ran = run('%.1f' % (float(turned) + 0.1))
-                assert ran.returncode == 1 and 'overrange' in ran.stderr, name + ': turned too far'
-    assert 0 < turns < len(lines), 'files that are turned down, and others'
-    print('%d files, the same bytes; %d of them turned down' % (len(lines), turns))
+                full += ran.returncode == 1 and 'overrange' in ran.stderr
+    assert 0 < full < turns, 'one that is turned no more than it must be, and others'
+    print('%d files, the same bytes; %d of them turned down, %d of these by what they need'
+          % (len(lines), turns, full))
 
 
 if __name__ == '__main__':

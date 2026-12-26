@@ -11,10 +11,9 @@
 namespace {
 using vtr::contour::enhancer;
 
-// Two knobs that never stand still, over most of their ranges.
+// Two knobs that never stand still, over all of their ranges.
 enhancer turned(std::uint64_t i) {
-  return {.bass_db = -8 + 12 * static_cast<double>(i % 97) / 97,
-          .treble_db = 1 + 5 * static_cast<double>(i % 89) / 89};
+  return {.bass = static_cast<double>(i % 97) / 96, .treble = static_cast<double>(i % 89) / 88};
 }
 std::array<float, 96> noise() {
   std::array<float, 96> made;

@@ -1,83 +1,59 @@
-// The page of Contour. A demo song, or the file that was chosen, is played by an <audio> element
-// that nobody sees, through Contour in the browser's audio thread (contour/player.js). The page has a
-// player of its own, since the element's volume comes before Contour: turned down there, a loud song
-// would be a soft one to "hold". A worker (contour/worker.js) goes through the whole file, with each
-// boost for the highest samples, and once more to save it. Nothing is sent, and nothing is kept when the page is left.
-import { Chart, decibels } from "./contour_chart.js";
-import { Lift, Travel } from "./contour_pictures.js";
-import { fetchSong } from "./contour_song.js";
+// The page of Contour. A demo song (contour_demo.js), or the file that was chosen, is played by an
+// <audio> element that nobody sees, through Contour in the browser's audio thread
+// (contour/player.js). A worker (contour/worker.js) goes through the whole file for the level that
+// has room for every setting, and once more to save it. Nothing is sent, and nothing is kept when the
+// page is left.
+import { levelAt, reaches } from "./contour/level.js";
+import { Chart, NAMED, decibels, pitch } from "./contour_chart.js";
+import { Demo } from "./contour_demo.js";
+import { Measured } from "./contour_measured.js";
 
 const $ = (id) => document.getElementById(id);
-const knobs = { strength: $("strength"), bass: $("bass"), treble: $("treble"), hold: $("hold") };
-const REST = 300; // milliseconds after the last turn of a knob
+const knobs = { bass: $("bass"), treble: $("treble") };
 const SLOWER = 48000; // the rate for a computer that is too slow for a higher one
 const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
-let file = null, form = null, chart = null, travel = null, lift = null;
-let peaks = new Map(); // of this file, what the worker found, by the knobs as a text
-let looking = null, waiting = 0, saving = null; // the two workers, and the timer before the first
+let file = null, form = null, chart = null;
+let rooms = []; // of this file, for `levelAt`, as far as the worker has found them
+let looking = null, saving = null; // the two workers
 let sound = null; // the player: { audio, context, node, volume, url }
 let song = 0; // how many files there were: what was begun for an old one is dropped
 let rest = 0; // the timer that puts the audio thread to sleep
-let treble = knobs.treble.value; // what the visitor asked for: a file of a low rate has less
-let loud = null; // what the audio thread last said of the song that plays; it says only what is new
-let demo = false; // the song is one of the page's own
-const songs = [...document.querySelectorAll(".credit")]; // the two demo songs, by their credits
-let picked = songs[0]; // the one that plays, or that the button plays
-const notPicked = () => songs.find((each) => each !== picked);
-let loading = ""; // the button that was pressed for a song that is not there yet: "demo", "other" or none
 let starts = false; // it is to play as soon as it can, and its level is known
 let primed = null; // { audio, context }, begun by a press of the button, for a song that is to come
 
-const turned = () => ({
-  strength: Number(knobs.strength.value), bass: Number(knobs.bass.value),
-  treble: Number(knobs.treble.value), hold: knobs.hold.checked,
-});
-const key = () => JSON.stringify(turned());
+const turned = () => ({ bass: Number(knobs.bass.value), treble: Number(knobs.treble.value) });
+// How far the song is turned down for that treble, whatever the bass and the switch are: { room },
+// or nothing as long as it is not known.
+const level = () => (reaches(rooms, turned().treble) ? { room: levelAt(rooms, turned().treble) } : {});
 const clock = (seconds) => {
   const whole = Math.floor(seconds), rest = String(whole % 60).padStart(2, "0");
   return whole < 3600 ? `${Math.floor(whole / 60)}:${rest}`
     : `${Math.floor(whole / 3600)}:${String(Math.floor(whole / 60) % 60).padStart(2, "0")}:${rest}`;
 };
 
-// ---- the knobs and the chart
+// ---- the knobs and the picture
 
 function label() {
-  const now = turned(), rate = form?.rate ?? 44100, high = Math.min(16, 0.4 * rate / 1000);
-  const says = {
-    strength: `${Math.round(now.strength * 100)} %`,
-    bass: `${decibels(now.bass)} dB at 60 Hz`,
-    treble: `${decibels(now.treble)} dB at ${Number(high.toFixed(1))} kHz`,
-  };
-  for (const [name, words] of Object.entries(says)) {
+  const now = turned();
+  if (!chart) return;
+  chart.set({ rate: form?.rate ?? 44100, ...now });
+  const tops = { bass: voice() === "boost" ? chart.stands : chart.top, treble: chart.high };
+  for (const [name, top] of Object.entries(tops)) {
+    const words = voice() === "original" ? "off" : top ? `${decibels(top.db)} dB at ${pitch(top.hz)}` : "none";
     $(`${name}-says`).textContent = words;
     knobs[name].setAttribute("aria-valuetext", words);
   }
-  for (const picture of [chart, travel, lift]) picture?.set({ rate, ...now });
-  $("turn").value = now.bass; // the same knob, under the picture
-  $("turn-says").textContent = says.bass;
-  $("turn").setAttribute("aria-valuetext", says.bass);
-  if (!now.hold || !$("held").textContent) held(0);
-}
-function turnBass(db) {
-  knobs.bass.value = db;
-  turn();
-}
-function held(db) {
-  chart?.hold(db);
-  $("held").textContent = !knobs.hold.checked ? "" : voice() !== "contour" ? "Only with the switch at Contour"
-    : sound && !sound.audio.paused ? `Held back by ${Math.abs(db).toFixed(1)} dB now` : "Play the song to see it at work";
+  for (const [name, bass] of Object.entries(NAMED)) $(name).setAttribute("aria-pressed", bass === now.bass);
 }
 function turn() {
   label();
-  if (!file) return;
-  sound?.node.port.postMessage(turned());
+  sound?.node.port.postMessage({ ...turned(), ...level() });
   $("saved").textContent = "";
-  clearTimeout(waiting);
-  looking?.terminate();
-  looking = null;
-  if (peaks.has(key())) makeRoom();
-  else waiting = setTimeout(look, REST);
+}
+function turnBass(bass) {
+  knobs.bass.value = bass;
+  turn();
 }
 
 // ---- the player
@@ -95,10 +71,8 @@ function silence() {
 function quiet(words) {
   silence();
   starts = false;
-  loading = "";
-  offer();
+  demo.there(false);
   $("player").hidden = true;
-  $("level").textContent = "";
   $("silent").textContent = `${words} You can still save it.`;
   $("silent").hidden = false;
 }
@@ -153,23 +127,15 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
       console.error(data.failed);
       quiet("Something went wrong in the player that is not your file's fault.");
     } else if (data.slow) slower();
-    else {
-      if (knobs.hold.checked) held(data.held);
-      level(data.room);
-      if (!audio.paused) loud = data;
-      dot();
-    }
   };
   audio.onplay = audio.onpause = audio.onended = playing;
   audio.ontimeupdate = audio.onloadedmetadata = place;
   sound = { audio, context, node, volume, url };
   audio.src = url;
   $("player").hidden = false;
-  level(0);
   playing();
-  makeRoom();
-  loading = "";
-  offer();
+  node.port.postMessage(level());
+  demo.there(true);
   if (at > 0) audio.currentTime = at;
   if (plays) return go();
   start();
@@ -182,7 +148,7 @@ async function go() {
 }
 // Plays the demo song once it is there and its level is known, so that the level stays.
 function start() {
-  if (!starts || !sound || !peaks.has(key())) return;
+  if (!starts || !sound || level().room === undefined) return;
   starts = false;
   go();
 }
@@ -207,22 +173,15 @@ function playing() {
   $("play-says").textContent = plays ? "Pause" : "Play";
   clearTimeout(rest);
   if (sound && !plays) rest = setTimeout(() => sound?.context.suspend(), 500);
-  if (plays) return;
-  held(0);
-  loud = null;
-  dot();
 }
 // What is heard, as player.js names it.
 const voice = () => document.querySelector('input[name="voice"]:checked').value;
-// The song in the picture of `hold`, which is Contour's.
-const dot = () => lift?.now(voice() === "contour" ? loud : null);
 const KEPT = { original: "Nothing to save while it is off", boost: "Save it with the simple boost", contour: "Save it with Contour" };
 function speak() {
   const now = voice();
   chart?.show(now);
+  label();
   sound?.node.port.postMessage({ voice: now });
-  held(loud?.held ?? 0);
-  dot();
   $("save").textContent = KEPT[now];
   $("save").disabled = now === "original";
   $("saved").textContent = "";
@@ -235,19 +194,6 @@ function place() {
   slider.value = currentTime;
   $("time").textContent = `${clock(currentTime)} / ${clock(duration)}`;
   slider.setAttribute("aria-valuetext", `${clock(currentTime)} of ${clock(duration)}`);
-}
-// How far all are turned down; the audio thread has the last word.
-function level(room) {
-  $("level").textContent = "The middle, 1,000 Hz, is equally loud in all three."
-    + (room < -0.04 ? ` All play ${Math.abs(room).toFixed(1)} dB softer than the file, which leaves room for the boosts.` : "");
-}
-function makeRoom() {
-  const found = peaks.get(key());
-  if (!sound || !found) return;
-  const { peak, boostPeak, filePeak } = found; // the boost's is of a sound whose middle is as it was
-  const room = Math.min(chart.room({ peak, filePeak }), chart.room({ peak: 0, filePeak: boostPeak }));
-  sound.node.port.postMessage({ room });
-  level(room);
 }
 
 // ---- the workers
@@ -263,11 +209,12 @@ function work(task, answer) {
     else if (data.failed) broken(data.failed);
     else answer(data);
   };
-  worker.postMessage({ file, ...turned(), ...task });
+  worker.postMessage({ file, ...task });
   return worker;
 }
 function refuse(words) {
   leave();
+  demo.chosen(null);
   $("refused").textContent = words;
   $("refused").hidden = false;
 }
@@ -275,35 +222,32 @@ function broken(why) {
   console.error(why);
   refuse("Something went wrong that is not your file's fault. Load the page again.");
 }
-// For the highest samples, with the knobs as they are now.
-function look() {
-  const asked = key(), number = song;
-  looking?.terminate();
-  looking = work({ save: false }, (data) => {
-    if (data.form && !form) known(data.form, number);
-    if (data.peak === undefined) return;
-    peaks.set(asked, { peak: data.peak, boostPeak: data.boostPeak, filePeak: data.filePeak });
-    looking.terminate();
-    looking = null;
-    makeRoom();
-    start();
-  });
-}
-function known(found, number) {
+function known(found) {
   form = found;
   const channels = { 1: "mono", 2: "stereo" }[form.channels] ?? `${form.channels} channels, heard here as two`;
   $("form").textContent = `${clock(form.seconds)}, ${channels}, ${form.rate.toLocaleString("en")} Hz`;
-  const most = Math.floor(form.mostTreble * 10) / 10; // it depends on the rate
-  const before = knobs.treble.value;
-  if (Number(knobs.treble.max) !== most) knobs.treble.max = most;
-  knobs.treble.value = treble; // or as near to it as the slider goes
-  if (knobs.treble.value !== before) turn();
-  else label();
+  label();
   $("save-it").hidden = false;
   begin(form.rate);
 }
+// What the file is, and how far it is turned down.
+function look() {
+  looking = work({}, (data) => {
+    if (data.form) known(data.form);
+    if (!data.rooms) return;
+    ({ rooms } = data);
+    if (reaches(rooms, 1)) {
+      looking.terminate();
+      looking = null;
+    }
+    $("quieter").hidden = rooms[0] === 0;
+    $("softer").hidden = rooms.at(-1) === rooms[0]; // what the treble needs beyond that
+    sound?.node.port.postMessage(level());
+    start();
+  });
+}
 function save() {
-  const begun = performance.now(), now = voice(), found = peaks.get(key());
+  const begun = performance.now(), now = voice();
   const name = `${file.name.replace(/\.wave?$/i, "")}-${now === "boost" ? "simple-boost" : "contour"}.wav`;
   $("progress").value = 0;
   $("far").textContent = "";
@@ -311,7 +255,7 @@ function save() {
   $("working").hidden = false;
   $("save").hidden = true;
   $("stop").focus();
-  saving = work({ save: true, voice: now, peak: now === "boost" ? found?.boostPeak : found?.peak }, (data) => {
+  saving = work({ save: { ...turned(), voice: now }, ...level() }, (data) => {
     if (data.result) return finish(data, name);
     if (data.done === undefined) return;
     const left = (performance.now() - begun) / data.done * (1 - data.done) / 1000;
@@ -334,8 +278,8 @@ function finish(made, name) {
   result = URL.createObjectURL(made.result);
   const link = Object.assign(document.createElement("a"), { href: result, download: name, textContent: name });
   const [unit, one] = made.result.size < 1e6 ? ["KB", 1e3] : ["MB", 1e6];
-  $("saved").replaceChildren("Saved as ", link, `, ${(made.result.size / one).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}, ${form.bits} bits.`
-    + (made.turned < 0 ? ` All of it is turned down by ${(-made.turned).toFixed(1)} dB, or the loudest places would be cut off.` : ""));
+  $("saved").replaceChildren("Saved as ", link, `, ${(made.result.size / one).toLocaleString("en", { maximumFractionDigits: 1 })} ${unit}, ${form.bits} bits`
+    + (made.turned < 0 ? `, as loud as you hear it here: ${(-made.turned).toFixed(1)} dB below the file.` : "."));
   link.click();
 }
 
@@ -343,88 +287,51 @@ function finish(made, name) {
 
 function leave() {
   song += 1;
-  clearTimeout(waiting);
   looking?.terminate();
   looking = null;
   stop();
   silence();
   file = form = null;
-  demo = starts = false;
-  loading = "";
-  offer();
-  peaks = new Map();
-  for (const id of ["player", "silent", "save-it", "refused", "now"]) $(id).hidden = true;
-  for (const id of ["saved", "form", "level"]) $(id).textContent = "";
+  rooms = [];
+  starts = false;
+  for (const id of ["player", "silent", "save-it", "refused", "now", "softer"]) $(id).hidden = true;
+  $("quieter").hidden = false;
+  for (const id of ["saved", "form"]) $(id).textContent = "";
+}
+// `plays`: it is a demo song, whose button was pressed, and the credits say what it is.
+function take(chosen, plays) {
+  leave();
+  file = chosen;
+  starts = plays;
+  demo.chosen(file);
+  $("name").textContent = file.name;
+  $("now").hidden = plays;
+  look();
 }
 function choose(chosen) {
   if (!chosen) return;
   primed?.context.close();
   primed = null;
-  take(chosen);
-}
-// `by` is the button that was pressed for it, when it is a demo song.
-function take(chosen, by = "") {
-  leave();
-  file = chosen;
-  demo = starts = by !== "";
-  loading = by; // until its player is there
-  offer();
-  $("name").textContent = file.name;
-  $("now").hidden = demo; // the credits say what it is
-  look();
-}
-// The demo songs: a button for the picked one, which goes when that one has its player, and one for
-// the other song.
-function offer() {
-  const { activeElement } = document, there = !(demo && sound), own = file !== null && !demo;
-  const comes = "Loading the song\u2026";
-  $("demo").hidden = !there;
-  $("demo-says").textContent = loading === "demo" ? comes : "Play the demo song";
-  $("choose").textContent = own ? "or use another WAV file" : there ? "or use your own WAV file" : "Use your own WAV file";
-  for (const each of songs) each.hidden = own || each !== picked; // of the song that is offered or plays
-  $("other").hidden = own;
-  $("other").textContent = loading === "other" ? comes : `Play ${notPicked().dataset.title} instead`;
-  if (!there && activeElement === $("demo")) $("play").focus();
-}
-async function playDemo(by) {
-  if (loading) return;
-  const wanted = by === "other" ? notPicked() : picked, number = song;
-  const { song: address, rate, title } = wanted.dataset;
-  sound?.audio.pause(); // what is there stays until this one has come
-  starts = false;
-  $("refused").hidden = true;
-  loading = by;
-  offer();
-  prime(Number(rate));
-  try {
-    const chosen = await fetchSong(address, Number(rate), title);
-    if (number !== song) return; // another was chosen meanwhile
-    picked = wanted;
-    take(chosen, by);
-  } catch (error) {
-    if (number !== song) return;
-    console.error(error);
-    loading = "";
-    offer();
-    $("refused").textContent = "The demo song did not load. Press the button again, or use a WAV file of your own.";
-    $("refused").hidden = false;
-  }
+  take(chosen, false);
 }
 
 // ---- what a person does
 
+const demo = new Demo({
+  primes: prime,
+  pauses() {
+    starts = false;
+    sound?.audio.pause();
+  },
+  takes: (chosen) => take(chosen, true),
+});
 $("file").addEventListener("change", ({ target }) => {
   choose(target.files[0]);
   target.value = ""; // so that the same file can be chosen again
 });
 for (const knob of Object.values(knobs)) knob.addEventListener("input", turn);
+for (const [name, bass] of Object.entries(NAMED)) $(name).addEventListener("click", () => turnBass(bass));
 $("knobs").addEventListener("submit", (event) => event.preventDefault());
-knobs.treble.addEventListener("input", () => { treble = knobs.treble.value; });
-$("knobs").addEventListener("reset", () => setTimeout(() => { // after the browser has set them
-  treble = knobs.treble.defaultValue;
-  turn();
-}));
-for (const by of ["demo", "other"]) $(by).addEventListener("click", () => playDemo(by));
 $("play").addEventListener("click", () => {
   if (!sound) return;
   starts = false; // from here on it is the visitor who says
@@ -432,7 +339,6 @@ $("play").addEventListener("click", () => {
   else sound.audio.pause();
 });
 $("switch").addEventListener("change", speak);
-$("turn").addEventListener("input", () => turnBass($("turn").value));
 $("place").addEventListener("input", () => {
   if (!sound) return;
   sound.audio.currentTime = Number($("place").value);
@@ -465,12 +371,9 @@ function runsHere() {
   return modules && typeof WebAssembly === "object";
 }
 if (runsHere()) {
-  label();
-  offer();
-  Promise.all([Chart.load(), Travel.load(turnBass), Lift.load()]).then((made) => {
-    [chart, travel, lift] = made;
-    for (const id of ["tool", "travel", "lift-it"]) $(id).hidden = false;
-    label();
+  Promise.all([Chart.load(turnBass), Measured.load()]).then(([made]) => {
+    chart = made;
+    for (const id of ["tool", "evidence"]) $(id).hidden = false;
     speak(); // a browser may keep the switch as it was when the page is loaded again
   }, (error) => {
     console.error(error);

@@ -1,4 +1,3 @@
-#include "../../tests/audio-model/reference.hpp"
 #include "app.hpp"
 #include "config.hpp"
 #include <cmath>
@@ -66,44 +65,38 @@ TEST_CASE("contour-wav: config accepts repeated bands and rejects every ambiguou
   REQUIRE(plus);
   CHECK(plus->gain_db == 3 && plus->strength == .001 && plus->bands[0].db == 3);
 }
-TEST_CASE("contour-wav: knobs in decibels give the enhancer's filters and no second pair") {
-  const auto c = wav_app::parse("bass_db = -3.5\ntreble_db=2\nstrength=.5\n", {});
+TEST_CASE("contour-wav: the two knobs give Contour's filters, and each alone leaves the other") {
+  const auto c = wav_app::parse("bass = .8\ntreble=.25\nstrength=.5\n", {});
   REQUIRE(c);
-  REQUIRE(c->listener);
-  CHECK(c->listener->bass_db == -3.5 && c->listener->treble_db == 2 && c->strength == .5);
-  // One of the two alone leaves the other where the enhancer has it.
-  const auto alone = wav_app::parse("treble_db=1", {});
-  REQUIRE(alone && alone->listener);
-  CHECK(alone->listener->bass_db == vtr::contour::enhancer{}.bass_db);
-  CHECK(alone->listener->treble_db == 1);
-  const auto resistances = wav_app::parse("bass=.5", {});
-  REQUIRE(resistances);
-  CHECK(!resistances->listener);
-  for (auto s : {"bass_db=nan", "treble_db=inf", "bass_db=", "bass_db=1\nbass_db=1",
-                 "treble_db=1\ntreble_db=1", "bass_db=1\nbass=0", "treble=0\nbass_db=1",
-                 "treble=0\ntreble_db=1", "bass=0\ntreble_db=1"})
-    CHECK(!wav_app::parse(s, {}));
+  CHECK(c->knobs.bass == .8 && c->knobs.treble == .25 && c->strength == .5 && !c->room);
+  const auto alone = wav_app::parse("treble=1", {});
+  REQUIRE(alone);
+  CHECK(alone->knobs.bass == vtr::contour::enhancer{}.bass && alone->knobs.treble == 1);
 
   const vtr::wav::description format{vtr::wav::format::pcm_s16, 2, 48000};
-  std::array<vtr::signal_filter::section_coefficients, 4> made{};
+  std::array<vtr::signal_filter::section_coefficients, wav_app::own_sections> made{};
   REQUIRE(wav_app::prepare(format, *c, made));
-  const auto wanted = vtr::contour::filters_for(48000, *c->listener);
+  const auto wanted = vtr::contour::prepare(48000, {.8, .25});
   REQUIRE(wanted);
-  for (std::size_t i = 0; i < made.size(); ++i)
-    CHECK(made[i].b0 == (*wanted)[i].b0 && made[i].a1 == (*wanted)[i].a1 &&
-          made[i].a2 == (*wanted)[i].a2);
+  CHECK(made == *wanted);
   const auto slow = wav_app::prepare({vtr::wav::format::pcm_s16, 2, 9999}, *c, made);
   REQUIRE(!slow);
   CHECK(slow.error().code == wav_app::error::unsupported_rate);
 }
-TEST_CASE("contour-wav: hold is the enhancer's own band, and not beside another setting of it") {
-  const auto held = wav_app::parse("hold = on", {}), free = wav_app::parse("hold = off", {});
-  REQUIRE(held && free);
-  CHECK(held->dynamics == vtr::audio::config_of(vtr::contour::held_bass()));
-  CHECK(wav_app::dynamics_enabled(*held) && !wav_app::dynamics_enabled(*free));
-  CHECK(wav_app::parse("hold=off\ndynamics_amount=1", {}));
-  for (auto s : {"hold=yes", "hold=on\nhold=on", "hold=off\nbass=1", "hold=on\ndynamics_amount=1",
-                 "dynamics_floor_db=-90\nhold=on"})
+TEST_CASE("contour-wav: room turns down by what the loudest pitch goes up, and gain_db besides") {
+  const auto gain = [](std::string_view text) {
+    const auto c = wav_app::parse(text, {});
+    REQUIRE(c);
+    return 20 * std::log10(c->gain());
+  };
+  CHECK(std::fabs(gain("bass=1\nroom=on") + 14.9) < .05);
+  CHECK(std::fabs(gain("bass=.8\nroom=on\ngain_db=3") + 9.0) < .05);
+  CHECK(std::fabs(gain("bass=1\nroom=off\ngain_db=-2") + 2) < 1e-9);
+  CHECK(gain("bass=1") == 0);
+  // Without the effect nothing goes up, and with half of it half of the factor.
+  CHECK(gain("bass=1\nroom=on\nstrength=0") == 0);
+  CHECK(std::fabs(gain("bass=1\nroom=on\nstrength=.5") + 20 * std::log10((1 + 5.56) / 2)) < .05);
+  for (auto s : {"room=yes", "room=", "room=on\nroom=on"})
     CHECK(!wav_app::parse(s, {}));
 }
 TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled limits") {
@@ -131,7 +124,7 @@ TEST_CASE("contour-wav: dynamics config validates units duplicates and coupled l
         "dynamics_typo=1", "dynamics_amount=.5\ndynamics_amount=.7", "dynamics_engage_ms=+-3"})
     CHECK(!wav_app::parse(bad, {}));
   c->dynamics.frequency_hz = 30000;
-  std::array<vtr::signal_filter::section_coefficients, 4> co{};
+  std::array<vtr::signal_filter::section_coefficients, 3> co{};
   CHECK(!wav_app::prepare({vtr::wav::format::pcm_s16, 2, 48000}, *c, co));
 }
 TEST_CASE("contour-wav: selected dynamics requires storage while zero strength needs none") {
@@ -143,9 +136,9 @@ TEST_CASE("contour-wav: selected dynamics requires storage while zero strength n
   REQUIRE(h);
   wav_app::settings cfg;
   cfg.dynamics.amount = 1;
-  std::array<signal_filter::section_coefficients, 4> co{};
+  std::array<signal_filter::section_coefficients, 3> co{};
   REQUIRE(wav_app::prepare(h->info(), cfg, co));
-  std::array<signal_filter::section_state, 8> states{};
+  std::array<signal_filter::section_state, 6> states{};
   std::array<double, 2> scratch{};
   std::array<float, 512> samples{};
   std::array<std::byte, 4096> bytes{};
@@ -197,9 +190,9 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
   cfg.dynamics.amount = .8;
   cfg.dynamics.punch_preserve = .5;
   cfg.dynamics.curve = {-80, 3, 0, 3};
-  std::array<signal_filter::section_coefficients, 4> co{};
+  std::array<signal_filter::section_coefficients, 3> co{};
   REQUIRE(wav_app::prepare(header->info(), cfg, co));
-  std::array<signal_filter::section_state, 8> states{};
+  std::array<signal_filter::section_state, 6> states{};
   std::array<double, 2> scratch{};
   std::array<float, 512> samples{};
   std::array<std::byte, 4096> bytes{};
@@ -218,7 +211,7 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
   REQUIRE(
       audio_sample::decode(wav::format::float32, output.bytes.first(actual.size() * 4), actual));
   // Independent DF2 recurrence and long-double design/control arithmetic.
-  std::array<std::array<long double, 2>, 8> z{};
+  std::array<std::array<long double, 2>, 6> z{};
   std::array<std::array<long double, 2>, 2> bz{};
   const long double omega = 96000.L * std::tan(std::acos(-1.L) * cfg.dynamics.frequency_hz / 48000);
   const long double gamma = omega / static_cast<long double>(cfg.dynamics.q), k = 96000;
@@ -249,9 +242,9 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
     for (std::size_t c = 0; c < 2; ++c) {
       dry[c] = i < frames ? input[2 * i + c] : 0;
       v[c] = dry[c];
-      for (std::size_t s = 0; s < 4; ++s) {
+      for (std::size_t s = 0; s < 3; ++s) {
         const auto t = co[s];
-        v[c] = step(std::array<long double, 5>{t.b0, t.b1, t.b2, t.a1, t.a2}, z[c * 4 + s], v[c]);
+        v[c] = step(std::array<long double, 5>{t.b0, t.b1, t.b2, t.a1, t.a2}, z[c * 3 + s], v[c]);
       }
       b[c] = step(bc, bz[c], v[c]);
     }
@@ -283,29 +276,6 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
   }
   CHECK(groups[0].gain_db < -.1); // Ensures the dynamic branch was exercised.
 }
-TEST_CASE("contour-wav: bounded partial IO composition matches independent 80 digit oracle") {
-  for (const auto& fixture : zo_test_data::fixtures) {
-    using namespace vtr;
-    auto co = contour::prepare(fixture.rate);
-    REQUIRE(co);
-    std::array<signal_filter::section_state, 4> state{};
-    std::array<double, 1> scratch{};
-    audio_process::cascade processor;
-    REQUIRE(processor.bind(*co, 1, {state, scratch}));
-    // Fixture input is identical to the original contract-model input_at.
-    std::array<float, 128> input{}, actual{};
-    for (std::size_t i = 0; i < input.size(); ++i)
-      input[i] = static_cast<float>((static_cast<int>(i * 73 % 257) - 128) / 256.);
-    // Use actual fixture input formula below; oracle is intentionally shared data,
-    // not a runtime call into Python or a designer self-comparison.
-    for (std::size_t i = 0; i < input.size(); ++i)
-      input[i] =
-          i == 0 ? 1.f : static_cast<float>(static_cast<int>((i * 73 + 19) % 257) - 128) / 256.f;
-    REQUIRE(processor.process(input, actual).produced == 128);
-    for (std::size_t i = 0; i < input.size(); ++i)
-      CHECK(std::abs(actual[i] + fixture.expected[i]) < 2e-6);
-  }
-}
 TEST_CASE("contour-wav: PCM16 to float32 bypass partial IO and explicit tail") {
   using namespace vtr;
   std::array<float, 600> input{};
@@ -320,9 +290,9 @@ TEST_CASE("contour-wav: PCM16 to float32 bypass partial IO and explicit tail") {
   wav_app::settings cfg;
   cfg.strength = 0;
   cfg.tail_frames = 3;
-  std::array<signal_filter::section_coefficients, 4> co{};
+  std::array<signal_filter::section_coefficients, 3> co{};
   REQUIRE(wav_app::prepare(header->info(), cfg, co));
-  std::array<signal_filter::section_state, 8> states{};
+  std::array<signal_filter::section_state, 6> states{};
   std::array<double, 2> scratch{};
   std::array<float, 512> samples{};
   std::array<std::byte, 4096> bytes{};
@@ -365,13 +335,13 @@ TEST_CASE("contour-wav: caller storage and render failures are reported without 
   auto r = wav_app::inspect(source);
   REQUIRE(r);
   wav_app::settings cfg;
-  std::array<signal_filter::section_coefficients, 4> co{};
-  CHECK(!wav_app::prepare(r->info(), cfg, std::span(co).first(3)));
+  std::array<signal_filter::section_coefficients, 3> co{};
+  CHECK(!wav_app::prepare(r->info(), cfg, std::span(co).first(2)));
   REQUIRE(wav_app::prepare(r->info(), cfg, co));
   memory_sink sink;
   CHECK(wav_app::render(source, sink, *r, cfg, co, {}).error() == wav_app::error::storage);
   CHECK(sink.bytes.empty());
-  std::array<signal_filter::section_state, 4> state{};
+  std::array<signal_filter::section_state, 3> state{};
   std::array<double, 1> scratch{};
   std::array<float, 256> samples{};
   std::array<std::byte, 2048> bytes{};
@@ -391,17 +361,17 @@ TEST_CASE("contour-wav: every extra band is independently prepared beyond two kn
     bands[i] = {100 + 100 * static_cast<double>(i), .7, static_cast<double>(i) - 8};
   wav_app::settings cfg;
   cfg.bands = bands;
-  std::array<vtr::signal_filter::section_coefficients, 22> co{};
+  std::array<vtr::signal_filter::section_coefficients, 21> co{}; // one more than it takes
   co.back().b0 = 123;
   const vtr::wav::description format{vtr::wav::format::pcm_s16, 2, 48000};
-  CHECK(wav_app::prepare(format, cfg, std::span(co).first(20)).error() == wav_app::error::storage);
-  auto count = wav_app::prepare(format, cfg, std::span(co).first(21));
-  REQUIRE(count && *count == 21);
+  CHECK(wav_app::prepare(format, cfg, std::span(co).first(19)).error() == wav_app::error::storage);
+  auto count = wav_app::prepare(format, cfg, std::span(co).first(20));
+  REQUIRE(count && *count == 20);
   for (std::size_t i = 0; i < bands.size(); ++i) {
     const auto b = bands[i];
     auto expected = vtr::filter_design::peaking(48000, b.frequency, b.q, b.db);
     REQUIRE(expected);
-    const auto a = co[4 + i], e = *expected;
+    const auto a = co[wav_app::own_sections + i], e = *expected;
     const std::array actual{a.b0, a.b1, a.b2, a.a1, a.a2};
     const std::array reference{e.b0, e.b1, e.b2, e.a1, e.a2};
     // This tests band wiring; independent numerical accuracy lives in filter-design.

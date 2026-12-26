@@ -248,9 +248,10 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. Of the rest of 13d the PC has section 5's "Contour as strong as
-  the ZO": `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour. What else 13d holds stays free.
+  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
+  the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
+  and the website's page of Contour for corrections and the owner's later measurements. What
+  else 13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
@@ -276,6 +277,11 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
+- **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
+  `sync` and `core`, and `libraries/formats/json`: enumerations by name, a timer that
+  repeats, a started task with an owner, a value that was not sent comes back, a list of
+  errors that cannot miss one. Additions; a caller of yours changes only if it does not
+  compile otherwise (item 3).
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

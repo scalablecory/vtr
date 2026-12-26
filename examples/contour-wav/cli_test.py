@@ -159,6 +159,19 @@ with tempfile.TemporaryDirectory() as directory:
         raise AssertionError('missing data')
     assert max(abs(a-b) for a,b in zip(floats(changed),floats(baseline)))>1e-7
     output.unlink()
+    # The two files that come with the program: a tone at full scale stays inside it.
+    loud=[round(32767*math.sin(2*math.pi*40*(n//2)/48000)) for n in range(2*48000)]
+    with wave.open(str(source),'wb') as f:
+        f.setnchannels(2);f.setsampwidth(2);f.setframerate(48000)
+        f.writeframes(struct.pack('<'+'h'*len(loud),*loud))
+    for shipped in ('default.conf','bass-dynamics.conf'):
+        result=run(source,output,pathlib.Path(__file__).parent/shipped)
+        assert result.returncode==0,result.stderr
+        settled=floats(output.read_bytes())[48000:]
+        assert max(settled)<1.001,(shipped,max(settled))
+        assert shipped!='default.conf' or max(settled)>.99,max(settled)
+        output.unlink()
+    source.write_bytes(original)
     config.write_text('strength=0\noutput=pcm16\ndynamics_amount=1\n')
     result=run(source,output,config);assert result.returncode==0,result.stderr
     with wave.open(str(output),'rb') as f:

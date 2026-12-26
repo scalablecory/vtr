@@ -2784,6 +2784,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N97.** `commit_checks.py` compiles the mutants of new and changed entries: two that
+  did not build were committed. And `no_shell_edits.py` refuses inline Python that writes
+  outside a checkout, or under `build/`, although its message says that it does not. (From
+  the self-reviews of Contour's page and library, 2026-12-26.)
 - [ ] **N96.** `usage.py setup` counts the lines of each example before its first useful one,
   `usage.py openings` prints each guide's first paragraphs with its grade, and `decisions.py
   items NNNN ITEM` prints an item's whole text. (From the self-review of decision 0261,

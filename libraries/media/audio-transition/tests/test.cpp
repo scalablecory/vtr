@@ -168,7 +168,7 @@ TEST_CASE("transition: excited Contour banks match independently advanced double
     REQUIRE(a_plan && b_plan);
     using bank = ap::basic_cascade<ap::no_stage, double>;
     bank a, b, ar, br;
-    std::array<ap::section_state, 8> sa{}, sb{}, sar{}, sbr{};
+    std::array<ap::section_state, 6> sa{}, sb{}, sar{}, sbr{};
     std::array<double, 2> wa{}, wb{}, war{}, wbr{}, source{}, target{}, refa{}, refb{};
     REQUIRE(a.bind(*a_plan, 2, {sa, wa}));
     REQUIRE(b.bind(*b_plan, 2, {sb, wb}));

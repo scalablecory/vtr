@@ -24,20 +24,18 @@ multiple audio data chunks are rejected. Unknown metadata is skipped and not
 copied. Declared chunk sizes, payload truncation, padding, trailer chunks and
 extra bytes beyond RIFF are checked.
 
-The implementation applies the derived loaded-input/feedback/output-coupling
-transfer from the SmartVektor patent study, using its explicitly hypothetical
-component values. It compensates the ideal circuit's global inversion before
-dry/wet mixing. This is an executable reference model; its curves and texture
-are not calibrated to an original ZO. No noise, saturation or denormal flushing
-is added.
+What it does to the sound is [`contour`](../../libraries/media/contour/README.md): much
+more deep bass, voices as they were, and treble if you ask for it. It adds no noise,
+saturation or limiter.
 
 The small UTF-8/ASCII config uses `key = value`, `#` comments and decimal numbers:
 
 ```ini
-strength = 0.8
-bass = 0.3
-treble = 0.1
-gain_db = -6
+bass = 0.8
+treble = 0.3
+room = on
+strength = 1
+gain_db = 0
 output = float32
 clipping = reject
 tail_frames = 0
@@ -45,70 +43,66 @@ band = 80, 0.7, 3
 band = 3000, 1.0, -2
 ```
 
-`strength`, `bass`, `treble` accept continuous [0,1]. The default bass/treble
-values in [default.conf](default.conf) match the research's nominal 10 kOhm
-settings; 0/1 map to 100/100000-ohm rheostats. `strength=0` bypasses the complete
-wet cascade; `strength=1` selects it. Each repeated `band` is an additional
-peaking EQ specified as frequency Hz, Q and dB; frequency must be below Nyquist,
-Q positive, gain within ±120 dB. There is no fixed band count: caller storage and
-the app's 64 KiB text limit bound it. Duplicate scalar keys, unknown keys and
-invalid/nonfinite numbers fail, rather than being silently ignored.
+`bass` and `treble` are the two knobs of the library, from 0 to 1. A `bass` of 0.6 is
+yellow, 0.8 orange and 1 red; 0 adds nothing. A `treble` of 1 is as strong as a `bass` of
+1. `room = on` turns the music down by as much as the loudest pitch goes up, which is
+8.6 dB for yellow, 12 for orange, 14.9 for red and 14.9 for a treble of 1, so that loud
+music does not crackle; `off`, as without the key, leaves that to you.
+[default.conf](default.conf) is yellow with room. `strength` mixes the sound as it came
+with the one of Contour: 0 is the sound as it came, bit for bit, and 1 is Contour alone.
+Each repeated `band` is an additional peaking EQ specified as frequency Hz, Q and dB;
+frequency must be below Nyquist, Q positive, gain within ±120 dB. There is no fixed band
+count: caller storage and the app's 64 KiB text limit bound it. Duplicate scalar keys,
+unknown keys and invalid/nonfinite numbers fail, rather than being silently ignored.
 
-Instead of `bass` and `treble`, the knobs of the library's `enhancer` can be given:
-
-```ini
-bass_db = 5
-treble_db = 4
-hold = on
-```
-
-`bass_db` and `treble_db` are decibels at 60 Hz and at 16 kHz against 1 kHz, which stays
-as loud as it was; a knob beyond its range stands at its end. `hold`, `on` or `off`, holds
-a loud bass back. They refuse to stand beside `bass`, `treble` or, for `hold = on`, a
-`dynamics_` key, since that would be two settings of one thing.
-
-`gain_db` follows the blend and accepts -120..60 dB. Output formats: `pcm8`,
-`pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating output preserves
-finite values above full scale. Integer output rejects overrange samples unless
-`clipping=hard` explicitly selects hard clipping. Integer quantization is nearest,
-ties away from zero, with no dither. Float32 processing reduces PCM32/float64
-precision as expected. Downstream playback can still clip float values above one;
-choose gain/headroom deliberately. No automatic limiter hides numerical faults.
+`gain_db` follows the blend, adds to what `room` does, and accepts -120..60 dB. Output
+formats: `pcm8`, `pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating
+output preserves finite values above full scale. Integer output rejects overrange samples
+unless `clipping=hard` explicitly selects hard clipping. Integer quantization is nearest,
+ties away from zero, with no dither. Float32 processing reduces PCM32/float64 precision as
+expected. Downstream playback can still clip float values above one; choose gain/headroom
+deliberately. No automatic limiter hides numerical faults.
 
 `tail_frames` explicitly appends zero input (default zero preserves duration).
 The app preflights the RIFF output byte count. Runtime work uses 256-frame blocks:
-4+band-count coefficients, channel-count × section-count binary64 states,
+3+band-count coefficients, channel-count × section-count binary64 states,
 channel-count double scratch, 256 × channel-count float32 samples and
 256 × channel-count × 8 byte workspace. All allocation failures are checked before
 opening output. All library calls remain allocation-free.
 
-The memory-source/sink simulated twin (`contour_wav_sim`) runs the same
-`app.hpp` composition under partial reads/writes and failures. The CLI integration
-test decodes PCM and float output independently in Python, checks bypass/DSP,
-config errors, truncation and input/output alias preservation. Native reference
-tests use committed 80-digit fixtures; fuzz targets cover WAV, sample decoding
-and config parsing. Exact validation results and open performance measurements
-are tracked in the owning [plan](../../plan/adhoc/smartvektor-patents.md).
+The memory-source/sink simulated twin (`contour_wav_sim`) runs the same `app.hpp`
+composition under partial reads/writes and failures. The CLI integration test decodes PCM
+and float output independently in Python, checks bypass/DSP, the two shipped config files
+on a loud deep tone, config errors, truncation and input/output alias preservation. The
+curves themselves are tested in the library, against a reference of 100 digits; fuzz
+targets cover WAV, sample decoding and config parsing. Exact validation results and open
+performance measurements are tracked in the owning
+[plan](../../plan/adhoc/smartvektor-patents.md).
 
 ## In a web page
 
 `page/` is the same program for a browser, built on the preset `wasm`; the website's page
 of Contour uses it. The file never leaves the browser.
 
-- `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, turns the sound
-  down as little as it must to fit, and has a sentence for each file that it cannot take.
-  It writes the ordinary boost of the player, too, which the command does not have.
-  `page/worker.js` runs it beside the page and reads the file piece by piece.
+- `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, and has a sentence
+  for each file that it cannot take. It finds how high the samples get with the bass knob
+  at its end, for Contour and for the ordinary boost. Player and saved file are turned
+  down by that, so with one treble every setting is equally loud at 1 kHz; a setting that
+  needs more room after all gets it in the file. `page/worker.js` runs it beside the page
+  and reads the file piece by piece. It asks for that level at five places of the treble,
+  first without any, and `page/level.js` has what lies between them: a song is not quieter
+  for a treble that is not turned up. The visitor writes the ordinary boost of the player,
+  too, which the command does not have.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
-  with Contour, and with an ordinary boost as strong (`page/ordinary.hpp`: a peak at 60 Hz
-  and a shelf), all equally loud at 1 kHz. `page/player.js` runs it in the browser's
-  audio thread. It measures how long a block takes there and does no more at once than
-  fits in a third of the time: on a slow computer a turned knob is heard later, and
-  nothing crackles. When not even the least work fits, it says so, and the song goes on as
-  it is.
+  with Contour, and with an ordinary boost that is as strong at 60 Hz
+  (`page/ordinary.hpp`: a peak that stands there, and Contour's own treble), all equally
+  loud at 1 kHz. `page/player.js` runs it in the browser's audio thread. It measures how
+  long a block takes there and does no more at once than fits in a third of the time: on a
+  slow computer a turned knob is heard later, and nothing crackles. When not even the
+  least work fits, it says so, and the song goes on as it is.
 
-The result with Contour is the command's, byte for byte, with `strength`, `bass_db`,
-`treble_db`, `hold`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
+The result with Contour is the command's, byte for byte, with `bass`, `treble`,
+the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
 `contour_wav_same_as_page` compares the two. `contour_page_visitor_test` and
 `contour_page_live_test` test the two headers on a computer, `contour_page_test` and
 `contour_live_page_test` the scripts in a browser. `contour_page_fuzz` gives the visitor
@@ -159,7 +153,7 @@ do not cancel in detection. The library separately supports explicit link groups
 
 Tau is time to reach 1-1/e of a step, not a hold or full-settling time. A full-scale
 sine is -3.0103 dBFS in this power-level convention. Threshold depends on the
-post-EQ signal; the example is not a preferred/calibrated voicing. Global strength
+post-EQ signal, so the example is only a place to start from. Global strength
 zero uses the original dry path and needs no dynamics workspace.
 
 The selected application path queries C band states, one five-double group state,

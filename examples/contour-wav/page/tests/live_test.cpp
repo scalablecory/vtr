@@ -1,5 +1,5 @@
 // The page's player: what it gives is the chain's sound, the middle stays where it was, nothing is
-// cut off, and the switch and the knobs make no click. And the chart against real tones.
+// cut off, and the switch and the knobs make no click. And the curves against real tones.
 #include "../live.hpp"
 #include "memory_file.hpp"
 #include <cmath>
@@ -12,6 +12,8 @@
 #include <vtr/testing/testing.hpp>
 
 namespace {
+using vtr::contour::orange;
+using vtr::contour::red;
 using wav_app::curve;
 using wav_app::knobs;
 using wav_app::live;
@@ -20,9 +22,7 @@ constexpr std::size_t block = live::block;
 
 double db(double factor) { return 20 * std::log10(factor); }
 double factor(double decibels) { return std::pow(10, decibels / 20); }
-constexpr knobs set_to(double strength, double bass, double treble, bool hold = false) {
-  return {.strength = strength, .enhancer = {.bass_db = bass, .treble_db = treble, .hold = hold}};
-}
+constexpr knobs set_to(double bass, double treble) { return {.bass = bass, .treble = treble}; }
 
 // A player and the memory that it needs.
 class owned {
@@ -96,109 +96,147 @@ double height(const channels& sound, double rate, double hz, std::size_t blocks)
   }
   return 2 * std::sqrt(a * a + b * b) / all;
 }
+// A WAV file of one channel, and the visitor who chose it.
+class chosen {
+public:
+  chosen(const std::vector<float>& sound, unsigned rate, vtr::audio_sample::format kind) {
+    std::array<std::byte, 80> header{};
+    const auto head = vtr::wav::write_header({kind, 1, rate}, sound.size(), header);
+    REQUIRE(head);
+    file_.assign(header.begin(), header.begin() + static_cast<std::ptrdiff_t>(*head));
+    if (kind == vtr::audio_sample::format::float32) {
+      const auto bytes = std::as_bytes(std::span(sound));
+      file_.insert(file_.end(), bytes.begin(), bytes.end());
+    } else {
+      REQUIRE(kind == vtr::audio_sample::format::pcm_s16);
+      for (const float sample : sound) {
+        const auto bits = static_cast<std::int16_t>(sample * 32768);
+        file_.push_back(static_cast<std::byte>(bits & 255));
+        file_.push_back(static_cast<std::byte>(bits >> 8 & 255));
+      }
+    }
+    page_ = std::make_unique<page>(wav_app::memory_file{file_, &reads_});
+    REQUIRE(page_->open(file_.size()));
+  }
+  auto* operator->() { return page_.get(); }
+
+private:
+  using page = wav_app::visitor<wav_app::memory_file>;
+  std::vector<std::byte> file_;
+  std::size_t reads_ = 0;
+  std::unique_ptr<page> page_;
+};
 constexpr double rates[]{10000, 11025, 22050, 32000, 44100, 48000, 88200, 96000, 192000};
-constexpr double strengths[]{0, 0.1, 0.25, 0.5, 0.75, 0.9, 1};
 } // namespace
 
 TEST_CASE("curve: the middle stays as loud as it was, wherever the knobs are") {
-  double most = 0, least = 9, off = 0;
+  double off = 0;
   for (const double rate : rates)
-    for (const double strength : strengths)
-      for (double bass = -12; bass <= 6; bass += 1.5)
-        for (double treble = 0; treble <= 7.5; treble += 1.5) {
-          const auto shape = curve::of(rate, set_to(strength, bass, treble));
-          REQUIRE(shape);
-          most = std::max(most, shape->level());
-          least = std::min(least, shape->level());
-          for (const double held : {0.0, -3.0, -6.0})
-            off = std::max(off, std::fabs(shape->db(1000, held)));
-        }
-  std::printf("the middle is off by %.3f dB at most; without the level by %.2f to %.2f dB\n", off,
-              -db(most), -db(least));
-  CHECK(off < 0.1);
-  CHECK(least > 0.999); // what is missing in the middle is never too much
+    for (double bass = 0; bass <= 1; bass += 0.125)
+      for (double treble = 0; treble <= 1; treble += 0.25) {
+        const auto shape = curve::of(rate, set_to(bass, treble));
+        REQUIRE(shape);
+        off = std::max({off, std::fabs(shape->db(1000)), std::fabs(shape->plain().db(1000))});
+      }
+  std::printf("the middle is off by %.2g dB at most\n", off);
+  CHECK(off < 1e-6);
 }
 
 TEST_CASE("live: a tone of 1000 Hz is as loud with Contour as without, in the sound itself") {
   double off = 0;
   for (const double rate : rates)
-    for (const double strength : {0.3, 0.5, 1.0})
-      for (const auto& [bass, treble] : {std::pair{5.0, 4.0}, {-11.7, 0.5}, {5.5, 7.2}})
-        for (const bool hold : {false, true}) {
-          const knobs how = set_to(strength, bass, treble, hold);
-          const std::size_t blocks = static_cast<std::size_t>(rate / block);
-          auto sound = tone(rate, blocks, 1000, 0.05);
-          const auto loud_bass = tone(rate, blocks, 60, 0.4); // so that `hold` has work
-          for (std::size_t i = 0; i < sound[0].size(); ++i)
-            sound[0][i] += loud_bass[0][i];
-          auto with = player_of(rate, 1, how), without = player_of(rate, 1, how);
-          REQUIRE(with && without);
-          without->hear(voice::original);
-          const auto heard = play(*with, sound), as_it_is = play(*without, sound);
-          CHECK_EQ(hold, with->held_db() < -2);
-          auto boost = player_of(rate, 1, how);
-          REQUIRE(boost);
-          boost->hear(voice::boost);
-          for (const auto& one : {heard, play(*boost, sound)})
-            off = std::max(off, std::fabs(db(height(one, rate, 1000, blocks / 2) /
-                                             height(as_it_is, rate, 1000, blocks / 2))));
-        }
-  std::printf("in the sound it is off by %.3f dB at most\n", off);
-  CHECK(off < 0.1);
+    for (const auto& how : {set_to(0.8, 0), set_to(0.1, 1), set_to(1, 0.5)}) {
+      const std::size_t blocks = static_cast<std::size_t>(rate / block);
+      auto sound = tone(rate, blocks, 1000, 0.05);
+      const auto bass = tone(rate, blocks, 60, 0.1);
+      for (std::size_t i = 0; i < sound[0].size(); ++i)
+        sound[0][i] += bass[0][i];
+      const auto heard = [&](voice which) {
+        auto player = player_of(rate, 1, how);
+        REQUIRE(player);
+        player->hear(which);
+        return height(play(*player, sound), rate, 1000, blocks / 2);
+      };
+      const double as_it_is = heard(voice::original);
+      for (const voice which : {voice::contour, voice::boost})
+        off = std::max(off, std::fabs(db(heard(which) / as_it_is)));
+    }
+  std::printf("in the sound it is off by %.4f dB at most\n", off);
+  CHECK(off < 0.01);
 }
 
-TEST_CASE("curve: it says what the player does to a tone, held back or not") {
+TEST_CASE("curve: it says what the player does to a tone") {
   for (const double rate : {44100.0, 192000.0})
-    for (const double strength : {0.4, 1.0})
-      for (const double hz : {40.0, 60.0, 250.0, 3000.0, 15000.0})
-        for (const double loud : {0.01, 0.4}) {
-          const knobs how = set_to(strength, 5, 4, true);
-          auto player = player_of(rate, 1, how);
-          const auto shape = curve::of(rate, how);
-          REQUIRE(player && shape);
-          const std::size_t blocks = static_cast<std::size_t>(rate / block);
-          const auto heard = play(*player, tone(rate, blocks, hz, loud));
-          const double got = db(height(heard, rate, hz, blocks / 3) / loud);
-          CHECK_EQ(player->room_db(), 0.0);
-          CHECK(std::fabs(got - shape->db(hz, player->held_db())) < 0.05);
-        }
+    for (const auto& how : {set_to(0.3, 1), set_to(0.8, 0.4)})
+      for (const double hz : {25.0, 60.0, 250.0, 3000.0, 15000.0}) {
+        auto player = player_of(rate, 1, how);
+        const auto shape = curve::of(rate, how);
+        REQUIRE(player && shape);
+        const std::size_t second = static_cast<std::size_t>(rate / block);
+        const auto heard = play(*player, tone(rate, 2 * second, hz, 0.1));
+        CHECK_EQ(player->room_db(), 0.0);
+        CHECK(std::fabs(db(height(heard, rate, hz, second) / 0.1) - shape->db(hz)) < 0.02);
+      }
 }
 
-TEST_CASE("curve: the top slides deeper as the bass knob goes up, and none is there far down") {
-  double last = 300;
-  for (double bass = 0; bass <= 5.5; bass += 0.5) {
-    const auto shape = curve::of(48000, set_to(1, bass, 4));
+TEST_CASE("curve: the top slides deeper and grows with the bass knob, and at 0 there is none") {
+  double last = 300, most = 0;
+  for (double bass = 0.05; bass < 1.01; bass += 0.05) {
+    const auto shape = curve::of(48000, set_to(bass, 0));
     REQUIRE(shape);
     const auto top = shape->top_hz();
     REQUIRE(top);
-    CHECK(*top < last - 1);
-    for (const double beside : {0.99, 1.01, 0.9, 1.1, 0.4, 2.5})
-      CHECK(shape->db(*top * beside, 0) < shape->db(*top, 0));
+    CHECK(*top < last - 0.5);
+    CHECK(shape->db(*top) > most + 0.4);
+    for (const double beside : {0.99, 1.01, 0.9, 1.1, 0.5, 2.5})
+      CHECK(shape->db(*top * beside) < shape->db(*top));
     last = *top;
-    if (bass == 0)
-      CHECK(*top > 112 && *top < 116);
+    most = shape->db(*top);
   }
-  CHECK(last > 42 && last < 44);
-  for (const knobs& how :
-       {set_to(1, -5, 4), set_to(1, -11.7, 0.5), set_to(0, 5, 4), set_to(0.005, 5, 4)})
+  CHECK(last > 22.5 && last < 23.5);
+  CHECK(most > 14.8 && most < 15);
+  for (const knobs& how : {set_to(0, 0), set_to(0, 1), set_to(0.003, 0)})
     CHECK(!curve::of(48000, how)->top_hz());
 }
 
-TEST_CASE("boost: as strong as Contour at 60 Hz and in the treble, and its top stands still") {
-  double off = 0;
+TEST_CASE("curve: the treble's top is where nothing in the treble is louder") {
+  for (const double rate : rates) {
+    CHECK(!curve::of(rate, orange)->treble_top_hz());
+    double last = 0;
+    for (const double treble : {0.1, 0.5, 1.0}) {
+      const auto shape = curve::of(rate, set_to(0, treble));
+      const auto top = shape->treble_top_hz();
+      REQUIRE(top);
+      const double high = std::min(20000.0, 0.49 * rate);
+      CHECK(*top > 2000 && *top <= high);
+      for (double hz = 2000; hz <= high; hz *= 1.01)
+        CHECK(shape->db(hz) < shape->db(*top) + 0.05);
+      CHECK(shape->db(*top) > last);
+      last = shape->db(*top);
+      // The bass has next to no part in it, and the simple boost has the same one.
+      const auto with_bass = curve::of(rate, set_to(0.8, treble));
+      CHECK(std::fabs(with_bass->plain().db(*top) - with_bass->db(*top)) < 0.5);
+    }
+  }
+}
+
+TEST_CASE("boost: as strong as Contour at 60 Hz, with its treble, and its top stands still") {
+  double off = 0, treble_off = 0;
   for (const double rate : rates)
-    for (const double strength : {0.0, 0.4, 1.0})
-      for (const auto& [bass, treble] : {std::pair{5.0, 4.0}, {-11.7, 0.5}, {5.5, 7.2}}) {
-        const auto shape = curve::of(rate, set_to(strength, bass, treble));
-        REQUIRE(shape);
-        const auto boost = shape->plain();
-        for (const double hz : {60.0, 1000.0, vtr::contour::treble_hz(rate)})
-          off = std::max(off, std::fabs(boost.db(hz) - shape->db(hz, 0)));
-      }
-  std::printf("the boost is off by %.2g dB at most\n", off);
-  CHECK(off < 1e-3);
-  for (const double bass : {1.0, 3.0, 5.0}) {
-    const auto boost = curve::of(48000, set_to(1, bass, 4))->plain();
+    for (const auto& how : {set_to(0, 1), set_to(0.1, 0), set_to(0.8, 0), set_to(1, 1)}) {
+      const auto shape = curve::of(rate, how), treble = curve::of(rate, set_to(0, how.treble));
+      REQUIRE(shape && treble);
+      const auto boost = shape->plain();
+      off = std::max(off, std::fabs(boost.db(60) - shape->db(60)));
+      // Above the bass it is the treble alone, and as much of the peak's skirt as is at 1000 Hz.
+      for (double hz = 3000; hz < 0.45 * rate; hz *= 1.3)
+        treble_off = std::max(treble_off, std::fabs(boost.db(hz) - treble->db(hz)));
+    }
+  std::printf("the boost is off by %.2g dB at most, its treble by %.2f\n", off, treble_off);
+  CHECK(off < 1e-6);
+  CHECK(treble_off < 0.2);
+  for (const double bass : {0.2, 0.6, 1.0}) {
+    const auto boost = curve::of(48000, set_to(bass, 0))->plain();
     CHECK(boost.db(57) < boost.db(60) && boost.db(63) < boost.db(60));
   }
 }
@@ -206,75 +244,51 @@ TEST_CASE("boost: as strong as Contour at 60 Hz and in the treble, and its top s
 TEST_CASE("live: the boost is what its curve says, and the knobs turn it too") {
   for (const double rate : {44100.0, 192000.0})
     for (const double hz : {30.0, 60.0, 250.0, 15000.0}) {
-      auto player = player_of(rate, 1, set_to(1, 5, 4, true)); // `hold` is not its own
+      auto player = player_of(rate, 1, set_to(0.8, 0));
       REQUIRE(player);
       const auto second = static_cast<std::size_t>(rate / block);
       player->hear(voice::boost);
-      const auto heard = play(*player, tone(rate, 2 * second, hz, 0.4), [&](std::size_t n) {
+      const auto heard = play(*player, tone(rate, 2 * second, hz, 0.1), [&](std::size_t n) {
         if (n == second)
-          CHECK(player->set(set_to(0.8, -3, 2, true)));
+          CHECK(player->set(set_to(0.3, 1)));
       });
       CHECK_EQ(player->room_db(), 0.0);
       const channels early{
           {heard[0].begin(), heard[0].begin() + static_cast<std::ptrdiff_t>(second * block)}};
-      for (const auto& [sound, how] :
-           {std::pair{early, set_to(1, 5, 4)}, {heard, set_to(0.8, -3, 2)}})
-        CHECK(std::fabs(db(height(sound, rate, hz, second / 2) / 0.4) -
+      for (const auto& [sound, how] : {std::pair{early, set_to(0.8, 0)}, {heard, set_to(0.3, 1)}})
+        CHECK(std::fabs(db(height(sound, rate, hz, second / 2) / 0.1) -
                         curve::of(rate, how)->plain().db(hz)) < 0.05);
     }
 }
 
-TEST_CASE("curve: how far a steady bass is held is what the player holds it") {
-  double off = 0;
-  for (const double strength : {0.4, 1.0})
-    for (const double bass : {-4.0, 2.0, 5.0})
-      for (const double loud : {-45.0, -32.0, -28.0, -24.0, -20.0, -6.0}) {
-        const knobs how = set_to(strength, bass, 4, true);
-        auto player = player_of(48000, 1, how);
-        REQUIRE(player);
-        (void)play(*player, tone(48000, 750, 60, factor(loud)));
-        off = std::max(off, std::fabs(curve::of(48000, how)->held_at(loud) - player->held_db()));
-        CHECK(std::fabs(player->bass_db() - loud) < 0.3);
-      }
-  std::printf("what is held is off by %.2f dB at most\n", off);
-  CHECK(off < 0.15);
-  const auto shape = curve::of(48000, set_to(1, 5, 4, true));
-  CHECK_EQ(shape->held_at(-60), 0.0);
-  CHECK(std::fabs(shape->db(60, shape->held_at(0)) + 1) < 0.05); // 5 dB, less the most
-}
-
 TEST_CASE("live: the sound is the chain's, to the bit, and a little later") {
-  const knobs how = set_to(1, 5, 4, true);
-  const auto sound = song(48000, 2, 400, 0.25);
+  const knobs how = set_to(0.8, 0.5);
+  const auto sound = song(48000, 2, 400, 0.2);
   auto player = player_of(48000, 2, how);
   REQUIRE(player);
   const auto heard = play(*player, sound);
   CHECK_EQ(player->room_db(), 0.0);
-  CHECK(player->held_db() < -0.5);
 
-  vtr::audio::chain chain{vtr::audio::stereo(48000), how.enhancer};
+  vtr::audio::chain chain{vtr::audio::stereo(48000), how};
   std::vector<float> whole;
   for (std::size_t i = 0; i < sound[0].size(); ++i)
     whole.insert(whole.end(), {sound[0][i], sound[1][i]});
   chain.process(whole);
-  const double level = curve::of(48000, how)->level();
   const std::size_t late = player->delay() * block;
   bool same = true;
   for (std::size_t i = late; i < sound[0].size(); ++i)
-    for (std::size_t c = 0; c < 2; ++c) {
-      const double was = static_cast<double>(sound[c][i - late]);
-      const double is = static_cast<double>(whole[2 * (i - late) + c]) * level;
-      same = same && heard[c][i] == static_cast<float>(was + 1.0 * (is - was));
-    }
+    for (std::size_t c = 0; c < 2; ++c)
+      same = same && heard[c][i] == whole[2 * (i - late) + c];
   CHECK(same);
 }
 
 TEST_CASE("live: without Contour it is the song itself, to the bit") {
-  const auto sound = song(44100, 2, 100, 0.25);
-  auto player = player_of(44100, 2, set_to(1, 5, 4));
+  const auto sound = song(44100, 2, 100, 0.2);
+  auto player = player_of(44100, 2, orange);
   REQUIRE(player);
   player->hear(voice::original);
   const auto heard = play(*player, sound);
+  CHECK_EQ(player->room_db(), 0.0);
   const std::size_t late = player->delay() * block, begun = late + 1000; // after 20 ms
   bool same = true;
   for (std::size_t i = begun; i < sound[0].size(); ++i)
@@ -287,7 +301,7 @@ TEST_CASE("live: nothing is cut off, whatever is turned while it plays") {
     auto sound = song(rate, 2, 3000, 1.36); // up to full scale
     for (std::size_t i = 1000 * block; i < 1001 * block; ++i)
       sound[0][i] *= 3; // a file of other numbers may go beyond
-    auto player = player_of(rate, 2, set_to(0, 0, 0.5));
+    auto player = player_of(rate, 2, set_to(0, 0));
     REQUIRE(player);
     std::uint32_t seed = 7;
     const auto any = [&](double low, double high) {
@@ -298,8 +312,8 @@ TEST_CASE("live: nothing is cut off, whatever is turned while it plays") {
     const auto heard = play(*player, sound, [&](std::size_t n) {
       lowest = std::min(lowest, player->room_db());
       if (n % 50 == 0) {
-        const double strength = any(0, 1), bass = any(-12, 6), treble = any(0, 7);
-        CHECK(player->set(set_to(strength, bass, treble, any(0, 1) > 0.5)));
+        const double bass = any(0, 1), treble = any(0, 1);
+        CHECK(player->set(set_to(bass, treble)));
       }
       if (n % 70 == 0)
         player->hear(static_cast<voice>(any(0, 2.99)));
@@ -317,9 +331,8 @@ TEST_CASE("live: nothing is cut off, whatever is turned while it plays") {
 
 TEST_CASE("live: the switch does not change how far the sound is turned down") {
   const auto sound = song(44100, 1, 1500, 1.36);
-  const knobs how = set_to(1, 5, 4);
-  auto stays = player_of(44100, 1, how), turns = player_of(44100, 1, how),
-       never = player_of(44100, 1, how);
+  auto stays = player_of(44100, 1, orange), turns = player_of(44100, 1, orange),
+       never = player_of(44100, 1, orange);
   REQUIRE(stays && turns && never);
   never->hear(voice::original);
   (void)play(*stays, sound);
@@ -337,12 +350,18 @@ TEST_CASE("live: the switch does not change how far the sound is turned down") {
 }
 
 TEST_CASE("live: the boost has no part in the level until it is chosen, and then keeps it") {
-  // A bass that grows so slowly that `hold` keeps it below full scale all the time.
-  auto grows = tone(48000, 1125, 60, 0.7);
+  // Just above 60 Hz the boost is the stronger one: a tone that fits with Contour alone. It
+  // grows slowly, so that no beginning rings.
+  constexpr double hz = 65;
+  const auto shape = curve::of(48000, red);
+  const double contour = shape->db(hz), boost = shape->plain().db(hz);
+  REQUIRE(boost > contour + 0.2);
+  const double high = factor(-(contour + boost) / 2);
+  auto grows = tone(48000, 1125, hz, high);
   for (std::size_t i = 0; i < grows[0].size(); ++i)
     grows[0][i] *= static_cast<float>(i) / static_cast<float>(grows[0].size());
-  const auto stays = tone(48000, 375, 60, 0.7);
-  auto player = player_of(48000, 1, set_to(1, 5, 4, true));
+  const auto stays = tone(48000, 375, hz, high);
+  auto player = player_of(48000, 1, red);
   REQUIRE(player);
   player->hear(voice::contour);
   (void)play(*player, grows);
@@ -350,64 +369,75 @@ TEST_CASE("live: the boost has no part in the level until it is chosen, and then
   player->hear(voice::boost);
   CHECK(highest(play(*player, stays)) <= 1);
   const double room = player->room_db();
-  CHECK(room < -1.8 && room > -2.1); // 0.7 and 5 dB are 1.9 dB too much
+  CHECK(room < -(boost - contour) / 4);
   player->hear(voice::contour);
   (void)play(*player, stays);
   CHECK_EQ(player->room_db(), room); // so the two can be compared at one level
 }
 
-TEST_CASE("live: the room that the whole song needs is all it takes") {
-  const auto sound = song(48000, 1, 1500, 1.36);
-  const vtr::wav::description like{vtr::audio_sample::format::pcm_s16, 1, 48000};
-  std::array<std::byte, 80> header{};
-  const auto head = vtr::wav::write_header(like, sound[0].size(), header);
-  REQUIRE(head);
-  std::vector<std::byte> file(header.begin(), header.begin() + static_cast<std::ptrdiff_t>(*head));
-  channels rounded = sound;
-  for (float& sample : rounded[0]) {
-    const auto bits = static_cast<std::int16_t>(std::lround(static_cast<double>(sample) * 32767));
-    file.push_back(static_cast<std::byte>(bits & 255));
-    file.push_back(static_cast<std::byte>(bits >> 8 & 255));
-    sample = static_cast<float>(bits) / 32768;
-  }
-  int boost_needs_more = 0;
-  for (const knobs& how : {set_to(1, 5, 4), set_to(0.5, 5.5, 6), set_to(1, 5, 4, true),
-                           set_to(1, -11.7, 0.5), set_to(0, 5, 4)}) {
-    std::size_t reads = 0;
-    const auto page = std::make_unique<wav_app::visitor<wav_app::memory_file>>(
-        wav_app::memory_file{file, &reads});
-    REQUIRE(page->open(file.size()) && page->measure(how));
+TEST_CASE("live: the room that the whole song needs is all it takes, for each knob and voice") {
+  auto sound = song(48000, 1, 1500, 1.1); // nearly up to full scale, which 16 bits end at
+  chosen file(sound[0], 48000, vtr::audio_sample::format::pcm_s16);
+  for (float& sample : sound[0]) // as the file has them
+    sample = static_cast<float>(static_cast<std::int16_t>(sample * 32768)) / 32768;
+  // How far a player goes down that is told `begin`; from the first sample on, as nothing was
+  // heard yet.
+  const auto ends = [&](double begin, const knobs& how) {
     auto player = player_of(48000, 1, how);
     REQUIRE(player);
-    const double room = curve::of(48000, how)->room_for(page->file_peak(), page->peak());
-    player->make_room(room);
-    // Nothing was heard yet, so the level is there from the first sample on.
-    const auto heard = play(*player, rounded);
-    CHECK(std::fabs(player->room_db() - room) < 0.001); // it was enough
-    if (how.strength == 0)
-      CHECK(std::fabs(db(highest(heard) / highest(rounded)) - room) < 0.001);
-    const double peak = std::max(page->peak() * curve::of(48000, how)->level(), 1.0);
-    CHECK(room == 0 ? peak <= 1 : peak * factor(room + 0.1) > 0.9999); // and no more than needed
-    CHECK(highest(heard) <= 1);
-    // With room for the boost too, the switch never changes the level.
-    REQUIRE(page->measure(how, voice::boost));
-    const double both = std::min(room, curve::of(48000, how)->room_for(page->peak(), 0));
-    boost_needs_more += both < room;
-    auto flips = player_of(48000, 1, how);
-    REQUIRE(flips);
-    flips->make_room(both);
-    (void)play(*flips, rounded, [&](std::size_t n) {
+    player->make_room(begin);
+    player->hear(voice::boost); // it has a part in the level from here on
+    const auto heard = play(*player, sound, [&](std::size_t n) {
       if (n % 100 == 50)
-        flips->hear(static_cast<voice>(n / 100 % 3));
+        player->hear(static_cast<voice>(n / 100 % 3));
     });
-    CHECK(std::fabs(flips->room_db() - both) < 0.001);
+    CHECK(highest(heard) <= 1);
+    return player->room_db();
+  };
+  for (const double treble : {0.0, 0.5, 1.0}) {
+    REQUIRE(file->measure_loudest(treble));
+    const double room = file->turned_db();
+    CHECK(room < -5);
+    for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
+      CHECK(std::fabs(ends(room, set_to(bass, treble)) - room) < 0.001);
+    // And no more than that is needed: just over a tenth less is too little.
+    CHECK(ends(room + 0.11, set_to(1, treble)) < room + 0.105);
   }
-  CHECK(boost_needs_more > 0); // or it would have been enough to know Contour's
+}
+
+TEST_CASE("live: a treble turned up and down again leaves the song as loud as it was") {
+  // As the page tells it: the room of the new treble in the same moment as the knobs.
+  auto sound = song(48000, 1, 3000, 0.8);
+  const auto cymbals = tone(48000, 3000, 12000, 0.4);
+  std::ranges::transform(sound[0], cymbals[0], sound[0].begin(), std::plus{});
+  chosen file(sound[0], 48000, vtr::audio_sample::format::float32);
+  const auto room_of = [&](double treble) {
+    REQUIRE(file->measure_loudest(treble));
+    return file->turned_db();
+  };
+  const double low = room_of(0), high = room_of(1);
+  REQUIRE(high < low - 0.5);
+  for (const double back : {600.0, 1006.0}) { // the second while the first turn is still under way
+    auto player = player_of(48000, 1, set_to(1, 0));
+    REQUIRE(player);
+    player->make_room(low);
+    const auto heard = play(*player, sound, [&](std::size_t n) {
+      if (n == 1000 || static_cast<double>(n) == 1000 + back) {
+        const double treble = n == 1000 ? 1 : 0;
+        REQUIRE(player->set(set_to(1, treble)));
+        player->make_room(treble == 1 ? high : low);
+      }
+      if (n == 1500 && back == 600)
+        CHECK(std::fabs(player->room_db() - high) < 0.001);
+    });
+    CHECK(highest(heard) <= 1);
+    CHECK(std::fabs(player->room_db() - low) < 0.001);
+  }
 }
 
 TEST_CASE("live: a flip of the switch changes nothing at 1000 Hz, not even for a moment") {
   const auto sound = tone(48000, 1800, 1000, 0.3);
-  auto player = player_of(48000, 1, set_to(1, 5, 4));
+  auto player = player_of(48000, 1, set_to(0.8, 1));
   REQUIRE(player);
   const auto heard = play(*player, sound, [&](std::size_t n) { // each to each other, both ways
     constexpr voice next[]{voice::boost, voice::contour,  voice::original, voice::contour,
@@ -424,16 +454,16 @@ TEST_CASE("live: a flip of the switch changes nothing at 1000 Hz, not even for a
     least = std::min(least, now);
   }
   std::printf("1000 Hz moves by %.3f dB while the switch is flipped\n", db(most / least));
-  CHECK(db(most / least) < 0.01);
+  CHECK(db(most / least) < 0.04);
   CHECK(std::fabs(db(most / 0.3)) < 0.01);
 }
 
 TEST_CASE("live: the level comes up again slowly, and only when it is told to") {
-  auto player = player_of(48000, 1, set_to(1, 5, 4));
+  auto player = player_of(48000, 1, set_to(0.3, 0));
   REQUIRE(player);
   (void)play(*player, song(48000, 1, 200, 1.36));
   const double down = player->room_db();
-  REQUIRE(down < -1);
+  REQUIRE(down < -1 && down > -9);                // it has two seconds for them, at 6 dB each
   const auto quiet = tone(48000, 750, 1000, 0.1); // two seconds
   const auto stays = play(*player, quiet);
   CHECK_EQ(player->room_db(), down);
@@ -455,18 +485,17 @@ TEST_CASE("live: the switch and the knobs make no click") {
                                       3.0 * sound[i - 2] - sound[i - 3]));
     return most;
   };
-  const auto sound = tone(48000, 1500, 100, 0.3);
-  const knobs first = set_to(1, 5, 4);
-  auto still = player_of(48000, 1, first), turned = player_of(48000, 1, first);
+  const auto sound = tone(48000, 1500, 100, 0.2);
+  auto still = player_of(48000, 1, orange), turned = player_of(48000, 1, orange);
   REQUIRE(still && turned);
   const double calm = roughness(play(*still, sound)[0]);
   const auto heard = play(*turned, sound, [&](std::size_t n) {
     if (n % 100 == 50)
       turned->hear(static_cast<voice>(n / 100 % 3));
     if (n % 130 == 65)
-      CHECK(turned->set(set_to(static_cast<double>(n % 3) / 2, n % 260 > 130 ? -8 : 5,
-                               static_cast<double>(n % 5) + 1, n % 2 != 0)));
+      CHECK(turned->set(set_to(n % 260 > 130 ? 0 : 1, static_cast<double>(n % 5) / 4)));
   });
+  CHECK_EQ(turned->room_db(), 0.0);
   std::printf("roughness %.2g still, %.2g while it is turned\n", calm, roughness(heard[0]));
   // A switch without the fade is a jump of a tenth and more; the bends where a fade begins and
   // ends are a thousandth of that.
@@ -476,46 +505,45 @@ TEST_CASE("live: the switch and the knobs make no click") {
 TEST_CASE("live: a turned knob is heard within a tenth of a second") {
   double off = 0;
   for (const double rate : rates)
-    for (const bool hold : {false, true})
-      for (const auto& [from, to] : {std::pair{set_to(1, 5, 4), set_to(1, -11, 0.5, hold)},
-                                     {set_to(1, -11, 1, true), set_to(0.6, 5.5, 4, hold)}}) {
-        const auto second = static_cast<std::size_t>(rate / block);
-        auto sound = tone(rate, 3 * second, 60, 0.3);
-        const auto high = tone(rate, 3 * second, 3000, 0.1);
-        for (std::size_t i = 0; i < sound[0].size(); ++i)
-          sound[0][i] += high[0][i];
-        auto turned = player_of(rate, 1, from), always = player_of(rate, 1, to);
-        REQUIRE(turned && always);
-        const auto heard = play(*turned, sound, [&](std::size_t n) {
-          if (n == 2 * second)
-            CHECK(turned->set(to));
-        });
-        const auto wanted = play(*always, sound);
-        CHECK_EQ(turned->room_db(), 0.0);
-        // From there on it is the sound of a player that always had these knobs.
-        const std::size_t late = 2 * second * block + static_cast<std::size_t>(rate / 10);
-        for (std::size_t i = late; i < sound[0].size(); ++i)
-          off = std::max(off, std::fabs(static_cast<double>(heard[0][i] - wanted[0][i])));
-      }
+    for (const auto& [from, to] :
+         {std::pair{orange, set_to(0.1, 1)}, {set_to(0, 1), red}, {red, set_to(0, 0)}}) {
+      const auto second = static_cast<std::size_t>(rate / block);
+      auto sound = tone(rate, 3 * second, 60, 0.1);
+      const auto deep = tone(rate, 3 * second, 23, 0.05), high = tone(rate, 3 * second, 3000, 0.1);
+      for (std::size_t i = 0; i < sound[0].size(); ++i)
+        sound[0][i] += deep[0][i] + high[0][i];
+      auto turned = player_of(rate, 1, from), always = player_of(rate, 1, to);
+      REQUIRE(turned && always);
+      const auto heard = play(*turned, sound, [&](std::size_t n) {
+        if (n == 2 * second)
+          CHECK(turned->set(to));
+      });
+      const auto wanted = play(*always, sound);
+      CHECK_EQ(turned->room_db(), 0.0);
+      // From there on it is the sound of a player that always had these knobs.
+      const std::size_t late = 2 * second * block + static_cast<std::size_t>(rate / 10);
+      for (std::size_t i = late; i < sound[0].size(); ++i)
+        off = std::max(off, std::fabs(static_cast<double>(heard[0][i] - wanted[0][i])));
+    }
   std::printf("a tenth of a second later it is off by %.2g\n", off);
   CHECK(off < 1e-3);
 }
 
 TEST_CASE("live: a slow machine does no more at once than it is told, and hears a knob later") {
-  const auto sound = tone(48000, 1500, 60, 0.3);
-  auto always = player_of(48000, 1, set_to(1, -6, 4));
+  const auto sound = tone(48000, 1500, 60, 0.2);
+  auto always = player_of(48000, 1, set_to(0.1, 0));
   REQUIRE(always);
   const auto wanted = play(*always, sound);
   // 0.6 s are 227 blocks: with 2 at once, while each played one adds one, they take as long.
   for (const auto& [most, settled_after] :
        {std::pair{std::size_t{0}, std::size_t{245}}, {2, 245}, {4, 95}, {SIZE_MAX, 38}}) {
-    auto player = player_of(48000, 1, set_to(1, 5, 4));
+    auto player = player_of(48000, 1, orange);
     REQUIRE(player);
     std::vector<float> heard = sound[0];
     std::size_t dearest = 0, all = 0;
     for (std::size_t n = 0; n < heard.size() / block; ++n) {
       if (n == 500)
-        CHECK(player->set(set_to(1, -6, 4)));
+        CHECK(player->set(set_to(0.1, 0)));
       const std::array<live::sound, 1> one{std::span(heard).subspan(n * block, block)};
       const std::size_t did = player->process(one, most);
       CHECK(n < 500 ? did == 1 : did >= 1);
@@ -532,73 +560,63 @@ TEST_CASE("live: a slow machine does no more at once than it is told, and hears 
 }
 
 TEST_CASE("live: while a knob goes on turning the sound follows it") {
-  // Sixty turns in a second, from +5 to -7 dB, as a dragged slider sends them.
-  const auto sound = tone(48000, 1125, 60, 0.2);
-  auto player = player_of(48000, 1, set_to(1, 5, 4));
+  // Sixty turns in a second, from red to 0.2, as a dragged slider sends them.
+  const auto sound = tone(48000, 1125, 60, 0.1);
+  auto player = player_of(48000, 1, red);
   REQUIRE(player);
   constexpr std::size_t begins = 375, turns = 60, apart = 6;
   const auto knob = [](std::size_t n) {
-    return 5 - 12.0 * static_cast<double>(n - begins) / (turns * apart);
+    return set_to(1 - 0.8 * static_cast<double>(n - begins) / (turns * apart), 0);
   };
   const auto heard = play(*player, sound, [&](std::size_t n) {
     if (n > begins && n <= begins + turns * apart && (n - begins) % apart == 0)
-      CHECK(player->set(set_to(1, knob(n), 4)));
+      CHECK(player->set(knob(n)));
   });
   const auto level = [&](std::size_t upto) { // in the last four waves before that block
     const auto end = heard[0].begin() + static_cast<std::ptrdiff_t>(upto * block);
-    return db(height({{heard[0].begin(), end}}, 48000, 60, 25) / 0.2);
+    return db(height({{heard[0].begin(), end}}, 48000, 60, 25) / 0.1);
   };
-  CHECK(std::fabs(level(begins) - 5) < 0.1);
+  const auto asked = [&](std::size_t n) { return curve::of(48000, knob(n))->db(60); };
+  CHECK(std::fabs(level(begins) - asked(begins)) < 0.1);
   // The knob is a little ahead of the sound, a quarter of a second or 3 dB at most.
   for (std::size_t n = begins + 100; n <= begins + turns * apart; n += 20)
-    CHECK(level(n) > knob(n) && level(n) < knob(n) + 3);
-  CHECK(std::fabs(level(begins + turns * apart + 75) + 7) <
-        0.1); // and it stops where the knob does
+    CHECK(level(n) > asked(n) && level(n) < asked(n) + 3);
+  const std::size_t ends = begins + turns * apart; // and it stops where the knob does
+  CHECK(std::fabs(level(ends + 75) - asked(ends)) < 0.1);
 }
 
-TEST_CASE("live: what is heard is what is saved, but for the level") {
-  // 24 bits, so that the file's own steps do not count.
-  for (const auto& [how, which] : {std::pair{set_to(1, 5, 4), voice::contour},
-                                   {set_to(1, 5, 4, true), voice::contour},
-                                   {set_to(0.4, -6, 6, true), voice::contour},
-                                   {set_to(1, 5, 4), voice::boost},
-                                   {set_to(0.4, -6, 6, true), voice::boost}}) {
-    const auto sound = song(44100, 1, 1200, 0.5);
-    const vtr::wav::description like{vtr::audio_sample::format::float32, 1, 44100};
-    std::array<std::byte, 80> header{};
-    const auto head = vtr::wav::write_header(like, sound[0].size(), header);
-    REQUIRE(head);
-    std::vector<std::byte> file(header.begin(),
-                                header.begin() + static_cast<std::ptrdiff_t>(*head));
-    const auto bytes = std::as_bytes(std::span(sound[0]));
-    file.insert(file.end(), bytes.begin(), bytes.end());
-    std::size_t reads = 0;
-    const auto page = std::make_unique<wav_app::visitor<wav_app::memory_file>>(
-        wav_app::memory_file{file, &reads});
-    wav_app::memory_result out;
-    REQUIRE(page->open(file.size()) && page->measure(how, which) && page->apply(how, out, which));
-    CHECK_EQ(page->turned_db(), 0.0);
-    CHECK(std::fabs(page->file_peak() - highest(sound)) < 1e-9);
-    auto player = player_of(44100, 1, how);
-    REQUIRE(player);
-    player->hear(which);
-    (void)play(*player, channels(1, std::vector<float>(20 * block))); // while the switch glides
-    const auto heard = play(*player, sound);
-    // The boost is saved as loud as it is heard, and Contour before its middle is put back.
-    const double level = which == voice::boost ? 1 : curve::of(44100, how)->level();
-    CHECK(std::fabs(page->peak() - highest(heard) / level) < 1e-5);
-    const std::size_t late = player->delay() * block, from = out.bytes.size() - 3 * sound[0].size();
-    double most = 0;
-    for (std::size_t i = late; i < sound[0].size(); ++i) {
-      const std::byte* at = &out.bytes[from + 3 * (i - late)];
-      const auto part = [&](int n) { return static_cast<std::uint32_t>(at[n]); };
-      const auto bits = static_cast<std::int32_t>(part(0) << 8 | part(1) << 16 | part(2) << 24);
-      const double saved = bits / 2147483648.0;
-      most = std::max(most, std::fabs(static_cast<double>(heard[0][i]) - level * saved));
+TEST_CASE("live: what is heard is what is saved, as loud") {
+  for (const double high : {0.1, 0.9})
+    for (const auto& [how, which] : {std::pair{orange, voice::contour},
+                                     {set_to(0.2, 1), voice::contour},
+                                     {orange, voice::boost},
+                                     {set_to(0.2, 1), voice::boost}}) {
+      const auto sound = song(44100, 1, 1200, high);
+      chosen file(sound[0], 44100, vtr::audio_sample::format::float32); // saved in 24 bits
+      wav_app::memory_result out;
+      REQUIRE(file->measure_loudest(how.treble));
+      const double room = file->turned_db();
+      CHECK_EQ(room < 0, high > 0.5);
+      REQUIRE(file->save(how, out, which));
+      CHECK_EQ(file->turned_db(), room);
+      auto player = player_of(44100, 1, how);
+      REQUIRE(player);
+      player->hear(which);
+      player->make_room(room);
+      (void)play(*player, channels(1, std::vector<float>(20 * block))); // while the switch glides
+      const auto heard = play(*player, sound);
+      const std::size_t late = player->delay() * block,
+                        from = out.bytes.size() - 3 * sound[0].size();
+      double most = 0;
+      for (std::size_t i = late; i < sound[0].size(); ++i) {
+        const std::byte* at = &out.bytes[from + 3 * (i - late)];
+        const auto part = [&](int n) { return static_cast<std::uint32_t>(at[n]); };
+        const auto bits = static_cast<std::int32_t>(part(0) << 8 | part(1) << 16 | part(2) << 24);
+        most = std::max(most, std::fabs(static_cast<double>(heard[0][i]) - bits / 2147483648.0));
+      }
+      std::printf("heard and saved differ by %.1f dB of full scale at most\n", db(most));
+      CHECK(most < 3e-7); // a step of 24 bits is 1.2e-7
     }
-    std::printf("heard and saved differ by %.1f dB of full scale at most\n", db(most));
-    CHECK(most < 3e-7); // a step of 24 bits is 1.2e-7
-  }
 }
 
 TEST_CASE("live: the browser's audio thread gives the same samples") {
@@ -612,11 +630,11 @@ TEST_CASE("live: the browser's audio thread gives the same samples") {
     std::uint32_t crc;
     voice which = voice::contour;
   };
-  for (const made& one : {made{44100, 2, set_to(1, 5, 4), 0.25, 0x63387fef},
-                          made{96000, 1, set_to(0.35, -4, 2.5, true), 0.5, 0xb6f0e04e},
-                          made{48000, 2, set_to(1, 5, 4, true), 1.36, 0xa3e20e28},
-                          made{48000, 2, set_to(1, 5, 4), 0.25, 0x79378fe8, voice::boost},
-                          made{48000, 2, set_to(1, 5, 4), 0.25, 0xcbe5a913, voice::original}}) {
+  for (const made& one : {made{44100, 2, set_to(0.8, 0), 0.25, 0x583b7d4e},
+                          made{96000, 1, set_to(0.35, 1), 0.5, 0x20643440},
+                          made{48000, 2, set_to(1, 0.4), 1.36, 0x007f4fde},
+                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0xe118feee, voice::boost},
+                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0x473eaf81, voice::original}}) {
     auto player = player_of(one.rate, one.count, one.how);
     REQUIRE(player);
     player->hear(one.which);
@@ -634,15 +652,14 @@ TEST_CASE("live: what cannot be played is refused, and a knob that is no number 
   CHECK(!player_of(48000, 3, {}));
   CHECK(!player_of(48000, 0, {}));
   const double nan = std::nan("");
-  CHECK(!player_of(48000, 1, set_to(1, nan, 4)));
-  CHECK(!player_of(48000, 1, set_to(nan, 5, 4)));
+  CHECK(!player_of(48000, 1, set_to(nan, 0)));
+  CHECK(!player_of(48000, 1, set_to(0.8, nan)));
   auto player = player_of(48000, 1, {});
   REQUIRE(player);
-  CHECK(!player->set(set_to(1, 5, nan)));
-  CHECK(!player->set(set_to(1, nan, 4)));
-  CHECK(!player->set(set_to(nan, 5, 4)));
-  auto sound = tone(48000, 100, 100, 0.2);
+  CHECK(!player->set(set_to(0.8, nan)));
+  CHECK(!player->set(set_to(nan, 0)));
+  auto sound = tone(48000, 100, 100, 0.1);
   sound[0][500] = static_cast<float>(nan);
   sound[0][501] = static_cast<float>(HUGE_VAL);
-  CHECK(highest(play(*player, sound)) < 0.6); // both are silence
+  CHECK(highest(play(*player, sound)) < 0.4); // both are silence
 }

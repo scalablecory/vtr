@@ -11,6 +11,7 @@
 #include <cstring>
 #include <span>
 #include <vector>
+#include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
 #include <vtr/contour/enhancer.hpp>
 
@@ -35,8 +36,8 @@ struct input {
     return std::bit_cast<double>(bits);
   }
   vtr::contour::enhancer enhancer() noexcept {
-    const double bass = number(24) - 14, treble = number(12) - 1;
-    return {.bass_db = bass, .treble_db = treble, .hold = byte() % 2 == 1};
+    const double bass = number(1.2) - 0.1, treble = number(1.2) - 0.1;
+    return {.bass = bass, .treble = treble};
   }
   audio::held_band band() noexcept {
     const double at = number(24000), narrow = number(20), threshold = -number(120);
