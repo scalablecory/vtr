@@ -329,8 +329,8 @@ many requests to one https server it is slow, as each one shakes hands.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "which has [three things to know]" breaks 4: on Windows a few good sites are refused.
-  Wanted: Windows may fetch their authority, beside the loop.
+- "On Windows, https to a site whose authority Windows would have to fetch." breaks 4: a
+  few good sites are refused there. Wanted: Windows may fetch it, beside the loop.
 - "Keeping an https connection for the next request." breaks 3: each request over https
   makes a connection and a handshake. Wanted: it is kept, as a plain one is.
 - "Bodies that are sent in pieces." breaks 4: what a POST sends has to lie in memory

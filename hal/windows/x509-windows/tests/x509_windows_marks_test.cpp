@@ -44,6 +44,7 @@ const octets servers = made_list::of(0x30, 10, 6, 8, 0x2b, 6, 1, 5, 5, 7, 3, 1);
 const octets clients = made_list::of(0x30, 10, 6, 8, 0x2b, 6, 1, 5, 5, 7, 3, 2);
 const octets clients_and_servers =
     made_list::of(0x30, 20, 6, 8, 0x2b, 6, 1, 5, 5, 7, 3, 2, 6, 8, 0x2b, 6, 1, 5, 5, 7, 3, 1);
+const octets no_use = made_list::of(0x30, 0);
 const octets any_use = made_list::of(0x30, 6, 6, 4, 0x55, 0x1d, 0x25, 0);
 // Limits of names, encoded: only what ends in .org, and only what ends in .com.
 const octets only_org = made_list::of(0x30, 9, 0xa0, 7, 0x30, 5, 0x82, 3, 'o', 'r', 'g');
@@ -100,6 +101,25 @@ TEST_CASE("x509-windows marks: each counts here as it does for Windows, or more 
        {{until, filetime(issued - 1)}, {until_uses, octets(4)}},
        false,
        false},
+      {"until a second before, an empty list of purposes",
+       {{until, filetime(issued - 1)}, {until_uses, no_use}},
+       false,
+       false},
+      {"until the second of issue, an empty list of purposes",
+       {{until, filetime(issued)}, {until_uses, no_use}},
+       true,
+       true},
+      {"until a second before, purposes of no byte",
+       {{until, filetime(issued - 1)}, {until_uses, {}}},
+       false,
+       false},
+      {"ended, an empty list of purposes",
+       {{ended, filetime(issued - 1'000'000)}, {ended_uses, no_use}},
+       false,
+       false},
+      {"for no purpose, by an empty list", {{CERT_ENHKEY_USAGE_PROP_ID, no_use}}, false, false},
+      {"for clients", {{CERT_ENHKEY_USAGE_PROP_ID, clients}}, false, false},
+      {"for clients and servers", {{CERT_ENHKEY_USAGE_PROP_ID, clients_and_servers}}, true, true},
       {"no date, for servers", {{until, {}}, {until_uses, servers}}, true, true},
       {"ended long ago", {{ended, filetime(issued - 1'000'000)}}, false, false},
       {"ends in 2030", {{ended, filetime(1'893'456'000)}}, false, false},

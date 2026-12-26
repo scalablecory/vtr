@@ -266,6 +266,8 @@ passed over, or named in the error); BER, high tag numbers, version 2 certificat
   each way to be damaged or of an unknown kind; paths with a distrusted certificate at
   each place; authorities with a date, at its second and one after; `check_leaf`.
   `x509_distrust_fuzz` reads any bytes as a list.
+- `x509_distrust_refused_*`: somebody's own list that knows whom its system distrusts, and
+  would lose that in a `trusted_view`, does not compile.
 - `x509_parse_fuzz`, `x509_path_fuzz`, seeded with real certificates and chains.
 - `x509_der_writer_test`: every element type, the length forms at each boundary (127,
   128, 255, 256, 65535, 65536), UTCTime and GeneralizedTime around 1950, 2050 and

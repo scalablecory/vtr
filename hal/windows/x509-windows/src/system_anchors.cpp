@@ -72,7 +72,7 @@ der::seconds issued_until(::PCCERT_CONTEXT cert) {
   const std::vector<std::byte> date = mark_of(cert, CERT_NOT_BEFORE_FILETIME_PROP_ID);
   if (date.empty())
     return whenever;
-  // The purposes that the date is for; it is for all when they are missing or cannot be read.
+  // The purposes that the date is for; it is for all when none is named or they cannot be read.
   // Windows does not take the purpose that stands for all as one of them.
   const std::vector<std::byte> encoded = mark_of(cert, CERT_NOT_BEFORE_ENHKEY_USAGE_PROP_ID);
   ::DWORD size = 0;
@@ -85,7 +85,7 @@ der::seconds issued_until(::PCCERT_CONTEXT cert) {
     std::vector<std::uint64_t> room(size / 8 + 1); // aligned for the pointers in it
     if (decode(room.data())) {
       const auto& uses = *reinterpret_cast<const ::CERT_ENHKEY_USAGE*>(room.data());
-      bool of_servers = false;
+      bool of_servers = uses.cUsageIdentifier == 0;
       for (::DWORD i = 0; i < uses.cUsageIdentifier; ++i)
         of_servers = of_servers ||
                      std::string_view(uses.rgpszUsageIdentifier[i]) == szOID_PKIX_KP_SERVER_AUTH;

@@ -203,6 +203,9 @@ TEST_CASE(
   CHECK(der::equal(list.encoded()[1], der_of("root_v1")));
   const trusted_view view(list);
   CHECK_EQ(subjects(view.certificates()), "root root_v1 ");
+  CHECK_EQ(subjects(view.dated()), "root_rsa root384 root_ed25519 ");
+  REQUIRE(view.dates().size() == 3);
+  CHECK_EQ(view.dates()[1], leaf.not_before - 1);
   const auto counting = [&](der::seconds issued) {
     certificate server;
     server.not_before = issued;

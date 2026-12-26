@@ -67,21 +67,34 @@ public:
   trusted_view(std::span<const certificate> authorities, std::span<const der::seconds> issued_until,
                const system_trust* system) noexcept
       : authorities_(authorities), until_(issued_until), system_(system) {}
+  // A type of your own that has `distrusts` or `system` needs a `trusted()` too, or it does not
+  // compile: its certificates alone would forget whom the system distrusts.
   template <class List>
     requires requires(const List& list) {
       { list.certificates() } -> std::same_as<std::span<const certificate>>;
     }
   trusted_view(const List& list) noexcept {
-    if constexpr (requires { trusted_view(list.trusted()); })
+    if constexpr (requires { list.trusted(); }) {
       *this = list.trusted();
-    else
+    } else {
+      static_assert(
+          !requires(List& own, const certificate& cert) { own.distrusts(cert); } &&
+              !requires(List& own) { own.system(); },
+          "this list knows whom its system distrusts, which would be lost here: give "
+          "it a trusted() that returns a trusted_view");
       authorities_ = list.certificates();
+    }
   }
 
   // Those that are trusted whatever a certificate's date is.
   [[nodiscard]] std::span<const certificate> certificates() const noexcept {
     return authorities_.first(authorities_.size() - until_.size());
   }
+  // The others, and in the same order until when a certificate must have been issued for each.
+  [[nodiscard]] std::span<const certificate> dated() const noexcept {
+    return authorities_.last(until_.size());
+  }
+  [[nodiscard]] std::span<const der::seconds> dates() const noexcept { return until_; }
   // Those that are trusted for this certificate of a server: only its own date of issue counts,
   // not that of one between it and the authority.
   [[nodiscard]] std::span<const certificate>

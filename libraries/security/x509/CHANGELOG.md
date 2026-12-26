@@ -15,7 +15,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - New: an authority in a `certificate_list` can have a date, `add(der, issued_until)`, and
   then counts only for servers' certificates that were issued until then. `certificates()`
   and `encoded()` show those without one, `size()` counts all, and `trusted()` is the
-  whole list as a `trusted_view`, whose `certificates_for(server)` chooses.
+  whole list as a `trusted_view`, whose `certificates_for(server)` chooses, and whose
+  `dated()` and `dates()` show the rest. Somebody's own list type with `system()` or
+  `distrusts()` needs a `trusted()`, or it does not compile.
 - New: `check_leaf` (`path.hpp`), the checks of the server's own certificate alone:
   whether another authority could change a refusal.
 - `distrusted` is the error also when a chain over a distrusted certificate leads to

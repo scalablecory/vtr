@@ -83,6 +83,7 @@ in, a record out, 4 KiB for small writes and 16 KiB for messages of the handshak
 - Servers, client certificates, TLS 1.2, resuming a session.
 - Trusting one exact certificate: a device's own, which no authority signed, is refused
   also when it is in the list.
+- An authority that Windows would have to fetch. Nobody asks Microsoft.
 
 ## Verification
 

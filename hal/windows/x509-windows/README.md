@@ -40,11 +40,12 @@ Footprint gate: none (a Windows program has no symbol table to check; decision 0
   `distrusted`, a store and the lists; `windows_trust`, what the list keeps of both; for
   the tests too.
 - `src/system_anchors.cpp`: all of it, over CryptoAPI (`crypt32`) and the registry.
-- `tests/x509_windows_compare.cpp`: a program to run by hand. It says of each root of this
-  Windows whether it is in the list and what Windows says of it, and fails when the two
-  differ. It changes nothing: Windows is asked about copies in memory.
+- `tests/x509_windows_compare.cpp`: a program to run by hand. It copies the marks of each
+  root of this Windows to a root of the tests, asks Windows about two servers under that
+  one, issued in 2025 and in 2027, and fails when the list decides otherwise. What the
+  marks cannot show it counts apart. It changes nothing: the copies lie in memory.
 
-## What Windows writes beside a root
+### What Windows writes beside a root
 
 Some roots carry marks, which no document explains in full. So chains of our own were
 tried (2026-12-26, Windows 11), each in an engine that trusted one root in memory and was
@@ -53,14 +54,14 @@ asked for a server:
 | beside the root | Windows | the list |
 |---|---|---|
 | nothing | trusts | has it |
-| a date (`CERT_NOT_BEFORE_FILETIME_PROP_ID`), for servers or without a purpose | trusts a server's certificate that was issued in that second or before; the date of one between it and the root does not matter | the same |
+| a date (`CERT_NOT_BEFORE_FILETIME_PROP_ID`), for servers, without purposes or with an empty list of them | trusts a server's certificate that was issued in that second or before; the date of one between it and the root does not matter | the same |
 | the same, for other purposes only, or for the one that stands for all | trusts | has it |
 | the same, with purposes that cannot be read | heeds the date | the same |
 | an end (`CERT_DISALLOWED_FILETIME_PROP_ID`), whatever its date, its purposes and the server's date | refuses at once, also before the end | leaves it out |
 | a date or an end of 0 bytes | trusts | has it |
 | an end of another size than a date | trusts | leaves it out |
 | names (`CERT_ROOT_PROGRAM_NAME_CONSTRAINTS_PROP_ID`) | trusts for those names | leaves it out, and `tls::connect` asks Windows |
-| the same root twice, one of them marked | goes by the first in the store | goes by the strictest |
+| the same root twice, one of them marked | goes by the first in the store | goes by the strictest; `tls::connect` then asks Windows, whose word is the last |
 
 Another certificate with the same name and key as a marked root is a root of its own, for
 Windows and here: when it is in the store without the mark, servers of the marked one are

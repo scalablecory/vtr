@@ -85,6 +85,7 @@ piece of a body unless told. `examples/web_client_cost.cpp` counts the allocatio
 - HTTP/2, proxies, cookies, compressed answers, the headers of a body in several parts.
 - Bodies that are sent in pieces.
 - Keeping an https connection for the next request.
+- On Windows, https to a site whose authority Windows would have to fetch.
 
 ## Verification
 

@@ -1,6 +1,7 @@
 // Before an update service goes to a customer's PC: whom does this Windows trust for servers,
 // and is the authority that signed our update server among them?
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -25,11 +26,27 @@ int main(int argc, char** argv) try {
     std::fprintf(stderr, "%s: %s\n", argv[1], x509::describe(ours.error()).data());
     return 2;
   }
-  const bool there = std::ranges::any_of(trusted.encoded(), [&](x509::bytes known) {
-    return std::ranges::equal(known, ours->encoded()[0]);
-  });
-  std::puts(there ? "ours is one of them" : "ours is NOT among them: bring it along");
-  return there ? 0 : 1;
+  const auto is_ours = [&](const x509::certificate& known) {
+    return std::ranges::equal(known.der, ours->encoded()[0]);
+  };
+  const x509::trusted_view all = trusted.trusted();
+  if (std::ranges::any_of(all.certificates(), is_ours)) {
+    std::puts("ours is one of them");
+    return 0;
+  }
+  // Windows trusts some only for certificates from before a date.
+  if (const auto at = std::ranges::find_if(all.dated(), is_ours); at != all.dated().end()) {
+    using namespace std::chrono;
+    const sys_seconds until{
+        seconds(all.dates()[static_cast<std::size_t>(at - all.dated().begin())])};
+    const year_month_day day(floor<days>(until));
+    std::printf("ours is one of them, for certificates issued until %d-%02u-%02u\n",
+                static_cast<int>(day.year()), static_cast<unsigned>(day.month()),
+                static_cast<unsigned>(day.day()));
+    return 0;
+  }
+  std::puts("ours is NOT among them: bring it along");
+  return 1;
 } catch (const vtr::failure& e) { // no list: every server would look like a false one
   std::fprintf(stderr, "%s\n", e.what());
   return 2;

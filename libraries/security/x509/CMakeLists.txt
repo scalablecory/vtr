@@ -39,6 +39,22 @@ foreach(t der der_writer certificate hostname issue path pem limbo distrust)
     endif()
   endif()
 endforeach()
+# What must not compile: tests/x509_distrust_refused.cpp.
+if(TARGET x509_distrust_test)
+  set(refused_flags ${CMAKE_CURRENT_BINARY_DIR}/x509_distrust_refused.rsp)
+  file(GENERATE OUTPUT ${refused_flags} CONTENT
+    "-I$<JOIN:$<TARGET_PROPERTY:x509_distrust_test,INCLUDE_DIRECTORIES>,\n-I>\n")
+  foreach(n 0 1 2)
+    add_test(NAME x509_distrust_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
+      -fsyntax-only -DVTR_CASE=${n} @${refused_flags}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/x509_distrust_refused.cpp)
+    set_tests_properties(x509_distrust_refused_${n} PROPERTIES TIMEOUT 60 LABELS build-nothing)
+    if(NOT n EQUAL 0)
+      set_tests_properties(x509_distrust_refused_${n} PROPERTIES
+        PASS_REGULAR_EXPRESSION "whom its system distrusts")
+    endif()
+  endforeach()
+endif()
 vtr_fuzz(NAME x509_parse_fuzz SOURCES fuzz/parse_fuzz.cpp DEPS x509
   CORPUS ${CMAKE_CURRENT_SOURCE_DIR}/fuzz/corpus/parse)
 vtr_fuzz(NAME x509_path_fuzz SOURCES fuzz/path_fuzz.cpp DEPS x509
