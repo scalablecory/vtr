@@ -315,10 +315,8 @@ Each batch of 12l appends its components' items under its own heading below.
       give up. For: a program that has an event loop, whose answers come as callbacks.
       Target example: examples/coro_errors.cpp. The earlier target is what the guide's own
       programs do now: `coro_example.cpp`, `coro_memory.cpp` and this one.
-      - `const std::coroutine_handle<> page = vtr::make_detached(forgotten_page());`
-        breaks 1: wanted a start that returns an owner,
-        `auto page = vtr::start_owned(forgotten_page());`, which gives the task up when it
-        goes.
+      - `page.handle().resume();` breaks 1: the start of a task that stays in its variable
+        is spelled with a raw handle.
       - Holds 2: a refused frame is thrown, whether the task's or the start's, and what a
         task throws goes to the one handler.
       - Holds 3: any allocator takes the place of `fixed_frames` with no other change.
@@ -331,28 +329,36 @@ Each batch of 12l appends its components' items under its own heading below.
         (`coro_memory.cpp`). Not at the start: a coroutine takes its frame before `start`
         is called, and a hidden "current" allocator would be a load for every coroutine of
         every program.
-  - [ ] A started task that its owner can give up. What was tried first is given up
-        (2026-12-26): `vtr::start_owned(task)` for any `vtr::task` that waits for
-        callbacks alone, which found out by a walk over the task's frames, and a count,
-        whether all its waits can be let go. A fresh reader broke it with programs. A task
-        that another one awaits by reference outlives the owner, and a later answer jumps
-        into a freed frame; two errors can cancel in the count. An owner with static
-        lifetime panics at a normal exit, since the table of callbacks goes first. A
-        destructor that answers a sibling, or a move assignment from within one, breaks
-        the giving up. A wait begun through `open_scope` is not seen, a task with an
-        over-aligned result is refused wrongly, and each answer looks through the thread's
-        past peak of callbacks (98 us after 10,000). No coroutine type of its own either:
-        once an await takes its task (below), a `vtr::task` that waits for callbacks is
-        given up by destroying it, so a second type would only forbid what already works.
-        Two programs, a shop's page and a lamp that fades, were written with `vtr::task`
-        as the owner, and need nothing else but a start.
-    - [ ] That start, `vtr::start_in(showing_, show(product), report)` or a better name,
-          for tasks that wait for `vtr::callback`s. It has to let a page open the next one
-          from inside its own run or its failure handler, which frees the frame that runs:
-          a prototype does, by marking the run while a callback's answer lasts. Its limit:
-          a task resumed by anything else is not marked. The conditions are the lead's of
-          2026-12-26: free for images and for programs without it, one thread, and both
-          programs in the guide.
+  - [x] A started task that its owner can give up, without a new function (2026-12-26):
+        the owner keeps a `vtr::task`, starts it with `handle().resume()`, and gives it up
+        by assigning to it or by going. Each awaiter answers for itself: it lets go, or
+        panics by name. A page that is followed by another one returns which, and the one
+        who owns the pages loops, so the frame that runs has ended before the next begins.
+        Both programs are in coro's guide: a shop's pages and a lamp that fades
+        (`coro_give_up.cpp`).
+    - [x] Closed without the change: a call that gives up any task, also from inside its
+          own run. It was built twice, and a fresh reader broke each with programs.
+          `vtr::start_owned(task)` walked the task's frames and counted whether all its
+          waits were callbacks. A task that another one awaited by reference outlived the
+          owner, two errors cancelled in the count, a wait through `open_scope` was not
+          seen, and each answer looked through the thread's past peak of callbacks (98 us
+          after 10,000). `vtr::start_in(variable, task)` counted from the table of
+          callbacks and marked what ran. A run whose frame got the address of one that had
+          ended went on after its owner, a part of a `when_all` that destroyed the owner
+          left its sibling to run in freed memory, a coroutine that waited for two
+          callbacks counted twice, and correct programs panicked from 25 joins within one
+          another on. The one cause: whether a task may go was worked out from outside, by
+          a count, where only each awaiter knows it. Nobody had asked for it by name. It
+          is worth another look with a program that cannot return its next step.
+    - [ ] A `task` that empties its variable before it destroys the frame, on assignment
+          and at its end, costs `hello_web` 1300 bytes of symbols on kvm-x86_64 (485 of
+          them the assignment's) and 328 on qemu-aarch64 (288).
+    - [ ] A callback's awaiter that is kept in a variable and awaited with an explicit
+          `co_await std::move(named)` still compiles, and its coroutine can go on while it
+          is being destroyed. Awaited by its name it does not compile.
+    - [ ] The address sanitizer sees a freed frame until its memory is taken again. It
+          does not see one whose address a new frame has got, nor a frame from another
+          allocator than `default_pool`.
   - [x] A task that is destroyed while it waits for one made elsewhere takes that one with
         it: `co_await` takes the task by value (`coro_lifetime_test`).
     - [ ] A `task_awaiter`, `when_all`, `when_any` or `with_scope` that is kept outside of
@@ -368,10 +374,10 @@ Each batch of 12l appends its components' items under its own heading below.
           transfer or request, since the controller has its address, and so does an owner
           of one: a card, a bus of `sdio`, a stick, a disk, a keyboard, a hub, an ECM
           device and a LAN95xx.
-      - [ ] Two of these checks do not see a coroutine that waits for its timer: a
-            keyboard's `run()` between two reads (up to `poll_period`), and a hub's
-            `reset()` between two looks at the port. A counter of their own would, for a
-            word in each object.
+      - [x] They see a coroutine that waits for its timer too: a keyboard's `run()`
+            between two reads, and a hub's reset or enumeration between two looks at the
+            port. A count in each says that somebody is inside; the keyboard's took a byte
+            that was padding, the hub's was there.
       - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
             kept until the device is done with it. `ecm_device` and `lan95xx::device`
             panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
@@ -381,6 +387,11 @@ Each batch of 12l appends its components' items under its own heading below.
             shrinks by as much. A second receive at a time would be refused, as in the
             other drivers; now it is queued. A frame that the cancel no longer stops is
             best dropped: kept, its buffer could outlive its pool.
+            Why it is not built (2026-12-26): no program would use it. netstack's receive
+            loop and every demo end their receive with a cancel token, which both drivers
+            obey, and a program that abandons one is told by name. It becomes worth its
+            bytes with the first program that gives up a task that receives from one of
+            these devices.
     - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
           memory for its sender ends the program or hangs. The patch beside the review waits
           for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
@@ -395,7 +406,7 @@ Each batch of 12l appends its components' items under its own heading below.
         back, takes a failure through `done.fail`, and drops a late or second call
         (decision 0252 item 14).
     - [ ] A wait through `callback` makes a frame larger than a hand-written awaiter does:
-          `one_question` of `coro_cost` has 160 bytes against 112 (GCC, debug) and 80
+          `one_question` of `coro_cost` has 168 bytes against 112 (GCC, debug) and 80
           (Clang, optimized).
   - [x] `vtr::start(task, handler)` starts a task that nobody waits for, with the frame
         around it from memory that the program names, and one way to hear of a refusal

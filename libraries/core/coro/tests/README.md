@@ -18,12 +18,15 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   passed by type through nested calls and a single-instance pool serving ten calls with
   one block; frames 64-byte aligned from every source; a kept stateless allocator costs no
   space; `task_awaiter`, awaited and not.
-- `coro_lifetime_test.cpp` (9 cases), with frames in memory that is filled when it is
+- `coro_lifetime_test.cpp` (12 cases), with frames in memory that is filled when it is
   freed and then watched for writes: how long a parameter, and a `task`, lives, against
   what the await relies on; the order in which a task's locals, its result and its
   parameters go, for a call, a variable, a throw and a task that is never awaited; a task
   destroyed while it waits for one made outside, also in a `when_all` and through a
-  `task_awaiter`; and the variable destroyed first, after which the task goes on.
+  `task_awaiter`; the variable destroyed first, after which the task goes on; a local that
+  looks at its task's variable and assigns to it, as the task is assigned over and as the
+  variable goes; and a result aligned to 64 bytes, given by a task that waits for another,
+  thrown past, and never made.
 - `coro_when_all_results_test.cpp` (6 cases): `when_all` of a number, nothing and a parcel
   that can only be moved, ended in each of the six orders; tasks that do not wait; two
   failures beside a result, of which the first is thrown and the result destroyed; the
@@ -43,12 +46,13 @@ its Benchmarks section no longer shows. The mutations are in `mutations.json`
   block size in turn, as a wrapper's size is the compiler's); a `callback` whose table is
   full and cannot grow throws and asks nobody, and works again with memory; and a detached
   start whose starter's frame is refused says so, frees the task and calls no hook.
-- `coro_callback_test.cpp` (12 cases): an answer within `begin` and after it, without a
+- `coro_callback_test.cpp` (14 cases): an answer within `begin` and after it, without a
   value, one that can only be moved, and one whose constructor throws; a failure, with its
   kind; a second call; the undo when the coroutine is destroyed, none after an answer, and
   one whose move would throw; a late call after the place was given to another wait, which
-  it does not reach; a `begin` that throws; 200 waits at once; no allocation; and what is
-  no `begin`.
+  it does not reach; a `begin` that throws; 200 waits at once; no allocation; one kept
+  in a variable, which cannot be awaited there; 40 static tasks that wait when the program
+  ends; and what is no `begin`.
 - `coro_start_test.cpp` (8 cases): a task started and gone; the handler as a call that
   takes the exception and one that takes the pointer; the panics without one; the frame
   around the task refused, and in the place that an object names for its coroutines;

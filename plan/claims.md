@@ -299,9 +299,7 @@ Claude's reading, the protocol both leads follow:
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
   `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
-  of `coro` and `sync` and later corrections. **Now** in `coro`: freed frames
-  that the address sanitizer sees, and repairs of `task`; `start_in` will not land, two
-  readers broke it. One forced addition in yours,
+  of `coro` and `sync` and later corrections. One forced addition in yours,
   `async-io`: a packet device may refuse that a receive is abandoned, a sentence in
   `concepts.hpp` and a case with a trait in `packet_contract.hpp`.
 - **PC lead, tools batch 16** (2026-12-26): N107, N108 and N109 of `plan/tools.md`:

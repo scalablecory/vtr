@@ -21,7 +21,7 @@
 #include <vtr/cadence/uart.hpp>
 #include <vtr/core/failure.hpp>
 #include <vtr/exec/event_loop.hpp>
-#include <vtr/exec/scope.hpp>
+#include <vtr/exec/with_scope.hpp>
 #include <vtr/io/stream_util.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/pools/paged_buffer_pool.hpp>
@@ -65,11 +65,11 @@ void kick(void*) noexcept { platform::self_interrupt(uart_line); }
 // interrupt that is lost fails the test instead of hanging it. (The bulk test has bounds of
 // its own, and quiet times.)
 constexpr time::duration quiet_limit = time::seconds(10);
-task<void> guard(exec::executor& ex) {
+task<void> guard(exec::executor& ex, io::cancel_token stop) {
   std::uint64_t seen = platform::interrupts_taken().device;
   time::instant since = ex.now();
-  while (!done) {
-    (void)co_await ex.sleep_for(time::milliseconds(10));
+  while (!done && !stop.requested()) {
+    (void)co_await ex.sleep_for(time::milliseconds(10), stop);
     if (const std::uint64_t taken = platform::interrupts_taken().device; taken != seen) {
       seen = taken;
       since = ex.now();
@@ -95,11 +95,22 @@ task<void> cadence_line(platform::interrupt_source& irq, cadence::uart<bus>& u) 
   line_in[line_len] = 0;
   done = true;
 }
+// Runs what `start_all` starts in a scope until all of it has ended. A coroutine frame that is
+// refused stops those that run, and counts as bad.
+template <class Call>
+task<void> run_together(Call start_all) {
+  try {
+    co_await exec::with_scope(start_all);
+  } catch (const vtr::failure& failed) {
+    platform::print("uart: %s\n", failed.what());
+    ++bad;
+  }
+}
 task<void> cadence_app(exec::executor& ex, platform::interrupt_source& irq, cadence::uart<bus>& u) {
-  exec::task_scope scope(ex);
-  scope.spawn(guard(ex));
-  scope.spawn(cadence_line(irq, u));
-  co_await scope.join();
+  co_await run_together([&](exec::open_scope& scope) {
+    scope.start(guard(ex, scope.token()));
+    scope.start(cadence_line(irq, u));
+  });
 }
 
 int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
@@ -132,9 +143,9 @@ int cadence_input(const devicetree::blob& t, const devicetree::node& n) {
 }
 
 // Services the UART whenever its line fires (and on a kick).
-task<void> poller(platform::interrupt_source& irq, port_t& p) {
-  while (!done) {
-    (void)co_await irq.wait(uart_line);
+task<void> poller(platform::interrupt_source& irq, port_t& p, io::cancel_token stop) {
+  while (!done && !stop.requested()) {
+    (void)co_await irq.wait(uart_line, stop);
     p.poll();
   }
 }
@@ -270,17 +281,18 @@ task<void> bulk_test(exec::executor& ex, port_t& p, port_t::stream& s) {
 }
 
 task<void> app(exec::executor& ex, platform::interrupt_source& irq, port_t& p, port_t::stream& s) {
-  exec::task_scope scope(ex);
-  scope.spawn(poller(irq, p));
-  if (!bulk_mode)
-    scope.spawn(guard(ex));
-  if (input_mode)
-    scope.spawn(read_line(s));
-  else if (bulk_mode)
-    scope.spawn(bulk_test(ex, p, s));
-  else
-    scope.spawn(loop_test(s));
-  co_await scope.join();
+  // The test comes last: it sets `done`, and nothing that can be refused follows it.
+  co_await run_together([&](exec::open_scope& scope) {
+    scope.start(poller(irq, p, scope.token()));
+    if (!bulk_mode)
+      scope.start(guard(ex, scope.token()));
+    if (input_mode)
+      scope.start(read_line(s));
+    else if (bulk_mode)
+      scope.start(bulk_test(ex, p, s));
+    else
+      scope.start(loop_test(s));
+  });
 }
 } // namespace
 

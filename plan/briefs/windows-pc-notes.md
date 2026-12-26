@@ -20,6 +20,13 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **The address sanitizer sees a coroutine's freed frame** (2026-12-26, 12m): free blocks of
+  `default_pool` are poisoned under it, so a use of one is reported until its memory is
+  taken again. Other builds have no code for it. A `vtr::task` empties its variable before
+  its frame goes; what `vtr::callback` returns is awaited at once, and no longer compiles
+  when it is kept in a variable and awaited by name. The `kernel_gem_zcu102_qemu` image
+  failed since d2112b986 and is repaired.
+
 - **`tools/usage/careless.py` tries more, in a cage** (2026-12-26, N104): lost output (a cut
   pipe, a full disk), extra and empty words, input in pieces; it found 55 bad runs in 37
   examples, and the PC's are repaired. **For you**, by it: `uring_disk` returns 0 after
@@ -1095,3 +1102,7 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
     the effect.
   - The hosts add NTP servers before they have a usable address.
   - `ntp::pool` waits 64 s after a failed first lookup (decision 0108).
+- `web::router::stream()` assigns its handler's task to an empty one in a fold. A function
+  that returns the chosen task would construct it, and should save most of the 485 bytes
+  (kvm-x86_64, 288 on qemu-aarch64) that `task`'s safer assignment adds to `hello_web`:
+  read in the code, not tried.
