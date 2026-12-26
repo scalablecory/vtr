@@ -45,7 +45,7 @@ at yellow:
   390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
   360 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
   320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
-at red:
+both knobs at their ends:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
   1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
@@ -82,15 +82,15 @@ what a screen reader gets:
   radio "Simple boost as strong at 60 Hz, never deeper"
   radio "Contour reaches deeper, and lifts the warmth above"
   status ""
-  slider "Bass" = +10.7 dB at 60 Hz
+  slider "Bass" = +10.5 dB at 60 Hz
   group "Settings of the bass"
   button "Yellow"
   button "Orange"
   button "Red"
   status ""
-  slider "Treble" = none
+  slider "Treble" = +14.6 dB at 17,000 Hz
   heading "How much louder each pitch gets"
-  image "How much louder each pitch gets. Contour's peak is +12.0 dB at 29 Hz, the simple boost's +10.7 dB at 60 Hz. As the bass knob turns up, Contour's peak grows and slides down, from +2.2 dB at 68 Hz to +14.9 dB at 23 Hz; the simple boost's stands at 60 Hz."
+  image "How much louder each pitch gets. Contour's peak is +11.8 dB at 29 Hz, the simple boost's +10.5 dB at 60 Hz. The treble's, the same in both, is +14.6 dB at 17,000 Hz. As the bass knob turns up, Contour's peak grows and slides down, from +2.1 dB at 68 Hz to +14.7 dB at 23 Hz; the simple boost's stands at 60 Hz."
   group ""
   button "Save it with the simple boost"
   heading "What makes it more than a boost"

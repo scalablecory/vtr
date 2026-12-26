@@ -3,16 +3,17 @@
 //
 //   const auto filters = vtr::contour::prepare(48000, {.bass = 0.8});
 //
-// They are the circuit of Figure 3 of US20090290728A1 (Paul G. Berg, the application of the
+// The bass is the circuit of Figure 3 of US20090290728A1 (Paul G. Berg, the application of the
 // patent behind DigiZoid's SmartVektor), without its output capacitor, and transformed
 // bilinearly. The bass knob is one resistance at the input: a larger one lets deeper notes
 // through to an amplifier that raises all of the bass, and so the top of the hill grows and
 // slides down together. The parts are chosen so that the circuit has the frequency response
 // that was measured on one ZO2 2.3 (tests/zo2_measured.inc, within 0.2 dB from 15 Hz to
-// 20 kHz); the curves do not say what parts that unit has, nor how it distorts. The treble
-// follows the patent's Figure 15, since that unit has no treble knob.
+// 20 kHz); the curves do not say what parts that unit has, nor how it distorts. The inverting
+// amplifier's polarity is undone, so that dry and wet add.
 //
-// The inverting amplifier's polarity is undone, so that dry and wet add.
+// The treble is a hill of our own design, as high as the bass: that unit has no treble knob. From
+// the patent it has that the top goes higher in pitch as it grows, from 7 to 17 kHz.
 #pragma once
 #include <algorithm>
 #include <array>
@@ -48,11 +49,15 @@ namespace detail::circuit {
 inline constexpr double r1 = 20000, r3 = 1600, r4 = 36000, r7 = 100, r10 = 510;
 inline constexpr double c1 = 1.5e-6, c3 = 330e-9, c5 = 620e-9;
 inline constexpr double one_step = 10000. / 32;
-// The treble path: C6 and the resistance are those of the knob at 1, where the rise is the
-// strongest of the patent's Figure 15, 4.4 dB at about 17 kHz.
-inline constexpr double r6 = 18000, c4 = 1e-9, c6 = 3e-9, least_treble_ohms = 15000;
 
 inline constexpr double middle_hz = 1000;
+// The treble's hill. Its top goes from `treble_from_hz` to e^0.887 times that, 17 kHz, or stands
+// at `treble_most_of_rate` of the sample rate if that is lower. The knob at 1 gives e^1.7385
+// times the sound, 15.1 dB: 14.9 against the middle, of which the hill's foot has 0.2.
+inline constexpr double treble_from_hz = 7000, treble_slide = 0.8873031950009027,
+                        treble_rise = 1.7384517452105046, treble_most_of_rate = 0.4;
+// How wide the hill is: wider would be heard more, and would move the bass against the middle.
+inline constexpr double treble_width = 0.62;
 // Below this place of the bass knob the plain sound is mixed in, the more the lower; above it
 // the step is 32 to the power of the knob. So 0.2 is step 2, and 1 step 32.
 inline constexpr double plain_below = 0.2;
@@ -74,55 +79,55 @@ struct filters {
     return all;
   }
 };
-// The circuit for knobs from 0 to 1; `middle2` is the square of the middle's pitch in radians a
-// second, where the plain sound and the circuit's are equally loud before they are mixed. The
-// level of the whole is free.
-inline std::expected<filters, error> make(controls knobs, double middle2) noexcept {
+// A pitch in radians a second; for a sample rate the higher one whose response the bilinear
+// transform gives to `hz`. A rate of 0 means none.
+inline double radians(double hz, double rate) noexcept {
+  if (rate == 0)
+    return 2 * fmath::pi * hz;
+  const double half = fmath::pi * (hz / rate);
+  return 2 * rate * fmath::sin(half) / fmath::cos(half);
+}
+// The filters for knobs from 0 to 1, to be transformed for `rate`, or as they are for a rate
+// of 0. The level of the whole is free. The plain sound and the circuit's are equally loud in
+// the middle before they are mixed.
+inline std::expected<filters, error> make(controls knobs, double rate) noexcept {
   filters made;
-  double rise = 0, fall = 0; // the time constants of the bass boost: over it and under it
-  if (knobs.bass > 0) {
-    // 3.46... is the logarithm of 32.
-    const double step = fmath::exp(3.4657359027997265 * std::max(knobs.bass, plain_below));
-    const double rb = r10 + one_step * step;
-    const double first = r7 * c5 + c1 * (rb + r1) + rb * c5;
-    const double second = r7 * c5 * c1 * (rb + r1) + rb * c5 * r1 * c1;
-    rise = r3 * c3;
-    fall = (r3 + r4) * c3;
-    made.over[0] = {0, 0, second};
-    made.under[0] = {1, first, second};
-    const double plain = 1 - knobs.bass / plain_below;
-    if (plain > 0.001) {
-      // plain * under + wet * over, of the third order, divided by `plain`.
-      const double up = fmath::sqrt(power(made.under[0], middle2) * power({1, fall, 0}, middle2) /
-                                    (power(made.over[0], middle2) * power({1, rise, 0}, middle2)));
-      const double wet = up * (1 - plain) / plain * second;
-      const auto mixed = filter_design::factor_cubic(first + fall, second + first * fall + wet,
-                                                     second * fall + wet * rise);
-      if (!mixed)
-        return std::unexpected(error::unrepresentable);
-      made.over[0] = {1, mixed->linear, mixed->quadratic};
-      rise = mixed->first;
-    }
+  if (knobs.treble > 0) {
+    // At the top the numerator's middle term is all there is, so the top has its height at each
+    // rate. That term is the true pitch's, so the hill's foot is as wide at each rate too.
+    const double wanted = treble_from_hz * fmath::exp(treble_slide * knobs.treble);
+    const double top =
+        radians(rate == 0 ? wanted : std::min(wanted, treble_most_of_rate * rate), rate);
+    const double wide = treble_width / radians(wanted, 0);
+    made.over[1] = {1, fmath::exp(treble_rise * knobs.treble) * wide, 1 / (top * top)};
+    made.under[1] = {1, wide, 1 / (top * top)};
   }
-  if (knobs.treble < 0.001) { // about a hundredth of a decibel, at the lowest notes
-    made.over[2] = {1, rise, 0};
-    made.under[2] = {1, fall, 0};
+  if (!(knobs.bass > 0))
     return made;
+  // 3.46... is the logarithm of 32.
+  const double step = fmath::exp(3.4657359027997265 * std::max(knobs.bass, plain_below));
+  const double rb = r10 + one_step * step;
+  const double first = r7 * c5 + c1 * (rb + r1) + rb * c5;
+  const double second = r7 * c5 * c1 * (rb + r1) + rb * c5 * r1 * c1;
+  const double rise = r3 * c3, fall = (r3 + r4) * c3; // the time constants of the bass boost
+  made.over[0] = {0, 0, second};
+  made.under[0] = {1, first, second};
+  made.over[2] = {1, rise, 0};
+  made.under[2] = {1, fall, 0};
+  const double plain = 1 - knobs.bass / plain_below;
+  if (plain > 0.001) {
+    // plain * under + wet * over, of the third order, divided by `plain`.
+    const double middle = radians(middle_hz, rate), middle2 = middle * middle;
+    const double up = fmath::sqrt(power(made.under[0], middle2) * power(made.under[2], middle2) /
+                                  (power(made.over[0], middle2) * power(made.over[2], middle2)));
+    const double wet = up * (1 - plain) / plain * second;
+    const auto mixed = filter_design::factor_cubic(first + fall, second + first * fall + wet,
+                                                   second * fall + wet * rise);
+    if (!mixed)
+      return std::unexpected(error::unrepresentable);
+    made.over[0] = {1, mixed->linear, mixed->quadratic};
+    made.over[2] = {1, mixed->first, 0};
   }
-  // The treble path is in the same feedback as the bass boost, whose own time constants are
-  // `bass_rise` and `bass_fall`: this divides by what the feedback did without it.
-  const double rt = least_treble_ohms / knobs.treble;
-  const double bent = r3 * c6 * knobs.treble, bass_rise = r3 * c3, bass_fall = (r3 + r4) * c3;
-  const double a = bass_rise + bent, b = (r6 + rt) * c4, c = r4 * c3, e = rt * c4;
-  const auto feedback =
-      filter_design::factor_cubic(a + b + c, a * b + c * (bent + e), c * bent * e);
-  if (!feedback)
-    return std::unexpected(error::unrepresentable);
-  made.over[1] = {1, a + b, a * b};
-  made.under[1] = {1, feedback->linear, feedback->quadratic};
-  // The treble's 1 + bass_fall s cancels the one under the bass boost, if there is one.
-  made.over[2] = {1, knobs.bass > 0 ? rise : bass_fall, 0};
-  made.under[2] = {1, feedback->first + bass_rise, feedback->first * bass_rise};
   return made;
 }
 constexpr controls at_the_stops(controls knobs) noexcept {
@@ -140,10 +145,8 @@ prepare(double rate, controls knobs = {}) noexcept {
     return std::unexpected(error::invalid_rate);
   if (knobs.bass != knobs.bass || knobs.treble != knobs.treble)
     return std::unexpected(error::invalid_control);
-  // The bilinear transform gives a pitch what the circuit gives to this higher one.
-  const double half = fmath::pi * (circuit::middle_hz / rate);
-  const double middle = 2 * rate * fmath::sin(half) / fmath::cos(half);
-  const auto analog = circuit::make(circuit::at_the_stops(knobs), middle * middle);
+  const double middle = circuit::radians(circuit::middle_hz, rate);
+  const auto analog = circuit::make(circuit::at_the_stops(knobs), rate);
   if (!analog)
     return std::unexpected(analog.error());
   std::array<signal_filter::section_coefficients, 3> made{};

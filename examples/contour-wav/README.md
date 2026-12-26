@@ -44,9 +44,10 @@ band = 3000, 1.0, -2
 ```
 
 `bass` and `treble` are the two knobs of the library, from 0 to 1. A `bass` of 0.6 is
-yellow, 0.8 orange and 1 red; 0 adds nothing. `room = on` turns the music down by as much
-as the loudest pitch goes up, which is 8.6 dB for yellow, 12 for orange and 14.9 for red,
-so that loud music does not crackle; `off`, as without the key, leaves that to you.
+yellow, 0.8 orange and 1 red; 0 adds nothing. A `treble` of 1 is as strong as a `bass` of
+1. `room = on` turns the music down by as much as the loudest pitch goes up, which is
+8.6 dB for yellow, 12 for orange, 14.9 for red and 14.9 for a treble of 1, so that loud
+music does not crackle; `off`, as without the key, leaves that to you.
 [default.conf](default.conf) is yellow with room. `strength` mixes the sound as it came
 with the one of Contour: 0 is the sound as it came, bit for bit, and 1 is Contour alone.
 Each repeated `band` is an additional peaking EQ specified as frequency Hz, Q and dB;
@@ -85,11 +86,13 @@ of Contour uses it. The file never leaves the browser.
 
 - `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, and has a sentence
   for each file that it cannot take. It finds how high the samples get with the bass knob
-  at its end, for Contour and for the ordinary boost, without treble and with all of it.
-  Player and saved file are turned down by that, so every setting is equally loud at 1
-  kHz; a setting that needs more room after all gets it in the file. It writes the
-  ordinary boost of the player, too, which the command does not have. `page/worker.js`
-  runs it beside the page and reads the file piece by piece.
+  at its end, for Contour and for the ordinary boost. Player and saved file are turned
+  down by that, so with one treble every setting is equally loud at 1 kHz; a setting that
+  needs more room after all gets it in the file. `page/worker.js` runs it beside the page
+  and reads the file piece by piece. It asks for that level at five places of the treble,
+  first without any, and `page/level.js` has what lies between them: a song is not quieter
+  for a treble that is not turned up. The visitor writes the ordinary boost of the player,
+  too, which the command does not have.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
   with Contour, and with an ordinary boost that is as strong at 60 Hz
   (`page/ordinary.hpp`: a peak that stands there, and Contour's own treble), all equally

@@ -386,6 +386,7 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
     auto player = player_of(48000, 1, how);
     REQUIRE(player);
     player->make_room(begin);
+    player->hear(voice::boost); // it has a part in the level from here on
     const auto heard = play(*player, sound, [&](std::size_t n) {
       if (n % 100 == 50)
         player->hear(static_cast<voice>(n / 100 % 3));
@@ -630,10 +631,10 @@ TEST_CASE("live: the browser's audio thread gives the same samples") {
     voice which = voice::contour;
   };
   for (const made& one : {made{44100, 2, set_to(0.8, 0), 0.25, 0x583b7d4e},
-                          made{96000, 1, set_to(0.35, 1), 0.5, 0x8f9229fa},
-                          made{48000, 2, set_to(1, 0.4), 1.36, 0x4d0502b2},
-                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0xa52032fd, voice::boost},
-                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0x996256d7, voice::original}}) {
+                          made{96000, 1, set_to(0.35, 1), 0.5, 0x20643440},
+                          made{48000, 2, set_to(1, 0.4), 1.36, 0x007f4fde},
+                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0xe118feee, voice::boost},
+                          made{48000, 2, set_to(0.8, 0.5), 0.25, 0x473eaf81, voice::original}}) {
     auto player = player_of(one.rate, one.count, one.how);
     REQUIRE(player);
     player->hear(one.which);

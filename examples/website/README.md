@@ -17,11 +17,12 @@ it but for a link back.
   visitor's, through [Contour](../../libraries/media/contour/USAGE.md). A song (1.4 MB) is
   fetched when its button is pressed, and not before. A switch goes between the song as it
   is, a simple boost and Contour while it plays, and what it says can be saved; the file
-  stays in the browser. The song is turned down once, by what the strongest settings need,
-  so no flip and no knob changes its level. The picture says what makes Contour more than
-  a boost: all settings of its bass knob at once, whose peak goes deeper as it grows,
-  beside a simple boost that stands. A second picture has the points that were measured on
-  a ZO2, on Contour's curves.
+  stays in the browser. The song is turned down by what the strongest bass needs, so
+  neither a flip nor the bass knob changes its level, and further only as the treble goes
+  up, where the song needs it; the page then says so beside that knob. The picture says
+  what makes Contour more than a boost: all settings of its bass knob at once, whose peak
+  goes deeper as it grows, beside a simple boost that stands. A second picture has the
+  points that were measured on a ZO2, on Contour's curves.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs

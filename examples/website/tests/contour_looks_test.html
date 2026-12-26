@@ -58,7 +58,12 @@ const states = {
     doc.querySelector('[value="contour"]').click();
     $("yellow").click();
   },
-  "at red": async () => { $("red").click(); },
+  "both knobs at their ends": async () => {
+    $("red").click();
+    $("treble").value = 1;
+    $("treble").dispatchEvent(new page.Event("input", { bubbles: true }));
+    await until(() => $("softer").checkVisibility(), "the line about the treble");
+  },
   "refused": async () => {
     choose("no.wav", new TextEncoder().encode("GIF89a and more"));
     await until(() => $("refused").checkVisibility(), "a refusal");

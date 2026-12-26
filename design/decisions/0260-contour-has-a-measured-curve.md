@@ -32,6 +32,8 @@ fit; `research/projects/digizoid-smartvektor.md` has the two patents.
   `hold_back` is the same band as an effect of its own, for whoever wants it.
 - **A limiter behind the enhancer.** It would hide the 15 dB, cost delay and change the
   sound just where the music is loud.
+- **The patent's treble path, made stronger.** It shares the bass boost's feedback, so the
+  bass went down by 0.2 to 0.25 dB for only 4.4 dB of treble. Stronger was not tried.
 - **Knobs in decibels.** The knob does more than a level: the top slides from 68 to 23 Hz
   while it rises. A number of decibels names a pitch that is right at one place only.
 
@@ -49,12 +51,19 @@ fit; `research/projects/digizoid-smartvektor.md` has the two patents.
   own step 1 is nearly flat, and "nothing" should be nothing.
 - **3. `yellow`, `orange` and `red`** are the steps 8, 16 and 32, after the colors of the
   unit's light. `yellow` is the default.
-- **4. `treble` is 0 unless asked for**, since the measured unit has no such knob. Above 0
-  it is the patent's Figure 15: up to 4.4 dB at 17 kHz.
+- **4. `treble` is 0 unless asked for**, since the measured unit has no such knob. At 1
+  its top is as high as the bass at 1, 14.9 dB against 1 kHz, at every rate. The owner
+  (2026-12-26), on hearing that the patent's Figure 15 ends at 4.4 dB: "set the same peak
+  limit for treble as bass." So the hill is our own design and a section of its own, which
+  leaves the bass on its curve within 0.2 dB. It keeps the figure's top that goes from 7
+  to 17 kHz with the knob, and equal turns are equal steps in decibels. Its width is the
+  most that keeps those 0.2 dB: a wider one would be heard more, as at 10 kHz a treble of
+  1 gives 8.4 dB (44.1 kHz).
 - **5. The middle stays.** 1 kHz is as loud as it was at every setting.
 - **6. `room(enhancer)`** says how many decibels the loudest pitch goes up: 8.6, 12.0 and
-  14.9 for the three. It is a plain function, so that a program can turn the sound down
-  before anything plays. The enhancer itself turns nothing down and cuts nothing.
+  14.9 for the three, and 14.9 for a treble of 1. It is a plain function, so that a
+  program can turn the sound down before anything plays. The enhancer itself turns nothing
+  down and cuts nothing.
 - **7. `hold`, `range` and `knobs_for` are gone**; `filters_for` is `prepare`, which now
   gives three filters with the middle kept.
 - **8. The two programs make the room themselves.** The Windows effect turns the sound
@@ -85,8 +94,9 @@ The grant (US8787598B2) speaks of time and of gain where the application shows c
   that can be constructed needs 13.8, 16.8 and 19.4 dB.
 - A chain's `strength` mixes the plain sound in, so half of it on `red` is not `orange`:
   the hill gets lower and does not slide. The guide says that Contour's knob is `bass`.
-- With the treble up, the bass is 0.2 to 0.25 dB lower against 1 kHz: both share one
-  feedback.
+- With the treble at 1, the bass is up to 0.2 dB lower against 1 kHz, where the treble's
+  hill has its foot. All else gets 14.9 dB softer in a program that makes the room, though
+  much of what is gained lies where many people hear little.
 - Below 15 Hz, between the measured steps and in its phase, the curve is the circuit's and
   not a measurement.
 - We revisit when the owner's units are measured on a loopback (13d): the points are data

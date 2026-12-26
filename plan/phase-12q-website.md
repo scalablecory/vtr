@@ -266,10 +266,15 @@ Claude's reading:
     and the simple boost, which stands at 60 Hz. A second one has the points measured on a
     ZO2. Measured with the page's player and both songs at orange: Contour gives 25 to 45
     Hz 5.5 and 3.1 dB more than the simple boost, and 140 to 300 Hz 2.0 and 2.1 dB.
-  - The level (Claude's reading of "equally loud"): found once for a file with the bass
-    knob at its end, so that neither the switch nor a knob changes it. The demo songs play
-    12 to 13 dB below the file at every setting; the page says to turn the volume up. The
-    alternative, a level for each setting, would move the voices at each turn of the knob.
+  - The level (Claude's reading of "equally loud"): found for a file with the bass knob at
+    its end, so that neither the switch nor that knob changes it. The demo songs play 10.9
+    and 11.9 dB below the file; the page says to turn the volume up. The alternative, a
+    level for each setting, would move the voices at each turn of the knob.
+  - The treble as strong as the bass ("set the same peak limit for treble as bass."): its
+    knob names the peak and its pitch, up to 14.9 dB at 17,000 Hz. It has a level of its
+    own, the same for all three places of the switch and every bass, so that nobody's song
+    is quieter for a treble that is not turned up. At its end the demo songs play 12.9 and
+    11.9 dB below the file; the page says so beside the knob when a song needs it.
   - The picture has five of the six measured settings: at the lowest the unit still does a
     little, and Contour's knob at 0 does nothing.
 - [x] Each protocol's line lights its own rows: "on the github page app, when i click the

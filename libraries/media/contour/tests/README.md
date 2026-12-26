@@ -4,7 +4,7 @@ The evidence behind the Verification summary in `../README.md`.
 
 ## contour_test
 
-`tests/test.cpp`, 10 cases, on GCC, optimized Clang and ASan.
+`tests/test.cpp`, 12 cases, on GCC, optimized Clang and ASan.
 
 - The measured curves: `tests/zo2_measured.inc` holds 426 points of six curves of one
   ZO2 2.3 (`research/projects/smartvektor/zo_trace.py` read them from the published
@@ -18,6 +18,10 @@ The evidence behind the Verification summary in `../README.md`.
 - 401 places of the bass knob with 5 of the treble knob at seven rates: each section is
   stable, and 1 kHz stays where it was. A knob at 0 changes nothing, and just above 0 next to
   nothing. More of the knob is more at each pitch, in one hill whose top goes down.
+- The treble at seven rates: its top at 1 is as high as the bass at 1 within 0.05 dB, 50
+  equal turns raise it by equal steps within 0.01 dB, and its pitch never goes down. More
+  of it is more at each pitch. With it at five places the bass, below 640 Hz, is 0.19 dB
+  from its own curve at most.
 - Stops, refusals, silence, repeated preparation, and stereo against mono.
 
 ## contour_dynamics_test
@@ -28,12 +32,13 @@ tests, the serial-stage composition and its typed faults.
 
 ## contour_enhancer_test
 
-`tests/contour_enhancer_test.cpp`, 10 cases, on tones through a chain. The three named
-settings; the same samples as the three filters of `prepare`; both knobs at 0, bit for bit;
-`room` against the highest pitch at three rates, and a full-scale tone at the top of `red`
-that ends at full scale. Both knobs turned through 0 and 0.2 while a tone plays: no step
-between two samples is larger than the tone's own. What the guide says of an ordinary boost,
-of half the strength, and of the time at which deep notes come, and the README of the phase.
+`tests/contour_enhancer_test.cpp`, 11 cases, on tones through a chain. The three named
+settings; the same samples as the three filters of `prepare`; both knobs at 0, bit for
+bit; `room` against the highest pitch at three rates, and a full-scale tone at the top of
+`red` that ends at full scale. Both knobs turned through 0 and 0.2 while a tone plays: no
+step between two samples is larger than the tone's own. What the guide says of an ordinary
+boost, of half the strength, and of the time at which deep notes come, and the README of
+the phase.
 
 ## contour_enhancer_fuzz
 

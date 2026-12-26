@@ -1,38 +1,38 @@
 u8, 11025 Hz, channels 1, frames 5001, tidy true, bass 0.8, treble 0: input c5c8e5d6679622b68e536c7ce3cd3a869238858be67c172ae68b6ee17f3fa0eb, bits 16, turned -11.1, result c8c16f09dba24d47d23962b819da5d7d033bcd9a783fec365c286906fed66664
-  in two steps: rooms -11.1 -11.1 -11.1 -11.1 -11.1, here -11.1, nothing saved: true, then the same: true
+  in two steps: rooms -11.1 -11.1 -11.1 -11.2 -11.2, here -11.1, nothing saved: true, then the same: true
   the simple boost: turned -11.1, 7859255d7de5e6c9
 s16, 44100 Hz, channels 2, frames 44100, tidy true, bass 0.8, treble 0: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -11.3, result 771a498f7b3c30ecd1be84431ef7b84a9561f91d0d42d1d9a6fd6c05c948f67f
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
+  in two steps: rooms -11.3 -11.3 -11.4 -11.7 -12, here -11.3, nothing saved: true, then the same: true
   the simple boost: turned -11.3, b8b488b9b5a05043
 s16, 44100 Hz, channels 2, frames 44100, tidy true, bass 1, treble 0: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -11.3, result 61316dcf3968f0e9cd3161037e05b6199b319a798aae256d673f9ece2a625ffb
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
+  in two steps: rooms -11.3 -11.3 -11.4 -11.7 -12, here -11.3, nothing saved: true, then the same: true
   the simple boost: turned -11.3, f45a9eb6a7abc343
-s16, 44100 Hz, channels 2, frames 44100, tidy true, bass 1, treble 1: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -11.3, result eb340a800228d4884015565e4a49dff1a97409f1818c33263497e4ebd65d14d9
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
-  the simple boost: turned -11.3, d5e926f0d6bcb63b
+s16, 44100 Hz, channels 2, frames 44100, tidy true, bass 1, treble 1: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -12, result b43a2025052977ab9641b1c33456c2546fcb7b0edee9e9fef6791a8bb5475e66
+  in two steps: rooms -11.3 -11.3 -11.4 -11.7 -12, here -12, nothing saved: true, then the same: true
+  the simple boost: turned -12, 906dd60ad21c31b0
 s16, 44100 Hz, channels 2, frames 44100, tidy true, bass 0, treble 0: input 50f92986ec86534823491ab420feb13723b4e1934b15d83faa4e8e7aa1efe1d0, bits 16, turned -11.3, result 3ed65a6689ca12a8aed1c45867336bc2f4482f79e37cefea12817352ff600926
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
+  in two steps: rooms -11.3 -11.3 -11.4 -11.7 -12, here -11.3, nothing saved: true, then the same: true
   the simple boost: turned -11.3, 3ed65a6689ca12a8
-s16, 48000 Hz, channels 1, frames 30000, tidy false, bass 0.07, treble 0.35: input 3743fd9ed8f4537e787c99fd7b79092397fb7f4b11479c33a9cfbc21fe54f248, bits 16, turned -11.2, result 290367a444c28b1e2a52261c0ac45ea77f0b88341b23ee75599f28e1f19e0bbf
-  in two steps: rooms -11.2 -11.2 -11.2 -11.2 -11.2, here -11.2, nothing saved: true, then the same: true
-  the simple boost: turned -11.2, f4d7bb3f6659f596
-s24, 48000 Hz, channels 1, frames 255, tidy true, bass 0.6, treble 1: input bba9d29aecb09e5e3e0876419827abe08104d01eacdaddcaaaf51d990702fd45, bits 24, turned -8, result ffba33550123b479403cec2af43e55259b9a199f1844e58a5c5a3686779add74
-  in two steps: rooms -8 -8 -8 -8 -8, here -8, nothing saved: true, then the same: true
-  the simple boost: turned -8, 1b095541491fb42c
-s24, 96000 Hz, channels 2, frames 960000, tidy false, bass 0.33, treble 0.2: input f63fc85b3e501130991da07842cfabcfc5dbed6d9ac5a7060a12690b69f62dd6, bits 24, turned -11.3, result 30c1f2b77b81cfba50fc149251fcf49140c019d2828bb655edb479f25021d746
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
-  the simple boost: turned -11.3, e7afa701f14dfb55
-s32, 192000 Hz, channels 2, frames 100000, tidy true, bass 0.8, treble 0.5: input 87f500bea4412da0cefa06b1520deee775f8a237806fd2c1330a1260c435cb02, bits 24, turned -11.3, result 4c368323242048f334f2d29f2b57e5236e25fd4407a96ab867c873def846c201
-  in two steps: rooms -11.3 -11.3 -11.3 -11.3 -11.3, here -11.3, nothing saved: true, then the same: true
-  the simple boost: turned -11.3, ca49f28aee727406
-f32, 44100 Hz, channels 2, frames 44100, tidy true, bass 1, treble 0.5: input 0b91eefa1a564f7113a756eb1a434f599a8fb665599c5fd73927542e82ba725e, bits 24, turned -17.3, result 73ba893fe3bee639865c4745d96ea89f0b9f35ca4a72d5dd64afe6abbaad776a
-  in two steps: rooms -17.3 -17.3 -17.3 -17.3 -17.3, here -17.3, nothing saved: true, then the same: true
-  the simple boost: turned -17.3, 76b44779ea584651
-f64, 10000 Hz, channels 6, frames 12000, tidy false, bass 0.2, treble 1: input d9aa44067dfce3795f270db7b176fa620de173c08f4c506a09aa917ea50250cb, bits 24, turned -5.3, result 0180cf0d7cd8564515e90e738e8f2033079aef8a4770bcfd47658e91238569a1
-  in two steps: rooms -5.3 -5.3 -5.3 -5.3 -5.3, here -5.3, nothing saved: true, then the same: true
-  the simple boost: turned -5.3, ee44dda78e29a871
+s16, 48000 Hz, channels 1, frames 30000, tidy false, bass 0.07, treble 0.35: input 3743fd9ed8f4537e787c99fd7b79092397fb7f4b11479c33a9cfbc21fe54f248, bits 16, turned -11.4, result 401e5da1705bfdeca0e9d9fa052ce018847ec41c6fc3c6471fbb5ca9e95b25f6
+  in two steps: rooms -11.2 -11.3 -11.4 -11.6 -12.3, here -11.4, nothing saved: true, then the same: true
+  the simple boost: turned -11.4, 690eb46016f94447
+s24, 48000 Hz, channels 1, frames 255, tidy true, bass 0.6, treble 1: input bba9d29aecb09e5e3e0876419827abe08104d01eacdaddcaaaf51d990702fd45, bits 24, turned -9, result 35e17c555e93f0cb80c1735404a31243d7cfc02d8f304fe3459be7819858bd16
+  in two steps: rooms -8 -8 -8.2 -8.6 -9, here -9, nothing saved: true, then the same: true
+  the simple boost: turned -9, 5c017b097b3a84f1
+s24, 96000 Hz, channels 2, frames 960000, tidy false, bass 0.33, treble 0.2: input f63fc85b3e501130991da07842cfabcfc5dbed6d9ac5a7060a12690b69f62dd6, bits 24, turned -11.3, result 004ac887e34ce1b183cd823d37c0e1dacd445b0653e437dba3df11ef9319845e
+  in two steps: rooms -11.3 -11.3 -11.4 -11.6 -11.9, here -11.3, nothing saved: true, then the same: true
+  the simple boost: turned -11.3, b05458b9145a87b0
+s32, 192000 Hz, channels 2, frames 100000, tidy true, bass 0.8, treble 0.5: input 87f500bea4412da0cefa06b1520deee775f8a237806fd2c1330a1260c435cb02, bits 24, turned -11.3, result fb4a83273c236a4e5bc87a40cfc327e2c9a2377719ba7eda9b196469dc09f96f
+  in two steps: rooms -11.3 -11.3 -11.3 -11.5 -11.8, here -11.3, nothing saved: true, then the same: true
+  the simple boost: turned -11.3, 9f66566a2a55cb40
+f32, 44100 Hz, channels 2, frames 44100, tidy true, bass 1, treble 0.5: input 0b91eefa1a564f7113a756eb1a434f599a8fb665599c5fd73927542e82ba725e, bits 24, turned -17.5, result 6112dbb2c1c733028bfdfa278fe949b5bf437b418cb0ebe77abd50923c9ee38c
+  in two steps: rooms -17.3 -17.3 -17.5 -17.8 -18.1, here -17.5, nothing saved: true, then the same: true
+  the simple boost: turned -17.5, 03bf9348e0f7ff53
+f64, 10000 Hz, channels 6, frames 12000, tidy false, bass 0.2, treble 1: input d9aa44067dfce3795f270db7b176fa620de173c08f4c506a09aa917ea50250cb, bits 24, turned -5.5, result 9f7bc0e3122ed09e2340793e4c00ec9f057992600593ee6de740923c6586c663
+  in two steps: rooms -5.3 -5.3 -5.3 -5.4 -5.5, here -5.5, nothing saved: true, then the same: true
+  the simple boost: turned -5.5, dbd14bfc215a5c96
 s16, 32000 Hz, channels 32, frames 9000, tidy true, bass 0.8, treble 0: input 2b698cb070ab460a8fc7b79ea9c8f67dcb62bce54af7ab24de683d4f46ec8897, bits 16, turned -11.3, result cc83d7a6c2f41ac81f6b0a6074d10fafc1deef60d2acd269495902ae5e19ce4a
-  in two steps: rooms -11.3 -11.3 -11.3 -11.4 -11.4, here -11.3, nothing saved: true, then the same: true
+  in two steps: rooms -11.3 -11.4 -11.5 -11.8 -12.2, here -11.3, nothing saved: true, then the same: true
   the simple boost: turned -11.3, 4beecd7171792357
 from the places: -3 -3 -3 -3.2 -4 -5 -6.5 -9 -9.1
 while two are known: -3 -3 -3 -3? -3? -3? -3? -3? -3?

@@ -14,12 +14,12 @@ struct contour_effect {
   static constexpr auto knobs = vtr::audio_effect::knobs(&contour_effect::bass, "bass", 0, 1,
                                                          &contour_effect::treble, "treble", 0, 1);
 
-  // By how much all of the sound is turned down before the bass is raised.
+  // By how much all of the sound is turned down before the bass and the treble are raised.
   vtr::audio::decibels room() const { return vtr::contour::room({bass, treble}); }
 
-  // What plays here is often at full scale already, and 15 dB more of its bass would crackle, or
-  // lean on whatever limiter Windows has. So it is turned down first, and the bass comes out as
-  // loud as it came in. There is no limiter (decision 0254 item 10).
+  // What plays here is often at full scale already, and 15 dB more of its bass or treble would
+  // crackle, or lean on whatever limiter Windows has. So it is turned down first, and what is
+  // raised the most comes out as loud as it came in. There is no limiter (decision 0254 item 10).
   auto effects() const {
     return std::tuple{vtr::audio::gain(-room()), vtr::contour::enhancer{bass, treble}};
   }

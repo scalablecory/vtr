@@ -11,7 +11,7 @@ constinit float sound[wav_app::live::most_channels][wav_app::live::block]{};
 constinit float lately[wav_app::live::memory_for(192000, wav_app::live::most_channels)]{};
 constinit unsigned count = 0; // of the player's channels
 // Each pitch of a picture and what it gets, in turn.
-constinit double points[2 * 256]{};
+constinit double points[2 * 400]{};
 
 wav_app::live& playing() noexcept {
   VTR_ASSERT(player.has_value()); // `start` comes first

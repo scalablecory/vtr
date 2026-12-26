@@ -71,8 +71,8 @@ TEST_CASE("contour: its knobs are heard, and the rest is turned down for them") 
   const double loudest = lift(through, 25, 1);
   CHECK(loudest < 0.02 && loudest > -0.2);
   knobs.save({.bass = 0, .treble = 1});
-  CHECK(std::fabs(lift(through, 14000) - (4.3 - 4.4)) < 0.1);
-  CHECK(std::fabs(lift(through, 1000) + 4.4) < 0.1);
+  CHECK(std::fabs(lift(through, 17000, 1)) < 0.05);
+  CHECK(std::fabs(lift(through, 1000) + 14.9) < 0.1);
   knobs.save({.bass = 0});
   CHECK(std::fabs(lift(through, 60)) < 0.001);
   knobs.save({.bass = 1});

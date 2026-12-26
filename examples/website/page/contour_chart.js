@@ -12,11 +12,11 @@
 import { Module } from "./contour/module.js";
 
 export const BOOST_HZ = 60; // where the simple boost stands
-const LOW = 20, HIGH = 20000, POINTS = 181;
+const LOW = 20, HIGH = 20000, POINTS = 361;
 const TOP = 16.5, BOTTOM = -2; // decibels
 const FAN = 0.1; // of the knob, between two thin lines
 export const NAMED = { yellow: 0.6, orange: 0.8, red: 1 }; // as in vtr/contour/enhancer.hpp
-const LISTED = [25, 40, 60, 120, 250, 1000, 4000, 14000]; // for the table
+const LISTED = [25, 40, 60, 120, 250, 1000, 5000, 10000, 17000]; // for the table
 const PITCHES = Array.from({ length: POINTS }, (_, i) => LOW * (HIGH / LOW) ** (i / (POINTS - 1)));
 export const decibels = (value) => `${value > 0.04 ? "+" : value < -0.04 ? "\u2212" : ""}${Math.abs(value).toFixed(1)}`;
 export const pitch = (hz) => `${(hz < 200 ? Math.round(hz) : Number(hz.toPrecision(2))).toLocaleString("en")} Hz`;
