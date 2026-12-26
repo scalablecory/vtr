@@ -138,6 +138,8 @@ corpus, and the row says so.
 | `audio_player_fuzz` | 2026-12-24 | 120 | 3,799 | 342 / 1791 | 337 | clean (sounds of other rates added; few runs: each converted frame costs 224 weights) |
 | `audio_rate_fuzz` | 2026-12-24 | 120 | 1,887 | 578 / 2234 | 181 | clean (new target; few runs for the same reason; hand-written seeds kept) |
 | `signal_resample_fuzz` | 2026-12-24 | 120 | 37,363 | 184 / 788 | 132 | clean (new target; hand-written seeds kept) |
+| `contour_enhancer_fuzz` | 2026-12-26 | 60 | 149,504 | 599 / 2921 | 413 | clean (knobs from 0 to 1; same machine, 1 in parallel, as the next) |
+| `contour_config_fuzz` | 2026-12-26 | 60 | 29,170,654 | 197 / 625 | 290 | clean (`room` added; its merge left out: the corpus stays the hand-written seeds, with one for `room`) |
 
 The ACPI and PCI targets ran later the same day, two at a time; their hand-written seeds
 were replaced by the merged corpus. Writing those targets found two bugs before any
