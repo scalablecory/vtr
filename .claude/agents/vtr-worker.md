@@ -141,6 +141,13 @@ On the Windows PC (`uname -r` says `microsoft`):
   the lead to choose from (`tools/ci/cost.py estimate` prices a tier). A preset
   a developer uses is never changed to fit a tier. When a promise fails in a few cases,
   mend those by a second look before making the search dearer for all.
+- A design that promises safety starts with half a page, before code: the user's program,
+  the bad state, everybody who can bring it about (a static owner, an object held by
+  reference, a destructor that calls back), what refuses each (the compiler, a check at run
+  time, a sentence), and what else must change for it. If a use after free is refused only
+  at run time, or the promise needs a reading of all code there is, send that page to the
+  lead for a reader first: a type that closes the set is usually the answer. In a mixed
+  batch such an item comes after the small ones.
 - Before implementing a hidden asynchronous operation, define its terminal/error
   transitions and the lifetime of its native handle, native awaiter and external
   awaiters. Include completion before observation, close and final-reference release.

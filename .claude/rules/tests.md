@@ -407,6 +407,9 @@ A benchmark of a state machine asserts the state that its name says ("locked", "
 A class meant for a microcontroller runs once in an image, with the board's own stack,
 before its item is ticked: a hosted test has a stack that hides an overflow.
 
+A test over every value of an enum does not name the last one: the next value breaks it, or
+is left out in silence.
+
 A contract suite for a memory provider also runs over one whose chunk is larger than its
 page, and on linux-asan at its first build. A tool test never depends on an outside
 server, nor sends one anything (a child process's environment included).

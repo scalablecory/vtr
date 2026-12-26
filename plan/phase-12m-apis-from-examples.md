@@ -1024,6 +1024,9 @@ Each batch of 12l appends its components' items under its own heading below.
       - Holds 3: the member's type chooses the heap (`std::string`, `std::vector`) or the
         caller's memory (`std::string_view`, `std::span`).
       - Holds 5: no example reaches inside the library or works around a defect.
+  - [ ] `json::names` refuses a forgotten value when it is compiled, as `list_errors` does
+        (`core/detail/enumerators.hpp`); and `json_number_test` no longer names the last
+        error code.
   - [x] `json::read<settings>(text)` fills `std::string`, `std::vector` and `std::map`;
         `json::members()` takes the names from the struct, and `or_default` lets a member
         with its default be absent (decision 0255 items 1 to 5).

@@ -2794,6 +2794,9 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N98.** `ci/cost.py estimate` refuses a name that is no preset (it said 0 s for six
+  component names), and `check.py test --changed` runs the changed components' tests on
+  both compilers. (From the self-review of the everyday libraries, 2026-12-26.)
 - [ ] **N97.** `commit_checks.py` compiles the mutants of new and changed entries: two that
   did not build were committed. And `no_shell_edits.py` refuses inline Python that writes
   outside a checkout, or under `build/`, although its message says that it does not. (From
