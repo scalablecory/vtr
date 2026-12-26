@@ -233,8 +233,9 @@ Claude's reading, the protocol both leads follow:
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. The rest of 13d stays
-  free.
+  program in `examples/`. Of the rest of 13d the PC has section 5's "Contour as strong as
+  the ZO": `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
+  and the website's page of Contour. What else 13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
