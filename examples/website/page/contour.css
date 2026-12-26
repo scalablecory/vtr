@@ -47,10 +47,6 @@
 .place output { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .silent { max-width: 48rem; }
 
-.tool input[type="range"] { --thumb: 1.25rem; height: 1.75rem; margin: 0; background: linear-gradient(var(--outline), var(--outline)) center / 100% 4px no-repeat; border: 0; }
-.tool input[type="range"]::-webkit-slider-thumb { width: var(--thumb); height: 1.75rem; border: 0; }
-.tool input[type="range"]::-moz-range-thumb { width: var(--thumb); height: 1.75rem; border: 0; }
-
 .knobs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem 3.5rem; }
 .knob { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
 .knob label { font-weight: 600; font-size: 1.1875rem; }

@@ -26,13 +26,15 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
 import measured  # noqa: E402
+import opening  # noqa: E402
 import routes  # noqa: E402
 import song  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
 DOCS = 'examples/hello-web/docs/'
-STUDIO_TITLE = '<h1>Theme studio</h1>'
+STUDIO_HEAD = '<link rel="stylesheet" href="studio.css">\n'  # what with_way looks for
+STUDIO_BODY = '<body>\n'
 LANES, ZONES = 7, [('Web', 9), ('Network', 9), ('Time', 0)]  # colors.cpp of hello-web
 
 
@@ -257,8 +259,30 @@ def icon(sheet):
                wide + 8, ink, path))
 
 
+def excerpt(program):
+    """The few lines of hello.cpp that the first page shows: a whole handler, and the beginning of
+    app_main up to HTTP/3, with a mark where lines are left out."""
+    handler, = one(r'\n(std::string_view hello\(\) \{\n.*?\n\}\n)', program, 'the handler hello',
+                   re.S)
+    main, = one(r'\n(int vtr::platform::app_main\(\) noexcept \{\n.*?\n    web::h3\{\},\n)',
+                program, 'the lines of app_main up to web::h3{}', re.S)
+    cut = '<i>%s…</i>'
+    return (html.escape(handler, quote=False) + cut % '' + '\n' +
+            html.escape(main, quote=False) + cut % '    ')
+
+
+def first_values(hello):
+    """What the names in the first page stand for: some of HELLO, those of hello-web's page, and
+    its own."""
+    return {name: hello[name] for name in ('address', 'repository', 'width', 'height',
+                                           'boot_speed', 'request_speed')} | {
+        'excerpt': excerpt(read('examples/hello-web/hello.cpp')),
+        'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
+    }
+
+
 def values(address):
-    """What the names in the page stand for."""
+    """What the names in the page of hello-web stand for."""
     showcase = read('showcases/hello-web.md')
     program, record = read('examples/hello-web/hello.cpp'), read(DOCS + 'README.md')
     screen = Screen(ROOT / DOCS / 'event-log.png')
@@ -266,7 +290,7 @@ def values(address):
     app_main, main_lines, explained = options(program, screen, groups)
     image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
     if 'on a live network' not in record:
-        raise Stale('the network of the recording (page/index.html says it asks public servers)')
+        raise Stale('the network of the recording (hello-web.html says it asks public servers)')
     boot, requests = one(r'Boot and background convergence play at (\d+)x, driven HTTP at (\d+)x',
                          record, "the recording's speed")
     return routes.values(program) | {
@@ -277,7 +301,6 @@ def values(address):
         'width': str(screen.width), 'height': str(screen.height),
         'recorded': one(r'on (\d{4}-\d\d-\d\d)', record, "the recording's date")[0],
         'boot_speed': boot + '\u00d7', 'request_speed': requests + '\u00d7',
-        'seed': one(r'theme::from\((0x\w+)\)', (HERE / 'colors.cpp').read_text(), 'the seed')[0],
         'image_bytes': image,
         'minimal_bytes': one(r'is \*\*([\d,]+) bytes\*\*\.', block.split('hello_minimal.efi')[1],
                              "the small image's size")[0],
@@ -300,9 +323,9 @@ def parts():
 
 def pages(address):
     """Each page as (its file, its text)."""
-    shared = parts()
-    for name, known in (('index', values(address)), ('libraries', lists.libraries()),
-                        ('boards', lists.boards()),
+    shared, hello = parts(), values(address)
+    for name, known in (('index', first_values(hello)), ('hello-web', hello),
+                        ('libraries', lists.libraries()), ('boards', lists.boards()),
                         ('contour', {'repository': REPOSITORY} | song.values())):
         # The way to the others says which page this is.
         here = shared | {'nav': shared['nav'].replace(
@@ -313,6 +336,18 @@ def pages(address):
         page = fill((HERE / 'page' / (name + '.html')).read_text(encoding='utf-8'), known | here)
         check_links(page)
         yield name + '.html', page
+
+
+def with_way(page):
+    """The studio's PAGE with the way to the other pages above it. The studio stands alone
+    elsewhere, so only the site's copy has one; it lies a folder deeper than the others."""
+    for place in (STUDIO_HEAD, STUDIO_BODY):
+        if page.count(place) != 1:
+            raise Stale("the studio's page has no single " + place.strip())
+    way = re.sub(r'href="(?!https:)(?:\./)?', 'href="../', parts()['nav'])
+    way = way.replace('href="../theme-studio/"', 'href="./" aria-current="page"')
+    return (page.replace(STUDIO_HEAD, STUDIO_HEAD + '<link rel="stylesheet" href="../way.css">\n')
+            .replace(STUDIO_BODY, '%s<div class="site">\n%s\n</div>\n' % (STUDIO_BODY, way)))
 
 
 def fill(page, known):
@@ -349,6 +384,7 @@ def make(out, studio, contour, address):
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
                          (ROOT / DOCS / 'error-page-fail.html', 'failure.html')):
         shutil.copyfile(source, out / name)
+    (out / 'opening.gif').write_bytes(opening.opening((ROOT / DOCS / 'event-log.gif').read_bytes()))
     (out / 'measured.js').write_text(points, encoding='utf-8')
     (out / 'song').mkdir()
     (out / 'song/credits.txt').write_text(song.text(), encoding='utf-8')
@@ -356,15 +392,8 @@ def make(out, studio, contour, address):
         shutil.copyfile(ROOT / song.SONG / played, out / 'song' / played)
     shutil.copytree(contour, out / 'contour')
     shutil.copytree(studio, out / 'theme-studio')
-    # The studio stands alone elsewhere, so only the site's copy has a way back.
     page = (studio / 'index.html').read_text(encoding='utf-8')
-    if page.count(STUDIO_TITLE) != 1:
-        raise Stale("the title in the studio's page")
-    (out / 'theme-studio/index.html').write_text(page.replace(
-        STUDIO_TITLE, STUDIO_TITLE.replace('<h1>', '<h1><a href="../">vtr</a> ')),
-        encoding='utf-8')
-    with (out / 'theme-studio/studio.css').open('a', encoding='utf-8') as sheet:
-        sheet.write('h1 a { color: inherit }\n')
+    (out / 'theme-studio/index.html').write_text(with_way(page), encoding='utf-8')
 
 
 def main(argv):

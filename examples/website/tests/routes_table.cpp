@@ -1,6 +1,6 @@
 // The table that the compiler made of hello-web's routes, a line for each route: the length that a
 // request's path is told by, or "else", then the characters that are looked at, counted from 0,
-// then the text that is compared, then the method. routes_test.py compares it with the first page,
+// then the text that is compared, then the method. routes_test.py compares it with the page,
 // whose picture comes from the text of hello.cpp.
 #include "../../hello-web/hello.cpp" // NOLINT(bugprone-suspicious-include): the application
 

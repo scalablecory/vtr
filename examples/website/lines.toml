@@ -1,4 +1,4 @@
-# What the first page says of each line of hello.cpp's app_main (make_site.py reads this file).
+# What hello-web's page says of each line of hello.cpp's app_main (make_site.py reads this file).
 #
 # One table for each argument of web::run, named by how its line begins. make_site.py refuses
 # a line without a table and a table without a line.

@@ -1,0 +1,82 @@
+/* The first page: three previews, of hello-web, the theme studio and Contour, and the notice. */
+.front h1 { max-width: none; }
+.front { padding-bottom: 2.5rem; }
+
+/* Words, and beside them something to look at; under the words the way to the whole of it. In one
+   column the picture stands between the two. */
+.preview, .color { padding-block: clamp(2.5rem, 5vw, 4rem); }
+.preview {
+  display: grid;
+  grid-template: "words shot" auto "rest shot" 1fr / minmax(0, 5fr) minmax(0, 6fr);
+  gap: 0 clamp(1.5rem, 4vw, 4rem);
+}
+.words { grid-area: words; }
+.rest { grid-area: rest; }
+.rest > :last-child { margin-bottom: 0; }
+.preview figure { grid-area: shot; min-width: 0; }
+.preview .words p, .running { font-size: 1.1875rem; line-height: 1.5; }
+.preview pre { padding: 0.8rem 1rem; margin-bottom: 1.25rem; background: var(--raised); border: 1px solid var(--border); font-size: 0.8125rem; line-height: 1.5; white-space: pre-wrap; }
+.preview pre code { font-size: inherit; }
+.preview pre i { font-style: normal; color: var(--text-soft); }
+.go { display: inline-block; background: var(--accent); color: var(--on-accent); padding: 0.7rem 1.4rem; font-weight: 600; text-decoration: none; }
+.go:hover { text-decoration: underline; }
+.shot img { display: block; width: 100%; height: auto; background: #060d0b; } /* the screen's own ground */
+
+/* Contour's curve. */
+.key { display: flex; flex-wrap: wrap; gap: 0 2rem; margin: 0; }
+.key span::before { content: ""; display: inline-block; width: 1.75rem; margin-right: 0.5rem; vertical-align: 0.3em; border-top: 4px solid var(--text); }
+.key b { flex-basis: 100%; font-weight: 600; }
+.key :is(.ours, .goes)::before { border-color: var(--accent-text); }
+.key .goes::before { border-top-width: 12px; vertical-align: -0.05em; opacity: 0.3; }
+#curves { display: block; width: 100%; height: clamp(13rem, 24vw, 19rem); font-size: 0.9375rem; }
+#curves path { fill: none; stroke-width: 3; stroke-linejoin: round; stroke-linecap: round; }
+#curves .zero { stroke: var(--outline); stroke-width: 1; }
+#curves .other { stroke: var(--accent-text); stroke-width: 1; opacity: 0.6; }
+#curves .goes { stroke: var(--accent-text); stroke-width: 12; opacity: 0.3; }
+#curves .simple { stroke: var(--text); }
+#curves .ours { stroke: var(--accent-text); stroke-width: 5; }
+#curves circle.simple { fill: var(--text); stroke: var(--ground); stroke-width: 2; }
+#curves circle.ours { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2; }
+#curves text { fill: var(--text-soft); }
+.knob { display: flex; justify-content: space-between; margin: 0.5rem 0 0; max-width: none; font-size: 1.1875rem; font-variant-numeric: tabular-nums; }
+.knob label { font-weight: 600; }
+
+/* The theme studio's, on the color itself. */
+.color {
+  background: var(--accent);
+  color: var(--on-accent);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 1rem 4rem;
+}
+.color :focus-visible { outline-color: var(--on-accent); }
+.color .go { background: var(--on-accent); color: var(--accent); }
+.try label { font-weight: 600; }
+.try pre { background: var(--raised); color: var(--text); padding: 1rem; margin-block: 1.25rem; white-space: pre-wrap; }
+.try b { background: var(--accent-tint); font-weight: 600; }
+#back { background: none; border: 0; padding: 0.7rem; text-decoration: underline; }
+#hue { height: 3rem; margin: 0.5rem 0 0; background: var(--track, var(--accent-tint)); border: 3px solid var(--on-accent); }
+#hue::-webkit-slider-thumb { width: 1.2rem; height: 3.8rem; border: 3px solid var(--on-accent); }
+#hue::-moz-range-thumb { width: 0.9rem; height: 3.4rem; border: 3px solid var(--on-accent); }
+.strips { max-width: 38rem; margin-bottom: 1.25rem; font-size: 0.875rem; } /* a figure in the text */
+.strips i { display: block; height: 0.5rem; }
+.strips .hues { height: 0.75rem; }
+.strips span { display: block; margin: 0.15rem 0 0.6rem; }
+
+.notice { padding-top: 0; }
+.note { padding: clamp(1.25rem, 3vw, 2.25rem); background: var(--warning-tint); }
+.note svg { height: 0.7em; margin-right: 0.4em; fill: var(--warning-text); }
+.note p { font-size: 1.125rem; max-width: 48rem; }
+.note p:last-child { margin: 0; }
+
+@media (max-width: 62rem) {
+  /* One column, in which the slider comes before the words that explain it. */
+  .color { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .color-words, .try { display: contents; }
+  .color h2, .running { order: -2; }
+  .try label, #hue { order: -1; }
+  #hue { margin-bottom: 1.75rem; }
+}
+@media (max-width: 48rem) {
+  .preview { grid-template: "words" auto "shot" auto "rest" auto / minmax(0, 1fr); row-gap: 1rem; }
+}

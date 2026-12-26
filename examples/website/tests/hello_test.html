@@ -1,17 +1,16 @@
 <!DOCTYPE html>
 <meta charset="utf-8">
-<title>The website, as a person uses it</title>
+<title>The page of hello-web, as a person uses it</title>
 <style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
-<iframe id="page" src="/vtr/"></iframe>
-<iframe id="studio"></iframe>
+<iframe id="page" src="/vtr/hello-web.html"></iframe>
 <script type="module">
 import { letters, report, until } from "/_test/page.js";
-import { looks, numbers, texts } from "./contrast.js";
+import { looks, texts } from "./contrast.js";
 
 const lines = [];
 const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
 const frame = document.getElementById("page");
-await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "the first page");
+await until(() => frame.contentDocument?.getElementById("hint")?.hidden === false, "the page");
 const page = frame.contentWindow, doc = page.document;
 await letters(page);
 const find = (what) => doc.querySelector(what), all = (what) => [...doc.querySelectorAll(what)];
@@ -60,7 +59,7 @@ options.at(-1).click();
 say("over all lines", `without words: ${wordless}, beyond the screen: ${outside}`);
 
 // ---- the routes: the way of a path, in the words that stand there without a script too
-const source = new DOMParser().parseFromString(await (await fetch("/vtr/index.html")).text(), "text/html");
+const source = new DOMParser().parseFromString(await (await fetch("/vtr/hello-web.html")).text(), "text/html");
 const steps = (where = doc) => [...where.querySelectorAll("#steps li")].map((each) => each.textContent).join(" | ");
 const answered = () => all("#lengths .on code").map((each) => each.textContent).join(" ");
 const go = (path) => {
@@ -94,57 +93,6 @@ for (const [name, form] of Object.entries(await looks())) {
 }
 doc.documentElement.removeAttribute("style");
 option("web::h3{}").click();
-
-// ---- the colors
-const claims = () => doc.body.innerText.includes("This page is running vtr");
-say("without the module", `it says that it runs vtr: ${claims()}`);
-find("#color-title").scrollIntoView();
-await until(() => !find("#hue").hidden, "the slider");
-await drawn();
-const hue = find("#hue"), first = find("#seed").textContent;
-const accent = () => page.getComputedStyle(find(".top")).backgroundColor;
-const own = accent();
-say("with it", `it says so: ${claims()}`);
-say("its own color", `${first}, the band has it: ${numbers(own).map((v) => v.toString(16).padStart(2, "0")).join("") === first.slice(2)}, back: ${!find("#back").hidden}`);
-const seen = new Set(), faint = new Set();
-for (let at = 0; at <= 100; at += 4) {
-  hue.value = at;
-  hue.dispatchEvent(new page.Event("input"));
-  await drawn();
-  seen.add(accent());
-  for (const each of texts(page).faint) faint.add(`${each} at ${at}`);
-}
-say("over the hues", `colors: ${seen.size}, too faint: ${[...faint]}`);
-const spread = (id) => { // of the lightness in a strip of grays
-  const each = [...find(id).style.background.matchAll(/oklch\(([\d.]+)/g)].map((found) => Number(found[1]));
-  return each.length === 73 ? Math.max(...each) - Math.min(...each) : NaN;
-};
-say("lightness over the hues", `vtr's is one: ${spread("#own-light") < 0.01}, HSL's is not: ${spread("#hsl-light") > 0.4}, in the text: ${find(".color-words .strips").checkVisibility()}, the hues are drawn: ${["#own", "#hsl"].every((id) => page.getComputedStyle(find(id)).backgroundImage.startsWith("linear-gradient("))}`);
-hue.value = 70;
-hue.dispatchEvent(new page.Event("input"));
-await drawn();
-const blue = find("#seed").textContent, way = find("#studio").href;
-say("a blue one", `${blue}, ${hue.getAttribute("aria-valuetext")}, ${way.replace(page.location.origin, "")}`);
-find("#back").click();
-await drawn();
-say("back", `${find("#seed").textContent === first}, ${accent() === own}, ${find("#studio").getAttribute("href")}, the button is gone: ${find("#back").hidden}`);
-
-// ---- the studio, below the same path
-const other = document.getElementById("studio");
-other.src = way;
-await until(() => other.contentDocument?.getElementById("studio")?.hidden === false, "the studio");
-const studio = other.contentWindow, there = (what) => studio.document.querySelector(what);
-const settled = () => new Promise((done) => studio.requestAnimationFrame(() => studio.requestAnimationFrame(done)));
-let copied = "";
-Object.defineProperty(studio.navigator, "clipboard", { value: { writeText: async (text) => { copied = text; } } });
-const snippet = async () => { copied = ""; there("#copy").click(); await until(() => copied, "the copy"); return copied; };
-const wrote = await snippet();
-say("the studio has the page's color", wrote.includes(`theme::from(${blue})`));
-there("#paste").click();
-there("#pasted").value = wrote.replace(blue, "0x6d28d9");
-there("#pasted").dispatchEvent(new studio.InputEvent("input", { bubbles: true, inputType: "insertFromPaste" }));
-await settled();
-say("a snippet pasted there", `${(await snippet()).includes("theme::from(0x6d28d9)")}, its address: ${studio.location.pathname}${studio.location.hash}`);
 
 // ---- a telephone
 for (const wide of [390, 320]) {
@@ -234,13 +182,13 @@ say("windows", `${windows}, ${[...forms_seen].sort().join(" and ")}, wrong: ${ba
 frame.removeAttribute("style");
 
 // ---- what it asks for, and keeps
-const asked = [page, studio].flatMap((each) => each.performance.getEntriesByType("resource").map(({ name }) => name));
+const asked = page.performance.getEntriesByType("resource").map(({ name }) => name);
 say("asked for beyond its own folder", asked.filter((name) => !name.startsWith(`${page.location.origin}/vtr/`)).join(" "));
 const near = all("a[href]").map((each) => new URL(each.href)).filter(({ origin }) => origin === page.location.origin);
 const broken = [];
 for (const each of near) {
   if (!each.pathname.startsWith("/vtr/") || !(await fetch(each.pathname.replace(/\/$/, "/index.html"))).ok) broken.push(each.pathname);
-  if (each.pathname === "/vtr/" && each.hash && !doc.getElementById(each.hash.slice(1))) broken.push(each.hash);
+  if (each.pathname === page.location.pathname && each.hash && !doc.getElementById(each.hash.slice(1))) broken.push(each.hash);
 }
 say("links of its own", `some: ${near.length > 5}, broken: ${broken.join(" ")}`);
 const far = new Set(all("a[href]").map((each) => new URL(each.href)).filter(({ origin }) => origin !== page.location.origin).map(({ origin, pathname }) => origin + pathname.split("/").slice(0, 3).join("/")));

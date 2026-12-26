@@ -2,97 +2,46 @@
 <html lang="en">
 <head>
 {{head}}
-<title>vtr: a C++ file that boots as a web server</title>
-<meta name="description" content="C++23 systems libraries written from scratch, and a web server made of them that a virtual machine boots with no operating system.">
+<title>vtr: C++ from scratch, down to the bare machine</title>
+<meta name="description" content="vtr is a set of C++23 libraries written from scratch. See a C++ file that boots as a web server, a page that makes its theme from one color, and a bass boost that moves.">
 <meta property="og:type" content="website">
-<meta property="og:title" content="vtr: a C++ file that boots as a web server">
-<meta property="og:description" content="C++23 systems libraries written from scratch, and a web server made of them that a virtual machine boots with no operating system.">
+<meta property="og:title" content="vtr: C++ from scratch, down to the bare machine">
+<meta property="og:description" content="C++23 libraries written from scratch: a web server that boots with no operating system, a page's theme from one color, and a bass boost that moves.">
 <meta property="og:url" content="{{address}}">
 <meta property="og:image" content="{{address}}screen.png">
-<meta property="og:image:alt" content="The recorded screen of the booted web server: a line for each request, connection and clock query">
+<meta property="og:image:alt" content="The recorded screen of a web server that boots with no operating system: a line for each request, connection and clock query">
 <meta name="twitter:card" content="summary_large_image">
+<link rel="stylesheet" href="first.css">
 <script type="module" src="first.js"></script>
-<script type="module" src="routes.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
-<header class="top">
+<header class="top front">
 {{nav}}
-  <h1>This C++ file boots as a web server, with no operating system under it.</h1>
-  <p>vtr is a set of C++23 systems libraries written from scratch: TCP/IP, TLS 1.3 and its
-    cryptography, HTTP/3, DNS, NTP, drivers, a coroutine runtime. Linked with this file they
-    make an image of {{image_bytes}} bytes that a virtual machine boots.</p>
+  <h1>C++ from scratch, down to the bare machine</h1>
+  <p>vtr is a set of C++23 libraries, from the driver of a network card to web pages, color and
+    sound. A program made of them can boot with no operating system, or run in your browser.</p>
 </header>
 
 <main id="main">
-<section class="machine" aria-label="hello-web, the program and its recorded screen">
-  <div class="program">
-    <p class="bar"><a href="#whole">hello.cpp</a>, the last {{main_lines}} of {{all_lines}} lines
-      <strong class="hint" id="hint" hidden>Choose a line to see what it did.</strong></p>
-    <pre id="program"><code>{{app_main}}</code></pre>
+<section class="preview" aria-labelledby="hello-title">
+  <div class="words">
+    <h2 id="hello-title">This C++ file boots as a web server</h2>
+    <p>There is no operating system under it. You write what answers a request, and turn on the
+      rest a line at a time: a certificate, HTTPS, HTTP/2, HTTP/3.</p>
   </div>
-  <figure class="screen">
-    <div class="glass" id="glass">
-      <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took.">
-      <svg id="dim" viewBox="0 0 {{width}} {{height}}" aria-hidden="true"><path/></svg>
-    </div>
-    <div class="answer" id="answer" role="status"></div>
+  <figure class="shot">
+    <img id="screen" src="screen.png" width="{{width}}" height="{{height}}" alt="The server's own screen: bars for what it is doing, and a line for each request, connection and clock query.">
     <figcaption>
-      <span>The image's own screen, recorded under QEMU on {{recorded}}. It asks public DNS and
-        time servers.
-        <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span></span>
+      <span>Its own screen in a virtual machine: the boot at {{boot_speed}}, then the first requests at
+        {{request_speed}}.</span>
       <button type="button" id="pause" hidden>Pause</button>
-      <a href="screen.png">Full size</a>
     </figcaption>
   </figure>
-</section>
-
-<section class="notice" id="notice" aria-labelledby="notice-title">
-  <div class="note">
-    <h2 id="notice-title"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>This is an experiment</h2>
-    <p>How far can AI agents get on a hugely complex code base, working on their own for a long
-      time? vtr is one attempt to find out, and it is hands-off on purpose. Agents wrote it. An
-      experienced systems engineer guided the design in places, but only so much.</p>
-    <p>So enjoy it for what it is. No human has reviewed the code, and there are plenty of bugs
-      in it. It isn't meant for professional projects, and it doesn't promise to be fit for
-      them. Please don't use it as if it did.</p>
+  <div class="rest">
+    <pre><code>{{excerpt}}</code></pre>
+    <p><a class="go" href="hello-web.html">See what each line does</a></p>
   </div>
-</section>
-
-<section class="routes" aria-labelledby="routes-title">
-  <h2 id="routes-title">The compiler finds the letters that tell routes apart</h2>
-  <p>While the program compiles, its {{route_count}} routes are grouped by the length of their
-    paths. Where several paths have the same length, the compiler finds a character that tells
-    them apart. For a request, the server looks at the path’s length and at that character, and then
-    compares the path once.</p>
-  <p>A path with a number that varies, such as {{varied}}, is found by the text before the number.</p>
-  <p>Finding a route in this table takes {{route_time}} on average, with the paths in random order, on an
-    {{route_machine}}. If nothing tells two routes apart, the program does not compile:
-    “{{refused}}”.</p>
-  <div class="pair">
-    <div>
-      <pre><code>{{routes}}</code></pre>
-      <p class="try-path"><label for="path">Try a path</label>
-        <input id="path" value="{{example}}" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" readonly></p>
-      <div role="status"><ol id="steps">{{steps}}</ol></div>
-    </div>
-    <table id="lengths" aria-label="The routes by the length of their paths">
-      <caption><i>Marked</i>: what tells the routes apart. <u>Framed</u>: a number that varies.</caption>
-      <thead><tr><th scope="col">Length</th><th scope="col">Path</th><th scope="col">Answered by</th></tr></thead>
-{{lengths}}
-    </table>
-  </div>
-</section>
-
-<section class="throws" aria-labelledby="throws-title">
-  <div>
-    <h2 id="throws-title">Exceptions, with no operating system</h2>
-    <p>When a handler throws, the server answers with what was thrown, its line in the source and
-      the calls that led there, waiting coroutines included. The unwinder and the C++ runtime in
-      the image are the project's own.</p>
-    <p>This is that page, as the booted image sent it. Click a triangle to see more.</p>
-  </div>
-  <div class="page"><iframe src="failure.html" loading="lazy" sandbox title="The server's error page for /fail"></iframe></div>
 </section>
 
 <section class="color" aria-labelledby="color-title">
@@ -113,8 +62,6 @@
       <i class="hues" id="hsl"></i><i id="hsl-light"></i>
       <span>HSL: the same hues, light at yellow and dark at blue</span>
     </div>
-    <p>The theme studio goes on from there: beyond sRGB, to the colors of Display P3 and
-      Rec. 2020 where your screen has them.</p>
   </div>
   <div class="try">
     <label class="live" for="hue" hidden>Hue</label>
@@ -124,45 +71,46 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
     <p><a class="go" id="studio" href="theme-studio/">Open the theme studio</a>
       <button type="button" id="back" hidden>Back to orange</button></p>
     <p>There you choose any color and see it on a form, a page and a chart, with the C++ and
-      the style sheet that it gives.</p>
+      the style sheet that it gives. It goes on beyond sRGB, to the colors of Display P3 and
+      Rec. 2020 where your screen has them.</p>
   </div>
 </section>
 
-<section class="sizes" aria-labelledby="sizes-title">
-  <h2 id="sizes-title">What is in the {{image_bytes}} bytes</h2>
-  <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
-    to it. There is no separate kernel. With two of the routes and none of the options
-    it would be {{minimal_bytes}} bytes. Measured for x86-64, built with Clang 20, on
-    {{measured}}. Each group opens to its parts.</p>
-{{sizes}}
+<section class="preview" aria-labelledby="contour-title">
+  <div class="words">
+    <h2 id="contour-title">This bass boost moves deeper as you turn it up</h2>
+    <p>A simple bass boost stays at one pitch and only gets stronger. Contour's peak also slides
+      down, to the deepest notes.</p>
+  </div>
+  <figure class="bass" id="bass-picture" hidden>
+    <p class="key"><b>How much louder each pitch gets</b> <span class="ours">Contour</span>
+      <span class="goes">Where its peak goes</span> <span class="simple">Simple boost</span></p>
+    <svg id="curves" role="img" aria-label="How much louder each pitch gets"></svg>
+    <p class="knob"><label for="bass">Bass</label> <output id="bass-says" for="bass"></output></p>
+    <input type="range" id="bass" min="0" max="1" step="0.01" value="0.6">
+  </figure>
+  <div class="rest">
+    <p><a class="go" href="contour.html">Hear it on a song</a></p>
+    <p>There you flip between no boost, a simple one and Contour while a demo song plays, or a WAV
+      file of yours, which stays on your computer.</p>
+  </div>
 </section>
 
-<section class="whole" id="whole" aria-labelledby="whole-title">
-  <h2 id="whole-title">The whole program</h2>
-  <p>{{all_lines}} lines. The same file also builds as a Linux process, and as a simulated
-    machine in which the tests lose and reorder packets. Another test boots the image under
-    QEMU and asks for its routes with curl and aioquic, over HTTP/1.1, HTTP/2 and HTTP/3.</p>
-  <details>
-    <summary>Show hello.cpp</summary>
-    <pre><code>{{program}}</code></pre>
-  </details>
-  <details>
-    <summary>Read the recorded screen as text</summary>
-    <pre><code>{{screen_text}}</code></pre>
-  </details>
-  <details id="line-by-line">
-    <summary>What each option does</summary>
-    <dl>
-{{options}}
-    </dl>
-  </details>
+<section class="notice" id="notice" aria-labelledby="notice-title">
+  <div class="note">
+    <h2 id="notice-title"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>This is an experiment</h2>
+    <p>How far can AI agents get on a hugely complex code base, working on their own for a long
+      time? vtr is one attempt to find out, and it is hands-off on purpose. Agents wrote it. An
+      experienced systems engineer guided the design in places, but only so much.</p>
+    <p>So enjoy it for what it is. No human has reviewed the code, and there are plenty of bugs
+      in it. It isn't meant for professional projects, and it doesn't promise to be fit for
+      them. Please don't use it as if it did.</p>
+  </div>
 </section>
 
 <section class="more" aria-labelledby="more-title">
   <h2 id="more-title">Read on</h2>
   <ul>
-    <li><a href="{{repository}}/blob/main/showcases/hello-web.md">hello-web, part by part</a>: each
-      handler explained, and where a request's memory comes from.</li>
     <li><a href="libraries.html">The libraries</a>: each builds on its own and has its own tests.
       Search them, and read their first programs.</li>
     <li><a href="boards.html">The boards</a>: what runs on QEMU, what is only modeled, and what is
