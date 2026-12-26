@@ -23,7 +23,7 @@ def of_the_page(picture):
         for row, cells in re.findall(r'<tr (data-[^>]*)>(.*?)</tr>', group, re.S):
             data = dict(re.findall(r'data-(\w+)="([^"]*)"', row))
             text = data.get('path') or '%(before)s{%(kind)s}%(after)s' % data
-            for method in re.findall(r'<span>(\w+) ', cells):
+            for method in re.findall(r'<span>(?:<i>)?(\w+)', cells):
                 out.append('|'.join([length, data.get('places', ''), text, method]))
     return out
 
@@ -46,6 +46,15 @@ class Routes(unittest.TestCase):
                 at += 1
             self.assertEqual(' '.join(sorted(marked, key=int)),
                              ' '.join(sorted(places.split(), key=int)), code)
+
+    def test_the_method_is_marked_where_it_tells_two_routes_apart(self):
+        methods = {}
+        for line in LINES:
+            _, _, path, method = line.split('|')
+            methods.setdefault(path, set()).add(method)
+        several = sorted(method for each in methods.values() if len(each) > 1 for method in each)
+        self.assertEqual(several, ['GET', 'POST'])  # /items
+        self.assertEqual(sorted(re.findall(r'<span><i>(\w+)</i> ', self.page['lengths'])), several)
 
     def test_the_example_looks_where_the_compiler_does(self):
         places, = {line.split('|')[1] for line in LINES

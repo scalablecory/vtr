@@ -239,7 +239,9 @@ class Routes(unittest.TestCase):
         for routes, why in (((ntp, find, 'web::socket<"/s", s>'), 'kind of route .*socket'),
                             ((ntp, 'web::get<"/i/{id}", named>'), 'named: a kind of capture'),
                             ((ntp,), 'no route of hello.cpp has a capture'),
-                            ((find,), 'no route /ntp')):
+                            ((find,), 'no route /ntp'),
+                            ((ntp, find, 'web::get<"/ntp", page>', 'web::post<"/ntp", set>'),
+                             '/ntp: routes told apart by the method and by the type')):
             with self.subTest(why), self.assertRaisesRegex(Stale, why):
                 self.values(*routes)
 

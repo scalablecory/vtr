@@ -17,7 +17,12 @@ const mark = (kind, text) => {
 const listed = (names) => names.flatMap((name, i) =>
   [i === 0 ? "" : i === names.length - 1 ? " or " : ", ", mark("code", name)]);
 const paths = (some) => listed(some.map((row) => row.dataset.path));
-const answered = (row) => ["answered by ", ...listed([...row.querySelectorAll("b")].map((each) => each.textContent))];
+const texts = (row, kind) => [...row.querySelectorAll(`span ${kind}`)].map((each) => each.textContent);
+const methods = (row) => texts(row, "i"); // marked where they tell two routes apart
+const answered = (row) => methods(row).length
+  ? methods(row).flatMap((method, i) =>
+    [i ? ", " : "", mark("b", method), i ? " by " : " is answered by ", mark("code", texts(row, "b")[i])])
+  : ["answered by ", ...listed(texts(row, "b"))];
 const missing = "404 Not Found";
 
 // The row that takes the path, or undefined; `say` gets each step.
@@ -36,7 +41,11 @@ function walk(path, say) {
   const kind = path.length < shortest ? "" : "fixed "; // the routes with a number can have the others' lengths
   if (left.length === 1) {
     const [only] = left, same = only.dataset.path === path;
-    if (same) say(mark("code", path), ` is the only ${kind}path with ${long}: found, `, ...answered(only));
+    const alone = [mark("code", path), ` is the only ${kind}path with ${long}`];
+    if (same && methods(only).length) {
+      say(...alone);
+      say(...answered(only));
+    } else if (same) say(...alone, ": found, ", ...answered(only));
     else say(`the only ${kind}path with ${long} is `, mark("code", only.dataset.path), `: ${missing}`);
     return same ? only : undefined;
   }
@@ -79,12 +88,13 @@ function show() {
   for (const row of rows) row.classList.toggle("on", row === found);
 }
 
-// Paths to try: a fixed one, one with a part that varies, and one that no route has.
+// Paths to try: a fixed one, one with a route for each method, and one with a part that varies.
 const examples = document.createElement("p");
 examples.className = "examples";
 examples.append("For example ");
 const { before, after } = varied[0].dataset;
-for (const path of [input.value, `${before}42${after}`, "/nope"]) {
+const twice = fixed.filter((row) => methods(row).length).slice(0, 1).map((row) => row.dataset.path);
+for (const path of [input.value, ...twice, `${before}42${after}`]) {
   const button = mark("button", path);
   button.type = "button";
   button.addEventListener("click", () => {

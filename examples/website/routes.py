@@ -12,7 +12,7 @@ METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete
            'events': 'GET'}  # web/routes.hpp and web/events.hpp
 EXAMPLE = '/ntp'
 # The time of a match that finds a route of this table, in an order that the processor cannot
-# predict: Clang 20, median of 5 rounds, load 0.95, 2026-12-25.
+# predict: Clang 20, median of 5 rounds, load 0.95, 2026-12-25; the table had no GET /items yet.
 TIME, MACHINE = '9.4 ns', 'AMD Ryzen 9 5950X'
 
 
@@ -69,12 +69,18 @@ def kind(program, handler):
 
 def rows(program, routes):
     """The picture: a group of rows for each length, and one for the routes with a capture."""
-    ends, handler_of = {}, {}
+    ends, handler_of, methods = {}, {}, {}
+    for _, method, path, *_ in routes:
+        methods.setdefault(path, []).append(method)
     for _, method, path, handler, options in routes:
+        several = len(set(methods[path])) > 1  # then the method is what tells them apart
+        if several and len(set(methods[path])) < len(methods[path]):
+            raise tree.Stale('%s: routes told apart by the method and by the type, which the '
+                             "site's steps have no words for" % path)
         accepts = ''.join(' <small>%s</small>' % html.escape(
             re.sub(r'^web::accepts<"(.*)">$', r'\1', option)) for option in options)
         ends.setdefault(path, []).append('<span>%s <b>%s</b>%s</span>' % (
-            method, html.escape(handler), accepts))
+            '<i>%s</i>' % method if several else method, html.escape(handler), accepts))
         handler_of[path] = handler
     fixed = [path for path in ends if '{' not in path]
     out = []

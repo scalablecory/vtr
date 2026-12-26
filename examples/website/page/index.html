@@ -62,8 +62,8 @@
 <section class="routes" aria-labelledby="routes-title">
   <h2 id="routes-title">The compiler finds the letters that tell routes apart</h2>
   <p>While the program compiles, its {{route_count}} routes are grouped by the length of their
-    paths. Where several have the same length, the compiler finds a character that tells them
-    apart. For a request, the server looks at the path’s length and at that character, and then
+    paths. Where several paths have the same length, the compiler finds a character that tells
+    them apart. For a request, the server looks at the path’s length and at that character, and then
     compares the path once.</p>
   <p>A path with a part that varies, such as {{varied}}, is found by the text before that part.</p>
   <p>Finding a route in this table takes {{route_time}} on average, with the paths in random order, on an
@@ -77,8 +77,8 @@
       <div role="status"><ol id="steps">{{steps}}</ol></div>
     </div>
     <table id="lengths" aria-label="The routes by the length of their paths">
-      <caption><i>Marked</i>: what tells the paths apart. <u>Framed</u>: a number that varies. Where
-        a path has two routes, the type that the client accepts decides.</caption>
+      <caption><i>Marked</i>: what tells the routes apart. <u>Framed</u>: a number that varies. Where
+        a path has two routes, the method decides, or the type that the client accepts.</caption>
       <thead><tr><th scope="col">Length</th><th scope="col">Path</th><th scope="col">Answered by</th></tr></thead>
 {{lengths}}
     </table>

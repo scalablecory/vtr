@@ -40,6 +40,7 @@ using api = web::routes<
   web::get<"/", hello, web::accepts<"text/plain">>,
   web::get<"/", dashboard, web::accepts<"text/html">>,
   web::get<"/items/{id}", find>,
+  web::get<"/items", list>,
   web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,

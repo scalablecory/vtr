@@ -4,12 +4,13 @@ The walk-through of hello.cpp, its pictures, its image's size and how a request 
 are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
 the tests.
 
-The one-screen REST hello world: `hello.cpp` (139 lines, 102 of them code: blank lines and
+The one-screen REST hello world: `hello.cpp` (161 lines, 116 of them code: blank lines and
 includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting, or
 for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` and its
 clock and chart script `/dashboard.js` embedded in the build (decision 0116: the clock,
 the NTP sources and the clock's stability as charts, refreshed every 5 s from the JSON
-routes), items by id as JSON (404 for an unknown one), `POST /items` reading an item as
+routes), items by id as JSON (404 for an unknown one), `GET /items` with all of them as a
+JSON array, `POST /items` reading an item as
 JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
 id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
 past the server's body limit, 507 when the slots are full), `/now`, the time of day as
@@ -355,21 +356,21 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   more conn buffers leased, and none once they end) and the pool registry past its first
   page and with its page source refusing (the pools left out in `pools_unlisted`, those
   listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
-  loading the operations' after the log's), and a view with no hooks answering 404;
-  `/now` 503 with Retry-After and no Date until the first step, then the servers' time
-  within a second as JSON (its quality, stratum, offset and age) and Date on every
-  response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with four
-  distinct sources from a pool of six, as text for no Accept, curl's and a browser's, as
-  JSON when preferred (its members and units checked against the status), 406 for neither,
-  each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker
-  each replaced from the pool; a server that sends RATE to the client's initial burst
-  kept, polled a step slower and refusing nothing more for an hour, the kiss logged once
-  and counted on `/ntp` (its row's own poll and kiss in the text); with one server and no
-  RTC, the Linux host's case, right after the step of years `/now`'s offset is what the
-  step left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of
-  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
-  trace naming the raise and `take`, no frame marked, and at least three awaited
-  coroutines after it, then the next request served on that connection and on a new one;
+  loading the operations' after the log's), and a view with no hooks answering 404; `/now`
+  503 with Retry-After and no Date until the first step, then the servers' time within a
+  second as JSON (its quality, stratum, offset and age) and Date on every response; 503
+  while the name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources
+  from a pool of six, as text for no Accept, curl's and a browser's, as JSON when
+  preferred (its members and units checked against the status), 406 for neither, each with
+  `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
+  replaced from the pool; a server that sends RATE to the client's initial burst kept,
+  polled a step slower and refusing nothing more for an hour, the kiss logged once and
+  counted on `/ntp` (its row's own poll and kiss in the text); with one server and no RTC,
+  the Linux host's case, right after the step of years `/now`'s offset is what the step
+  left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of loss,
+  duplication and reordering; a stop ending the service; `/fail`'s page with its trace
+  naming the raise and `take`, no frame marked, and at least three awaited coroutines
+  after it, then the next request served on that connection and on a new one;
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
@@ -404,20 +405,22 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
   back after the wait; the event log's line for each change (bound, given up for a lease,
   bound again; a warning for one lost to a conflict); an address another host takes
-  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
-  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
-  a number out of range, a name too long and a cut-off body; 413 past the body limit; a
-  body several times the connection buffer read whole; 507 once the eight slots are full;
-  nothing kept after a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6
-  cases): under a limit of 4 passed by the twin, three plain connections held at once (a
-  quarter kept for HTTPS), a fourth answered 503 with Retry-After and closed, the held
-  ones then served and the next one too, `/metrics` filing the refusal in its `unknown`
-  row; with the connection pool dry, a connection answered 503 at once (decision 0124:
-  nothing waits for a buffer), counted in `no_buffer`, and served again once one ends; the
-  default without a limit; `web::connection_limit` among the options or the default, 0
-  panicking, each port's reserve; the stack's limits for a limit and the options; the
-  memory the boot line reports, and its flag past the RAM present.
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (8 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; `/items`
+  listed by GET before and after a POST and with every slot full, 405 with `Allow` for
+  DELETE; 415 for no, another and a non-UTF-8 media type; 400 problems for a missing
+  member, a wrong type, a number out of range, a name too long and a cut-off body; 413
+  past the body limit; a body several times the connection buffer read whole; 507 once the
+  eight slots are full; nothing kept after a refusal; three seeds of link faults.
+  `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin, three plain
+  connections held at once (a quarter kept for HTTPS), a fourth answered 503 with
+  Retry-After and closed, the held ones then served and the next one too, `/metrics`
+  filing the refusal in its `unknown` row; with the connection pool dry, a connection
+  answered 503 at once (decision 0124: nothing waits for a buffer), counted in
+  `no_buffer`, and served again once one ends; the default without a limit;
+  `web::connection_limit` among the options or the default, 0 panicking, each port's
+  reserve; the stack's limits for a limit and the options; the memory the boot line
+  reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under

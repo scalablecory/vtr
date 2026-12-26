@@ -178,7 +178,12 @@ Claude's reading:
   - [x] The time on the page (9.4 ns, `TIME` in `routes.py`) is the finished router's: hits
     in an order that the processor cannot predict, Clang 20, AMD Ryzen 9 5950X, median of 5
     rounds, load 0.95 (2026-12-25).
-  - [x] Its page tests, mutations and three fresh readers. A typed path with an escape or
+  - [ ] That time again on the table with `GET /items`, 19 routes: it was measured on 18.
+  - [x] One path with two methods. The owner (2026-12-25): "the routing example needs a
+    demonstration of the same path for two routes, differing only by http method." So
+    hello-web itself has `GET /items`, the list of its items, beside `POST /items`: the
+    table marks the two methods, and the steps of `/items` say which handler each has.
+  - [x] Its page tests, mutations and fresh readers. A typed path with an escape or
     a character outside ASCII is taken as a browser sends it and the router decodes it.
 - [x] The recording's caption says what is there. The owner (2026-12-25), on "no delay
   added": "is actually referencing a prior version of the site that had artificial delay
