@@ -5,7 +5,7 @@ Status: experimental (0.1.0). Decision 0101.
 Names: target `vtr::web`, include `<vtr/web/...>`, namespace `vtr::web`.
 
 A typed router over `http`'s plain handler: the route table is a type, matched by code
-generated at compile time from a trie of its patterns, and each route's captures, query
+generated at compile time from its patterns' texts, and each route's captures, query
 parameters, state and request are bound to its handler's parameters. Overlapping routes
 are compile errors; refusals (400, 404, 405 with `Allow`, 406, 415, 501) are values. It is
 freestanding, allocates only from the request's arena, and does no I/O of its own: `http`
@@ -74,15 +74,20 @@ compositions in `platforms/web-host/`, not here. [USAGE.md](USAGE.md) shows it i
   forms are `web-json`'s `vtr/web/time_json.hpp`.
 - Error handlers (decision 0105): a state object that is a `web::error_handler` answers a
   handler's failure in place of the bare 500; the default, `basic_error_page`, is the
-  standard 500 page (HTML or text by Accept, escaped) with the exception and the stack
-  trace of its throw (throw-trace), then the coroutines that awaited the one it left,
-  innermost first, each marked `(awaited)` (decision 0107 items 1 to 3); with symbols that
-  class frames (an image's), the application's frames starred and shaded and the
-  platform's muted, under a legend (item 10a); then each cause of a
-  `std::throw_with_nested` nest, up to three, under "caused by" with its own trace, the
-  outer frames it shares with the trace above said in one line (item 8). Opt-in: without
-  one nothing of it is linked; a program that passes one links throw-trace's capture
-  (`vtr_app(... TRACES)`), or fails to link.
+  standard 500 page (HTML or text by Accept, escaped). It says first what was thrown, and
+  within that what it was thrown while handling, up to three causes of a
+  `std::throw_with_nested` nest with the root cause named (decision 0107 item 8); then,
+  for each exception, the calls that led to it and the coroutines that awaited the one it
+  left (throw-trace, items 1 to 3), those of the first thrown first, what two share said
+  once. With symbols that class frames, the application's calls are shaded, each with its
+  file, line and source line, those the compiler inlined too, and the platform's are
+  folded (item 10a); the router then calls each handler from a function of its own, or the
+  throws of two handlers could become one. At the end is all
+  of it as text with addresses, the application's calls starred, which is also the answer
+  to a client that asks for text. Opt-in: without one nothing of it is linked; a program
+  that passes one links throw-trace's capture (`vtr_app(... TRACES)`), or fails to link.
+  Its `shown` and `source_lines` switch the page and the source lines at run time;
+  `basic_error_page_without_source` is the page in a program that holds no source line.
 - Fetching from another web server by name, for a coroutine handler: resolve, connect,
   one request on a fresh `http` client, the status, Date field and body in the arena, and
   every way it ends a `fetch_status` value.
@@ -213,10 +218,22 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
   kinds and their syntax, the limits.
 - `include/vtr/web/detail/handler.hpp`: a handler's parameters and the capture kinds
   they give.
-- `include/vtr/web/detail/table.hpp`: flattening a table, the conflict rules and their
-  diagnostics, the trie built by constant evaluation.
-- `include/vtr/web/detail/match.hpp`: the generated matcher: node functions, method,
-  predicates, negotiation.
+- `include/vtr/web/detail/table.hpp`: flattening a table, and what is worked out of it
+  while compiling: its tree, overlaps, methods and predicate fields.
+- `include/vtr/web/detail/tree.hpp`: how the patterns' texts are told apart (decision
+  0259): the tree of lengths, bytes and comparisons.
+- `include/vtr/web/detail/overlap.hpp`: which patterns share a path, the conflict rules
+  and their diagnostics.
+- `include/vtr/web/detail/match.hpp`: the generated matcher: a function per node of the
+  tree, captures, and the second walk of a path with escapes.
+- `include/vtr/web/detail/words.hpp`: a path's comparison, a segment's end and '%', by
+  words; decoding the escapes of unreserved characters.
+- `include/vtr/web/detail/choose.hpp`: which of a path's routes takes the request: method,
+  predicates, negotiation; the state of a match.
+- `include/vtr/web/testing/match_cases.hpp`: tables and paths for the matcher, with the
+  route and captures each gives, for its hosted test and its image's.
+- `include/vtr/web/testing/table_steps.hpp`: how a table's routes are told apart, read
+  from the tree that the compiler made, for a test or a picture.
 - `include/vtr/web/detail/invoke.hpp`: binding a chosen route's parameters, then calling
   its handler and writing its result, or building a coroutine handler's task.
 - `include/vtr/web/detail/respond.hpp`: status bodies, text, `Allow`, the standard
@@ -228,10 +245,11 @@ Compliance matrices (`research/protocols/compliance/`): `rfc8259.md`, `rfc9110.m
 - `src/negotiate.cpp`: Accept parsing and media-type comparison.
 - `src/respond.cpp`: status reasons, the response writers, `Allow`, the standard methods.
 - `include/vtr/web/errors.hpp`: `error_handler`, `symbol_source`, `frame_origin`,
-  `no_symbols`, `basic_error_page`.
-- `src/error_page.cpp`: the default error page (HTML or text, escaping, the `image:` line
-  when the symbols describe their image, the trace and its awaited frames, each frame's
-  class when the symbols give one, the causes with the frames they share elided).
+  `no_symbols`, `basic_error_page`, `basic_error_page_without_source`.
+- `src/error_page.cpp`: the default error page: the layout and its style, the text (which
+  the layout has at its end), escaping, the `image:` line when the symbols describe their
+  image, each call's class, place and source line when they give them, the causes, the
+  calls that two traces share said once.
 
 ## Ownership, cancellation, allocation
 
@@ -240,8 +258,8 @@ outlive it. Matching borrows from the request: captures, query values and predic
 are views into the request's head until bound. A capture or query value without an escape
 is bound as a view into the request; one with an escape is decoded into the request's
 arena (`uri::decode`), once, after its route is chosen. The `Allow` field of a 405 and of
-`OPTIONS *` is a constant built at compile time, one per trie leaf's method set
-(`detail/allow.hpp`); only a 405 whose path reached leaves of different sets (a table
+`OPTIONS *` is a constant built at compile time, one per method set of a pattern's routes
+(`detail/allow.hpp`); only a 405 whose path reached patterns of different sets (a table
 where matching falls through, a literal's refusal tried again as a capture) builds their
 union in the same arena. Every such view lives as long as the request; a handler that
 keeps one copies it. The router allocates nothing else, holds no buffer, and has no
@@ -308,14 +326,17 @@ in this component.
 - Per pattern: `detail::max_segments` segments; per route: `detail::max_predicates`
   predicates; per table: `detail::max_routes` routes and 32 distinct methods. Each is a
   compile error when exceeded.
-- The trie and the route information are constant data; a router object holds its state
+- The tree and the route information are constant data; a router object holds its state
   references and its counters (`router_stats`, the last route).
 - An events route: the router's `stream()` frame and the route handler's frame per
   stream, and one frame per `event_writer` send while it is awaited, each from
   `vtr::task`'s allocation (`vtr/coro/frame.hpp`); the server holds at most one response
   buffer for the stream.
-- Per request, on the stack: one view per trie level, the fields and query parameters the
-  predicates read, and a few words of bookkeeping.
+- Per request, on the stack: a view and a pointer per segment of the deepest pattern, the
+  fields and query parameters the predicates read, and a few words of bookkeeping. A path
+  with an escape that no route took as it stands is walked again over a copy on the stack:
+  a segment more than the deepest pattern has, each two characters longer than the longest
+  literal segment ("false" at least).
 - Coroutine frames: one per coroutine handler call, in the request's arena (when the
   handler binds the request, in an arena apart over the same memory, with the
   `frame_arena` itself), none of the router's own; a
@@ -328,12 +349,12 @@ in this component.
 - A fetch: the connector's and the client's coroutines, awaited from the handler (elided
   into its frame under Clang: `platforms/web-host/README.md`); two pool buffers; the body's
   `max_body` bytes in the arena (default 4096).
-- Compile time grows with the table: 11 to 14 s for 200 routes ("Benchmarks").
+- Compile time grows with the table: 6 to 8 s for 200 routes ("Benchmarks").
 
 ## Known hazards
 
 - A table named by an alias (`using api = web::routes<...>`) puts every route in every
-  generated function's name: at 200 routes GCC takes almost five times as long and the
+  generated function's name: at 200 routes GCC takes four times as long and the
   symbols run to kilobytes. Name it as a struct derived from the table
   (`struct api : web::routes<...> {};`).
 - A header predicate compares the field's first value only; a client that repeats the
@@ -388,13 +409,18 @@ in this component.
 ## Verification
 
 Each test and what it covers is in [`tests/README.md`](tests/README.md).
-- Matching, captures, escapes, refusals and `Allow` (39 cases of `web_test`); bindings (24
+- Matching, captures, escapes, refusals and `Allow` (40 cases of `web_test`); the matcher
+  by itself, its reads within the path, a table's overlaps against all pairs of random
+  ones (16 cases of `web_match_test`), 40 tables drawn at random against a reference (1
+  case of `web_match_tables_test`), its paths in an image, 32-bit ones too
+  (`web_match_qemu`), 200 routes at Clang's default limit (`web_large_table_test`), and
+  the steps read from a table's tree (4 cases of `web_table_steps_test`); bindings (24
   cases of `web_bind_test`); predicates and negotiation (20 cases of
   `web_predicates_test`); prepared heads, `created`, the wall clock and its page.
 - Coroutine handlers at the router (13 cases of `web_coro_test`) and through `http`'s
   connection (13 cases of `web_serve_test`); events routes (12 cases of
   `web_events_test`); bodies pulled into the arena; one table over HTTP/2 (7 cases of
-  `web_h2_test`); error pages (27 cases of `web_error_test`); fetching by name.
+  `web_h2_test`); error pages (38 cases of `web_error_test`); fetching by name.
 - Compile-time refusals: `web_refused_*`, `web_version_refused_*`, `web_coro_refused_*`.
 - `web_match_fuzz` against a reference matcher, `web_accept_fuzz` against a reference
   negotiator; footprint gates for what a table does not name.
@@ -412,98 +438,55 @@ search for '%', a counter per refusal, a prepared head for every status), which 
 fair comparison.
 
 Instructions per request (callgrind over 1,000 passes of the 38 requests, less a run that
-sends none; the load does not change them), 2026-12-16, `-O2`. The twins call the same
-Accept, case-blind compare and head helpers as the router, so the ratio is the router's
-own overhead:
+sends none; the load does not change them), 2026-12-25, one-file builds with `-O2`. The
+twins call the same Accept, case-blind compare and head helpers as the router, so the
+ratio is the router's own overhead, or its gain:
 
 | Compiler | Generated | Hand-written with duties | Ratio | Bare | Ratio |
 |---|---|---|---|---|---|
-| Clang 20 | 829 | 801 | 1.035 | 666 | 1.24 |
-| GCC 14 | 824 | 803 | 1.026 | 673 | 1.22 |
+| Clang 20 | 748 | 849 | 0.88 | 713 | 1.05 |
+| GCC 14 | 786 | 860 | 0.91 | 728 | 1.08 |
 
-Before one-pass Accept rating, word-at-a-time compares, inlined folds and the handlers'
-heads first, the same requests took 1,064 against 994 (Clang, 1.07) and 1,032 against
-955 (GCC, 1.08); the CHANGELOG has each step. Code size of the dispatchers on these 14
-routes (`benchmarks/dispatch_size.py`): Clang 8,158 B in 23 functions against the bare
-twin's 3,617 B in 4 (2.26), GCC 9,845 B in 11 against 5,082 B in 7 (1.94).
+The generated router needs fewer than the twin with the same duties partly because it no
+longer searches each path for '%', which the twin does. Finding a route alone, without the
+handler and the response, takes 65 instructions on hello-web's 18 routes, 87 on these 14
+and 254 on 200 routes (Clang; decision 0259). Code size of the dispatchers on these 14
+routes (`benchmarks/dispatch_size.py`): Clang 9,275 B in 41 functions against the bare
+twin's 3,957 B in 4 (2.34), GCC 10,590 B in 20 against 5,082 B in 7 (2.08).
 
-Wall time, Clang 20 (linux-clang, optimized), 2026-12-16, Intel Core i7-4810MQ (2.8 GHz,
-8 hardware threads, not pinned), under the measurement lock on a quiet machine (1-minute
-load 0.97 to 1.00, no other work), `tools/bench/collect.py --runs 5 web_bench`, fastest
-median of five:
+Wall time: Clang 20 (linux-clang, optimized), 2026-12-25, AMD Ryzen 9 5950X (32 hardware
+threads, under WSL2, not pinned), under the measurement lock (1-minute load 0.90 to 0.94),
+`tools/bench/collect.py --runs 5 --ab-rev 97e2093e9 web_bench`, fastest median of five;
+"before" is the same benchmark with the matcher before decision 0259:
 
-| Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
-|---|---|---|---|---|
-| 107.8 | 98.9 | 1.09 | 84.6 | 1.27 |
+| | Generated (ns/request) | Hand-written with duties | Ratio | Bare | Ratio |
+|---|---|---|---|---|---|
+| Now | 41.3 | 48.0 | 0.86 | 38.6 | 1.07 |
+| Before | 49.7 | 49.6 | 1.00 | 40.0 | 1.24 |
 
-The wall-time ratio to the twin with duties (1.09) is larger than the instruction ratio
-(1.035). GCC's wall time is not measured: linux-gcc is a debug preset, and the GCC
-instruction counts above come from a one-file `-O2` build.
+The hand-written twins did not change, so their 3 to 4% is what two runs differ by.
+Finding a route alone takes 9.4 ns on hello-web's 19 routes (18.9 before, on 18) and 32.0
+on 200 (61.3 before), hits in unpredictable order; the other tables, GCC and other kinds
+of path are in decision 0259.
 
-The numbers below this point predate the fair twin and the two predicates' routes: 12
-routes, 32 requests, against the bare dispatcher.
+GCC's wall time is not measured: linux-gcc is a debug preset.
 
-Provisional: the machine was never quiet (the lock refused at load 8 to 12), so these
-are pinned single runs at load 8.7 to 9.4, 2026-12-14, Intel Core i7-4810MQ. Clang from
-the linux-clang `web_bench`; GCC from the same sources compiled as one file with g++-14
-`-O2` (linux-gcc is a debug preset). The time includes building the response:
-
-| Compiler | Generated (ns/request) | Hand-written (ns/request) | Ratio |
-|---|---|---|---|
-| Clang 20 `-O2` | 230 to 232 | 182 to 186 | 1.25 |
-| GCC 14 `-O2` | 244 to 246 | 195 to 198 | 1.25 |
-
-On a quiet machine (2026-12-15, the same machine, the lock held, 1-minute load 0.96 to
-0.97, `tools/bench/collect.py --ab` alternating five runs of each, the fastest kept),
-Clang 20 `-O2`, before and after the `Allow` values became constants per trie leaf:
-
-| Build | Generated (ns/request) | Hand-written (ns/request) | Ratio |
-|---|---|---|---|
-| before | 121.8 | 92.6 | 1.32 |
-| after | 117.8 | 91.1 | 1.29 |
-
-The generated router is 3.3% faster, the hand-written twin (unchanged code) 1.6%: under
-the 5% a single comparison can tell from noise, and in line with callgrind's 2.6% below.
-
-Instructions per request, which the load does not change (callgrind over 1,000 passes of
-the 32 requests, less a run that sends none): Clang 917 generated against 789
-hand-written (1.16), GCC 885 against 760 (1.16).
-
-Code size of the two dispatchers, everything but the handlers and the helpers both call
-(`benchmarks/dispatch_size.py BINARY`):
-
-| Compiler | Generated | Hand-written | Ratio |
-|---|---|---|---|
-| Clang 20 `-O2` | 7,103 B, 18 functions | 3,747 B, 3 functions | 1.90 |
-| GCC 14 `-O2` | 9,657 B, 14 functions | 3,443 B, 5 functions | 2.80 |
-
-Where the difference goes (callgrind, by function): the generated side does work the
-hand-written twin skips. It reads every predicate field in one generic pass and tracks
-repeats; it reads Accept across repeated fields; it interns the method once; it scans the
-path for '%' to decide whether literals need decoding; and it counts each refusal. Its
-`Allow` values are constants per trie leaf, as the twin's are (they were built in the
-arena: about 200 instructions per 405). Callgrind, 2026-12-15, the same driver before and
-after that change: Clang 953 to 928 instructions per request generated against 760
-hand-written (1.25 to 1.22), GCC 14 `-O2` 967 to 944 against 760 (1.27 to 1.24); the table
-can reach two leaves on one path (`/todos/stats` beside `/todos/{id}`), so it keeps the
-arena-built union as well, and Clang's generated code grew from 8,091 to 8,357 B. Each
-node is a function of its own, so the code is spread over 18 functions where the twin is
-one.
+A route whose path another pattern may also take (`/todos/stats` beside `/todos/{id}`)
+goes on after a refusal and builds the union of the methods for `Allow` in the arena;
+every other route's `Allow` is a constant.
 
 Compile time and code size against the number of routes
 (`benchmarks/compile_time.py OUTDIR`: four route shapes under distinct first literals,
-`-O2 -c`, one run each; the table a derived struct), 2026-12-14, Intel Core i7-4810MQ,
-1-minute load 6 to 8 (provisional, as above):
+`-O2 -c`, the better of two runs, the alias one; the table a derived struct), 2026-12-25,
+AMD Ryzen 9 5950X, 1-minute load 6 to 9 (provisional: other builds were running):
 
 | Routes | GCC 14 compile | GCC `.text` | Clang 20 compile | Clang `.text` |
 |---|---|---|---|---|
-| 10 | 1.48 s | 5,487 B | 2.03 s | 5,062 B |
-| 50 | 3.00 s | 20,632 B | 5.91 s | 22,226 B |
-| 200 | 10.9 s | 80,270 B | 13.7 s | 87,497 B |
-| 200, the table an alias (`--alias`) | 52.6 s | 80,270 B | 39.3 s | 87,497 B |
+| 10 | 1.14 s | 9,188 B | 1.62 s | 7,615 B |
+| 50 | 2.28 s | 31,983 B | 2.78 s | 25,671 B |
+| 200 | 6.22 s | 110,109 B | 7.60 s | 89,062 B |
+| 200, the table an alias (`--alias`) | 25.8 s | 110,109 B | 15.9 s | 89,062 B |
 
 About 1 s of each is the headers. Beyond them the time grows about linearly with the
-routes: the trie is built once, and the conflict check, quadratic in the routes,
-compares hashes before text. With the table named by an alias every generated function's
-name carries every route, which costs GCC almost five times as long at 200 routes ("Known
-hazards").
+routes. With the table named by an alias every generated function's name carries every
+route, which costs GCC four times as long at 200 routes ("Known hazards").

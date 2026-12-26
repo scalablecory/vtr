@@ -11,7 +11,7 @@
 namespace vtr::throw_trace {
 namespace {
 
-constexpr std::uint32_t magic = 0x314c5456;   // "VTL1", the layout's version in it
+constexpr std::uint32_t magic = 0x344c5456;   // "VTL4", the layout's version in it
 constexpr std::uint32_t rows_per_block = 32;  // of calls and of inlined calls
 constexpr std::uint32_t texts_per_block = 16; // of functions and of files
 
@@ -48,8 +48,10 @@ std::optional<line_table> line_table::open_at(const std::byte* at) noexcept {
   return open({at, std::max<std::size_t>(word(header, 4), header_bytes)});
 }
 
-// A number of at most five bytes, seven bits each, the lowest first.
-std::uint32_t line_table::reader::number() noexcept {
+// A number of at most five bytes, seven bits each, the lowest first. Never inlined, as `block`
+// and `inlined`, and the callers are cold (built for size): a failure's page or log has time,
+// and an image pays for every copy.
+[[gnu::noinline]] std::uint32_t line_table::reader::number() noexcept {
   std::uint32_t value = 0;
   for (unsigned shift = 0; shift < 35; shift += 7) {
     if (bytes.empty()) {
@@ -72,7 +74,8 @@ std::int32_t line_table::reader::difference() noexcept {
 }
 
 // The rows of block `index` of a part, to the part's end; past the end when it has none.
-line_table::reader line_table::block(part_name from, std::uint32_t index) const noexcept {
+[[gnu::noinline]] line_table::reader line_table::block(part_name from,
+                                                       std::uint32_t index) const noexcept {
   const auto rows = bytes_.subspan(parts_[from].at, parts_[from].size);
   if (index >= rows.size() / 4)
     return {.bytes = {}, .past = true};
@@ -82,7 +85,7 @@ line_table::reader line_table::block(part_name from, std::uint32_t index) const 
   return {.bytes = rows.subspan(start), .past = false};
 }
 
-std::optional<line_table::position>
+[[gnu::cold]] std::optional<line_table::position>
 line_table::call_returning_to(std::uint32_t offset) const noexcept {
   // The last block that starts at or before `offset`.
   std::uint32_t low = 0;
@@ -118,22 +121,25 @@ line_table::call_returning_to(std::uint32_t offset) const noexcept {
   return p;
 }
 
-std::optional<line_table::inlined_call> line_table::inlined(std::uint32_t number) const noexcept {
+[[gnu::noinline]] std::optional<line_table::inlined_call>
+line_table::inlined(std::uint32_t number) const noexcept {
   if (number == 0 || number > inlined_)
     return std::nullopt;
   reader rows = block(inlined_rows, (number - 1) / rows_per_block);
   inlined_call call;
   for (std::uint32_t i = 0; i <= (number - 1) % rows_per_block; ++i) {
     call.at = {.inlined = rows.number(), .file = rows.number(), .line = rows.number()};
-    call.function = rows.number();
+    const std::uint32_t function = rows.number();
+    call.function = function >> 1;
+    call.application = (function & 1U) != 0;
   }
   if (rows.past || call.at.inlined >= number)
     return std::nullopt;
   return call;
 }
 
-std::string_view line_table::text(part_name from, std::uint32_t number,
-                                  std::span<char> out) const noexcept {
+[[gnu::cold]] std::string_view line_table::text(part_name from, std::uint32_t number,
+                                                std::span<char> out) const noexcept {
   reader rows = block(from, number / texts_per_block);
   std::size_t length = 0;
   for (std::uint32_t i = 0; i <= number % texts_per_block; ++i) {
@@ -154,6 +160,59 @@ std::string_view line_table::function(std::uint32_t number, std::span<char> out)
 }
 std::string_view line_table::file(std::uint32_t number, std::span<char> out) const noexcept {
   return text(file_rows, number, out);
+}
+
+[[gnu::cold]] std::optional<line_table::position>
+line_table::at_level(std::uint32_t offset, std::uint32_t level) const noexcept {
+  std::optional<position> at = call_returning_to(offset);
+  // Each inlined call stands in one with a smaller number (inlined checks it), so this ends.
+  while (at && at->inlined != 0) {
+    const std::optional<inlined_call> call = inlined(at->inlined);
+    if (call && call->application && level-- == 0)
+      return at;
+    at = call ? std::optional(call->at) : std::nullopt;
+  }
+  return level == 0 ? at : std::nullopt;
+}
+
+[[gnu::cold]] std::string_view line_table::inlined_at(std::uint32_t offset, std::uint32_t level,
+                                                      std::span<char> out) const noexcept {
+  const std::optional<position> at = at_level(offset, level);
+  const std::optional<inlined_call> call = at ? inlined(at->inlined) : std::nullopt;
+  return call ? function(call->function, out) : std::string_view();
+}
+
+[[gnu::cold]] std::string_view line_table::place_at(std::uint32_t offset, std::uint32_t level,
+                                                    std::span<char> out) const noexcept {
+  const std::optional<position> at = at_level(offset, level);
+  if (!at)
+    return {};
+  const std::size_t name = file(at->file, out).size();
+  char digits[10]; // the line, its last digit first
+  std::size_t count = 0;
+  for (std::uint32_t rest = at->line; count == 0 || rest != 0; rest /= 10)
+    digits[count++] = static_cast<char>('0' + rest % 10);
+  if (name == 0 || out.size() - name <= count)
+    return {};
+  out[name] = ':';
+  std::reverse_copy(digits, digits + count, out.begin() + static_cast<std::ptrdiff_t>(name + 1));
+  return {out.data(), name + 1 + count};
+}
+
+// The part's rows are read one after the other: it has only those of the application's calls.
+[[gnu::cold]] std::string_view line_table::source_at(std::uint32_t offset,
+                                                     std::uint32_t level) const noexcept {
+  const std::optional<position> at = at_level(offset, level);
+  reader rows = block(source_rows, 0);
+  while (at && !rows.past && !rows.bytes.empty()) {
+    const std::uint32_t in = rows.number(), line = rows.number(), size = rows.number();
+    if (rows.past || size > rows.bytes.size())
+      break;
+    if (in == at->file && line == at->line)
+      return {reinterpret_cast<const char*>(rows.bytes.data()), size};
+    rows.bytes = rows.bytes.subspan(size);
+  }
+  return {};
 }
 
 } // namespace vtr::throw_trace

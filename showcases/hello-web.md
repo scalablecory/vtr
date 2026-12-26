@@ -14,11 +14,10 @@ the toolchain.
 *The image's screen under QEMU, from boot: each operation a bar in its subsystem's lane
 and a line in its zone, a ring while it runs, then a check or a cross. The lease and
 vtr.local's claim run at once, the claim's probes and announcement shown as they go.
-Taken on a live network, with no delay added: QEMU's user-mode network carries the
-image's traffic through the host's own connection, so pool.ntp.org resolves to real pool
-servers and time.home.arpa to the home network's own time server, their queries take the
-real wide-area and LAN round trips, and the clock moves from the RTC's time to NTP's, the
-times turning to UTC. Then two live-log streams stay open, pinned live at the Web zone's
+QEMU's user-mode network carries the image's traffic through the host's own connection:
+pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
+time server, and the clock moves from the RTC's time to NTP's, the times turning to UTC.
+Then two live-log streams stay open, pinned live at the Web zone's
 foot, while three clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS
 connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
 read, a 404, a 400 and the two failing routes with a cross. A request is handled in
@@ -106,6 +105,10 @@ web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
   return web::not_found();
 }
 
+std::span<const item> list(store& db) {
+  return {db.items, db.count};
+}
+
 web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted) {
   if (db.count == 8)
     return web::insufficient_storage();
@@ -147,7 +150,7 @@ struct oops : std::exception {
   const char* what() const noexcept override { return "<oops> & \"why\""; }
 };
 
-[[gnu::noinline]] std::string_view fail_plain() {
+std::string_view fail_plain() {
   throw oops{};
 }
 
@@ -157,6 +160,7 @@ using api = web::routes<
   web::get<"/theme.css", theme>,
   web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
+  web::get<"/items", list>,
   web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,
@@ -316,14 +320,18 @@ else is a compile error, so the type is the handler's documentation. An `item` i
 answered as `application/json` (`{"id":1,"name":"serve"}`), written straight into the
 response's buffer.
 
-**`add`** takes a request body. An `item` parameter on a `POST` route is read from the
-body as JSON, and `add` runs only with a whole, valid item. A body of another media type
-is answered `415 Unsupported Media Type`, and one that is not an `item`, `400 Bad
-Request` with an RFC 9457 problem naming the first bad member as a JSON pointer:
+**`list`** answers `GET /items` with every item, as a JSON array. The span points into
+the store: nothing is copied before the array is written into the response's buffer.
+
+**`add`** answers the same path when the method is `POST`, and takes a request body. An
+`item` parameter on a `POST` route is read from the body as JSON, and `add` runs only with
+a whole, valid item. A body of another media type is answered
+`415 Unsupported Media Type`, and one that is not an `item`, `400 Bad Request` with an RFC
+9457 problem naming the first bad member as a JSON pointer:
 `{"title":"Bad Request","status":400,"detail":"value of the wrong type","pointer":"/name"}`.
-A body larger than the server takes is `413 Content Too Large`. `add` answers `201
-Created` with the item and its new id, or `507 Insufficient Storage` once the store is
-full.
+A body larger than the server takes is `413 Content Too Large`. `add` answers
+`201 Created` with the item and its new id, or `507 Insufficient Storage` once the store
+is full.
 
 **`now`** reads the time from the clock that `web::ntp` disciplines. Each reading says
 where its time comes from, as a value a handler can branch on: on a machine with a
@@ -345,30 +353,31 @@ a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`
 calls `take` for nine items from a store holding three, and `take` raises one of vtr's own
 failure kinds with a code. `fail` catches it and throws its own `order_failed` in its
 place with `std::throw_with_nested`, which keeps the failure inside as its cause. The page
-shows `order_failed` and the stack its throw ran on, then, under "caused by", the failure:
-the stack it ran on (`take`, then `ship`) and the coroutines it left, marked `(awaited)`:
-`ship`, `fail`, the router and the connection that awaited it; the frames the two traces
-share are one line. Each frame is classed: the application's own (hello.cpp's functions)
-are starred and shaded, the platform's (the libraries, the host, the runtime) muted, so
-the application's call chain stands out among the frames that serve it. The image's name
-table knows which functions hello.cpp declares, from the build's debug information.
+says that first: `order_failed` was thrown while the failure, the root cause, was handled.
+Then it lists the calls that led to the failure: `take`, then `ship`, awaited by `fail`,
+the router and the connection, and what ran them all. The application's own calls
+(hello.cpp's functions) are shaded, each with its line number and that line of the source;
+the platform's (the libraries, the host, the runtime) are folded, so the application's
+call chain stands out among the calls that serve it. The build knows which functions
+hello.cpp declares from its debug information, and writes their names, places and source
+lines into the image.
 `fail_plain` throws an ordinary C++ exception from a plain function, whose message
 contains `<`, `&` and `"` to show they are escaped on the page. C++ exceptions work in
 every build, the bootable image included: the project carries its own unwinder and C++
-runtime for it. `[[gnu::noinline]]` keeps `take` and `fail_plain` as frames of their own,
-so the stack trace names them.
+runtime for it. `[[gnu::noinline]]` keeps `take` as a frame of its own. The page needs
+that of no function: it names one that the compiler has inlined too.
 
 Once captured, a trace stays with its exception through later throws and rethrows.
 The Linux host shares one table across threads; it grows as needed, and a trace that finds
 no memory is counted as dropped. In an image the trace lies in memory beside its exception,
 and goes when the exception does.
 
-<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
+<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: the order could not ship, order_failed thrown from fail at its line of hello.cpp, while handling the root cause, out of range, thrown from take; then the calls that led to each, hello.cpp's shaded with their source lines, the platform's folded" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, thrown from fail_plain at its line of hello.cpp, and the calls that led to it" width="374">
 
-*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
-exception's type, its code and `what()` (escaped), and the stack trace of the throw, named
-from the image's own table, then for `/fail` the coroutines it left. Taken by
-`tools/screenshots/screenshots.py`; the build is in
+*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: what was
+thrown and from which line, for `/fail` also what it was thrown while handling, then the
+calls that led there, named from the image's own table. How they were taken, and from
+which build, is in
 [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
@@ -423,9 +432,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   address in 169.254/16 (RFC 3927) after checking with ARP that no other host holds it,
   and gives it up when a lease arrives; DHCP keeps trying meanwhile. Two machines on one
   cable, with no router, still find each other as `vtr.local`.
-- `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
-  of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
-  because it shows internals.
+- `web::error_page{}`: a `500` becomes a page showing the exception, the calls that led to
+  its throw and the application's source lines, as HTML or text according to the request's
+  `Accept` header. It is opt-in because it shows internals to everyone who can reach the
+  server.
 - `web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)`: a
   color-coded, scrolling log of what the server does (leases, addresses, NTP steps, each
   request with its status and time), with a level per category that can change while the
@@ -478,52 +488,52 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,799,168 bytes**, 1,332,954 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,815,040 bytes**, 1,340,650 bytes of them code. Its
 zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. Each
 byte of the file is in one row, and the rows stand in groups with their sums:
 
 | Part | Contents | Size |
 |---|---|---|
-| **Network** | | **276.0 KB** |
+| **Network** | | **276.4 KB** |
 | Network driver | virtio-net | 16.0 KB |
 | Ethernet and IP | ARP, IPv4, IPv6 with its address configuration, ICMP, multicast groups, UDP | 92.7 KB |
 | TCP | its connections, listeners, timers and SYN cookies | 56.7 KB |
-| QUIC | the transport under HTTP/3, over UDP | 110.5 KB |
+| QUIC | the transport under HTTP/3, over UDP | 110.9 KB |
 | **Security** | | **199.5 KB** |
 | TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 116.2 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
-| **HTTP** | | **260.1 KB** |
-| HTTP/1.1 | its server and parser, compiled twice: over TCP and over TLS | 101.9 KB |
-| HTTP/2 | its server, HPACK | 81.1 KB |
-| HTTP/3 | its server, QPACK | 59.4 KB |
-| Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.6 KB |
+| **HTTP** | | **264.6 KB** |
+| HTTP/1.1 | its parser, and its server compiled twice: over TCP and over TLS | 101.7 KB |
+| HTTP/2 | its server, HPACK | 81.0 KB |
+| HTTP/3 | its server, QPACK | 64.6 KB |
+| Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.3 KB |
 | **Addresses, names and time** | | **162.9 KB** |
 | DHCP | clients for IPv4 and IPv6, and the link-local address taken without a server | 52.4 KB |
 | DNS | the resolver | 15.4 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 49.2 KB |
 | NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 45.9 KB |
-| **Application** | | **309.3 KB** |
-| Web framework | routing, parameter binding, error pages, the host's services | 170.3 KB |
+| **Application** | | **309.5 KB** |
+| Web framework | routing, parameter binding, error pages, the host's services | 170.5 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.0 KB |
 | Event log | the log, its sinks, and how a line is written | 64.8 KB |
 | Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 44.2 KB |
-| **C++ and the machine** | | **368.1 KB** |
+| **C++ and the machine** | | **376.1 KB** |
 | Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
 | Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 46.7 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 36.0 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 178.8 KB |
-| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 76.3 KB |
-| **The rest of the file** | | **223.3 KB** |
-| Read-only data | constants, strings, tables, the font | 144.7 KB |
-| Data | initialized variables | 26.1 KB |
-| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.6 KB |
-| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 12.2 KB |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 38.1 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 182.0 KB |
+| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 79.1 KB |
+| **The rest of the file** | | **226.0 KB** |
+| Read-only data | constants, strings, tables, the font | 146.8 KB |
+| Data | initialized variables | 26.2 KB |
+| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.8 KB |
+| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 12.6 KB |
 | Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.6 KB |
-| **Total** | | **1,799.2 KB** |
+| **Total** | | **1,815.0 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
-is **355,328 bytes**.
+is **356,864 bytes**.
 
 These figures were measured on 2026-12-25 by `tools/readme_image.py`, from the symbol
 table of the kvm-x86_64 build (Clang 20), with every option above selected.
@@ -541,8 +551,9 @@ Part by part:
 - **Unwind tables**, larger than any protocol's row, are what exceptions cost. Every
   function has an entry, so an exception can unwind through it and a stack trace can walk
   it, in every build, the image included.
-- **Function names** are the table the error page's stack traces read their names from;
-  an image without `web::error_page` has none (`hello_minimal_footprint_no_trace`).
+- **Function names** are the table the error page names its calls from, with the places
+  and source lines of hello.cpp's own, 658 bytes of it; an image without `web::error_page`
+  has none (`hello_minimal_footprint_no_trace`).
 - **The event log and screen** carry a font and the text grid that draws it; an image
   without `web::event_log` has neither (`hello_minimal_footprint_no_log`, `_no_display`).
 - **Trace records** occupy 1,120 bytes per configured core. The current x86-64 image

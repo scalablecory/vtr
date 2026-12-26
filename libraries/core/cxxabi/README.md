@@ -220,5 +220,7 @@ usage guide's example. `cxxabi_lsda_fuzz` replays its seeds. What each test cove
 `cxxabi_bench`, in instructions for each operation (`tools/perf/insn.py`, linux-clang, on
 which the machine's load has no influence): 143 to allocate, throw, catch and end one
 exception without the unwinding, 9,332 for the personality's decision at the last of 32
-call sites. The times are not measured: they wait for a quiet machine under the
-measurement lock (an open sub-item under phase 13j's E4).
+call sites. In time (`tools/bench/collect.py`, linux-clang, AMD Ryzen 9 5950X under WSL2,
+load 0.9, measurement lock held, 2026-12-25), beside the revision before exceptions came
+from memory (5be551774): 7.5 ns as before for the first, 520 instead of 495 ns for the
+second.

@@ -57,7 +57,8 @@ public:
   // One opening of the store. What is set counts once it is committed.
   class opened final : public IPropertyStore {
   public:
-    opened(fake_store& of, bool writes) : of_(of), writes_(writes) {}
+    opened(fake_store& of, std::vector<stored_value>& in, bool writes)
+        : of_(of), in_(in), writes_(writes) {}
     virtual ~opened() = default;
     STDMETHODIMP QueryInterface(REFIID iid, void** out) override {
       const bool mine = iid == __uuidof(IUnknown) || iid == __uuidof(IPropertyStore);
@@ -84,7 +85,7 @@ public:
       if (key.pid == of_.unreadable)
         return E_FAIL;
       const holding held(of_.lock_);
-      *out = of_.value(key);
+      *out = value(in_, key);
       return S_OK;
     }
     STDMETHODIMP SetValue(REFPROPERTYKEY key, REFPROPVARIANT value) override {
@@ -98,13 +99,14 @@ public:
       called_through("Commit");
       if (of_.full)
         return E_FAIL;
-      of_.store(set_);
+      of_.store(set_, in_);
       set_.clear();
       return S_OK;
     }
 
   private:
     fake_store& of_;
+    std::vector<stored_value>& in_;
     bool writes_;
     std::atomic<ULONG> count_{1};
     std::vector<stored_value> set_;
@@ -112,17 +114,13 @@ public:
 
   STDMETHODIMP OpenUserPropertyStore(DWORD access, IPropertyStore** out) override {
     called_through("OpenUserPropertyStore");
-    *out = nullptr;
-    if (closed)
-      return E_FAIL;
-    if (read_only && access != STGM_READ)
-      return E_ACCESSDENIED;
-    ++open;
-    *out = new opened(*this, access != STGM_READ);
-    return S_OK;
+    return open_one(values_, access, out);
   }
   STDMETHODIMP OpenDefaultPropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
-  STDMETHODIMP OpenVolatilePropertyStore(DWORD, IPropertyStore**) override { return E_NOTIMPL; }
+  STDMETHODIMP OpenVolatilePropertyStore(DWORD access, IPropertyStore** out) override {
+    called_through("OpenVolatilePropertyStore");
+    return open_one(volatile_, access, out);
+  }
   STDMETHODIMP ResetUserPropertyStore() override { return E_NOTIMPL; }
   STDMETHODIMP ResetVolatilePropertyStore() override { return E_NOTIMPL; }
   STDMETHODIMP RegisterPropertyChangeNotification(
@@ -135,22 +133,24 @@ public:
   }
 
   // What is stored under a key, VT_EMPTY for nothing.
-  PROPVARIANT value(const PROPERTYKEY& key) const {
-    const auto at = std::ranges::find(values_, key, &stored_value::key);
+  PROPVARIANT value(const PROPERTYKEY& key) const { return value(values_, key); }
+  static PROPVARIANT value(const std::vector<stored_value>& in, const PROPERTYKEY& key) {
+    const auto at = std::ranges::find(in, key, &stored_value::key);
     PROPVARIANT none;
     PropVariantInit(&none);
-    return at != values_.end() ? at->value : none;
+    return at != in.end() ? at->value : none;
   }
   // Stores values, and then tells of each change, on the thread that calls.
-  void store(const std::vector<stored_value>& values) {
+  void store(const std::vector<stored_value>& values) { store(values, values_); }
+  void store(const std::vector<stored_value>& values, std::vector<stored_value>& in) {
     {
       const holding held(lock_);
       for (const auto& each : values) {
-        const auto at = std::ranges::find(values_, each.key, &stored_value::key);
-        if (at != values_.end())
+        const auto at = std::ranges::find(in, each.key, &stored_value::key);
+        if (at != in.end())
           at->value = each.value;
         else
-          values_.push_back(each);
+          in.push_back(each);
       }
     }
     if (changed)
@@ -166,8 +166,19 @@ public:
   std::atomic<DWORD> unreadable{0}, unwritable{0};
 
 private:
+  STDMETHODIMP open_one(std::vector<stored_value>& in, DWORD access, IPropertyStore** out) {
+    *out = nullptr;
+    if (closed)
+      return E_FAIL;
+    if (read_only && access != STGM_READ)
+      return E_ACCESSDENIED;
+    ++open;
+    *out = new opened(*this, in, access != STGM_READ);
+    return S_OK;
+  }
+
   lock lock_;
-  std::vector<stored_value> values_;
+  std::vector<stored_value> values_, volatile_; // that which Windows keeps, and forgets
 };
 
 // An output, which has a store for the effect with the id `whose`, and no other.

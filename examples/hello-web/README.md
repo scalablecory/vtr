@@ -4,12 +4,13 @@ The walk-through of hello.cpp, its pictures, its image's size and how a request 
 are the [hello-web showcase](../../showcases/hello-web.md); this file is the builds and
 the tests.
 
-The one-screen REST hello world: `hello.cpp` (139 lines, 102 of them code: blank lines and
+The one-screen REST hello world: `hello.cpp` (161 lines, 116 of them code: blank lines and
 includes aside) serves, over HTTP and over HTTPS with HTTP/1.1 and HTTP/2, a greeting, or
 for a browser (a client that prefers `text/html`) the dashboard, `dashboard.html` and its
 clock and chart script `/dashboard.js` embedded in the build (decision 0116: the clock,
 the NTP sources and the clock's stability as charts, refreshed every 5 s from the JSON
-routes), items by id as JSON (404 for an unknown one), `POST /items` reading an item as
+routes), items by id as JSON (404 for an unknown one), `GET /items` with all of them as a
+JSON array, `POST /items` reading an item as
 JSON into one of eight fixed slots (`web-json`, decision 0110: 201 with the item and its
 id, 415 for another media type, 400 with an RFC 9457 problem naming the bad member, 413
 past the server's body limit, 507 when the slots are full), `/now`, the time of day as
@@ -50,15 +51,21 @@ Date once NTP set the clock (not from the RTC's time: nothing checked it).
 
 hello.cpp passes `web::error_page{}` to `run` (decision 0105), so a failure is answered
 with the standard 500 page: HTML, or plain text when Accept asks for it, with the
-exception's type, code and what() (escaped), and the stack trace of its throw: `/fail`'s
-raise and `/fail/plain`'s own `throw` alike. `/fail`'s page shows `order_failed` and its
-trace, then its cause under "caused by" (decision 0107 item 8): the raise, its trace, and
-after the frames it ran on the coroutines it left, marked `(awaited)`: `ship`, `fail`, the
-router's and the connection's, down to the detached task that runs the connection (items 2
-and 3); the frames the cause shares with the trace above are one line. In the image each
-frame is also classed (item 10a): the application's (`take`, `ship`, `fail`, `app_main`:
-functions hello.cpp declares, by the build's debug information) starred and shaded, the
-platform's muted, under a legend; the Linux host and the twin class them the same way.
+exception's type, code and what() (escaped), and the calls that led to its throw:
+`/fail`'s raise and `/fail/plain`'s own `throw` alike. `/fail`'s page says that
+`order_failed` was thrown while `fail` handled a `vtr::state_conflict`, the root cause
+(decision 0107 item 8), then lists the calls that led to the first thrown: `take`, `ship`,
+the coroutines that awaited it (`fail`, the router's and the connection's, down to the
+detached task that runs the connection: items 2 and 3), and what ran them; then those of
+`order_failed` as far as they differ. The application's calls (`take`, `ship`, `fail`,
+`app_main`: functions hello.cpp declares, by the build's debug information, item 10a) are
+shaded, each with its place in hello.cpp and that line of the source; the platform's are
+folded. At the page's end all of it is text, with the addresses that
+`tools/symbolize/symbolize.py` reads from a saved or copied page. The Linux host and the
+twin show the same. `web::error_page{.source_lines = false}` leaves the source lines out,
+`{.shown = false}` answers the bare 500, and `web::error_page_without_source{}` keeps the
+source out of the program altogether; a server that strangers can reach should not show
+the page ([web's guide](../../libraries/net/web/USAGE.md#when-it-goes-wrong)).
 `hello_web` is built with `vtr_app(... TRACES)`, which links throw-trace's capture (the
 runtime's throw wrapped in the image, interposed on Linux with libstdc++ kept a shared
 library, decision 0107 item 7) into every build of it. The trace and the awaited frames
@@ -68,7 +75,8 @@ and the twin's test binary get it appended to their file after the link
 (`vtr_trace_names`), and name what it does not hold (the shared libraries' frames) by
 their exported symbols. `strip` drops the appended table; a stripped Linux process names
 only its exported functions, shows a coroutine's frames as addresses and marks no class.
-`take` and `fail_plain()` are noinline so that every compiler keeps their frames. It is
+`take` is noinline so that every compiler keeps its frame, a function that the compiler
+inlines being named all the same (`hello_inlined_linux`, `hello_inlined_qemu`). It is
 opt-in: an application that does not pass it answers a bare 500 and links none of the
 capture (`hello_minimal_footprint_no_trace`, tests/hello-minimal).
 
@@ -348,21 +356,21 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   more conn buffers leased, and none once they end) and the pool registry past its first
   page and with its page source refusing (the pools left out in `pools_unlisted`, those
   listed kept), `/metrics.js`, `/log.js` and `/waterfall.js` as JavaScript (the page
-  loading the operations' after the log's), and a view with no hooks answering 404;
-  `/now` 503 with Retry-After and no Date until the first step, then the servers' time
-  within a second as JSON (its quality, stratum, offset and age) and Date on every
-  response; 503 while the name is NXDOMAIN (the lookups backing off); `/ntp` with four
-  distinct sources from a pool of six, as text for no Accept, curl's and a browser's, as
-  JSON when preferred (its members and units checked against the status), 406 for neither,
-  each with `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker
-  each replaced from the pool; a server that sends RATE to the client's initial burst
-  kept, polled a step slower and refusing nothing more for an hour, the kiss logged once
-  and counted on `/ntp` (its row's own poll and kiss in the text); with one server and no
-  RTC, the Linux host's case, right after the step of years `/now`'s offset is what the
-  step left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of
-  loss, duplication and reordering; a stop ending the service; `/fail`'s page with its
-  trace naming the raise and `take`, no frame marked, and at least three awaited
-  coroutines after it, then the next request served on that connection and on a new one;
+  loading the operations' after the log's), and a view with no hooks answering 404; `/now`
+  503 with Retry-After and no Date until the first step, then the servers' time within a
+  second as JSON (its quality, stratum, offset and age) and Date on every response; 503
+  while the name is NXDOMAIN (the lookups backing off); `/ntp` with four distinct sources
+  from a pool of six, as text for no Accept, curl's and a browser's, as JSON when
+  preferred (its members and units checked against the status), 406 for neither, each with
+  `Vary: Accept`; DENY and RSTR sources, an unreachable one and a falseticker each
+  replaced from the pool; a server that sends RATE to the client's initial burst kept,
+  polled a step slower and refusing nothing more for an hour, the kiss logged once and
+  counted on `/ntp` (its row's own poll and kiss in the text); with one server and no RTC,
+  the Linux host's case, right after the step of years `/now`'s offset is what the step
+  left and `/ntp`'s JSON says synchronized; slews after the step; three seeds of loss,
+  duplication and reordering; a stop ending the service; `/fail`'s page with its trace
+  naming the raise and `take`, no frame marked, and at least three awaited coroutines
+  after it, then the next request served on that connection and on a new one;
   `/fail/plain` escaped in HTML and as is in text, its trace naming `fail_plain()`; the
   event log's lines: each request at its level, a throw as an error, the pool's DNS answer
   and its NXDOMAIN, the pool's sources, kiss, replacement, step and selection, the status
@@ -397,20 +405,22 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   lease replacing it (vtr.local re-announced with the lease) and its loss bringing one
   back after the wait; the event log's line for each change (bound, given up for a lease,
   bound again; a warning for one lost to a conflict); an address another host takes
-  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (7 cases): an item
-  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; 415 for
-  no, another and a non-UTF-8 media type; 400 problems for a missing member, a wrong type,
-  a number out of range, a name too long and a cut-off body; 413 past the body limit; a
-  body several times the connection buffer read whole; 507 once the eight slots are full;
-  nothing kept after a refusal; three seeds of link faults. `sim/twin_limits.cpp` (6
-  cases): under a limit of 4 passed by the twin, three plain connections held at once (a
-  quarter kept for HTTPS), a fourth answered 503 with Retry-After and closed, the held
-  ones then served and the next one too, `/metrics` filing the refusal in its `unknown`
-  row; with the connection pool dry, a connection answered 503 at once (decision 0124:
-  nothing waits for a buffer), counted in `no_buffer`, and served again once one ends; the
-  default without a limit; `web::connection_limit` among the options or the default, 0
-  panicking, each port's reserve; the stack's limits for a limit and the options; the
-  memory the boot line reports, and its flag past the RAM present.
+  replaced; a lease before the wait ends, no claim. `sim/twin_json.cpp` (8 cases): an item
+  as JSON, one posted (escapes and a surrogate pair) answered 201 and read back; `/items`
+  listed by GET before and after a POST and with every slot full, 405 with `Allow` for
+  DELETE; 415 for no, another and a non-UTF-8 media type; 400 problems for a missing
+  member, a wrong type, a number out of range, a name too long and a cut-off body; 413
+  past the body limit; a body several times the connection buffer read whole; 507 once the
+  eight slots are full; nothing kept after a refusal; three seeds of link faults.
+  `sim/twin_limits.cpp` (6 cases): under a limit of 4 passed by the twin, three plain
+  connections held at once (a quarter kept for HTTPS), a fourth answered 503 with
+  Retry-After and closed, the held ones then served and the next one too, `/metrics`
+  filing the refusal in its `unknown` row; with the connection pool dry, a connection
+  answered 503 at once (decision 0124: nothing waits for a buffer), counted in
+  `no_buffer`, and served again once one ends; the default without a limit;
+  `web::connection_limit` among the options or the default, 0 panicking, each port's
+  reserve; the stack's limits for a limit and the options; the memory the boot line
+  reports, and its flag past the RAM present.
 - `hello_web_memory` (`sim/memory_test.cpp`): hello.cpp's table served as the hosts
   serve it, over simulated streams; per request the arena's pages and heap runs, from the
   default pool the router's `pull_body` frame and the connection's frames (exact under

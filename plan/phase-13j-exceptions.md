@@ -125,10 +125,9 @@ Its open readings, settled here (Claude, 2026-12-13, under the owner's direction
             `std::expected::value()` in `hal/rp2350/include/vtr/rp2350/clocks.hpp` (E9).
       - [ ] Adversarial review of `libraries/core/cxxabi` (the `adversarial-review`
             skill): not run.
-      - [ ] `cxxabi_bench`'s times in the README, beside those of 5be551774 (before
-            exceptions came from memory): `tools/bench/collect.py --ab-rev 5be551774
-            cxxabi_bench --preset linux-clang`, in a quiet window. The instructions are
-            in the README.
+      - [x] `cxxabi_bench`'s times in the README, beside those of 5be551774 (before
+            exceptions came from memory): 7.5 ns as before to throw and catch, 5% more
+            for the personality's decision at the last of 32 call sites (2026-12-25).
       - [x] Type-info comparison by name for... (done: plan/done/phase-13j-exceptions.md)
       - [x] From the E2/E3 self-review: the... (done: plan/done/phase-13j-exceptions.md)
       - [x] Phase 2 refuses to install a... (done: plan/done/phase-13j-exceptions.md)

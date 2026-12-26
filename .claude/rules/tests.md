@@ -145,6 +145,9 @@ to 4). This file is how tests are written here.
 - A test of a `noexcept`, terminate or other can't-happen path, or of a throw path, calls
   the code through a `volatile` function pointer: otherwise the compiler proves the
   `catch` unreachable and deletes it.
+- A metered or failing heap is declared before every object that frees into it (a
+  scenario, a session, a server), so it is destroyed last; run such a test on linux-asan
+  at its first build: gcc and clang pass the stack-use-after-scope silently.
 - A parser's tests read some inputs as exact-size heap copies (ASan flags a read past
   the end only outside an object; a NUL-terminated literal or a `std::string` hides it):
   one read helper can copy for every case (`read_through` in
@@ -284,6 +287,19 @@ Verification names the file. Where a composition's spec holds a library's mutati
   that the size exceeds the threshold, beside the behavior. Inputs that only seem large
   leave the path untaken and its mutants alive. The same for work done in steps: the
   test checks the state in which its input is cut.
+- A test that something is absent from a file first shows, on that same file, that what
+  would hold it is there, by its structure: a magic number may be the reader's own code.
+- A test of a name, a place or an identity has two candidates, not one, and runs on an
+  optimizing Clang preset, which merges what two functions have in common.
+- Code generated from a compile-time description (a route table, a schema, a pin list) is
+  compared over many descriptions, drawn at random and related to one another: the inputs
+  of one description count as one test. A mutant that survives because every fixture has
+  one property in common is a finding about all runs over those fixtures. A generator is
+  proven with the fault put back, on several seeds, not by a count of its interesting
+  inputs.
+- Another program's output is compared only for what that program promises: a list without a
+  promised order is sorted first. A bad input differs from the good one in something that
+  the answer shows, or a wrong answer passes for the right one.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output

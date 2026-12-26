@@ -15,8 +15,9 @@ import re
 import subprocess
 import sys
 
-GENERATED = re.compile(r'vtr::web::(router<|detail::(matcher<|invoke<|bind_|decode_text|'
-                       r'convert<|write_result<|write_value<|match_state<))')
+GENERATED = re.compile(r'vtr::web::(router<|detail::(matcher<|chooser<|invoke<|bind_|decode_text|'
+                       r'convert<|write_result<|write_value<|match_state<|long_segment_end|'
+                       r'unreserved_escape|decode_unreserved|holds_percent))')
 HAND = re.compile(r'^hand::')
 
 

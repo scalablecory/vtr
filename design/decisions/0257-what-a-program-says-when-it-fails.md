@@ -145,7 +145,9 @@ A text from outside can therefore print neither a false frame nor a terminal's c
    DbgHelp, as its examples do today. One line of CMake asks for all of it,
    `vtr_throw_trace(TARGET)`: the capture, `-g`, and the names and lines after the link.
    `vtr_trace_names` alone writes names, and `vtr_app` keeps to that, so hello-web does
-   not change. Linking the capture cannot do it by itself. It is an `INTERFACE` library,
+   not change. (Since 2026-12-25, phase 12q, `vtr_app` writes the lines of the
+   application's own calls, 927 bytes in hello-web, for its error page.) Linking the
+   capture cannot do it by itself. It is an `INTERFACE` library,
    and CMake gives a step after the link (`add_custom_command(... POST_BUILD)`) to a
    target, never to a library's users. A deferred call can reach a program only while its
    directory is still being configured, which a library cannot know. A linker of our own

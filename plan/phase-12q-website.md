@@ -151,12 +151,67 @@ Claude's reading:
 - [ ] The guides' titles say to a stranger what the thing is: in the page's list some are
   riddles ("bytes that find their own way home"). One pass over the PC's guides; those of
   the Linux lead are theirs. (From part 2's self-review, 2026-12-25.)
+- [x] The routes, on the first page. The owner (2026-12-25): "the github pages site ---
+  lets show the routes in another section, noting how they decompose into an efficient
+  trie at compile time". The lead's reading: a visitor comes to it to see what the
+  compiler makes of a table that they could have written themselves, and that it costs
+  next to nothing when the program runs. The router is no trie any more (decision 0259),
+  so the section shows its new form: the paths by their length, the character that tells
+  them apart, one comparison, and the steps of a path that the visitor types.
+  `examples/website/routes.py` works the form out from the text of `hello.cpp` by the
+  record's rule, and a test compares it with the compiler's own table.
+  - [x] What the owner said of it (2026-12-25): "the routing section is cool. it says "it
+    does not begin with /items/" probably because it is processing in sections? but that
+    doesn't seem clear from the page." and "if i put in a path of any length, it shows the
+    `/items/` text. it makes me worry that `/items/` is being tested for somehow even for
+    paths that couldn't match it?" And of a version that explained it: "i think it
+    shouldn't even mention `/items/{id}` -- the problem here is that it is printing that
+    message for basically everything and maybe that's how the algorithm works but it's
+    just not helpful to a person trying to read it. make sure you're thinking of the
+    showcase, not being 'technically correct'". So a step is never false, and what the
+    server also does and nobody would ask about is left out: `/items/` is named only for a
+    path that begins with it, and nearly every path has two or three steps.
+  - [x] The compiler's table: a program for the host prints it, read through the web
+    library's `vtr/web/testing/table_steps.hpp`, and `website_routes_test` compares it
+    with the page's. The site's own build cannot make the table, because the page heap
+    refuses a target of 32 bits.
+  - [x] The time on the page (9.4 ns, `TIME` in `routes.py`) is the finished router's: hits
+    in an order that the processor cannot predict, Clang 20, AMD Ryzen 9 5950X, median of 5
+    rounds, load 0.95 (2026-12-25).
+  - [x] That time again on the table with `GET /items`, 19 routes: 9.42 ns with Clang, 9.76
+    with GCC, on a quiet machine (load 0.95, 2026-12-25).
+  - [ ] The program that measures it is in no checkout: a time in `web_bench` on hello-web's
+    own table, read from `hello.cpp` as `routes.py` reads it, so that the number on the page
+    has a command. The PC's lead keeps the program until then.
+  - [x] One path with two methods. The owner (2026-12-25): "the routing example needs a
+    demonstration of the same path for two routes, differing only by http method." So
+    hello-web itself has `GET /items`, the list of its items, beside `POST /items`: the
+    table marks the two methods, and the steps of `/items` say which handler each has. The
+    types of `/` and `/ntp` are marked and named in the same way.
+  - [x] Its page tests, mutations and fresh readers. A typed path with an escape or
+    a character outside ASCII is taken as a browser sends it and the router decodes it.
+- [x] The recording's caption says what is there. The owner (2026-12-25), on "no delay
+  added": "is actually referencing a prior version of the site that had artificial delay
+  and test servers. but saying 'no delay added' here doesn't help the reader. you should
+  not add 'we changed to do X' type text like snuck in here, rather should only address
+  current state." Every page was read for the same, and three more sentences went.
+- [x] The error page itself in place of its picture. The owner (2026-12-25): "the
+  exception bit -- instead of an image, lets just put the exception HTML there and limit
+  its vertical size a little bit". `tools/screenshots/error_pages.py` keeps the answer of
+  `/fail` byte for byte, from the boot that its picture comes from, and the first page
+  shows it in a frame of its own, with a limited height.
+  - [ ] Nothing says that the captured page is old when `hello.cpp`'s lines or the page's
+    code change: `make_site.py` could hold its source lines against `hello.cpp`.
+  - [ ] Scrolling in the frame was not tried on a telephone, only its look at 390 wide.
 
 ## Part 3: what the owner asked for next (2026-12-25)
 
-- [ ] The routes: "the github pages site --- lets show the routes in another section, noting
-  how they decompose into an efficient trie at compile time". A section of the first page:
-  hello-web's routes and the compiler's own trie of them.
+- [x] The routes: "the github pages site --- lets show the routes in another section,
+  noting how they decompose into an efficient trie at compile time". A section of the
+  first page: hello-web's routes and how the compiler tells their paths apart, by length,
+  then one byte, then one comparison (decision 0259, whose "For the website" has a text
+  and a drawing). It is no trie any more: the owner asked for ways that are not one, and
+  this one won.
 - [ ] Contour on a file: "Add to the github pages site: a page that lets a user select a
   .wav file and it outputs a .wav with contour applied. all client-side with wasm."
   Claude's reading: the file never leaves the browser; the result is what
@@ -190,8 +245,37 @@ Claude's reading:
   - [ ] The page is rough and waits for the owner's remarks. After them: tests of its
     looks and wording, a fresh reader, and the gate. Heard in headless Edge alone so far:
     no Firefox, no Safari, no telephone.
-- [ ] The error page: "The exception page needs to be beautified a bit, it sticks out on the
-  pages site". Claude's reading: the page itself, which `libraries/net/web` sends when a
-  handler throws, and not only its picture here; the text version for `curl` stays.
+- [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
+  the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
+  a handler throws, and not only its picture here; the text version for `curl` stays.
+  Landed: a page that says first what was thrown and while handling what, then the calls
+  that led there, the application's shaded with file, line and source line, the platform's
+  folded; the same as text at its end and for `curl`; switches for the page and for the
+  source lines, at run time and when compiling. +3,168 bytes in hello_web (kvm-x86_64),
+  +4,256 (qemu-aarch64); none in a program without the page.
+  - The owner on the first drafts (2026-12-25): "i like the fail page. help me understand
+    the two halves. to me it looks like i'm seeing two exceptions." and "the exception
+    page really doesn't make that clear. fix that. also just look at UX in general --
+    would any other changes make it more usable, more pleasant, more obvious to a learner,
+    showcase well?"
+  - The owner on source lines (2026-12-25): "show the source lines. this should be
+    runtime-configurable and compiletime configurable". Claude's reading: on by default
+    for a program with the page. Compile time: one switch, after which neither the text
+    nor the code that shows it is in the program. Run time: a plain value in the page's
+    state object, set at start or while the program runs, and one of the same kind for the
+    page as a whole.
+  - [x] A handler that the compiler inlines has its name, place and source line too, and
+    so has a helper inlined into it, as a call of its own. In a program whose page has
+    symbols the router calls each handler from a function that is the handler's alone:
+    Clang makes one block of two inlined handlers' throws, even of different types, and
+    that block is neither's. +3,584 bytes in hello_web.efi (kvm-x86_64; its sections' code
+    +1,536, its functions +1,377; qemu-aarch64's functions +1,520), the table of calls 658
+    to 927 bytes; none without the page (`hello_minimal`, `hello_web_events`, and the same
+    code of `web_bench`). In web_bench's generated router with such a page, at -O2, 1038.7
+    to 1039.4 instructions per request with GCC, 778.7 to 780.5 with Clang. Not built:
+    `-mllvm -enable-tail-merge=false`, +21 KB in hello_web.
+    - [ ] GCC at -O2 folds two functions with the same code into one (`-fipa-icf`): of two
+      handlers whose bodies are the same word for word, the page can name the other. No
+      preset builds a web application so (linux-gcc is not at -O2). Clang folds none.
 
 **Reached when** the parts' items are done and the owner has what they need to turn it on.

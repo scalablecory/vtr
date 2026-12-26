@@ -15,11 +15,11 @@
 //   web::router<api, store> app(db);   // api: a web::routes<...> table
 //   http::serve(..., app, ...);
 //
-// Per request it reads the method (once, to an id), the path and query of the target
-// (origin-form, or absolute-form through uri::split_absolute_target), the fields some
-// predicate reads (one pass; none when no predicate reads one) and the query parameters some
-// query_is reads (one pass), then walks the table's trie (detail/match.hpp). The route
-// that takes the request is recorded, then its parameters bound and its handler called, or
+// Per request it splits the target into path and query (origin-form, or absolute-form
+// through uri::split_absolute_target), reads the fields some predicate reads (one pass; none
+// when no predicate reads one) and the query parameters some query_is reads (one pass), then
+// finds the routes of the path and compares their methods (detail/match.hpp). The route that
+// takes the request is recorded, then its parameters bound and its handler called, or
 // a coroutine handler's task built (detail/invoke.hpp). When none takes it the answer is, in order:
 // the first status a refusing predicate gave (415, 406, or its own), 405 with Allow when the path
 // matched with other methods (HEAD with every GET), else 404. A target that is not a request-target
@@ -30,11 +30,11 @@
 // it), and the 406 when no route's type is acceptable. A table without an accepts predicate has
 // none of it.
 //
-// Before routing: a method no route names and no standard defines (RFC 9110 9.3's eight and
-// RFC 5789's PATCH) is 501 (RFC 9110 15.6.2), whatever its target; a route naming one
+// Of the refusals the first: a method no route names and no standard defines (RFC 9110 9.3's eight
+// and RFC 5789's PATCH) is 501 (RFC 9110 15.6.2), whatever its target; a route naming one
 // (route<"BREW", ...>) routes it. `OPTIONS *` (RFC 9110 9.3.7, RFC 9112 3.2.4) asks about the
-// server itself: 200 with an Allow field listing every method the table routes (HEAD with
-// GET) and no content (Content-Length: 0); "*" with another method is 400.
+// server itself: 200 with an Allow field listing every method the table routes (HEAD with GET) and
+// no content (Content-Length: 0); "*" with another method is 400.
 //
 // A state object that is a Date source (the date_source concept: `unix_time() const`
 // giving std::int64_t, or std::optional<std::int64_t> empty while its clock is not set)
@@ -506,11 +506,9 @@ private:
   template <class Out>
   void dispatch(const http::request& rq, http::response& rs, Out& out,
                 wanted_body* wanted = nullptr) {
-    typename matcher::state s{};
+    typename matcher::state s; // it clears what a match reads unset, and only that
     s.head = &rq.head;
-    s.method = matcher::method_id(rq.method());
-    if (s.method == 0xff && !detail::standard_method(rq.method()))
-      return refuse(rq, rs, 501);
+    s.method = rq.method();
     std::string_view path, query;
     const std::string_view target = rq.target();
     if (!target.empty() && target.front() == '/') {
@@ -520,9 +518,8 @@ private:
     } else if (target == "*" && rq.method() == "OPTIONS") {
       return answer_options(rq, rs);
     } else if (!split_other(rq, path, query)) {
-      return refuse(rq, rs, 400);
+      return refuse(rq, rs, unknown_method(rq.method()) ? 501 : 400);
     }
-    s.escaped = path.find('%') != std::string_view::npos;
     if constexpr (table::fields.size > 0)
       if (rq.head.field_count != 0)
         matcher::read_fields(s, rq.head);
@@ -531,11 +528,19 @@ private:
     sink<Out> k{*this, rq, rs, query, out, wanted};
     if (matcher::match(s, k, path))
       return;
+    // A route that takes a request names its method, so only a refusal asks about it.
+    if (unknown_method(rq.method()))
+      s.miss = 501;
+    else if (s.miss == 0 && s.allow == 0)
+      s.miss = 404;
     if (s.miss != 0)
       return refuse(rq, rs, s.miss);
-    if (s.allow != 0)
-      return refuse_method(rq, rs, s.allow);
-    return refuse(rq, rs, 404);
+    return refuse_method(rq, rs, s.allow);
+  }
+
+  // Whether no route names `method` and no standard defines it (RFC 9110 15.6.2).
+  static bool unknown_method(std::string_view method) noexcept {
+    return table::methods.find(method) == table::methods.size && !detail::standard_method(method);
   }
 
   // The sink the matcher gives the chosen route: it records the route, then binds and

@@ -6,6 +6,27 @@ vtr_library(NAME web KIND portable DEPS core allocators arena uri http dns throw
   SOURCES src/negotiate.cpp src/respond.cpp src/error_page.cpp src/wall_clock.cpp
   src/time_page.cpp)
 vtr_test(NAME web_test SOURCES tests/web_test.cpp DEPS web)
+# The matcher by itself; tests/freestanding/web_match.cpp runs its cases in an image.
+vtr_test(NAME web_match_test SOURCES tests/web_match_test.cpp DEPS web random)
+# Tables drawn at random against a reference: other tables with another first number.
+if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
+  set(match_tables ${CMAKE_CURRENT_BINARY_DIR}/match_tables.hpp)
+  set(draw ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tests/match_tables.py 1 40
+    ${match_tables})
+  add_custom_command(OUTPUT ${match_tables} VERBATIM COMMAND ${draw}
+    DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/tests/match_tables.py)
+  # clang-tidy reads the test in a tree that is configured and not built.
+  if(NOT EXISTS ${match_tables})
+    execute_process(COMMAND ${draw} COMMAND_ERROR_IS_FATAL ANY)
+  endif()
+  vtr_test(NAME web_match_tables_test SOURCES tests/web_match_tables_test.cpp ${match_tables}
+    DEPS web random)
+  if(TARGET web_match_tables_test)
+    target_include_directories(web_match_tables_test PRIVATE ${CMAKE_CURRENT_BINARY_DIR})
+  endif()
+endif()
+vtr_test(NAME web_large_table_test SOURCES tests/web_large_table_test.cpp DEPS web)
+vtr_test(NAME web_table_steps_test SOURCES tests/web_table_steps_test.cpp DEPS web)
 vtr_test(NAME web_heads_test SOURCES tests/web_heads_test.cpp DEPS web)
 vtr_test(NAME web_created_test SOURCES tests/web_created_test.cpp DEPS web)
 vtr_test(NAME web_event_format_test SOURCES tests/web_event_format_test.cpp DEPS web)

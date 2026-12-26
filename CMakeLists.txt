@@ -401,6 +401,11 @@ if(VTR_FREESTANDING)
     vtr_qemu_test(NAME std_errors_qemu IMAGE std_errors TIMEOUT 60 EXPECT "std errors ok")
     set_property(TEST std_errors_qemu APPEND PROPERTY LABELS "build-target:std_errors")
 
+    # web's matcher, whose searches in an image are not a hosted program's.
+    vtr_image(NAME web_match SOURCES tests/freestanding/web_match.cpp DEPS ${VTR_PLATFORM} web)
+    vtr_qemu_test(NAME web_match_qemu IMAGE web_match TIMEOUT 60 EXPECT "web match ok")
+    set_property(TEST web_match_qemu APPEND PROPERTY LABELS "build-target:web_match")
+
     # http's handler boundary on the in-tree runtime (decision 0096 items 19 and 21):
     # throws across the handler's co_await answered 500 or aborted, on several
     # connections at once. Not on the constrained profiles,

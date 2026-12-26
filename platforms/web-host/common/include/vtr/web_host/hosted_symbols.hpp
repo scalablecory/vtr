@@ -30,6 +30,7 @@
 #include <span>
 #include <string_view>
 #include <vtr/throw_trace/appended.hpp>
+#include <vtr/throw_trace/lines.hpp>
 #include <vtr/throw_trace/names.hpp>
 #include <vtr/web/errors.hpp>
 
@@ -75,16 +76,43 @@ struct hosted_symbols {
     return table->application_at(offset_of(pc) - 1) ? web::frame_origin::application
                                                     : web::frame_origin::platform;
   }
+  // From the line table behind the names, which has the calls of the application's functions:
+  // the name of the application's function inlined at the call that returns to `pc`, the
+  // innermost at `level` 0; empty past the last.
+  static std::string_view inlined_at(std::uintptr_t pc, std::uint32_t level,
+                                     std::span<char> out) noexcept {
+    const auto& lines = appended().lines();
+    return lines && in_program(pc) ? lines->inlined_at(offset_of(pc), level, out)
+                                   : std::string_view();
+  }
+  // The file and line of the call in the function at `level` ("hello.cpp:104"), into `out`, the
+  // one that holds the call being behind the inlined ones; empty for a call the table lacks.
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
+    const auto& lines = appended().lines();
+    return lines && in_program(pc) ? lines->place_at(offset_of(pc), level, out)
+                                   : std::string_view();
+  }
+  // The text of that line, in the table read. trace_names.py writes the lines into the table
+  // when the program has this function, which it knows by its name: change both.
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
+    const auto& lines = appended().lines();
+    return lines && in_program(pc) ? lines->source_at(offset_of(pc), level) : std::string_view();
+  }
   // The demangled type name (std::type_info::name's mangled form), or `mangled` as is.
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
     return demangled(mangled, out);
   }
 
 private:
-  // The program's appended table, or null: read once, at the first call.
+  // The program's appended tables: read once, at the first call.
+  static const throw_trace::linux_runtime::appended_names& appended() noexcept {
+    static const throw_trace::linux_runtime::appended_names tables("/proc/self/exe");
+    return tables;
+  }
+  // The table of names, or null.
   static const throw_trace::name_table* names() noexcept {
-    static const throw_trace::linux_runtime::appended_names appended("/proc/self/exe");
-    return appended.table() ? &*appended.table() : nullptr;
+    return appended().table() ? &*appended().table() : nullptr;
   }
   // Whether `pc - 1` lies in the table's reach: past the program's first byte, within 4 GiB.
   static bool in_program(std::uintptr_t pc) noexcept {

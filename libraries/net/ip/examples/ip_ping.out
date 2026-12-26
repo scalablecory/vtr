@@ -1,6 +1,15 @@
-a ping: 192.168.1.7 > 192.168.1.20, ping 1, 56 bytes
-  and back: 192.168.1.20 > 192.168.1.7, answer 1, 56 bytes
-an answer: 192.168.1.7 > 192.168.1.20, answer 1, 56 bytes
-  no answer
-from 192.168.1.255: 192.168.1.255 > 192.168.1.20, ping 1, 56 bytes
-  no answer
+$ unshare -rn
+# ip tuntap add dev tun0 mode tun
+# ip address add 192.0.2.1/24 dev tun0
+# ip link set tun0 up
+# ./ip_ping &
+192.0.2.2 answers pings
+# ping -c 3 -i 0.2 192.0.2.2
+PING 192.0.2.2 (192.0.2.2) 56(84) bytes of data.
+64 bytes from 192.0.2.2: icmp_seq=1 ttl=64 time=... ms
+64 bytes from 192.0.2.2: icmp_seq=2 ttl=64 time=... ms
+64 bytes from 192.0.2.2: icmp_seq=3 ttl=64 time=... ms
+
+--- 192.0.2.2 ping statistics ---
+3 packets transmitted, 3 received, 0% packet loss, time ...ms
+rtt min/avg/max/mdev = ... ms

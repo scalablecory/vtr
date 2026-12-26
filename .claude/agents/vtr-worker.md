@@ -50,7 +50,8 @@ the lead's messages are lost with it. This file stays.
 - **While `mutate.py` runs, no `git add` and no commit** in that checkout: it stages the
   mutant. A hook and `commit_checks.py` refuse it.
 - **Repository files change through Edit and Write**, as CLAUDE.md says, also where the
-  harness allows shell edits, and `cp` over a source is one.
+  harness allows shell edits, and `cp` over a source is one. So is a Python script that
+  writes them, which no hook sees: several small edits go in one call as several Edits.
 - **A change to when memory goes back**, or to anything that depends on time: run the
   example programs of the libraries above it with several at once, before the gate.
 - **A new class needs a user:** one in the tree that takes it in this batch, or a program
@@ -178,16 +179,18 @@ On the Windows PC (`uname -r` says `microsoft`):
   `check.py precheck` (it builds the 32-bit presets in seconds), and for a web-host change
   build `vtr/web-app/all` too, before going on: a defect found at the gate costs hours.
   Gate netstack alone: its three presets take about 9 minutes, so with other components
-  the gate passes the 20-minute tier. A retake of screenshots or a GIF that you will
-  commit comes after trial frames read with `screen_text` show what the item claims, and
-  after every item of the batch that draws into the pictures (a page, a status bar, a
-  caption's subject): a retake taken earlier is taken again. The pictures' readers are the
-  showcase, the root README, `readme_image.py` and the website (`examples/website`'s
-  `make_site.py`, its `lines.toml` rows and caption checks): a retake updates and tests
-  each. Before the first trial, a GIF's byte budget is worked out from the last GIF's
-  bytes per frame and the frames the run needs. After
-  changing a guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code
-  blocks from it; the `usage-guide` skill is the procedure.
+  the gate passes the 20-minute tier. Gate quic alone too: its interop cases take about 11
+  minutes of linux-gcc's step, the whole gate about 20. A retake of screenshots or a GIF
+  that you will commit comes after trial frames read with `screen_text` show what the item
+  claims, and after every item of the batch that draws into the pictures (a page, a status
+  bar, a caption's subject, a source file whose line numbers they show): a retake taken
+  earlier is taken again. The pictures' readers
+  are the showcase, the root README, `readme_image.py` and the website
+  (`examples/website`'s `make_site.py`, its `lines.toml` rows and caption checks): a
+  retake updates and tests each. Before the first trial, a GIF's byte budget is worked out
+  from the last GIF's bytes per frame and the frames the run needs. After changing a
+  guide's example, `tools/usage/usage.py sync NAME` rewrites the guide's code blocks from
+  it; the `usage-guide` skill is the procedure.
 - Before changing what a library outputs (an error's pointer, a line, a body, a pool's
   counts, a gauge or a `/stats` key's value), grep the
   compositions' tests (`examples/*/sim/`, `examples/*/tests/`) for the old output; the
@@ -247,15 +250,31 @@ On the Windows PC (`uname -r` says `microsoft`):
 - A new enumerator changes every `switch` over its type. A line that it forces in a
   claimed component is planned with the design (`plan/claims.md`, item 3).
 - A component meets its first real peer with its first working version, not at the end.
-  For risky code (storage, crypto, memory, lifetimes) ask the lead for a fresh reader when
-  the first tests are green, before mutants, documents and gates.
+  For risky code (storage, crypto, memory, lifetimes, what decides who may reach a route)
+  ask the lead for a fresh reader when the first tests are green, before mutants,
+  documents and gates. For a fast path that may answer before the full one, give the
+  reader the list of what may come first, with the test of each.
+- What a design says no stranger can do, and the state that a user's computer is most often
+  in (sound plays, a call is on), are tried in the first round that runs at all, with a
+  control that shows the attack works.
+- A program that can change the computer it runs on is never started on the owner's, not by
+  a test either, whatever arguments it is given.
+- A build that ends "still out of date" is explained (`ninja -d explain`) before it is
+  repeated: an output was made before an input that it holds.
 - When the brief leaves you to choose what is built, the choice and what a person uses it
   for go to the lead in two sentences before its first file; go on with the rest of the
   batch until the answer. Asked to justify something already begun, say that it is begun,
   and answer as if it were not.
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations and a fresh reader come after their last remark. A request of
-  theirs that changes the files under test ends the running check.
+  theirs that changes the files under test ends the running check. Looks go to them as a
+  file made by hand, before the code that makes it.
+- Text for visitors (the website, a demo's page, a caption, a README's opening) says what
+  is so now and what helps them. Leave out what is true but nobody would ask, and what only
+  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A
+  remark that a sentence is unclear is answered first with "can it go?". Text that answers
+  what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
+  nothing) and their answers, read by somebody else before the code.
 - A defect found in one of two sibling libraries (`fat` and `exfat`) is looked for in the
   other in the same turn.
 - After rewiring code that mutation entries quote, run `mutate.py --check-spec` on the

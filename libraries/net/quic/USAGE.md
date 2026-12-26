@@ -71,7 +71,7 @@ using signer = vtr::crypto::ecdsa_p256_sha256::signer;
 using client_tls = quic::tls_client_session<provider>;
 using server_tls = quic::tls_server_session<provider, signer>;
 // A connection's memory, fixed when it is made: 4 streams of 4 KiB each way here (the
-// default, 16 of 16 KiB, takes 623 KiB a connection).
+// default, 16 of 16 KiB, takes 626 KiB a connection).
 using storage = quic::connection_storage<4, 4096>;
 using driver = quic::driver<vtr::uring::legacy::udp_socket, vtr::exec::executor>;
 
@@ -451,8 +451,8 @@ vtr::task<void> ask(vtr::uring::ring& ring, vtr::exec::executor& loop, io::ipv4_
 ```
 
 The storage is the connection's memory for its whole life: its stream rings, its sent
-packets and its TLS flights. `connection_storage<4, 4096>` is 135 KiB on x86-64; the
-default (16 streams of 16 KiB each way) is 623 KiB. The storage, the connection (26 KiB)
+packets and its TLS flights. `connection_storage<4, 4096>` is 138 KiB on x86-64; the
+default (16 streams of 16 KiB each way) is 626 KiB. The storage, the connection (26 KiB)
 and the TLS session (25 KiB) are on the heap here: in the coroutine they would make its
 frame 50 KiB larger. `run` returns once the connection is closed (after its closing or
 draining period when either side closed it, at once when a timer ended it), or at `stop`;

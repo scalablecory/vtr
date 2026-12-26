@@ -89,6 +89,9 @@ be the two callbacks of `service`.
 - `tests/ethernet_resolver_test.cpp` (19 cases): whole frames, tags and ARP answers; the
   resolver's way for each kind of address, its questions, its limits, what it learns and
   what it refuses. The mutations that both files kill are in `tests/mutations.json`.
+- `ethernet_who_has_runs`: Linux looks for the guide's first program through a TAP device,
+  and what must get no answer gets none. `ethernet_ping_runs`: Linux finds and pings the
+  second, which does not answer a ping in a frame for another card.
 - `fuzz/frame_fuzz.cpp` (`ethernet_frame_fuzz`): frames and times through a small resolver.
 - `netstack_input_fuzz` (Ethernet and ARP through the stack), and the `netstack` tests
   (ARP answers, hostile frames).

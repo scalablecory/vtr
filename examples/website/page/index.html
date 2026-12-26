@@ -12,6 +12,7 @@
 <meta property="og:image:alt" content="The recorded screen of the booted web server: a line for each request, connection and clock query">
 <meta name="twitter:card" content="summary_large_image">
 <script type="module" src="first.js"></script>
+<script type="module" src="routes.js"></script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to the page</a>
@@ -37,9 +38,9 @@
     </div>
     <div class="answer" id="answer" role="status"></div>
     <figcaption>
-      <span>A recording, not live: the image's own screen under QEMU on {{recorded}}.
-        <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span>
-        Its network was a real one: real DNS and time servers, no delay added.</span>
+      <span>The image's own screen, recorded under QEMU on {{recorded}}. It asks public DNS and
+        time servers.
+        <span id="speed" hidden>The boot plays at {{boot_speed}}, the requests at {{request_speed}}.</span></span>
       <button type="button" id="pause" hidden>Pause</button>
       <a href="screen.png">Full size</a>
     </figcaption>
@@ -58,15 +59,40 @@
   </div>
 </section>
 
+<section class="routes" aria-labelledby="routes-title">
+  <h2 id="routes-title">The compiler finds the letters that tell routes apart</h2>
+  <p>While the program compiles, its {{route_count}} routes are grouped by the length of their
+    paths. Where several paths have the same length, the compiler finds a character that tells
+    them apart. For a request, the server looks at the path’s length and at that character, and then
+    compares the path once.</p>
+  <p>A path with a number that varies, such as {{varied}}, is found by the text before the number.</p>
+  <p>Finding a route in this table takes {{route_time}} on average, with the paths in random order, on an
+    {{route_machine}}. If nothing tells two routes apart, the program does not compile:
+    “{{refused}}”.</p>
+  <div class="pair">
+    <div>
+      <pre><code>{{routes}}</code></pre>
+      <p class="try-path"><label for="path">Try a path</label>
+        <input id="path" value="{{example}}" maxlength="60" autocomplete="off" autocapitalize="off" spellcheck="false" readonly></p>
+      <div role="status"><ol id="steps">{{steps}}</ol></div>
+    </div>
+    <table id="lengths" aria-label="The routes by the length of their paths">
+      <caption><i>Marked</i>: what tells the routes apart. <u>Framed</u>: a number that varies.</caption>
+      <thead><tr><th scope="col">Length</th><th scope="col">Path</th><th scope="col">Answered by</th></tr></thead>
+{{lengths}}
+    </table>
+  </div>
+</section>
+
 <section class="throws" aria-labelledby="throws-title">
   <div>
     <h2 id="throws-title">Exceptions, with no operating system</h2>
-    <p>The unwinder and the C++ runtime in the image are the project's own as well. When
-      <code>/fail</code> throws, the server answers with the stack: the functions of
-      <code>hello.cpp</code> are marked, and the coroutines that were waiting are in it.</p>
-    <p>The picture is the page as a browser got it from the booted image.</p>
+    <p>When a handler throws, the server answers with what was thrown, its line in the source and
+      the calls that led there, waiting coroutines included. The unwinder and the C++ runtime in
+      the image are the project's own.</p>
+    <p>This is that page, as the booted image sent it. Click a triangle to see more.</p>
   </div>
-  <img src="failure.png" loading="lazy" width="{{failure_width}}" height="{{failure_height}}" alt="500 Internal Server Error for GET /fail. The exception order_failed, &quot;the order could not ship&quot;, and the trace of its throw; caused by vtr::state_conflict, &quot;out of range&quot;, thrown in take, which ship called.">
+  <div class="page"><iframe src="failure.html" loading="lazy" sandbox title="The server's error page for /fail"></iframe></div>
 </section>
 
 <section class="color" aria-labelledby="color-title">
@@ -78,9 +104,9 @@
     <p>From one color the theme library works out the rest of a page, light and dark, and
       computes the contrast of the text on what is behind it. In a program that happens while
       the program compiles: too little contrast is a compile error.</p>
-    <p class="live" hidden>The slider is not HSL. It turns the hue in Oklch, a space made so
-      that equal steps look equal, and the lightness holds all the way round. The gray under
-      each strip is how light its colors are.</p>
+    <p class="live" hidden>The slider turns the hue in Oklch, a space made so that equal steps
+      look equal, and the lightness holds all the way round. The gray under each strip is how
+      light its colors are.</p>
     <div class="live strips" hidden>
       <i class="hues" id="own"></i><i id="own-light"></i>
       <span>vtr: one lightness at every hue</span>
@@ -106,8 +132,8 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
   <h2 id="sizes-title">What is in the {{image_bytes}} bytes</h2>
   <p>That is everything that runs: the machine's UEFI firmware loads the image and hands over
     to it. There is no separate kernel. With two of the routes and none of the options
-    it would be {{minimal_bytes}} bytes. Both sizes are measured: for x86-64, built with
-    Clang 20, on {{measured}}. Each group opens to its parts.</p>
+    it would be {{minimal_bytes}} bytes. Measured for x86-64, built with Clang 20, on
+    {{measured}}. Each group opens to its parts.</p>
 {{sizes}}
 </section>
 

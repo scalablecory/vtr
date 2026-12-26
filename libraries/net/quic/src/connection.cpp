@@ -20,6 +20,7 @@ constexpr std::uint64_t none = ~std::uint64_t{0};
 connection::connection(const connection_memory& mem) noexcept : sink_(*this), mem_(mem) {
   for (std::size_t l = 0; l < level_count; ++l) {
     spaces_[l].ring = mem_.sent[l];
+    spaces_[l].ack_only = mem_.ack_only[l];
     spaces_[l].ctx.reset(mem_.crypto_tx[l].data(),
                          static_cast<std::uint32_t>(mem_.crypto_tx[l].size()));
     spaces_[l].crx.reset(mem_.crypto_rx[l].data(),

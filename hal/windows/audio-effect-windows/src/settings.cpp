@@ -51,4 +51,7 @@ void stored_settings::save_on(bool on) const {
   const windows::change one{.key = windows::on_key, .value = on ? 1.0 : 0.0, .is_switch = true};
   check(windows::write_settings(store_, windows::guid_of(id_), {&one, 1}));
 }
+bool stored_settings::has_played() const noexcept {
+  return windows::read_mark(store_, windows::guid_of(id_)) != 0;
+}
 } // namespace vtr::audio_effect::detail

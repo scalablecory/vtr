@@ -1,0 +1,18 @@
+[
+ {"file": "tools/screenshots/error_pages.py", "why": "an answer that is not the error page is taken a picture of", "from": "    if got.stdout != '500 text/html; charset=utf-8':", "to": "    if False:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "curl gets the text version, not what a browser gets", "from": "'Accept: text/html'", "to": "'Accept: text/plain'", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a page that did not show gives a picture", "from": "    if wrong:", "to": "    if False:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "what the window shows beside a narrow page is in its picture", "from": "    w, h, rgb = shots.png.crop(w, h, rgb, (0, 0, width, h))", "to": "    pass", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a caption that is not there is passed over", "from": "        if count != 1:", "to": "        if False:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "each run adds another note", "from": "    text = re.sub(r'\\n%s[^\\n]*\\n' % re.escape(RETAKEN), '', text)", "to": "    pass", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a run without an optimizer is not refused", "from": "    if optimizer is None:", "to": "    if False:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a machine without a browser fails instead of skipping", "from": "NO_BROWSER = 77", "to": "NO_BROWSER = 1", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a page with something private in it is kept", "from": "    if held:", "to": "    if False:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a home directory's path is not seen", "from": "(?:/home/|/Users/|/root\\b|", "to": "(?:/Users/|/root\\b|", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "the machine's name in other letters is not seen", "from": "r'(?i)(?<![\\w-])%s(?![\\w-])'", "to": "r'(?<![\\w-])%s(?![\\w-])'", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "an Ethernet address is not seen", "from": "{5}[0-9a-f]{2}\\b', text)", "to": "{6}[0-9a-f]{2}\\b', text)", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "an IP address is not seen", "from": "        found.append(word)", "to": "        pass", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "the user's name is not looked for", "from": "machine.split('.')[0], getpass.getuser()]", "to": "machine.split('.')[0]]", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "the page kept is that of the other route", "from": "            if name == KEPT:", "to": "            if name != KEPT:", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"},
+ {"file": "tools/screenshots/error_pages.py", "why": "a C++ name with two colons is taken for an address", "from": "r'(?<![\\w:.])[0-9A-Fa-f:.]*", "to": "r'[0-9A-Fa-f:.]*", "cmd": "python3 -m unittest -q tools/tests/test_error_pages.py"}
+]

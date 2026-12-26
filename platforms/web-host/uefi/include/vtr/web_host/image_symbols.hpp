@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <vtr/throw_trace/lines.hpp>
 #include <vtr/throw_trace/names.hpp>
 #include <vtr/web/errors.hpp>
 
@@ -61,6 +62,27 @@ struct image_symbols {
                ? web::frame_origin::application
                : web::frame_origin::platform;
   }
+  // From the line table behind the names, which has the calls of the application's functions:
+  // the name of the application's function inlined at the call that returns to `pc`, the
+  // innermost at `level` 0; empty past the last.
+  static std::string_view inlined_at(std::uintptr_t pc, std::uint32_t level,
+                                     std::span<char> out) noexcept {
+    const auto lines = lines_for(pc);
+    return lines ? lines->inlined_at(offset_of(pc), level, out) : std::string_view();
+  }
+  // The file and line of the call in the function at `level` ("hello.cpp:104"), into `out`, the
+  // one that holds the call being behind the inlined ones; empty for a call the table lacks.
+  static std::string_view place_at(std::uintptr_t pc, std::uint32_t level,
+                                   std::span<char> out) noexcept {
+    const auto lines = lines_for(pc);
+    return lines ? lines->place_at(offset_of(pc), level, out) : std::string_view();
+  }
+  // The text of that line, in the image. trace_names.py writes the lines into the table when
+  // the image has this function, which it knows by its name: change both.
+  static std::string_view source_at(std::uintptr_t pc, std::uint32_t level) noexcept {
+    const auto lines = lines_for(pc);
+    return lines ? lines->source_at(offset_of(pc), level) : std::string_view();
+  }
   // The readable name of the type whose name string is `mangled` (std::type_info::name,
   // which points into the image), or `mangled` as is when the table has none.
   static std::string_view type_name(const char* mangled, std::span<char> out) noexcept {
@@ -78,6 +100,19 @@ struct image_symbols {
   // tools/symbolize/symbolize.py reads to check the ELF and place the addresses.
   static std::string_view image(std::span<char> out) noexcept {
     return {out.data(), vtr_image_line(out.data(), out.size())};
+  }
+
+private:
+  // The line table behind the names; none for a pc outside the image.
+  static std::optional<throw_trace::line_table> lines_for(std::uintptr_t pc) noexcept {
+    const auto names = throw_trace::name_table::open_at(__trace_names);
+    const auto base = reinterpret_cast<std::uintptr_t>(__image_start);
+    if (!names || !names->lines_follow() || pc <= base || pc - base > 0xffffffffU)
+      return std::nullopt;
+    return throw_trace::line_table::open_at(__trace_names + names->size_bytes());
+  }
+  static std::uint32_t offset_of(std::uintptr_t pc) noexcept {
+    return static_cast<std::uint32_t>(pc - reinterpret_cast<std::uintptr_t>(__image_start));
   }
 };
 

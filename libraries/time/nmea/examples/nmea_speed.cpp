@@ -42,8 +42,7 @@ void show(const nmea::sentence& s) {
 
 int main() {
   nmea::framer framer;
-  for (int c; (c = std::getchar()) != EOF;) {
-    const char byte = static_cast<char>(c);
-    framer.feed_all({&byte, 1}, show);
-  }
+  char line[128];
+  while (std::fgets(line, sizeof line, stdin))
+    framer.feed_all(line, show);
 }

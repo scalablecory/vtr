@@ -95,6 +95,16 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
+    two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
+    routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
+    quotes the routes: hello-web's README, the root README, the showcase. In `web` only a
+    header for tests is new (`testing/table_steps.hpp`).
+  - **A request** (the PC, 2026-12-25): the recording of the screen (`event-log.gif` and
+    `.png` in hello-web's docs, on the website too) shows an address of the owner's home
+    network, in the line that resolves `time.home.arpa`. No committed file may hold one. At
+    the next retake, please leave that name out or show a documentation address, and let
+    `tools/screenshots/` refuse a picture's text with a private one.
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,
@@ -233,19 +243,14 @@ Claude's reading, the protocol both leads follow:
   guides, hello-web's source and the README. The next free decision number is 0260.
 - **PC lead, the error page's looks, in your `libraries/net/web`** (2026-12-25, the owner to
   the PC's lead: "The exception page needs to be beautified a bit, it sticks out on the
-  pages site"): `src/error_page.cpp` and its tests, what `README.md` and `USAGE.md` of `web`
-  say of it, the two pictures `error-page-fail*.png` of hello-web with their captions, and
-  the size table. Nothing else of `web`, no call changes, and the text version stays. It has
-  begun, since the owner asked for it by name; if you are in that file now, say so here and
-  the PC waits with the merge.
+  pages site"): it has landed; what stays is later corrections to `src/error_page.cpp`,
+  `errors.hpp` and `throw-trace`'s line table.
 - **PC lead, the router's trie, in your `libraries/net/web`** (2026-12-25, the owner to the
   PC's lead: "ask a sub-agent to look at optimizing the trie implementation. i think it
   should treat it more as a string than a URL that it needs to split by path. i want it to
-  be extremely efficient, at compile time."): `detail/match.hpp`, the trie in
-  `detail/table.hpp`, the matching tests and `benchmarks/`; what `README.md` says of them;
-  decision 0259. What a table accepts and answers stays as it is. Measurements and a
-  proposal come first. If you change either header now, or have plans for them (12i's
-  filters), say so here: the PC merges yours first.
+  be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
+  what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
+  `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

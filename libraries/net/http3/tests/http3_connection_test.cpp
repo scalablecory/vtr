@@ -4,9 +4,12 @@
 // streams RFC 9114 refuses, each with its code; the limits answered 413 and 431; GOAWAY;
 // the heap refusing each take in turn; and requests over a lossy, reordering link from
 // fixed seeds.
+#include <algorithm>
+#include <memory>
 #include <set>
 #include <string>
 #include <vector>
+#include <vtr/http3/detail/fields.hpp>
 
 #include <vtr/testing/panics.hpp>
 
@@ -21,23 +24,6 @@ std::string field(const vtr::http::request_head& head, std::string_view name) {
     if (head.fields[i].name == name)
       return std::string(head.fields[i].value);
   return "<none>";
-}
-
-// Answers every request 200 with its path as the body and an x-method field.
-void echo_path(fixture& fx) {
-  fx.handler = [&fx](stream_id id) {
-    const auto* head = fx.server->request_head(id);
-    REQUIRE(head != nullptr);
-    const vtr::http::field extra[] = {{"x-method", head->method}};
-    CHECK(fx.server->respond(id, 200, extra, text(head->target)));
-  };
-}
-
-bool closed_with(fixture& fx, h3::error_code e) {
-  const bool done = fx.run([&] { return fx.server->closed(); });
-  return done && fx.server->close_code() == e &&
-         fx.net.server.close_reason().code == static_cast<std::uint64_t>(e) &&
-         fx.net.server.close_reason().app;
 }
 
 } // namespace
@@ -234,6 +220,19 @@ TEST_CASE("http3 server: requests that break 4.2 or 4.3.1 are reset with H3_MESS
        {":authority", "x"},
        {":path", "/"},
        {"x", "a\nb"}},
+      // The rest of 4.2's value rule: CR, NUL, and SP or HTAB at either end.
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"x", "a\rb"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"x", std::string_view("a\0b", 3)}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}, {"x", " a"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}, {"x", "a\t"}},
       {{":method", "GET"},
        {":scheme", "https"},
        {":authority", "x"},
@@ -250,6 +249,39 @@ TEST_CASE("http3 server: requests that break 4.2 or 4.3.1 are reset with H3_MESS
       {{":method", "GET"}, {":scheme", "http"}, {":path", "/"}},
       {{":method", "GET"}, {":scheme", "https"}, {":authority", ""}, {":path", "/"}},
       {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"host", ""}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "*"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "a"}},
+      {{":method", "GET"}, {":scheme", ""}, {":authority", "x"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "1x"}, {":authority", "x"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "h_s"}, {":authority", "x"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x\"y"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x%4"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x%4g"}, {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "u@x"}, {":path", "/"}},
+      {{":method", "G(T"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}},
+      {{":method", "CONNECT"}, {":authority", "x{y"}},
+      // Names, Host, :path and Content-Length (4.2, 4.3.1, 4.1.2).
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}, {"", "1"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", "/"}, {"x y", "1"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":path", "/"}, {"host", "a"}, {"host", "b"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "x"}, {":path", ""}},
+      {{":method", "GET"}, {":scheme", "http"}, {":authority", "x"}, {":path", ""}},
+      {{":method", "POST"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"content-length", "1"},
+       {"content-length", "2"}},
+      {{":method", "POST"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"content-length", "18446744073709551616"}}, // 2^64
+      {{":method", "POST"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"content-length", "99999999999999999999"}},
   };
   for (const fields& line : bad) {
     fixture fx;
@@ -293,6 +325,61 @@ TEST_CASE("http3 server: Host names the authority when :authority is absent (4.3
     CHECK_EQ(fx.server->statistics().stream_errors, 0u);
     CHECK_EQ(fx.read_response(id).status, std::string("204"));
   }
+}
+
+TEST_CASE("http3 server: requests at the edge of 4.2, 4.3.1 and 4.4 reach the handler") {
+  using fields = std::initializer_list<std::pair<std::string_view, std::string_view>>;
+  // Each is the accepted side of a refusal in the table above: TE's token in any case, an
+  // asterisk with OPTIONS, an authority's IP literal, port and percent-encoded octet, a
+  // scheme's digits and "+-.", userinfo where the scheme is not http or https, a CONNECT.
+  const fields good[] = {
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "x"},
+       {":path", "/"},
+       {"te", "TRAiLERS"},
+       {"x", "a b\tc"}}, // SP and HTAB inside a value
+      {{":method", "OPTIONS"}, {":scheme", "https"}, {":authority", "x"}, {":path", "*"}},
+      {{":method", "GET"}, {":scheme", "https"}, {":authority", "[::1]:443"}, {":path", "/"}},
+      {{":method", "GET"},
+       {":scheme", "https"},
+       {":authority", "a-b.c_~%4A!$&'()*+,;=:9"},
+       {":path", "/"}},
+      {{":method", "GET"}, {":scheme", "c0ap+t-c.p"}, {":authority", "u@x"}, {":path", "a"}},
+      {{":method", "CONNECT"}, {":authority", "x:443"}},
+  };
+  const std::string_view methods[] = {"GET", "OPTIONS", "GET", "GET", "GET", "CONNECT"};
+  const std::string_view targets[] = {"/", "*", "/", "/", "a", "x:443"};
+  for (std::size_t i = 0; i < std::size(good); ++i) {
+    fixture fx;
+    REQUIRE(fx.start());
+    std::string method = "unset", target = "unset";
+    fx.handler = [&](stream_id id) {
+      const auto* head = fx.server->request_head(id);
+      REQUIRE(head != nullptr);
+      method = std::string(head->method);
+      target = std::string(head->target);
+      CHECK(fx.server->respond(id, 204, {}, text("")));
+    };
+    const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
+    fx.send(id, fx.headers(id, good[i]), true);
+    REQUIRE(fx.run([&] { return fx.fin[id]; }));
+    CHECK_EQ(method, std::string(methods[i]));
+    CHECK_EQ(target, std::string(targets[i]));
+    CHECK_EQ(fx.server->statistics().stream_errors, 0u);
+    CHECK_EQ(fx.read_response(id).status, std::string("204"));
+  }
+}
+
+TEST_CASE("http3 server: a percent-encoded octet cut off by an authority's end is refused") {
+  // Exact-size heap copies: a read past the view's end is ASan's to see (a decoded value is
+  // a view into a longer buffer, whose next bytes could be hex digits).
+  for (const std::string_view text : {std::string_view("x%4"), std::string_view("x%")}) {
+    const auto copy = std::make_unique<char[]>(text.size());
+    std::copy(text.begin(), text.end(), copy.get());
+    CHECK(!h3::detail::authority_syntax({copy.get(), text.size()}));
+  }
+  CHECK(h3::detail::authority_syntax("x%4A"));
 }
 
 TEST_CASE("http3 server: an uppercase field name is H3_MESSAGE_ERROR (4.2)") {
@@ -707,12 +794,12 @@ TEST_CASE("http3 server: trailers with a pseudo-header or a field 4.2 refuses ar
     REQUIRE(fx.run([&] { return fx.reset_code.count(id) != 0; }));
     CHECK_EQ(fx.reset_code[id], h3::code(h3::error_code::message_error));
   }
-  // Valid trailers (TE: trailers included) pass: the request is served.
+  // Valid trailers (TE: trailers included, a token in any case) pass: the request is served.
   fixture fx;
   REQUIRE(fx.start());
   echo_path(fx);
   const stream_id id = fx.open(vtr::quic::stream_kind::bidi);
-  fx.send(id, post_with_trailers(fx, id, {{"x", "1"}, {"te", "trailers"}}), true);
+  fx.send(id, post_with_trailers(fx, id, {{"x", "1"}, {"te", "Trailers"}}), true);
   REQUIRE(fx.run([&] { return fx.fin[id]; }));
   CHECK_EQ(fx.read_response(id).status, std::string("200"));
 }
@@ -979,6 +1066,9 @@ TEST_CASE("http3 config: valid refuses what SETTINGS cannot carry, and the const
   CHECK(h3::config{.qpack_blocked_streams = vtr::quic::max_varint}.valid());
   CHECK(!h3::config{.encoder_table_capacity = past}.valid());
   CHECK(!h3::config{.encoder_sections = ~std::size_t{0}}.valid());
+  // A decoder backlog holds one instruction at least.
+  CHECK(h3::config{.decoder_backlog = vtr::qpack::decoder::max_instruction_size}.valid());
+  CHECK(!h3::config{.decoder_backlog = vtr::qpack::decoder::max_instruction_size - 1}.valid());
   qt::harness net;
   vtr::alloc::arena_memory memory;
   CHECK(vtr::testing::panics([&] {

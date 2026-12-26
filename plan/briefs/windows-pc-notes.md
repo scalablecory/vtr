@@ -20,17 +20,42 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **HTTP/1.1's server is in hello_web twice for nearly no gain** (measured for the owner,
+  `research/http1-per-stream-type.md`). Two items in phase 12h, "Code size", would take about
+  105 KB off the image: one server for both ports, and TLS's handshake keyed by the hash.
+  They are in your components: take them, or say under your claim that the PC may.
+- **The recording's caption** in the README and `showcases/hello-web.md` says only what is
+  so now: "no delay added" and "real" are gone. The owner, 2026-12-25: "you should not add
+  'we changed to do X' type text like snuck in here, rather should only address current
+  state." The rule is in `.claude/rules/readme.md` and the worker's file. The capture record
+  in `examples/hello-web/docs/` keeps its words: the website's build reads them.
+- **Contour has an installer for Windows 11** (decision 0254, items 17 to 19, still
+  proposed): `contour install` and `contour remove`, tried in a virtual machine
+  (`tools/winvm/`) and on no real computer. ccache does not see what `#embed` takes in: a
+  program that embeds a built file is compiled without it (`vtr_carries_effect`).
+- **The error page is new** (the owner, 2026-12-25, in several rounds; phase 12q has the
+  words): the failure's message, type, place and source line first, its cause inside it,
+  then the calls in words. Two switches the owner asked for: `web::error_page{.shown,
+  .source_lines}` at run time and `web::error_page_without_source` at compile time. A
+  source of symbols may have a `place_at`. The line table is `VTL4`, so images rebuild it;
+  hello_web grows by about 4.5 KB (x86-64) and 5.8 (AArch64). A program whose page has
+  symbols calls each plain handler from a function of its own (`detail/invoke.hpp`), so
+  every handler that throws has its name; `[[gnu::noinline]]` is off `fail_plain`. In your
+  `showcases/hello-web.md` it changed what "`fail` and `fail_plain`" say of the page, the
+  two pictures' alt texts and caption, the bullets on `web::error_page{}` and on function
+  names, and the sizes. New pictures of the page come from
+  `tools/screenshots/error_pages.py`. The PC has `zopflipng` now (the owner allowed it).
 - **TechEmpower's benchmarks are in M6** (the owner, 2026-12-25: "add to the plan for m6:
   techempower benchmarks"): phase 12h, a section of its own. Nobody has claimed it. The
   project was archived in March 2026, so vtr runs the tests itself. A database client is
   the largest part and none is planned elsewhere.
-- **The router may not stay a trie** (decision 0259, being measured; our claim): the owner
-  asked on 2026-12-25 for other ways to be tried too. What a table accepts and answers
-  does not change.
-- **The router's words in the showcase:** `showcases/hello-web.md` says "the equivalent of a
-  hand-written `switch` over the path's characters". The matcher goes by path segment: a
-  trie with one function for each node, which compares its literal children one after the
-  other. The website says it that way; the showcase's sentence is yours to change.
+- **The router is no trie any more** (decision 0259, the owner's idea of 2026-12-25): a
+  `switch` on the path's length, a byte where several routes have it, one comparison;
+  routes with captures in sections. What a table accepts, refuses and answers is the same.
+  In `web/detail/`: `tree.hpp`, `words.hpp`, `choose.hpp` and `overlap.hpp` are new,
+  `match.hpp` is rewritten. So the showcase's "the equivalent of a hand-written `switch`
+  over the path's characters" is true now, and stays yours. An image with two routes is
+  about 1 KB (x86-64) and 1.7 KB (AArch64) larger, hello_web a little smaller.
 - **What a program says when it fails** (decision 0257, landed but for item 9):
   `vtr::throw_trace::print(e)` gives files, lines, causes and tasks on Linux, on Windows and
   in an image, with one CMake line, `vtr_throw_trace(TARGET)`; `vtr::platform::print_trace()`

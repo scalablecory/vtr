@@ -12,8 +12,9 @@ time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch(
 int main() {
   // guide: utc
   nmea::receiver gps({.released = {2026, 1, 1}});
-  for (int c; (c = std::getchar()) != EOF;) {
-    gps.feed(char(c), now());
+  char line[128];
+  while (std::fgets(line, sizeof line, stdin)) {
+    gps.feed(line, now());
     if (const auto time = gps.time(now())) {
       std::printf("%s UTC, good to %.0f s\n", timebase::format(time->utc).c_str(),
                   time->good_to.seconds());

@@ -150,8 +150,8 @@ class Runner:
         self.root, self.code, self.commands, self.jobs = root, code, commands, jobs
         self.lock, self.running, self.stopped = threading.Lock(), set(), False
         self.skips = []
-        self.results = dict(load(root).get('tested', {}).get(code, {}))
-        self.results.update({self.key(c): 'not finished' for c in commands})
+        # Of this run alone: another preset's run may end meanwhile, and its results stay its own.
+        self.results = {self.key(c): 'not finished' for c in commands}
         self.keep()
 
     @staticmethod
@@ -159,7 +159,7 @@ class Runner:
         return '%s %s' % command[:2]
 
     def keep(self):
-        save(self.root, 'tested', self.code, self.results)
+        save(self.root, 'tested', self.code, self.results, add=True)
 
     def preset(self, preset):
         for c in self.commands:
@@ -274,7 +274,8 @@ def tests(root, args):
 
 def run_tests(root, code, commands, gated, presets, jobs_each):
     runner = Runner(root, code, commands, jobs_each)
-    runner.results = {runner.key(c): 'gated' for c, _ in gated} | runner.results
+    known = load(root).get('tested', {}).get(code, {})
+    runner.results.update({runner.key(c): 'gated' for c, _ in gated if runner.key(c) not in known})
     runner.keep()
     signal.signal(signal.SIGTERM, signal.default_int_handler)
     with ThreadPoolExecutor(len(presets) or 1) as pool:

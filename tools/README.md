@@ -85,6 +85,7 @@ failure, and the path of the full log, so output stays small:
 | `tools/usage/usage.py status [--batch N] [NAME...]`, `refresh NAME...`, `sync [NAME...]`, `numbers [NAME...]`, `index`, `check` | The usage guides (`USAGE.md`, phase 12l; the `usage-guide` skill): `status` computes each step of each component from the tree (guide, blocks, examples, grade, 12m, release, readme; 6 s over the tree), with the reasons for a batch or a name, and exits 0 only when all are done; `refresh`, after an example changed, formats the component's examples, builds and runs them on linux-gcc (those that only Clang's program prints on linux-clang, a Windows backend's on windows-clang), writes their outputs (one that holds `...` is only compared) and syncs; `sync` writes a guide's code blocks from the examples its markers name, and the sentence above its frictions (refused, as in `check`, at a marker with no code block below it and at a `guide:` line with more than a name); `numbers` lists the numbers with a unit in a guide's text that no example's output and no README holds, for a reader; `index` writes `libraries/USAGE.md`; `check` (in `ci.sh deps`, 4 s) fails on a stale index or block, a missing sentence and a batch list that names no component, and counts what `numbers` lists. `check_release.py` holds a component that has a guide to it, and a branch that changes its public headers to a look at it (`usage_current.py`). Tests: `tools/tests/test_usage.py`, `test_usage_guide.py`, `test_usage_refresh.py`, `test_usage_current.py`; mutations: `tools/tests/usage_mutations.json`. |
 | `tools/usage/run_example.py [--status N] [--write] EXPECTED -- COMMAND` | Runs an example and compares what it prints with the file, `...` for any text or lines, and its exit status with 0 or `N`; where qemu's user mode runs the program, its line on the signal that ended it is left out: the test that `vtr_example(... OUTPUT f)` registers (`cmake/README.md`); `--write` writes the file from a run. Tests: `tools/tests/test_run_example.py`; mutations: `tools/tests/usage_mutations.json`. |
 | `tools/run.py APP [--host linux\|uefi-x86_64\|uefi-aarch64] [--port N] [--preset P] [--build-dir D] [--no-build] [--interface IF]` | Runs an application to try it: builds its target (`check.py build`), then starts it as a Linux process on port N (default 8080; `--interface`, default `lo`, is where it advertises over mDNS), or boots its UEFI image under QEMU (`kvm-x86_64` under KVM, `qemu-aarch64` under TCG) with host loopback port N forwarded to the guest's HTTP port over QEMU's user-mode network, whose DHCP server gives the image 10.0.2.15. No timeout; prints the URL, and Ctrl-C stops it. The applications are the entries of `tools/run_apps.json` (target, artifact file and Linux arguments per host). Tests: `tools/tests/test_run.py`, and `run_serve_uefi` boots the web app (`tools/tests/run_serve.py`); mutations: `tools/tests/run_mutations.json`. |
+| `tools/netns/example_net.py` | The network of an example's driver that has Linux at the other end of its wire (`ethernet_who_has`, `ip_ping`, `tcp_web`, `udp_report`): a namespace, a TUN or TAP device with addresses, the example started, commands run, each shown as a reader would type it; a machine without them skips the test. Tests: `tools/tests/test_example_net.py`; mutations: `tools/tests/example_net_mutations.json`. |
 | `tools/netns/m1_lab.py` | Network debugging lab: a composition in a namespace with dnsmasq, optional packet capture, commands run against it, artifacts kept. |
 
 Components:
@@ -236,8 +237,10 @@ Components:
   appends to an image referring to `__trace_names` (`--max-bytes N` is an image's size
   gate), and `--append PROGRAM` to a hosted executable's file (CMake's
   `vtr_trace_names`); with `--lines`, followed by the table of source lines (decision
-  0257); tests `tools/tests/test_trace_names.py`, mutations
-  `tools/tests/trace_names_mutations.json` (60 entries, one expected survivor).
+  0257), and with `--app-sources` by that of the application's own calls alone, with the
+  lines' text when the program links what shows it (`web::error_page`); tests
+  `tools/tests/test_trace_names.py`, mutations `tools/tests/trace_names_mutations.json`
+  (71 entries, one expected survivor).
   The size-only caller uses
   `trace_names.py IMAGE --check-size --max-bytes N`: it generates the same table in
   memory, prints its counts and size, and exits 1 over budget or on unreadable input.
@@ -267,34 +270,41 @@ Components:
   (`live_net.py`: the guest's own DNS and NTP reach the real servers, no added delay, the
   HTTP traffic through loopback forwards; refused unless the host resolves both NTP
   names), drives HTTP/1.1, HTTP/2 and HTTP/3 traffic (`clients.py`; `h2.py`, a minimal
-  HTTP/2 client;
-  HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's Python, the run
-  refused without it), takes the QEMU display with QMP's `screendump`, renders `/fail`'s
-  and `/fail/plain`'s pages in a headless browser, loads the dashboard (`/`) live in
-  headless Chromium over its DevTools pipe (`cdp.py`, standard library only: waits until
-  the page's script has filled each panel, drives requests the server panel and the log
-  then show, and fails on any script exception, console error or failed request), and
-  writes them under `examples/hello-web/docs/` through `png.py` (indexed when it can be,
-  then the first PNG optimizer found: oxipng, zopflipng, optipng; none refuses). Dev tools
-  (decision 0111): oxipng from `cargo install --locked oxipng` (rustup's cargo; the binary
-  lands in `~/.cargo/bin`, or with `--root ~/.local` in `~/.local/bin`, both searched),
-  and Playwright's headless Chromium (`npx playwright install chromium` puts
-  `chromium_headless_shell-*` in `~/.cache/ms-playwright`) or `firefox`. The event log's
-  animation is written by `gif.py` (no GIF tool needed). HTTP starts after basic readiness
-  and the first NTP clock adjustment; final capture still waits for genuine live ensemble
-  refinement. Boot and background convergence play at 4x, driven HTTP at 2x.
-  `capture-timing.json` records boot to first request, first response and ensemble
-  readiness in real seconds, separately from encoded playback timing. Tests
-  `tools/tests/test_screenshots.py`, `test_screenshots_png.py`, `test_screenshots_gif.py`,
-  `test_screenshots_h2.py`, `test_screenshots_cdp.py` (against a stand-in browser,
-  `fake_cdp_browser.py`), `test_screenshots_dashboard.py` (the real page and scripts in
-  headless Chromium against a local stand-in for the image, the operations panel's lanes
-  and zones drawn from console lines; about 30 s), `test_screenshots_live_ntp.py` and
+  HTTP/2 client; HTTP/3 through `examples/hello-web/tests/h3_client.py` with aioquic's
+  Python, the run refused without it), takes the QEMU display with QMP's `screendump`,
+  renders `/fail`'s and `/fail/plain`'s pages in a headless browser, loads the dashboard
+  (`/`) live in headless Chromium over its DevTools pipe (`cdp.py`, standard library only:
+  waits until the page's script has filled each panel, drives requests the server panel
+  and the log then show, and fails on any script exception, console error or failed
+  request), and writes them under `examples/hello-web/docs/` through `png.py` (indexed
+  when it can be, then the first PNG optimizer found: oxipng, zopflipng, optipng; none
+  refuses). Dev tools (decision 0111): oxipng from `cargo install --locked oxipng`
+  (rustup's cargo; the binary lands in `~/.cargo/bin`, or with `--root ~/.local` in
+  `~/.local/bin`, both searched), and Playwright's headless Chromium
+  (`npx playwright install chromium` puts `chromium_headless_shell-*` in
+  `~/.cache/ms-playwright`) or `firefox`. The event log's animation is written by `gif.py`
+  (no GIF tool needed). HTTP starts after basic readiness and the first NTP clock
+  adjustment; final capture still waits for genuine live ensemble refinement. Boot and
+  background convergence play at 4x, driven HTTP at 2x. `capture-timing.json` records boot
+  to first request, first response and ensemble readiness in real seconds, separately from
+  encoded playback timing. Tests `tools/tests/test_screenshots.py`,
+  `test_screenshots_png.py`, `test_screenshots_gif.py`, `test_screenshots_h2.py`,
+  `test_screenshots_cdp.py` (against a stand-in browser, `fake_cdp_browser.py`),
+  `test_screenshots_dashboard.py` (the real page and scripts in headless Chromium against
+  a local stand-in for the image, the operations panel's lanes and zones drawn from
+  console lines; about 30 s), `test_screenshots_live_ntp.py` and
   `test_screenshots_live_net.py` (fixtures, no QEMU), mutations
   `tools/tests/screenshots_mutations.json`, 222 entries, four expected survivors, each
   with its reason in its `why` (among them the run's traffic start, recorded only under
   QEMU, and the dashboard's wait on its log lines: the fixture's lines always come before
-  the server panel's refresh, which is waited on too).
+  the server panel's refresh, which is waited on too). `error_pages.py` retakes the error
+  page's two pictures alone (20 s with the image built), also where Playwright's Chromium
+  is not installed: the booted image's answers, saved by `curl` and shown by the browser
+  that `browser/` finds; it changes only their captions, and says there how they were
+  taken. The answer of `/fail` it also keeps byte for byte for the website
+  (`error-page-fail.html`), unless it holds a home path, a name of the machine or its
+  user, or a network address. Tests: `tools/tests/test_error_pages.py`; mutations:
+  `tools/tests/error_pages_mutations.json`.
 - [`test-runner/`](test-runner/README.md): boots images under QEMU and asserts on serial
   output (`qemu_run.py`: targets, flags, exit protocol).
 - `testing/`, `bench/`: the in-tree test harness and benchmark harness.

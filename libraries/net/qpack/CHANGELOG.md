@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Tests: a lowered capacity's evictions (RFC 9204 3.2.2, 4.3.1) and a literal with a
+  post-base name reference (4.5.5), two `qpack_test` cases.
+
 - A usage guide, `USAGE.md`, with three tested examples (`qpack_first`, `qpack_blocked`,
   `qpack_refused`); graded an informed demo. `qpack_example` is gone: `qpack_first` does
   what it did and carries the footprint gate. Known hazards, written from the guide's

@@ -25,6 +25,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import lists  # noqa: E402
+import routes  # noqa: E402
 from tree import REPOSITORY, ROOT, Stale, one, prose, read  # noqa: E402
 
 ADDRESS = 'https://scalablecory.github.io/vtr/'
@@ -261,13 +262,12 @@ def values(address):
     screen = Screen(ROOT / DOCS / 'event-log.png')
     groups, block = sizes(showcase)
     app_main, main_lines, explained = options(program, screen, groups)
-    failure = struct.unpack('>II', (ROOT / DOCS / 'error-page-fail.png').read_bytes()[16:24])
     image, = one(r'is \*\*([\d,]+) bytes\*\*', block, "the image's size")
-    if 'on a live network' not in record or 'no delay added' not in record:
-        raise Stale('the network of the recording (page/index.html says it was live)')
+    if 'on a live network' not in record:
+        raise Stale('the network of the recording (page/index.html says it asks public servers)')
     boot, requests = one(r'Boot and background convergence play at (\d+)x, driven HTTP at (\d+)x',
                          record, "the recording's speed")
-    return {
+    return routes.values(program) | {
         'address': address, 'repository': REPOSITORY,
         'app_main': app_main, 'main_lines': str(main_lines),
         'all_lines': str(program.count('\n')), 'program': html.escape(program, quote=False),
@@ -281,7 +281,6 @@ def values(address):
                              "the small image's size")[0],
         'measured': one(r'measured on (\d{4}-\d\d-\d\d)', block, "the sizes' date")[0],
         'sizes': size_groups(groups),
-        'failure_width': str(failure[0]), 'failure_height': str(failure[1]),
     }
 
 
@@ -345,7 +344,7 @@ def make(out, studio, contour, address):
     for source, name in ((HERE / 'colors.css', 'colors.css'),
                          (ROOT / DOCS / 'event-log.gif', 'screen.gif'),
                          (ROOT / DOCS / 'event-log.png', 'screen.png'),
-                         (ROOT / DOCS / 'error-page-fail.png', 'failure.png')):
+                         (ROOT / DOCS / 'error-page-fail.html', 'failure.html')):
         shutil.copyfile(source, out / name)
     shutil.copytree(contour, out / 'contour')
     shutil.copytree(studio, out / 'theme-studio')

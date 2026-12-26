@@ -8,9 +8,30 @@ What each test covers, the evidence behind the README's Verification.
   escapes (borrowed, decoded, invalid, no room, reserved ones against a literal), the
   catch-all, dot segments, empty segments, '/', '\' and control bytes refused, 404, 405
   and `Allow` (a leaf's constant with a full arena, a union of leaves, which tables build
-  one), HEAD, method case, 501 and a routed custom method, `OPTIONS *` and "*" otherwise,
-  target forms, the Date source (an optional one too), `unavailable`'s 503 and
-  Retry-After rounded up to a power of two (39 cases).
+  one), HEAD, method case, 501 (before a malformed target's 400) and a routed custom
+  method, `OPTIONS *` and "*" otherwise, target forms and the empty path, the Date source
+  (an optional one too), `unavailable`'s 503 and Retry-After rounded up to a power of two
+  (40 cases).
+- `web_match_test`: the matcher without a router (`vtr/web/testing/match_cases.hpp`): each
+  path's route and captures, escaped and not, each path an allocation of its own size and
+  again inside a longer text that would complete it; texts below a catch-all; refusals'
+  methods; more lengths and bytes than one switch has cases; many captures; a segment's
+  end and '%' against a loop over the bytes on 20,000 random texts, every octet's escape,
+  where the decoded copy is cut; the overlaps of 5,000 random tables against all pairs; a
+  text behind an earlier capture, sent escaped, before a later capture or catch-all that
+  takes it as it stands: the route, the refusal's status and `Allow` (16 cases).
+  `web_match_qemu` (`tests/freestanding/web_match.cpp`) runs the paths in an image.
+- `web_match_tables_test`: 40 tables that `match_tables.py` draws at build time, two of
+  three without a route of texts alone, 3,000 requests each, most with escapes, against a
+  reference that holds each pattern to the path segment by segment: route, captures,
+  `Allow` and the refusal's status (1 case). For more tables or others, run the script
+  with another first number.
+- `web_large_table_test`: 200 routes compile at Clang's default limit of
+  constant-evaluation steps, and each takes its path (1 case).
+- `web_table_steps_test`: what `vtr/web/testing/table_steps.hpp` reads from a table's tree
+  for each route: the length, each character looked at, the text and the capture, on tables
+  with a shared length, a catch-all, two characters looked at, a switch behind a capture
+  and one behind a shared text (4 cases).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);
@@ -89,22 +110,29 @@ What each test covers, the evidence behind the README's Verification.
   written without it, `web::created`'s Location after the 201 head and its refusals, a
   body over a `json_limit` answered 413 and its stream reset with NO_ERROR before the
   client sent it all, an events route's stream as DATA beside a plain route (7 cases).
-- `web_error_test`: error handlers through `http`'s boundary: the default page's kind,
-  code, domain, escaped what() and named trace as HTML, plain text by Accept, a
-  std::exception with the trace of its throw, one never thrown (no trace), a non-std
-  throw, a line cut at its room, a trace cut at the record's size, a coroutine handler's
-  failure (with the awaited frames its own boundary gives), a handler two awaits above the
-  throw (its coroutines after the machine frames, innermost first, marked awaited), the
-  image line, an application's own handler, a router without one, and frame classes: the
-  application's starred under a legend in text and shaded in HTML, an awaited frame
-  classed by its coroutine, no marks from symbols that cannot class; causes: one wrap (its
-  cause's own trace, the shared frames one line), two wraps outermost first, a cause not
-  derived from std::exception, a nest deeper than the page names, a coroutine's cause (its
-  shared awaited frames one line), a classed page with causes (one legend, spans closed),
-  a nest named by the class it was made around, frames elided only from where two traces
-  meet (not at an earlier recursion frame they share), a nest never thrown classed by its
-  cause; a page with causes past the response buffer arriving whole, and one with no
-  buffer left saying it was left out (27 cases).
+- `web_error_test` (38 cases): error handlers through `http`'s boundary.
+  - Functions of the application's inlined into one of the platform's and into one of its
+    own. That a compiler's own inlining is named so: `hello_inlined_linux` and
+    `hello_inlined_qemu` (tests/hello-minimal).
+  - What is said: the kind, code, domain and escaped what() as HTML, plain text by Accept;
+    a std::exception, one never thrown (no calls), a non-std throw; a line cut at its
+    room, a trace cut at the record's size; the image line; an application's own handler,
+    and a router without one.
+  - Coroutines: a handler's own failure, one two awaits above the throw (its coroutines
+    after the calls, innermost first), and the layout's order: the calls, what awaits
+    them, what ran them.
+  - Whose code: the application's starred in text and shaded in HTML, the platform's
+    folded and counted, an awaited frame classed by its coroutine, no marks from symbols
+    that cannot class; names in a fold escaped and cut.
+  - Causes: how two exceptions relate said first, the root cause named, the headings a
+    screen reader lists, two wraps, a cause that is no std::exception (also when what
+    wraps it is a cause itself), a nest deeper than the page names, a nest never thrown;
+    calls shared by two traces said once, only from where the two meet.
+  - Places and source lines: with an application's call alone, escaped; the switches off
+    and on again between two requests, by a handler while another request waits, and a
+    page compiled without source.
+  - Memory: a page past the response buffer arrives whole; with no buffer left it says
+    that it was left out.
 
 ## Compile-time refusals
 

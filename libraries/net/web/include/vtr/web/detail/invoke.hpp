@@ -364,6 +364,23 @@ consteval bool takes_body() {
   return Bodies != 0;
 }
 
+// Whether state `S` is an error page that names the functions of a trace (errors.hpp).
+template <class S>
+concept names_functions = requires { requires S::names_functions; };
+
+// Calls `Handler` from a function that is this handler's alone, for a table whose error page
+// names functions. Where handlers are inlined into the router side by side, a compiler may
+// make one of their throws, whose address then is no handler's: the page could not say which
+// of them threw. Here the handler, inlined or not, has its throws to itself.
+template <auto Handler, class R, class... A>
+[[gnu::noinline]] R call_apart(A... args) {
+  return Handler(static_cast<A&&>(args)...);
+}
+template <auto Handler, class R, class Object, class... A>
+[[gnu::noinline]] R call_member_apart(Object& object, A... args) {
+  return (object.*Handler)(static_cast<A&&>(args)...);
+}
+
 // Binds route `Placed`'s parameters from the matched segments and calls its handler on
 // `states`. A plain handler runs here and the response is written from what it returns.
 // A coroutine handler's task is built after the binding (its frame in the arena, after
@@ -468,11 +485,21 @@ bind_status invoke(Out& started, const State& m, const http::request& rq, http::
     };
     auto call = [&]() -> decltype(auto) {
       using O = typename traits::object;
+      // A coroutine's body is a function of its own as it is: this only builds its frame.
+      static constexpr bool apart = !coroutine && (names_functions<S> || ...);
       if constexpr (std::is_void_v<O>) {
-        return Placed::handler(arg.template operator()<J>()...);
+        if constexpr (apart)
+          return call_apart<Placed::handler, R, std::tuple_element_t<J, args>...>(
+              arg.template operator()<J>()...);
+        else
+          return Placed::handler(arg.template operator()<J>()...);
       } else {
         auto& object = std::get<state_index<std::remove_const_t<O>, S...>()>(std::tie(states...));
-        return (object.*Placed::handler)(arg.template operator()<J>()...);
+        if constexpr (apart)
+          return call_member_apart<Placed::handler, R, O, std::tuple_element_t<J, args>...>(
+              object, arg.template operator()<J>()...);
+        else
+          return (object.*Placed::handler)(arg.template operator()<J>()...);
       }
     };
     if constexpr (coroutine) {

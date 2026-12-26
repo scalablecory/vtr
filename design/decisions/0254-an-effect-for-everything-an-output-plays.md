@@ -69,8 +69,8 @@ Microsoft's documented way. It costs this:
   own computer, for the card that it finds, and that is also what a certificate made there
   asks for.
 - Windows' own effects for that output are gone while ours is there. Those that a vendor's
-  driver has in a list stay, and work beside ours. A driver that names its one effect in
-  the older way, without a list, was not tried.
+  driver has in a list stay, and work beside ours. Of those that it names in the older
+  ways, without a list, some do and some do not (item 19 has the table).
 - Windows makes the output anew, with a new identity, when the effect comes and when it
   goes. Its volume and other settings, and what programs have remembered about it, may go
   back to how they were at first.
@@ -232,6 +232,15 @@ installation says which it is.
   user's folders, and what Windows offers for it lasts through updates (item 11).
 - **A lock around the settings.** The audio thread could wait for a thread of lower
   priority. Item 12.
+- **An installation without a signed package:** the program writes the entries of the
+  card's keys and of the effect itself, by the registry. The engine asks for no signature
+  of the DLL, so it may well work. Its gain would be that no certificate is needed. It is
+  not taken: Microsoft documents no such way, an update of the card's driver would drop
+  the entries, and Windows' own removal would know nothing of them. It was not probed.
+- **Editing what a maker's driver says**, so that its effect and ours are heard together
+  where Windows would play only one (item 19). It was tried far enough to know that it can
+  work, and left: a removal would have to restore a value that others may have changed
+  meanwhile. Such a card is refused.
 
 ## Decision
 
@@ -451,26 +460,93 @@ installation says which it is.
 
 ### Installing and removing
 
-- **17. `contour install`** asks for an administrator, makes the INF files for the card of
-  the output that the listener names, has them signed, adds the driver package through
-  Windows' own installation, and names what it did. Contour then plays at once, and there
-  is nothing to pick in Windows' settings. **Open:** how the files are signed on a
-  listener's computer, where `makecat` and `signtool` are not present.
-- **18. `contour remove`** has Windows remove the package, and then cleans up what Windows
-  leaves. All of it was seen in the experiment:
-  - Our entries in the card's keys. While they are there, Windows' own effects do not come
-    back to the output. Only what is ours is taken out of the list, and the `FX` key only
-    if nobody else has anything in it. Then the card is started again.
-  - The effect's component, as a device that is not there.
-  - Two empty keys of the effect under the output, where its settings were. The experiment
-    does not remove them.
-  - Our certificate, in both lists.
+Both are `installation` in audio-effect-windows, for any effect; `contour.exe` has the
+sentences, the questions and the rights.
 
-  What cannot be brought back is the output's old identity. The test compares the
-  registry's audio and driver keys and the driver store before and after.
-- **19. The form** is the extension INF for one sound card, by the shortest of its
-  hardware IDs that names the model, since a pack was not taken. Another card needs the
-  installation again. Writing to the vendor's `FxProperties` is ruled out.
+- **17. `contour install`** says in plain words what it will do, asks, and gets an
+  administrator's rights from Windows. **One effect, on one output at a time.** The steps,
+  and what takes each back:
+
+  | step | what is written | taken back by |
+  |---|---|---|
+  | journal | `HKLM\SOFTWARE\vtr\Contour`, one value: whether the installation is whole, the card, the output's volume | deleted last, and only when all else is gone |
+  | program | `C:\Program Files\Contour`: `contour.exe`, and for now the DLL, two INF files and the script | deleted. `contour.exe`, while it runs, gets another name and goes when Windows starts next |
+  | listed | its entry under "Installed apps", whose removal is `contour remove` | deleted |
+  | signing | by PowerShell: a certificate for code signing, for one day, its key not exportable; a catalogue; both signed | the key is deleted before the script ends, the certificate with it |
+  | trust | the certificate in the computer's lists of roots and of publishers | deleted there, and where Windows puts a copy (intermediate ones) |
+  | effect | the effect's driver package | `DiUninstallDriver`, and its device, which Windows leaves |
+  | card | the extension of the card's driver; the card begins anew | our entries out of the card's keys, then `DiUninstallDriver` |
+  | cleaned | nothing: the trust ends, and the package's files go | |
+  | volume | the output's volume, as it was before | the volume from before the removal |
+  | heard | nothing: silence is played | |
+
+  A step that fails takes all of them back. Another product's folder of that name is
+  refused before the first step.
+
+  **While the card begins anew, Windows' audio service is stopped.** With a sound playing the
+  service holds the card, and Windows then only notes that the computer has to be restarted.
+  It refuses every later try, also with the service stopped. So the service, and what
+  depends on it, stops before that and starts again behind it, in the removal as well.
+
+  **How the files are signed.** `New-SelfSignedCertificate`, `New-FileCatalog` and
+  `Set-AuthenticodeSignature` are in every Windows 11 and documented. No output of theirs is
+  read. `makecat` and `signtool` are not needed. Windows asks for the certificate only while
+  it takes the package: with it gone from every list, and past its end, the effect still
+  loads, after a restart and after the card was found anew.
+
+  **When it says "on".** The effect leaves a mark in its volatile store when the audio engine
+  locks a format in it: the time. `contour.exe` plays silence on the output and waits for a
+  mark that is younger than the installation.
+  - The mark comes: "Contour is on".
+  - The engine plays for 6 seconds and no mark comes within 20: Windows runs without it.
+    All of it is taken back.
+  - The output cannot be opened, because a program has it for itself: "installed, but not
+    heard yet". `contour status` says later whether a sound went through.
+
+  **Before that, `contour status`** says for each connected output whether `install` would
+  take it, and if not, for the same reason that `install` gives. It reads what the card's
+  driver names, changes nothing and needs no rights.
+
+- **18. `contour remove`** takes back what the table has, from whatever is there, also
+  after an installation that was cut off, and in this order: first the trust, then the
+  card's keys, then the packages. Every part is tried, whatever fails before it, and the
+  journal goes only when nothing has failed. `install` begins with it when it finds a
+  journal that is not whole.
+  - Of the card's keys only what is ours is taken: our entry in the list, the list if it
+    is then empty, and the key if it has nothing else but what we put there. While our
+    entries are there, Windows' own effects do not come back.
+  - Two empty keys of the effect stay under the output, where its settings were. They
+    belong to Windows, and hold nothing.
+  - What cannot be brought back is the output's old identity: it is new once more.
+
+- **19. The form** is the extension INF for one model of sound card, by the shortest of
+  its hardware IDs that names the model, since a pack was not taken. Another card needs
+  the installation again; a second card of the same model gets it too. Writing to the
+  vendor's `FxProperties` is ruled out. Bluetooth and virtual outputs are refused, and
+  every Windows but 11 on x64, and Smart App Control where it is on, since it was not
+  tried.
+
+  **Beside a maker's effect**, which its driver may name in several ways:
+
+  | the maker's driver names it as | what is heard with ours in the list | so |
+  |---|---|---|
+  | entries of lists (13, 14, 15, 19, 20) | both | installed, ours behind theirs |
+  | one stream or mode effect (5, 6) | both | installed |
+  | one endpoint effect (7) | the maker's alone | refused |
+  | in the way of Windows Vista (1, 2) and as 5 or 6 too, for old and new Windows | both | installed |
+  | in the way of Windows Vista alone | ours alone | refused |
+
+- **What another program can prepare.** The installer runs with an administrator's rights,
+  perhaps from a folder that every program of the user can write to. A program without
+  rights must not decide what then runs:
+
+  | it could plant | why that does nothing |
+  |---|---|
+  | a DLL, an INF file, a script beside `contour.exe` | none is read: the DLL is inside the program, the texts are made by it, and all are written to Program Files, where only administrators write |
+  | a DLL with the name of one of Windows', there, in the current folder or on the path; a folder `contour.exe.local` | at its start the program loads only DLLs of which Windows takes its own without a search. The others come later, when it has told Windows to look in System32 alone. It has a manifest inside. A test looks at the finished file |
+  | the user's environment (`PATH`, `PSModulePath`, `COR_PROFILER`, `windir`), PowerShell's profile | the program takes no path from it. PowerShell is started by its full path, without a profile, in an environment that is made anew |
+  | a journal | only administrators can write its key |
+  | another `contour.exe` in the place of this one, before Windows asks | **this it can do**, as with every program that is started from such a folder. Afterwards the program is in Program Files |
 
 ### The methods
 
@@ -531,22 +607,29 @@ place that you asked for. The bass could be turned while a tone played, without
 administrator rights. It needed no signature from Microsoft, no test mode, and Secure Boot
 stayed on.
 
-**You cannot use it yet.** There is no installer, nobody has listened to it, and it has
-not run on a real computer. Nothing on your PC was changed.
+**There is an installer now**: `contour install`, which asks first, and `contour remove`.
+Both have run in the virtual machine only. Nobody has listened to it, and nothing on your
+PC was changed.
 
-**What it will be like:**
+**What it is like:**
 
-- **It is for one sound card at a time.** Windows did not take the form that is for all
-  outputs. For another card you install it again.
-- **Installing needs an administrator, and your computer then trusts a certificate of
-  ours**, for everything and not only for Contour. Our plan is to make it on your PC and
-  throw its key away. That is good for your own PC. To give Contour to others properly
-  takes Microsoft's signature, and that costs a company's certificate and an account
-  there. That is your decision, and it can wait.
-- **Windows treats the output as a new one** when Contour comes and when it goes. Its
-  volume and other settings may go back to how they were at first.
+- **It is for one output at a time.** Windows did not take the form that is for all of
+  them. For another output you remove it and install it there.
+- **Installing needs an administrator. Your computer trusts a certificate of ours for some
+  seconds**, and not longer, as we first thought. The certificate is made on your PC, its
+  key is deleted before the trust begins, and Contour goes on without it. If the power
+  goes in just those seconds, it stays trusted until `contour` installs or removes the
+  next time; it ends by itself after a day. To give Contour to others properly still takes
+  Microsoft's signature, and that costs a company's certificate and an account there. That
+  is your decision, and it can wait.
+- **All sound stops for some seconds** when Contour comes and when it goes. A program that
+  plays then may stay silent until you close it and open it again.
+- **Windows treats the output as a new one** each time. Its volume is set back. Other
+  settings of it may be lost.
+- It played for an hour in the virtual machine without a change. Sleep was not tried, and
+  neither was a real sound card.
 - Windows' own sound effects for that output are off while Contour is there. Those of your
-  sound card's maker should go on working.
+  sound card's maker go on, or Contour refuses that output and says so.
 - Sound that is already as loud as it can be gets no more bass: Windows takes it away
   again. Quieter music gets it.
 - It is heard on everything, calls included. Programs that take the sound card for
@@ -563,8 +646,9 @@ not run on a real computer. Nothing on your PC was changed.
 - Built: the object and the test host (items 1 to 10 and 15), strength, the knobs and the
   settings (11 to 13), the DLL (14), and Contour's.
 - Done: the experiment above. It answered items 10, 11, 17, 18 and 19.
-- Next: `install.hpp` and the program (17, 18), tried on the virtual machine first, for
-  hours too. How to sign on a listener's computer comes before it.
+- Built: `installation` and the program (17 to 19), tried on the virtual machine
+  (Evidence).
+- Next: a real computer, when the owner says so.
 
 ## Consequences
 
@@ -648,7 +732,40 @@ output that is not taken, and shows as off.
 | the object, in a page of its own | 280 bytes | 280 bytes |
 | the DLL | 234,496 bytes | 229,888 bytes |
 
-**Only designed:** the program that installs and removes.
+### The installer in Windows
+
+`contour.exe` on 2026-12-25, in the machine of the experiment below, by the parts of
+`tools/winvm/installer.py`. Contour lifts the 60 Hz tone by 5.0 dB. "Clean" means: no
+file, folder, package, device, certificate, key, journal or entry of ours, and the tone as
+before.
+
+| tried | what was found |
+|---|---|
+| installed and removed | +5.0 dB at 60 Hz, 0.0 at 1 kHz; the volume at -10.42 dB before, with it and after; clean. In the registry 8 places differ from before: two empty keys of the effect, the empty list of publishers' certificates, four values and a date of Windows' own |
+| stopped at each step: 10 of the installation, 8 of the removal | removed from there, clean |
+| the power cut after the steps "effect", "card" and "volume" | the journal is there after the start, and `remove` cleans |
+| the card restarted, removed and found again, its driver installed again | +5.0 dB each time |
+| the card taken out | put back: +5.0 dB. Removed while it is out: clean when it is back |
+| two cards; two of one model; a card without a volume of its own; a card with a microphone | clean. Of two cards only the chosen one has it; of two alike both have it, and only the chosen one's volume is set back |
+| beside a maker's effect | as the table of item 19 says |
+| by a user without rights | permission refused: nothing changed. Given: installed, and removed by the entry under "Installed apps" |
+| planted: 3,434 DLLs with the names of Windows' own, a profiler, modules, a profile | none was used. A control program and a PowerShell without our care did load them, with an administrator's rights |
+| installed, off, on and removed while a tone plays | -12, -7, -12, -7, -12 dB, by a new player after the installation and the removal |
+| one hour, twice | 60 minutes at -7.0 dB without a gap. Then Windows, whose trial had ended, switched itself off, before the last look at what is there. So once more for 55 minutes: the same level, the engine's process held as much at the end as after a quarter of the time (7.5 MB), and Contour was there as after the installation |
+| `contour status` before an installation, by a user without rights | it says that the output can have Contour, and the registry of cards and outputs is the same as before |
+
+**Three faults that only this could find:**
+
+- `ntasn1.dll`, laid beside `contour.exe`, ran with an administrator's rights: a DLL that
+  the program is linked with loads it before the first line runs. Hence the late loading.
+- With a sound playing, the installation failed, and so did each later try until a
+  restart. Hence the pause of the audio service.
+- A program that plays during a removal gets no sound from Windows afterwards, until it is
+  closed and opened again. A new one plays at once. The questions say so.
+
+**Not tried:** a real sound card; an HDMI output whose screen sleeps, but as a card that
+is taken out; sleep, which this machine does not have; a power cut while the certificate
+is trusted; Windows other than build 26300; and nobody has listened.
 
 ### The experiment in Windows
 

@@ -27,10 +27,12 @@ public:
     std::uint32_t file = 0;
     std::uint32_t line = 0;
   };
-  // An inlined call: where it stands, and which function was inlined there.
+  // An inlined call: where it stands, which function was inlined there, and whether that is one
+  // of the application's (never in a table written without the application's sources).
   struct inlined_call {
     position at;
     std::uint32_t function = 0;
+    bool application = false;
   };
 
   // The table at the start of `bytes`, which may run on past it; std::nullopt when the bytes
@@ -39,7 +41,7 @@ public:
   // The table at `at`, whose size its header gives: for an image's table, which the linker
   // places and whose first `header_bytes` are readable.
   [[nodiscard]] static std::optional<line_table> open_at(const std::byte* at) noexcept;
-  static constexpr std::size_t header_bytes = 32;
+  static constexpr std::size_t header_bytes = 36;
 
   // Where the call stands that returns to `offset` (from the program's start); std::nullopt
   // when the table has no such call.
@@ -51,6 +53,24 @@ public:
   // to its size); empty when there is none.
   [[nodiscard]] std::string_view function(std::uint32_t number, std::span<char> out) const noexcept;
   [[nodiscard]] std::string_view file(std::uint32_t number, std::span<char> out) const noexcept;
+
+  // The call that returns to `offset` for a reader of the application's sources: `level` counts
+  // the application's functions inlined there, the innermost 0, and after them the function
+  // that holds the call. What else is inlined there is passed over.
+  //
+  // The name of the inlined function at `level`, into `out` (cut to its size); empty at the
+  // function that holds the call and past it.
+  [[nodiscard]] std::string_view inlined_at(std::uint32_t offset, std::uint32_t level,
+                                            std::span<char> out) const noexcept;
+  // Where that function makes the call, or the one inlined in it: "hello.cpp:104", into `out`.
+  // Empty when the table has no such call or level, or `out` is too short for all of it.
+  [[nodiscard]] std::string_view place_at(std::uint32_t offset, std::uint32_t level,
+                                          std::span<char> out) const noexcept;
+  // The text of that line, in the table: without its indentation, "..." where the statement
+  // goes on in another line. Empty when the table does not hold it. Hidden, so that a program
+  // that exports its symbols keeps it only when it calls it.
+  [[nodiscard, gnu::visibility("hidden")]] std::string_view
+  source_at(std::uint32_t offset, std::uint32_t level) const noexcept;
 
   [[nodiscard]] std::size_t size_bytes() const noexcept { return bytes_.size(); }
   [[nodiscard]] std::uint32_t calls() const noexcept { return calls_; }
@@ -68,12 +88,23 @@ private:
     std::uint32_t number() noexcept;
     std::int32_t difference() noexcept;
   };
-  enum part_name : std::uint8_t { call_rows, inlined_rows, function_rows, file_rows, parts };
+  enum part_name : std::uint8_t {
+    call_rows,
+    inlined_rows,
+    function_rows,
+    file_rows,
+    source_rows,
+    parts
+  };
 
   line_table() = default;
   [[nodiscard]] reader block(part_name from, std::uint32_t index) const noexcept;
   [[nodiscard]] std::string_view text(part_name from, std::uint32_t number,
                                       std::span<char> out) const noexcept;
+  // The place in the function at `level`: it lies in inlined call `inlined`, or in none when it
+  // is the one that holds the call.
+  [[nodiscard]] std::optional<position> at_level(std::uint32_t offset,
+                                                 std::uint32_t level) const noexcept;
 
   std::span<const std::byte> bytes_; // the whole table
   std::uint32_t calls_ = 0;          // its rows of calls

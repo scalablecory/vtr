@@ -38,6 +38,12 @@ the one that a real caller has over the one that shows a feature.
 - Build and run on linux-gcc, then write the `.out` file (the template says how). A
   hand-checked result (a value from the standard, a second tool) beats one copied from the
   program.
+- The first program meets something real where a PC has it: Linux itself behind a TUN or TAP
+  device (`tools/netns/example_net.py`), a file, a port, in the pieces in which the system
+  gives them. A simulated peer sends what we expect; it belongs under "Testing your
+  program" (the owner, 2026-12-25). Try it by hand with the peer before writing its test,
+  and type a session that the guide shows once in a terminal: a driver has none, and a
+  background program that a shell stops passes there.
 - Rewrite or delete the examples that are there. One that only exercises the API is a
   test: check that a test covers it, then remove it. A `FOOTPRINT` moves to the smallest
   one left.
@@ -206,9 +212,10 @@ table and the cost paragraph as soon as they exist, beside the examples, to chec
 against the code path it cites, the streaming and connection paths included. A defect a
 reader files comes with a probe that runs. An error table is written from the code paths
 that produce each error (a mapping in another component included), never from the header
-comments, and each row names its file:line (the `status =` or `++stats`). A library defect
-a reader finds goes, unticked with its probe, to the phase of the milestone the component
-is on the path of, not to 12m, in the same commit as the README hazard that names it (a
+comments, and each row names its file and function (the one with the `status =` or
+`++stats`), not a line number, which every fix to the file moves. A library defect a
+reader finds goes, unticked with its probe, to the phase of the milestone the component is
+on the path of, not to 12m, in the same commit as the README hazard that names it (a
 hazard that is a defect, not a design choice, is always such an item); ask the lead when
 unsure. The reader against the code gets a list to follow: every `try_acquire`, every
 `(void)` and every unchecked value in every example, and what reaches each.
