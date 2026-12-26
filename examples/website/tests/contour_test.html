@@ -87,7 +87,7 @@ const turn = (id, value) => {
   $(id).dispatchEvent(new page.Event("input", { bubbles: true }));
 };
 const settled = () => until(() => seen("player") && room !== null, "the level");
-const quieter = () => `turned down by ${(-room).toFixed(1)} dB, the page says that it plays quieter: ${seen("quieter")}`;
+const quieter = () => `turned down by ${(-room).toFixed(1)} dB, the page says that it plays quieter: ${seen("quieter")}, and more so with treble: ${seen("softer")}`;
 const saved = async () => {
   $("save").click();
   await until(() => words("saved"), "a result");
@@ -96,12 +96,12 @@ const saved = async () => {
   return { bytes, words: `${words("saved")} ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}` };
 };
 // 1000 and 10000 Hz and the lower tones `lows`, 16 bits stereo, those `bass` high.
-const tones = (seconds, bass, lows = [60], rate = 44100) => {
+const tones = (seconds, bass, lows = [60], rate = 44100, high = 0.02) => {
   const bytes = wav({ format: "s16", rate, channels: 2, frames: rate * seconds }), view = new DataView(bytes.buffer);
   for (let i = 0; i < rate * seconds; ++i) {
     const at = (hz) => Math.sin(2 * Math.PI * hz * i / rate);
     const low = lows.reduce((sum, hz) => sum + at(hz), 0);
-    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * low + 0.05 * at(1000) + 0.02 * at(10000)), true);
+    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * low + 0.05 * at(1000) + high * at(10000)), true);
   }
   return bytes;
 };
@@ -257,6 +257,29 @@ const level = room;
 $("red").click();
 await rest(500);
 say("  at another setting", `its level is the same: ${room === level}`);
+$("orange").click();
+// Loud cymbals: the treble has a level of its own, the same for each bass and place of the switch.
+choose(file("Cymbals.wav", tones(4, 0.2, [60], 44100, 0.5)));
+await settled();
+const without = room;
+turn("treble", 1); // before its level is known: the page tells it as soon as it is
+await until(() => room < without, "the level for the treble");
+const levels = [];
+for (const treble of [0, 0.5, 1, 0]) {
+  turn("treble", treble);
+  const each = new Set();
+  for (const bass of [0, 1])
+    for (const which of ["original", "boost", "contour"]) {
+      turn("bass", bass);
+      doc.querySelector(`[value="${which}"]`).click();
+      each.add(room);
+    }
+  levels.push([...each].map((one) => one.toFixed(1)).join(" and "));
+}
+say("loud cymbals", `the level with no, half, all and no treble again: ${levels.join(", ")} dB; beside the knob: ${words("softer")}`);
+turn("treble", 1);
+say("  to save", (await saved()).words);
+turn("treble", 0);
 $("orange").click();
 const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });
 choose(song);

@@ -44,8 +44,10 @@ VTR_WASM_EXPORT(open) int open(double size) {
   made = new (place) file_visitor(chosen_file{});
   return visitor().open(static_cast<std::uint64_t>(size));
 }
-// Finds `turned_db`, in so many rounds through the file.
-VTR_WASM_EXPORT(measure_loudest) int measure_loudest() { return visitor().measure_loudest(); }
+// Finds `turned_db` for that treble, in so many rounds through the file.
+VTR_WASM_EXPORT(measure_loudest) int measure_loudest(double treble) {
+  return visitor().measure_loudest(treble);
+}
 VTR_WASM_EXPORT(rounds) double rounds() { return file_visitor::rounds; }
 // Instead of `measure_loudest`, with what it found.
 VTR_WASM_EXPORT(set_turned) void set_turned(double db) { visitor().set_turned(db); }

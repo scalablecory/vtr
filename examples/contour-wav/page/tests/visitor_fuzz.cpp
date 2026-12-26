@@ -20,7 +20,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   const auto page =
       std::make_unique<wav_app::visitor<wav_app::memory_file>>(wav_app::memory_file(source));
   const auto with = data[0] % 2 ? wav_app::voice::contour : wav_app::voice::boost;
-  if (!page->open(count) || !page->measure_loudest()) {
+  if (!page->open(count) || !page->measure_loudest(how.treble)) {
     VTR_ASSERT(!page->said().empty());
     return 0;
   }

@@ -1,14 +1,15 @@
 // Contour on one file, in a thread beside the page, so that the page never waits for it. The page
 // starts this worker for each task, posts one message, and ends the worker to stop it:
 //
-//   in   { file }                                 a File or Blob, to find `room` for
+//   in   { file }                                 a File or Blob, to find `rooms` for
 //        { file, save: { bass, treble, voice }, room }   to be saved: the knobs, from 0 to 1, and
 //                                                 "contour" or "boost", the ordinary one; and
-//                                                 `room` as below, if it is known
+//                                                 `levelAt` that treble, if it is known
 //   out  { form: { rate, channels, seconds, bits } }   it is a file that can be read
 //        { done: 0 to 1 }                         now and then
-//        { room }                                 unless it is to be saved: in dB, how far it is
-//                                                 turned down, whatever is set (visitor.hpp)
+//        { rooms }                                unless it is to be saved: for `levelAt`
+//                                                 (level.js), first for no treble alone, and
+//                                                 again with each other place
 //        { result, turned }                       a Blob, and in dB how far it is turned down
 //        { refused }                              a sentence for the visitor
 //        { failed }                               a fault of this program, in words for its authors
@@ -16,6 +17,7 @@
 // The module asks for the file's bytes in the middle of its work, which only a worker can answer,
 // with FileReaderSync. Of the file and of the result, a piece each is in memory here; the pieces
 // of the result become Blobs, which the browser keeps where it likes, on the disk if they are many.
+import { TREBLES, levelAt } from "./level.js";
 import { Module } from "./module.js";
 
 const VOICES = { contour: 1, boost: 2 }; // as `wav_app::voice` counts them (live.hpp)
@@ -97,13 +99,18 @@ onmessage = async ({ data: { file, save, room } }) => {
       bits: module.call("bits"),
     } });
     round = reached = 0; // what was read to look at it does not count
-    rounds = (room === undefined ? module.call("rounds") : 0) + (save ? 2 : 0);
-    if (room !== undefined) module.call("set_turned", room);
-    else if (!step("measure_loudest")) return;
-    if (!save) {
-      postMessage({ room: module.call("turned_db") });
-      return;
+    rounds = (room === undefined ? module.call("rounds") * TREBLES.length : 0) + (save ? 2 : 0);
+    if (room === undefined) {
+      const rooms = [];
+      for (const treble of TREBLES) {
+        if (!step("measure_loudest", treble)) return;
+        rooms.push(Math.min(module.call("turned_db"), rooms.at(-1) ?? 0));
+        if (!save) postMessage({ rooms });
+      }
+      if (!save) return;
+      room = levelAt(rooms, save.treble);
     }
+    module.call("set_turned", room);
     // Chromium keeps 500 MB of Blobs at most until it has looked at how much memory and disk there
     // is, which it may put off for long. It does so for a Blob made of a stream, and waits.
     await new Response(new Blob(["-"]).stream()).blob();

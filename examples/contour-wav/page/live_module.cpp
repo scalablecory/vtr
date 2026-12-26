@@ -60,6 +60,11 @@ VTR_WASM_EXPORT(top_hz) double top_hz() {
   VTR_ASSERT(shape.has_value());
   return shape->top_hz().value_or(0);
 }
+// The same for the treble.
+VTR_WASM_EXPORT(treble_top_hz) double treble_top_hz() {
+  VTR_ASSERT(shape.has_value());
+  return shape->treble_top_hz().value_or(0);
+}
 VTR_WASM_EXPORT(points_at) double* points_at() { return points; }
 VTR_WASM_EXPORT(draw) void draw(unsigned pitches) {
   VTR_ASSERT(shape && pitches <= std::size(points) / 2);

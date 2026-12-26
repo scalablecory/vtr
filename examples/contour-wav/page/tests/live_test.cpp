@@ -199,6 +199,27 @@ TEST_CASE("curve: the top slides deeper and grows with the bass knob, and at 0 t
     CHECK(!curve::of(48000, how)->top_hz());
 }
 
+TEST_CASE("curve: the treble's top is where nothing in the treble is louder") {
+  for (const double rate : rates) {
+    CHECK(!curve::of(rate, orange)->treble_top_hz());
+    double last = 0;
+    for (const double treble : {0.1, 0.5, 1.0}) {
+      const auto shape = curve::of(rate, set_to(0, treble));
+      const auto top = shape->treble_top_hz();
+      REQUIRE(top);
+      const double high = std::min(20000.0, 0.49 * rate);
+      CHECK(*top > 2000 && *top <= high);
+      for (double hz = 2000; hz <= high; hz *= 1.01)
+        CHECK(shape->db(hz) < shape->db(*top) + 0.05);
+      CHECK(shape->db(*top) > last);
+      last = shape->db(*top);
+      // The bass has next to no part in it, and the simple boost has the same one.
+      const auto with_bass = curve::of(rate, set_to(0.8, treble));
+      CHECK(std::fabs(with_bass->plain().db(*top) - with_bass->db(*top)) < 0.5);
+    }
+  }
+}
+
 TEST_CASE("boost: as strong as Contour at 60 Hz, with its treble, and its top stands still") {
   double off = 0, treble_off = 0;
   for (const double rate : rates)
@@ -359,9 +380,6 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
   chosen file(sound[0], 48000, vtr::audio_sample::format::pcm_s16);
   for (float& sample : sound[0]) // as the file has them
     sample = static_cast<float>(static_cast<std::int16_t>(sample * 32768)) / 32768;
-  REQUIRE(file->measure_loudest());
-  const double room = file->turned_db();
-  CHECK(room < -5);
   // How far a player goes down that is told `begin`; from the first sample on, as nothing was
   // heard yet.
   const auto ends = [&](double begin, const knobs& how) {
@@ -375,11 +393,45 @@ TEST_CASE("live: the room that the whole song needs is all it takes, for each kn
     CHECK(highest(heard) <= 1);
     return player->room_db();
   };
-  for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
-    for (const double treble : {0.0, 0.5, 1.0})
+  for (const double treble : {0.0, 0.5, 1.0}) {
+    REQUIRE(file->measure_loudest(treble));
+    const double room = file->turned_db();
+    CHECK(room < -5);
+    for (const double bass : {0.0, 0.3, 0.6, 0.8, 1.0})
       CHECK(std::fabs(ends(room, set_to(bass, treble)) - room) < 0.001);
-  // And no more than that is needed: a tenth less is too little for one of them.
-  CHECK(std::min(ends(room + 0.1, set_to(1, 0)), ends(room + 0.1, set_to(1, 1))) < room + 0.099);
+    // And no more than that is needed: a tenth less is too little.
+    CHECK(ends(room + 0.1, set_to(1, treble)) < room + 0.099);
+  }
+}
+
+TEST_CASE("live: a treble turned up and down again leaves the song as loud as it was") {
+  // As the page tells it: the room of the new treble in the same moment as the knobs.
+  auto sound = song(48000, 1, 3000, 0.8);
+  const auto cymbals = tone(48000, 3000, 12000, 0.4);
+  std::ranges::transform(sound[0], cymbals[0], sound[0].begin(), std::plus{});
+  chosen file(sound[0], 48000, vtr::audio_sample::format::float32);
+  const auto room_of = [&](double treble) {
+    REQUIRE(file->measure_loudest(treble));
+    return file->turned_db();
+  };
+  const double low = room_of(0), high = room_of(1);
+  REQUIRE(high < low - 0.5);
+  for (const double back : {600.0, 1006.0}) { // the second while the first turn is still under way
+    auto player = player_of(48000, 1, set_to(1, 0));
+    REQUIRE(player);
+    player->make_room(low);
+    const auto heard = play(*player, sound, [&](std::size_t n) {
+      if (n == 1000 || static_cast<double>(n) == 1000 + back) {
+        const double treble = n == 1000 ? 1 : 0;
+        REQUIRE(player->set(set_to(1, treble)));
+        player->make_room(treble == 1 ? high : low);
+      }
+      if (n == 1500 && back == 600)
+        CHECK(std::fabs(player->room_db() - high) < 0.001);
+    });
+    CHECK(highest(heard) <= 1);
+    CHECK(std::fabs(player->room_db() - low) < 0.001);
+  }
 }
 
 TEST_CASE("live: a flip of the switch changes nothing at 1000 Hz, not even for a moment") {
@@ -541,7 +593,7 @@ TEST_CASE("live: what is heard is what is saved, as loud") {
       const auto sound = song(44100, 1, 1200, high);
       chosen file(sound[0], 44100, vtr::audio_sample::format::float32); // saved in 24 bits
       wav_app::memory_result out;
-      REQUIRE(file->measure_loudest());
+      REQUIRE(file->measure_loudest(how.treble));
       const double room = file->turned_db();
       CHECK_EQ(room < 0, high > 0.5);
       REQUIRE(file->save(how, out, which));

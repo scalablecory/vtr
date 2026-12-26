@@ -6,8 +6,9 @@
 //   const chart = await Chart.load((bass) => ...);   what a drag asks for, from 0 to 1
 //   chart.set({ rate, bass, treble });               the file's sample rate, and the knobs
 //   chart.show("boost");                             what is heard: that line is the thick one
-//   chart.top, chart.at(hz)                          of Contour as it is set, { hz, db } and dB
-//   chart.stands                                     the top of the simple boost
+//   chart.top, chart.high                            of Contour as it is set, { hz, db }: the top of
+//                                                    the bass and of the treble, or null
+//   chart.stands                                   the top of the simple boost
 import { Module } from "./contour/module.js";
 
 export const BOOST_HZ = 60; // where the simple boost stands
@@ -37,9 +38,9 @@ export class Curves {
   // In dB, for each of the pitches.
   contour(pitches) { return this.#heights(pitches, "draw"); }
   boost(pitches) { return this.#heights(pitches, "draw_boost"); }
-  // The top of Contour's bass, or null when none is raised.
-  top() {
-    const hz = this.#module.call("top_hz");
+  // The top of Contour's bass, or null when none is raised; and that of the treble.
+  top(of = "top_hz") {
+    const hz = this.#module.call(of);
     return hz ? { hz, db: this.contour([hz])[0] } : null;
   }
   #heights(pitches, draw) {
@@ -60,6 +61,7 @@ export class Chart {
   #pointer = null; // the place of the mouse, from 0 to 1
   #size = { width: 0, height: 0, left: 0, right: 0, top: 0, bottom: 0 };
   top = null;
+  high = null;
 
   static async load(turn) {
     const chart = new Chart(), svg = $("chart");
@@ -96,12 +98,12 @@ export class Chart {
     this.#all();
     this.#curves.set(now);
     this.top = this.#curves.top();
+    this.high = this.#curves.top("treble_top_hz");
     this.#lines = { contour: this.#curves.contour(PITCHES), boost: this.#curves.boost(PITCHES) };
     [this.#boost] = this.#curves.boost([BOOST_HZ]);
     this.#draw();
     this.#words();
   }
-  at(hz) { return this.#curves.contour([hz])[0]; }
   // The top of the simple boost, or null when it raises nothing.
   get stands() { return this.top && { hz: BOOST_HZ, db: this.#boost }; }
   // What is heard: "original", "boost" or "contour".
@@ -198,6 +200,7 @@ export class Chart {
     const said = ({ hz, db }) => `${decibels(db)} dB at ${pitch(hz)}`;
     $("chart").setAttribute("aria-label", "How much louder each pitch gets. "
       + (this.top ? `Contour's peak is ${said(this.top)}, the simple boost's ${said({ hz: BOOST_HZ, db: this.#boost })}. ` : "The bass is not raised. ")
+      + (this.high ? `The treble's, the same in both, is ${said(this.high)}. ` : "")
       + `As the bass knob turns up, Contour's peak grows and slides down, from ${said(first)} to ${said(last)}; the simple boost's stands at ${pitch(BOOST_HZ)}.`);
     const row = (name, cells) => `<tr><th scope="row">${name}</th>${cells.map((db) => `<td>${decibels(db)}</td>`).join("")}</tr>`;
     $("numbers").innerHTML = `<thead><tr><th scope="col">Louder by, dB</th>${LISTED.map((hz) => `<th scope="col">${pitch(hz)}</th>`).join("")}</tr></thead><tbody>`

@@ -5,6 +5,7 @@
 // The lines with "result" are read by same_as_page_test.py, which has contour_wav make each file.
 import { part, report } from "/_test/page.js";
 import { wav } from "./sounds.js";
+import { TREBLES, levelAt, reaches } from "/level.js";
 
 const lines = [];
 const line = (name, value) => lines.push(`${name}: ${value}`);
@@ -17,7 +18,7 @@ const ask = (file, more = { save: { bass: 0.8, treble: 0, voice: "contour" } }) 
   worker.onmessage = ({ data }) => {
     Object.assign(all, data);
     if ("done" in data) all.dones.push(data.done);
-    if (!data.result && !data.refused && !data.failed && !("room" in data)) return;
+    if (!data.result && !data.refused && !data.failed && data.rooms?.length !== TREBLES.length) return;
     worker.terminate();
     done(all);
   };
@@ -45,18 +46,38 @@ await part("same as the command", async () => {
     line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, bass ${bass}, treble ${treble}`,
          result ? `input ${await hash(await file.arrayBuffer())}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
     // As the page does it: first only the room, and to save it with the room that is known.
-    const { room, result: nothing } = await ask(file, {});
+    const { rooms, result: nothing } = await ask(file, {});
+    const room = levelAt(rooms, treble);
     const again = await ask(file, { save: { ...knobs, voice: "contour" }, room });
-    line("  in two steps", `room ${room}, nothing saved: ${!nothing}, then the same: ${await same(again.result, result)}`);
+    line("  in two steps", `rooms ${rooms.join(" ")}, here ${room}, nothing saved: ${!nothing}, then the same: ${await same(again.result, result)}`);
     // And with the simple boost, which the command does not have.
     const boost = await ask(file, { save: { ...knobs, voice: "boost" }, room });
     line("  the simple boost", `turned ${boost.turned}, ${(await hash(await boost.result.arrayBuffer())).slice(0, 16)}`);
   }
 });
 
+await part("the level between the places", async () => {
+  const rooms = [-3, -3, -4, -6.5, -9.1];
+  const at = [0, 0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.99, 1];
+  line("from the places", at.map((treble) => levelAt(rooms, treble)).join(" "));
+  line("while two are known", at.map((treble) => `${levelAt(rooms.slice(0, 2), treble)}${reaches(rooms.slice(0, 2), treble) ? "" : "?"}`).join(" "));
+  line("while none is", [0, 1].map((treble) => reaches([], treble)).join(" "));
+  // No setting between two places needs more than the line between them: or the saved file would
+  // be turned down further than what the player was told.
+  const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 44100 })]);
+  const { rooms: found } = await ask(file, {});
+  let more = 0;
+  for (const treble of [0.05, 0.12, 0.2, 0.3, 0.38, 0.45, 0.6, 0.7, 0.85, 0.95])
+    for (const voice of ["contour", "boost"]) {
+      const room = levelAt(found, treble), { turned } = await ask(file, { save: { bass: 1, treble, voice }, room });
+      more += turned !== room;
+    }
+  line("a treble between them that needs more", more);
+});
+
 await part("how far it is", async () => {
   // Several pieces of the worker's, and each round tells them; what is told never goes back.
-  const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 60 * 44100 })]);
+  const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 180 * 44100 })]);
   for (const [name, more] of Object.entries({
     "to find the room": {},
     "to save": { save: { bass: 0.8, treble: 0, voice: "contour" }, room: -12 },

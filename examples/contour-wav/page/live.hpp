@@ -7,11 +7,12 @@
 //
 // The room: where a boosted sound would pass full scale, all are turned down by the same, which
 // does not depend on the switch between Contour and the song. The ordinary boost has a part in it
-// from when it is first chosen. How far is known once the whole song was heard with the knobs at
-// their ends (`visitor::measure_loudest`, then `room_for`), and then neither the switch nor a knob
-// changes the level. Until then, and always for what that has not seen, `live` listens a
+// from when it is first chosen. How far is known once the whole song was heard with the bass knob
+// at its end (`visitor::measure_loudest`, then `room_for`), and then neither the switch nor the
+// bass knob changes the level; the treble has a level of its own for each place of its knob, the
+// same for all three. Until then, and always for what that has not seen, `live` listens a
 // hundredth of a second ahead and is down before a peak would be cut off. It comes up again only
-// when `make_room` says so, and slowly, so the level does not pump.
+// to what `make_room` says, and slowly, so the level does not pump.
 //
 // No allocation, no lock, nothing thrown.
 #pragma once
@@ -53,27 +54,13 @@ public:
   }
   // The pitch in the bass that is raised the most, or `nullopt` when none is. To a hundredth of a
   // semitone.
-  [[nodiscard]] std::optional<double> top_hz() const noexcept {
-    constexpr double low = 10, step = 1.06;
-    double best = low, most = db(low), last = low;
-    for (double hz = low * step; hz < 300; hz *= step) {
-      last = hz;
-      if (const double here = db(hz); here > most) {
-        most = here;
-        best = hz;
-      }
-    }
-    if (best == low || best == last || most < 0.05)
-      return std::nullopt;
-    double under = best / step, over = best * step;
-    while (over > under * 1.0005) {
-      const double part = (over - under) / 3;
-      if (db(under + part) < db(over - part))
-        under += part;
-      else
-        over -= part;
-    }
-    return (under + over) / 2;
+  [[nodiscard]] std::optional<double> top_hz() const noexcept { return top(10, 300); }
+  // The same for the treble, up to 20 kHz or what the rate has: that end, if it still rises there.
+  [[nodiscard]] std::optional<double> treble_top_hz() const noexcept {
+    const double high = std::min(20000.0, 0.49 * rate_);
+    if (const auto found = top(2000, high); found || db(high) < 0.05)
+      return found;
+    return high;
   }
   // An ordinary boost as strong as this at 60 Hz, with the same treble.
   [[nodiscard]] ordinary plain() const noexcept {
@@ -84,6 +71,29 @@ private:
   using sections = std::array<vtr::signal_filter::section_coefficients, 3>;
   curve(double rate, double treble, const sections& filters) noexcept
       : rate_(rate), treble_(treble), filters_(filters) {}
+  // The highest place between the two, if it is raised at all and neither end is higher.
+  [[nodiscard]] std::optional<double> top(double low, double high) const noexcept {
+    constexpr double step = 1.06;
+    double best = low, most = db(low);
+    for (double hz = low; hz < high;) {
+      hz = std::min(hz * step, high);
+      if (const double here = db(hz); here > most) {
+        most = here;
+        best = hz;
+      }
+    }
+    if (best == low || best == high || most < 0.05)
+      return std::nullopt;
+    double under = best / step, over = std::min(best * step, high);
+    while (over > under * 1.0005) {
+      const double part = (over - under) / 3;
+      if (db(under + part) < db(over - part))
+        under += part;
+      else
+        over -= part;
+    }
+    return (under + over) / 2;
+  }
 
   double rate_, treble_;
   sections filters_;
@@ -149,8 +159,12 @@ public:
   }
 
   // All are turned down by so many decibels, 0 or less (`room_for`). The level goes there at 6 dB
-  // a second, and at once in silence.
-  void make_room(double db) noexcept { wanted_ = std::min(1.0, vtr::audio::decibels(db).factor()); }
+  // a second, and at once in silence. Said together with `set`, it is right for the new knobs: what
+  // the old ones still need until the new ones are heard is forgotten then.
+  void make_room(double db) noexcept {
+    wanted_ = std::min(1.0, vtr::audio::decibels(db).factor());
+    told_ = wanted_;
+  }
   // How far all are turned down, or will be in a moment. 0 or less.
   [[nodiscard]] double room_db() const noexcept { return vtr::audio::decibels::of(wanted_).value; }
 
@@ -216,6 +230,8 @@ public:
       changing_ = false;
       if (waiting_)
         begin(*waiting_);
+      else if (told_)
+        wanted_ = *told_;
       waiting_.reset();
     }
     give(channels);
@@ -347,13 +363,14 @@ private:
   std::size_t at_ = 0; // where the next one goes, which is the oldest
   unsigned glide_;     // frames of a change of the switch or the knobs
   std::size_t ahead_;
-  glide with_{1}, change_{0}; // how much of Contour is heard, and of it how much of `coming_`
-  double rise_;               // the most that the turn grows by in a block
-  double turn_ = 1;           // of the last sample given
-  double wanted_ = 1;         // where it goes
-  plain_filters boost_;       // the ordinary boost; it runs once `boosts_`
-  bool boosts_ = false;       // it was chosen; from then on it runs, and has its part in the room
-  glide with_boost_{0};       // how much of it is heard
-  glide boost_level_;         // `ordinary::level`
+  glide with_{1}, change_{0};  // how much of Contour is heard, and of it how much of `coming_`
+  double rise_;                // the most that the turn grows by in a block
+  double turn_ = 1;            // of the last sample given
+  double wanted_ = 1;          // where it goes
+  std::optional<double> told_; // by `make_room`
+  plain_filters boost_;        // the ordinary boost; it runs once `boosts_`
+  bool boosts_ = false;        // it was chosen; from then on it runs, and has its part in the room
+  glide with_boost_{0};        // how much of it is heard
+  glide boost_level_;          // `ordinary::level`
 };
 } // namespace wav_app

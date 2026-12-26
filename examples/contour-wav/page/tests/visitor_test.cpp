@@ -11,8 +11,8 @@ namespace {
 using page = wav_app::visitor<wav_app::memory_file>;
 using wav_app::voice;
 
-// Half a second at 48 kHz of a deep square wave, `height` in the first two channels and `others`
-// in the rest, 16 bits.
+// Half a second at 48 kHz of a deep square wave with a high tone on it, `height` in the first two
+// channels and `others` in the rest, 16 bits.
 std::vector<std::byte> song(std::uint16_t channels, double height, double others = 0) {
   constexpr std::size_t frames = 24000;
   const vtr::wav::description like{vtr::audio_sample::format::pcm_s16, channels, 48000};
@@ -22,7 +22,9 @@ std::vector<std::byte> song(std::uint16_t channels, double height, double others
   std::vector<std::byte> made(header.begin(), header.begin() + static_cast<std::ptrdiff_t>(*head));
   for (std::size_t frame = 0; frame < frames; ++frame)
     for (unsigned channel = 0; channel < channels; ++channel) {
-      const double sample = (frame / 400 % 2 ? 1 : -1) * (channel < 2 ? height : others);
+      constexpr std::array high{0.0, 0.4, 0.0, -0.4}; // 12 kHz, for the treble
+      const double sample =
+          ((frame / 400 % 2 ? 0.6 : -0.6) + high[frame % 4]) * (channel < 2 ? height : others);
       const auto bits = static_cast<std::uint16_t>(static_cast<std::int16_t>(sample * 32767));
       made.push_back(static_cast<std::byte>(bits & 255));
       made.push_back(static_cast<std::byte>(bits >> 8));
@@ -92,23 +94,28 @@ TEST_CASE("visitor: a level is the fewest tenths that make the highest sample fi
   }
 }
 
-TEST_CASE("visitor: one level for all knobs and both boosts, and nothing is cut off") {
+TEST_CASE("visitor: a treble has one level for each bass and both boosts, and nothing is cut off") {
   for (const double height : {0.05, 0.99}) {
     const auto file = song(2, height);
     opened one(file);
-    REQUIRE(one.of->open(file.size()) && one.of->measure_loudest());
-    const double turned = one.of->turned_db();
-    CHECK_EQ(turned < 0, height > 0.5);
-    double most = 0;
-    for (const voice with : {voice::contour, voice::boost})
-      for (const double bass : {0.0, 0.6, 1.0})
-        for (const double treble : {0.0, 1.0}) {
+    REQUIRE(one.of->open(file.size()));
+    double last = 1;
+    for (const double treble : {0.0, 0.5, 1.0}) {
+      REQUIRE(one.of->measure_loudest(treble));
+      const double turned = one.of->turned_db();
+      CHECK_EQ(turned < 0, height > 0.5);
+      CHECK(height < 0.5 || turned < last - 0.2); // the more treble, the further down
+      last = turned;
+      double most = 0;
+      for (const voice with : {voice::contour, voice::boost})
+        for (const double bass : {0.0, 0.6, 1.0}) {
           wav_app::memory_result out;
           REQUIRE(one.of->save({.bass = bass, .treble = treble}, out, with)); // or it would refuse
           CHECK_EQ(one.of->turned_db(), turned);
           most = std::max(most, highest(out));
         }
-    CHECK(height < 0.5 || most > 0.98); // the loudest of them has no room left
+      CHECK(height < 0.5 || most > 0.98); // the loudest of them has no room left
+    }
   }
 }
 

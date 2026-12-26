@@ -58,7 +58,8 @@
           <button type="button" id="orange">Orange</button> <button type="button" id="red">Red</button></div></div>
       <div class="knob"><label for="treble">Treble</label> <output id="treble-says" for="treble"></output>
         <input id="treble" type="range" min="0" max="1" step="0.01" value="0">
-        <small>Lifts the cymbals, the same way in both boosts.</small></div>
+        <small>Lifts the cymbals, the same way in both boosts.
+          <span id="softer" hidden>As you turn it up, the whole song plays quieter, to leave room for them.</span></small></div>
     </form>
 
     <div class="curve">
@@ -115,7 +116,7 @@
   <p>From the circuit behind SmartVektor, the bass of DigiZoid's ZO headphone amplifiers.
     <a href="https://patents.google.com/patent/US20090290728A1/en">Its patent</a>, by
     Paul G. Berg and now expired, draws the circuit without the values of its parts. We chose them
-    so that Contour gives what was
+    so that Contour's bass gives what was
     <a href="https://int64.org/2012/01/27/the-digizoid-zo/">measured on a ZO2</a>.</p>
   <figure id="evidence" hidden><figcaption>Dots: one ZO2, measured at five settings of its bass knob.
     Lines: Contour at the same settings. They are never more than 0.2 dB apart.</figcaption>
@@ -126,7 +127,8 @@
   <h2>Save what you hear</h2>
   <ul>
     <li>Once a song is loaded, a button under the picture saves it as a WAV file. It sounds as it does
-      here, with Volume at 100 %, and is equally loud at every setting, so you can compare files.</li>
+      here, with Volume at 100 %. Files with the same treble are equally loud, so you can compare
+      them.</li>
     <li>It has 16 bits, or 24 if yours has more. Tags for the title and the artist are not copied.</li>
     <li>It can have up to 4 GB. Your browser keeps it until you leave the page, and needs as much
       room for it as your file has.</li>

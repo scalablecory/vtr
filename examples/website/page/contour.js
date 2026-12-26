@@ -3,6 +3,7 @@
 // (contour/player.js). A worker (contour/worker.js) goes through the whole file for the level that
 // has room for every setting, and once more to save it. Nothing is sent, and nothing is kept when the
 // page is left.
+import { levelAt, reaches } from "./contour/level.js";
 import { Chart, NAMED, decibels, pitch } from "./contour_chart.js";
 import { Demo } from "./contour_demo.js";
 import { Measured } from "./contour_measured.js";
@@ -13,7 +14,7 @@ const SLOWER = 48000; // the rate for a computer that is too slow for a higher o
 const PLAY = "M3 1l11 7-11 7z", PAUSE = "M2 1h4v14H2zM10 1h4v14h-4z";
 
 let file = null, form = null, chart = null;
-let room = null; // of this file, in dB, 0 or less, once the worker has found it
+let rooms = []; // of this file, for `levelAt`, as far as the worker has found them
 let looking = null, saving = null; // the two workers
 let sound = null; // the player: { audio, context, node, volume, url }
 let song = 0; // how many files there were: what was begun for an old one is dropped
@@ -22,6 +23,9 @@ let starts = false; // it is to play as soon as it can, and its level is known
 let primed = null; // { audio, context }, begun by a press of the button, for a song that is to come
 
 const turned = () => ({ bass: Number(knobs.bass.value), treble: Number(knobs.treble.value) });
+// How far the song is turned down for that treble, whatever the bass and the switch are: { room },
+// or nothing as long as it is not known.
+const level = () => (reaches(rooms, turned().treble) ? { room: levelAt(rooms, turned().treble) } : {});
 const clock = (seconds) => {
   const whole = Math.floor(seconds), rest = String(whole % 60).padStart(2, "0");
   return whole < 3600 ? `${Math.floor(whole / 60)}:${rest}`
@@ -31,15 +35,12 @@ const clock = (seconds) => {
 // ---- the knobs and the picture
 
 function label() {
-  const now = turned(), rate = form?.rate ?? 44100, high = Math.min(14000, 0.3 * rate);
-  chart?.set({ rate, ...now });
+  const now = turned();
   if (!chart) return;
-  const off = voice() === "original", top = voice() === "boost" ? chart.stands : chart.top;
-  const says = {
-    bass: off ? "off" : top ? `${decibels(top.db)} dB at ${pitch(top.hz)}` : "none",
-    treble: off ? "off" : now.treble > 0 ? `${decibels(chart.at(high))} dB at ${pitch(high)}` : "none",
-  };
-  for (const [name, words] of Object.entries(says)) {
+  chart.set({ rate: form?.rate ?? 44100, ...now });
+  const tops = { bass: voice() === "boost" ? chart.stands : chart.top, treble: chart.high };
+  for (const [name, top] of Object.entries(tops)) {
+    const words = voice() === "original" ? "off" : top ? `${decibels(top.db)} dB at ${pitch(top.hz)}` : "none";
     $(`${name}-says`).textContent = words;
     knobs[name].setAttribute("aria-valuetext", words);
   }
@@ -47,7 +48,7 @@ function label() {
 }
 function turn() {
   label();
-  sound?.node.port.postMessage(turned());
+  sound?.node.port.postMessage({ ...turned(), ...level() });
   $("saved").textContent = "";
 }
 function turnBass(bass) {
@@ -133,7 +134,7 @@ async function connect(number, rate, { at, plays } = { at: 0, plays: false }) {
   audio.src = url;
   $("player").hidden = false;
   playing();
-  if (room !== null) node.port.postMessage({ room });
+  node.port.postMessage(level());
   demo.there(true);
   if (at > 0) audio.currentTime = at;
   if (plays) return go();
@@ -147,7 +148,7 @@ async function go() {
 }
 // Plays the demo song once it is there and its level is known, so that the level stays.
 function start() {
-  if (!starts || !sound || room === null) return;
+  if (!starts || !sound || level().room === undefined) return;
   starts = false;
   go();
 }
@@ -233,12 +234,15 @@ function known(found) {
 function look() {
   looking = work({}, (data) => {
     if (data.form) known(data.form);
-    if (data.room === undefined) return;
-    looking.terminate();
-    looking = null;
-    room = data.room;
-    $("quieter").hidden = room === 0;
-    sound?.node.port.postMessage({ room });
+    if (!data.rooms) return;
+    ({ rooms } = data);
+    if (reaches(rooms, 1)) {
+      looking.terminate();
+      looking = null;
+    }
+    $("quieter").hidden = rooms[0] === 0;
+    $("softer").hidden = rooms.at(-1) === rooms[0]; // what the treble needs beyond that
+    sound?.node.port.postMessage(level());
     start();
   });
 }
@@ -251,7 +255,7 @@ function save() {
   $("working").hidden = false;
   $("save").hidden = true;
   $("stop").focus();
-  saving = work({ save: { ...turned(), voice: now }, room: room ?? undefined }, (data) => {
+  saving = work({ save: { ...turned(), voice: now }, ...level() }, (data) => {
     if (data.result) return finish(data, name);
     if (data.done === undefined) return;
     const left = (performance.now() - begun) / data.done * (1 - data.done) / 1000;
@@ -287,9 +291,10 @@ function leave() {
   looking = null;
   stop();
   silence();
-  file = form = room = null;
+  file = form = null;
+  rooms = [];
   starts = false;
-  for (const id of ["player", "silent", "save-it", "refused", "now"]) $(id).hidden = true;
+  for (const id of ["player", "silent", "save-it", "refused", "now", "softer"]) $(id).hidden = true;
   $("quieter").hidden = false;
   for (const id of ["saved", "form"]) $(id).textContent = "";
 }

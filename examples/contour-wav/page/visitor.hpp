@@ -8,11 +8,12 @@
 // the command has no such thing.
 //
 // The level: a boost adds, and what then passes full scale would be cut off in a file of whole
-// numbers. So the sound is turned down by the fewest tenths of a decibel that make it fit with
-// each boost, with the bass knob at its end, and the treble at either. That is one level for all
-// settings, and what the player plays at. Should a setting between need more, it gets more.
-// Nothing is limited. A peak between two samples is not looked for: it costs thirty times as
-// much, and a file that has one is still whole.
+// numbers. So the sound is turned down by the fewest tenths of a decibel that make it fit with each
+// boost, with the bass knob at its end. That is one level for all settings of the bass, and what
+// the player plays at. It is found for each place of the treble by itself (level.js has the places,
+// and what is between them), so that nobody has a quieter song for a treble that is not turned up.
+// Should a setting need more, it gets more. Nothing is limited. A peak between two samples is not
+// looked for: it costs thirty times as much, and a file that has one is still whole.
 //
 // `File` is how the bytes are had: `read(at, into)` fills all of `into` from the place `at` on
 // and says whether it could. No allocation; the memory is in the object, some 200 KB of it.
@@ -111,17 +112,16 @@ public:
   }
 
   // How often `measure_loudest` goes through the whole file.
-  static constexpr int rounds = 4;
-  // Finds `turned_db` for all settings of this file. False as for `open`.
-  bool measure_loudest() noexcept {
+  static constexpr int rounds = 2;
+  // Finds `turned_db` for all settings of this file with that treble. False as for `open`.
+  bool measure_loudest(double treble = 0) noexcept {
     double peak = 0;
-    for (const voice with : {voice::contour, voice::boost})
-      for (const double treble : {0.0, 1.0}) {
-        const auto here = highest_with({.bass = 1, .treble = treble}, with);
-        if (!here)
-          return false;
-        peak = std::max(peak, *here);
-      }
+    for (const voice with : {voice::contour, voice::boost}) {
+      const auto here = highest_with({.bass = 1, .treble = treble}, with);
+      if (!here)
+        return false;
+      peak = std::max(peak, *here);
+    }
     turned_ = room_for(peak);
     return true;
   }
