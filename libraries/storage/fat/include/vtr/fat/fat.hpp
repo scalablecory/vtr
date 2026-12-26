@@ -255,6 +255,10 @@ public:
   // write it again: every change and sync() fail with writes_lost until a new mount.
   [[nodiscard]] bool writes_lost() const noexcept { return flush_.lost(); }
   [[nodiscard]] const volume_stats& stats() const noexcept { return stats_; }
+  // The capital of a UTF-16 unit: two names with the same capitals are one name here.
+  [[nodiscard]] static constexpr char16_t capital(char16_t unit) noexcept {
+    return Letters::capital(unit);
+  }
   // Free clusters, when known (FSInfo at mount, kept up to date): 0xFFFFFFFF if unknown.
   [[nodiscard]] std::uint32_t free_hint() const noexcept { return free_count_; }
   // The free space, counted: other systems leave FSInfo's number wrong. The first call after a
@@ -626,7 +630,7 @@ private:
   [[gnu::noinline]] task<result<void>> search(const file& dir, wanted& what, entry_record& out);
   // The same for a name, which is checked first.
   task<result<void>> find(const file& dir, wanted& what, entry_record& out) {
-    if (utf16_size(what.name) == 0 || what.name == "." || what.name == "..")
+    if (name_size(what.name) == 0 || what.name == "." || what.name == "..")
       co_return std::unexpected(error::invalid_name);
     co_return co_await search(dir, what, out);
   }

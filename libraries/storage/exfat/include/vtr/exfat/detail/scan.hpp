@@ -1,9 +1,9 @@
-// The directory scans of exfat's volume: read_system_entries (the root's bitmap, up-case
-// and label entries at mount, an unknown critical primary refused), finish_set (an entry
-// set checked and decoded), may_be_wanted (a lookup's early look at a set's entries) and
-// scan_step (the next valid file entry set, with broken sets, secondary entries outside a
-// set and a subdirectory's critical primaries classified for the checker and repair; exFAT
-// 6.3, 6.4, 7.1 to 7.7, 8.2). Their declarations and contracts are in volume
+// The directory scans of exfat's volume: read_system_entries (the root's bitmap, up-case and label
+// entries at mount, an unknown critical primary refused), finish_set (an entry set checked and
+// decoded), hash_of and name_of (the name in a set's bytes), may_be_wanted (a lookup's early look
+// at a set's entries) and scan_step (the next valid file entry set, with broken sets, secondary
+// entries outside a set and a subdirectory's critical primaries classified for the checker and
+// repair; exFAT 6.3, 6.4, 7.1 to 7.7, 8.2). Their declarations and contracts are in volume
 // (`../exfat.hpp`), which includes this file at its end; it is not included on its own.
 #pragma once
 
@@ -97,15 +97,10 @@ bool volume<D, CacheSectors>::finish_set(scan_state& s) const noexcept {
   const std::size_t names = (std::size_t{len} + 14) / 15;
   if (len == 0 || 2 + names > s.total)
     return false;
-  s.units.size = len;
-  for (std::size_t k = 0; k < names; ++k) {
-    const std::byte* n = raw + 32 * (2 + k);
-    if (std::to_integer<std::uint8_t>(n[0]) != entry_type::name)
+  for (std::size_t k = 0; k < names; ++k)
+    if (std::to_integer<std::uint8_t>(raw[32 * (2 + k)]) != entry_type::name)
       return false;
-    for (std::size_t i = 0; i < 15 && k * 15 + i < len; ++i)
-      s.units.units[k * 15 + i] = static_cast<char16_t>(load_le16(n + 2 + 2 * i));
-  }
-  entry_info& e = s.e;
+  entry_record& e = s.e;
   e.attributes = load_le16(raw + 4);
   e.create_time = load_le32(raw + 8);
   e.modify_time = load_le32(raw + 12);
@@ -116,31 +111,41 @@ bool volume<D, CacheSectors>::finish_set(scan_state& s) const noexcept {
   e.size = load_le64(raw + 32 + 24);
   if (e.first_cluster == 0) // no allocation: nothing to read
     e.size = e.valid = 0;
-  std::uint16_t h = 0;
-  for (std::size_t i = 0; i < len; ++i) {
-    const char16_t u = up_.up(s.units.units[i]);
-    h = sum16(h, static_cast<std::uint8_t>(u & 0xff));
-    h = sum16(h, static_cast<std::uint8_t>(u >> 8));
-  }
-  e.hash_ok = h == load_le16(raw + 32 + 4);
-  e.name_size = to_utf8(s.units.view(), e.name);
+  e.hash_ok = hash_of(s.buf) == load_le16(raw + 32 + 4);
   e.slot_count = s.total;
   return true;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+std::uint16_t volume<D, CacheSectors>::hash_of(const set_bytes& set) const noexcept {
+  std::uint16_t hash = 0;
+  for (std::size_t i = 0; i < std::to_integer<std::size_t>(set[32 + 3]); ++i)
+    hash = name_hash(hash, up_.up(static_cast<char16_t>(load_le16(&set[unit_place(i)]))));
+  return hash;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
+std::size_t volume<D, CacheSectors>::name_of(const set_bytes& set, std::span<char> out) noexcept {
+  name16 units;
+  units.size = std::to_integer<std::size_t>(set[32 + 3]);
+  for (std::size_t i = 0; i < units.size; ++i)
+    units.units[i] = static_cast<char16_t>(load_le16(&set[unit_place(i)]));
+  return to_utf8(units.view(), out);
 }
 
 // The stored NameHash is not used, though 7.6.4 calls a different one a sure mismatch: a set
 // whose hash is wrong is damage that check() reports, and its file is still found.
 template <io::block_device D, std::size_t CacheSectors>
-bool volume<D, CacheSectors>::may_be_wanted(const scan_state& s) const noexcept {
+bool volume<D, CacheSectors>::may_be_wanted(scan_state& s) const noexcept {
   const std::byte* entry = s.buf.data() + 32 * (s.count - 1);
   const auto type = std::to_integer<std::uint8_t>(entry[0]);
-  if (s.count == 2)
-    return type == entry_type::stream && std::to_integer<std::uint8_t>(entry[3]) == s.wanted->size;
-  const std::size_t done = std::size_t{s.count - 3u} * 15;
-  if (done >= s.wanted->size) // an entry after the name's
-    return true;
-  for (std::size_t i = 0; i < 15 && done + i < s.wanted->size; ++i)
-    if (up_.up(static_cast<char16_t>(load_le16(entry + 2 + 2 * i))) != s.wanted->units[done + i])
+  if (s.count == 2) {
+    s.spelled = utf16_reader(s.wanted);
+    return type == entry_type::stream && std::to_integer<std::uint8_t>(entry[3]) == s.wanted_units;
+  }
+  char16_t unit = 0; // none is left for an entry after the name's
+  for (std::size_t i = 0; i < units_an_entry && s.spelled.next(unit); ++i)
+    if (up_.up(static_cast<char16_t>(load_le16(entry + 2 + 2 * i))) != up_.up(unit))
       return false;
   return true; // its type is for finish_set() to check
 }
@@ -205,13 +210,14 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
         ++s.misplaced; // 8.2: it makes this directory invalid
         if (!s.stop_on_broken)
           continue;
-        s.e.slots[0] = pos; // repair deletes it; its secondaries are then orphans
+        // Repair deletes it; its secondaries are then orphans.
+        s.e.slots.put(0, pos, l_.sector_shift);
         s.broken_n = 1;
         return step::broken;
       }
       const std::uint8_t sc = std::to_integer<std::uint8_t>(entry[1]);
       if (sc < 2 || sc + 1 > static_cast<int>(max_set_entries)) {
-        s.e.slots[0] = pos;
+        s.e.slots.put(0, pos, l_.sector_shift);
         s.count = 1;
         if (drop())
           return step::broken;
@@ -219,21 +225,21 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
       }
       s.total = static_cast<std::uint8_t>(sc + 1);
       std::memcpy(s.buf.data(), entry, 32);
-      s.e.slots[0] = pos;
+      s.e.slots.put(0, pos, l_.sector_shift);
       s.count = 1;
       continue;
     }
     if (s.count == 0) {
       if (s.orphan() && s.stop_on_broken) { // a secondary of no set
-        s.e.slots[0] = pos;
+        s.e.slots.put(0, pos, l_.sector_shift);
         s.broken_n = 1;
         return step::broken;
       }
       continue;
     }
     std::memcpy(s.buf.data() + 32 * s.count, entry, 32);
-    s.e.slots[s.count++] = pos;
-    if (s.wanted != nullptr && !may_be_wanted(s)) {
+    s.e.slots.put(s.count++, pos, l_.sector_shift);
+    if (!s.wanted.empty() && !may_be_wanted(s)) {
       s.count = 0; // its other entries are passed over as secondaries of no set
       continue;
     }
@@ -243,7 +249,7 @@ auto volume<D, CacheSectors>::scan_step(dir_cursor& c, scan_state& s, std::uint6
     s.count = 0;
     if (finish_set(s))
       return step::ok;
-    s.wanted_broken = s.wanted != nullptr;
+    s.wanted_broken = !s.wanted.empty();
     s.count = n;
     if (drop())
       return step::broken;

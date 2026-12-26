@@ -359,5 +359,21 @@
   "to": "      true || requires { Kind::usual; }, \"this kind",
   "test": "core_failure_refused_3",
   "why": "a kind without a usual code is thrown with none, and no word on what to do"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/utf16.hpp",
+  "from": "bad_ || point < least[bytes] ||",
+  "to": "bad_ || point + 1 < least[1] ||",
+  "test": "core_test",
+  "filter": "a UTF-8 text is read as UTF-16",
+  "why": "an overlong form is a character"
+ },
+ {
+  "file": "libraries/core/core/include/vtr/core/utf16.hpp",
+  "from": "  return from.bad() ? 0 : size;",
+  "to": "  return size;",
+  "test": "core_test",
+  "filter": "a UTF-8 text is read as UTF-16",
+  "why": "a malformed text has a size"
  }
 ]

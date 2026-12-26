@@ -219,12 +219,13 @@ task<result<void>> volume<D, CacheSectors>::sync() {
 template <io::block_device D, std::size_t CacheSectors>
 task<result<entry_info>> volume<D, CacheSectors>::stat(std::string_view path) {
   file dir;
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf, 0); !r)
+  entry_info entry;
+  wanted what{.named = &entry};
+  if (auto r = co_await locate(path, dir, what, entry); !r)
     co_return std::unexpected(r.error());
-  if (leaf.empty())
+  if (what.name.empty())
     co_return std::unexpected(error::invalid_argument); // the root has no entry
-  co_return co_await find(dir, leaf);
+  co_return entry;
 }
 
 template <io::block_device D, std::size_t CacheSectors>
@@ -233,24 +234,21 @@ task<result<file>> volume<D, CacheSectors>::open(std::string_view path, open_mod
     if (auto w = may_write(); !w)
       co_return std::unexpected(w.error());
   file dir, up;
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
+  entry_record entry;
+  wanted what{.up = &up};
+  auto there = co_await locate(path, dir, what, entry);
+  if (there && what.name.empty())
     co_return root();
-  auto e = co_await find(dir, leaf);
-  if (!e && e.error() == error::not_found && m.create) {
-    new_entry ne;
-    ne.attributes = attr::archive;
-    e = co_await create_entry(dir, &up, leaf, ne);
-    if (!e)
-      co_return std::unexpected(e.error());
-  } else if (!e) {
-    co_return std::unexpected(e.error());
-  } else if (m.create && m.exclusive) {
-    co_return std::unexpected(error::exists);
+  if (!there && there.error() == error::not_found && m.create && !what.name.empty()) {
+    new_entry fresh;
+    fresh.attributes = attr::archive;
+    there = co_await create_entry(dir, &up, what.name, fresh, entry);
+  } else if (there && m.create && m.exclusive) {
+    there = std::unexpected(error::exists);
   }
-  file f = to_file(*e);
+  if (!there)
+    co_return std::unexpected(there.error());
+  file f = to_file(entry);
   f.writable = f.writable && m.write;
   if (m.truncate && !f.is_dir() && f.size != 0)
     if (auto r = co_await truncate(f, 0); !r)
@@ -263,46 +261,40 @@ task<result<file>> volume<D, CacheSectors>::mkdir(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return std::unexpected(w.error());
   file dir, up;
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf, 0, &up); !r)
+  entry_record entry;
+  wanted what{.up = &up};
+  if (auto there = co_await locate(path, dir, what, entry); there)
+    co_return std::unexpected(error::exists);
+  else if (there.error() != error::not_found || what.name.empty()) // empty: no such directory
+    co_return std::unexpected(there.error());
+  new_entry fresh;
+  fresh.attributes = attr::directory;
+  fresh.new_directory = true;
+  if (auto r = co_await create_entry(dir, &up, what.name, fresh, entry); !r)
     co_return std::unexpected(r.error());
-  if (leaf.empty())
-    co_return std::unexpected(error::exists);
-  if (auto e = co_await find(dir, leaf); e)
-    co_return std::unexpected(error::exists);
-  else if (e.error() != error::not_found)
-    co_return std::unexpected(e.error());
-  new_entry ne;
-  ne.attributes = attr::directory;
-  ne.new_directory = true;
-  auto e = co_await create_entry(dir, &up, leaf, ne);
-  if (!e)
-    co_return std::unexpected(e.error());
-  co_return to_file(*e);
+  co_return to_file(entry);
 }
 
 template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::remove(std::string_view path) {
   if (auto w = may_write(); !w)
     co_return w;
-  file dir;
-  std::string_view leaf;
-  if (auto r = co_await walk_to_parent(path, dir, leaf, 0); !r)
-    co_return std::unexpected(r.error());
-  if (leaf.empty())
+  file f; // its directory, until it is found
+  entry_record entry;
+  wanted what;
+  if (auto r = co_await locate(path, f, what, entry); !r)
+    co_return r;
+  if (what.name.empty())
     co_return std::unexpected(error::invalid_argument);
-  auto e = co_await find(dir, leaf);
-  if (!e)
-    co_return std::unexpected(e.error());
-  file f = to_file(*e);
-  if (e->is_dir()) {
+  f = to_file(entry);
+  if (f.is_dir()) {
     auto empty = co_await dir_is_empty(f);
     if (!empty)
       co_return std::unexpected(empty.error());
     if (!*empty)
       co_return std::unexpected(error::not_empty);
   }
-  if (auto r = co_await delete_set(e->slots, e->slot_count); !r)
+  if (auto r = co_await delete_set(f.slots, f.slot_count); !r)
     co_return r;
   if (auto r = co_await sync(); !r)
     co_return r;
@@ -313,52 +305,45 @@ template <io::block_device D, std::size_t CacheSectors>
 task<result<void>> volume<D, CacheSectors>::rename(std::string_view from, std::string_view to) {
   if (auto w = may_write(); !w)
     co_return w;
-  file fdir;
-  std::string_view fleaf;
-  if (auto r = co_await walk_to_parent(from, fdir, fleaf, 0); !r)
-    co_return std::unexpected(r.error());
-  if (fleaf.empty())
+  file dir, up; // of the new name, in the end
+  entry_record old, made;
+  wanted what;
+  if (auto r = co_await locate(from, dir, what, old); !r)
+    co_return r;
+  if (what.name.empty())
     co_return std::unexpected(error::invalid_argument);
-  auto e = co_await find(fdir, fleaf);
-  if (!e)
-    co_return std::unexpected(e.error());
-  file tdir, up;
-  std::string_view tleaf;
   // A directory cannot move into itself or below it.
-  if (auto r = co_await walk_to_parent(to, tdir, tleaf, e->is_dir() ? e->first_cluster : 0, &up);
-      !r)
-    co_return std::unexpected(r.error());
-  if (tleaf.empty())
+  what = {.up = &up, .forbid = old.is_dir() ? old.first_cluster : 0};
+  auto there = co_await locate(to, dir, what, made);
+  if (there && what.name.empty())
     co_return std::unexpected(error::invalid_argument);
-  if (auto t = co_await find(tdir, tleaf); t) {
-    if (t->slots[0].lba != e->slots[0].lba || t->slots[0].offset != e->slots[0].offset)
-      co_return std::unexpected(error::exists);
-  } else if (t.error() != error::not_found) {
-    co_return std::unexpected(t.error());
-  }
-  new_entry ne;
-  ne.attributes = e->attributes;
-  ne.first_cluster = e->first_cluster;
-  ne.size = e->size;
-  ne.valid = e->valid;
-  ne.contiguous = e->contiguous;
-  ne.create_time = e->create_time;
-  ne.modify_time = e->modify_time;
-  ne.keep_times = true;
-  auto made = co_await create_entry(tdir, &up, tleaf, ne);
-  if (!made)
-    co_return std::unexpected(made.error());
-  second_set second{this, made->slots, made->slot_count};
-  co_return co_await drop_first(e->slots, e->slot_count, second);
+  if (there &&
+      (made.slots[0].lba != old.slots[0].lba || made.slots[0].offset != old.slots[0].offset))
+    co_return std::unexpected(error::exists);
+  if (!there && (there.error() != error::not_found || what.name.empty()))
+    co_return there;
+  new_entry moved;
+  moved.attributes = old.attributes;
+  moved.first_cluster = old.first_cluster;
+  moved.size = old.size;
+  moved.valid = old.valid;
+  moved.contiguous = old.contiguous;
+  moved.create_time = old.create_time;
+  moved.modify_time = old.modify_time;
+  moved.keep_times = true;
+  if (auto r = co_await create_entry(dir, &up, what.name, moved, made); !r)
+    co_return r;
+  second_set second{this, made.slots, made.slot_count};
+  co_return co_await drop_first(old.slots, old.slot_count, second);
 }
 
 template <io::block_device D, std::size_t CacheSectors>
-task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
+task<result<void>> volume<D, CacheSectors>::next(dir_cursor& c, entry_info& out) {
   if (c.dir.mount != mount_number_)
     co_return std::unexpected(error::invalid_argument);
   if (!c.dir.is_dir())
     co_return std::unexpected(error::not_dir);
-  scan_state s;
+  scan_state s(out);
   for (;;) {
     std::uint64_t m = 0;
     kind mk = kind::dir;
@@ -371,7 +356,8 @@ task<result<entry_info>> volume<D, CacheSectors>::next(dir_cursor& c) {
       co_return std::unexpected(error::corrupt);
     case step::ok:
       c.damaged += s.bad_sets;
-      co_return s.e;
+      out.name_size = name_of(s.buf, out.name);
+      co_return result<void>{};
     default:
       c.damaged += s.bad_sets;
       co_return std::unexpected(error::not_found);

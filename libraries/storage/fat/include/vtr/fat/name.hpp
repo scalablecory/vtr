@@ -12,9 +12,9 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <utility>
 #include <vtr/charconv/integer.hpp>
 #include <vtr/core/upcase.hpp>
+#include <vtr/core/utf16.hpp>
 
 namespace vtr::fat {
 
@@ -26,62 +26,6 @@ struct name16 {
   std::array<char16_t, max_name_units> units{};
   std::size_t size = 0;
   [[nodiscard]] std::u16string_view view() const noexcept { return {units.data(), size}; }
-};
-
-// The units of a UTF-8 text one after the other, without a buffer for them.
-class utf16_reader {
-public:
-  constexpr explicit utf16_reader(std::string_view text) noexcept : rest_(text) {}
-  // The next unit is in `out`. False at the end, and before a part that is malformed (overlong, a
-  // surrogate, past U+10FFFF, truncated), which bad() tells apart.
-  constexpr bool next(char16_t& out) noexcept {
-    if (low_ != 0) {
-      out = std::exchange(low_, u'\0');
-      return true;
-    }
-    if (rest_.empty() || bad_)
-      return false;
-    const auto lead = static_cast<unsigned char>(rest_[0]);
-    std::size_t bytes = 4;
-    std::uint32_t point = lead & 0x07;
-    if (lead < 0x80) {
-      point = lead;
-      bytes = 1;
-    } else if ((lead & 0xe0) == 0xc0) {
-      point = lead & 0x1f;
-      bytes = 2;
-    } else if ((lead & 0xf0) == 0xe0) {
-      point = lead & 0x0f;
-      bytes = 3;
-    } else if ((lead & 0xf8) != 0xf0) {
-      bad_ = true;
-      return false;
-    }
-    bad_ = bytes > rest_.size();
-    for (std::size_t k = 1; k < bytes && !bad_; ++k) {
-      const auto more = static_cast<unsigned char>(rest_[k]);
-      bad_ = (more & 0xc0) != 0x80;
-      point = (point << 6) | (more & 0x3f);
-    }
-    constexpr std::uint32_t least[5] = {0, 0, 0x80, 0x800, 0x10000};
-    if (bad_ || point < least[bytes] || point > 0x10ffff || (point >= 0xd800 && point <= 0xdfff)) {
-      bad_ = true;
-      return false;
-    }
-    rest_.remove_prefix(bytes);
-    out = static_cast<char16_t>(point);
-    if (point >= 0x10000) {
-      out = static_cast<char16_t>(0xd800 + ((point - 0x10000) >> 10));
-      low_ = static_cast<char16_t>(0xdc00 + (point & 0x3ff));
-    }
-    return true;
-  }
-  [[nodiscard]] constexpr bool bad() const noexcept { return bad_; }
-
-private:
-  std::string_view rest_;
-  char16_t low_ = 0; // the second unit of the character just read
-  bool bad_ = false;
 };
 
 // UTF-8 to UTF-16; false for malformed UTF-8 (utf16_reader) or more than max_name_units units.
@@ -97,12 +41,9 @@ constexpr bool to_utf16(std::string_view s, name16& out) noexcept {
 }
 
 // The units of a UTF-8 name, or 0 for one that no file can have: malformed, empty, too long.
-constexpr std::size_t utf16_size(std::string_view name) noexcept {
-  std::size_t size = 0;
-  utf16_reader from(name);
-  for (char16_t unit = 0; from.next(unit);)
-    ++size;
-  return from.bad() || size > max_name_units ? 0 : size;
+constexpr std::size_t name_size(std::string_view name) noexcept {
+  const std::size_t size = utf16_size(name);
+  return size > max_name_units ? 0 : size;
 }
 
 // UTF-16 to UTF-8 into `out`; the byte count, or 0 for a malformed name (an unpaired

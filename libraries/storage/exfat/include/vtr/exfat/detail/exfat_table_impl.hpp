@@ -569,6 +569,50 @@ auto volume<D, CacheSectors>::cluster_step(file& f, std::uint32_t index, std::ui
 }
 
 template <io::block_device D, std::size_t CacheSectors>
+task<result<std::uint64_t>> volume<D, CacheSectors>::free_bytes(std::span<std::byte> memory) {
+  if (dev_ == nullptr)
+    co_return std::unexpected(error::invalid_argument);
+  std::uint64_t free = 0;
+  for (std::uint64_t at = 0; at * 8 < l_.cluster_count;) { // the byte of the bitmap
+    std::uint32_t cluster = 0;
+    std::uint64_t miss = 0;
+    if (const step st = cluster_step(bm_, cluster_index(at), cluster, miss); st != step::ok) {
+      if (st != step::miss)
+        co_return std::unexpected(error::corrupt);
+      if (auto r = co_await load(miss, kind::alloc); !r)
+        co_return std::unexpected(r.error());
+      continue;
+    }
+    const std::uint64_t lba =
+        l_.cluster_sector(cluster) + ((at & (l_.cluster_bytes - 1)) >> l_.sector_shift);
+    const std::uint64_t bits = l_.cluster_count - at * 8;
+    const std::byte* from = nullptr;
+    std::uint64_t sectors = 1;
+    if (const std::uint32_t run = run_at(bm_, at, cluster, lba, memory, block::direction::read)) {
+      // The bitmap's last cluster can have sectors that say nothing.
+      sectors = std::min<std::uint64_t>(run, (bits + ss_ * 8 - 1) / (ss_ * 8));
+      const auto bytes = memory.first(static_cast<std::size_t>(sectors) * ss_);
+      stats_.sector_reads += sectors;
+      const bool filled = co_await block::transfer(*dev_, block::direction::read, lba,
+                                                   static_cast<std::uint32_t>(sectors), bytes);
+      if (!filled)
+        co_return std::unexpected(error::io);
+      from = bytes.data();
+    } else {
+      auto one = co_await sector(lba, kind::alloc, access::read);
+      if (!one)
+        co_return std::unexpected(one.error());
+      from = *one;
+    }
+    const std::uint64_t length = sectors * ss_;
+    free +=
+        detail::clear_bits({from, static_cast<std::size_t>(length)}, std::min(bits, length * 8));
+    at += length;
+  }
+  co_return free << l_.cluster_shift;
+}
+
+template <io::block_device D, std::size_t CacheSectors>
 task<result<std::uint32_t>> volume<D, CacheSectors>::chain_length(std::uint32_t first) {
   std::uint32_t n = 0;
   for (std::uint32_t c = first;;) {

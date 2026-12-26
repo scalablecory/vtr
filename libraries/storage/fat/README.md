@@ -227,7 +227,8 @@ on a directory of a few thousand slots.
   default, A to Z alone) or `all_letters`, by the table of `vtr/core/upcase.hpp`, which is
   exFAT's and Windows'. A letter that needs two UTF-16 units has one case there.
 - `free_bytes()` reads the whole FAT once a mount: on FAT32 of 32 GB with 32 KiB clusters
-  4 MB. With 64 KB of memory for it that is 64 requests, without memory 8,192 of a sector.
+  4 MB, about 0.2 s from a card that reads 20 MB/s. With 64 KB of memory for it that is 64
+  requests, without memory 8,192 of a sector, which takes most cards some seconds.
 - Short names are generated `BASIS~N` with N counting up until one is free (each try
   scans the directory, so creating many similar names in one directory is quadratic).
 - One request moves whole sectors in neighbouring clusters, up to the device's transfer

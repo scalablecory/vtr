@@ -8,7 +8,7 @@
 namespace vtr::exfat {
 
 template <class V, bool Fix>
-auto checker<V, Fix>::claim(const entry_info& set, std::uint64_t size, bool possible)
+auto checker<V, Fix>::claim(const entry_record& set, std::uint64_t size, bool possible)
     -> task<result<std::optional<std::uint32_t>>> {
   const std::uint32_t most = v.l_.cluster_count, first = set.first_cluster;
   std::uint64_t count = v.clusters_for(size);
@@ -49,7 +49,7 @@ auto checker<V, Fix>::claim(const entry_info& set, std::uint64_t size, bool poss
 }
 
 template <class V, bool Fix>
-task<result<void>> checker<V, Fix>::remove_set(const entry_info& set) {
+task<result<void>> checker<V, Fix>::remove_set(const entry_record& set) {
   if (acting()) {
     if (auto x = co_await erase(set.slots, set.slot_count); !x)
       co_return x;
@@ -72,7 +72,8 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
     dir.clusters = static_cast<std::uint32_t>(v.clusters_for(where.size));
   }
   dir_cursor c = v.list(dir);
-  typename V::scan_state state;
+  entry_record set; // the last one found
+  typename V::scan_state state(set);
   state.stop_on_broken = acting() || mending();
   state.in_root = where.root;
   for (;;) {
@@ -96,12 +97,10 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
     if (st != step::ok)
       break;
     if (mending()) { // this set is settled; no deeper than the pass before went
-      if (state.e.is_dir())
-        stack[top++] = {state.e.first_cluster, state.e.size, state.e.contiguous, false};
+      if (set.is_dir())
+        stack[top++] = {set.first_cluster, set.size, set.contiguous, false};
       continue;
     }
-    const entry_info set = state.e;
-    const name16 units = state.units;
     bool change = false, gone = false; // the set is to be rewritten; to be deleted
     bool possible = set.valid <= set.size;
     std::uint64_t size = set.size, valid = set.valid;
@@ -136,12 +135,12 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
       }
       if (size == 0) {
         if (acting() && change)
-          if (auto x = co_await rewrite(set, units, size, valid); !x)
+          if (auto x = co_await rewrite(set, size, valid); !x)
             co_return x;
         continue;
       }
     }
-    if (!gone && !looking() && second_name(set, where)) {
+    if (!gone && !looking() && second_name(state, where)) {
       ++r.cross_links;
       gone = true;
     }
@@ -168,7 +167,7 @@ task<result<void>> checker<V, Fix>::scan(const frame& where,
       change = true;
     }
     if (acting() && change)
-      if (auto x = co_await rewrite(set, units, size, valid); !x)
+      if (auto x = co_await rewrite(set, size, valid); !x)
         co_return x;
     if (!set.is_dir())
       continue;

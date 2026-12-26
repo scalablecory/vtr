@@ -572,30 +572,30 @@ GCC 14 in this repository's debug build:
                          bytes of     requests
                          frames   reads writes flushes
 nothing                     240       0      0       0
-format a card of 8 MiB     3456       2     34       2
-mount                      5648      17      1       1
+format a card of 8 MiB     3456       2     46       2
+mount                      4176      28      1       1
 unmount                    1440       0      1       1
-make a directory          21680       1      2       0
-open a new file in it     20528       1      0       0
-the first record, sync     4400       1      3       3
+make a directory           5872       2      2       0
+open a new file in it      4944       2      0       0
+the first record, sync     4112       1      3       3
 one more, sync             3440       2      2       2
-write 64 KiB, sync         4400       1      3       3
+write 64 KiB, sync         4112       1      3       3
 read 64 KiB                1472       1      0       0
-the next name in a list    5536       0      0       0
-rename the file           21392       1      2       2
-repair, nothing torn      10800      27      0       0
-repair, the file torn     11696      27      1       1
-remove the file           12944       1      1       1
-the volume: 1560 bytes, 4096 for its sectors, 8192 for its letters
+the next name in a list    2320       1      0       0
+rename the file            5200       2      2       2
+repair, nothing torn       6960      27      0       0
+repair, the file torn      7728      27      1       1
+remove the file            3312       2      1       1
+the volume: 744 bytes, 4096 for its sectors, 8192 for its letters
 ```
 
 - **Where is it allocating?** Only for coroutine frames, from the default pool, which keeps
   them for the next call. You cannot name another place for them. The first line of the
   table is what the measurement itself takes.
-- **How large are the frames?** Up to 22 KB, when a file gets a name. An optimizing Clang
-  20 needs [as much](examples/exfat_cost.clang.out). With the 12 KB for `sectors` and
-  `letters`, that is about 34 KB, and the map for a repair comes on top: on a board with
-  64 KB, look at that one first. Reading and writing an open file take 1 to 5 KB.
+- **How large are the frames?** Up to 6 KB, when a directory is made. An optimizing Clang
+  20 needs [no more](examples/exfat_cost.clang.out). A repair takes 8 and 10 KB. With the
+  12 KB for `sectors` and `letters` that is about 22 KB, and the map for a repair comes on
+  top: on a board with 64 KB, look at that one first.
 - **What does a record cost the card?** Two or three writes and as many flushes, when it is
   synced. A card wears with each write, so sync many small records together, and accept
   that the last ones can be lost.
@@ -700,8 +700,8 @@ Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-
 
 It reads and writes cards of any size that exFAT allows, and keeps what was synced through
 a power cut, if you follow the advice on records above. A drive says the usual things of
-settings and logs in a line. What it lacks is a volume that is as easy to use, a recording
-that finds its own end, and frames that fit a small controller.
+settings and logs in a line. What it lacks is a volume that is as easy to use, and a
+recording that finds its own end.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
@@ -726,5 +726,3 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   that runs for days has to set it again. Wanted: `exfat::volume volume(card, clock);`.
 - "coroutine frames come from the default pool" breaks 3: you cannot give them a place of
   your own. Wanted: `co_await volume.open(std::allocator_arg, frames, path)`.
-- "An operation takes up to 22 KB of coroutine frames" breaks 4: a controller with 32 KB of
-  memory cannot open a file. Wanted: 8 KB at most.

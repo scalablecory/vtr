@@ -5,6 +5,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 ## Unreleased
 
 - New: `vtr/core/upcase.hpp`, `upcase` for the names of files, which `fat` and `exfat` compare.
+- New: `vtr/core/utf16.hpp`, `utf16_reader` and `utf16_size`: a UTF-8 text read as UTF-16.
+
+Usage guide unchanged: the two are for file systems, whose guides show names in use.
+
 - `list_errors<error>("png", {{error::not_png, "not a PNG file"}, ...})` makes the
   `error_list` without a count, and a code of the enum that it leaves out does not compile
   where one is thrown; the message names it. `intrusive_list::insert(at, element)` puts

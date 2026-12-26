@@ -12,16 +12,15 @@
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
 // rounded up to the alignment and the cluster heap at a cluster multiple after it.
 //
-// The up-case table this writes changes ASCII and Latin-1 letters only (a-z, U+00E0 to
-// U+00FE but U+00F7, and U+00FF to U+0178): names on a volume it made compare
-// case-insensitively for those. A volume made by mkfs.exfat carries the full recommended
-// table, which mount reads.
+// The up-case table is the one that the specification recommends, and other systems write: names
+// in any alphabet compare without regard to case.
 #pragma once
 
 #include <bit>
 #include <cstring>
-#include <iterator>
 #include <span>
+#include <utility>
+#include <vtr/core/upcase.hpp>
 #include <vtr/exfat/exfat.hpp>
 
 namespace vtr::exfat {
@@ -35,31 +34,36 @@ struct format_options {
 
 namespace detail {
 
-// The compressed up-case table (7.2.5) a format writes, as 16-bit values.
-inline constexpr std::uint16_t format_upcase[] = {
-    // 0x0000 to 0x0060: themselves
-    0xffff, 0x0061,
-    // a to z
-    'A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J', 'K', 'L', 'M', 'N', 'O', 'P', 'Q', 'R', 'S',
-    'T', 'U', 'V', 'W', 'X', 'Y', 'Z',
-    // 0x007B to 0x00DF: themselves
-    0xffff, 0x00e0 - 0x007b,
-    // 0x00E0 to 0x00FF
-    0x00c0, 0x00c1, 0x00c2, 0x00c3, 0x00c4, 0x00c5, 0x00c6, 0x00c7, 0x00c8, 0x00c9, 0x00ca, 0x00cb,
-    0x00cc, 0x00cd, 0x00ce, 0x00cf, 0x00d0, 0x00d1, 0x00d2, 0x00d3, 0x00d4, 0x00d5, 0x00d6, 0x00f7,
-    0x00d8, 0x00d9, 0x00da, 0x00db, 0x00dc, 0x00dd, 0x00de, 0x0178,
-    // 0x0100 to 0xFFFF: themselves
-    0xffff, 0xff00};
-inline constexpr std::uint32_t format_upcase_bytes = sizeof format_upcase;
+// The recommended up-case table, compressed (7.2.5.1): its size, and its checksum as the
+// specification gives it.
+inline constexpr std::uint32_t format_upcase_bytes = 5836, format_upcase_checksum = 0xe619d30d;
 
-constexpr std::uint32_t format_upcase_checksum() noexcept {
-  std::uint32_t s = 0;
-  for (std::uint16_t v : format_upcase) {
-    s = sum32(s, static_cast<std::uint8_t>(v & 0xff));
-    s = sum32(s, static_cast<std::uint8_t>(v >> 8));
+// That table's 16-bit values one after the other: the capital of each unit, but for the four
+// stretches of units that have none, which are 0xFFFF and their length.
+class upcase_writer {
+public:
+  constexpr std::uint16_t next() noexcept {
+    if (skipped_ != 0) {
+      unit_ += skipped_;
+      return std::exchange(skipped_, std::uint16_t{0});
+    }
+    for (const stretch& alone : {stretch{0x0587, 6134}, stretch{0x2185, 843}, stretch{0x24ea, 1862},
+                                 stretch{0x2d26, 53787}})
+      if (unit_ == alone.from) {
+        skipped_ = alone.length;
+        return 0xffff;
+      }
+    return upcase(static_cast<char16_t>(unit_++));
   }
-  return s;
-}
+
+private:
+  struct stretch {
+    std::uint32_t from;
+    std::uint16_t length;
+  };
+  std::uint32_t unit_ = 0;    // the next one
+  std::uint16_t skipped_ = 0; // the length of the stretch it begins, still to be given
+};
 
 // The layout for a device and options, or not ok.
 constexpr result<layout> plan(std::uint32_t bps, std::uint64_t total,
@@ -111,8 +115,9 @@ constexpr result<layout> plan(std::uint32_t bps, std::uint64_t total,
   return l;
 }
 
+// `noinline`, here and below: format() awaits it at many places (see volume::sector()).
 template <class D>
-task<result<void>> put(D& dev, std::uint64_t lba, std::span<std::byte> s) {
+[[gnu::noinline]] task<result<void>> put(D& dev, std::uint64_t lba, std::span<std::byte> s) {
   vtr::lease w = vtr::lease::borrow(s);
   w.commit(static_cast<std::uint32_t>(s.size()));
   auto r = co_await dev.write_blocks(lba, std::move(w));
@@ -152,8 +157,8 @@ task<result<void>> retire(D& dev, std::span<std::byte> one) {
 // Writes `count` zero sectors from `lba`, as many a request as the scratch and the
 // device allow.
 template <class D>
-task<result<void>> zero(D& dev, std::span<std::byte> scratch, std::uint64_t lba,
-                        std::uint64_t count, std::uint32_t bps) {
+[[gnu::noinline]] task<result<void>> zero(D& dev, std::span<std::byte> scratch, std::uint64_t lba,
+                                          std::uint64_t count, std::uint32_t bps) {
   const io::block_geometry g = dev.geometry();
   std::uint64_t per = scratch.size() / bps;
   if (per > g.max_transfer_blocks)
@@ -240,16 +245,21 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     if (auto r = co_await detail::put(dev, lba, one); !r)
       co_return std::unexpected(r.error());
   }
-  // The up-case table (it fits one sector).
+  // The up-case table.
   if (auto r = co_await detail::zero(dev, scratch, l.cluster_sector(up_first),
                                      std::uint64_t{up_clusters} * l.sectors_per_cluster, bps);
       !r)
     co_return std::unexpected(r.error());
-  std::memset(s, 0, bps);
-  for (std::size_t i = 0; i < std::size(detail::format_upcase); ++i)
-    store_le16(s + 2 * i, detail::format_upcase[i]);
-  if (auto r = co_await detail::put(dev, l.cluster_sector(up_first), one); !r)
-    co_return std::unexpected(r.error());
+  detail::upcase_writer letters;
+  for (std::uint32_t at = 0; at < detail::format_upcase_bytes; at += bps) {
+    std::memset(s, 0, bps);
+    for (std::uint32_t i = 0; i < bps && at + i < detail::format_upcase_bytes; i += 2)
+      store_le16(s + i, letters.next());
+    if (auto r =
+            co_await detail::put(dev, l.cluster_sector(up_first) + (at >> l.sector_shift), one);
+        !r)
+      co_return std::unexpected(r.error());
+  }
   // The root directory: label, bitmap and up-case entries.
   if (auto r =
           co_await detail::zero(dev, scratch, l.cluster_sector(root), l.sectors_per_cluster, bps);
@@ -264,7 +274,7 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
   store_le32(s + 32 + 20, 2);
   store_le64(s + 32 + 24, bitmap_bytes);
   s[64] = std::byte{entry_type::upcase};
-  store_le32(s + 64 + 4, detail::format_upcase_checksum());
+  store_le32(s + 64 + 4, detail::format_upcase_checksum);
   store_le32(s + 64 + 20, up_first);
   store_le64(s + 64 + 24, detail::format_upcase_bytes);
   if (auto r = co_await detail::put(dev, l.cluster_sector(root), one); !r)
