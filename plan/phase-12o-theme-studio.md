@@ -160,10 +160,19 @@ Claude's reading:
     3840 by 2000, in three columns at most, with the title on the edges of the work
     (`theme_studio_steady_test`). Claude's reading: nothing that is pressed moves the rest,
     the whole snippet is in the first window at 1920 by 950, and "Copy" at 1280 by 800.
-  - [ ] Neighbor, Triad and Split each bring a second and a third color, and a fresh visit
-    opens with both. Claude's reading: Opposite has no third; a third of the person's own
-    stays whatever is chosen; the x takes it away and "Add a third color" brings it back;
-    a link saved without one opens with two colors.
+  - [x] `vtr::theme` has a third color for a recipe that asks, `.third()` for the
+    harmony's other partner or `.third(color)`, with the roles that `second` has, told
+    apart from the others and checked (`theme_third_test`; decision 0239, item 30). A
+    theme that does not ask is as before, to the bit.
+  - [x] The studio's module: Neighbor, Triad and Split bring both of their colors, and a
+    visit without a link opens with three; a link, a snippet and a pasted snippet have the
+    third (`studio_core_test`, `studio_paste_test`, `studio_compiled_*_test`). Links from
+    before open with two colors. Claude's reading: a third color can be taken away, given
+    by hand, and moved, as the second can.
+  - [ ] The page shows it: the forms, the row of colors and the two dots of each harmony
+    (`examples/theme-studio/page/`). Claude's reading: Opposite has no third; a third of the
+    person's own stays whatever is chosen; the x takes it away, and "Add a third color" or
+    the choice pressed again brings it back.
   - [ ] Seen by a fresh reader and left as it is:
     - [ ] a wrong color code gets a red edge and no words;
     - [ ] at the ends of lightness the knob covers a part of the colors above the field;

@@ -23,10 +23,12 @@ inline constexpr theme::role series{"series"};
 inline constexpr int fewest_series = 2, most_series = 8;
 
 struct design {
-  theme::recipe look = theme::from(first_seed); // never with additions: `built` makes the one
-  int charted = 0;                              // members of `series`; 0 for no such set
-  bool pinned = false;                          // the snippet has the fingerprint of the seeds
-  bool unrounded = false;                       // the style sheet has the colors in oklch()
+  // Never with additions: `built` makes the one. Nor with a third color to be found where the
+  // harmony has none, nor with anything of the third's roles while there is no third.
+  theme::recipe look = theme::from(first_seed);
+  int charted = 0;        // members of `series`; 0 for no such set
+  bool pinned = false;    // the snippet has the fingerprint of the seeds
+  bool unrounded = false; // the style sheet has the colors in oklch()
   // Of a theme with colors beyond sRGB, what its sheet does (theme::css_options): not without
   // the pixel, unless the person says so, and not Rec. 2020 on HDR screens, unless they do.
   bool no_pixel = false;
@@ -38,8 +40,31 @@ struct design {
   [[nodiscard]] theme::recipe built(int shown = 0) const noexcept;
 };
 
+// What the studio opens with, when no link says something else: all colors that the usual harmony
+// finds. A link says so itself, and one without a third color opens without.
+[[nodiscard]] design opening() noexcept;
+
+// Whether a role is one that only a theme with a third color has.
+[[nodiscard]] bool is_of_third(const theme::role& who) noexcept;
+// Whether a third color can be found: a harmony of two partners, or a second color of one's own.
+[[nodiscard]] bool can_find_third(const design& in) noexcept;
+
+// Takes the colors that the harmony finds, all of them: a second, and a third where it has two
+// partners. A third that the person gave stays.
+void set_harmony(design& in, theme::harmony which) noexcept;
+// Makes the second color that was found one of its own, at its place. A third that was found stays
+// at its place too: found again beside a given one, it would be another.
+void keep_second(design& in) noexcept;
+// A third color, found from the others. False when there is none to find; the design stays.
+bool find_third(design& in) noexcept;
+// One of the person's own.
+void set_third(design& in, const theme::given_color& color) noexcept;
+// No third color, nor what was given to its roles. False when there was none.
+bool drop_third(design& in) noexcept;
+
 // Gives a role a color. In one form it takes the place of what was given there; in both, of
-// everything given for the role. False when a recipe holds no more.
+// everything given for the role. False when a recipe holds no more, and for a role of the third
+// color when there is none.
 bool give(design& to, where in, const theme::role& who, const theme::given_color& color) noexcept;
 // Takes a given color back, so that the role follows the others again. One that was given for
 // both forms stays in the other. False when there is none.

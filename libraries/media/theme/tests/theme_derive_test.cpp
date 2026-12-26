@@ -80,9 +80,9 @@ TEST_CASE("the partner lies where the harmony says, unless that is the red of da
   CHECK(std::fabs(off(theme::harmony::complement) - 180) < 4);
   CHECK_EQ(theme::degrees_of(theme::harmony::triad), 120.0);
   // A third of the way round from this blue is a red: it is kept 32 degrees from danger's.
-  const hex third =
+  const hex kept =
       color(theme::derive(theme::from(seed).partner(theme::harmony::triad), light), partner);
-  const double red = std::fabs(theme::tone_of(third)[2] - 26);
+  const double red = std::fabs(theme::tone_of(kept)[2] - 26);
   CHECK(std::fmin(red, 360 - red) > 29);
 }
 

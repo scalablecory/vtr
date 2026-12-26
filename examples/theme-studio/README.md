@@ -132,9 +132,9 @@ sees it has P3.
 
 ## Tests
 
-- `studio_core_test` (21 cases): links read back and refused, colors given and taken back,
-  the notes, their ways out and pictures; the same of wide colors, and what each kind of
-  screen shows of them.
+- `studio_core_test` (26 cases): links read back and refused, colors given and taken back,
+  which harmony brings a third color and what goes with it, the notes, their ways out and
+  pictures; the same of wide colors, and what each kind of screen shows of them.
 - `studio_field_test` (20 cases): over each gamut, a bound on the difference of
   neighboring columns in every row, through the eyes of the color blind too; how strong
   the field is at each hue; that a color comes back from the knob to the bit, that the
@@ -143,7 +143,7 @@ sees it has P3.
 - `studio_snippet_test` (3 cases): `tests/snippets.txt` has the snippets of the designs in
   `tests/recipes.hpp`, among them each kind of line and what each kind of mend writes,
   with the number of reasons for which the page says that one does not compile.
-- `studio_paste_test` (10 cases): each of those snippets read back, in other layouts too;
+- `studio_paste_test` (11 cases): each of those snippets read back, in other layouts too;
   each kind of refusal with its line; one cut off at every byte; the texts that are a
   color, and texts that are none.
 - `studio_compiled_1_test` to `studio_compiled_6_test`: each of those without a fault,

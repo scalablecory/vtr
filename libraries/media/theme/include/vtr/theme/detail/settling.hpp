@@ -121,6 +121,7 @@ private:
   constexpr bool is_given(const recipe& from, int which) const noexcept {
     const role& who = colors.who[which];
     return who == roles::brand || (who == roles::partner && from.has_second) ||
+           (who == roles::other_partner && from.third_from == third_color::given) ||
            from.replacement_of(who, colors.shown) != nullptr;
   }
   // Moves a color away from another by the last digit of its lightness.
