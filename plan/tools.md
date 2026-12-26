@@ -2470,6 +2470,10 @@ Done:
   sink-drop lines counted apart; and `tools/qemu/bisect.py TEST GOOD BAD` over a
   registered QEMU test (a bisect of `hello_web_qemu` was run by hand). (12g j display,
   2026-12-26.)
+- [ ] **J28.** An event-log lookup that names which outputs (console, `/log`, display)
+  show a given record kind, and how many console lines a request makes; with a
+  display-only record kind in `vtr/log`, so a mark meant for the panel never needs a
+  console filter. (12g j observe, 2026-12-26.)
 
 ## K. README image and screenshots
 
