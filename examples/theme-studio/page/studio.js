@@ -24,7 +24,7 @@ const gamutNames = ["sRGB", "P3"];
 const usualHarmony = 2, ownHarmony = 4;
 const harmonyWords = [
   "A close neighbor on the color circle: calm.",
-  "A third of the circle away: one of a triad\u2019s two partners.",
+  "A third of the circle away, as in a triad.",
   "Next to the opposite: strong, and does not fight.",
   "Straight across the circle: the strongest pair.",
   "A second color of your own.",
@@ -53,7 +53,10 @@ let frame = 0;     // the animation frame that will draw, or 0
 const done = [], undone = []; // links: the designs up to this one, and those that were undone
 
 const wantsDark = matchMedia("(prefers-color-scheme: dark)");
-const oneColumn = matchMedia("(max-width: 1080px)"); // as studio.css has it
+// As studio.css has them: in one column, and with room for all that wears the theme at once.
+const oneColumn = matchMedia("(max-width: 1080px)");
+const allViews = matchMedia("(min-width: 2200px) and (min-height: 1060px)");
+const isShown = (name) => allViews.matches || view === name;
 // Whether the screen says that it has Display P3, or Rec. 2020, and this browser can draw in it.
 // A window moves between screens, so the answer changes.
 const p3Screen = matchMedia("(color-gamut: p3)"), rec2020Screen = matchMedia("(color-gamut: rec2020)");
@@ -152,8 +155,8 @@ function drawUndo() {
 }
 
 function notice(text) {
+  $("notice-box").hidden = text === "";
   $("notice").textContent = text;
-  $("notice").hidden = text === "";
 }
 
 // Takes the design of the address. False when it has none that the module takes.
@@ -363,17 +366,27 @@ function drawChips(given) {
   });
 }
 
-// Beside the previews the snippet ends where the window does, with six lines at least, for which
-// the field gives up some of its height. What stands above them is as high as the letters of
+// Beside the previews the window is used to its end, by the field and by the box of the snippet,
+// under which the verdict is still in sight. In a low window the box keeps six lines, for which
+// the field gives up some of its height. What stands around them is as high as the letters of
 // this system make it, so it is measured.
 function fit() {
   if (oneColumn.matches) return $("studio").removeAttribute("style");
-  const field = $("canvas").offsetHeight;
-  const above = $("output").getBoundingClientRect().top + scrollY - field, room = innerHeight - 1 - above;
+  const box = (at) => at.getBoundingClientRect();
   const between = (least, value, most) => Math.min(most, Math.max(least, value));
-  const canvas = between(72, room - 122, 126);
+  const [picker, code, output] = [".picker", ".code", ".output"].map((each) => document.querySelector(each));
+  const field = $("canvas").offsetHeight, most = Math.round($("canvas").offsetWidth * 0.55);
+  const line = parseFloat(getComputedStyle(output).lineHeight);
+  const under = $("notes-title").offsetHeight + 10; // the verdict, and air below it
+  // From here to the end of the window, without the field when the box is below it.
+  const beside = box(code).left > box(picker).right;
+  const least = code.offsetHeight - output.offsetHeight + 6 * line + 2, longest = least + (beside ? 10 : 20) * line;
+  const room = innerHeight - under - (box(code).top + scrollY) + (beside ? 0 : field);
+  const free = beside ? innerHeight - 10 - (box(picker).bottom + scrollY - field) : room - least;
+  // Both get larger together: the first 126 pixels are the field's, then each has a half.
+  const canvas = beside || free < 126 ? between(72, free, most) : between(126, 126 + (free - 126) / 2, most);
   $("studio").style.setProperty("--canvas-high", `${canvas}px`);
-  $("studio").style.setProperty("--output-high", `${between(122, room - canvas, 400)}px`);
+  $("studio").style.setProperty("--code-high", `${between(least, beside ? room : room - canvas, longest)}px`);
 }
 
 // In one column the row of a part goes with the field, which stays in sight while the part is
@@ -437,7 +450,7 @@ function drawRecipe() {
 // ---- the previews
 
 function partsOf(form) {
-  return [...forms[form].querySelectorAll(`.view[data-view=${view}] .part, .level`)];
+  return [...forms[form].querySelectorAll(".view:not([hidden]) .part, .level")];
 }
 // The part that shows a role: one that is about it first.
 const partFor = (form, role) => partsOf(form).find((each) => each.dataset.roles.split(" ")[0] === role)
@@ -476,8 +489,8 @@ const seenBy = () => (lentEyes || eyes ? `, ${$("eyes").selectedOptions[0].text.
 function drawPreviews() {
   forms.forEach((form, i) => {
     form.style.cssText = module.ask("style", "", i);
-    form.querySelector(".top small").textContent = seenBy();
-    for (const each of form.querySelectorAll(".view")) each.hidden = each.dataset.view !== view;
+    form.querySelector(".head small").textContent = seenBy();
+    for (const each of form.querySelectorAll(".view")) each.hidden = !isShown(each.dataset.view);
   });
   document.querySelectorAll(".chosen").forEach((each) => {
     each.classList.remove("chosen");
@@ -491,15 +504,19 @@ function drawPreviews() {
     }
   }
   const charted = module.call("charted");
-  const lines = charted || members;
-  if ($("shown").dataset.lines !== String(lines)) {
-    $("shown").dataset.lines = lines;
-    drawCharts($("shown"), lines);
+  const lines = charted || members, wide = allViews.matches ? 640 : 400;
+  if ($("shown").dataset.lines !== `${lines} ${wide}`) {
+    $("shown").dataset.lines = `${lines} ${wide}`;
+    drawCharts($("shown"), lines, wide);
   }
   $("members").value = lines;
   $("chart-in").textContent = charted ? "Take them out of the theme" : "Add them to the theme";
-  $("series").hidden = view !== "chart";
+  $("series").classList.toggle("away", !isShown("chart"));
   for (const each of $("views").children) select(each, each.dataset.view === view);
+  $("views").hidden = allViews.matches;
+  // Without its tabs it is no panel of one.
+  if (allViews.matches) for (const each of ["role", "aria-labelledby"]) $("shown").removeAttribute(each);
+  else $("shown").setAttribute("role", "tabpanel");
 }
 function select(tab, selected) {
   tab.setAttribute("aria-selected", selected);
@@ -530,6 +547,7 @@ function drawNotes() {
     : remarks ? `${things(remarks)} to look at`
     : groups.length ? `Nothing to mend, and ${things(groups.length).toLowerCase()} to know`
     : "Everything here can be read and told apart";
+  $("verdict").dataset.weight = faults ? 2 : remarks ? 1 : 0;
   rebuild($("notes"), JSON.stringify([groups]), () => groups.map((group, i) => {
     const more = group.more ? ` And ${group.more} more like it.` : "";
     const mark = make("span", { class: `mark w${group.weight}`, "aria-hidden": "true" }, group.weight === 0 ? "i" : "!");
@@ -543,7 +561,7 @@ function drawNotes() {
 // The marks stand at their parts. Their places change with the view and the page's width, not
 // with a color.
 function placeMarks(anew = false) {
-  const key = JSON.stringify([view, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
+  const key = JSON.stringify([view, allViews.matches, groups.map(({ form, first, second, weight, says }) => [form, first, second, weight, says])]);
   if (!anew && $("shown").dataset.marks === key) return;
   $("shown").dataset.marks = key;
   $("shown").querySelectorAll(".mark").forEach((each) => each.remove());
@@ -591,7 +609,7 @@ function openNote(group, from) {
   const preview = (colors) => after.replaceChildren(make("figcaption", {}, "After" + seenBy()), sample(drawn, colors));
   preview(ways[0].slice(2));
   const buttons = ways.map(([text, color, ...colors], i) => {
-    const button = make("button", { type: "button", class: i === 0 ? "main" : "quiet" }, text);
+    const button = make("button", { type: "button", class: i === 0 ? "go" : "quiet" }, text);
     button.onpointerenter = button.onfocus = () => preview(colors);
     if (color) button.append(make("span", { class: "to" }, color)), button.prepend(patch(color));
     button.onclick = () => {
@@ -635,13 +653,12 @@ function sheet() {
 
 function drawOutput() {
   for (const each of $("outputs").children) select(each, each.dataset.output === output);
-  $("pin-row").hidden = output !== "cpp";
+  document.querySelectorAll(".pins > div").forEach((each, i) => each.classList.toggle("away", (output === "css") !== (i === 1)));
   $("pin").checked = module.call("pinned") === 1;
-  $("oklch-row").hidden = output !== "css";
   $("oklch").checked = module.call("unrounded") === 1;
-  $("pixel-row").hidden = output !== "css" || module.call("widest") < 1;
+  $("pixel-row").hidden = module.call("widest") < 1;
   $("pixel").checked = module.call("pixel") === 1;
-  $("hdr-row").hidden = output !== "css" || module.call("widest") < 2;
+  $("hdr-row").hidden = module.call("widest") < 2;
   $("hdr").checked = module.call("on_hdr") === 1;
   const place = $("output");
   const text = output === "cpp" ? module.ask("snippet", "", 1) : sheet();
@@ -737,7 +754,7 @@ function takePaste() {
 
 function draw() {
   frame = 0;
-  module.call("refresh", view === "chart" ? members : 0);
+  module.call("refresh", isShown("chart") ? members : 0);
   takeScreens();
   takeEyes();
   const dark = pageForm();
@@ -865,6 +882,11 @@ function listen() {
     at.focus({ preventScroll: true });
   };
   oneColumn.addEventListener("change", placeRow);
+  allViews.addEventListener("change", later);
+  $("notice-close").onclick = () => {
+    notice("");
+    $("knob").focus({ preventScroll: true });
+  };
   $("harmony").onchange = () => change(() => {
     const which = Number(chosenIn("harmony"));
     if (which !== ownHarmony) return module.call("set_harmony", which);
@@ -1010,6 +1032,9 @@ takeScreen();
 placeRow();
 listen();
 const linked = readAddress();
+// The website has its own color here, so that the way to the studio changes none.
+if (location.hash === "" && document.documentElement.dataset.first)
+  module.tell("read_link", document.documentElement.dataset.first);
 $("stopped").hidden = true;
 $("studio").hidden = false;
 draw();

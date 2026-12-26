@@ -76,8 +76,7 @@ const trips = [
   ["On foot", 20, 21, 24, 26, 27, 28, 25, 24, 27, 26, 23, 21],
   ["Taxi", 14, 13, 13, 12, 12, 13, 16, 17, 14, 13, 14, 18],
 ];
-const wide = 400, high = 214, left = 26, right = 392, top = 10, bottom = 188, most = 80;
-const x = (month) => left + (right - left) * month / (months.length - 1);
+const high = 214, left = 26, top = 10, bottom = 188, most = 80;
 const y = (value) => bottom - (bottom - top) * value / most;
 
 function drawn(kind, settings, ...children) {
@@ -94,9 +93,12 @@ const chart = () => [
     block("chart")),
 ];
 
-// Draws `members` lines in every chart. The legend has the values of the month under the
-// pointer, or that the arrow keys chose, so that no value is read off a color.
-export function drawCharts(root, members) {
+// Draws `members` lines in every chart, which is `wide` for a height of 214. The legend has the
+// values of the month under the pointer, or that the arrow keys chose, so that no value is read
+// off a color.
+export function drawCharts(root, members, wide) {
+  const right = wide - 8;
+  const x = (month) => left + (right - left) * month / (months.length - 1);
   for (const place of root.querySelectorAll(".chart")) {
     const shown = trips.slice(0, members);
     const grid = [0, 20, 40, 60, 80].flatMap((value) => [
@@ -123,6 +125,8 @@ export function drawCharts(root, members) {
       // The number is the one by which a note names the color.
       return make("li", {}, make("small", {}, String(i + 1)), patch, name, values[i]);
     }));
+    // The other lines have their room, so that nothing moves when they come.
+    legend.append(...trips.slice(members).map(([name]) => make("li", { class: "away" }, name)));
     const when = make("p", { class: "faint" });
     const plot = drawn("svg", { class: "plot", viewBox: `0 0 ${wide} ${high}`, role: "slider", tabindex: "0",
       "aria-label": "Month", "aria-valuemin": "1", "aria-valuemax": String(months.length) },
@@ -164,7 +168,7 @@ export function makePreviews(place, words) {
   const forms = [0, 1].map((dark) => {
     const level = (role) => make("button", { type: "button", class: "level", "data-roles": role, "aria-pressed": false }, words.get(role));
     const out = make("section", { class: "shown", "data-form": dark, "data-surface": "ground", "aria-label": dark ? "Dark" : "Light" },
-      make("div", { class: "top" }, make("b", {}, dark ? "Dark" : "Light", make("small")), level("ground"), level("surface"), level("raised")));
+      make("div", { class: "head" }, make("b", {}, dark ? "Dark" : "Light", make("small")), level("ground"), level("surface"), level("raised")));
     for (const [name, build] of Object.entries(views)) {
       const view = make("div", { class: "view", "data-view": name });
       view.append(...build());
