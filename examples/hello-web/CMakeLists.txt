@@ -549,8 +549,9 @@ if(VTR_BUILD_TESTS AND TARGET hello_web)
   # display's sink.
   set(hello_log --require "vtr::log::console_sink<" --require "host_events<")
   if(VTR_FREESTANDING)
-    # The images draw lines with the clock's quality mark (decision 0108 A4).
-    list(APPEND hello_log --require "vtr::text_grid::marked_log_sink::write")
+    # The images draw the log on the zoned display (web::zoned_display, hello.cpp's
+    # display_look), whose times carry the clock's quality mark (decision 0108 A4).
+    list(APPEND hello_log --require "vtr::canvas::zoned_sink::write")
   endif()
   add_test(NAME hello_web_footprint_event_log COMMAND ${Python3_EXECUTABLE}
     ${VTR_ROOT}/tools/footprint/footprint.py check $<TARGET_FILE:hello_web> ${hello_log})

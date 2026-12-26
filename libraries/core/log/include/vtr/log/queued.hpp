@@ -41,7 +41,8 @@ namespace vtr::log {
 // How long the sink waits after a send threw before it sends the next record.
 inline constexpr time::duration queued_failure_pause = time::milliseconds(100);
 
-// The notice of the records a queued sink dropped (the header comment).
+// The notice of the records a queued sink dropped (the header comment);
+// examples/hello-web/tests/serial_stall_qemu_test.py matches it: change both.
 inline constexpr const site& queued_drop_site =
     site_of<level::warning, cat::log, "dropped {records} records: this sink fell behind">;
 
