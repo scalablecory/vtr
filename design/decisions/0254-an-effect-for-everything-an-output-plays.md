@@ -352,7 +352,10 @@ installation says which it is.
   | 3 | strength, 0.0 to 1.0 | `VT_R8` | 1.0 |
   | 4 and up | the knobs, in the order of the struct | `VT_R8`, and `VT_BOOL` for a switch | the struct's |
 
-  - So **knobs are only added at the end**, which the header says.
+  - So **knobs are only added at the end**, which the header says. When they become others,
+    the effect's `retired_knobs` moves the new ones behind all that were there, and what is
+    stored of the old ones is ignored: Contour's bass of 5 dB is not a bass of 1 (decision
+    0260 item 2). Strength, on and off stay, since they mean the same.
   - The defaults are in the struct alone, not also in the INF.
   - **Who may write.** Microsoft's guide says services, store programs, "non-admin desktop
     applications, and APOs" [2]. It is so: `contour.exe`, a plain program of a user

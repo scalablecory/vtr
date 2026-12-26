@@ -104,6 +104,15 @@ struct desk final : contour_command::computer {
     return contour_command::run({words.begin(), words.size()}, *this);
   }
 };
+// The knobs that Contour had: bass and treble in decibels, and a switch.
+struct in_decibels {
+  static constexpr fx::about about = contour_effect::about;
+  double bass = 5, treble = 4;
+  bool hold = false;
+  static constexpr auto knobs =
+      fx::knobs(&in_decibels::bass, "bass", -11.7, 5.5, &in_decibels::treble, "treble", 0, 6.4,
+                &in_decibels::hold, "hold");
+};
 bool holds(const answer& got, std::string_view text) {
   return got.text.find(text) != std::string::npos;
 }
@@ -148,15 +157,6 @@ TEST_CASE(
 }
 
 TEST_CASE("contour command: what the knobs in decibels left in the store is not read as 0 to 1") {
-  // The knobs that Contour had: bass and treble in decibels, and a switch.
-  struct in_decibels {
-    static constexpr fx::about about = contour_effect::about;
-    double bass = 5, treble = 4;
-    bool hold = false;
-    static constexpr auto knobs =
-        fx::knobs(&in_decibels::bass, "bass", -11.7, 5.5, &in_decibels::treble, "treble", 0, 6.4,
-                  &in_decibels::hold, "hold");
-  };
   desk here{"Speakers"};
   fx::settings<in_decibels> before(here.engines[0].store());
   before.save({.bass = 5, .treble = 3, .hold = true});

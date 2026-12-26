@@ -117,14 +117,15 @@ There is no window with knobs. A window is a later item.
   knobs and what each turns down, every corner of them at the rates of sound cards, 5.1,
   and 10 ms of rubbish from a broken program: the output is below full scale again within
   a tenth of a second, and as it would have been, to 1 % of full scale, within 0.6 s.
-- `contour_command_test.cpp` (19 cases): each command on outputs of the test, whose
+- `contour_command_test.cpp` (21 cases): each command on outputs of the test, whose
   settings are the DLL's in the engine for tests; words that are not understood; no
   output, no Contour, its sound card taken out, and a Windows that fails; what `install`
-  and `remove` say, ask and refuse, with rights and without. `contour_help.out` is what
-  `contour help` prints.
+  and `remove` say, ask and refuse, with rights and without; the help, which is
+  `contour_help.out`; settings of the earlier knobs, in decibels, which count for nothing.
 - `contour_program_test.cpp` (2 cases): the finished `contour.exe` lets Windows load no DLL
   at its start that another program could have laid beside it, and carries the effect as it
-  was built last.
+  was built last. It reads the file. No test here starts the program, which can change the
+  computer: `tools/winvm` does, in a virtual machine.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
@@ -133,5 +134,5 @@ understand. It opens an output's settings only when Contour is installed; before
 
 ```sh
 tools/check.py test -p windows-clang \
-  contour_windows_test,contour_command_test,contour_program_test,contour_runs
+  contour_windows_test,contour_command_test,contour_program_test
 ```

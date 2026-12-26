@@ -15,6 +15,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `vtr_carries_effect` in CMake puts the DLL into the program that installs it.
   `settings::has_played()` says whether a sound went through the effect, and
   `settings_error::elsewhere` tells an output without it from a fault.
+- A knob is stored at its `place`, behind the effect's `retired_knobs`: settings of knobs
+  that an earlier version had are ignored.
 - Fixed, found by the first run in a real Windows 11 (in a virtual machine): the effect asked
   a part of the sound card for its settings instead of the output, and so never saw a knob.
   `testing::engine` had the same mistake, and gives the devices as Windows does now.

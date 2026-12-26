@@ -394,6 +394,7 @@ class FakeInstaller(FakeWindows):
     def _restored(self, name):
         super()._restored(name)
         self.there, self.refuses, self.maker = 'nothing', False, False
+        self.turned = 0.6, 0  # bass and treble
 
     def _run(self, program, words):
         """The status of a command, after which `there` is what is there."""
@@ -436,6 +437,14 @@ class FakeInstaller(FakeWindows):
                 if words == 'status' and self.there == 'nothing':
                     may = not self.refuses or 'status' in self.bad
                     said = f'Contour {"can" if may else "cannot"} be added here.'
+                elif words == 'status':
+                    said = 'said, bass {}, treble {}'.format(*self.turned)
+                elif words == 'help':
+                    said = 'other' if 'help' in self.bad else installer.HELP.read_text().strip()
+                elif words.startswith(('bass', 'treble')) and 'deaf' not in self.bad:
+                    knob, at = words.split()
+                    self.turned = (float(at), 0) if knob == 'bass' else (self.turned[0], float(at))
+                    self.turned = tuple(int(x) if x == int(x) else x for x in self.turned)
                 lines.append(f'> {words}\n= {self._run("contour", words)}\n{said}\n')
             if one['do'] == 'cut_off':
                 lines.append(f'> {one["words"]}\n= {self._run("cut_off", one["words"])}\n')
@@ -472,12 +481,15 @@ class FakeInstaller(FakeWindows):
         # Where a start both plays and changes something, the sound is before the change.
         self.heard = getattr(self, 'heard', {})
         self.heard[out] = (before if steps[0]['do'] == 'play' else self.there) == 'whole'
+        self.stood = {**getattr(self, 'stood', {}), out: self.turned}
         return out
 
     def levels(self, out, hertz):
-        less = 0.4 if hertz == experiment.BASS else 8.6
+        less = installer.CURVES[self.stood[out]][hertz]
         if not self.heard[out] or 'silent' in self.bad:
             less = 0
+        if 'no treble' in self.bad and hertz == 10000:
+            return [None] * 2
         return [{'db': self.loud[out] - less}] * 2
 
 
@@ -525,6 +537,32 @@ class Installer(InFolder):
         for name in ('installed and removed', 'cut off', 'the card begins anew', 'other cards',
                      "beside a maker's effect", 'without rights', 'planted files', 'an hour'):
             self.assertIn('journal: begun 1 loud card', ' '.join(wrong[name]), name)
+
+    def test_curves_that_are_not_those_of_the_knobs(self):
+        self.assertEqual(self.run_with().results['contour.exe: its curves']['bass 1, treble 1'],
+                         {30: 0.2, 60: 2.8, 1000: 14.7, 10000: 6.7})
+        shutil.rmtree(self.folder)
+        self.folder.mkdir()
+        wrong = self.wrong(self.run_with('silent'))['its curves']
+        self.assertIn('bass 0.8, treble 0: 1000 Hz is 0 dB down, not 12.0', wrong)
+        self.assertIn('bass 1, treble 0: 60 Hz is 0 dB down, not 2.8', wrong)
+
+    def test_knobs_that_do_not_turn(self):
+        wrong = self.wrong(self.run_with('deaf'))
+        self.assertEqual(list(wrong), ['its curves'])
+        self.assertIn('bass 1, treble 1: status says said, bass 0.6, treble 0\n',
+                      wrong['its curves'])
+        self.assertIn('bass 1, treble 1: 10000 Hz is 8.9 dB down, not 6.7', wrong['its curves'])
+
+    def test_a_pitch_that_is_not_there(self):
+        wrong = self.wrong(self.run_with('no treble'))
+        self.assertEqual(wrong, {'its curves': [
+            f'bass {bass}, treble {treble}: 10000 Hz is None dB down, not {want[10000]}'
+            for (bass, treble), want in installer.CURVES.items()]})
+
+    def test_a_help_that_is_not_the_one_in_the_file(self):
+        self.assertEqual(self.wrong(self.run_with('help')), {
+            'installed and removed': ['the help is not contour_help.out']})
 
     def test_an_effect_that_nobody_hears(self):
         wrong = self.wrong(self.run_with('silent'))

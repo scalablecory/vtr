@@ -4,6 +4,7 @@ the experiment (experiment.py) after its first ten steps.
 `wrong` in a part's result lists what is not as it should be, in sentences.
 """
 import json
+from pathlib import Path
 import re
 import time
 
@@ -111,6 +112,16 @@ def contour(*commands):
 
 INSTALL, REMOVE, STATUS = 'install --yes', 'remove --yes', 'status'
 REMAINS = step('remains')
+HELP = Path(__file__).resolve().parents[2] / 'examples/contour-windows/contour_help.out'
+# How many decibels softer than without Contour each pitch is, by `bass` and `treble`: what
+# libraries/media/contour computes for its enhancer behind the room that it needs. The first
+# three are yellow, orange and red, which are fitted to the measured unit.
+CURVES = {
+    (0.6, 0): {30: 0.1, 60: 0.4, 1000: 8.6, 10000: 8.9},
+    (0.8, 0): {30: 0.0, 60: 1.3, 1000: 12.0, 10000: 12.4},
+    (1, 0): {30: 0.2, 60: 2.8, 1000: 14.9, 10000: 15.3},
+    (1, 1): {30: 0.2, 60: 2.8, 1000: 14.7, 10000: 6.7},
+    (0, 0): {30: 0.0, 60: 0.0, 1000: 0.0, 10000: 0.0}}
 
 
 def whole(its):
@@ -118,8 +129,10 @@ def whole(its):
     leaves."""
     its.vm.restore('base')
     name = 'contour-exe'
-    first = its.start(name, play('soft', level=0.5), contour(INSTALL, STATUS), REMAINS)
+    first = its.start(name, play('soft', level=0.5), contour(INSTALL, STATUS, 'help'), REMAINS)
     wrong = refused(first) + is_whole(remains(first)[0])
+    if answers(first)[-1][2].strip() != HELP.read_text(encoding='utf-8').strip():
+        wrong.append('the help is not contour_help.out')
     heard = its.start(f'{name}-play', play('soft', 'soft-bass'), contour(STATUS), step('report'))
     loudest = its.start(f'{name}-loud', play('bass', level=1.0))
     half = its.start(f'{name}-half', play('bass', level=0.5))
@@ -145,6 +158,32 @@ def whole(its):
             'volumes': [remains(one)[0]['volume'] for one in (first, gone, after)],
             'left_count': len(places), 'left': [' | '.join(place) for place in places][:80],
             'said': answers(first) + answers(gone)}
+
+
+def curves(its):
+    """The deep, the middle and the high, with the knobs turned as in CURVES."""
+    its.vm.restore('base')
+    every = play('deep', 'soft-bass', 'soft', 'high')
+    out = its.start('curves-plain', every, contour(INSTALL), REMAINS)
+    wrong, found = refused(out) + is_whole(remains(out)[0]), {}
+
+    def heard(where):
+        levels = {hertz: its.levels(where, hertz)[0] for hertz in CURVES[1, 0]}
+        return {hertz: one and one['db'] for hertz, one in levels.items()}
+    plain = heard(out)
+    for (bass_at, treble_at), want in CURVES.items():
+        name = f'bass {bass_at}, treble {treble_at}'
+        out = its.start(f'curves-{bass_at}-{treble_at}', contour(
+            f'bass {bass_at}', f'treble {treble_at}', STATUS), every)
+        wrong += refused(out)
+        if name not in answers(out)[-1][2]:
+            wrong.append(f'{name}: status says {answers(out)[-1][2]}')
+        found[name] = {hertz: None if None in (level, plain[hertz]) else
+                       round(plain[hertz] - level, 2) for hertz, level in heard(out).items()}
+        wrong += [f'{name}: {hertz} Hz is {down} dB down, not {want[hertz]}'
+                  for hertz, down in found[name].items()
+                  if down is None or abs(down - want[hertz]) > 0.3]
+    return {'wrong': wrong, **found}
 
 
 def cut_off(its):
@@ -411,6 +450,7 @@ PARTS = {
        for named in (*infs.NAMED, 'every list')},
     'loud bass without an effect': loud,
     'contour.exe: installed and removed': whole,
+    'contour.exe: its curves': curves,
     'contour.exe: cut off': cut_off,
     'contour.exe: the power goes': power,
     'contour.exe: the card begins anew': card_again,

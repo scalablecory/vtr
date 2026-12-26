@@ -169,7 +169,9 @@ built last.
   but for `install_error::left_over`: restart the computer, and call `remove()`.
 - **There is no sound after an installation:** `remove()`, then restart the computer.
 - **A knob has a strange value after an update:** Windows stores a knob by its place in the
-  list, not by its name. Add new ones at the end, and take none away.
+  list, not by its name. Add new ones at the end, and take none away. Where the knobs have to
+  become others, `static constexpr unsigned retired_knobs = 3;` in the effect, with the number
+  of all that it had before, starts them afresh.
 - **Two effects share their settings:** they have one `id`. `uuidgen` makes a new one.
 
 ## Testing your program
