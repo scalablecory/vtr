@@ -324,9 +324,11 @@ delivery, ordinary half-close, duplicate/out-of-window payload and ACK/FIN contr
 virtual time: loss, reordering, wraparound, zero windows, window scaling, Nagle, the ACK
 policies, challenge ACKs, urgent data, keep-alive and path MTU changes. Its "peer:" cases
 play the peer of every exchange the connection starts: a peer that accepts, refuses,
-answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the first
-numbers and `limited_connection`. `tcp_differential_netns` sends the same segments to Linux's
-TCP over TAP and to this stack and compares the answers. SYN flood eviction is tested in
+answers late, twice or never. `tests/tcp_test_packets.cpp` has the whole packets, the
+first numbers and `limited_connection`. `tcp_differential_netns` sends the same segments
+to Linux's TCP over TAP and to this stack and compares the answers. `tcp_web_runs` has
+`curl` visit the guide's server through a TUN device, where the machine gives an
+unprivileged namespace and one, and is skipped elsewhere. SYN flood eviction is tested in
 `netstack_ipv4_test`; the fuzz targets are named under "Untrusted input". Per-test
 evidence is in `tests/README.md`.
 
