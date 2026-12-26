@@ -286,10 +286,10 @@ a volume's code once more, but for the work on names, which a program has once.
 
 | the program | code | constants |
 |---|---|---|
-| mounts, makes and writes a file, unmounts | 74,848 | 5,336 |
-| and calls `mkdir` | +5,456 | +80 |
-| or lists a directory | +1,680 | +144 |
-| or calls `remove` | +4,736 | +80 |
+| mounts, makes and writes a file, unmounts | 75,840 | 4,840 |
+| and calls `mkdir` | +5,616 | +96 |
+| or lists a directory | +1,712 | +160 |
+| or calls `remove` | +5,056 | +96 |
 | takes `all_letters`, not `ascii_letters` (measured in a drive) | +432 | +728 |
 
 The table of capitals is linked with `all_letters` only.

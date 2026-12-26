@@ -361,8 +361,9 @@ saved
 - **When `keep` returns, the note is safe,** and the stick may be pulled out. Pulled out in
   the middle, it has the old note or the new one.
 - **A stick needs a FAT file system,** as those from a shop have. More than 32 GB come with
-  exFAT, and are refused. `drive.erase_and_format()` makes one, for a person who has said
-  that the stick may be erased.
+  exFAT, and are refused: [`vtr::any_drive`](../../storage/any-drive/USAGE.md) in place of
+  `fat::drive` takes both. `drive.erase_and_format()` makes a file system, for a person who
+  has said that the stick may be erased.
 - `.ours` and the other calls: [`fat`'s guide](../../storage/fat/USAGE.md).
 
 ## Read a stick
