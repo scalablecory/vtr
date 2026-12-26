@@ -17,7 +17,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `report_unreachable` in the UDP options, off by default as on Linux.
 - A bind to any port that Windows refuses is tried up to 8 times: Windows refuses one now
   and then with most ports free. Refused every time, it throws `out_of_space`.
-- A port destroyed before a socket with an operation panics; it waited for good.
+- A port destroyed before a socket with an operation panics; it waited for good. So does
+  one that is going while a coroutine starts another operation on an open socket.
 - A port that is going, to which Windows gives nothing back for five seconds, panics and
   says so; it waited for good.
 - A port made while Windows has no IPv6 socket to give throws `io_failure`; it took the

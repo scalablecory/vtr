@@ -4,8 +4,10 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
 vtr_library(NAME network KIND portable HEADER_ONLY
   DEPS core random coro time async-io buffer executor dns)
-# On the network of the system that is built for.
-vtr_test(NAME network_test SOURCES tests/network_test.cpp DEPS network net-system)
+# On the network of the system that is built for. http, mdns and ntp: that needs_network knows
+# their classes (sync: a list for http's).
+vtr_test(NAME network_test SOURCES tests/network_test.cpp
+  DEPS network net-system http mdns ntp sync)
 # A program that returns a part of a network that net::run made must not compile
 # (tests/run_refused.cpp): case 0 compiles, the others fail with the static_assert's message.
 # The flags are network_test's, in a response file. On Linux alone: the check is the same code.
@@ -26,11 +28,13 @@ if(TARGET network_test AND VTR_BUILD_TESTS AND NOT WIN32)
     endif()
   endforeach()
 endif()
-vtr_benchmark(NAME network_bench SOURCES benchmarks/network_bench.cpp DEPS network net-system)
+# ASKS_NAMES: its resolver opens the socket for a question, though no server is asked.
+vtr_benchmark(NAME network_bench SOURCES benchmarks/network_bench.cpp DEPS network net-system
+  ASKS_NAMES)
 # Its driver's server is on Linux: on Windows the program is built and not run.
 set(network_first_output OUTPUT examples/network_first.out DRIVER examples/network_first.py)
 if(WIN32)
   set(network_first_output "")
 endif()
 vtr_example(NAME network_first SOURCES examples/network_first.cpp DEPS network net-system
-  ${network_first_output} FOOTPRINT network)
+  ASKS_NAMES ${network_first_output} FOOTPRINT network)

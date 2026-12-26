@@ -68,7 +68,8 @@ public:
   // Throws: io_failure (system_error: replaced, refused).
   system_network();
   // First lets coroutines that nobody counts (vtr::start_detached) end, whose operation is over
-  // or whose stream is closed, for a second at most. One that still waits then is a panic.
+  // or whose stream is closed, for a second at most. One that still waits then, for a time or on
+  // an open stream or socket, is a panic. It must not start another operation when one has ended.
   ~system_network();
   system_network(const system_network&) = delete;
   system_network& operator=(const system_network&) = delete;

@@ -3,23 +3,33 @@
 #include <array>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/coro/detached.hpp>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/dns/resolver.hpp>
+#include <vtr/exec/scope.hpp>
+#include <vtr/http/pipeline.hpp>
+#include <vtr/io/legacy.hpp>
 #include <vtr/io/testing/thrown.hpp>
+#include <vtr/mdns/responder.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/net/testing/made_up_names.hpp>
 #include <vtr/net/testing/system_network_checks.hpp>
+#include <vtr/ntp/full_client.hpp>
+#include <vtr/ntp/pool.hpp>
+#include <vtr/ntp/server.hpp>
+#include <vtr/sync/sync.hpp>
 #include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -107,8 +117,23 @@ task<void> leaves_a_reader(net::system_network& net, std::optional<stream_type>*
   (void)co_await when_all(reads_one(other.to), writes_later(net, other.from));
   (peers ? one.to : **kept).close();
 }
+// A server's usual loop, nobody's task.
+task<void> receives_for_ever(net::system_network::socket_type& socket) {
+  std::array<std::byte, 8> room;
+  for (;;)
+    (void)co_await socket.receive_from(vtr::lease::borrow(room));
+}
 struct says_so {
   using lives_on_network = void;
+};
+// For the types of the libraries' clients and servers, which nobody makes here.
+struct sockets {
+  using socket_type = io::legacy_datagram_socket<net::system_network::socket_type>;
+  static io::result<socket_type> open() { return std::unexpected(io::error::no_descriptors); }
+};
+struct tai {
+  static ntp::instant tai_now() noexcept { return {}; }
+  static ntp::server_status status() noexcept { return {}; }
 };
 // Starts a task that goes on when this one has ended.
 task<void> leaves(net::system_network& net, time::duration how_long, bool* ended, bool throws) {
@@ -144,6 +169,19 @@ TEST_CASE("network: what needs its network is told from what may leave the progr
   CHECK(net::needs_network<std::span<const std::optional<stream>, 2>, net_type>);
   CHECK(net::needs_network<exec::executor*, net_type>);
   CHECK(net::needs_network<std::vector<says_so>, net_type>);
+  CHECK(net::needs_network<task<int>, net_type>);
+  // Templates over a number, and classes that are none, which say it themselves.
+  using timers = exec::executor;
+  using socket = net_type::socket_type;
+  using full_client = ntp::full_client<socket, timers, tai>;
+  CHECK(net::needs_network<std::unique_ptr<timers::deadline>, net_type>);
+  CHECK(net::needs_network<std::unique_ptr<exec::task_scope>, net_type>);
+  CHECK(net::needs_network<std::unique_ptr<dns::resolver<sockets, timers>>, net_type>);
+  CHECK(net::needs_network<std::unique_ptr<mdns::responder<socket, timers>>, net_type>);
+  CHECK(net::needs_network<http::pipelined_client<stream, timers, sync::wait_list>*, net_type>);
+  CHECK(net::needs_network<full_client*, net_type>);
+  CHECK(net::needs_network<ntp::pool<full_client, made_up_names, timers>*, net_type>);
+  CHECK(net::needs_network<ntp::server<socket, timers, tai>*, net_type>);
   CHECK(!net::needs_network<std::span<const std::byte>, net_type>);
   CHECK(!net::needs_network<void, net_type>);
   CHECK(!net::needs_network<std::string, net_type>);
@@ -216,7 +254,25 @@ TEST_CASE("network: a program that threw beside a service without an end panics 
   bool ended = false;
   const auto [panicked, text] = testing::panics_with(
       [&] { net::run([&](auto& net) { return leaves(net, time::seconds(50), &ended, true); }); });
-  CHECK(panicked && text.contains("threw while a task that it had spawned still ran"));
+  CHECK(panicked && text.contains("while a task that it had spawned still ran"));
+  CHECK(text.contains(io_failure(errc::io_failure).what()));
+  CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(20));
+}
+
+TEST_CASE("network: a coroutine that receives again and again on an open socket is named") {
+  const auto start = std::chrono::steady_clock::now();
+  const auto [panicked, text] = testing::panics_with([] {
+    // A network that waits for it ends this process as one that did not panic.
+    std::thread([] {
+      std::this_thread::sleep_for(std::chrono::seconds(10));
+      std::_Exit(0);
+    }).detach();
+    std::optional<net::system_network::socket_type> socket;
+    net::system_network net;
+    socket.emplace(net.bind({loopback6, 0}));
+    start_detached(receives_for_ever(*socket));
+  });
+  CHECK(panicked && text.contains("still open, with an operation under way"));
   CHECK(std::chrono::steady_clock::now() - start < std::chrono::seconds(20));
 }
 

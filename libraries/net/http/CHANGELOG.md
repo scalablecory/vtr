@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `pipelined_client` has the member type `lives_on_network`, by which `net::run` refuses a
+  program that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
 - Fixed: a request body the client ends early (its side closed before a declared length
   or the last chunk, RFC 9112 section 8) is never answered with a success. The server
   answers 400 ("request body incomplete", counted in `bad_requests`) when no response has

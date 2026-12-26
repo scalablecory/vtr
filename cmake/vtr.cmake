@@ -270,11 +270,11 @@ function(_vtr_manifest name kind dir deps)
     "{\"name\":\"${name}\",\"kind\":\"${kind}\",\"dir\":\"${dir}\",\"deps\":[${d}]}")
 endfunction()
 
-# Whether a component of DEPS (ARGN), which are defined, stands on iocp, however far below.
+# Whether one of the components' targets (ARGN), whose vtr_library has returned, stands on iocp,
+# however far below.
 function(_vtr_over_iocp out)
   set(${out} FALSE PARENT_SCOPE)
-  foreach(d IN LISTS ARGN)
-    vtr_target_name(${d} dt)
+  foreach(dt IN LISTS ARGN)
     get_property(over GLOBAL PROPERTY VTR_OVER_IOCP_${dt})
     if(over)
       set(${out} TRUE PARENT_SCOPE)
@@ -323,7 +323,7 @@ function(vtr_library)
       add_library(vtr::${system_component}-system ALIAS ${t})
     endif()
   endforeach()
-  _vtr_over_iocp(over ${A_DEPS})
+  _vtr_over_iocp(over ${dep_targets})
   if(over OR A_NAME STREQUAL "iocp")
     set_property(GLOBAL PROPERTY VTR_OVER_IOCP_${t} TRUE)
   endif()
@@ -418,15 +418,38 @@ endfunction()
 # which ends it before it lets another computer in, and before the firewall asks the person at
 # the screen. `asks_names`: it asks name servers, from a UDP socket on any address of this
 # computer at a port of Windows' choice, which the guard refuses to the others.
+# _vtr_guard_networks decides it when everything is defined: a component's tests may depend on
+# one that depends on the component, and is only half defined when they are registered. The
+# test windows_programs_guarded reads the finished build.
 function(_vtr_guard_network target asks_names)
-  _vtr_over_iocp(over ${ARGN})
-  if(NOT over)
+  if(NOT WIN32)
     return()
   endif()
-  target_sources(${target} PRIVATE ${VTR_ROOT}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
-  if(asks_names)
-    target_compile_definitions(${target} PRIVATE VTR_TEST_ASKS_NAMES)
-  endif()
+  set(dep_targets "")
+  foreach(d IN LISTS ARGN)
+    vtr_target_name(${d} dt)
+    list(APPEND dep_targets ${dt})
+  endforeach()
+  set_target_properties(${target} PROPERTIES
+    VTR_GUARD_DEPS "${dep_targets}" VTR_GUARD_ASKS_NAMES "${asks_names}")
+  set_property(GLOBAL APPEND PROPERTY VTR_GUARD_PROGRAMS ${target})
+endfunction()
+
+# At the end of the top-level configure; `root` is VTR_ROOT, which a guest's directory has not.
+function(_vtr_guard_networks root)
+  get_property(programs GLOBAL PROPERTY VTR_GUARD_PROGRAMS)
+  set_property(GLOBAL PROPERTY VTR_GUARD_PROGRAMS "") # each include of this file asks for a call
+  foreach(target IN LISTS programs)
+    get_target_property(dep_targets ${target} VTR_GUARD_DEPS)
+    _vtr_over_iocp(over ${dep_targets})
+    if(over)
+      target_sources(${target} PRIVATE ${root}/hal/windows/iocp/tests/iocp_loopback_only.cpp)
+      get_target_property(asks_names ${target} VTR_GUARD_ASKS_NAMES)
+      if(asks_names)
+        target_compile_definitions(${target} PRIVATE VTR_TEST_ASKS_NAMES)
+      endif()
+    endif()
+  endforeach()
 endfunction()
 
 # Appends the label build-target:TARGET to TEST: `check.py test` builds that target alone.
@@ -796,4 +819,7 @@ endfunction()
 # A guest has no use for it, but for the footprint gates of vtr's own tests.
 if(NOT VTR_IS_GUEST OR VTR_BUILD_TESTS)
   cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL vtr_write_manifest)
+endif()
+if(WIN32)
+  cmake_language(DEFER DIRECTORY "${CMAKE_SOURCE_DIR}" CALL _vtr_guard_networks "${VTR_ROOT}")
 endif()

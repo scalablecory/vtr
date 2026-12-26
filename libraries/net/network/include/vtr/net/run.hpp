@@ -64,6 +64,31 @@ void let_go(exec::executor& loop, Source& source, UnderWay under_way) noexcept {
   exec::event_loop(loop, [&] { return late.requested() || !waits(1); }, source);
 }
 
+// Ends the program with the text of what it threw (exec::run's left_running, whose panic names
+// exec::run).
+[[noreturn, gnu::cold, gnu::noinline]] inline void
+left_running(const std::exception_ptr& failure) noexcept {
+  char text[256];
+  std::size_t at = 0;
+  const auto append = [&](const char* part, std::size_t most) noexcept {
+    for (; *part != '\0' && most != 0 && at + 1 < sizeof text; --most)
+      text[at++] = *part++;
+  };
+  append("net::run: the program threw \"", sizeof text);
+  try {
+    std::rethrow_exception(failure);
+  } catch (const std::exception& thrown) {
+    append(thrown.what(), 80); // so that the rest has room
+  } catch (...) {
+    append("something that is no std::exception", sizeof text);
+  }
+  append("\" while a task that it had spawned still ran, and nobody can stop that: start it in "
+         "exec::with_scope",
+         sizeof text);
+  text[at] = '\0';
+  vtr::panic(text);
+}
+
 } // namespace detail
 
 // Throws: what `launch` and its task throw.
@@ -94,8 +119,7 @@ auto run(Network& net, Launch&& launch) {
       exec::event_loop(loop, [&] { return late.requested() || !detail::still_busy(loop, 1); }, net);
     }
     if (detail::still_busy(loop))
-      vtr::panic("net::run: the program threw while a task that it had spawned still ran, and "
-                 "nobody can stop that: start it in exec::with_scope");
+      detail::left_running(failure);
     std::rethrow_exception(std::move(failure)); // NOLINT(performance-move-const-arg)
   }
   exec::event_loop(loop, [&] { return !detail::still_busy(loop); }, net);
@@ -123,6 +147,8 @@ template <class T, std::size_t Size, class N>
 struct needs<std::array<T, Size>, N> : needs<T, N> {};
 template <class T, std::size_t Extent, class N>
 struct needs<std::span<T, Extent>, N> : needs<T, N> {};
+template <class T, class N>
+struct needs<task<T>, N> : std::true_type {}; // whatever it gives, it has not run yet
 template <template <class...> class Holder, class... Ts, class N>
 struct needs<Holder<Ts...>, N>
     : std::bool_constant<part_of<Holder<Ts...>, N> || (needs<Ts, N>::value || ...)> {};
@@ -130,17 +156,17 @@ struct needs<Holder<Ts...>, N>
 } // namespace detail
 
 // Whether a T cannot be used once the network N is gone: a stream, listener, socket or
-// resolver of it, the network or its loop, a pointer or reference to one, or a template over
-// types of which one is (std::optional, std::vector, std::unique_ptr, tls::secure_stream). Any
-// other class of a library that needs its network says so with a member type, as web::client
-// and web::answer do:
+// resolver of it, the network or its loop, a task, a pointer or reference to one, or a template
+// over types of which one is (std::optional, std::vector, std::unique_ptr, tls::secure_stream).
+// Any other class of a library that needs its network says so with a member type, as
+// web::client, web::answer and exec::task_scope do:
 //
 //   using lives_on_network = void;
 //
 // It sees types and not what is in them. A struct or a lambda with such a member, and a
 // std::function or std::any that holds one, pass: what leaves the program in them is as dead.
-// So do a std::string_view into an answer, and a socket that the program made on the port or
-// ring below the network.
+// So do a std::string_view into an answer, a socket that the program made on the port or ring
+// below the network, a pointer to that port or ring, and a source of sockets or of chance.
 template <class T, network N>
 inline constexpr bool needs_network = detail::needs<T, N>::value;
 

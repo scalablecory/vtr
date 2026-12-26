@@ -13,7 +13,7 @@ what `rio` sends, whose sockets are bound before. Mutations: `mutations.json`.
   4 KiB socket buffers.
 - `iocp_ownership_test` (21 cases): the promises of decision 0211, and a server destroyed
   with an accept in flight.
-- `iocp_port_test` (36 cases): the clock against Windows' counter, and its scale at seven
+- `iocp_port_test` (37 cases): the clock against Windows' counter, and its scale at seven
   frequencies over 292 years; deadlines, slots, a refused connect with a deadline, a
   cancel and an abandoned coroutine; a port destroyed before its socket, or while a
   coroutine takes long; a machine without a free port, without IPv6 or without an IPv6

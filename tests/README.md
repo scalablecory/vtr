@@ -62,6 +62,9 @@ the test that proves it.
   `quic_test.cpp` (`iocp_quic_test`, 3 cases) QUIC with TLS, each also under a flood of
   port unreachables. Mutations: `windows/mutations.json`. `loop_bench.cpp`
   (`windows_loop_bench`) measures an idle pass of the event loop over the port.
+  `guarded_programs.py` (`windows_programs_guarded`) reads the build and names each
+  program that links `iocp` without the guard against listening where other computers
+  reach it.
 - `wasm/`: `answers.cpp` prints digests of what `fmath`, `color`, `charconv` and `theme`
   answer for thousands of inputs, and the colors of one theme. Each hosted Linux preset
   runs it as a program (`wasm_answers_native_runs`) and the preset `wasm` in a headless

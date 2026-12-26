@@ -71,8 +71,8 @@ public:
   // system_error.
   system_network();
   // First lets coroutines that nobody counts (vtr::start_detached) end, whose operation is over
-  // or whose stream is closed, for a second at most. One that waits for a time then is a panic;
-  // one that waits on an open stream is ended by the ring, and must not need the loop again.
+  // or whose stream is closed, for a second at most. One that still waits then, for a time or on
+  // an open stream or socket, is a panic. It must not start another operation when one has ended.
   ~system_network();
   system_network(const system_network&) = delete;
   system_network& operator=(const system_network&) = delete;

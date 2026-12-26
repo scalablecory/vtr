@@ -569,6 +569,58 @@ TEST_CASE("iocp: a port destroyed before a socket with an operation panics; it w
   }));
 }
 
+namespace {
+task<void> connect_pairs(port& p, std::vector<iocp::tcp_stream>& all, std::size_t count) {
+  auto door = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  while (all.size() < count) {
+    all.push_back(std::move(*co_await iocp::connect(p, door.local_endpoint())));
+    all.push_back(std::move(*co_await door.accept()));
+  }
+}
+// Reads a stream until it is closed, and then turns to a socket of its own that is open: it
+// sends to itself for ever, or only waits.
+task<void> read_then_use_another(port& p, iocp::tcp_stream& stream, bool sends) {
+  std::array<std::byte, 8> room;
+  std::array<std::byte, 1> sent{};
+  auto own = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  try {
+    (void)co_await stream.read(vtr::lease::borrow(room));
+  } catch (const vtr::state_conflict&) { // closed
+  }
+  do {
+    if (sends) {
+      lease one = vtr::lease::borrow(sent);
+      one.commit(1);
+      (void)co_await own.send_to(std::move(one), own.local_endpoint());
+    }
+    (void)co_await own.receive_from(vtr::lease::borrow(room));
+  } while (sends);
+}
+} // namespace
+
+TEST_CASE("iocp: a coroutine that starts anew on an open socket while the port goes is named") {
+  for (const bool sends : {true, false}) {
+    const auto start = now();
+    const auto [panicked, text] = vtr::testing::panics_with([sends] {
+      ::CloseHandle(::CreateThread( // a port that goes on for ever
+          nullptr, 0,
+          [](void*) -> DWORD {
+            ::Sleep(10'000);
+            ::ExitProcess(0);
+          },
+          nullptr, 0, nullptr));
+      std::vector<iocp::tcp_stream> pair;
+      port p;
+      VTR_ASSERT(drive(p, connect_pairs(p, pair, 2)));
+      start_detached(read_then_use_another(p, pair.front(), sends));
+      pair.front().close();
+      pair.back().close();
+    });
+    CHECK(panicked && text.contains("started another operation on an open socket"));
+    CHECK(now() - start < time::seconds(4)); // not when Windows' time is up
+  }
+}
+
 TEST_CASE("iocp: a port that Windows does not let go panics after five seconds and says why") {
   const auto start = now();
   const auto [panicked, text] = vtr::testing::panics_with([] {
@@ -591,13 +643,6 @@ task<void> read_and_be_busy(iocp::tcp_stream& stream, bool busy) {
   }
   if (closed && busy)
     ::Sleep(5200);
-}
-task<void> connect_pairs(port& p, std::vector<iocp::tcp_stream>& all, std::size_t count) {
-  auto door = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
-  while (all.size() < count) {
-    all.push_back(std::move(*co_await iocp::connect(p, door.local_endpoint())));
-    all.push_back(std::move(*co_await door.accept()));
-  }
 }
 } // namespace
 

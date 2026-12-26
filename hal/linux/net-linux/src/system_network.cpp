@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <unistd.h>
+#include <vtr/core/panic.hpp>
 #include <vtr/io/error.hpp>
 #include <vtr/net/system_network.hpp>
 #include <vtr/uring/net.hpp>
@@ -70,6 +71,13 @@ system_network::system_network() : has_ipv6_(opens_ipv6()) {
 
 system_network::~system_network() {
   detail::let_go(loop_, ring_, [this] { return ring_.table().in_use() != 0; });
+  // ~ring cancels what is still under way and resumes who waits for it: one that receives again
+  // after each end would keep it from ending.
+  ring_.table().for_each_live([](const uring::ring::table_type::slot& s) {
+    if (s.payload.fd >= 0 && !s.payload.fd_closed)
+      vtr::panic("net: a stream or socket is still open, with an operation under way, as its "
+                 "network goes: close it first");
+  });
 }
 
 task<io::outcome<uring::tcp6_stream>> system_network::connect(io::ipv6_endpoint to,

@@ -204,6 +204,7 @@ public:
   // Requests cancellation of `src` at `when` unless destroyed first (deadlines/timeouts).
   class deadline : timer {
   public:
+    using lives_on_network = void; // as its executor may: net::needs_network
     deadline(executor& ex, io::cancel_source& src, time::instant at) noexcept
         : ex_(&ex), src_(&src) {
       on_fire = &fired;

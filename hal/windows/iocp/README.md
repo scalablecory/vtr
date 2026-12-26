@@ -52,7 +52,8 @@ Closing a socket cancels all its operations, which complete as `closed`, and clo
 once. A socket may be moved with operations in flight. A port outlives its sockets, and
 its destructor waits for the last completions. It panics when a socket with an operation
 is still open, for that operation may never end: a coroutine that was started and left
-holds such a socket.
+holds such a socket. It panics too when a coroutine that it resumes starts an operation on
+an open socket.
 
 A doorbell is the one object here that other threads touch, and only through `ring()`,
 which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can

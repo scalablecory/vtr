@@ -48,3 +48,9 @@ vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp
 if(TARGET iocp_quic_test)
   target_include_directories(iocp_quic_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
 endif()
+
+if(VTR_BUILD_TESTS)
+  add_test(NAME windows_programs_guarded COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/guarded_programs.py ${CMAKE_BINARY_DIR})
+  set_tests_properties(windows_programs_guarded PROPERTIES LABELS build-nothing TIMEOUT 60)
+endif()

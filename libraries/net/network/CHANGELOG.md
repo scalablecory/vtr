@@ -11,8 +11,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   network must pass.
 - `run_on<Network>(launch)`, which each system's `net::run(launch)` calls: a program that
   returns a part of that network no longer compiles (`needs_network`).
-- `needs_network` knows `std::span`, the network's loop, and every class with the member
-  type `lives_on_network`, which `web::client` and `web::answer` have.
+- `needs_network` knows `std::span`, the network's loop, a task that is not awaited, and
+  every class with the member type `lives_on_network`, which `web::client`, `web::answer`
+  and the classes of `executor`, `dns`, `mdns`, `http` and `ntp` have that keep a socket,
+  a stream or a loop.
+- The panic of a program that threw beside a task without an end says what it threw.
 - `run` waits for tasks that `launch` had spawned when it throws before its own task
   begins; the network went from under them.
 - `detail::let_go`, for the destructors of the systems' networks: a coroutine that nobody

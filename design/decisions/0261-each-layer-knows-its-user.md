@@ -3,9 +3,9 @@
 - Status: proposed
 - Date: 2026-12-26
 - Phase: 12m (the shared item "a finished layer over the protocols")
-- Governs: `libraries/net/`, `libraries/security/tls-stream/`,
-  `libraries/security/tls-connect/`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
-  `cmake/vtr.cmake`, `platforms/web-host/`, `plan/phase-12l-usage.md`
+- Governs: `cmake/vtr.cmake`, `hal/linux/net-linux/`, `hal/windows/net-windows/`,
+  `libraries/io/executor/`, `libraries/net/`, `libraries/security/tls-connect/`,
+  `libraries/security/tls-stream/`, `plan/phase-12l-usage.md`, `platforms/web-host/`
 
 ## Context
 

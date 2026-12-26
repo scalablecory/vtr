@@ -274,8 +274,16 @@ constexpr time::duration let_go_within = time::seconds(5);
 
 port::~port() {
   // An operation of a socket that is still open may never end: a panic says so, where the
-  // wait below would last for good.
-  table_.for_each_live([](const op_slot& s) { VTR_ASSERT(s.payload.owner == nullptr); });
+  // wait below would last for good. It is looked for again after each turn, because a coroutine
+  // that is resumed here may start one.
+  const auto on_an_open_socket = [this] {
+    bool any = false;
+    table_.for_each_live([&](const op_slot& s) { any |= s.payload.owner != nullptr; });
+    return any;
+  };
+  if (on_an_open_socket())
+    vtr::panic("iocp: a socket is still open, with an operation under way, as its port goes: "
+               "close it first");
   // Windows never writes into a buffer after the port and its slots are gone. Every
   // operation is on its way to an end: its socket is closed. So is every packet that a
   // source which is gone could not take back. Windows cancels the operations of a socket that
@@ -287,6 +295,9 @@ port::~port() {
   std::uint64_t seen = stats_.packets;
   time::instant limit = monotonic_clock{}.now() + let_go_within;
   while (in_flight_ != 0 || ready_head_ != nullptr || packets_due_ != 0) {
+    if (on_an_open_socket())
+      vtr::panic("iocp: a coroutine that went on as its port went started another operation on "
+                 "an open socket");
     const bool late = monotonic_clock{}.now() >= limit;
     const bool found = poll();
     if (found || std::exchange(seen, stats_.packets) != stats_.packets) {
