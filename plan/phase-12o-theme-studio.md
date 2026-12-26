@@ -169,8 +169,8 @@ Claude's reading:
     third (`studio_core_test`, `studio_paste_test`, `studio_compiled_*_test`). Links from
     before open with two colors. Claude's reading: a third color can be taken away, given
     by hand, and moved, as the second can.
-  - [ ] The page shows it: the forms, the row of colors and the two dots of each harmony
-    (`examples/theme-studio/page/`). Claude's reading: Opposite has no third; a third of the
+  - [x] The page shows it: the forms, the row of colors and the two dots of each harmony
+    (`theme_studio_page_test`). Claude's reading: Opposite has no third; a third of the
     person's own stays whatever is chosen; the x takes it away, and "Add a third color" or
     the choice pressed again brings it back.
   - [ ] Seen by a fresh reader and left as it is:
