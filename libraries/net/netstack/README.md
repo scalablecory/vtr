@@ -119,6 +119,8 @@ Compliance matrices (`research/protocols/compliance/`): `ieee802.3.md`, `rfc768.
   configuration and conflicts.
 - `src/stack_readdress.cpp`, `src/stack_readdress6.cpp`: `set_mac` and `announce_ipv6`,
   another hardware address under a running stack; linked only by a call of them.
+- `src/stack_end_connections.cpp`: `end_connections`, for a machine that left its network;
+  linked only by a call of it.
 - `src/stack_protocols.cpp`: input above IPv4: ICMP, path MTU discovery, UDP delivery,
   TCP segments and resets.
 - `src/stack_igmp.cpp`: IGMPv3 group membership with the IGMPv2 and IGMPv1 compatibility
@@ -436,7 +438,8 @@ configure the address again (no ARP flush, no new announcement).
 
 `configure` with another address, or with none, ends the IPv4 connections of the address
 before: their operations fail with `connection_aborted` at once, and do not wait for a
-timeout. IPv6 connections stay.
+timeout. IPv6 connections stay. `end_connections` ends all of both families: for a machine
+that was taken off its network, where no peer can say that it is gone.
 
 - Replaced (a lease in place of a link-local address) or lost to another host (RFC 5227
   2.4): the peers get resets, sent while the address is still ours.

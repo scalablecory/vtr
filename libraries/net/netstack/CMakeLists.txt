@@ -7,7 +7,8 @@ set(netstack_sources src/stack.cpp src/stack_frames.cpp src/stack_input.cpp
   src/stack_udp_from.cpp
   src/stack_ipv6.cpp src/stack_nd6.cpp src/stack_mld6.cpp src/stack_output6.cpp
   src/stack_udp6.cpp src/stack_tcp6.cpp src/stack_reasm6.cpp src/stack_echo.cpp
-  src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
+  src/stack_readdress.cpp src/stack_readdress6.cpp src/stack_end_connections.cpp
+  src/stack_tables.cpp src/bit_tree.cpp src/port_index.cpp)
 vtr_library(NAME netstack KIND portable DEPS core random coro time buffer pools allocators async-io ethernet ip udp tcp
   SOURCES ${netstack_sources})
 vtr_test(NAME netstack_test SOURCES tests/netstack_test.cpp tests/netstack_owned_test.cpp

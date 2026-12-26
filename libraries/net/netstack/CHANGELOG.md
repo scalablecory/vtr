@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `stack::end_connections`, which ends every connection, IPv6 ones too, with
+  `connection_aborted`: for a machine whose cable was pulled out. A program that does not
+  call it does not link it.
+  Usage guide unchanged: `net::machine` (`net-config`) calls it for its programs.
+
 - Added: `receive_loop`'s fifth parameter, `after` (a `void() noexcept` callable), called
   after each frame the stack took: what a host's event log reads its connections'
   acknowledged marks from. The default, `no_input_hook`, compiles to the loop it was.

@@ -490,8 +490,7 @@ public:
   // as `held(bytes)` says the page source holds a run of that size (null: the bytes asked).
   // For protocol_stack, and for a composition reporting its memory at worst.
   // Throws: invalid_argument (io::error::invalid_argument) for limits `P` cannot use
-  // (stack_limits' comments: a linked protocol with no entries, a count past its slot
-  // numbers).
+  // (stack_limits' comments: a linked protocol with no entries, a count past its slots).
   template <stack_protocols P>
   static std::size_t table_bytes(const stack_limits& limits);
   template <stack_protocols P>
@@ -505,10 +504,9 @@ public:
     transmit_fn fn = nullptr;
     void* ctx = nullptr;
   };
-  // Puts `next` where attach() put the device's function, keeping the capabilities, and
-  // returns the one it replaces: a wrapper that observes each frame the stack sends (a TCP
-  // stream's sent mark has moved when it is called) and passes it on to that one. Call on the
-  // stack's core, after attach().
+  // Puts `next` where attach() put the device's function, keeping the capabilities, and returns
+  // the one it replaces: a wrapper sees each frame that the stack sends (a TCP stream's sent mark
+  // has moved by then) and passes it on to that one. On the stack's core, after attach().
   transmitter swap_transmitter(transmitter next) noexcept {
     const transmitter was{transmit_, transmit_ctx_};
     transmit_ = next.fn;
@@ -555,6 +553,8 @@ public:
   // is told, for IPv6 in announce_ipv6(), which follows. dhcp::client::set_mac comes first.
   void set_mac(io::mac_address mac) noexcept;
   void announce_ipv6() noexcept;
+  // Ends all connections (`connection_aborted`), IPv6 too: for a machine that left its network.
+  void end_connections() noexcept;
   // This stack's share of the ephemeral ports (stack_config::flow_share, flow_shares).
   [[nodiscard]] std::uint8_t flow_share() const noexcept { return cfg_.flow_share; }
   [[nodiscard]] std::uint8_t flow_shares() const noexcept { return cfg_.flow_shares; }
