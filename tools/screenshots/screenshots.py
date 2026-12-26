@@ -213,9 +213,8 @@ SHOTS = [
      'the left edge marks the newest request\'s chain, the connection it runs under and '
      'what runs under it; a request on the native stack says "acked at" when the client\'s '
      'acknowledgment reached its last byte, and the live log\'s stream says "streaming" '
-     'while it lasts. The dashboard is open in a browser through the traffic: its requests '
-     'and its live-log stream are among the rows, each marked "you" at its label\'s end. '
-     'It ends with a '
+     'while it lasts. The dashboard is open in a browser through the traffic, and its '
+     'live-log stream\'s row says "you" at its label\'s end. It ends with a '
      'few requests of each kind over new connections, '
      'HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3, the connections and a live '
      'log still open in the last frame. {network}'),

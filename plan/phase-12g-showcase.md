@@ -2421,29 +2421,32 @@ line), each part's absence still proven by a footprint gate.
               hello_web_events +0. Tests: hello_web_twin's "/metrics' display object
               carries the paint task's frames ...", hello_web_qemu's check_display.
         - [x] The pictures retaken on the live network after the j5 and j6 batch
-              (2026-12-26, at dfa7746ae, under the measurement lock, load 0.93 at the
-              start; `screenshots.py --live-net`: pool.ntp.org resolved to real pool
-              servers, time.home.arpa to the LAN's time server, no added delay):
-              event-log.gif 855,277 bytes in 42 frames, opening on the boot's timeline
-              and ending with the QR code of the guest's own address under QEMU's NAT;
-              dashboard.png with the page's own rows marked "you". The captions in
-              SHOTS, docs/README.md and the showcase, and the website's reader of the
-              last frame (eight lanes, the QR corner), follow. The
-              2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
-              under its fetch, a body route's handler under its request, an HTTPS
-              connection's handshake and requests under it, each HTTP/3 connection a line
-              of its own in the Network zone with its handshake and requests under it,
-              an HTTP/3 request ending when its FIN went, the GIF's "in flight" count
+              (2026-12-26, at 147c5752e, under the measurement lock, load 0.92 at the
+              start and 5.20 at the end; `screenshots.py --live-net`: pool.ntp.org
+              resolved to real pool servers, time.home.arpa to the LAN's time server, no
+              added delay): event-log.gif 893,242 bytes in 43 frames, opening on the
+              boot's timeline and ending with the QR code of the guest's own address under
+              QEMU's NAT, the dashboard open in a browser through the traffic (its
+              stream's row marked "you" in frames 12 to 19); dashboard.png with the page's
+              own rows marked "you". No shown path, on the display or the page, holds the
+              page's tag, and the page's log leaves out the console's asides ("acked at",
+              the boot's steps). The captions in SHOTS, docs/README.md and the showcase,
+              and the website's reader of the last frame (eight lanes, the QR corner),
+              follow. The 2026-12-25 batch changed what they would show: a fetch's DNS
+              lookup drawn under its fetch, a body route's handler under its request, an
+              HTTPS connection's handshake and requests under it, each HTTP/3 connection a
+              line of its own in the Network zone with its handshake and requests under
+              it, an HTTP/3 request ending when its FIN went, the GIF's "in flight" count
               taken from a frame drawn whole, and the browser panel's bars on free
               sub-rows with times kept across the uptime-to-UTC switch. The README's, the
-              showcase's and docs/README.md's captions are rewritten with the retake.
-              The 2026-12-26 observation batch changes them too: an HTTPS request's bar
-              ends when the TLS record holding its response's last byte is sent; a
-              request's line on the native stack gains ", acked at T" and its lane a tick
-              at the client's acknowledgment (the display and the browser panel); a
-              streamed request's line says "streaming" and a posted item's "reading body"
-              while they last; and the server panel's /metrics table gains a "display" row
-              (the paint task's frames, longest and mean frame).
+              showcase's and docs/README.md's captions are rewritten with the retake. The
+              2026-12-26 observation batch changes them too: an HTTPS request's bar ends
+              when the TLS record holding its response's last byte is sent; a request's
+              line on the native stack gains ", acked at T" and its lane a tick at the
+              client's acknowledgment (the display and the browser panel); a streamed
+              request's line says "streaming" and a posted item's "reading body" while
+              they last; and the server panel's /metrics table gains a "display" row (the
+              paint task's frames, longest and mean frame).
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
           `/waterfall.js`, 3,551 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
