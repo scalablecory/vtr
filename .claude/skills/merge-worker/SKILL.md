@@ -325,7 +325,8 @@ must preserve the production operation and completion rules it claims to model.
   `check_release.py COMPONENT` and `check.py lint` on its files.
 - A design-record brief lists the facts to establish (a name clash, whether a handler
   kind exists), not a reading list of whole documents. One that names a type's users
-  asks for its internal scratch uses too.
+  asks for its internal scratch uses too. A brief for a proposal of several parts asks, in
+  the first part, for the first slice that a person can run.
 - Visual work asks for a zoomed preview (scale 4, chosen text) beside the overview.
 - Capture-timing work names each timestamp's observation site and applicable modes.
   Compare first-activity time and full animation duration together, so moving a wait

@@ -471,18 +471,20 @@ class FakeInstaller(FakeWindows):
                 (out / name).unlink()
         # Where a start both plays and changes something, the sound is before the change.
         self.heard = getattr(self, 'heard', {})
-        self.heard[out] = 5 * ((before if steps[0]['do'] == 'play' else self.there) == 'whole')
+        self.heard[out] = (before if steps[0]['do'] == 'play' else self.there) == 'whole'
         return out
 
     def levels(self, out, hertz):
-        more = self.heard[out] if hertz == experiment.BASS and 'silent' not in self.bad else 0
-        return [{'db': self.loud[out] + more}] * 2
+        less = 0.4 if hertz == experiment.BASS else 8.6
+        if not self.heard[out] or 'silent' in self.bad:
+            less = 0
+        return [{'db': self.loud[out] - less}] * 2
 
 
 class Installer(InFolder):
     # The seconds of a tone with Contour coming, off, on and going, some of them mixed.
-    TURNED = (None, -12.0, -12.0, None, -7.0, -7.0, -9.2, -12.0, -12.0, -7.0, -7.0, None, -12.0,
-              -12.0, -12.0)
+    TURNED = (None, -12.0, -12.0, None, -20.6, -20.6, -16.2, -12.0, -12.0, -20.6, -20.6, None,
+              -12.0, -12.0, -12.0)
 
     def run_with(self, *bad, course=None, turned=TURNED):
         fake = FakeInstaller(mock.Mock(home=self.folder), bad)
@@ -500,10 +502,11 @@ class Installer(InFolder):
         fake = self.run_with()
         self.assertEqual(self.wrong(fake), {})
         self.assertEqual(sorted(fake.results), sorted([*installer.PARTS, 'base']))
-        self.assertEqual(fake.results['contour.exe: installed and removed']['bass up'], 5)
+        self.assertEqual(fake.results['contour.exe: installed and removed']['bass down'], 0.4)
+        self.assertEqual(fake.results['contour.exe: installed and removed']['soft down'], 8.6)
         self.assertEqual(fake.results['contour.exe: installed and removed']['left_count'], 0)
         self.assertEqual(fake.results["contour.exe: beside a maker's effect"]['mfx'],
-                         {'maker': 3.0, 'said': 'said', 'both': -2.0, 'after': 3.0})
+                         {'maker': 3.0, 'said': 'said', 'both': 11.6, 'after': 3.0})
         self.assertIn('sleep: ', installer.report(fake.results))
 
     def test_a_removal_that_leaves_something(self):
@@ -525,7 +528,8 @@ class Installer(InFolder):
 
     def test_an_effect_that_nobody_hears(self):
         wrong = self.wrong(self.run_with('silent'))
-        self.assertEqual(wrong['installed and removed'], ['the bass is 0.00 dB up'])
+        self.assertEqual(wrong['installed and removed'], [
+            'the bass is 0.00 dB down, and the rest 0 dB'])
         self.assertIn('restart: not heard', wrong['the card begins anew'])
         self.assertIn('not heard when the card is back', wrong['the card is taken out'])
         self.assertEqual(len(wrong["beside a maker's effect"]), 4)

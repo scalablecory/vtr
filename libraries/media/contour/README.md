@@ -4,114 +4,154 @@ Status: experimental (0.1.0).
 
 Names: target `vtr::contour`, include `<vtr/contour/...>`, namespace `vtr::contour`.
 
-The project's audio enhancement engine: a bass boost whose top slides deeper as it is
-turned up, a treble boost, and an untouched middle between them, as an effect for
-`audio`'s chains or as filter sections for `audio-process`. The circuit is from the
-application of a patent of Paul G. Berg, now expired, which was behind DigiZoid's ZO
-headphone amplifiers; its parts are assumed, and this is no measurement or copy of a
-product. A band of `audio-dynamics` that holds the bass back is our own addition.
+A bass enhancer whose boost slides to deeper notes as it is turned up, while the voices
+stay as loud as they were, and a treble knob; as an effect for `audio`'s chains or as
+filter sections for `audio-process`. It is inspired by SmartVektor, Paul G. Berg's
+circuit, and by the headphone amplifier that DigiZoid sold with it, the ZO: the bass has
+the frequency response that was measured on one ZO2 2.3. It is no emulation of that
+amplifier, whose distortion and whose behavior at other levels nobody measured here.
 [USAGE.md](USAGE.md) shows it in use.
 
-- `enhancer`: two knobs in decibels, at 60 Hz and at 16 kHz against 1 kHz, that turn while
-  it plays, and `hold` for a bass that is loud already. The middle stays as loud as it was.
-- `range(rate)`: how far the two knobs go at a sample rate.
-- `filters_for(rate, enhancer)`: the four filters of an `enhancer` without its chain, the
-  middle as loud as it was; a chain's `turned<enhancer>()` says how far `hold` has the
-  bass down now.
-- `prepare(rate, controls)`: four sections, each stable by itself, of the loaded
-  input, feedback and output-coupling network of the patent's Figure 3 (orders 2, 2, 1 and
-  1); its inverted polarity is compensated, so that dry and wet add.
-- `controls`: `bass` and `treble` from 0 to 1, linear in the resistance of the two
-  rheostats (100 to 100000 ohms, with 100 more in series). The default is the research
-  fixture's 10 kOhm for each. `knobs_for` finds them for decibels.
+- `enhancer`: `bass` and `treble`, each from 0 to 1, turned while it plays. At 0 a knob
+  changes nothing.
+- `yellow`, `orange` and `red`: three settings of it, `bass` at 0.6, 0.8 and 1.
+- `room(enhancer)`: how far to turn the sound down before it, so that no steady tone goes
+  over full scale.
+- `prepare(rate, controls)`: the three filters alone, for a cascade, and for
+  `filter-design`'s `response_db`, which gives a display its curve.
 - `dynamics.hpp`, only if included: `dynamics_stage`, which runs a caller's
   `audio_dynamics::processor` after the sections, and `dynamic_cascade`, which selects it.
-- Without `enhancer` and the stage there is no state or code of the dynamics:
+- Without the stage there is no state or code of the dynamics:
   `contour_static_no_dynamics` checks an example for that.
 
-API: `vtr/contour/enhancer.hpp` (`enhancer`, `filters_for`, `held_bass`, `range`,
-`knob_ranges`, `knobs_for`, `treble_hz`), `vtr/contour/model.hpp` (`controls`, `prepare`,
-`error`), `vtr/contour/dynamics.hpp` (`dynamics_stage`, `dynamic_cascade`).
+API: `vtr/contour/enhancer.hpp` (`enhancer`, `yellow`, `orange`, `red`, `room`),
+`vtr/contour/model.hpp` (`controls`, `prepare`, `error`), `vtr/contour/dynamics.hpp`
+(`dynamics_stage`, `dynamic_cascade`).
 
 Examples: `examples/contour_first.cpp` (a file made better),
 `examples/contour_listen.cpp` (settings to hear, as a WAV), `examples/contour_knobs.cpp`
-(the two knobs in numbers), `examples/contour_hold.cpp` (a bass that holds itself back),
-`examples/contour_two.cpp` (two bands, in stereo), `examples/contour_parts.cpp` (only the
-filters), `examples/contour_refused.cpp` (what is refused), `examples/contour_picture.cpp`
-(the guide's picture).
+(the bass knob in numbers), `examples/contour_two.cpp` (two bands that hold back, in
+stereo), `examples/contour_parts.cpp` (only the filters), `examples/contour_refused.cpp`
+(what is refused), `examples/contour_picture.cpp` (the guide's picture).
 
 Untrusted input: samples; fuzzed by `contour_enhancer_fuzz`.
 Footprint gate: `contour_footprint`.
 
+### The circuit
+
+`prepare` is Figure 3 of the application US20090290728A1 without its output capacitor,
+transformed bilinearly, with the inverting amplifier's polarity undone. The bass knob is a
+resistance at the input: 510 ohms and 32 equal steps of 312.5. A step doubles with each
+fifth of the knob, so 0.2, 0.4, 0.6, 0.8 and 1 are the steps 2, 4, 8, 16 and 32, on which
+the unit was measured. Below 0.2 the plain sound is mixed in, until at 0 it is alone.
+
+The measured curves fix ratios and products of the parts, not the parts: the ones here are
+standard values near the best fit (`research/projects/smartvektor/zo_fit.py`), and no
+statement about what the unit has inside.
+
+### The treble
+
+The unit has no treble knob. The hill here is of our own design, as high as the bass at
+its strongest, where the patent's Figure 15 ends at 4.4 dB; from that figure it has the
+top that goes from 7 to 17 kHz as the knob turns. It is one section of its own, so the
+bass keeps its curve: with the treble at 1 it is 0.2 dB lower against 1 kHz at most.
+Equal turns raise the top by equal steps, 1.5 dB for each tenth.
+
+The top of the strongest setting is at the edge of what people hear. Against 1 kHz it
+gives, with the bass at 0:
+
+| rate | 5 kHz | 8 kHz | 10 kHz | 12 kHz | 17 kHz |
+|---|---|---|---|---|---|
+| 44.1 kHz | 3.1 | 6.2 | 8.4 | 10.5 | 14.9 dB |
+| 48 kHz | 3.1 | 6.3 | 8.4 | 10.6 | 14.9 dB |
+| 96 kHz | 3.2 | 6.6 | 8.9 | 11.2 | 14.9 dB |
+| 192 kHz | 3.2 | 6.7 | 9.0 | 11.4 | 14.9 dB |
+
+### What the patent says of time and gain
+
+- **"Time offset".** The circuit shifts deep notes in time by itself: with `red`, a steady
+  20 Hz comes out 2.6 ms early, 40 Hz 1.1 ms late, 60 Hz 1.4 ms late and 100 Hz 1.15 ms
+  late, and nothing is added for it. That is computed from the circuit; the unit's own
+  phase was not measured.
+- **"Threshold gain" of the damping, and "non-linear dynamic gain".** In the patent's
+  figures these follow from the fixed parts and from where the knob stands: how much more
+  a pitch gets for a turn of the knob is not in proportion to the turn, and it differs
+  from pitch to pitch. Nothing in the circuit listens to how loud the music is, and
+  nothing here does.
+
 ## Ownership, cancellation, allocation
 
-An `enhancer` is a description. What runs for it is in the chain that has it: 2448 bytes for
-one in stereo on a 64-bit machine. `prepare` returns the sections by value and keeps no
-reference. A `dynamics_stage` borrows the processor that you bound; it, its plan and its
-storage outlive the cascade's binding. The calls are synchronous: nothing allocates or
-throws, and there is nothing to cancel.
+An `enhancer` is a description. What runs for it is in the chain that has it: 656 bytes
+for a chain with only this effect in stereo, on a 64-bit machine. `prepare` returns the
+sections by value and keeps no reference. A `dynamics_stage` borrows the processor that
+you bound; it, its plan and its storage outlive the cascade's binding. The calls are
+synchronous: nothing allocates or throws, and there is nothing to cancel.
 
-On the audio thread, `set` for an enhancer looks for the two resistances with at most 72
-trials for each knob, by the circuit's formula, and then designs the four filters once:
-about 0.01 ms on a desktop computer. A block of 1 ms has room for that before every block,
-even with several enhancers.
+On the audio thread, `set` for an enhancer designs the three filters once. `room` tries
+499 pitches by a formula: call it when a knob has turned, not for each block.
 
 ### Errors
 
 Every failure is a value: `invalid_rate`, `invalid_control` or `unrepresentable` from
-`prepare`, and the first two from `range` and `knobs_for`. In a chain they are `audio`'s: a
-`refusal` that names the enhancer and the rates that it takes. When a cascade reports
-`stage_failure`, the processor's `last_fault` has the channel, the group and the cause.
+`prepare`. In a chain they are `audio`'s: a `refusal` that names the enhancer and the
+rates that it takes. `room` of a knob that is no number is 0 dB, and the chain refuses
+that setting. When a dynamic cascade reports `stage_failure`, the processor's `last_fault`
+has the channel, the group and the cause.
 
 ## Limits and frames
 
-- A rate of 10000 to 192000 frames a second, fractions allowed; four sections, always. No
+- A rate of 10000 to 192000 frames a second, fractions allowed; three sections, always. No
   coroutine frames.
-- The treble is measured at 16 kHz, and at two fifths of the rate where that is less. The
-  bass goes from -11.7 to +5.5 dB; the treble from +0.5 dB to between 2.5 dB (at 10000) and
-  8.8 dB (at 40000), 6.4 dB at 48000. A knob beyond that stands at its end.
-- `hold` is a band at 60 Hz with a q of 0.7 that turns what is over -25 dB down 3 to 1, 6 dB
-  at most.
+- `bass` gives up to 14.9 dB, at 23 Hz; `treble` as much, at 17 kHz. Below 42,500 frames
+  a second the treble's top stands at 0.4 of the rate, as high as ever. A knob beyond 0 or
+  1 stands at its end.
+- `room` is for steady tones: 8.6 dB for `yellow`, 12.0 for `orange`, 14.9 for `red`, and
+  14.9 for the treble alone at 1. The worst signal that can be constructed needs 13.8,
+  16.8 and 19.4 dB, and 17.2 for the treble. With both knobs at 1, `room` is 14.7 dB and
+  the worst signal needs 23.4.
 - Further sections of your own are appended by the caller; `audio-process` sets no limit.
 - IEEE rounding to nearest and gradual underflow are assumed.
 
 ## Known hazards
 
-- **The middle comes out 20 dB softer.** With `prepare`, not with `enhancer`: the network
-  attenuates; the caller makes it up with the cascade's gain.
-- **`treble` works backwards.** With `prepare`, not with `enhancer`: it is a resistance, 0
-  gives the most treble, 1 nearly none.
-- **A boosted bass can exceed full scale.** Nothing is cut; leave it some room.
-- **The parts are assumed.** Component values are the research's hypothesis, and the
-  bilinear transform bends the highest octave; nothing here says how a ZO sounds, and the
-  two knobs and `hold` await the owner's ears.
+- **A boosted bass can exceed full scale**, and so can a boosted treble. Nothing is cut or
+  turned down here; put a gain of `-room(...)` before the enhancer. Two loud songs, whose
+  own peaks were at -0.2 and -0.3 dB, went over by 8.0 and 7.6 dB with `yellow`, 10.7 and
+  10.3 dB with `orange`, and 12.7 and 12.2 dB with `red`.
+- **`strength` is not the bass knob.** A chain's `set_strength` mixes the plain sound in;
+  the hill gets lower and stays where it stands.
 
 ## Not supported
 
-A `hold` that follows how loud the song is, the original's texture or nonlinearity,
-resampling, device and file I/O.
+A limiter, room made by listening to the music, a bass that is held back when it is loud
+(`audio`'s `hold_back` behind the enhancer does it), the amplifier's distortion, device
+and file I/O.
 
 ## Verification
 
-`contour_enhancer_test` measures the two knobs on tones over their ranges at every rate, a
-knob that turns while it plays, `hold` and what `turned` says of it. `contour_test` covers
-the rate and control grid, deterministic preparation and silence, and stereo against
-independent mono execution; `contour_dynamics_test` checks the dynamic path against a
-long-double full-chain oracle, with moving-window, alias and allocation tests. The WAV
-composition compares with committed 80-digit fixtures. The mutation spec is
-`tests/mutations.json`; `tests/README.md` has the per-test evidence, the reports and the
-composition spec that holds the model's mutations.
+`contour_test` (12 cases) compares the filters at four rates with the measured points of
+the steps 2 to 32 (0.16 dB apart at most), and their samples with a reference of 100
+digits made from the circuit's impedances
+(`research/projects/smartvektor/contour_reference.py`); both knobs at 401 and 5 places at
+seven rates have stable filters, and more of a knob is more at each pitch. The treble gets
+as high as the bass, in even steps, and leaves the bass on its curve.
+`contour_enhancer_test` (11 cases) measures the enhancer in a chain: the three settings,
+`room`, both knobs turned through 0 and 0.2 without a click, and what the guide says of an
+ordinary boost and of time. `contour_dynamics_test` checks the dynamic path against a
+long-double full-chain oracle, with moving-window, alias and allocation tests. The
+mutation spec is `tests/mutations.json`; `tests/README.md` has the rest.
 
 ## Benchmarks
 
-`contour_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-25, linux-clang,
-`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.82 to
-1.23):
+`contour_bench` on an AMD Ryzen 9 5950X under WSL2 (2026-12-26, linux-clang,
+`tools/bench/collect.py --runs 5`, under the measurement lock, 1-minute load 0.98 to
+0.99):
 
 | | time |
 |---|---|
-| both knobs turned | 7.6 µs |
-| 1 ms of stereo at 48 kHz | 0.90 µs |
-| the same, both knobs turned before each block | 8.6 µs |
+| `prepare` alone | 0.45 µs |
+| both knobs turned | 0.48 µs |
+| 1 ms of stereo at 48 kHz | 0.73 µs |
+| the same, both knobs turned before each block | 1.26 µs |
 
-So a block of 1 ms with both knobs turned before it takes 0.9% of its time.
+So a block of 1 ms with both knobs turned before it takes 0.13% of its time.

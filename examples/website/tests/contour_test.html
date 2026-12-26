@@ -24,12 +24,23 @@ const press = async (id, key) => {
   await browser.press(key);
 };
 
-// The page's own calls, looked at from here: what is downloaded, and what is played.
+// The page's own calls, looked at from here: what is downloaded, what is played, and how far the
+// player is told to turn the file down.
 const downloads = [];
 page.HTMLAnchorElement.prototype.click = function () { downloads.push(this.download); };
+let room = null, levelled = false; // `levelled`: it was told before the last song began
+const { postMessage } = page.MessagePort.prototype;
+page.MessagePort.prototype.postMessage = function (data, ...more) {
+  if (data?.room !== undefined) ({ room } = data);
+  return postMessage.call(this, data, ...more);
+};
 let played = null, listener = null; // the element, and what goes to the loudspeakers
 const { play } = page.HTMLMediaElement.prototype;
-page.HTMLMediaElement.prototype.play = function () { played = this; return play.call(this); };
+page.HTMLMediaElement.prototype.play = function () {
+  played = this;
+  levelled = room !== null;
+  return play.call(this);
+};
 const { connect: join } = page.AudioNode.prototype;
 page.AudioNode.prototype.connect = function (to) {
   if (to === this.context.destination) {
@@ -59,10 +70,12 @@ const holding = (one) => {
   return data;
 };
 const choose = (one) => {
+  room = null;
   $("file").files = holding(one).files;
   $("file").dispatchEvent(new page.Event("change", { bubbles: true }));
 };
 const drop = (one) => {
+  room = null;
   const event = (name) => new page.DragEvent(name, { dataTransfer: holding(one), bubbles: true, cancelable: true });
   const over = event("dragover");
   $("knobs").dispatchEvent(over); // beside the frame, too
@@ -70,11 +83,11 @@ const drop = (one) => {
   $("knobs").dispatchEvent(event("drop"));
 };
 const turn = (id, value) => {
-  if (typeof value === "boolean") $(id).checked = value;
-  else $(id).value = value;
+  $(id).value = value;
   $(id).dispatchEvent(new page.Event("input", { bubbles: true }));
 };
-const settled = () => until(() => seen("player") && /softer/.test(words("level")), "the level"); // of a loud song
+const settled = () => until(() => seen("player") && room !== null, "the level");
+const quieter = () => `turned down by ${(-room).toFixed(1)} dB, the page says that it plays quieter: ${seen("quieter")}, and more so with treble: ${seen("softer")}`;
 const saved = async () => {
   $("save").click();
   await until(() => words("saved"), "a result");
@@ -82,41 +95,62 @@ const saved = async () => {
   const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
   return { bytes, words: `${words("saved")} ${[...hash.slice(0, 4)].map((one) => one.toString(16).padStart(2, "0")).join("")}` };
 };
-// Three tones, `low`, 1000 and 10000 Hz, 16 bits stereo, the first `bass` high.
-const tones = (seconds, bass, low = 60, rate = 44100) => {
+// 1000 and 10000 Hz and the lower tones `lows`, 16 bits stereo, those `bass` high.
+const tones = (seconds, bass, lows = [60], rate = 44100, high = 0.02) => {
   const bytes = wav({ format: "s16", rate, channels: 2, frames: rate * seconds }), view = new DataView(bytes.buffer);
   for (let i = 0; i < rate * seconds; ++i) {
     const at = (hz) => Math.sin(2 * Math.PI * hz * i / rate);
-    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * at(low) + 0.05 * at(1000) + 0.02 * at(10000)), true);
+    const low = lows.reduce((sum, hz) => sum + at(hz), 0);
+    for (const channel of [0, 2]) view.setInt16(44 + 4 * i + channel, 32767 * (bass * low + 0.05 * at(1000) + high * at(10000)), true);
   }
   return bytes;
 };
 
-await until(() => /16,000/.test($("chart").getAttribute("aria-label")), "the chart"); // it is drawn with a frame of the screen
-say("before a file", `${words("bass-says")}, ${words("treble-says")}, ${words("strength-says")}, a player: ${seen("player")}, to save: ${seen("save-it")}`);
-say("  the chart", $("chart").getAttribute("aria-label"));
-const says = (id) => $(id).getAttribute("aria-label");
-await until(() => /slides/.test(says("lean")) && /stands/.test(says("still")) && /However|however/.test(says("lift")), "the pictures");
-say("  all settings", `${says("lean")} ${says("still")}`);
-say("  by how loud it is", says("lift"));
-// The tops, where they are drawn, in pixels from the pitch at which the ordinary one stands.
-const dots = () => ["lean", "still"].map((id) => Math.round($(id).querySelector(".mark")?.getAttribute("cx") ?? NaN));
-const [leans, stands] = dots();
-await press("turn", "ArrowLeft");
-say("  the knob under it", `${words("turn-says")}, the other one: ${words("bass-says")}`);
-$("lean").setPointerCapture = () => {}; // which takes a real finger only
-const box = $("lean").getBoundingClientRect();
-const point = (name, x) => $("lean").dispatchEvent(new page.PointerEvent(name, { clientX: box.left + x, clientY: box.top + 80, buttons: 1, button: name === "pointerdown" ? 0 : -1, bubbles: true }));
-const grids = [...$("lean").querySelectorAll(".grid")].map((one) => Number(/^M([\d.]+) /.exec(one.getAttribute("d"))[1])); // 20, 60, 120 Hz ...
-point("pointerdown", grids[1]);
-say("  drag its top to 60 Hz", `${words("bass-says")}. ${/Now.*/.exec(says("lean"))[0]}`);
-point("pointermove", grids[2]);
-say("  and to 120 Hz", `${words("bass-says")}. ${/Now.*/.exec(says("lean"))[0]} Contour's top moved to the right: ${dots()[0] > leans + 50}, the ordinary one's not at all: ${dots()[1] === stands}`);
-turn("bass", -8);
-say("  no top", `${/Now.*/.exec(says("lean"))[0]} A dot: ${$("lean").querySelector(".mark") !== null}, in the chart: ${page.getComputedStyle($("summit")).display !== "none"}`); // checkVisibility says yes of a hidden <g>
-$("reset").click();
-await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
-say("  in the chart", `its top at ${$("summit-says").textContent}`);
+const chart = () => $("chart").getAttribute("aria-label");
+await until(() => /peak is/.test(chart() ?? "") && $("summit").querySelector("text").textContent, "the chart"); // it is drawn with a frame of the screen
+const lamps = () => ["yellow", "orange", "red"].filter((id) => $(id).getAttribute("aria-pressed") === "true").join(" ") || "none";
+const knobs = () => `bass ${words("bass-says")}, treble ${words("treble-says")}, lit: ${lamps()}`;
+say("before a file", `${knobs()}, a player: ${seen("player")}, to save: ${seen("save-it")}, the page says that it plays quieter: ${seen("quieter")}`);
+say("  the chart", chart());
+// The places of the two tops, in pixels, and where they are said to stand.
+const top = (id) => {
+  const [dot, text] = $(id).children;
+  return page.getComputedStyle($(id)).display === "none" ? null : { x: Number(dot.getAttribute("cx")), y: Number(dot.getAttribute("cy")), says: text.textContent };
+};
+const first = { contour: top("summit"), boost: top("stands") };
+const moved = () => {
+  const now = { contour: top("summit"), boost: top("stands") };
+  return `Contour's top at ${now.contour.says}, moved ${now.contour.x < first.contour.x ? "left" : "right"} and ${now.contour.y < first.contour.y ? "up" : "down"}; the simple boost's at ${now.boost.says}, as far right as before: ${now.boost.x === first.boost.x}`;
+};
+const table = () => [...$("numbers").querySelectorAll("tbody tr")].map((row) => [...row.children].map((each) => each.textContent).join(" ")).join("; ");
+say("  in numbers", table());
+await press("red", "Enter");
+say("Enter on Red", `${knobs()}. ${moved()}`);
+await press("yellow", "Enter");
+say("  on Yellow", `${knobs()}. ${moved()}`);
+await press("bass", "ArrowRight");
+say("  a key on the knob", knobs());
+$("chart").setPointerCapture = () => {}; // which takes a real finger only
+const box = $("chart").getBoundingClientRect();
+const point = (name, x) => $("chart").dispatchEvent(new page.PointerEvent(name, { clientX: box.left + x, clientY: box.top + 80, buttons: 1, button: name === "pointerdown" ? 0 : -1, bubbles: true }));
+// The lines of the grid that go up, by the number under each.
+const stand = Object.fromEntries([...$("grid").querySelectorAll('path + .what + text')].map((text) => [parseFloat(text.textContent.replace(",", "")), Number(text.getAttribute("x"))]));
+point("pointerdown", stand[60]);
+say("  drag the top to 60 Hz", knobs());
+point("pointermove", stand[25]);
+say("  and to 25 Hz", knobs());
+point("pointerup", stand[25]);
+point("pointerdown", stand[1000]);
+point("pointermove", stand[1000]);
+say("  a press beside the bass", knobs());
+say("  the place under the mouse", words("tip"));
+turn("bass", 0);
+say("no bass", `${knobs()}; a top: ${top("summit") !== null}, of the simple boost: ${top("stands") !== null}. ${chart()}`);
+turn("treble", 1);
+say("  all of the treble", `${knobs()}; ${table()}`);
+turn("treble", 0);
+await press("orange", "Enter");
+say("Orange again", knobs());
 
 // The demo songs: one press, and the first plays; another, and it is the other one.
 const songs = () => page.performance.getEntriesByType("resource").map(({ name }) => /\/vtr\/song\/(.*)/.exec(name)?.[1]).filter(Boolean).join(" ") || "none";
@@ -135,17 +169,17 @@ await press("demo", "Enter");
 say("  on its way", `the button: ${words("demo")}, refused: ${seen("refused")}`);
 await browser.press("Enter"); // an impatient one
 await until(() => played?.currentTime > 0.5, "the demo song to play");
-say("  plays", `${words("play")}, ${words("time").replace(/.* /, "")} long, the key is on it: ${doc.activeElement === $("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}, its level was set before: ${played.currentTime < 5 && /softer|equally/.test(words("level"))}`);
-const first = played, slow = page.fetch;
+say("  plays", `${words("play")}, ${words("time").replace(/.* /, "")} long, the key is on it: ${doc.activeElement === $("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}, its level was set before: ${levelled}, it has room for the bass: ${room < -6}`);
+const one = played, slow = page.fetch;
 page.fetch = async (address, ...more) => address.startsWith("song/") ? new page.Response("", { status: 404 }) : get(address, ...more);
 await press("other", "Enter");
 await until(() => seen("refused"), "a sentence");
 say("  the other does not come", `the first is still there: ${seen("player")}, ${words("play")}, the credits: ${credits()}; ${words("other")}`);
 page.fetch = slow;
 await press("other", "Enter");
-say("  the other on its way", `the button: ${words("other")}, refused: ${seen("refused")}, the first is quiet: ${first.paused}`);
+say("  the other on its way", `the button: ${words("other")}, refused: ${seen("refused")}, the first is quiet: ${one.paused}`);
 await browser.press("Enter"); // an impatient one
-await until(() => played !== first && played.currentTime > 0.5, "the other song to play");
+await until(() => played !== one && played.currentTime > 0.5, "the other song to play");
 page.fetch = get;
 say("  the other plays", `${words("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}; ${words("other")}, the key is on it: ${doc.activeElement === $("other")}`);
 played.pause();
@@ -158,22 +192,26 @@ for (const high of [1.5, 0.5]) { // beyond full scale and not, and half as high 
 }
 played = null;
 
-choose(file("Tones.wav", tones(30, 0.05)));
-await until(() => seen("player"), "the player");
+choose(file("Tones.wav", tones(30, 0.04, [30, 60])));
+await settled();
 await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
 say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
-say("  the level", words("level"));
+say("  a soft one", quieter());
 await rest(300);
 say("  plays by itself", played !== null);
 
 await press("play", "Enter");
 await until(() => played && played.currentTime > 1, "the song to play");
-const tell = () => [60, 1000, 10000].map(height);
+const tell = () => [30, 60, 1000, 10000].map(height);
 const change = (now, then) => now.map((one, i) => (one - then[i]).toFixed(1).replace("-0.0", "0.0")).join(", ");
 say("Enter on Play", `the button now says ${words("play")}`);
-const contour = tell(), room = words("level");
-// The chart, the save button and the dot of the song, whatever the switch says.
-const follows = () => `${doc.querySelector("#switch :checked").value}; in the chart ${$("chart").getAttribute("aria-label").replace(/^[^:]*: /, "")}, at 30 Hz ${[...$("numbers").querySelectorAll("tr")].at(-1).children[1].textContent}, its top ${page.getComputedStyle($("summit")).display === "none" ? "is none" : `at ${$("summit-says").textContent}`}; to save: ${words("save")}${$("save").disabled ? " (it rests)" : ""}; the dot is there: ${!$("playing").hasAttribute("hidden")}`;
+const contour = tell();
+// The thick line of the chart, what the knob says and the save button, whatever the switch says.
+const thick = () => ["line", "boost", "flat"].filter((id) => {
+  const look = page.getComputedStyle($(id));
+  return parseFloat(look.strokeWidth) > 3 && look.opacity === "1";
+}).join(" ");
+const follows = () => `${doc.querySelector("#switch :checked").value}; the thick line: ${thick()}; ${knobs()}; to save: ${words("save")}${$("save").disabled ? " (it rests)" : ""}`;
 say("the switch", follows());
 doc.querySelector("#switch :checked").focus();
 const flip = async (key) => {
@@ -186,20 +224,24 @@ say("  one to the left", follows());
 await flip("ArrowLeft");
 const original = tell();
 say("  and one more", follows());
-say("  louder than off", `at 60, 1000 and 10,000 Hz, the simple boost by ${change(boost, original)} dB, Contour by ${change(contour, original)} dB`);
+say("  louder than off", `at 30, 60, 1000 and 10,000 Hz, the simple boost by ${change(boost, original)} dB, Contour by ${change(contour, original)} dB`);
 await flip("ArrowLeft"); // around the end
-say("  and around", `${doc.querySelector("#switch :checked").value}, louder by ${change(tell(), original)} dB; the level was never changed: ${words("level") === room}; the dot is there: ${!$("playing").hasAttribute("hidden")}`);
-turn("bass", -6);
-await rest(1100); // 0.75 s of it are what `tell` looks at
-say("less bass", `${words("bass-says")}; heard ${change(tell(), original)} dB`);
-say("  the chart", $("chart").getAttribute("aria-label"));
-turn("strength", 0.5);
-await rest(1100);
-say("half of it", `1000 Hz is off by less than 0.1 dB: ${Math.abs(tell()[1] - original[1]) < 0.1}`);
+say("  and around", `${doc.querySelector("#switch :checked").value}, louder by ${change(tell(), original)} dB`);
+const heard = async (what) => {
+  await rest(1100); // 0.75 s of them are what `tell` looks at
+  say(what, `${knobs()}; heard ${change(tell(), original)} dB`);
+};
+$("red").click();
+await heard("Red while it plays");
+turn("treble", 1);
+await heard("  with treble");
+turn("treble", 0);
+turn("bass", 0.2);
+await heard("  a little bass");
 $("volume").value = 0.5;
 $("volume").dispatchEvent(new page.Event("input", { bubbles: true }));
 await rest(1000);
-say("half the volume", `1000 Hz ${(tell()[1] - original[1]).toFixed(0)} dB`);
+say("half the volume", `1000 Hz ${(tell()[2] - original[2]).toFixed(0)} dB`);
 $("place").value = 20;
 $("place").dispatchEvent(new page.Event("input", { bubbles: true }));
 await until(() => played.currentTime > 20, "the place");
@@ -207,55 +249,56 @@ say("the place", `${$("place").getAttribute("aria-valuetext").replace(/0:2\d of/
 await press("play", "Space");
 await until(() => played.paused, "a pause");
 say("Space on it", `the button now says ${words("play")}`);
-$("reset").click();
-await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
-say("the first setting", `${words("bass-says")}, ${words("strength-says")}, held: ${$("hold").checked}`);
 
 choose(file("Deep.wav", tones(10, 0.6)));
 await settled();
-say("a loud bass", words("level"));
-turn("hold", true);
-say("  held, before it plays", words("held"));
-await rest(1000); // for the worker, which goes through the file again
+say("a loud bass", quieter());
+const level = room;
+$("red").click();
+await rest(500);
+say("  at another setting", `its level is the same: ${room === level}`);
+$("orange").click();
+// Loud cymbals: the treble has a level of its own, the same for each bass and place of the switch.
+choose(file("Cymbals.wav", tones(4, 0.2, [60], 44100, 0.5)));
 await settled();
-say("  its level", words("level"));
-await press("play", "Enter");
-await until(() => /^Held back by [3-6]/.test(words("held")), "the bass to be held back");
-await rest(800);
-say("  while it plays", words("held"));
-// The dot against the thick line, whose ends are a soft and a loud bass.
-const [soft, ...others] = $("lift").querySelector(".way").getAttribute("d").slice(1).match(/[\d.]+ [\d.]+/g).map((one) => one.split(" ").map(Number)), loud = others.at(-1);
-const now = ["cx", "cy"].map((name) => Number($("playing").getAttribute(name)));
-say("  the dot", `as low as a loud bass: ${Math.abs(now[1] - loud[1]) < 2 && loud[1] > soft[1] + 50}, by its loudness ${(-50 * (loud[0] - now[0]) / (loud[0] - soft[0])).toFixed(0)} dB`);
-say("  the chart", $("chart").getAttribute("aria-label"));
-await press("play", "Enter");
-await until(() => words("held").startsWith("Play"), "the pause");
-await rest(200); // for what the audio thread may still say
-say("  paused", `the dot is there: ${!$("playing").hasAttribute("hidden")}`);
-
-turn("hold", false);
-turn("bass", 3); // where the simple boost gives 30 Hz more than Contour does
-choose(file("Deeper.wav", tones(3, 0.9, 30)));
-await settled();
-say("a song that the simple boost makes the louder one", words("level"));
-$("reset").click();
-await until(() => words("bass-says").startsWith("+5.0"), "the first setting");
+const without = room;
+turn("treble", 1); // before its level is known: the page tells it as soon as it is
+await until(() => room < without, "the level for the treble");
+const levels = [];
+for (const treble of [0, 0.5, 1, 0]) {
+  turn("treble", treble);
+  const each = new Set();
+  for (const bass of [0, 1])
+    for (const which of ["original", "boost", "contour"]) {
+      turn("bass", bass);
+      doc.querySelector(`[value="${which}"]`).click();
+      each.add(room);
+    }
+  levels.push([...each].map((one) => one.toFixed(1)).join(" and "));
+}
+say("loud cymbals", `the level with no, half, all and no treble again: ${levels.join(", ")} dB; beside the knob: ${words("softer")}`);
+turn("treble", 1);
+say("  to save", (await saved()).words);
+turn("treble", 0);
+$("orange").click();
 const song = file("My song.wav", { format: "s16", rate: 44100, channels: 2, frames: 44100 });
 choose(song);
 await settled();
-say("to save", (await saved()).words);
+const told = (made) => `${made.words}, as told to the player: ${made.words.includes(` ${(-room).toFixed(1)} dB below`)}`;
+say("to save", told(await saved()));
 doc.querySelector('[value="boost"]').click();
-say("  the simple boost", `${words("saved") === "" ? "" : "the old one is still named, "}${(await saved()).words}`);
-turn("hold", true);
-say("  hold, with it", words("held"));
+say("  the simple boost", `${words("saved") === "" ? "" : "the old one is still named, "}${told(await saved())}`);
 doc.querySelector('[value="contour"]').click();
-say("  held", (await saved()).words);
-turn("hold", false);
-turn("strength", 0);
-const same = (await saved()).bytes, was = new Uint8Array(await song.arrayBuffer());
-say("  no strength", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}`);
+turn("bass", 0.2);
+say("  a little bass", `${words("saved") === "" ? "" : "the old one is still named, "}${told(await saved())}`);
+const soft = file("Soft.wav", tones(1, 0.04));
+choose(soft);
+await settled();
+turn("bass", 0);
+const same = (await saved()).bytes, was = new Uint8Array(await soft.arrayBuffer());
+say("  no bass and no treble", `the file as it was: ${same.length === was.length && same.every((one, i) => one === was[i])}. ${words("saved")}`);
 say("  downloads", downloads.join(", "));
-$("reset").click();
+$("orange").click();
 const { Worker: Works } = page;
 page.Worker = class extends Works {
   postMessage(task) {
@@ -263,7 +306,9 @@ page.Worker = class extends Works {
     else super.postMessage(task);
   }
 };
-say("  no room for it", `${$("save").click() ?? ""}${await until(() => words("saved"), "a sentence") ?? ""}`.replace(/.*/, () => `${words("saved")} A player: ${seen("player")}, at work: ${seen("working")}`));
+$("save").click();
+await until(() => words("saved"), "a sentence");
+say("  no room for it", `${words("saved")} A player: ${seen("player")}, at work: ${seen("working")}`);
 page.Worker = Works;
 const offers = () => `${words("choose")}, the credits: ${credits()}, the demo's button: ${seen("demo") ? words("demo") : "none"}, the other's: ${seen("other") ? words("other") : "none"}`;
 say("  beside it", offers());
@@ -275,10 +320,9 @@ say("  no demo song", `${words("name")} is still there: ${seen("player")}; ${off
 
 choose(file("long.wav", { format: "s24", rate: 96000, channels: 2, frames: 6000000 }));
 await until(() => seen("save-it"), "a long one");
-say("a long one", `${words("treble-says")}, the most is ${$("treble").max}`);
 await press("save", "Enter");
 await until(() => $("progress").value > 0.05, "some of it");
-say("  at work", `how far: ${/^\d+ %/.test(words("far"))}, the key is on Stop: ${doc.activeElement === $("stop")}`);
+say("a long one at work", `how far: ${/^\d+ %/.test(words("far"))}, the key is on Stop: ${doc.activeElement === $("stop")}`);
 await browser.press("Enter");
 say("  stopped", `at work: ${seen("working")}, the key is on Save: ${doc.activeElement === $("save")}, saved: ${words("saved") !== ""}`);
 
@@ -290,13 +334,15 @@ say("  to save", (await saved()).words);
 choose(file("photo.wav", new TextEncoder().encode("GIF89a and more")));
 await until(() => seen("refused"), "a refusal");
 say("no WAV", `${words("refused")} A player: ${seen("player")}, to save: ${seen("save-it")}`);
+turn("treble", 0.5);
 drop(file("Tief.WAVE", { format: "u8", rate: 11025, channels: 1, frames: 5001 }));
 await settled();
 say("dropped", `${words("name")}, ${words("form")}, ${words("treble-says")}, refused: ${seen("refused")}`);
 say("  to save", (await saved()).words);
 choose(song);
 await until(() => /44,100/.test(words("form")), "the next one");
-say("  one of a higher rate", `the treble is as it was asked for: ${words("treble-says")}`);
+say("  one of a higher rate", words("treble-says"));
+turn("treble", 0);
 
 // A computer that is too slow: the audio thread's clock says that each block took so long.
 const { addModule } = page.AudioWorklet.prototype, rates = [];
@@ -345,7 +391,7 @@ for (const [name, missing] of [
   document.body.append(other);
   const at = (id) => other.contentDocument?.getElementById(id);
   await until(() => at("none")?.checkVisibility(), name);
-  say(name, `${at("none").textContent.trim().replace(/\s+/g, " ")} The tool: ${at("tool").checkVisibility()}`);
+  say(name, `${at("none").textContent.trim().replace(/\s+/g, " ")} The tool: ${at("tool").checkVisibility()}, the measured picture: ${at("evidence").checkVisibility()}`);
   other.remove();
 }
 

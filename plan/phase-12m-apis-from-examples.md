@@ -37,6 +37,117 @@ stack) go together.
 
 ## Items
 
+- [ ] Shared: a finished layer over the protocols, and a user for each layer. The owner
+      (2026-12-26): "i think the DNS API we have is really nice. while looking at usage
+      examples, find opportunities for us to add a compositional layer that takes
+      fine-grained protocol work and exposes it with a refined mondern easy to consume API.
+      the underlying layers also need to look beautiful, but they may then have a different
+      target consumer. it's important for each library to understand its user."
+      Claude's reading: what `dns` does (messages without I/O, `dns::resolver` for who brings
+      the servers and memory, `system_resolver` and `net::resolver` finished, all called
+      alike) is the pattern to find elsewhere. The owner on the first three programs of the
+      draft, the network as one object, a web client and a web server (2026-12-26): "this
+      looks great."
+  - [x] The survey: what a program joins by hand in the guides and examples of the
+        network, security, storage, time and I/O libraries, USB and the drivers; seven
+        opportunities, each with its user and its target program; and who the user of each
+        existing layer is. [Decision
+        0261](../design/decisions/0261-each-layer-knows-its-user.md), a proposal
+        (2026-12-26).
+    - [ ] Of each guide the opening, the sections and the grade were read, and of the
+          examples those that set something up: a join that only a later example makes by
+          hand may be missing.
+  - [ ] A. The network as one object (record, "A. The network"): one source for Linux,
+        Windows, a computer without an operating system, and a test. Under it:
+        `hal/linux/uring/`, `hal/windows/iocp/`, `libraries/net/netstack/`,
+        `libraries/net/net-config/`, `exec::run(machine, launch)` (decision 0252 item 12).
+        New: hal/linux/net-linux and hal/windows/net-windows, both with
+        vtr/net/system_network.hpp, chosen in `cmake/vtr.cmake` as `x509-system` is.
+        The network part of 12i A1's host type is this, and so is the `netstack` item's
+        `net::machine<card_type>`: agree with the Linux lead first (`plan/claims.md`).
+    - [ ] Slice 1: the concept `net::network` with a contract test that each network runs;
+          `net::system_network` and `net::run` on Linux, throwing why there are no
+          sockets. New files only.
+    - [ ] Slice 2: the same on Windows, over `iocp`.
+    - [ ] Slice 5: `net::machine<Card>` in `net-config`: card, frames, stack, addresses,
+          the watch on the cable; a connect waits for the first address within its own
+          limit.
+    - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
+          and PCI bus in one object, where each image's `main` makes six parts by hand.
+          The Linux lead's files.
+    - [ ] The guides' examples take `exec::run(ring, launch)` or the network in place of a
+          ring, a clock and an executor of their own.
+  - [ ] B. `web::client` (record, "B. A page or an API by its URL"): what 12i's B2 plans
+        and the `http` item calls `http::fetch(url)`. Under it:
+        `libraries/net/http/include/vtr/http/client.hpp`,
+        `libraries/net/dns/include/vtr/dns/connect.hpp`,
+        `libraries/security/tls-stream/include/vtr/tls_stream/stream.hpp`,
+        `x509::system_anchors()`, `uri`. New: libraries/net/web-client, namespace
+        `vtr::web`.
+    - [ ] Slice 1: `get`, `post` and `request` for `http` and `https`, `.within`, a stop,
+          bodies in pieces and `text(limit)`; redirects by rules without I/O in `uri`,
+          fuzzed; a plain connection kept, a TLS one closed after its answer. Its
+          programs: `trains` and `fetch URL`, run against the servers of
+          `examples/https`'s interop test and a public one. Files: new, and `uri`'s (the
+          PC's).
+    - [ ] Its errors: one list of its own, each text saying which step failed and why.
+          Decision 0096 gets the rule for a call with a token (the record's item 7).
+    - [ ] Kept HTTPS connections, once an idle `tls-stream` gives its 70,415 bytes back.
+    - [ ] HTTP/2 where both sides offer it, once `http2`'s client reads bodies in pieces.
+  - [ ] C. `web::serve` (record, "C. A web server in your own program"): what the `web`
+        and `web-json` items ask for. Under it:
+        `libraries/net/web/include/vtr/web/router.hpp`,
+        `libraries/net/http/include/vtr/http/server.hpp`. New: libraries/net/web-server,
+        namespace `vtr::web`.
+    - [ ] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
+          as one option, none set unless told, and an end that answers the open requests.
+    - [ ] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
+          `web::kept_in(...)`, which keeps key and certificate in a file or in flash
+          (`libraries/security/x509-crypto/include/vtr/x509-crypto/own_certificate.hpp`,
+          `kept::value`), so that a browser trusts a device once.
+    - [ ] HTTP/2, HTTP/3 and the certificate that follows the addresses, out of
+          `platforms/web-host/`, with 12i's A1. The Linux lead's files.
+  - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
+        `tls-stream`, `dns::connector`, `x509::system_anchors()`. New:
+        libraries/security/tls-connect, namespace `vtr::tls`.
+    - [ ] Slice 1: the stream as one object that owns transport, buffers and state, as far
+          as `web::client` needs it.
+    - [ ] The rest: `tls::over(stream, name)`, `finish()`, the mail example; it reads
+          lines, which are the `async-io` item's `io::read_line`.
+  - [ ] E. A test network with web servers in it (record, "E. The test network with
+        servers in it").
+    - [ ] Slice 3: `net::testing::office` is a `net::network`, with an authority of its
+          own (`libraries/net/net-config-testing/`, the PC's).
+    - [ ] Slice 3: its web server and the bad days of one: an expired certificate, silence
+          in the middle of an answer, a connection that is cut. In web-client's testing/.
+  - [ ] F. The time by name (record, "F. The right time, by name"): what the `ntp` item
+        asks for as `client.query(name)` and `disciplined_clock`, and 12i's A1 as one NTP
+        part for both native hosts. Under it:
+        `libraries/net/ntp/include/vtr/ntp/full_client.hpp`,
+        `libraries/net/ntp/include/vtr/ntp/pool.hpp`, `dns::named_pool`, and the join in
+        `platforms/web-host/common/include/vtr/web_host/ntp_service.hpp`. New:
+        libraries/net/ntp-keeper, namespace `vtr::ntp`. `ntp` is the Linux lead's.
+    - [ ] Slice 6: `ntp::ask(net, name)`, once.
+    - [ ] Slice 6: `ntp::time_keeper`, after 12i's A2 has moved the clock to `ntp`; then
+          HTTPS on a board, with it as the client's clock.
+  - [ ] G. A name and the neighbors on Linux and Windows (record, "G. A name and the
+        neighbors, on Linux and Windows too"): `net::machine_name` and
+        `net::service_browser` over any `net::network`. Under it:
+        `libraries/net/net-config/include/vtr/net_config/machine_name.hpp`, `iphelper`,
+        the watch on Linux's interfaces in
+        `platforms/web-host/linux/include/vtr/web_host/host_mdns.hpp`. The PC's, but for
+        the last.
+    - [ ] Slice 7: Linux, on a port shared with the system's own responder.
+    - [ ] Slice 7: Windows.
+  - [ ] The first paragraphs of some guides, or their first programs, are for somebody
+        other than their reader, or for two (record, "The libraries that were read"):
+        `dns`, `netstack`, `http`, `http2` and `http3`, `quic`, `web` and `web-json`,
+        `ntp`, `tls-stream`, `uring` and `iocp`, `fat` and `exfat`, `usb`, `virtio`. Each
+        says whom it is for and where the others go, as soon as there is such a place.
+  - [ ] The rubric of 12l (`plan/phase-12l-usage.md`) judges a component by its own user,
+        by the record's items 12 to 14: naming an expert excuses a program's length and
+        nothing else, and no grade changes by it alone.
+    - [ ] The `usage-guide` skill and `.claude/rules/readme.md` say the same.
 - [ ] One item per component 12l grades "informed demo", added by 12l's batch, holding
       its friction list (each friction the example line that shows it and the rubric
       point it breaks) and the target example's path.
@@ -2606,20 +2717,21 @@ does not follow. Not `color`, `theme` and `text-grid`.
             `bilinear` told the pitch to keep, and `response_db`.
       - Held by the release check: `tests/test.cpp`.
 - [ ] `contour` ([guide](../libraries/media/contour/USAGE.md)): one object, whose knobs
-      are a listener's. Target example: `examples/contour_first.cpp`: a recording made
-      better, 5 dB of bass and 4 of treble, held back when loud, in one line.
-      - [x] `enhancer`, with its two knobs in decibels, `hold`, and `range` (0247 item 20).
-      - `{"a lot, and held", 1, {.bass_db = 5.5, .treble_db = 6, .hold = true}}};`
-        breaks 4: wanted a `hold` that knows how loud the song is.
+      are a listener's. Target example: `examples/contour_first.cpp`: a recording with
+      much more deep bass, and room made for it, in one line.
+      - [x] `enhancer`, with its two knobs from 0 to 1, `yellow`, `orange` and `red`, and
+            `room` (decision 0260).
+      - `vtr::audio::apply(*band, vtr::audio::gain(-vtr::contour::room(orange)), orange);`
+        breaks 3: the room is for the worst tone, so most recordings get softer than they
+        must. Wanted: a call that makes just the room that this recording needs.
       - Holds 1: one line in a chain, or around a whole file.
-      - Holds 2: decibels at pitches that the guide names, and the middle as it was.
-      - Holds 3: the rate, the channels, the strength and the number of held bands are
-        each an argument or a type.
+      - Holds 2: a setting is one word, and the middle stays as loud as it was.
+      - Holds 4: the knobs turn while the music plays, from no change at all to the most.
       - Holds 5: no example reaches inside the library or works around a defect.
       - Held by the release check: `tests/dynamics.cpp`, `tests/test.cpp`.
-  - [ ] How the two knobs and `hold` should sound is not settled: it needs the owner's ears
-        (`examples/contour_listen.cpp` writes a file to hear). Phase 13d, section 5, has it.
-        `controls` of `prepare` stay resistances, where `treble` of 0 gives the most.
+  - [ ] How strong the default is, and whether the treble's curve is right, is for the
+        owner's ears (`examples/contour_listen.cpp` writes files to hear). Phase 13d,
+        section 5, has it.
 - [ ] `text-grid` ([guide](../libraries/media/text-grid/USAGE.md)): text at a place, more
       letters, and what was drawn. Target example: examples/grid_target.cpp (new): a
       thermostat on a small display, its temperature changed in place, "Küche" in its

@@ -1,37 +1,10 @@
-/* The page of Contour: a file, a player with a switch, a chart with three knobs, and a button that
-   saves. */
+/* The page of Contour: a song, a player with a switch, two knobs, a picture of what they do, and a
+   button that saves. */
 .top p { text-wrap: pretty; }
-.travel { padding-block: 1.75rem 0; }
-.pair { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 1rem 2.5rem; }
-figure { margin: 0; }
-figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
-.picture { display: block; width: 100%; height: 21rem; font-size: 1rem; }
-.picture text { fill: var(--text-soft); font-variant-numeric: tabular-nums; }
-.picture .says { fill: var(--text); font-weight: 600; font-size: 1.125rem; paint-order: stroke; stroke: var(--ground); stroke-width: 6; stroke-linejoin: round; }
-.picture path { fill: none; stroke: var(--accent-text); stroke-linejoin: round; stroke-linecap: round; }
-.picture .grid { stroke: var(--border); }
-.picture .zero { stroke: var(--outline); }
-.picture .thin { stroke-width: 1; opacity: 0.35; }
-.picture .now { stroke-width: 2; }
-.picture .way { stroke-width: 6; }
-.picture .mark { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2.5; }
-.picture .mark[hidden] { display: none; }
-#still path:not(.grid), .picture .level { stroke: var(--text); }
-#still .mark { fill: var(--text); }
-.picture .level { stroke-width: 3; stroke-dasharray: 9 7; stroke-linecap: butt; }
-#lean { cursor: ew-resize; touch-action: pan-y; }
-#lift-it { max-width: 46rem; margin-block: 1.25rem; }
-#lift-it svg { height: 18rem; }
-.turn { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem 1.25rem; max-width: none; margin: 0.75rem 0 0.25rem; }
-.turn label { font-weight: 600; font-size: 1.1875rem; }
-.turn input { flex: 0 1 26rem; min-width: 12rem; }
-.turn output { font-variant-numeric: tabular-nums; }
-.beneath { color: var(--text-soft); max-width: 46rem; }
-
 .contour { padding-block: 2rem 1rem; }
 .needs, .refused { padding: 1rem 1.25rem; background: var(--warning-tint); font-size: 1.125rem; max-width: 48rem; }
-.tool { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); gap: 1.75rem 3rem; align-items: start; }
-.tool > :not(.curve, .knobs) { grid-column: 1 / -1; margin: 0; }
+.tool { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.75rem; }
+.tool > * { margin: 0; }
 
 .start { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 2rem; outline: 2px dashed transparent; outline-offset: 0.75rem; }
 .start.over { outline-color: var(--accent-text); background: var(--accent-tint); }
@@ -47,8 +20,11 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 .tool .play:hover, .tool .go:hover { text-decoration: underline; }
 .tool .go:disabled { background: var(--raised); color: var(--text-soft); text-decoration: none; cursor: default; }
 .choose input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
-.start .credit, .start .name { flex-basis: 100%; color: var(--text-soft); overflow-wrap: anywhere; }
+.start .name { flex-basis: 100%; }
+.credit, .start .name { color: var(--text-soft); overflow-wrap: anywhere; }
+.tool .credit { max-width: none; }
 .name b { color: var(--text); }
+.tool .quieter { font-size: 1.1875rem; max-width: none; margin-bottom: -0.75rem; }
 
 /* One control with three positions. */
 .switch { min-width: 0; padding: 0; border: 0; }
@@ -69,48 +45,68 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 .play svg { width: 1em; height: 1em; fill: currentColor; vertical-align: -0.1em; margin-right: 0.35em; }
 .place, .loud { display: flex; align-items: center; gap: 0.9rem; }
 .place output { white-space: nowrap; font-variant-numeric: tabular-nums; }
-.tool .listen { max-width: 52rem; margin-top: -1rem; color: var(--text-soft); }
 .silent { max-width: 48rem; }
 
-:is(.tool, .turn) input[type="range"] { height: 1.75rem; margin: 0; background: linear-gradient(var(--outline), var(--outline)) center / 100% 4px no-repeat; border: 0; }
-:is(.tool, .turn) input[type="range"]::-webkit-slider-thumb { width: 1.25rem; height: 1.75rem; border: 0; }
-:is(.tool, .turn) input[type="range"]::-moz-range-thumb { width: 1.25rem; height: 1.75rem; border: 0; }
+.tool input[type="range"] { --thumb: 1.25rem; height: 1.75rem; margin: 0; background: linear-gradient(var(--outline), var(--outline)) center / 100% 4px no-repeat; border: 0; }
+.tool input[type="range"]::-webkit-slider-thumb { width: var(--thumb); height: 1.75rem; border: 0; }
+.tool input[type="range"]::-moz-range-thumb { width: var(--thumb); height: 1.75rem; border: 0; }
 
-.curve h2 { font: 600 1.0625rem/1.5 var(--plain); margin: 0 0 0.25rem; }
+.knobs { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 1rem 3.5rem; }
+.knob { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; align-content: start; }
+.knob label { font-weight: 600; font-size: 1.1875rem; }
+.knob output { text-align: right; font-size: 1.1875rem; font-variant-numeric: tabular-nums; }
+.knob :is(input, .lamps, small) { grid-column: 1 / -1; }
+.knob small { font-size: 0.9375rem; color: var(--text-soft); }
+.tool button:not(.play, .go) { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
+/* Each under the place of the knob that it stands for. */
+.lamps { position: relative; height: 3rem; }
+.lamps button { position: absolute; top: 0; left: calc(0.625rem + var(--at) * (100% - 1.25rem)); translate: -50%; font-size: 0.9375rem; }
+#yellow { --at: 0.6; --lamp: #ffd400; }
+#orange { --at: 0.8; --lamp: #ff8a00; }
+#red { --at: 1; --lamp: #f2281c; }
+.lamps button::before { content: ""; display: block; width: 1rem; height: 1rem; margin: 0 auto 0.15rem; border-radius: 50%; background: var(--lamp); border: 2px solid var(--text); }
+.lamps button[aria-pressed="true"] { font-weight: 700; color: var(--text); text-decoration: none; }
+
+.curve h2 { font: 600 1.1875rem/1.5 var(--plain); margin: 0; }
 .plot { position: relative; }
-#chart { display: block; width: 100%; height: 22rem; font-size: 0.875rem; touch-action: pan-y; }
+#chart { display: block; width: 100%; height: 27rem; font-size: 0.9375rem; touch-action: pan-y; }
 #chart text { fill: var(--text-soft); font-variant-numeric: tabular-nums; }
-#between text { paint-order: stroke; stroke: var(--ground); stroke-width: 5; stroke-linejoin: round; } /* on a line of the grid */
 #chart .what { fill: var(--text); font-weight: 600; }
-#grid path { stroke: var(--border); fill: none; }
+#chart path { fill: none; stroke-linejoin: round; }
+#grid path { stroke: var(--border); }
 #grid .zero { stroke: var(--outline); }
-#line { fill: none; stroke: var(--accent-text); stroke-width: 3; stroke-linejoin: round; }
-#summit-dot { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2; }
-#chart:not([data-voice="contour"]) #line { stroke: var(--text); } /* as in its picture below */
-#chart[data-voice="boost"] #summit-dot { fill: var(--text); }
-#chart #summit-says { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--ground); stroke-width: 5; stroke-linejoin: round; }
-#area { fill: var(--accent-text); opacity: 0.12; }
+#chart #more { fill: var(--accent-text); opacity: 0.16; }
+#fan { stroke: var(--accent-text); stroke-width: 1; opacity: 0.6; }
+#way { stroke: var(--accent-text); stroke-width: 12; stroke-linecap: round; opacity: 0.3; }
+/* What is heard has the thick line. */
+#line { stroke: var(--accent-text); stroke-width: 2; }
+#boost, #flat { stroke: var(--text); stroke-width: 2; }
+#flat { stroke: var(--text-soft); opacity: 0; }
+#chart[data-voice="contour"] #line, #chart[data-voice="boost"] #boost, #chart[data-voice="original"] #flat { stroke-width: 5; opacity: 1; }
+#lamps circle { stroke: var(--text); stroke-width: 1.5; }
+#lamps .yellow { fill: #ffd400; }
+#lamps .orange { fill: #ff8a00; }
+#lamps .red { fill: #f2281c; }
+#summit circle { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2.5; cursor: ew-resize; }
+#stands circle { fill: var(--text); stroke: var(--ground); stroke-width: 2; }
+#chart :is(#summit, #stands) text { fill: var(--text); font-weight: 600; font-size: 1.125rem; paint-order: stroke; stroke: var(--ground); stroke-width: 5; stroke-linejoin: round; }
 #chart [hidden] { display: none; }
-#cross-line { stroke: var(--outline); }
-#dot { fill: var(--accent-text); stroke: var(--ground); stroke-width: 2; }
+#cross { stroke: var(--outline); }
 #tip { position: absolute; transform: translate(-50%, -100%); margin: 0; padding: 0.15rem 0.6rem; background: var(--raised); border: 1px solid var(--border); white-space: nowrap; font-size: 0.9375rem; pointer-events: none; }
+.key { display: flex; flex-wrap: wrap; gap: 0.1rem 2rem; margin: 0 0 0.25rem; max-width: none; }
+.key span::before { content: ""; display: inline-block; width: 1.75rem; height: 0; margin-right: 0.5rem; vertical-align: 0.3em; border-top: 4px solid; }
+.key .now::before { border-color: var(--accent-text); }
+.key .others::before { border-top-width: 1px; border-color: var(--accent-text); }
+.key .goes::before { border-top-width: 12px; vertical-align: -0.05em; border-color: var(--accent-text); opacity: 0.3; }
+.key .off::before { border-color: var(--text-soft); }
+.curve:has([data-voice="contour"], [data-voice="boost"]) .off { display: none; }
+.curve details { max-width: none; }
 .curve summary { color: var(--accent-text); cursor: pointer; font-size: 0.9375rem; }
 .wide { overflow-x: auto; }
 .curve table { border-collapse: collapse; font-size: 0.9375rem; font-variant-numeric: tabular-nums; margin-top: 0.5rem; }
-.curve th, .curve td { padding: 0.25rem 0.75rem 0.25rem 0; text-align: right; white-space: nowrap; }
+.curve th, .curve td { padding: 0.25rem 0.9rem 0.25rem 0; text-align: right; white-space: nowrap; }
 .curve th:first-child { text-align: left; }
 .curve thead th { font-weight: 400; color: var(--text-soft); }
-
-.knobs p { display: grid; grid-template-columns: auto 1fr; gap: 0.25rem 1rem; max-width: none; margin: 0 0 1.25rem; }
-.knobs label { font-weight: 600; }
-.knobs output { text-align: right; color: var(--text-soft); font-variant-numeric: tabular-nums; }
-.knobs :is(input[type="range"], small) { grid-column: 1 / -1; }
-.knobs small { font-size: 0.9375rem; color: var(--text-soft); }
-.hold { margin-bottom: 1.25rem; }
-.hold label { display: block; padding-left: 1.9rem; text-indent: -1.9rem; }
-.hold input { width: 1.25rem; height: 1.25rem; vertical-align: -0.2rem; margin: 0 0.4rem 0 0; accent-color: var(--accent); }
-.hold p { display: block; margin: 0.25rem 0 0 1.9rem; color: var(--text-soft); font-variant-numeric: tabular-nums; min-height: 3.1em; }
-.tool button:not(.play, .go) { background: none; border: 0; padding: 0.25rem 0; color: var(--accent-text); text-decoration: underline; text-underline-offset: 0.18em; }
 
 .save { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem 1.5rem; border-top: 1px solid var(--border); padding-top: 1.5rem; }
 .save p { margin: 0; overflow-wrap: anywhere; }
@@ -121,25 +117,33 @@ figcaption { display: block; font-size: 1.1875rem; margin-bottom: 0.25rem; }
 
 .more { padding-block: 1.5rem; }
 .own li { margin-bottom: 0.75rem; }
+.more :is(li, p) { max-width: 46rem; }
+figure { margin: 1.25rem 0 0; max-width: 60rem; }
+figcaption { margin-bottom: 0.5rem; max-width: 46rem; }
+.picture { display: block; width: 100%; height: 22rem; font-size: 0.9375rem; }
+.picture text { fill: var(--text-soft); font-variant-numeric: tabular-nums; }
+.picture path { fill: none; stroke: var(--accent-text); stroke-width: 1.5; }
+.picture .grid { stroke: var(--border); stroke-width: 1; }
+.picture .dot { fill: var(--text); }
 
 @media (max-width: 60rem) {
   .player { grid-template-columns: auto 1fr; }
   .place { grid-column: 1 / -1; }
-  .loud { grid-column: 1 / -1; max-width: 18rem; }
+  .loud { grid-column: 1 / -1; }
+  .loud input { flex: 1; min-width: 0; }
 }
 @media (max-width: 48rem) {
-  .tool, .pair { grid-template-columns: minmax(0, 1fr); }
+  .knobs { grid-template-columns: minmax(0, 1fr); }
   .picture { height: 15rem; }
-  #still { height: 12rem; }
   .player { gap: 0.75rem 1rem; }
   .tool .play { min-width: 7rem; padding-inline: 1rem; }
   .positions { grid-template-columns: minmax(0, 1fr); }
   .switch label { padding-block: 0.5rem; }
   .switch label + label { border-left: 0; border-top: 2px solid var(--outline); }
-  #chart { height: 17rem; }
+  #chart { height: 20rem; }
 }
 @media (max-width: 24rem) {
-  .picture, .picture .says { font-size: 0.8125rem; }
+  .picture { font-size: 0.8125rem; }
   #chart { font-size: 0.75rem; }
 }
 @media (pointer: coarse) { .or { display: none; } } /* a finger drops no files */

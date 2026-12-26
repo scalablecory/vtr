@@ -50,7 +50,8 @@ TEST_CASE("contour: the DLL plays the enhancer bit for bit, without a delay") {
   engine through = contour();
   through.start({.rate = 48000, .channels = 2});
   CHECK_EQ(through.delay_ms(), 0.0);
-  audio::chain itself{audio::stereo(48000), vtr::contour::enhancer{}};
+  using vtr::contour::yellow;
+  audio::chain itself{audio::stereo(48000), audio::gain(-vtr::contour::room(yellow)), yellow};
   auto want = noise(96000), got = want;
   itself.process(want);
   for (std::size_t at = 0; at < got.size(); at += 960)
@@ -58,22 +59,25 @@ TEST_CASE("contour: the DLL plays the enhancer bit for bit, without a delay") {
   CHECK(got == want);
 }
 
-TEST_CASE("contour: its knobs are heard, in decibels") {
+TEST_CASE("contour: its knobs are heard, and the rest is turned down for them") {
   engine through = contour();
   settings<contour_effect> knobs(through.store());
   through.start({.rate = 48000, .channels = 2});
-  CHECK(std::fabs(lift(through, 60) - 5) < 0.3);
-  CHECK(std::fabs(lift(through, 16000) - 4) < 0.3);
-  knobs.save({.bass = -6, .treble = 1});
-  CHECK(std::fabs(lift(through, 60) + 6) < 0.3);
-  CHECK(std::fabs(lift(through, 16000) - 1) < 0.3);
+  CHECK(std::fabs(lift(through, 60) - (8.2 - 8.6)) < 0.1);
+  CHECK(std::fabs(lift(through, 1000) + 8.6) < 0.1);
+  knobs.save({.bass = 1});
+  CHECK(std::fabs(lift(through, 1000) + 14.9) < 0.1);
+  // The loudest pitch at full scale stays there: nothing is left to a limiter of Windows.
+  const double loudest = lift(through, 25, 1);
+  CHECK(loudest < 0.02 && loudest > -0.2);
+  knobs.save({.bass = 0, .treble = 1});
+  CHECK(std::fabs(lift(through, 17000, 1)) < 0.05);
+  CHECK(std::fabs(lift(through, 1000) + 14.9) < 0.1);
+  knobs.save({.bass = 0});
+  CHECK(std::fabs(lift(through, 60)) < 0.001);
+  knobs.save({.bass = 1});
   knobs.set_strength(0);
   CHECK(std::fabs(lift(through, 60)) < 0.001);
-  knobs.set_strength(1);
-  knobs.save({.bass = 5});
-  const double loud = lift(through, 60, 0.9F);
-  knobs.save({.bass = 5, .hold = true});
-  CHECK(lift(through, 60, 0.9F) < loud - 2);
 }
 
 TEST_CASE("contour: every corner of the knobs is taken, at each rate of a sound card") {
@@ -83,14 +87,13 @@ TEST_CASE("contour: every corner of the knobs is taken, at each rate of a sound 
     through.start({.rate = rate, .channels = 2});
     CHECK(through.can_switch());
     const auto lines = through.log().size();
-    for (const double bass : {-11.7, 0.0, 5.5})
-      for (const double treble : {0.0, 6.4})
-        for (const bool hold : {false, true}) {
-          knobs.save({.bass = bass, .treble = treble, .hold = hold});
-          auto block = noise(1920);
-          through.process(block);
-          CHECK(std::ranges::all_of(block, [](float x) { return std::fabs(x) < 4; }));
-        }
+    for (const double bass : {0.0, 0.1, 1.0})
+      for (const double treble : {0.0, 1.0}) {
+        knobs.save({.bass = bass, .treble = treble});
+        auto block = noise(1920);
+        through.process(block);
+        CHECK(std::ranges::all_of(block, [](float x) { return std::fabs(x) < 4; }));
+      }
     CHECK_EQ(through.log().size(), lines); // a refusal would be there
   }
 }
@@ -99,13 +102,13 @@ TEST_CASE("contour: after 10 ms of rubbish it is below full scale again in a ten
   // The loudest samples that still count, without and with those that do not.
   constexpr float whole = std::numeric_limits<float>::max(),
                   none = std::numeric_limits<float>::quiet_NaN();
-  for (const bool hold : {false, true})
+  for (const double bass : {0.6, 1.0})
     for (const auto& [even, odd] :
          {std::pair{64.0F, 64.0F}, std::pair{64.0F, -64.0F}, std::pair{64.0F, 1e10F},
           std::pair{-whole, 64.0F}, std::pair{none, 64.0F}}) {
       engine hit = contour(), steady = contour();
       for (engine* each : {&hit, &steady}) {
-        settings<contour_effect>(each->store()).save({.bass = 5.5, .treble = 6.4, .hold = hold});
+        settings<contour_effect>(each->store()).save({.bass = bass, .treble = 1});
         each->start({.rate = 48000, .channels = 2});
       }
       std::vector<float> bits(960);
@@ -131,7 +134,7 @@ TEST_CASE("contour: after 10 ms of rubbish it is below full scale again in a ten
       }
       CHECK(loud > 0); // so the block did reach the filters
       CHECK(loud < 4800);
-      CHECK(other < (hold ? 72000u : 28800u)); // what holds the bass back lets go slowly
+      CHECK(other < 28800);
     }
 }
 

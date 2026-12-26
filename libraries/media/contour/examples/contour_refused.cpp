@@ -15,8 +15,8 @@ int main() {
   const vtr::audio_sample::sound disc(audio::stereo(44100), 1), phone(audio::mono(8000), 1);
   // guide: settings
   show("music from a disc", audio::chain_for(disc, enhancer{}));
-  show("100 dB of bass", audio::chain_for(disc, enhancer{.bass_db = 100})); // at its stop
-  show("no number", audio::chain_for(disc, enhancer{.bass_db = NAN}));
+  show("a knob at 7", audio::chain_for(disc, enhancer{.bass = 7})); // it stands at 1
+  show("no number", audio::chain_for(disc, enhancer{.bass = NAN}));
   show("a telephone", audio::chain_for(phone, enhancer{}));
   // guide: end
 }

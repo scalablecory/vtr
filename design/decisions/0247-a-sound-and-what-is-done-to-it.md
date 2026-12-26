@@ -301,10 +301,11 @@ Read on 2026-12-24: their documents and their licences, no code. Nothing is copi
   - `duck{.by = 12_dB}` turns the sound down while another one is heard: `process(block,
     voice)` gives the chain both, and `process(block)` does not compile there. It is a
     compressor that listens elsewhere, so it shares its code and its scale.
-- **20. `contour::enhancer`** is the same four filters as `prepare`. Only the scale of the
-  knobs and the level change: `{.bass_db = 5, .treble_db = 4, .hold = true}`, relative to
-  1 kHz, which stays as loud as it was. It goes into a chain. `controls` stays. The sound
-  itself is phase 13d's, for the owner's ears.
+- **20. `contour::enhancer`** goes into a chain, and 1 kHz stays as loud as it was. The
+  rest of this item, its knobs, their ranges and `hold`, is superseded by decision 0260:
+  the knobs go from 0 to 1 over a measured curve, and there is no `hold`. As it was: the
+  same four filters as `prepare`. Only the scale of the knobs and the level change:
+  `{.bass_db = 5, .treble_db = 4, .hold = true}`. `controls` stays.
   - `bass_db` is what 60 Hz gets: -11.7 to +5.5 dB at every rate.
   - `treble_db` is what 16 kHz gets where the rate is above 32 kHz, and otherwise two
     fifths of the rate, but 16 kHz at most: just above 32 kHz, 16 kHz is next to half of
@@ -452,7 +453,7 @@ A sound card asks for a block and waits for no one. What may be called there:
 |---|---|---|---|---|
 | `chain.process`, `player.fill`, `loudness.process`, `true_peak.process`, `follow` | yes | no | no | a fixed amount for each frame, and twice a filter's while it is changed |
 | `process(in, out)`, `end` and `needed` of a `resampler`, or of a chain with a `to_rate` | yes | no | no | a fixed amount for each frame that goes in and that comes out |
-| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design; for `contour::enhancer` up to 144 trials by a formula besides, about 0.01 ms on a desktop computer |
+| `chain.set`, `set_strength`, `player.play`, `fade_to`, `stop` | yes | no | no | that of one filter's design, or of three for `contour::enhancer` |
 | `loudness.momentary`, `integrated` | yes | no | no | up to 300, and 1,000 additions |
 | making a chain, a player or a meter | before | no | `invalid_argument` | one design for each filter |
 | `chain_for` | before | no | no, a value | the same |
@@ -585,8 +586,7 @@ Items 14 to 20 are built, with these (2026-12-24):
   squares of the two weights, which add up to 1.
 - **`hold_back`:** its threshold on a full-scale sine against the compressor's, the same
   bits for blocks of any size, and a change at any place of the sound.
-- **`enhancer`:** tones of 60 Hz, 1 kHz and the treble's pitch against what the knobs say,
-  over both ranges at ten rates from 10 to 192 kHz.
+- **`enhancer`:** decision 0260 has what it is measured against.
 - **Any input:** three more fuzz targets, two minutes each, clean.
 - **Size:** `hello_web` does not change by a byte, and `contour_wav` has 32 bytes of code
   less (linux-clang). The calls compile without a heap on the two 32-bit presets.

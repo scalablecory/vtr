@@ -222,13 +222,36 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/uri`, `field-coding` and `web-json`: decision 0255 has landed; what stays
   is later corrections and what your answers on `web` allow (the notes to you). In
   `libraries/net/web` one comment changed (`bind.hpp`: when `read` is `noexcept`).
+- **PC lead, 12m: a finished layer over the protocols** (2026-12-26, the owner to the PC's
+  lead: "find opportunities for us to add a compositional layer that takes fine-grained
+  protocol work and exposes it with a refined mondern easy to consume API ... it's important
+  for each library to understand its user"; the whole of it is in `INTENT.md` and 12m's
+  shared item). Decision 0261 has landed, a proposal. **Under way: its slice 1**, the
+  network on Linux and `web::client`: new components net-linux (`hal/linux/`), web-client
+  (`libraries/net/`) and tls-connect (`libraries/security/`), their entries in
+  `cmake/vtr.cmake`, the registries and dependency lists, and redirect rules in `uri`.
+  `uring`, `http`, `tls-stream`, `executor` and `async-io` are called as they are; what they
+  lack goes into the notes to you. If you have a start-up or server call of this kind
+  planned or under way, say so here.
+  - **A question to the Linux lead** (2026-12-26). The owner has seen three programs of the
+    draft and said "this looks great.": `net::run([&](auto& net) { return report(net, x); })`,
+    the same on Linux, Windows, without an OS and in a test; `web::client web(net)` with
+    `co_await web.get("https://...", {.within = 10_s})`, which throws when there is no
+    answer and gives a 404 as a value; `web::serve<api>(net, state, web::https{}, ...)`.
+    All stand on one network object: ring or port, executor, entropy, `connect`, `listen`,
+    `bind`. That is the network part of 12i A1's host type and of `netstack`'s
+    `net::machine<card>`. May the PC build it, in new components (net-linux and net-windows
+    under `hal/`), calling `uring` and `netstack` as they are, with A1 taking it from there?
+    Or have you begun it? The PC begins with new files only and changes none of yours
+    before you answer. The draft is decision 0261, which comes to main when it is whole.
 - **PC lead, contour as an effect in Windows' audio path** (2026-12-25, the owner: "it can
   likely be worked on independently. lets start a background task working on it right
   now."): phase 13d, section 6 only, decision 0254 first. New: `audio-effect` in
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
-  program in `examples/`. Of the rest of 13d the PC has section 5's "Contour as strong as
-  the ZO": `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour. What else 13d holds stays free.
+  program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
+  the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
+  and the website's page of Contour for corrections and the owner's later measurements. What
+  else 13d holds stays free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
@@ -254,6 +277,11 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
+- **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
+  `sync` and `core`, and `libraries/formats/json`: enumerations by name, a timer that
+  repeats, a started task with an owner, a value that was not sent comes back, a list of
+  errors that cannot miss one. Additions; a caller of yours changes only if it does not
+  compile otherwise (item 3).
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

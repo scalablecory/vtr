@@ -99,6 +99,12 @@ def bass(its, out):
     return found and found['db']
 
 
+def is_heard(down):
+    """Whether Contour runs, as it is at first: to make room for the bass, it turns all but the
+    bass 8.6 dB down. `down` is how far the soft tone went down, or None without one."""
+    return down is not None and 8 < down < 9.2
+
+
 def contour(*commands):
     return step('contour', commands=list(commands))
 
@@ -126,12 +132,13 @@ def whole(its):
     before = experiment.state(base['out'])
     noise = experiment.differences(before, experiment.state(base['control']))
     places = experiment.differences(before, experiment.state(after), noise)
-    gain = bass(its, heard) - base['soft bass'][0]['db']
-    if not 4 < gain < 6:  # 5 dB at first
-        wrong.append(f'the bass is {gain:.2f} dB up')
-    if abs(bass(its, after) - base['soft bass'][0]['db']) > 0.2:
+    plain = base['soft bass'][0]['db']
+    lost, down = plain - bass(its, heard), its._drop(heard)
+    if not is_heard(down) or lost > 1:
+        wrong.append(f'the bass is {lost:.2f} dB down, and the rest {down} dB')
+    if abs(bass(its, after) - plain) > 0.2:
         wrong.append('the bass is not as it was after the removal')
-    return {'wrong': wrong, 'bass up': round(gain, 2), 'soft down': its._drop(heard),
+    return {'wrong': wrong, 'bass down': round(lost, 2), 'soft down': down,
             'loud bass at volume 1.0': its.levels(loudest, BASS),
             'loud bass at volume 0.5': its.levels(half, BASS),
             'after its removal, soft down': its._drop(after),
@@ -197,10 +204,9 @@ def card_again(its):
     for how in ('restart', 'found', 'driver'):
         out = its.start(f'again-{how}', step('card_again', how=how), REMAINS,
                         play('soft', 'soft-bass'), contour(STATUS), step('report'))
-        found[how] = {'bass up': round(bass(its, out) - its.results['base']['soft bass'][0]['db'],
-                                       2), 'volume': remains(out)[0]['volume']}
+        found[how] = {'soft down': its._drop(out), 'volume': remains(out)[0]['volume']}
         wrong += [f'{how}: {one}' for one in refused(out) + is_whole(remains(out)[0])]
-        if not 4 < found[how]['bass up'] < 6:
+        if not is_heard(found[how]['soft down']):
             wrong.append(f'{how}: not heard')
     out = its.start('again-remove', contour(REMOVE), REMAINS)
     return {'wrong': wrong + refused(out) + left(remains(out)[0]), **found}
@@ -218,22 +224,22 @@ def unplugged(its):
     def start(name, *steps):
         return its.start(f'unplugged-{name}', step('wait', seconds=30), *steps, on=on,
                          sound_as='usb')
-    plain = bass(its, start('plain', play('soft-bass')))
+    plain = its._drop(start('plain', play('soft')))  # this card's own, against the usual one
     out = start('install', contour(INSTALL), *away, REMAINS, contour(STATUS), *back,
-                play('soft-bass'), contour(STATUS), REMAINS)
-    up = bass(its, out)
+                play('soft'), contour(STATUS), REMAINS)
+    down = its._drop(out)
     wrong = refused(out, 0, 1, 0)
-    up = None if up is None else round(up - plain, 2)
-    if up is None or not 4 < up < 6:
+    down = None if down is None else round(down - plain, 2)
+    if not is_heard(down):
         wrong.append('not heard when the card is back')
     said = answers(out)
-    out = start('remove', *away, contour(REMOVE), REMAINS, *back, REMAINS, play('soft-bass'),
+    out = start('remove', *away, contour(REMOVE), REMAINS, *back, REMAINS, play('soft'),
                 contour(STATUS))
     wrong += refused(out) + left(remains(out)[0]) + left(remains(out)[1])
-    after = bass(its, out)
+    after = its._drop(out)
     if after is None or abs(after - plain) > 0.2:
-        wrong.append('the bass is not as it was after the removal')
-    return {'wrong': wrong, 'bass up': up, 'said': said + answers(out)}
+        wrong.append('the tone is not as it was after the removal')
+    return {'wrong': wrong, 'soft down': down, 'said': said + answers(out)}
 
 
 def other_cards(its):
@@ -269,15 +275,14 @@ def makers(its):
     """A maker's effect, named in each way: refused where one of the two would be silent, and else
     both are heard, and the maker's again alone after the removal."""
     found, wrong = {}, []
-    plain = its.results['base']['soft bass'][0]['db']
     for named in (*infs.NAMED, 'every list'):
         word = named.replace(' ', '-')
         silent = named in ('efx', 'postmix')
         its._from_base(False)
         its._install(f'maker-{word}', infs.VENDOR, 'card', named=named)
-        out = its.start(f'maker-{word}-install', play('soft-bass'), REMAINS,
+        out = its.start(f'maker-{word}-install', play('soft'), REMAINS,
                         contour(STATUS, INSTALL), REMAINS)
-        vendor = bass(its, out)
+        vendor = its._drop(out)
         before, found_now = remains(out)
         theirs = before['keys']  # of the certificate that the maker's files are signed with
         found_now['keys'] -= theirs
@@ -287,17 +292,17 @@ def makers(its):
         # Before the installation, `status` tells what `install` would do.
         if ('Contour can be added here' in status) == silent:
             wrong.append(f'{named}: status and install differ: {status}')
-        found[named] = {'maker': round(plain - vendor, 2), 'said': install.strip()}
+        found[named] = {'maker': vendor, 'said': install.strip()}
         if silent:
             continue
-        both = bass(its, its.start(f'maker-{word}-both', play('soft-bass')))
+        both = its._drop(its.start(f'maker-{word}-both', play('soft')))
         out = its.start(f'maker-{word}-remove', contour(REMOVE), REMAINS)
         (gone,) = remains(out)
         gone['keys'] -= theirs
         wrong += [f'{named}: {one}' for one in refused(out) + left(gone)]
-        after = bass(its, its.start(f'maker-{word}-after', play('soft-bass')))
-        found[named] |= {'both': round(plain - both, 2), 'after': round(plain - after, 2)}
-        if not 4 < both - vendor < 6 or abs(after - vendor) > 0.2:
+        after = its._drop(its.start(f'maker-{word}-after', play('soft')))
+        found[named] |= {'both': both, 'after': after}
+        if not is_heard(both - vendor) or abs(after - vendor) > 0.2:
             wrong.append(f'{named}: {found[named]}')
     return {'wrong': wrong, **found}
 
@@ -351,12 +356,12 @@ def plants(its):
 def playing(its):
     """Installed, turned and removed while a tone plays, and what is heard meanwhile."""
     its.vm.restore('base')
-    out = its.start('playing', step('while_it_plays', tone='soft-bass.wav', commands=[
+    out = its.start('playing', step('while_it_plays', tone='soft.wav', commands=[
         INSTALL, 'off', 'on', REMOVE]), REMAINS)
-    course = sound.course(out.parent / 'sound.wav', BASS)
+    course = sound.course(out.parent / 'sound.wav', SOFT)
     wrong = refused(out) + left(remains(out)[0])
     heard = levels_of(course)
-    if heard != [-12, -7, -12, -7, -12]:  # before, installed, off, on, removed
+    if heard != [-12, -21, -12, -21, -12]:  # before, installed, off, on, removed
         wrong.append(f'heard: {heard}')
     return {'wrong': wrong, 'each second': course}
 

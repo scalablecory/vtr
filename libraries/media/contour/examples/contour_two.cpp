@@ -22,7 +22,7 @@ double level(std::span<const float> block, double hz) {
 
 int main() {
   // guide: two
-  audio::chain sound{audio::stereo(48000), vtr::contour::enhancer{.bass_db = 5},
+  audio::chain sound{audio::stereo(48000), vtr::contour::yellow,
                      audio::hold_back(60_Hz, {.threshold = -20_dB, .ratio = 3}),
                      audio::hold_back(240_Hz, {.threshold = -20_dB, .ratio = 3})};
   // guide: end

@@ -62,7 +62,7 @@ says itself what is wrong, by a list that has to be empty:
 
 | part | what it looks for |
 |---|---|
-| installed and removed | the bass is up after a restart, and not after the removal; what is left of the registry, the files and the certificates; the volume |
+| installed and removed | after a restart the voices are as far down as the bass needs room, and after the removal they are not; what is left of the registry, the files and the certificates; the volume |
 | cut off, the power goes | the program killed, or the machine switched off, after each step; then `contour remove` |
 | the card begins anew, the card is taken out | the card's driver installed again; the card gone and back, and removed while it is gone |
 | other cards | a card on USB, two cards, two of one model, one with a microphone |

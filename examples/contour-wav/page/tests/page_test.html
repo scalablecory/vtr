@@ -5,51 +5,86 @@
 // The lines with "result" are read by same_as_page_test.py, which has contour_wav make each file.
 import { part, report } from "/_test/page.js";
 import { wav } from "./sounds.js";
+import { TREBLES, levelAt, reaches } from "/level.js";
 
 const lines = [];
 const line = (name, value) => lines.push(`${name}: ${value}`);
 const hash = async (bytes) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))]
   .map((byte) => byte.toString(16).padStart(2, "0")).join("");
 // What the worker says of a file, its messages in one object.
-const ask = (file, [strength, bass, treble, hold] = [1, 5, 4, false], more = { save: true }) => new Promise((done, failed) => {
-  const worker = new Worker("/worker.js", { type: "module" }), all = {};
+const ask = (file, more = { save: { bass: 0.8, treble: 0, voice: "contour" } }) => new Promise((done, failed) => {
+  const worker = new Worker("/worker.js", { type: "module" }), all = { dones: [] };
   worker.onerror = ({ message }) => failed(new Error(message));
   worker.onmessage = ({ data }) => {
     Object.assign(all, data);
-    if (!data.result && !data.refused && !data.failed && (more.save || !("boostPeak" in data))) return;
+    if ("done" in data) all.dones.push(data.done);
+    if (!data.result && !data.refused && !data.failed && data.rooms?.length !== TREBLES.length) return;
     worker.terminate();
     done(all);
   };
-  worker.postMessage({ file, strength, bass, treble, hold, ...more });
+  worker.postMessage({ file, ...more });
 });
 
 await part("same as the command", async () => {
-  for (const [format, rate, channels, frames, tidy, ...knobs] of [
-    ["u8", 11025, 1, 5001, true, 1, 5, 4, false],
-    ["s16", 44100, 2, 44100, true, 1, 5, 4, false],
-    ["s16", 44100, 2, 44100, true, 1, 5, 4, true],
-    ["s16", 44100, 2, 44100, true, 0, 5, 4, true],
-    ["s16", 48000, 1, 30000, false, 0.35, -11.7, 0.5, false],
-    ["s24", 48000, 1, 255, true, 1, 5.5, 6.4, false],
-    ["s24", 96000, 2, 960000, false, 0.7, 3.2, 1.6, true], // more than a piece of the worker's
-    ["s32", 192000, 2, 100000, true, 1, 5, 4, false],
-    ["f32", 44100, 2, 44100, true, 0.5, 5, 7, false],
-    ["f64", 10000, 6, 12000, false, 1, 0, 2.5, false],
-    ["s16", 32000, 32, 9000, true, 1, 5, 4, true],
+  for (const [format, rate, channels, frames, tidy, bass, treble] of [
+    ["u8", 11025, 1, 5001, true, 0.8, 0],
+    ["s16", 44100, 2, 44100, true, 0.8, 0],
+    ["s16", 44100, 2, 44100, true, 1, 0],
+    ["s16", 44100, 2, 44100, true, 1, 1],
+    ["s16", 44100, 2, 44100, true, 0, 0],
+    ["s16", 48000, 1, 30000, false, 0.07, 0.35],
+    ["s24", 48000, 1, 255, true, 0.6, 1],
+    ["s24", 96000, 2, 960000, false, 0.33, 0.2], // more than a piece of the worker's
+    ["s32", 192000, 2, 100000, true, 0.8, 0.5],
+    ["f32", 44100, 2, 44100, true, 1, 0.5],
+    ["f64", 10000, 6, 12000, false, 0.2, 1],
+    ["s16", 32000, 32, 9000, true, 0.8, 0],
   ]) {
-    const bytes = wav({ format, rate, channels, frames, tidy });
-    const { result, turned, form, refused, failed } = await ask(new Blob([bytes]), knobs);
-    const [strength, bass, treble, hold] = knobs;
-    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, strength ${strength}, bass ${bass}, treble ${treble}, hold ${hold}`,
-         result ? `input ${await hash(bytes)}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
-    // As the page does it: first only the peaks, and to save it with the peak that is known.
-    const looked = await ask(new Blob([bytes]), knobs, { save: false });
-    const again = await ask(new Blob([bytes]), knobs, { save: true, peak: looked.peak });
-    line("  in two steps", `peak ${looked.peak.toFixed(3)}, of the file ${looked.filePeak.toFixed(3)}, nothing saved: ${!looked.result}, then the same: ${await hash(await again.result.arrayBuffer()) === await hash(await result.arrayBuffer())}`);
+    const file = new Blob([wav({ format, rate, channels, frames, tidy })]), knobs = { bass, treble };
+    const same = async (one, other) => await hash(await one.arrayBuffer()) === await hash(await other.arrayBuffer());
+    const { result, turned, form, refused, failed } = await ask(file, { save: { ...knobs, voice: "contour" } });
+    line(`${format}, ${rate} Hz, channels ${channels}, frames ${frames}, tidy ${tidy}, bass ${bass}, treble ${treble}`,
+         result ? `input ${await hash(await file.arrayBuffer())}, bits ${form.bits}, turned ${turned}, result ${await hash(await result.arrayBuffer())}` : `${refused} ${failed}`);
+    // As the page does it: first only the room, and to save it with the room that is known.
+    const { rooms, result: nothing } = await ask(file, {});
+    const room = levelAt(rooms, treble);
+    const again = await ask(file, { save: { ...knobs, voice: "contour" }, room });
+    line("  in two steps", `rooms ${rooms.join(" ")}, here ${room}, nothing saved: ${!nothing}, then the same: ${await same(again.result, result)}`);
     // And with the simple boost, which the command does not have.
-    const boost = await ask(new Blob([bytes]), knobs, { save: true, voice: "boost" });
-    const told = await ask(new Blob([bytes]), knobs, { save: true, voice: "boost", peak: looked.boostPeak });
-    line("  the simple boost", `peak ${looked.boostPeak.toFixed(3)}, turned ${boost.turned}, ${(await hash(await boost.result.arrayBuffer())).slice(0, 16)}, in two steps the same: ${await hash(await told.result.arrayBuffer()) === await hash(await boost.result.arrayBuffer())}`);
+    const boost = await ask(file, { save: { ...knobs, voice: "boost" }, room });
+    line("  the simple boost", `turned ${boost.turned}, ${(await hash(await boost.result.arrayBuffer())).slice(0, 16)}`);
+  }
+});
+
+await part("the level between the places", async () => {
+  const rooms = [-3, -3, -4, -6.5, -9.1];
+  const at = [0, 0.1, 0.25, 0.3, 0.5, 0.6, 0.75, 0.99, 1];
+  line("from the places", at.map((treble) => levelAt(rooms, treble)).join(" "));
+  line("while two are known", at.map((treble) => `${levelAt(rooms.slice(0, 2), treble)}${reaches(rooms.slice(0, 2), treble) ? "" : "?"}`).join(" "));
+  line("while none is", [0, 1].map((treble) => reaches([], treble)).join(" "));
+  // No setting between two places needs more than the line between them: or the saved file would
+  // be turned down further than what the player was told.
+  const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 44100 })]);
+  const { rooms: found } = await ask(file, {});
+  let more = 0;
+  for (const treble of [0.05, 0.12, 0.2, 0.3, 0.38, 0.45, 0.6, 0.7, 0.85, 0.95])
+    for (const voice of ["contour", "boost"]) {
+      const room = levelAt(found, treble), { turned } = await ask(file, { save: { bass: 1, treble, voice }, room });
+      more += turned !== room;
+    }
+  line("a treble between them that needs more", more);
+});
+
+await part("how far it is", async () => {
+  // Several pieces of the worker's, and each round tells them; what is told never goes back.
+  const file = new Blob([wav({ format: "s16", rate: 44100, channels: 2, frames: 180 * 44100 })]);
+  for (const [name, more] of Object.entries({
+    "to find the room": {},
+    "to save": { save: { bass: 0.8, treble: 0, voice: "contour" }, room: -12 },
+  })) {
+    const { dones } = await ask(file, more);
+    const grows = dones.every((done, i) => done <= 1 && (i === 0 || done >= dones[i - 1]));
+    line(name, `told more than once: ${dones.length > 1}, it grows to 1 at most: ${grows}, and nearly there: ${dones.at(-1) > 0.7}`);
   }
 });
 
