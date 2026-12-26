@@ -16,7 +16,7 @@
 <rect x="40" y="113" width="78" height="58" rx="6" fill="#ebe8fc"/>
 <text x="46" y="130" font-size="11" fill="#6d28d9">Climbing?</text>
 <rect x="124" y="65" width="78" height="70" rx="6" fill="#d77500"/>
-<text x="130" y="82" font-size="11" fill="#221205">Board meeting</text>
+<text x="130" y="82" font-size="11" fill="#221205">Meeting</text>
 <rect x="124" y="161" width="78" height="34" rx="6" fill="#f9eee8"/>
 <text x="130" y="178" font-size="11" fill="#a75900">Call Mum</text>
 <rect x="208" y="53" width="78" height="34" rx="6" fill="#eaf6f3"/>
@@ -40,7 +40,7 @@
 <rect x="340" y="113" width="78" height="58" rx="6" fill="#231d38"/>
 <text x="346" y="130" font-size="11" fill="#966dff">Climbing?</text>
 <rect x="424" y="65" width="78" height="70" rx="6" fill="#d77500"/>
-<text x="430" y="82" font-size="11" fill="#221205">Board meeting</text>
+<text x="430" y="82" font-size="11" fill="#221205">Meeting</text>
 <rect x="424" y="161" width="78" height="34" rx="6" fill="#322523"/>
 <text x="430" y="178" font-size="11" fill="#d77500">Call Mum</text>
 <rect x="508" y="53" width="78" height="34" rx="6" fill="#1f2e30"/>

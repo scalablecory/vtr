@@ -29,9 +29,9 @@ struct event {
   bool fixed;
   const char* what;
 };
-constexpr event events[] = {{0, 0, 4, true, "Dentist"},       {0, 6, 5, false, "Climbing?"},
-                            {1, 2, 6, true, "Board meeting"}, {1, 10, 3, false, "Call Mum"},
-                            {2, 1, 3, false, "Library"},      {2, 5, 7, true, "Exam"}};
+constexpr event events[] = {{0, 0, 4, true, "Dentist"},  {0, 6, 5, false, "Climbing?"},
+                            {1, 2, 6, true, "Meeting"},  {1, 10, 3, false, "Call Mum"},
+                            {2, 1, 3, false, "Library"}, {2, 5, 7, true, "Exam"}};
 
 void draw(int x, theme::mode now) {
   std::printf("<rect x=\"%d\" width=\"300\" height=\"232\" fill=\"%s\"/>\n", x,
