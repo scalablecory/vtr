@@ -724,6 +724,27 @@ class Push(Fixture):
         self.assertEqual((len(known), known['1']), (merge_state.KEPT, False))
         self.assertNotIn('2', known)
 
+    def test_runs_side_by_side_keep_each_other_s_results(self):
+        root = str(self.root)
+        first = merge_tests.Runner(root, 'code', [('linux-asan', 'arena', [])], 1)
+        merge_tests.Runner(root, 'code', [('linux-gcc', 'arena', [])], 1)
+        first.results['linux-asan arena'] = 'failed'
+        first.keep()
+        second = merge_tests.Runner(root, 'code', [('linux-gcc', 'arena', [])], 1)
+        second.results['linux-gcc arena'] = 'passed'
+        second.keep()
+        self.assertEqual(merge_state.load(root)['tested']['code'],
+                         {'linux-asan arena': 'failed', 'linux-gcc arena': 'passed'})
+        writers = [subprocess.Popen([sys.executable, '-c', 'import sys; sys.path.insert(0, %r)\n'
+                                     'import merge_state\n'
+                                     'for i in range(50):\n'
+                                     '    merge_state.save(%r, "tested", "many", {"%d %%d" %% i:'
+                                     ' "passed"}, add=True)' % (
+                                         os.path.dirname(merge.__file__), root, n)])
+                   for n in range(4)]
+        self.assertEqual([w.wait() for w in writers], [0] * 4)
+        self.assertEqual(len(merge_state.load(root)['tested']['many']), 200)
+
     def test_a_failed_or_unfinished_test_refuses_until_the_code_changes(self):
         self.ready(path='a.cpp')
         code = merge_state.content(str(self.root), code=True)

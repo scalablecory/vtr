@@ -137,8 +137,32 @@ def component(effect, pack=None, outside=False):
     return '\n'.join(lines + _tail(effect))
 
 
-def extension(effect, card=None):
-    """What brings the component to the computer, or with a `card` to that."""
+# How a card's driver names an effect: by itself, as an endpoint, a mode or a stream effect or in
+# the way of Windows Vista ("post-mix"), or in lists. The number is its place among the keys of
+# effects, and the second one that of the list of modes that it is for.
+NAMED = {'efx': ((7, 7),), 'mfx': ((6, 6),), 'sfx': ((5, 5),), 'postmix': ((2, None),),
+         # As a driver for Windows 7 and later ones may have it.
+         'postmix and mfx': ((2, None), (6, 6))}
+LISTS = {'list': ((15, 7),),
+         # As a common onboard card has it, with the two for sound that the card mixes itself.
+         'every list': ((13, 5), (14, 6), (15, 7), (19, 11), (20, 12))}
+
+
+def _named(effect, named):
+    """The lines of a card's extension that name the effect."""
+    lines = []
+    for number, modes in LISTS.get(named) or NAMED[named]:
+        # A list is appended to, so that the effects of others stay in it.
+        lines.append(_add('FX\\0', f'{FX},{number}', LIST_APPEND if named in LISTS else TEXT,
+                          effect.id))
+        if modes is not None:
+            lines.append(_add('FX\\0', f'{MODES},{modes}', LIST_APPEND, *MODE_LIST))
+    return lines
+
+
+def extension(effect, card=None, named='list'):
+    """What brings the component to the computer, or with a `card` to that. `named`: how, one of
+    NAMED or LISTS."""
     lines = _head('Extension', '{E2F84CE7-8EFA-411C-AA69-97454CA4CB57}',
                   f'{effect.word.lower()}_ext.cat', f'ExtensionId = {effect.extension}')
     device = card.hardware if card else 'COMPUTER\\Generic'
@@ -150,10 +174,7 @@ def extension(effect, card=None):
         lines += ['', '[Extension.NT.Interfaces]']
         lines += [f'AddInterface = {AUDIO_INTERFACES},"{name}",Output' for name in card.interfaces]
         lines += ['', '[Output]', 'AddReg = Output.Effects', '', '[Output.Effects]',
-                  _add('FX\\0', f'{FX},0', TEXT, ANY_OUTPUT),
-                  # Appended, so that the effects of others stay in the list.
-                  _add('FX\\0', f'{FX},15', LIST_APPEND, effect.id),
-                  _add('FX\\0', f'{MODES},7', LIST_APPEND, *MODE_LIST)]
+                  _add('FX\\0', f'{FX},0', TEXT, ANY_OUTPUT), *_named(effect, named)]
         # Where the effect's settings are kept. Without these keys Windows opens no store for
         # them (0x80070490, "element not found"), neither to a program nor to the effect.
         context = f'FX\\0\\{effect.id}'
@@ -172,13 +193,13 @@ def catalogue(name, files):
     return '\n'.join(lines + [''])
 
 
-def package(effect, form, card=None, outside=False):
-    """{file name: text} of all that a form needs beside the DLL."""
+def package(effect, form, card=None, outside=False, **how):
+    """{file name: text} of all that a form needs beside the DLL. `how`: see `extension`."""
     word = effect.word.lower()
     if form == 'card':
         if card is None:
             raise ValueError('the form for a card needs the card')
-        own, ext = component(effect, None, outside), extension(effect, card)
+        own, ext = component(effect, None, outside), extension(effect, card, **how)
     else:
         own, ext = component(effect, form.removeprefix('pack-'), outside), extension(effect)
     files = [f'{word}.inf'] if outside else [f'{word}.inf', effect.dll]

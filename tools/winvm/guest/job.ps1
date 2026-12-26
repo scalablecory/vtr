@@ -77,14 +77,17 @@ namespace Vtr {
       return device;
     }
     public static string Id() { string id; Default().GetId(out id); return id; }
-    // The volume in decibels, who does it (bit 0: the card), and the channels.
+    // The volume in decibels, who does it (bit 0: the card), and the channels. It is only read
+    // if `level` is below 0.
     public static string Volume(double level) {
       object made;
       Guid id = typeof(IVolume).GUID, none = Guid.Empty;
       Default().Activate(ref id, 23, IntPtr.Zero, out made);
       IVolume volume = (IVolume)made;
-      volume.SetMute(false, ref none);
-      volume.SetMasterVolumeLevelScalar((float)level, ref none);
+      if (level >= 0) {
+        volume.SetMute(false, ref none);
+        volume.SetMasterVolumeLevelScalar((float)level, ref none);
+      }
       float db; uint mask, channels;
       volume.GetMasterVolumeLevel(out db);
       volume.QueryHardwareSupport(out mask);
@@ -312,10 +315,13 @@ function Do-report($step) {
 function Do-as_user($step) {
   New-Item -ItemType Directory -Force C:\vtr\user | Out-Null
   Copy-Item "$Stick\kit\contour.exe" C:\vtr\user
-  $lines = @('@echo off', 'whoami /groups | findstr S-1-16- > C:\vtr\user\said.txt')
+  # The rights that it has, and whether it got what Do-plant put into the user's environment.
+  $lines = @('@echo off', 'whoami /groups | findstr S-1-16- > C:\vtr\user\said.txt',
+    'set COR_PROFILER >> C:\vtr\user\said.txt 2>nul')
   foreach ($words in $step.commands) {
     if ($words -notmatch '^[a-z0-9. -]+$') { throw "not a command: $words" }
-    $lines += "C:\vtr\user\contour.exe $words >> C:\vtr\user\said.txt 2>&1"
+    $lines += "C:\vtr\user\contour.exe $words >> C:\vtr\user\said.txt 2>&1",
+      '(echo = %errorlevel%)>> C:\vtr\user\said.txt'
   }
   Set-Content C:\vtr\user\run.cmd ($lines + 'echo end >> C:\vtr\user\said.txt')
   Remove-Item C:\vtr\user\said.txt -ErrorAction SilentlyContinue
@@ -324,8 +330,12 @@ function Do-as_user($step) {
   $who = New-ScheduledTaskPrincipal -UserId $env:USERNAME -LogonType Interactive -RunLevel Limited
   Register-ScheduledTask -TaskName 'vtr user' -Action $run -Principal $who -Force | Out-Null
   Start-ScheduledTask 'vtr user'
+  if ($step.asks) { # Windows asks for an administrator's permission, and the host answers
+    Start-Sleep 8
+    Say $step.asks
+  }
   $said = ''
-  for ($i = 0; $i -lt 60 -and $said -notmatch '(?m)^end'; $i++) {
+  for ($i = 0; $i -lt 150 -and $said -notmatch '(?m)^end'; $i++) {
     Start-Sleep 1
     # In quotes: without a file yet it is nothing, and "nothing -notmatch" is false.
     $said = "$(Get-Content C:\vtr\user\said.txt -Raw -ErrorAction SilentlyContinue)"
@@ -347,12 +357,20 @@ function Do-turn($step) {
 
 function Do-wait($step) { Start-Sleep $step.seconds }
 
+# A script of whoever asks (`winvm.py ask`), with all of the above. What it says is the answer.
+function Do-ask($step) {
+  . "$Stick\ask\$($step.script)" *>&1 | Out-String -Stream -Width 200 |
+    Out-File -Encoding UTF8 "$out\answer.txt"
+}
+
 # The page of the default output, where Windows offers the effects to choose from. The host
 # takes a picture each half minute, and presses keys to go on in the page.
 function Do-settings($step) {
   Start-Process 'ms-settings:sound-defaultoutputproperties'
   Start-Sleep 160
 }
+
+. "$Stick\guest\installer.ps1"
 
 $job = Get-Content "$Stick\job.json" -Raw | ConvertFrom-Json
 foreach ($step in $job.steps) {

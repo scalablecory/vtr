@@ -216,6 +216,9 @@ under a line naming its old parent; `tools/lint/backlog.py` counts them.
         (`libraries/core/sync/include/vtr/sync/rings.hpp`), and the headers' examples
         (`hal/linux/uring/include/vtr/uring/doorbell.hpp`) show one push. Document "push
         all, then ask once".
+- [ ] `libraries/net/http2/tests/http2_edges_test.cpp` mirrors helpers of
+      `http2_connection_test.cpp` (split off at its 1,500-line limit): move the shared ones
+      into one test header (11 h2 fixes, 2026-12-25).
 
 ## Slow and load-sensitive tests
 

@@ -4,6 +4,18 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Changed: the default error page is laid out for a reader. It says first what was thrown
+  and what that was thrown while handling (no longer "caused by"), then the calls that led
+  to each, the application's shaded and the platform's folded, light or dark as the
+  reader's system is; at the end all of it as text with addresses, which
+  `tools/symbolize/symbolize.py` reads from a saved or copied page. What a client that
+  asks for text gets has the same words.
+- The error page shows an application's call with its file and line and the source line,
+  from two optional members of a `symbol_source`, `place_at` and `source_at`.
+- `basic_error_page` has two fields, `shown` and `source_lines`, both on by default, which
+  a program may set at any time on the server's executor.
+  `basic_error_page_without_source` is the same page in a program that is to hold none of
+  its source.
 - The usage guide, `USAGE.md`, and its examples: `web_first` (a house's lamps read,
   switched and followed by an events route over io_uring) and `web_lamps_test` (the same
   table asked through `web::testing::ask`). The README's per-test evidence moved to

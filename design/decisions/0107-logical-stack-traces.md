@@ -201,6 +201,9 @@ per-frame record must survive elision. The research is
   Rejected: (A) a `.symtab` reader in the program, a second ELF parser to fuzz, which
   cannot class (that needs the debug information) and names frames unlike the image.
   `strip` and `objcopy` drop the appended bytes; the page then names by `dladdr` alone.
+  Amended (2026-12-25, phase 12q): the HTML page folds the platform's frames and shades
+  the application's, without a legend; the `*` is the text's. "Caused by" (item 8) is the
+  console's wording; the page says "while handling".
 - **11. Joins and cores**: `when_all` and `task_scope` keep the first exception and count
   the rest (decision 0096 item 16), and keep each dropped failure's type, code and trace
   as values in a bounded list the first one's record points to ("also failed"). A

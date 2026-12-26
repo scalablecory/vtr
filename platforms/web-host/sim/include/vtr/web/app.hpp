@@ -131,6 +131,8 @@ using fetcher6 = basic_fetcher<sim_host::connector6_type, exec::executor, fetch_
 // The error page an application opts into by passing one among its state (errors.hpp,
 // decision 0105): its trace named by the test process's exported symbols.
 using error_page = basic_error_page<web_host::hosted_symbols>;
+// The same page for a program that is to hold none of its source's text (errors.hpp).
+using error_page_without_source = basic_error_page_without_source<web_host::hosted_symbols>;
 
 namespace sim_host {
 

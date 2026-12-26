@@ -41,12 +41,16 @@ PC_DRIVE = Path('/mnt/c')  # which holds WSL's disk file
 MEMORY_MIB = 8192
 CORES = 6
 USB_STICK = 'usb-storage,bus=usb.0,removable=on'
+USB_CARD = 'usb-audio,bus=usb.0,audiodev=sound,id=card'  # it can be taken out while it runs
 # The second leaves the volume to Windows. QEMU records two channels at most, so what the last one
 # plays is no sound in the recording.
 SOUND = {
     'card': ('intel-hda', 'hda-output,audiodev=sound'),
     'card without volume': ('intel-hda', 'hda-output,audiodev=sound,mixer=off'),
-    'usb': ('usb-audio,bus=usb.0,audiodev=sound',),
+    'card with microphone': ('intel-hda', 'hda-duplex,audiodev=sound'),
+    'two cards': ('intel-hda', 'hda-output,audiodev=sound', 'usb-audio,bus=usb.0,audiodev=sound'),
+    'two alike': ('intel-hda', 'hda-output,audiodev=sound', 'hda-output,audiodev=sound'),
+    'usb': (USB_CARD,),
     'usb with 8 channels': ('usb-audio,bus=usb.0,audiodev=sound,multi=on',),
 }
 CHECK_S = 5  # between two looks at the space and at the machine
@@ -291,6 +295,13 @@ class Running:
     def key(self, name):
         """Presses a key by QEMU's name of it, or several at once: 'meta_l+up'."""
         self.qmp.ask('send-key', keys=[{'type': 'qcode', 'data': one} for one in name.split('+')])
+
+    def take_card_out(self):
+        self.qmp.ask('device_del', id='card')
+
+    def put_card_in(self):
+        kind, *settings = USB_CARD.split(',')
+        self.qmp.ask('device_add', driver=kind, **dict(one.split('=') for one in settings))
 
     def picture(self, name):
         """The screen as a PNG file of the run's folder."""

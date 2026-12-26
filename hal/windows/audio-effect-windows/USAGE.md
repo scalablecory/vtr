@@ -5,11 +5,10 @@ effect for everything: the browser, the player, the game. In Windows that is a D
 audio engine loads, and writing one means COM, seven interfaces, and a thread that must not
 wait. Here you write only the effect.
 
-**You cannot install it with this library yet.** You can write an effect, make the DLL,
-and try it in a program of your own, as below. A Windows 11 in a virtual machine has
-played through such DLLs, but a program that puts one onto your output, and takes it away
-again, is still to be written. **For an effect on your PC tonight, take Equalizer APO**,
-which installs itself. **For the sound of your own program** you need no DLL:
+You try the DLL in a program of your own first, where nothing sounds, and then install it.
+**So far that was done in a virtual machine only**, never on a real computer. **For an
+effect that many people use already, take Equalizer APO**, which installs itself. **For
+the sound of your own program** you need no DLL:
 [`audio`](../../../libraries/media/audio/USAGE.md) changes it before it is played.
 
 ## A first program
@@ -127,9 +126,37 @@ on again:         -6.1 dB
 - **Windows 11 keeps the settings for each output.** Here the engine keeps them. A program
   for listeners has `vtr::audio_effect::default_output()` in place of `engine.store()`, or
   one of `outputs()`, from `<vtr/audio_effect/output.hpp>`. `settings` throws until the
-  effect is installed, which nothing here does yet: ask `installed<night>()` first.
+  effect is installed: ask `installed<night>()` first.
 - **Strength goes from 0, the sound as it came, to 1.** Off and on again, it is as strong as
   it was.
+
+### Put it onto an output
+
+[`audio_effect_windows_night_install.cpp`](tests/audio_effect_windows_night_install.cpp)
+is a program of thirty lines that puts Night onto the default output when it is called
+with `install`, and takes it away with `remove`. It carries the DLL inside, and has to be
+started as an administrator. It changes the computer that it runs on, so no test runs it:
+it is only compiled. Its heart is an `installation` of `package_of<night>`, with
+`install(default_output())` and `remove()`. In CMake,
+`vtr_carries_effect(PROGRAM night SOURCE.cpp)` puts the DLL into it, always as it was
+built last.
+
+- **It says "on" only when the effect has run** in Windows' audio engine: `install` plays
+  silence and waits for a sign from it. Else it takes everything back and throws.
+- **Your program is copied to Program Files**, and Windows lists it under "Installed
+  apps", where "Uninstall" starts it with `remove`. So it has to understand that word.
+- **Before you hand the program out**, have it load its DLLs from Windows' own folder
+  only. Else another program can lay one beside it, which then runs with an
+  administrator's rights. The README's hazards say how.
+- **Tell your listeners first.** All sound stops for some seconds, and a program that
+  plays then may stay silent until it is closed and opened again. To Windows the output is
+  a new one afterwards: `install` sets its volume back, and other settings of it may be
+  lost. Windows wants the package signed, so a certificate is made on the computer,
+  trusted for some seconds, and deleted. `contour.exe` in the repository's
+  `examples/contour-windows` says all this, asks, and gets the administrator's rights
+  itself.
+- **One effect is on one output at a time**, of a sound card or a USB device.
+  `look(output)` says whether it would be refused, and changes nothing.
 
 ## When it goes wrong
 
@@ -137,6 +164,10 @@ on again:         -6.1 dB
   old setting. The reason is in Windows' log for effects, and in `engine.log()`.
 - **`settings` throws `state_conflict`:** this program may not write there. **`io_failure`:**
   Windows gives no access to the settings of this output. Nothing has changed in either case.
+- **`installation` throws `state_conflict`:** it was refused, and nothing has changed; the
+  text says why. **`io_failure`:** Windows refused a step, and everything was taken back,
+  but for `install_error::left_over`: restart the computer, and call `remove()`.
+- **There is no sound after an installation:** `remove()`, then restart the computer.
 - **A knob has a strange value after an update:** Windows stores a knob by its place in the
   list, not by its name. Add new ones at the end, and take none away.
 - **Two effects share their settings:** they have one `id`. `uuidgen` makes a new one.
@@ -154,12 +185,12 @@ audio call must not call Windows, and it called HeapAlloc". Switch that off with
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-An effect can be written and tried. Windows takes it, as a virtual machine showed, but there
-is no program yet that installs it.
+An effect can be written, tried, installed and removed. One Windows 11, in a virtual
+machine, has done all of it.
 
 The list below is what we want to improve. What comes after "Wanted" does not exist yet.
 
-- "Installing: no INF files, no signature, no program that does it" breaks 4: a DLL alone
-  does nothing. Wanted: one command that installs it, and one that removes it.
-- "Little was seen in Windows' engine" breaks 4: some seconds of tones on one emulated sound
-  card are not an evening of films. Wanted: hours of sound, and a real computer.
+- "Little was seen in Windows' engine" breaks 4: tones on an emulated sound card are not
+  an evening of films. Wanted: a real computer, and somebody who listens.
+- "A signature that other computers trust already" breaks 4 for a program that you give to
+  others: each computer makes a certificate of its own, and Smart App Control is refused.

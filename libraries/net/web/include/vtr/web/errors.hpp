@@ -20,8 +20,8 @@
 // vtr::failure), its what(), and the stack trace of its throw (throw-trace), each frame
 // named by `Symbols` and, where `Symbols` can tell, marked as the application's or the
 // platform's. An exception thrown by std::throw_with_nested is named by the class it was
-// made around, and its causes follow under "caused by", each with its own trace, the
-// frames it shares with the trace above it said in one line (decision 0107 item 8).
+// made around, and the exceptions it was thrown while handling follow, each with its own
+// trace, the frames it shares with the trace above it said in one line (decision 0107 item 8).
 // Every text from the exception or the request is HTML-escaped. Each
 // web host names its own as `web::error_page`; an application opts in by passing one
 // among its state (`web::run<Api>(state, web::error_page{})`), and never by default: a
@@ -54,8 +54,11 @@ concept error_handler = requires(H& handler, const http::request_head& head,
 // (web_host::image_symbols: "build <id> at 0x<start>"), which the page prints as its
 // "image:" line, so tools/symbolize/symbolize.py can name the trace from the program's ELF;
 // and `origin_at(pc)`, whose code the frame at return address `pc` is (`frame_origin`),
-// which the page marks: application frames with a `*` (shaded in HTML), the platform's
-// muted.
+// which the page marks: application frames with a `*` (shaded in HTML, where the platform's
+// are folded); `place_at(pc, out)`, the file and line of the call that returns to `pc`
+// ("hello.cpp:104"), or empty, which the page shows with the name of an application's frame
+// (for an awaited coroutine it asks with the byte after its destroy function's start: the line
+// where the coroutine begins); and `source_at(pc)`, the text of that line, static, or empty.
 template <class S>
 concept symbol_source = requires(std::uintptr_t pc, std::span<char> out, std::uintptr_t& out_offset,
                                  const char* mangled) {
@@ -86,7 +89,7 @@ struct no_symbols {
 };
 
 namespace detail {
-// `symbol_source`'s two functions, so the page is one non-template function (src/).
+// `symbol_source`'s functions, so the page is not a template over the source (src/).
 struct page_symbols {
   std::string_view (*function_at)(std::uintptr_t, std::span<char>, std::uintptr_t&) noexcept;
   std::string_view (*type_name)(const char*, std::span<char>) noexcept;
@@ -94,6 +97,10 @@ struct page_symbols {
   std::string_view (*image)(std::span<char>) noexcept = nullptr;
   // The source's `origin_at`, or null when it has none.
   frame_origin (*origin_at)(std::uintptr_t) noexcept = nullptr;
+  // The source's `place_at`, or null when it has none.
+  std::string_view (*place_at)(std::uintptr_t, std::span<char>) noexcept = nullptr;
+  // The source's `source_at`, or null when it has none or the page leaves the lines out.
+  std::string_view (*source_at)(std::uintptr_t) noexcept = nullptr;
 };
 // `S::image`, or null.
 template <class S>
@@ -115,9 +122,50 @@ constexpr auto origin_of() noexcept -> frame_origin (*)(std::uintptr_t) noexcept
   else
     return nullptr;
 }
-// The default page (src/error_page.cpp): writes it into `rs`.
+// `S::place_at`, or null.
+template <class S>
+constexpr auto place_of() noexcept
+    -> std::string_view (*)(std::uintptr_t, std::span<char>) noexcept {
+  if constexpr (requires(std::uintptr_t pc, std::span<char> out) {
+                  { S::place_at(pc, out) } noexcept -> std::same_as<std::string_view>;
+                })
+    return &S::place_at;
+  else
+    return nullptr;
+}
+// Whether `S` has a `source_at`.
+template <class S>
+concept has_source_lines = requires(std::uintptr_t pc) {
+  { S::source_at(pc) } noexcept -> std::same_as<std::string_view>;
+};
+// The default page (src/error_page.cpp): writes it into `rs`, with the source lines of the
+// application's frames when `source_lines`. Two instantiations are there: `Source` false has
+// none of the code that shows them. Hidden, so that a program that exports its symbols (a
+// Linux process with the page) does not keep the one it does not call.
+template <bool Source>
+[[gnu::visibility("hidden")]]
 void write_error_page(const http::request_head& head, const std::exception* thrown,
-                      http::response& rs, page_symbols symbols) noexcept;
+                      http::response& rs, const page_symbols& symbols, bool source_lines) noexcept;
+extern template void write_error_page<true>(const http::request_head&, const std::exception*,
+                                            http::response&, const page_symbols&, bool) noexcept;
+extern template void write_error_page<false>(const http::request_head&, const std::exception*,
+                                             http::response&, const page_symbols&, bool) noexcept;
+// The page named by `Symbols`; `Source`: its `source_at` too.
+template <class Symbols, bool Source>
+void answer_with_page(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs, bool source_lines) noexcept {
+  static constexpr page_symbols symbols = [] {
+    page_symbols from{.function_at = &Symbols::function_at,
+                      .type_name = &Symbols::type_name,
+                      .image = image_of<Symbols>(),
+                      .origin_at = origin_of<Symbols>(),
+                      .place_at = place_of<Symbols>()};
+    if constexpr (Source)
+      from.source_at = &Symbols::source_at;
+    return from;
+  }();
+  write_error_page<Source>(head, thrown, rs, symbols, source_lines);
+}
 } // namespace detail
 
 // The default error handler: the standard 500 page (the header comment). Its body is
@@ -126,13 +174,41 @@ void write_error_page(const http::request_head& head, const std::exception* thro
 // on into further buffers (http::response::write); when none is left for a piece (out of
 // memory), the page is replaced by its title and a line saying it was left out, never sent
 // with pieces missing.
+//
+// Its two fields are the application's to set at any time on the server's core, before it
+// runs or from a handler that takes the page by reference (`web::error_page&`). They are read
+// when a handler has failed and its answer is written, which does not suspend: a request under
+// way that fails later is answered by the new values, and no page is half of each.
+//
+// They are plain values: a page belongs to one executor. A web host has one, so its page is one
+// object. A program that builds a router for each of several cores gives each router a page of
+// its own (one shared by them is a data race), and a change reaches the requests of that
+// router alone.
 template <symbol_source Symbols = no_symbols>
 struct basic_error_page {
+  bool shown = true;        // false: the bare 500, as a program without the page answers
+  bool source_lines = true; // false: no text of the application's source, in HTML or text
+
   void answer_failure(const http::request_head& head, const std::exception* thrown,
                       http::response& rs) noexcept {
-    detail::write_error_page(head, thrown, rs,
-                             {&Symbols::function_at, &Symbols::type_name,
-                              detail::image_of<Symbols>(), detail::origin_of<Symbols>()});
+    if (shown)
+      detail::answer_with_page<Symbols, detail::has_source_lines<Symbols>>(head, thrown, rs,
+                                                                           source_lines);
+  }
+};
+
+// The same page in a program that is to hold none of its source: neither the code that shows
+// the lines is linked, nor does tools/image-builder/trace_names.py write their text into the
+// program (it does when the program has `Symbols::source_at`, which only basic_error_page
+// names). So it has no field for them.
+template <symbol_source Symbols = no_symbols>
+struct basic_error_page_without_source {
+  bool shown = true; // basic_error_page's
+
+  void answer_failure(const http::request_head& head, const std::exception* thrown,
+                      http::response& rs) noexcept {
+    if (shown)
+      detail::answer_with_page<Symbols, false>(head, thrown, rs, false);
   }
 };
 

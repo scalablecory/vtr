@@ -6,7 +6,11 @@ our audio effect, from which form of installation, and does the removal leave no
 
     prove             show what can be shown without a Windows (a minute)
     check             whether all that `run` needs is there
-    run --iso FILE    do the whole experiment, or go on where it stopped
+    run --iso FILE    do the whole experiment, or go on where it stopped. --again PART...:
+                      do these again; `report` has their names, before each colon
+    ask SCRIPT.ps1... run scripts of ours in the machine, one start each, and print what they
+                      say. --from base (as before any effect), fresh, or last (as it was left);
+                      --with FILE...: these are in $Stick\\ask too
     report            what was found so far
     delete            remove the machine
 
@@ -16,11 +20,13 @@ and no window, and nothing is installed on this computer. tools/winvm/README.md 
 """
 import argparse
 from pathlib import Path
+import re
 import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import disc  # noqa: E402
 import experiment  # noqa: E402
+import installer  # noqa: E402
 import machine  # noqa: E402
 import proof  # noqa: E402
 import sound  # noqa: E402
@@ -29,7 +35,7 @@ import stick  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 BUILT = ROOT / 'build/windows-clang'
 KITS = Path('/mnt/c/Program Files (x86)/Windows Kits/10/bin')
-TARGETS = 'quieter_effect,vendor_effect,contour_effect,contour'
+TARGETS = 'quieter_effect,vendor_effect,contour_effect,contour,cut_off,plant'
 
 
 def files():
@@ -67,18 +73,37 @@ def parse(argv):
     commands = parser.add_subparsers(dest='command', required=True)
     for name in ('prove', 'check', 'report', 'delete'):
         commands.add_parser(name)
-    commands.add_parser('run').add_argument('--iso', type=Path, required=True)
+    run = commands.add_parser('run')
+    run.add_argument('--iso', type=Path, required=True)
+    run.add_argument('--again', nargs='+', default=[], metavar='PART')
+    run.add_argument('--only', nargs='+', metavar='PART', choices=installer.PARTS)
+    asks = commands.add_parser('ask')
+    asks.add_argument('scripts', nargs='+', type=Path, metavar='SCRIPT.ps1')
+    asks.add_argument('--from', dest='snapshot', default='base',
+                      choices=('base', 'fresh', 'last'))
+    asks.add_argument('--with', dest='beside', nargs='+', type=Path, default=[], metavar='FILE')
     args = parser.parse_args(argv)
     args.home = args.home.absolute()
     args.images = (args.images or args.home).absolute()
     return args
 
 
+def ask(its, args):
+    """Each script is one start, on what the start before it left."""
+    snapshot = None if args.snapshot == 'last' else args.snapshot
+    for script in args.scripts:
+        said, drop, out = its.ask(script, snapshot, args.beside)
+        snapshot = None
+        print(f'--- {script.name}, {out}'
+              + (f', the soft tone {drop} dB down' if drop is not None else ''))
+        print(re.sub(r'[^\x20-\x7e\n]', '?', said))
+
+
 def main(argv=None):
     args = parse(argv)
     vm = machine.Machine(args.home, args.images)
     try:
-        if args.command in ('prove', 'check', 'run'):
+        if args.command in ('prove', 'check', 'run', 'ask'):
             wrong = missing(args.home, args.images, getattr(args, 'iso', None))
             if wrong:
                 raise machine.Stopped('\n'.join(wrong))
@@ -93,11 +118,19 @@ def main(argv=None):
                 (args.home / 'results.json').unlink(missing_ok=True)
         else:
             with vm.alone():
-                its = experiment.Experiment(vm, files())
+                here = files()
+                if args.command != 'report':
+                    here = here.kept(args.home / 'built')
+                its = experiment.Experiment(vm, here)
+                if args.command == 'ask':
+                    ask(its, args)
+                    return 0
                 if args.command == 'run':
-                    print(its.run(args.iso))
-                else:
-                    print(experiment.report(its.results))
+                    its.forget(*args.again)
+                    its.run(args.iso)
+                    installer.run(its, args.only)
+                print(experiment.report(its.results))
+                print(installer.report(its.results))
     except (machine.Stopped, stick.Unreadable, sound.NoSound) as why:
         print(f'winvm: {why}', file=sys.stderr)
         return 1

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <deque>
 #include <initializer_list>
+#include <optional>
 #include <vtr/audio_effect/testing/engine.hpp>
 #include <vtr/testing/testing.hpp>
 
@@ -19,6 +20,17 @@ struct desk final : contour_command::computer {
   bool has_contour = true;
   int opened = 0;
   enum { well, untold, gone, no_right } fault = well;
+  std::optional<std::size_t> only_on; // the other outputs do not have Contour
+
+  // An installation: what it does, and what it is asked.
+  bool administrator = true, there = false, yes = true, allowed = true;
+  std::optional<fx::install_error> look_refuses, fails;
+  fx::install_look looks;
+  fx::install_end ends = fx::install_end::heard;
+  contour_command::trouble its_trouble;
+  std::vector<std::string> done; // "install 0", "remove", and the words for the administrator
+  std::string told;              // before the answer
+  int asked = 0;
 
   explicit desk(std::initializer_list<const char*> names) {
     for (const char* name : names) {
@@ -41,8 +53,47 @@ struct desk final : contour_command::computer {
       vtr::raise<vtr::state_conflict>(fx::output_error::gone);
     if (fault == no_right)
       vtr::raise<vtr::state_conflict>(fx::settings_error::no_right);
+    if (only_on && std::to_string(*only_on) != of.id)
+      vtr::raise<vtr::state_conflict>(fx::settings_error::elsewhere);
     return settings(std::stoul(of.id));
   }
+
+  bool may() override { return administrator; }
+  bool is_there() override { return there; }
+  fx::install_look look(const fx::output&) override {
+    if (look_refuses)
+      vtr::raise<vtr::state_conflict>(*look_refuses);
+    return looks;
+  }
+  fx::install_end install(const fx::output& at, const fx::install_progress& progress) override {
+    done.push_back("install " + at.id);
+    steps(progress);
+    return ends;
+  }
+  void remove(const fx::install_progress& progress) override {
+    done.emplace_back("remove");
+    steps(progress);
+  }
+  void steps(const fx::install_progress& progress) {
+    for (int step = 0; step <= static_cast<int>(fx::install_step::heard); ++step)
+      progress(static_cast<fx::install_step>(step));
+    if (fails)
+      vtr::raise<vtr::io_failure>(*fails);
+  }
+  contour_command::trouble last_trouble() override { return its_trouble; }
+  void say(const std::string& text) override { told += text; }
+  bool says_yes() override {
+    ++asked;
+    return yes;
+  }
+  answer as_administrator(const std::vector<std::string>& words) override {
+    std::string line = "administrator:";
+    for (const auto& word : words)
+      line += " " + word;
+    done.push_back(line);
+    return allowed ? answer{0, ""} : answer{1, "not allowed\n"};
+  }
+
   fx::settings<contour_effect> settings(std::size_t which) {
     return fx::settings<contour_effect>(engines[which].store());
   }
@@ -65,9 +116,152 @@ TEST_CASE("contour command: status shows every output, the default one first") {
   CHECK_EQ(got.text, std::string("Speakers (the default output)\n"
                                  "  Contour is on, at strength 1\n"
                                  "  bass 5 dB, treble 4 dB, loud bass is not held back\n"
+                                 "  no sound has gone through it since Windows started\n"
                                  "Headphones\n"
                                  "  Contour is off, at strength 0.5\n"
-                                 "  bass -6 dB, treble 1.5 dB, loud bass is held back\n"));
+                                 "  bass -6 dB, treble 1.5 dB, loud bass is held back\n"
+                                 "  no sound has gone through it since Windows started\n"));
+  // It says "on" of what is set, and beside it whether the engine has run it.
+  here.engines[0].start({.rate = 48000, .channels = 2});
+  CHECK(!holds(here.say({"status", "--output", "Speakers"}), "no sound has gone"));
+  CHECK(holds(here.say({"status", "--output", "Headphones"}), "no sound has gone"));
+  here.engines[0].stop();
+}
+
+TEST_CASE("contour command: without a name, the output is meant that has Contour") {
+  desk here{"Speakers", "Headphones"};
+  here.only_on = 1;
+  CHECK_EQ(here.say({"bass", "2"}).status, 0);
+  CHECK_EQ(here.settings(1).load().bass, 2.0);
+  CHECK_EQ(here.settings(0).load().bass, 5.0);
+  const answer got = here.say({"status"});
+  CHECK_EQ(got.status, 0);
+  CHECK(holds(got, "Speakers (the default output)\n  as Windows makes it, without Contour\n"));
+  CHECK(holds(got, "Headphones\n  Contour is on"));
+  const answer wrong = here.say({"bass", "3", "--output", "Speakers"});
+  CHECK_EQ(wrong.status, 1);
+  CHECK(holds(wrong, "Nothing was changed: this effect is not on this output"));
+}
+
+TEST_CASE("contour command: install tells what it does, asks, and does it on that output") {
+  desk here{"Speakers", "Headphones"};
+  here.has_contour = false;
+  const answer got = here.say({"install", "--output", "phones"});
+  CHECK_EQ(got.status, 0);
+  CHECK(holds(got, "Contour is on: Windows runs it."));
+  CHECK(here.done == std::vector<std::string>{"install 1"});
+  CHECK_EQ(here.asked, 1);
+  const answer told{0, here.told};
+  CHECK(holds(told, "added to this output of Windows:\n\n  Headphones\n\n"));
+  for (const auto word :
+       {"for itself passes it by", "Copy-protected films were not tried", "All sound stops",
+        "close it and open it again", "a new one", "Windows' own effects", "A certificate is made",
+        "virtual machine only", "\"contour remove\"", "then restart the computer",
+        "Install Contour? [y/N] "})
+    CHECK(holds(told, word));
+  CHECK(!holds(told, "permission"));
+  CHECK(!holds(told, "stay on beside it"));
+  here.looks.makers_effects = true;
+  here.told.clear();
+  (void)here.say({"install"});
+  CHECK(here.told.find("The sound card's own effects stay on beside it.") != std::string::npos);
+  CHECK(here.done.back() == "install 0");
+}
+
+TEST_CASE("contour command: no answer, or another one than yes, changes nothing") {
+  desk here{"Speakers"};
+  here.there = true;
+  here.yes = false;
+  for (const auto word : {"install", "remove"}) {
+    const answer got = here.say({word});
+    CHECK_EQ(got.status, 1);
+    CHECK_EQ(got.text, std::string("Nothing was changed.\n"));
+    CHECK(here.done.empty());
+    CHECK_EQ(here.say({word, "--yes"}).status, 0); // which is not asked
+    CHECK_EQ(here.done.size(), 1u);
+    here.done.clear();
+  }
+  CHECK_EQ(here.asked, 2);
+}
+
+TEST_CASE("contour command: without the rights it asks first, and Windows does then") {
+  desk here{"Speakers", "Headphones"};
+  here.there = true;
+  here.administrator = false;
+  const answer got = here.say({"install", "--output", "phones"});
+  CHECK_EQ(got.status, 0);
+  CHECK(got.text.empty()); // the other program has said it
+  CHECK(here.done == std::vector<std::string>{"administrator: install --yes --output-id 1"});
+  CHECK(here.told.find("ask for an administrator's permission") != std::string::npos);
+  (void)here.say({"remove"});
+  CHECK(here.done.back() == "administrator: remove --yes");
+  here.allowed = false;
+  CHECK_EQ(here.say({"install", "--yes"}).status, 1);
+  // What the other one is started with.
+  here.administrator = true;
+  here.done.clear();
+  CHECK_EQ(here.say({"install", "--yes", "--output-id", "1"}).status, 0);
+  CHECK(here.done == std::vector<std::string>{"install 1"});
+  CHECK_EQ(here.say({"install", "--yes", "--output-id", "7"}).status, 1);
+  CHECK_EQ(here.done.size(), 1u);
+}
+
+TEST_CASE("contour command: what cannot be installed is refused before anything is asked") {
+  desk here{"Speakers"};
+  const auto refused = [&](std::string_view why) {
+    const answer got = here.say({"install"});
+    CHECK_EQ(got.status, 1);
+    CHECK(holds(got, why));
+  };
+  here.look_refuses = fx::install_error::installed;
+  refused("Remove it there first: \"contour remove\".");
+  here.look_refuses = fx::install_error::makers_effects;
+  refused("one of the two could not be heard");
+  here.look_refuses = fx::install_error::other_card;
+  refused("Bluetooth and virtual outputs were not tried");
+  here.look_refuses = fx::install_error::app_control;
+  refused("Nothing was changed: Smart App Control is on");
+  here.look_refuses.reset();
+  here.all[0].format.channels = 12;
+  refused("Contour could not be heard here: ");
+  here.all[0].is_default = false;
+  refused("no default output");
+  CHECK_EQ(here.asked, 0);
+  CHECK(here.done.empty());
+}
+
+TEST_CASE("contour command: an installation that ends otherwise says what is so now") {
+  desk here{"Speakers"};
+  here.ends = fx::install_end::not_tried;
+  answer got = here.say({"install"});
+  CHECK_EQ(got.status, 0);
+  CHECK(holds(got, "it was not heard yet") && !holds(got, "Contour is on"));
+  here.its_trouble = {.step = fx::install_step::card, .code = 0x800B0109, .wants_restart = true};
+  here.fails = fx::install_error::windows;
+  got = here.say({"install"});
+  CHECK_EQ(got.status, 1);
+  CHECK(holds(got, "all of it was taken back. (step: sound card; Windows: 0x800B0109)\n"));
+  CHECK(holds(got, "asks for a restart"));
+  here.fails = fx::install_error::not_heard;
+  CHECK(holds(here.say({"install"}), "played without it, so all of it was taken back"));
+  here.fails = fx::install_error::left_over;
+  CHECK(holds(here.say({"install"}), "Restart the computer, and then type \"contour remove\""));
+}
+
+TEST_CASE("contour command: remove says what is there, and needs no output") {
+  desk here{};
+  answer got = here.say({"remove"});
+  CHECK_EQ(got.status, 0);
+  CHECK_EQ(got.text, std::string("Contour is not installed on this computer.\n"));
+  CHECK_EQ(here.asked, 0);
+  here.there = true;
+  got = here.say({"remove"});
+  CHECK_EQ(got.text, std::string("Contour is removed.\n"));
+  CHECK(here.done == std::vector<std::string>{"remove"});
+  for (const auto word :
+       {"its settings and its program", "All sound stops", "close it and open it again",
+        "a new one once\nmore", "Windows' own\neffects", "Remove Contour? [y/N] "})
+    CHECK(here.told.find(word) != std::string::npos);
 }
 
 TEST_CASE("contour command: each verb changes its own setting, on the default output") {
@@ -76,7 +270,8 @@ TEST_CASE("contour command: each verb changes its own setting, on the default ou
   CHECK_EQ(here.say({"bass", "-3.5"}).text,
            std::string("Speakers (the default output)\n"
                        "  Contour is on, at strength 1\n"
-                       "  bass -3.5 dB, treble 4 dB, loud bass is not held back\n"));
+                       "  bass -3.5 dB, treble 4 dB, loud bass is not held back\n"
+                       "  no sound has gone through it since Windows started\n"));
   CHECK(now().bass == -3.5 && now().treble == 4 && !now().hold);
   CHECK_EQ(here.say({"treble", "+6"}).status, 0);
   CHECK(now().bass == -3.5 && now().treble == 6 && !now().hold);
@@ -135,6 +330,29 @@ TEST_CASE("contour command: without Contour, status says so and nothing is opene
   CHECK_EQ(here.opened, 0);
 }
 
+TEST_CASE("contour command: with its sound card taken out, Contour is not called removed") {
+  const std::string here_not =
+      "Contour is installed, but it cannot play now: its output is not connected, or the\n"
+      "installation was cut off. \"contour remove\" takes it away in either case.\n";
+  desk none{};
+  none.has_contour = false;
+  none.there = true;
+  const answer alone = none.say({"status"});
+  CHECK_EQ(alone.status, 1);
+  CHECK_EQ(alone.text, "Nothing is connected that could play now.\n" + here_not);
+  desk here{"Headphones"};
+  here.has_contour = false;
+  here.there = true;
+  const answer got = here.say({"status"});
+  CHECK_EQ(got.status, 0);
+  CHECK_EQ(got.text, here_not + "The sound of these outputs is as Windows makes it:\n"
+                                "  Headphones (the default output)\n");
+  const answer bass = here.say({"bass", "5"});
+  CHECK_EQ(bass.status, 1);
+  CHECK_EQ(bass.text, "Nothing was changed. " + here_not);
+  CHECK_EQ(here.opened, 0);
+}
+
 TEST_CASE("contour command: what is not understood changes nothing and says why") {
   desk here{"Speakers"};
   const auto refused = [&](std::initializer_list<std::string_view> words, std::string_view why) {
@@ -161,6 +379,12 @@ TEST_CASE("contour command: what is not understood changes nothing and says why"
   refused({"on", "--output", ""}, "--output wants one name");
   refused({"on", "--output", "a", "--output", "b"}, "--output wants one name");
   refused({"--output", "Speakers"}, "What is to be done");
+  refused({"on", "--output", "a", "--output-id", "0"}, "--output wants one name");
+  refused({"off", "--yes"}, "--yes is for \"install\" and \"remove\".");
+  refused({"--yes"}, "--yes is for");
+  refused({"remove", "--output", "Speakers"}, "from wherever it is");
+  refused({"install", "remove"}, "\"remove\" is too much");
+  CHECK(here.done.empty());
   CHECK_EQ(here.opened, 0);
 }
 
@@ -181,7 +405,7 @@ TEST_CASE("contour command: help names every verb and each knob's stops") {
   CHECK_EQ(got.status, 0);
   CHECK(here.say({"help"}).text == got.text && here.say({"--help"}).text == got.text);
   for (const auto word :
-       {"status", "on ", "off", "strength", "hold", "--output NAME", "cannot install"})
+       {"install", "remove", "status", "on ", "off", "strength", "hold", "--output NAME", "--yes"})
     CHECK(holds(got, word));
   for (const auto& knob : contour_effect::knobs) {
     CHECK(holds(got, "contour " + std::string(knob.name)));
@@ -217,9 +441,8 @@ TEST_CASE("contour command: without an output, or a default one, nothing is gues
   CHECK(holds(none.say({"status"}), "Contour is not installed"));
   desk here{"Speakers", ""};
   here.all[0].is_default = false;
-  CHECK_EQ(here.say({"bass", "1"}).status, 1);
-  CHECK(holds(here.say({"bass", "1"}), "no default output"));
-  CHECK_EQ(here.opened, 0);
+  CHECK(holds(here.say({"install"}), "no default output"));
+  CHECK(here.done.empty());
   CHECK_EQ(here.say({"status"}).status, 0);
   CHECK(holds(here.say({"status"}), "an output without a name\n"));
   CHECK_EQ(here.say({"bass", "1", "--output", "speakers"}).status, 0);

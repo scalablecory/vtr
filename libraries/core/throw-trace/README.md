@@ -41,7 +41,8 @@ record itself holds return addresses, which web's error page names its own way (
   appended to its file, after a footer `name_table::appended_at` places
   (throw-trace-linux's `appended_names` reads it).
 - A table of source lines after the name table (`line_table`), for a program that asks for
-  it: each call's file and line, and the functions inlined there.
+  it: each call's file and line, and the functions inlined there. A web application's has
+  only its own calls, with the text of their source lines when its error page shows them.
 
 API: `vtr/throw_trace/print.hpp` (`print`, `print_uncaught`); `vtr/throw_trace/trace.hpp`
 (`record`, `find`, `counters`); `vtr/throw_trace/lines.hpp` (`line_table`);
@@ -199,7 +200,7 @@ since a log that fails must not replace the failure it reports. That `catch (...
 - Hosted: `throw_trace_print_test` (20 cases), `throw_trace_test` (17 cases),
   `throw_trace_awaited_test` (7 cases), `throw_trace_causes_test` (11 cases),
   `throw_trace_image_test` (8 cases), `throw_trace_names_test` (13 cases) and
-  `throw_trace_lines_test` (8 cases) with a fuzz target each, and on Windows
+  `throw_trace_lines_test` (10 cases) with a fuzz target each, and on Windows
   `throw_trace_causes_microsoft_test` (2 cases).
 - In images, on five no-OS presets: `throw_print_detached_qemu`,
   `throw_print_terminate_qemu`, `throw_causes_qemu`, `throw_lifetime_qemu` and

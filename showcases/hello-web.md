@@ -345,13 +345,14 @@ a coroutine: a handler returning `web::handler_task` may `co_await` (here `ship`
 calls `take` for nine items from a store holding three, and `take` raises one of vtr's own
 failure kinds with a code. `fail` catches it and throws its own `order_failed` in its
 place with `std::throw_with_nested`, which keeps the failure inside as its cause. The page
-shows `order_failed` and the stack its throw ran on, then, under "caused by", the failure:
-the stack it ran on (`take`, then `ship`) and the coroutines it left, marked `(awaited)`:
-`ship`, `fail`, the router and the connection that awaited it; the frames the two traces
-share are one line. Each frame is classed: the application's own (hello.cpp's functions)
-are starred and shaded, the platform's (the libraries, the host, the runtime) muted, so
-the application's call chain stands out among the frames that serve it. The image's name
-table knows which functions hello.cpp declares, from the build's debug information.
+says that first: `order_failed` was thrown while the failure, the root cause, was handled.
+Then it lists the calls that led to the failure: `take`, then `ship`, awaited by `fail`,
+the router and the connection, and what ran them all. The application's own calls
+(hello.cpp's functions) are shaded, each with its line number and that line of the source;
+the platform's (the libraries, the host, the runtime) are folded, so the application's
+call chain stands out among the calls that serve it. The build knows which functions
+hello.cpp declares from its debug information, and writes their names, places and source
+lines into the image.
 `fail_plain` throws an ordinary C++ exception from a plain function, whose message
 contains `<`, `&` and `"` to show they are escaped on the page. C++ exceptions work in
 every build, the bootable image included: the project carries its own unwinder and C++
@@ -363,12 +364,12 @@ The Linux host shares one table across threads; it grows as needed, and a trace 
 no memory is counted as dropped. In an image the trace lies in memory beside its exception,
 and goes when the exception does.
 
-<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: 500 Internal Server Error, the exception vtr::state_conflict, its code and what(), the stack trace and the coroutines awaiting" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, and the stack trace" width="374">
+<img src="../examples/hello-web/docs/error-page-fail.png" alt="The error page for GET /fail: the order could not ship, order_failed thrown from fail at its line of hello.cpp, while handling the root cause, out of range, thrown from take; then the calls that led to each, hello.cpp's shaded with their source lines, the platform's folded" width="374"> <img src="../examples/hello-web/docs/error-page-fail-plain.png" alt="The error page for GET /fail/plain: the exception oops, its what() with markup escaped, thrown from fail_plain at its line of hello.cpp, and the calls that led to it" width="374">
 
-*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: the
-exception's type, its code and `what()` (escaped), and the stack trace of the throw, named
-from the image's own table, then for `/fail` the coroutines it left. Taken by
-`tools/screenshots/screenshots.py`; the build is in
+*`/fail` and `/fail/plain` in a browser, served by the booted image under QEMU: what was
+thrown and from which line, for `/fail` also what it was thrown while handling, then the
+calls that led there, named from the image's own table. How they were taken, and from
+which build, is in
 [examples/hello-web/docs/README.md](../examples/hello-web/docs/README.md).*
 
 **`api`** is the route table, and it is a type. Each `web::get<pattern, handler>` or
@@ -423,9 +424,10 @@ server. Its first arguments are the state: `store`, and `web::tls_identity`, thr
   address in 169.254/16 (RFC 3927) after checking with ARP that no other host holds it,
   and gives it up when a lease arrives; DHCP keeps trying meanwhile. Two machines on one
   cable, with no router, still find each other as `vtr.local`.
-- `web::error_page{}`: a `500` becomes a page showing the exception and the stack trace
-  of its throw, as HTML or text according to the request's `Accept` header. It is opt-in
-  because it shows internals.
+- `web::error_page{}`: a `500` becomes a page showing the exception, the calls that led to
+  its throw and the application's source lines, as HTML or text according to the request's
+  `Accept` header. It is opt-in because it shows internals to everyone who can reach the
+  server.
 - `web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug)`: a
   color-coded, scrolling log of what the server does (leases, addresses, NTP steps, each
   request with its status and time), with a level per category that can change while the
@@ -478,7 +480,7 @@ TCP connection. The other tests are listed in
 ## What is in the image
 
 <!-- generated by tools/readme_image.py: do not edit by hand -->
-`hello_web.efi` for x86-64 is **1,806,336 bytes**, 1,338,490 bytes of them code. Its
+`hello_web.efi` for x86-64 is **1,812,480 bytes**, 1,339,450 bytes of them code. Its
 zero-initialized storage (`.bss`), which takes no space in the file, is 0.6 MB. Each
 byte of the file is in one row, and the rows stand in groups with their sums:
 
@@ -493,34 +495,34 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 116.2 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
-| **HTTP** | | **265.3 KB** |
-| HTTP/1.1 | its server and parser, compiled twice: over TCP and over TLS | 101.9 KB |
-| HTTP/2 | its server, HPACK | 81.1 KB |
-| HTTP/3 | its server, QPACK | 64.7 KB |
+| **HTTP** | | **265.0 KB** |
+| HTTP/1.1 | its server and parser, compiled twice: over TCP and over TLS | 101.7 KB |
+| HTTP/2 | its server, HPACK | 81.0 KB |
+| HTTP/3 | its server, QPACK | 64.6 KB |
 | Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.6 KB |
 | **Addresses, names and time** | | **162.9 KB** |
 | DHCP | clients for IPv4 and IPv6, and the link-local address taken without a server | 52.4 KB |
 | DNS | the resolver | 15.4 KB |
 | mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 49.2 KB |
 | NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 45.9 KB |
-| **Application** | | **309.3 KB** |
-| Web framework | routing, parameter binding, error pages, the host's services | 170.3 KB |
+| **Application** | | **308.6 KB** |
+| Web framework | routing, parameter binding, error pages, the host's services | 169.6 KB |
 | JSON | the reader and writer, typed binding, problem details | 30.0 KB |
 | Event log | the log, its sinks, and how a line is written | 64.8 KB |
 | Screen | drawing the log's rows and lanes, the text grid; the font is in the read-only data | 44.2 KB |
-| **C++ and the machine** | | **369.5 KB** |
+| **C++ and the machine** | | **374.5 KB** |
 | Boot and platform | UEFI entry, x86-64 CPU and interrupts, ACPI, PCI, the RTC | 30.2 KB |
 | Runtime | cooperative executor, tasks, allocators and pools, buffers, entropy, timers, number formatting | 46.7 KB |
-| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 36.0 KB |
-| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 179.8 KB |
-| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 76.8 KB |
-| **The rest of the file** | | **223.4 KB** |
-| Read-only data | constants, strings, tables, the font | 144.7 KB |
-| Data | initialized variables | 26.1 KB |
-| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.6 KB |
-| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 12.1 KB |
-| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.8 KB |
-| **Total** | | **1,806.3 KB** |
+| Exceptions | the in-tree unwinder and C++ runtime, stack-trace capture | 37.9 KB |
+| Unwind tables | what exceptions and stack traces unwind by (`.eh_frame`, `.gcc_except_table`) | 181.5 KB |
+| Function names | for stack traces, appended by elf2efi.py (`.vtrn`) | 78.2 KB |
+| **The rest of the file** | | **225.6 KB** |
+| Read-only data | constants, strings, tables, the font | 146.9 KB |
+| Data | initialized variables | 26.2 KB |
+| Relocations | the ELF's and the PE's (`.rela.dyn`, `.reloc`) | 37.8 KB |
+| Other code | alignment between functions, and the little that no row above takes, such as hello.cpp's own functions | 12.2 KB |
+| Headers and alignment | the PE headers, each section's padding to its file alignment, the ELF's dynamic-link remnants | 2.5 KB |
+| **Total** | | **1,812.5 KB** |
 
 The same greeting and items with no option, `hello_minimal.efi` (tests/hello-minimal),
 is **355,328 bytes**.
@@ -541,8 +543,9 @@ Part by part:
 - **Unwind tables**, larger than any protocol's row, are what exceptions cost. Every
   function has an entry, so an exception can unwind through it and a stack trace can walk
   it, in every build, the image included.
-- **Function names** are the table the error page's stack traces read their names from;
-  an image without `web::error_page` has none (`hello_minimal_footprint_no_trace`).
+- **Function names** are the table the error page names its calls from, with the places
+  and source lines of hello.cpp's own, 658 bytes of it; an image without `web::error_page`
+  has none (`hello_minimal_footprint_no_trace`).
 - **The event log and screen** carry a font and the text grid that draws it; an image
   without `web::event_log` has neither (`hello_minimal_footprint_no_log`, `_no_display`).
 - **Trace records** occupy 1,120 bytes per configured core. The current x86-64 image

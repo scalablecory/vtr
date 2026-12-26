@@ -1,4 +1,7 @@
-contour: more bass and treble for everything that an output of Windows plays
+contour: more bass and treble for what programs play through an output of Windows
+
+  contour install        adds it to an output; it tells what that does, and asks
+  contour remove         takes all of it away again
 
   contour status         what is set, on every output
   contour on             or off
@@ -7,6 +10,8 @@ contour: more bass and treble for everything that an output of Windows plays
   contour treble 4       decibels, from 0 to 6.4
   contour hold on        hold back loud bass, or off
 
-  --output NAME          another output than the default one: a part of its name will do
+  --output NAME          for "install", another output than the default one: a part of
+                         its name will do
+  --yes                  for "install" and "remove", does not ask
 
-It cannot install Contour yet. Until Contour is installed, there is nothing to set.
+Contour is on one output at a time. Until it is installed, there is nothing to set.

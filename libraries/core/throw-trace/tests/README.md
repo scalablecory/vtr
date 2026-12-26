@@ -7,8 +7,9 @@
   `print_uncaught` in child processes: a `noexcept` function, a thread, a detached task, a
   handler set before, an end without an exception, an exception already handled, and a
   program that does not ask. linux-gcc, linux-clang, linux-asan, windows-clang.
-- `throw_trace_lines_test` (8 cases) on the table `trace_names.py --fixture-lines` writes:
-  each call's file, line and inlined functions; an address that is no call's; a cut name;
+- `throw_trace_lines_test` (10 cases) on the table `trace_names.py --fixture-lines` writes:
+  each call's file, line and inlined functions; its place in the function that holds it,
+  and its source line's text; an address that is no call's; a cut name;
   bytes that are no table, and every byte of one damaged in turn. `throw_trace_lines_fuzz`
   with its seeds.
 - `throw_print_detached_qemu`, `throw_print_terminate_qemu`

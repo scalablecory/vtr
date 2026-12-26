@@ -1,5 +1,6 @@
 """What the steps of tools/merge.py share: git in a checkout, the content of its files as one
 word, and what `check` and `tests` found for which content (build/merge/state.json)."""
+import fcntl
 import json
 import os
 import subprocess
@@ -90,17 +91,22 @@ def load(root):
         return {}
 
 
-def save(root, part, files, value):
-    """Remembers `value` for the content `files` in `part` of the state; None forgets it."""
-    state = load(root)
-    known = {k: v for k, v in state.get(part, {}).items() if k != files}
-    if value is not None:
-        known[files] = value
-    state[part] = dict(list(known.items())[-KEPT:])
+def save(root, part, files, value, add=False):
+    """Remembers `value` for the content `files` in `part` of the state; None forgets it. With
+    `add` a dictionary's entries join those known. Runs side by side take turns (`tests` of one
+    preset each)."""
     os.makedirs(os.path.dirname(state_path(root)), exist_ok=True)
-    with open(state_path(root) + '.tmp', 'w', encoding='utf-8') as f:
-        json.dump(state, f, indent=1)
-    os.replace(state_path(root) + '.tmp', state_path(root))
+    with open(state_path(root) + '.lock', 'w', encoding='utf-8') as turn:
+        fcntl.flock(turn, fcntl.LOCK_EX)
+        state = load(root)
+        known = dict(state.get(part, {}))
+        before = known.pop(files, None)
+        if value is not None:
+            known[files] = {**(before or {}), **value} if add else value
+        state[part] = dict(list(known.items())[-KEPT:])
+        with open(state_path(root) + '.tmp', 'w', encoding='utf-8') as f:
+            json.dump(state, f, indent=1)
+        os.replace(state_path(root) + '.tmp', state_path(root))
 
 
 def code_of(files):
