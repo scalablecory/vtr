@@ -1,0 +1,27 @@
+/* The way between the pages, at the top of each, the theme studio's included, whose own style is
+   another: so it uses nothing but the theme's colors, and names that the studio does not have. */
+nav { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1.75rem; }
+nav .home { margin-right: auto; line-height: 0; }
+.home svg { height: 2rem; width: auto; fill: currentColor; shape-rendering: crispEdges; }
+nav .told { display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.2rem 0.7rem; border: 2px solid; font-weight: 600; text-decoration: none; }
+nav .told:hover { text-decoration: underline; }
+.told svg { height: 1rem; fill: currentColor; }
+nav [aria-current] { font-weight: 700; text-decoration-thickness: 3px; }
+
+/* Above the studio. */
+.site { background: var(--accent); color: var(--on-accent); padding: 0.4rem max(24px, (100vw - 1392px) / 2); }
+.site a { color: inherit; text-underline-offset: 0.18em; }
+.site :focus-visible { outline-color: var(--on-accent); }
+
+@media (max-width: 62rem) {
+  /* Two lines: the wordmark, the notice and the source, then the pages. */
+  nav a:not(.home, .told, .source) { order: 1; }
+  .top nav::after, .site nav::after { content: ""; flex-basis: 100%; }
+}
+@media (max-width: 40rem) {
+  nav { font-size: clamp(0.8125rem, 3.4vw, 0.9375rem); gap: 0.75rem min(0.9em, 2.6vw); }
+  nav .told { padding-inline: 0.5em; }
+  nav span { display: none; }
+  .site { padding-inline: 14px; }
+}
+@media (max-width: 21rem) { .told svg { display: none; } nav { column-gap: 0.5em; } } /* the narrowest telephones */

@@ -1,5 +1,222 @@
 # Web handlers as types that carry their own route
 
+## Services in the type, the request in the call
+
+A handler type whose store is a parameter:
+
+```cpp
+struct find : web::get<"/items/{id}"> {
+  static web::result<item, web::not_found_t> operator()(store& db, std::uint32_t id) {
+    if (id < db.count)
+      return db.items[id];
+    return web::not_found();
+  }
+};
+```
+
+The same, holding its store:
+
+```cpp
+struct find : web::get<"/items/{id}"> {
+  store& db;
+  web::result<item, web::not_found_t> operator()(std::uint32_t id) const {
+    if (id < db.count)
+      return db.items[id];
+    return web::not_found();
+  }
+};
+```
+
+The program still says `web::run<api>(store{}, ...)`, and the table still says `find`.
+Nobody writes a constructor: the router makes a `find` for each request from the objects
+given to `web::run`. The call operator then says exactly what the endpoint takes and
+answers.
+
+**This changes the recommendation** (section 1, point 4): a handler type may hold
+references to services. It does so for handlers that share a service, have helpers, or
+need several services. It is no gain for a one-line handler with one service, and the
+parameter goes on working. The rule for a guide, in one sentence: **what the program gives
+may be a member or a parameter; what the request brings is a parameter.**
+
+One danger comes with it, which nothing refuses: a member coroutine that is left running
+after the request ("How long an object lives", below).
+
+### How it is written
+
+Three ways, all compiled in one table:
+
+| | What is written | In a test | |
+|---|---|---|---|
+| **members, no constructor** | `store& db;` | `find{.db = db}(3)` | the shortest: one line for each service |
+| a constructor | `explicit find(store& db) : db(db) {}`, and the member | `find{db}(3)` | two lines or more; needed only to compute something, or for `private` |
+| a second base | `struct find : web::get<"/items/{id}">, with_store {` | `find{{}, {db}}(3)` | no line for each handler; a place for shared helpers |
+
+`find{db}(3)` does not compile without a constructor, since the route is a base and takes
+the first place in the braces. The member's name (`.db = db`) solves that and reads well.
+
+The router asks the compiler: it tries to make the type from 0 to 8 values that each
+convert to `T&` for any `T` given to `web::run`, and takes the number that fits. GCC 14
+and Clang 20 agree on every case tried:
+
+| The type takes | |
+|---|---|
+| `store&`, `const store&`, several services, one service twice | made |
+| one parameter | made; the copy constructor does not interfere, since the value converts to services only |
+| members with initial values after the services (`int most = 9`), default arguments | made, with those values |
+| a base class of a service, with only the derived one given | refused; made when the base itself is given too |
+| a type that a service converts to | the same: types match exactly, as a parameter's do |
+| a service by value | refused, as a member or in a constructor: it would copy the store for each request |
+| two constructors that both fit | refused |
+| a member that is no service before one that is | refused |
+| a capture in the constructor (`find(store&, std::uint32_t id)`) | refused: the path's captures and the call's do not match |
+
+### How long an object lives
+
+**One for each request**, as expected, and it holds for these reasons:
+
+- **A member that is no service** starts anew each time. A counter or a cache would be
+  silently useless, so the call operator must be `const`, and `++hits` does not compile. A
+  scratch buffer is a local variable.
+- **One for the server** is there for whoever wants it: a type whose object the program
+  itself gives to `web::run`, beside the store, is called on that object, may have a call
+  operator that is not `const`, and may hold a counter. Two coroutine requests then share
+  it. It is a service like any other, so the choice is made where the object is made.
+- **Where it stands:** for a plain handler, on the stack during the call. For a coroutine
+  handler, in the arena that also holds its frame, made just before it. Both go when the
+  answer is finished. The test has two requests of one handler waiting at once, also with
+  a handler that takes the request's arena away: each has an object of its own, whole to
+  its end, on AddressSanitizer too. An arena runs no destructors, so a coroutine handler
+  that holds a `std::string` is refused.
+
+**That a task which outlives the object cannot be written is not true.** The handler's own
+task cannot: only the router holds it. But a helper can be started and left:
+
+```cpp
+struct mail : web::get<"/mail"> {
+  store& db;
+  jobs& later;
+  vtr::task<void> send() const { co_await later.wait; /* reads db */ }
+  std::string_view operator()() const {
+    later.keep(send()); // runs on after the answer
+    return "soon\n";
+  }
+};
+```
+
+`send` reaches `db` through `this`, and `this` ended with the request. It compiles without
+a warning; AddressSanitizer reports a use after return, and the ordinary builds crash.
+With `static vtr::task<void> send(store& db, jobs& later)` the same program is right on
+all three. The language shows `this` to the coroutine's promise, but `vtr::task` knows
+nothing of `web`, so `web` cannot refuse it. A guide has to say: work that goes on after
+the answer is a `static` function or a service's own. With parameters the trap does not
+exist. It is the best argument for today's form.
+
+### A constructor that throws, and who may call
+
+- A constructor may throw. That goes the way of a throw in the handler, to the server's
+  500 or the application's error page, and all memory comes back (tested).
+- **It cannot refuse.** A constructor returns nothing, so "log in first" (401) could only
+  be an exception for a thing that a stranger can cause at will, which vtr's rules
+  exclude. And it sees only services, not the request with its cookie. A constructor that
+  took the request would make the type's contract unreadable again.
+- **A `user` who is logged in comes from the request, so it is a parameter:**
+  `operator()(web::signed_in who) const`. This works in the same way as a JSON body: a
+  type that reads the request and may answer by itself. Tried with today's
+  `body_parameter`: without the cookie the answer is a 401 of its own and the handler does
+  not run; with it the handler has the user. But today that mechanism is for the body, so
+  it allows one for each handler, and only on POST, PUT and PATCH. Who may call needs its
+  own kind of parameter.
+
+### Mixing
+
+A type may hold one service and take another in the call
+(`operator()(tally& seen, std::uint32_t id) const`). hello-web's table now has types that
+hold a service, `static` types and a library's functions side by side, and the prototype's
+tests add functions and lambdas.
+
+### What it does to real code
+
+| Lines | functions, today | types, parameters | types, members | members in a shared base |
+|---|---:|---:|---:|---:|
+| `hello.cpp` | 161 | 170 | 174 | |
+| `lamps.hpp`, its handlers and table | 45 | 48 | 51 | 52 |
+| `house& home` written in `lamps.hpp` | 5 | 5 | 5 | 1 |
+
+- **Worst case: `list` of hello-web.** One line becomes two, and nothing is clearer:
+
+  ```cpp
+  struct list : web::get<"/items"> {
+    store& db;
+    std::span<const item> operator()() const { return {db.items, db.count}; }
+  };
+  ```
+
+  Written five times, `store& db;` is not better than a parameter five times: it is the
+  same words on a line of their own. In hello-web the gain is the five signatures.
+- **Best case: the two switches of `lamps.hpp`,** which share a helper. The service is
+  named once, and the calls carry no `home`. (Both forms print what today's test prints,
+  on both compilers.)
+
+  ```cpp
+  struct at_home {
+    house& home;
+    web::result<std::string_view, web::not_found_t> turn(std::uint32_t id, bool on) const;
+  };
+  struct turn_on : web::post<"/{id}/on">, at_home {
+    auto operator()(std::uint32_t id) const { return turn(id, true); }
+  };
+  struct turn_off : web::post<"/{id}/off">, at_home {
+    auto operator()(std::uint32_t id) const { return turn(id, false); }
+  };
+  ```
+
+### What it costs
+
+hello_web on kvm-x86_64, against c8c25aa03:
+
+| | .text | .rodata | .data |
+|---|---:|---:|---:|
+| today | 1,345,930 | 150,368 | 26,304 |
+| types, parameters | 1,345,898 (-32) | 134,032 | 26,320 |
+| types, members | 1,345,978 (+48) | 134,032 | 26,320 |
+
+- **Not +0: 80 bytes more than with parameters.** `find`, `list`, `add` and `now` are the
+  same size to the byte: an object of one reference travels in a register. `fail`, the
+  coroutine, costs 97 bytes where it is started, to take memory for its object and to
+  answer when there is none, and 3 in its body. Padding makes up the rest.
+- **`fail`'s frame** is 136 bytes in both. Its object adds 8 in the arena.
+- **A handler defined in another file** costs about 25 bytes more (50 routes: 1,190 bytes
+  on GCC, 1,297 on Clang), since the object must then stand in memory for `this`. An
+  object of references costs nothing only where the compiler sees the body.
+- **Compile time,** 50 routes that all use one store, best of 5, in seconds. The machine
+  was shared, and an earlier run had Clang's three within 0.01:
+
+  | | functions | types, parameters | types, members |
+  |---|---:|---:|---:|
+  | GCC | 2.31 | 2.34 | 2.42 |
+  | Clang | 2.83 | 2.89 | 3.05 |
+
+- **The router changes.** The parameter form needs no change in it; this one adds about 50
+  lines to `detail/invoke.hpp`, whose main function must then be split.
+
+### Wrong programs
+
+The first error, paths and `error:` left out; Clang adds "due to requirement ...".
+
+| Mistake | GCC 14 and Clang 20 |
+|---|---|
+| the store is not given to `web::run`, or a plain member stands before it | static assertion failed: web: a handler type's members (or its constructor's parameters) are references to objects given to web::run; what it needs is not among them, or a member that is no service stands before one |
+| `store db;` without the `&`, or two constructors | static assertion failed: web: a handler type has one constructor, and it (or the members) takes each service by reference |
+| a counter as a member, the call not `const` | static assertion failed: web: a handler object is made for each request, so its call operator is const: a counter or a cache is a service, or give the object to web::run |
+| the same, the call `const` | GCC: increment of member 'find::hits' in read-only object; Clang: cannot assign to non-static data member within const member function 'operator()' |
+| `static` left on the call | invalid use of member 'find::db' in static member function |
+
+The first message cannot name the missing type: without reflection the router knows only
+that no number of services fits. With a parameter it knows the type, and Clang's first
+line shows it ("due to requirement 'sizeof(store &) == 0'").
+
+## The route on the type
+
 Today, `examples/hello-web/hello.cpp` (three of its 19 routes):
 
 ```cpp
@@ -58,18 +275,22 @@ kinds stand in one table, and the compiler prints the table's paths when asked (
   WSL2, shared with other builds). The prototype is a commit of its own on this study's
   branch, titled "Prototype, not for main: web handlers that are types and carry their
   route": a header (vtr/web/handler_types.hpp), its test, hello-web rewritten, and the
-  headers of the other designs. No decision is taken here.
+  headers of the other designs. Services as members are a second commit on that branch,
+  "Prototype, not for main: handler types that hold their services". No decision is taken
+  here.
 
 ## 1. The recommendation
 
-1. **Let a type derive from its route** (`struct find : web::get<"/items/{id}">`), with a
-   `static` call operator, and let `web::routes<...>` list such types beside the lines it
-   takes today.
+1. **Let a type derive from its route** (`struct find : web::get<"/items/{id}">`), and let
+   `web::routes<...>` list such types beside the lines it takes today.
 2. **Keep functions and the table** as an equal spelling: for a first program, for a
    lambda, and for a library's handler, whose path the application chooses.
 3. **Give the overview back** with `web::route_text<api>`: the list of the routes, made by
    the compiler, for a message, a test or a page.
-4. **A handler type holds nothing.** The store and the clock stay parameters, as today.
+4. **A handler type may hold references to services,** and nothing else that lasts: it is
+   made for each request. A service as a parameter goes on working, with a `static` call
+   operator. (The first version of this study said that a type holds nothing; the section
+   above is why that changed.)
 5. **Few annotations:** the options that exist, then `web::summary<"...">`, then options
    on a group. Who may call is better as a parameter (section 5).
 
@@ -172,13 +393,11 @@ a line for each name in the table of 1, 2 and 3 (4 lists its functions in rows).
 - **A library's handler:** stays a function with its path in the table
   (`web::get<"/metrics", web::metrics_json>`). The six of hello-web did not change.
 - **Functions and lambdas:** as today, in the same table.
-- **State.** With a `static` call operator no object of the type ever exists: nobody
-  constructs it, it has no lifetime. What a handler needs is a parameter (`store&`), made
-  by the application and handed to `web::run`, one for the server. A type with members is
-  what a member function is today: `web-app`'s `greeting`, an object given to the router,
-  one for the server, its call operator not `static`. The prototype takes both. An object
-  for each request is not offered: it would hide a construction in every request, and the
-  request's arena and a coroutine's own variables do that work.
+- **State.** What a handler needs is made by the application and handed to `web::run`, one
+  for the server. A type takes it as a parameter, with a `static` call operator (then no
+  object of the type ever exists), or holds a reference to it and is made for each request
+  (the first section). A type that the application itself makes and hands over is one for
+  the server, as `web-app`'s `greeting` is today.
 - **Coroutines:** `fail` is one, unchanged but for `static`. Its frame is in the request's
   arena as before; its resume function has the same 327 bytes.
 - **What was lost:** the error page names the function that threw, and now writes
@@ -213,8 +432,9 @@ make, with a message that a library cannot write.
 
 A handler type becomes the `web::route` that the table line would have been, its handler
 the address of the `static` call operator. `routes.hpp`, `router.hpp` and the matcher did
-not change by a line. The test asserts that both spellings give the same type of table,
-and compares the matcher over 50 requests.
+not change by a line. (This section measures `static` types with their services as
+parameters; the first section has the numbers for members.) The test asserts that both
+spellings give the same type of table, and compares the matcher over 50 requests.
 
 **Size**, hello_web on kvm-x86_64, against cbbd0acbe:
 
@@ -265,7 +485,8 @@ In the order in which a user would want them:
 4. **A time limit** for a coroutine handler. Only where a handler waits for others.
 5. **Who may call.** As a parameter, not an annotation: a handler that takes
    `web::signed_in who` cannot forget the check, and has the name it needs. An annotation
-   can be forgotten on one type of thirty, and nothing fails.
+   can be forgotten on one type of thirty, and nothing fails. It needs a new kind of
+   parameter, and a constructor cannot do it (the first section says why).
 6. **Caching:** in the result, as decision 0115 has it, since a 200 and a 404 differ in
    it.
 7. **Rate limits, tags, versions:** no user in the tree.
@@ -300,7 +521,8 @@ has 1.
 - **`web`:** `routes.hpp` (the verbs take "a handler, then options" as values; the options
   become constants of the same names, so
   `web::get<"/", hello, web::accepts<"text/plain">>` stays as it is), `predicates.hpp`,
-  `events.hpp`, one overload in `detail/table.hpp`, the error page's names, README, USAGE,
+  `events.hpp`, one overload in `detail/table.hpp`, `detail/invoke.hpp` (makes the object
+  of a type that holds services), the error page's names, README, USAGE,
   CHANGELOG, tests for the refusals above. Code that names an option as a type, outside a
   verb, would change; a search of the tree's sources found none.
 - **`web-json`:** nothing; `json_limit` moves with the other options.

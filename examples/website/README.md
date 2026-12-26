@@ -1,15 +1,19 @@
 # website
 
 The project's website: static files for GitHub Pages, which nothing else depends on
-(decision 0258). The first page has hello-web's program beside the recorded screen of the
-machine that boots from it; `libraries.html` and `boards.html` list what the project has;
-`theme-studio/` is the [theme studio](../theme-studio/README.md), as its own build makes
-it but for a link back.
+(decision 0258). The first page has a preview of three things, each with something to look
+at or to move and one way on: hello-web, the theme studio and Contour. `hello-web.html`
+has hello-web's program beside the recorded screen of the machine that boots from it;
+`contour.html` plays a song through Contour; `libraries.html` and `boards.html` list what
+the project has; `theme-studio/` is the [theme studio](../theme-studio/README.md), as its
+own build makes it but for the way to the other pages, which is the same on all of them.
 
-- A line of the program, when it is chosen, shows on the recorded screen what it did, in a
-  sentence, and how much of the image its part is.
-- A slider gives the page another color. vtr's theme library, compiled to WebAssembly, works
-  out the rest in the browser, and the studio opens with that color.
+- On hello-web's page a line of the program, when it is chosen, shows on the recorded
+  screen what it did, in a sentence, and how much of the image its part is.
+- A slider on the first page gives it another color. vtr's theme library, compiled to
+  WebAssembly, works out the rest in the browser, and the studio opens with that color.
+- A knob on the first page moves Contour's curve beside that of a simple boost, with the
+  numbers that Contour's own code has for it. It makes no sound and fetches no song.
 - The libraries can be searched by the words of their names, sentences and first programs.
   A guide's grade has other words there: "polished" is `shippable`, "rough edges" is
   `informed demo`.
@@ -23,10 +27,10 @@ it but for a link back.
   what makes Contour more than a boost: all settings of its bass knob at once, whose peak
   goes deeper as it grows, beside a simple boost that stands. A second picture has the
   points that were measured on a ZO2, on Contour's curves.
-- Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
-  system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
-  "The whole program", and nothing can be chosen or dragged; the studio says that it needs
-  them.
+- Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where
+  the system asks for it. Without scripts or WebAssembly the words are the same,
+  hello-web's in the folds of "The whole program", and nothing can be chosen or dragged:
+  the first page has no slider and no curve, and the studio says that it needs them.
 - No request to another host, no cookie, nothing stored.
 
 A new page begins with the sentence "a visitor comes here to ...". If it can only end with
@@ -43,28 +47,34 @@ Then open `http://localhost:8000/vtr/`: `site` holds the folder `vtr`, as GitHub
 project's pages below its name. The folder is the whole site, and any server of plain files
 will do.
 
-The first page is 919 KB as the files are, 835 of them the recording, which starts once it
-has come; until then its last frame stands there, and all else is 84 KB. The server's
-error page (6 KB) and the studio's module for the slider (508 KB, 104 when compressed)
-come when the page is scrolled to them. The page of the libraries is 318 KB, 85 when
-compressed.
+Sizes as the files are, in KB of 1,000 bytes:
+
+- The first page is 457, 415 of them the opening of the recording: the boot and the first
+  requests, up to the first frame that stands for a second. It starts once it has come;
+  until then the recording's last frame stands there (16). Two modules come when a visitor
+  is within 200 pixels of their place: the studio's for the slider (524, 107 of its 520 of
+  WebAssembly when compressed) and Contour's for the curve (61, 17 of its 43).
+- The page of hello-web is 912, 835 of them the whole recording. The server's error page
+  (6) comes when it is scrolled to.
+- The page of the libraries is 325, 87 when compressed.
 
 ## What is read from the tree
 
-`make_site.py` fills `page/index.html` in: the program, the root README's license, the
-image's sizes, the recording's date and speeds. It reads the recording's last frame with
-`tools/test-runner/screen_text.py`, so it knows where each row of the screen is and what
-it says. `lists.py` reads the libraries from `libraries/USAGE.md` and the guides, and the
-boards from `platforms/support/`. When something is not there or has changed its shape,
-the build says what and makes nothing.
+`make_site.py` fills the pages in: the program and its first lines, the root README's
+license, the image's sizes, the recording's date and speeds. It reads the recording's last
+frame with `tools/test-runner/screen_text.py`, so it knows where each row of the screen is
+and what it says. `lists.py` reads the libraries from `libraries/USAGE.md` and the guides,
+and the boards from `platforms/support/`. When something is not there or has changed its
+shape, the build says what and makes nothing.
 
 - **A new guide or board, or a changed one:** nothing to do.
 - **A new option in `app_main`, or one less:** `lines.toml` gets or loses its words.
 - **A new recording:** `tools/screenshots/screenshots.py --live-net --recording`. A line
   of `lines.toml` whose rows are no longer on the last frame is refused; take another
-  expression, or say why it is not seen. The rows of `web::https{}`, `web::h2{}` and
-  `web::h3{}` are held to the requests that end the recording (`FINALE` in
-  `tools/screenshots/recording.py`).
+  expression, or say why it is not seen. The opening that the first page plays is cut from
+  it anew; without a frame that stands for a second it is refused. The rows of
+  `web::https{}`, `web::h2{}` and `web::h3{}` are held to the requests that end the
+  recording (`FINALE` in `tools/screenshots/recording.py`).
 - **Another color:** in `colors.cpp`; `website_colors_runs` then shows the new `colors.css`.
 - **A new route in hello-web, or a changed one:** nothing to do. When the router
   takes routes apart in another way, `website_routes_test` fails and `routes.py` follows.
@@ -98,8 +108,12 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 
 ## Files
 
-- `page/index.html`, `page/first.js`: the first page, with `{{names}}` to fill in;
-  `page/site.css` and `page/parts/` are for every page.
+- `page/index.html`, `page/first.js`, `page/first.css`: the first page, with `{{names}}`
+  to fill in; `page/first_contour.js` draws Contour's curve there.
+- `page/hello-web.html`, `page/hello-web.js`, `page/hello-web.css`: the page of hello-web;
+  `page/routes.js` has the steps of a path that is typed in its section of the routes.
+- `page/site.css` and `page/parts/` are for every page; `page/way.css` is the way between
+  the pages, which the studio has too; `page/recording.js` plays and stops a recording.
 - `page/libraries.html`, `page/libraries.js`, `page/boards.html`, `page/lists.css`: the
   libraries with their first programs, and the boards.
 - `page/contour.html`, `page/contour.js`, `page/contour.css`: the page of Contour;
@@ -111,7 +125,7 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   reads.
 - `song/`: the two demo songs and `credits.toml`, whose they are; `song.py` reads them.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
-- `page/routes.js`: the steps of a path that is typed in the routes' section.
+- `opening.py`: cuts the recording to its opening.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
   `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
@@ -120,11 +134,12 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
   license and one disclaimer; the lines of HTTPS, HTTP/2 and HTTP/3 each show their own
-  handshake, requests and connection on the screen, and nothing of the others; the same
-  way between all pages, and the studio's way back; the error page as the image sent it,
-  to the byte; the demo songs and their credits, on the page and beside them; the measured
-  points, each curve against its own 1,000 Hz; each kind of thing that is missing is
-  refused; the pictures' format.
+  handshake, requests and connection on the screen, and nothing of the others; the first
+  page's piece of the program is the program's; the opening is the recording's first
+  frames; the same way between all pages, the studio's copy included; the error page as
+  the image sent it, to the byte; the demo songs and their credits, on the page and beside
+  them; the measured points, each curve against its own 1,000 Hz; each kind of thing that
+  is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
@@ -132,16 +147,22 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `website_routes_test`: the picture of the routes, the characters marked in it and the
   example's steps are those of the table that the compiler made, which
   `tests/routes_table.cpp` prints.
-- `website_page_test` (preset `wasm`, in a headless browser, below `/vtr/`): every line
-  chosen, the recording stopped and started, the steps of every route's path and of
-  others, the error page's frame and folds, the contrast of every text in light, in dark
-  and over the hues, the way into the studio, a snippet copied and pasted there, that a
+- `website_first_test` (preset `wasm`, in a headless browser, below `/vtr/`): what the
+  first page asks for at first and what only when it is near, the recording stopped and
+  started, Contour's numbers at four places of its knob against those of its own page, the
+  contrast of every text and line in light, in dark and over the hues, the layout in 28
+  windows from 320 to 1400 pixels wide, that on a wide one no preview is much higher than
+  another, the way into the studio with the page's color and a snippet copied and pasted
+  there, the way between six pages at ten widths, addresses that name a part of
+  hello-web's page, the links.
+- `website_hello_test` (the same way): every line of the program chosen, the steps of
+  every route's path and of others, the error page's frame and folds, the contrast, that a
   chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
   pixels wide, what is asked for from where, the links.
-- `website_page_test_wide`: the same with the widest letters that a system comes with, a
-  fifth wider than Windows'.
-- `website_keys_test` (the same way): the page with real keys, that each stop of the Tab key
-  is seen, and what the browser tells a screen reader.
+- `website_first_test_wide`, `website_hello_test_wide`: the same with the widest letters
+  that a system comes with, a fifth wider than Windows'.
+- `website_keys_test` (the same way): the first page and hello-web's with real keys, that
+  each stop of the Tab key is seen, and what the browser tells a screen reader.
 - `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
   filter of the libraries, with a pointer and with keys; each board's squares and
   functions as its line counts them; both pages' contrast, widths and links.

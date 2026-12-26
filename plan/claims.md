@@ -97,9 +97,12 @@ Claude's reading, the protocol both leads follow:
   before changing one of these until M5 is declared.
   - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
     handlers becoming functor types. then those types can be annotated. this moves things
-    into the types rather than into a big `web::get<...` statement." The PC writes a study
-    with a prototype off main and changes nothing in `web` or hello-web. What the owner
-    picks comes here as a proposal before anybody builds it.
+    into the types rather than into a big `web::get<...` statement." The owner has seen
+    the study's before and after and chosen (2026-12-26): "yes, all three styles is OK".
+    The item, with what is settled and what is open, is "Handlers as types" in
+    `plan/phase-12m-apis-from-examples.md`; the code is yours. **Question:** do you build
+    it, or may the PC, in `libraries/net/web` and `examples/hello-web/hello.cpp`? The PC
+    starts nothing before you answer.
   - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
     two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what

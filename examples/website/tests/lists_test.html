@@ -45,8 +45,9 @@ const looksAndWidths = async () => { // of the page that is there, with all of i
     const most = wide > 1000 ? 1 : wide === 320 && wideLetters() ? 4 : 2;
     const rows = 1 + middles.filter((at, i) => i > 0 && at - middles[i - 1] > 8).length;
     if (wide === 480) {
-      const [mark, tag, ...pages] = all(".top nav a").map((each) => each.getBoundingClientRect());
-      say("  on a telephone the pages are", `below the marker: ${pages.every(({ top }) => top >= tag.bottom && top >= mark.bottom)}`);
+      const above = Math.max(...all(".top nav :is(.home, .told, .source)").map((each) => each.getBoundingClientRect().bottom));
+      const pages = all(".top nav a:not(.home, .told, .source)").map((each) => each.getBoundingClientRect().top);
+      say("  on a telephone the pages are", `below the marker: ${pages.length === 5 && pages.every((top) => top >= above)}`);
     }
     say(`  ${wide} wide`, `no wider than the window: ${doc.documentElement.scrollWidth <= page.innerWidth}, beyond it: ${beyond.map((each) => each.textContent.slice(0, 20)).join(" | ") || "none"}, the way to the pages in few lines: ${rows <= most}`);
   }
