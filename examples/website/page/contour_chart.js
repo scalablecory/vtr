@@ -1,19 +1,23 @@
-// The picture on the page of Contour: how much louder each pitch gets, from 20 Hz to 20 kHz, with
+// The picture on the page of Contour: how much louder each pitch gets, from 15 Hz to 20 kHz, with
 // Contour and with the simple boost, and where Contour's peak goes as the bass knob turns: thin
-// lines for its other settings, and a thick one through their tops. The numbers are those of the
-// module contour_live.wasm, from the filters that make the sound. A drag of the peak turns the knob.
+// lines for its other settings, and a thick one through their tops. With a movement there is a
+// dashed line for its deepest place, and Contour's line goes there and back while the song plays.
+// The numbers are those of the module contour_live.wasm, from the filters that make the sound. A
+// drag of the peak turns the knob.
 //
 //   const chart = await Chart.load((bass) => ...);   what a drag asks for, from 0 to 1
-//   chart.set({ rate, bass, treble });               the file's sample rate, and the knobs
+//   chart.set({ rate, bass, treble, movement });     the file's sample rate, and the knobs
 //   chart.show("boost");                             what is heard: that line is the thick one
+//   chart.move(place);                               where the bass knob is, as player.js tells it;
+//                                                    0 is where it was set
 //   chart.top, chart.high                            of Contour as it is set, { hz, db }: the top of
 //                                                    the bass and of the treble, or null
 //   chart.stands                                   the top of the simple boost
 import { Module } from "./contour/module.js";
 
 export const BOOST_HZ = 60; // where the simple boost stands
-const LOW = 20, HIGH = 20000, POINTS = 361;
-const TOP = 16.5, BOTTOM = -2; // decibels
+const LOW = 15, HIGH = 20000, POINTS = 361;
+const TOP = 19.5, BOTTOM = -2; // decibels
 const FAN = 0.1; // of the knob, between two thin lines
 export const NAMED = { yellow: 0.6, orange: 0.8, red: 1 }; // as in vtr/contour/enhancer.hpp
 const LISTED = [25, 40, 60, 120, 250, 1000, 5000, 10000, 17000]; // for the table
@@ -35,6 +39,10 @@ export class Curves {
   set({ rate, bass, treble }) {
     if (!this.#module.call("shape_of", rate, bass, treble)) throw new Error("no curve for these knobs");
   }
+  // From here on `contour` and `top` are those of that place of the bass knob, until the next `set`.
+  move(place) { this.#module.call("move", place); }
+  // The deepest place that the movement takes it to.
+  deepest({ bass, movement }) { return this.#module.call("deepest", bass, movement); }
   // In dB, for each of the pitches.
   contour(pitches) { return this.#heights(pitches, "draw"); }
   boost(pitches) { return this.#heights(pitches, "draw_boost"); }
@@ -58,6 +66,8 @@ export class Chart {
   #lines = { contour: [], boost: [] }; // in dB, for each of PITCHES
   #boost = 0; // the top of the simple one, in dB
   #fan = { key: "", lines: [], tops: [] }; // for the other knobs: some settings, and the top of each
+  #deep = null; // where the movement gets to: { heights, listed, top }, or null without one
+  #moves = { place: 0, top: null, frame: 0 }; // the knob just now, and the frame of the screen to come
   #pointer = null; // the place of the mouse, from 0 to 1
   #size = { width: 0, height: 0, left: 0, right: 0, top: 0, bottom: 0 };
   top = null;
@@ -74,7 +84,7 @@ export class Chart {
     let drags = false;
     const drag = (event) => turn(chart.#under(LOW * (HIGH / LOW) ** part(event)));
     svg.addEventListener("pointerdown", (event) => {
-      if (event.button !== 0 || part(event) > 0.3) return; // above the bass there is nothing to take
+      if (event.button !== 0 || part(event) > 0.33) return; // above the bass there is nothing to take
       drags = true;
       svg.setPointerCapture(event.pointerId);
       drag(event);
@@ -99,10 +109,26 @@ export class Chart {
     this.#curves.set(now);
     this.top = this.#curves.top();
     this.high = this.#curves.top("treble_top_hz");
-    this.#lines = { contour: this.#curves.contour(PITCHES), boost: this.#curves.boost(PITCHES) };
+    this.#lines.boost = this.#curves.boost(PITCHES);
     [this.#boost] = this.#curves.boost([BOOST_HZ]);
-    this.#draw();
+    this.#deep = this.#deepest();
     this.#words();
+    this.#follow();
+    this.#draw();
+  }
+  move(place) {
+    this.#moves.place = place;
+    this.#moves.frame ||= requestAnimationFrame(() => {
+      this.#moves.frame = 0;
+      this.#follow();
+      this.#drawMoving();
+      this.#point();
+    });
+  }
+  #follow() {
+    this.#curves.move(this.#moves.place);
+    this.#lines.contour = this.#curves.contour(PITCHES);
+    this.#moves.top = this.#curves.top();
   }
   // The top of the simple boost, or null when it raises nothing.
   get stands() { return this.top && { hz: BOOST_HZ, db: this.#boost }; }
@@ -129,6 +155,13 @@ export class Chart {
       if (i > 0 && i % (100 * FAN) === 0) this.#fan.lines.push(this.#curves.contour(PITCHES));
     }
   }
+  #deepest() {
+    if (!this.#now.movement || !this.top) return null;
+    this.#curves.move(this.#curves.deepest(this.#now));
+    const deep = { heights: this.#curves.contour(PITCHES), listed: this.#curves.contour(LISTED), top: this.#curves.top() };
+    this.#curves.move(0);
+    return deep;
+  }
   #x(hz) {
     const { width, left, right } = this.#size;
     return left + (width - left - right) * Math.log(hz / LOW) / Math.log(HIGH / LOW);
@@ -143,7 +176,7 @@ export class Chart {
   #frame() {
     const { width, height } = $("chart").getBoundingClientRect();
     if (!width || (width === this.#size.width && height === this.#size.height)) return;
-    this.#size = { width, height, left: 66, right: 12, top: 12, bottom: 48 };
+    this.#size = { width, height, left: 66, right: width > 440 ? 12 : 18, top: 12, bottom: 48 };
     $("chart").setAttribute("viewBox", `0 0 ${width} ${height}`);
     const end = width - this.#size.right, low = height - this.#size.bottom;
     const text = (x, y, words, more = "") => `<text x="${x}" y="${y}" ${more}>${words}</text>`;
@@ -166,26 +199,34 @@ export class Chart {
   }
   #draw() {
     if (!this.#size.width) return;
-    const { tops, lines } = this.#fan, contour = this.#line(this.#lines.contour), boost = this.#line(this.#lines.boost);
-    const place = ({ hz, db }) => [this.#x(hz), this.#y(db)];
+    const { tops, lines } = this.#fan, place = (top) => this.#place(top);
     $("fan").setAttribute("d", lines.map((line) => path(this.#line(line))).join(""));
     $("way").setAttribute("d", path(tops.map(place)));
-    $("more").setAttribute("d", `${path([...contour, ...boost.toReversed()])}Z`);
-    $("line").setAttribute("d", path(contour));
-    $("boost").setAttribute("d", path(boost));
+    $("deep").setAttribute("d", this.#deep ? path(this.#line(this.#deep.heights)) : "");
+    $("boost").setAttribute("d", path(this.#line(this.#lines.boost)));
     $("flat").setAttribute("d", path([[this.#x(LOW), this.#y(0)], [this.#x(HIGH), this.#y(0)]]));
     $("lamps").innerHTML = Object.entries(NAMED).map(([name, bass]) => {
       const [x, y] = place(tops.find((top) => top.bass === bass));
       return `<circle class="${name}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.5"/>`;
     }).join("");
-    const narrow = this.#size.width < 560; // there the words of the two would cover a line, or each other
-    $("summit").toggleAttribute("hidden", !this.top);
-    if (this.top) this.#mark("summit", place(this.top), pitch(this.top.hz), narrow ? [12, -16] : [28, -12]);
     const stands = this.#boost >= 1.5; // or the words would be on the line of 0 dB
     $("stands").toggleAttribute("hidden", !stands);
-    if (stands) this.#mark("stands", place({ hz: BOOST_HZ, db: this.#boost }), pitch(BOOST_HZ), narrow ? [48, -2] : [0, 27]);
+    if (stands) this.#mark("stands", place({ hz: BOOST_HZ, db: this.#boost }), pitch(BOOST_HZ), this.#narrow ? [60, -2] : [0, 27]);
+    this.#drawMoving();
     this.#point();
   }
+  // What changes while the bass knob moves by itself.
+  #drawMoving() {
+    if (!this.#size.width) return;
+    const { top } = this.#moves, contour = this.#line(this.#lines.contour), boost = this.#line(this.#lines.boost);
+    $("more").setAttribute("d", `${path([...contour, ...boost.toReversed()])}Z`);
+    $("line").setAttribute("d", path(contour));
+    $("summit").toggleAttribute("hidden", !top);
+    if (top) this.#mark("summit", this.#place(top), pitch(top.hz), this.#narrow ? [12, -16] : [28, -12]);
+  }
+  #place({ hz, db }) { return [this.#x(hz), this.#y(db)]; }
+  // Where the words of the two tops would cover a line, or each other.
+  get #narrow() { return this.#size.width < 560; }
   #mark(id, [x, y], words, [right, down]) {
     const [dot, says] = $(id).children;
     dot.setAttribute("cx", x);
@@ -200,11 +241,13 @@ export class Chart {
     const said = ({ hz, db }) => `${decibels(db)} dB at ${pitch(hz)}`;
     $("chart").setAttribute("aria-label", "How much louder each pitch gets. "
       + (this.top ? `Contour's peak is ${said(this.top)}, the simple boost's ${said({ hz: BOOST_HZ, db: this.#boost })}. ` : "The bass is not raised. ")
+      + (this.#deep ? `With the beat, Contour's goes down to ${said(this.#deep.top)} and back. ` : "")
       + (this.high ? `The treble's, the same in both, is ${said(this.high)}. ` : "")
       + `As the bass knob turns up, Contour's peak grows and slides down, from ${said(first)} to ${said(last)}; the simple boost's stands at ${pitch(BOOST_HZ)}.`);
     const row = (name, cells) => `<tr><th scope="row">${name}</th>${cells.map((db) => `<td>${decibels(db)}</td>`).join("")}</tr>`;
+    const still = this.#curves.contour(LISTED); // and the row of the deepest is there without a movement too
     $("numbers").innerHTML = `<thead><tr><th scope="col">Louder by, dB</th>${LISTED.map((hz) => `<th scope="col">${pitch(hz)}</th>`).join("")}</tr></thead><tbody>`
-      + row("Contour", this.#curves.contour(LISTED)) + row("Simple boost", this.#curves.boost(LISTED)) + "</tbody>";
+      + row("Contour", still) + row("Contour at its deepest", this.#deep?.listed ?? still) + row("Simple boost", this.#curves.boost(LISTED)) + "</tbody>";
   }
   // The place under the mouse.
   #point() {

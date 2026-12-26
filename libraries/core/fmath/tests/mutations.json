@@ -134,8 +134,8 @@
  },
  {
   "file": "libraries/core/fmath/include/vtr/fmath/sqrt.hpp",
-  "from": "#if defined(__SSE2__)\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
-  "to": "#if defined(__SSE2__) && 0\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
+  "from": "#if defined(__SSE2__) || defined(__wasm__)\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
+  "to": "#if 0\n#define VTR_FMATH_SQRT_ELEMENTWISE 1",
   "test": "fmath_sqrt_test",
   "filter": "a hosted 64-bit target takes the instruction",
   "preset": "linux-clang",

@@ -35,6 +35,12 @@ page.MessagePort.prototype.postMessage = function (data, ...more) {
   if (data?.room !== undefined) ({ room } = data);
   return postMessage.call(this, data, ...more);
 };
+const tasks = []; // of the workers
+const { postMessage: ask } = page.Worker.prototype;
+page.Worker.prototype.postMessage = function (data, ...more) {
+  tasks.push("round" in data ? `round ${data.round}` : "save" in data ? "save" : "look");
+  return ask.call(this, data, ...more);
+};
 let played = null, listener = null; // the element, and what goes to the loudspeakers
 const { play } = page.HTMLMediaElement.prototype;
 page.HTMLMediaElement.prototype.play = function () {
@@ -152,6 +158,20 @@ say("  all of the treble", `${knobs()}; ${table()}`);
 turn("treble", 0);
 await press("orange", "Enter");
 say("Orange again", knobs());
+const pressed = () => ["hits", "still", "rings"].filter((id) => $(id).getAttribute("aria-pressed") === "true").join(" ") || "none";
+const dashed = () => page.getComputedStyle(doc.querySelector(".key .deep")).visibility === "visible" && $("deep").getAttribute("d") !== "";
+const movement = () => `${words("movement-says")}, pressed: ${pressed()}, a dashed line: ${dashed()}`;
+say("the movement", movement());
+await press("rings", "Enter");
+say("  Enter on Deeper as it rings", `${movement()}; the top while nothing plays: ${top("summit").says}. ${chart().split(". ")[2]}`);
+say("  in numbers", table());
+await press("movement", "ArrowLeft");
+say("  a key on its knob", movement());
+turn("bass", 0);
+say("  without a bass", movement());
+turn("bass", 0.8);
+turn("movement", 0);
+say("  still again", `${movement()}; ${table()}`);
 
 // The demo songs: one press, and the first plays; another, and it is the other one.
 const songs = () => page.performance.getEntriesByType("resource").map(({ name }) => /\/vtr\/song\/(.*)/.exec(name)?.[1]).filter(Boolean).join(" ") || "none";
@@ -184,7 +204,24 @@ await until(() => played !== one && played.currentTime > 0.5, "the other song to
 page.fetch = get;
 say("  the other plays", `${words("play")}, the first button: ${seen("demo")}, asked for: ${songs()}, the credits: ${credits()}; ${words("other")}, the key is on it: ${doc.activeElement === $("other")}`);
 played.pause();
-const { wav: made } = await import("/vtr/contour_song.js");
+say("  the workers", `asked to ${tasks.splice(0).join(", ")}`);
+// The rooms that they bring along, and those that the page would find for a file of one's own.
+const { fetchSong, wav: made } = await import("/vtr/contour_song.js");
+const { ROUNDS, TREBLES, together } = await import("/vtr/contour/level.js");
+for (const { dataset: { song, rate, title, rooms } } of doc.querySelectorAll(".credit")) {
+  const bytes = await fetchSong(`/vtr/${song}`, Number(rate), title);
+  const found = await Promise.all(Array.from({ length: ROUNDS }, (_, round) => new Promise((done, failed) => {
+    const worker = new Worker("/vtr/contour/worker.js", { type: "module" });
+    worker.onmessage = ({ data }) => {
+      if (data.failed || data.refused) failed(new Error(data.failed ?? data.refused));
+      if (data.rooms?.length !== TREBLES.length) return;
+      worker.terminate();
+      done(data.rooms);
+    };
+    worker.postMessage({ file: bytes, round });
+  })));
+  say(`  the rooms of ${title}`, `it brings ${rooms}, and has ${JSON.stringify(together(found))}`);
+}
 for (const high of [1.5, 0.5]) { // beyond full scale and not, and half as high in the other channel
   const sounds = [high, high / 2].map((height) => new Float32Array(100).fill(height));
   const bytes = made({ length: 100, numberOfChannels: 2, sampleRate: 10000, getChannelData: (i) => sounds[i] });
@@ -198,6 +235,7 @@ await settled();
 await until(() => /0:30/.test(words("time")), "how long it is"); // the browser's own reading of the file
 say("a file", `${words("name")}, ${words("form")}, ${words("time")}`);
 say("  a soft one", quieter());
+say("  the workers", `asked to find ${tasks.splice(0).join(", ")}`);
 await rest(300);
 say("  plays by itself", played !== null);
 
@@ -237,6 +275,43 @@ await heard("Red while it plays");
 turn("treble", 1);
 await heard("  with treble");
 turn("treble", 0);
+// The tones are held: as it rings, the bass knob stays at its deepest, and the picture with it.
+$("orange").click();
+const stands = async (what) => {
+  await heard(what);
+  say("    the top in the picture", `${top("summit").says}; ${words("movement-says")}`);
+};
+$("rings").click();
+await stands("Deeper as it rings");
+const { matches } = Object.getOwnPropertyDescriptors(page.MediaQueryList.prototype);
+Object.defineProperty(page.MediaQueryList.prototype, "matches", { get: () => true, configurable: true });
+$("hits").click(); // or no other place would be told
+await rest(300);
+$("rings").click();
+await stands("  for who wants no motion");
+Object.defineProperty(page.MediaQueryList.prototype, "matches", matches);
+$("hits").click();
+await rest(300);
+$("rings").click();
+await rest(600);
+const deep = top("summit").says;
+await press("play", "Space");
+await until(() => played.paused, "a pause");
+await rest(100);
+say("  a pause", `the top was at ${deep}, and is at ${top("summit").says}`);
+await press("play", "Space");
+await rest(1000);
+doc.querySelector('[value="boost"]').click();
+// The player keeps Contour ready beside it, whose knob goes on moving.
+turn("movement", 0);
+await rest(300);
+turn("movement", 1);
+await rest(1000);
+say("  the simple boost", `Contour's top at ${top("summit").says}; ${words("movement-says")}`);
+doc.querySelector('[value="contour"]').click();
+$("hits").click();
+await stands("Deeper as it hits, long after the blow");
+$("still").click();
 turn("bass", 0.2);
 await heard("  a little bass");
 $("volume").value = 0.5;
@@ -250,6 +325,16 @@ say("the place", `${$("place").getAttribute("aria-valuetext").replace(/0:2\d of/
 await press("play", "Space");
 await until(() => played.paused, "a pause");
 say("Space on it", `the button now says ${words("play")}`);
+$("orange").click();
+turn("movement", 1);
+await press("play", "Space");
+await rest(1500);
+const ringing = top("summit").says;
+choose(file("None.wav", new Uint8Array(100)));
+await until(() => seen("refused"), "a sentence");
+await rest(300);
+say("another file while it moves", `the top was at ${ringing}, and is at ${top("summit").says}`);
+turn("movement", 0);
 
 choose(file("Deep.wav", tones(10, 0.6)));
 await settled();
@@ -275,6 +360,10 @@ for (const treble of [0, 0.5, 1, 0]) {
       doc.querySelector(`[value="${which}"]`).click();
       each.add(room);
     }
+  for (const where of ["hits", "rings", "still"]) {
+    $(where).click();
+    each.add(room);
+  }
   levels.push([...each].map((one) => one.toFixed(1)).join(" and "));
 }
 say("loud cymbals", `the level with no, half, all and no treble again: ${levels.join(", ")} dB; beside the knob: ${words("softer")}`);
@@ -290,6 +379,9 @@ say("to save", told(await saved()));
 doc.querySelector('[value="boost"]').click();
 say("  the simple boost", `${words("saved") === "" ? "" : "the old one is still named, "}${told(await saved())}`);
 doc.querySelector('[value="contour"]').click();
+$("hits").click();
+say("  as it hits", `${words("saved") === "" ? "" : "the old one is still named, "}${told(await saved())}`);
+$("still").click();
 turn("bass", 0.2);
 say("  a little bass", `${words("saved") === "" ? "" : "the old one is still named, "}${told(await saved())}`);
 const soft = file("Soft.wav", tones(1, 0.04));
@@ -366,6 +458,8 @@ const old = played;
 await until(() => played !== old && !played.paused, "the song at a lower rate");
 const goesOnAt = played.currentTime;
 await until(() => played.currentTime > goesOnAt + 1, "the song going on");
+// The player knows after 0.6 s of its thread, which begins with the file and not with the song. The
+// wait for the level is a part of it: were that longer, less than 0.3 s would have been heard.
 say("a slow computer", `played at ${rates.join(", then ")} Hz; from where it was: ${old.currentTime > 0.3 && goesOnAt > old.currentTime - 0.01}, playing: ${words("play") === "Pause"}, the first one is quiet: ${old.paused}`);
 took = 2;
 choose(file("fast.wav", fast));

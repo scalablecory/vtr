@@ -9,7 +9,9 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
   constexpr std::size_t before = 4;
   if (size < before || size > 65536)
     return 0;
-  const wav_app::knobs how{.bass = data[1] / 255.0, .treble = data[2] / 255.0};
+  const wav_app::knobs how{.bass = data[1] / 255.0,
+                           .treble = data[2] / 255.0,
+                           .movement = static_cast<signed char>(data[0]) / 2 / 64.0};
   // A copy of the exact size, so that ASan sees a read beyond it.
   const std::size_t count = size - before;
   const auto file = std::make_unique<std::byte[]>(count);

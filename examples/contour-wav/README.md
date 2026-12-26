@@ -48,12 +48,15 @@ yellow, 0.8 orange and 1 red; 0 adds nothing. A `treble` of 1 is as strong as a 
 1. `room = on` turns the music down by as much as the loudest pitch goes up, which is
 8.6 dB for yellow, 12 for orange, 14.9 for red and 14.9 for a treble of 1, so that loud
 music does not crackle; `off`, as without the key, leaves that to you.
-[default.conf](default.conf) is yellow with room. `strength` mixes the sound as it came
-with the one of Contour: 0 is the sound as it came, bit for bit, and 1 is Contour alone.
-Each repeated `band` is an additional peaking EQ specified as frequency Hz, Q and dB;
-frequency must be below Nyquist, Q positive, gain within ±120 dB. There is no fixed band
-count: caller storage and the app's 64 KiB text limit bound it. Duplicate scalar keys,
-unknown keys and invalid/nonfinite numbers fail, rather than being silently ignored.
+[default.conf](default.conf) is yellow with room. `movement`, from -1 to 1 and 0 without
+the key, moves the bass knob with each blow of the bass: 1 is deeper as it rings, -1
+deeper as it hits. `room = on` counts it. It takes 32 channels at most. `strength` mixes
+the sound as it came with the one of Contour: 0 is the sound as it came, bit for bit, and
+1 is Contour alone. Each repeated `band` is an additional peaking EQ specified as
+frequency Hz, Q and dB; frequency must be below Nyquist, Q positive, gain within ±120 dB.
+There is no fixed band count: caller storage and the app's 64 KiB text limit bound it.
+Duplicate scalar keys, unknown keys and invalid/nonfinite numbers fail, rather than being
+silently ignored.
 
 `gain_db` follows the blend, adds to what `room` does, and accepts -120..60 dB. Output
 formats: `pcm8`, `pcm16`, `pcm24`, `pcm32`, `float32` (default), `float64`. Floating
@@ -85,14 +88,16 @@ performance measurements are tracked in the owning
 of Contour uses it. The file never leaves the browser.
 
 - `page/visitor.hpp` goes through a file with `app.hpp`'s own `render`, and has a sentence
-  for each file that it cannot take. It finds how high the samples get with the bass knob
-  at its end, for Contour and for the ordinary boost. Player and saved file are turned
-  down by that, so with one treble every setting is equally loud at 1 kHz; a setting that
-  needs more room after all gets it in the file. `page/worker.js` runs it beside the page
-  and reads the file piece by piece. It asks for that level at five places of the treble,
-  first without any, and `page/level.js` has what lies between them: a song is not quieter
-  for a treble that is not turned up. The visitor writes the ordinary boost of the player,
-  too, which the command does not have.
+  for each file that it cannot take. It finds how high the samples get in three rounds,
+  each with one of the loudest settings: Contour with the movement at either end, and the
+  ordinary boost. Player and saved file are turned down by that, so with one treble every
+  setting is equally loud at 1 kHz; a setting that needs more room after all gets it in
+  the file. `page/worker.js` runs it beside the page and reads the file piece by piece.
+  Three workers share the rounds, at five places of the treble, first without any.
+  `page/level.js` puts together what they found and has what lies between the places: a
+  song is not quieter for a treble that is not turned up. A page that knows the level of a
+  song asks for none. The visitor writes the ordinary boost of the player, too, which the
+  command does not have.
 - `page/live.hpp` plays a sound through Contour, with a switch between the song as it is,
   with Contour, and with an ordinary boost that is as strong at 60 Hz
   (`page/ordinary.hpp`: a peak that stands there, and Contour's own treble), all equally
@@ -102,7 +107,7 @@ of Contour uses it. The file never leaves the browser.
   least work fits, it says so, and the song goes on as it is.
 
 The result with Contour is the command's, byte for byte, with `bass`, `treble`,
-the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
+`movement`, the `gain_db` that the page names, and `output = pcm16` or `pcm24`:
 `contour_wav_same_as_page` compares the two. `contour_page_visitor_test` and
 `contour_page_live_test` test the two headers on a computer, `contour_page_test` and
 `contour_live_page_test` the scripts in a browser. `contour_page_fuzz` gives the visitor
