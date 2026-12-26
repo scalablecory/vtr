@@ -11,3 +11,5 @@ vtr_fuzz(NAME qr_encode_fuzz SOURCES fuzz/encode_fuzz.cpp DEPS qr
 vtr_benchmark(NAME qr_bench SOURCES benchmarks/qr_bench.cpp DEPS qr)
 vtr_example(NAME qr_first SOURCES examples/qr_first.cpp DEPS qr
   OUTPUT examples/qr_first.out FOOTPRINT qr)
+vtr_example(NAME qr_lease SOURCES examples/qr_lease.cpp DEPS qr
+  OUTPUT examples/qr_lease.out)

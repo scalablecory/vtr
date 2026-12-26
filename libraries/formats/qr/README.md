@@ -29,7 +29,8 @@ if (code)
       draw(x, y, code->dark(x, y)); // and four light modules around it
 ```
 
-Example: `examples/qr_first.cpp` (a fixed link and one made at run time, printed).
+Examples: `examples/qr_first.cpp` (a fixed link and one made at run time, printed),
+`examples/qr_lease.cpp` (a code encoded again when its address changes).
 
 Standards: ISO/IEC 18004:2015 (QR Code bar code symbology specification), Model 2.
 
@@ -107,9 +108,20 @@ Test by test: [tests/README.md](tests/README.md).
 - A run-time and a compile-time symbol equal; a freestanding build at run time and in a
   constant expression (`tests/freestanding/data_probe.cpp`).
 - Random text, level, mask and version bound: `qr_encode_fuzz`.
-- The guide's program: `qr_first_runs`.
+- The guide's programs: `qr_first_runs`, `qr_lease_runs`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks
 
-Not yet measured: `tools/bench/collect.py --runs 5 qr_bench` waits for a quiet window.
+2026-12-26, Intel Core i7-4810MQ (2.8 GHz, 8 hardware threads), linux-clang (Clang 20,
+optimized), not pinned, under the measurement lock (1-minute load 0.96 to 0.96);
+`tools/bench/collect.py --runs 5 qr_bench`, fastest median of five:
+
+| Benchmark | ns/op |
+|---|---|
+| `http://192.168.100.31` at 2-M, the mask chosen | 121,174 |
+| `http://192.168.100.31` at 2-M, mask 0 given | 7,711 |
+| 1,476 bytes at 40-L, the mask chosen | 6,388,667 |
+
+The penalty rules take most of the time: eight masks, each scored over every row, column
+and 2 x 2 block.

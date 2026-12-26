@@ -71,6 +71,79 @@ int main() {
 }
 ```
 
+<!-- output: examples/qr_first.out -->
+```text
+version 2, mask 6, 25 x 25 modules
+
+
+
+
+        ##############  ##        ######    ##############
+        ##          ##  ####  ##  ######    ##          ##
+        ##  ######  ##  ####  ##  ####      ##  ######  ##
+        ##  ######  ##    ########  ######  ##  ######  ##
+        ##  ######  ##  ##  ########  ##    ##  ######  ##
+        ##          ##            ####  ##  ##          ##
+        ##############  ##  ##  ##  ##  ##  ##############
+                                ##  ##  ##
+        ##    ################    ####  ####    ##  ######
+          ####  ####    ##      ##  ####  ##  ##########
+        ######      ##  ##    ####  ##########  ####    ##
+          ####  ##              ##  ##  ####  ##  ########
+          ####      ##  ########  ############          ##
+        ##      ####  ######    ##    ####      ##    ##
+        ######      ##  ##  ##      ####  ##  ############
+        ##    ##                ##########    ####  ##  ##
+        ##  ##########      ######    ############  ####
+                        ####  ##        ##      ##    ##
+        ##############  ##  ##  ######  ##  ##  ####    ##
+        ##          ##  ####  ##  ##  ####      ##      ##
+        ##  ######  ##  ####  ##  ##  ##############    ##
+        ##  ######  ##  ######  ####  ##  ######  ##  ####
+        ##  ######  ##    ##  ##  ##    ####  ####  ######
+        ##          ##      ########          ####  ######
+        ##############  ##    ######    ######    ##    ##
+
+
+
+
+http://192.168.100.31: version 2, mask 6
+
+
+
+
+        ##############  ##  ####  ##    ##  ##############
+        ##          ##  ##    ##  ####      ##          ##
+        ##  ######  ##  ######    ##  ####  ##  ######  ##
+        ##  ######  ##    ##  ########      ##  ######  ##
+        ##  ######  ##  ####    ######      ##  ######  ##
+        ##          ##    ##  ########      ##          ##
+        ##############  ##  ##  ##  ##  ##  ##############
+                          ####  ######
+        ##    ############    ##      ##  ##    ##  ######
+        ##    ##  ##  ##  ######      ######    ########
+        ####  ####  ####      ##  ######  ##########    ##
+          ####    ##  ##  ##        ####  ##    ##########
+              ##  ##########  ####  ##  ######          ##
+        ######        ##          ##  ##      ####    ##
+        ######      ##      ########  ######      ########
+        ##  ########    ########        ##      ##  ##  ##
+        ##  ##    ####  ##          ##  ##########  ####
+                        ##    ######  ####      ##    ##
+        ##############  ####  ##        ##  ##  ####    ##
+        ##          ##  ##      ##  ##  ##      ##    ####
+        ##  ######  ##  ##      ####################  ####
+        ##  ######  ##  ##  ##      ##      ####  ##  ####
+        ##  ######  ##    ##    ##  ##          ##  ######
+        ##          ##    ##        ####  ########  ######
+        ##############  ##        ########  ##    ##    ##
+
+
+
+
+a symbol<3> holds up to 42 bytes at M
+```
+
 `qr::fixed<"...">` is a symbol made while compiling, at level M, of the smallest version
 that holds the text, with the mask the standard's rules choose. `qr::encode<3>(text)`
 makes one at run time: `3` is the largest version you take (29 modules a side, 42 bytes at
@@ -90,6 +163,59 @@ does not fit is `std::nullopt`, not a symbol of another size. Four things to kno
 
 [In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
 
+## A code for an address that changes
+
+A device's address comes from DHCP and may change while it runs. Keep the last address
+beside the symbol, and encode again when the address differs: an encode at version 2
+takes about a tenth of a millisecond on a laptop ([measured](README.md#benchmarks)), so
+checking once a second costs nothing worth counting. Give it a fixed size, so whatever is
+drawn around it stays where it is: every `http://` and IPv4 address fits version 2 at M
+(22 bytes of its 26), so `qr::encode<2>(url, {.min_version = 2})` always gives 25 modules
+a side. hello-web's display does this, with the name its mDNS answers printed under the
+code for a phone that resolves `.local` names.
+
+<!-- example: examples/qr_lease.cpp#lease -->
+```cpp
+// The code of http:// and the address, kept with the address it was made for.
+class address_code {
+public:
+  // Whether the code changed: false when `address` is the one it holds already.
+  bool update(std::uint32_t address) {
+    if (address == address_)
+      return false;
+    address_ = address;
+    char url[24]; // "http://255.255.255.255" and its end
+    std::snprintf(url, sizeof url, "http://%u.%u.%u.%u", address >> 24, (address >> 16) & 0xff,
+                  (address >> 8) & 0xff, address & 0xff);
+    // Every such URL fits version 2 at M: always 25 x 25 modules.
+    code_ = qr::encode<2>(url, {.min_version = 2});
+    return true;
+  }
+  [[nodiscard]] const qr::symbol<2>& code() const { return *code_; }
+
+private:
+  std::uint32_t address_ = 0; // none yet
+  std::optional<qr::symbol<2>> code_;
+};
+```
+
+A lease, the same lease renewed, then a new one:
+
+<!-- output: examples/qr_lease.out -->
+```text
+c0a8641f: version 2, 25 x 25, mask 6
+c0a8641f: unchanged
+0a000207: version 2, 25 x 25, mask 2
+```
+
+## When it goes wrong
+
+Nothing throws. A text longer than your version holds is `std::nullopt`, as the program
+above checks: give the user a shorter link, or take a larger version, whose symbol costs
+`(17 + 4 V)^2` bits. Options out of range (a mask past 7, a `min_version` past your
+version) are a mistake in the program, and stop it with a panic that says where. A fixed
+text too long for every version does not compile.
+
 ## Testing your program
 
 There is nothing to replace: a text goes in, modules come out, the same each time. A test
@@ -100,9 +226,13 @@ byte past your version's capacity (`qr::byte_capacity(3, qr::ecc::medium)`).
 
 Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-- Point 1: `qr::encode<3>(url)`: the version bound is the caller's to choose, a number a
-  newcomer has to work out from the text's longest length (`qr::version_for`).
-- Point 3: `qr::fixed<"...">` past version 4 needs a compiler option on Clang.
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- `const std::optional<qr::symbol<3>> lease = qr::encode<3>(url);` breaks 1: the version
+  bound is the caller's to choose, a number a newcomer works out from the text's longest
+  length (`qr::version_for`).
+- `constexpr const auto& name = qr::fixed<"http://vtr.local">;` breaks 3: past version 4,
+  Clang needs `-fconstexpr-steps` raised.
 
 Its symbols match python-qrcode's module for module, and its masks are the standard's
 rules' choice. It is experimental: a name may still change.

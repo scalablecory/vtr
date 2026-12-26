@@ -18,9 +18,12 @@ The summary is in the component's [README](../README.md#verification).
   version chosen at each; for versions up to 10, the mask chosen is the penalty rules'
   lowest; and the mask chosen on planes, as a constant expression chooses it, is the
   one chosen in place, as at run time (versions up to 10, and 40).
-- `qr_encode_fuzz_replay`: the fuzz target over its corpus and edge inputs.
-- `qr_first_runs`: the guide's program, its output compared with
-  `examples/qr_first.out`.
+- `qr_encode_fuzz_replay`: the fuzz target over its corpus and edge inputs. Its first
+  campaign (`tools/fuzz/campaign.py --seconds 60 --jobs 1 qr_encode_fuzz`, 2026-12-26):
+  12,253 runs in 60 CPU seconds, 480 edges, clean (a run at version 40 scores eight masks
+  over 31,329 modules, so runs are few).
+- `qr_first_runs`, `qr_lease_runs`: the guide's programs, their output compared with
+  `examples/qr_first.out` and `examples/qr_lease.out`.
 
 ## The independent encoders
 
