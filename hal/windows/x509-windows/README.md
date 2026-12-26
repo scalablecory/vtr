@@ -63,8 +63,9 @@ asked for a server:
 | the same root twice, one of them marked | goes by the first in the store | goes by the strictest |
 
 Another certificate with the same name and key as a marked root is a root of its own, for
-Windows and here. The date is the one that the server's certificate gives itself. When it
-is false or lies in the future, the authority made it so: nobody else can sign one.
+Windows and here: when it is in the store without the mark, servers of the marked one are
+trusted through it. The date is the one that the server's certificate gives itself. When
+it is false or lies in the future, the authority made it so: nobody else can sign one.
 
 ## Ownership, cancellation, allocation
 
