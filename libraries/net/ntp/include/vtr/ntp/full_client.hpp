@@ -39,6 +39,7 @@ class full_client {
   static_assert(vtr::frame_allocator_source<Frames>);
 
 public:
+  using lives_on_network = void; // net::needs_network
   using endpoint = typename Socket::endpoint_type;
   static constexpr std::size_t slots = N; // associations at most
   using on_adjust_fn = void (*)(void* ctx, const adjustment&) noexcept;

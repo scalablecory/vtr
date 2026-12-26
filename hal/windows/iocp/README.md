@@ -52,7 +52,8 @@ Closing a socket cancels all its operations, which complete as `closed`, and clo
 once. A socket may be moved with operations in flight. A port outlives its sockets, and
 its destructor waits for the last completions. It panics when a socket with an operation
 is still open, for that operation may never end: a coroutine that was started and left
-holds such a socket.
+holds such a socket. It panics too when a coroutine that it resumes starts an operation on
+an open socket.
 
 A doorbell is the one object here that other threads touch, and only through `ring()`,
 which allocates nothing and cannot fail. Destroy it, on the port's thread, when nobody can
@@ -117,8 +118,9 @@ A lease goes back to its pool before the throw. A write that threw may have sent
 
 - **A canceled large send ends the write side.** Windows does not say how much of it went
   out, so later writes throw `state_conflict` (`closed`). Close the stream.
-- **A refused connection takes two seconds**, because Windows tries three times. Use a
-  deadline.
+- **A refused connection takes two seconds**, because Windows goes on trying, also for an
+  address of the same computer. Use a deadline. A Windows server whose backlog is full
+  refuses too, and those tries are how a burst of connections reaches it.
 - **With `report_unreachable`, one peer's port unreachable ends another peer's receive.**
   On a UDP socket that serves many peers, a message about a datagram sent to one of them
   ends the next receive, whoever that receive was for. No datagram is lost. A loop that

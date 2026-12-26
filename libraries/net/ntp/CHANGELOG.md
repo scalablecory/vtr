@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `full_client`, `pool` and `server` have the member type `lives_on_network`, by which
+  `net::run` refuses a program that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
 - A usage guide, `USAGE.md`, with its tested examples: one query over io_uring against
   servers that answer, refuse, do not know the time and are not there
   (`examples/ntp_first.cpp`), a clock kept right from four servers of which one lies

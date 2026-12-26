@@ -9,7 +9,6 @@ add_subdirectory(${VTR_ROOT}/examples/contour-windows ${CMAKE_BINARY_DIR}/vtr/co
 # on loopback in one process: HTTP/1.1, HTTP over TLS, HTTP/2 over TLS, and HTTP/0.9 over
 # QUIC. The CPU's AES instructions are found as the web hosts find them, by headers alone:
 # the x86_64 component, with its machine code, is not built for Windows.
-set(iocp_tests ${VTR_ROOT}/hal/windows/iocp/tests)
 function(over_iocp target)
   if(TARGET ${target})
     target_include_directories(${target} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include
@@ -19,7 +18,7 @@ function(over_iocp target)
 endfunction()
 function(program_over_iocp name source)
   vtr_example(NAME ${name} SOURCES ${VTR_ROOT}/${source}
-    ${iocp_tests}/iocp_loopback_only.cpp DEPS iocp executor pools random-windows ${ARGN}
+    DEPS iocp executor pools random-windows ${ARGN}
     RUN ARGS --self-test)
   over_iocp(${name})
 endfunction()
@@ -32,7 +31,7 @@ endif()
 program_over_iocp(iocp_quic_hq libraries/net/quic/examples/hq.cpp quic tls)
 
 vtr_test(NAME iocp_http_failure_test SOURCES
-  ${VTR_ROOT}/tests/integration/http_failure_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
+  ${VTR_ROOT}/tests/integration/http_failure_test.cpp
   DEPS http netstack executor simulation iocp)
 over_iocp(iocp_http_failure_test)
 
@@ -40,12 +39,18 @@ vtr_test(NAME windows_error_page_test SOURCES error_page_test.cpp DEPS web execu
 if(TARGET windows_error_page_test)
   target_link_libraries(windows_error_page_test PRIVATE vtr::throw-trace-capture)
 endif()
-vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
+vtr_test(NAME iocp_layers_test SOURCES layers_test.cpp
   DEPS dns ntp dhcp executor pools iocp)
-vtr_benchmark(NAME windows_loop_bench SOURCES loop_bench.cpp ${iocp_tests}/iocp_loopback_only.cpp
+vtr_benchmark(NAME windows_loop_bench SOURCES loop_bench.cpp
   DEPS executor pools iocp)
-vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp ${iocp_tests}/iocp_loopback_only.cpp
+vtr_test(NAME iocp_quic_test SOURCES quic_test.cpp
   DEPS quic tls executor pools iocp)
 if(TARGET iocp_quic_test)
   target_include_directories(iocp_quic_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+endif()
+
+if(VTR_BUILD_TESTS)
+  add_test(NAME windows_programs_guarded COMMAND ${Python3_EXECUTABLE}
+    ${CMAKE_CURRENT_SOURCE_DIR}/guarded_programs.py ${CMAKE_BINARY_DIR})
+  set_tests_properties(windows_programs_guarded PROPERTIES LABELS build-nothing TIMEOUT 60)
 endif()

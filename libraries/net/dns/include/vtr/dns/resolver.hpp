@@ -266,6 +266,7 @@ class resolver {
   static_assert(has_order || std::is_same_v<Order, as_given>);
 
 public:
+  using lives_on_network = void; // net::needs_network
   using socket_type = typename Sockets::socket_type;
   using endpoint = typename socket_type::endpoint_type;
   static constexpr std::size_t max_servers = most_servers;

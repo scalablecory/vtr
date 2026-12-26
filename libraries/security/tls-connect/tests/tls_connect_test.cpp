@@ -28,7 +28,7 @@ enum class manner {
   absent       // is not there: the port is closed
 };
 
-task<void> say_raw(uring::tcp6_stream& to, std::string text) {
+task<void> say_raw(stream_type& to, std::string text) {
   (void)co_await io::write_all(to, bytes_of(text), {}, io::write_option::flush);
 }
 
@@ -38,7 +38,7 @@ struct seen {
   bool refused = false, goodbye = false;
 };
 
-task<void> serve(net::system_network& net, uring::tcp6_listener& door, tls::testing::identity who,
+task<void> serve(net::system_network& net, listener_type& door, tls::testing::identity who,
                  manner how, seen& saw, io::cancel_token stop) {
   auto below = co_await door.accept(stop);
   if (!below)

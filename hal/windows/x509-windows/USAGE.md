@@ -29,6 +29,8 @@ header.
 - **No list is an exception,** and not an empty list.
 - **Only authorities for servers are in it.** One that Windows trusts for signed programs
   or e-mail alone is left out, and so is what stands under "Untrusted Certificates".
+- **Microsoft's own list of distrusted certificates is not read.** Windows keeps it
+  elsewhere, and a program with Windows' own TLS has its protection.
 - **`left_out()` is how many the library could not read.**
 
 Which certificates were withdrawn it does not know. [The rest that it leaves
@@ -101,3 +103,5 @@ The list below is what we want to improve. What comes after "Wanted" does not ex
   review by people who do this for a living.
 - "A good server can be unknown here" breaks 4: a user meets it with a server that works
   everywhere else. Wanted: that Windows is asked for the one that is missing.
+- "Microsoft's own list of distrusted certificates is not read" breaks 4: a certificate
+  that Windows warns of is believed here. Wanted: each one of a chain is looked up in it.

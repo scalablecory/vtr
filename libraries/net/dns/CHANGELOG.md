@@ -4,6 +4,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `resolver` has the member type `lives_on_network`, by which `net::run` refuses a program
+  that returns one (decision 0261).
+  Usage guide unchanged: nobody returns one in it.
 - Short names (decision 0248): `search_list`, `parse_search_line`, `parse_ndots` and
   `system_result`, whose `full_name()` says which name was found. `system_resolver`
   completes a name without a dot, or with fewer than the system's `ndots`; `resolver` and

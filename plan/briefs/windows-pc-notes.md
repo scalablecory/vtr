@@ -20,6 +20,16 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **`net::run` and `web::client` on Windows** (2026-12-26, decision 0261's slice 2,
+  `hal/windows/net-windows`). In your files, each a line that changes nothing that runs:
+  `using lives_on_network = ...` in `http/pipeline.hpp`, `ntp/full_client.hpp`, `pool.hpp`
+  and `server.hpp`, so that a program that returns one from `net::run` does not compile;
+  their tests ran on linux-gcc and windows-clang. In net-linux, for programs on it: a
+  coroutine that nobody waits for and that still reads an open stream as the network goes is
+  a panic by name now, after a second, where the ring could wait for ever. `~ring` itself
+  still can, for a coroutine that receives again after each end: it is your file. In
+  `cmake/vtr.cmake` the guard against listening for other computers goes by dependency on
+  `iocp`; `windows_programs_guarded` looks at the finished build.
 - **29,696 bytes of `.rodata` for one line in hello-web.** `struct api : web::routes<...> {};`
   in place of `using api = web::routes<...>;` shortens every type name that holds the table;
   `.text` stays the same (kvm-x86_64, measured at cbbd0acbe by the PC for the study
@@ -979,6 +989,11 @@ capture, the mutants whose oracle is `hello_web_qemu`, `decisions.py renumber --
   - Interim heads add up in the caller's arena without a limit: 32 MiB of `103` heads held
     about 300 MiB. Proposed: rewind the arena after each interim head, and count them all
     against `lim.max_head`.
+- `net-linux` changed with slice 2 of 0261 (2026-12-26): its ring goes before its loop,
+  and its destructor first lets coroutines that nobody counts end (`net::detail::let_go`).
+  Whoever has a ring and an executor of their own has the same trap: a detached coroutine
+  whose read the peer has ended is resumed by `~ring`, and needs a loop that is still
+  there.
 - What else `web-client`, `tls-connect` and `net-linux` found in the layers below them,
   for the owner of each:
   - `http::client`: takes no cancel token.

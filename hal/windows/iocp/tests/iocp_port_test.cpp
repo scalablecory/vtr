@@ -113,14 +113,59 @@ ipv4_endpoint nobody(port& p) {
 }
 } // namespace
 
+namespace {
+template <class E>
+bool lets_bind(const E& at, bool asks_names) {
+  const iocp::socket_address native = iocp::to_native(at);
+  return may_bind_datagrams(native.bytes.data(), native.size, asks_names);
+}
+int send_to_loopback(SOCKET from) {
+  const iocp::socket_address to =
+      iocp::to_native(ipv4_endpoint(loopback<ipv4_endpoint>().address(), 9));
+  char letter = 'x';
+  ::WSABUF buffer{1, &letter};
+  DWORD sent = 0;
+  return ::WSASendTo(from, &buffer, 1, &sent, 0,
+                     reinterpret_cast<const ::sockaddr*>(to.bytes.data()), to.size, nullptr,
+                     nullptr);
+}
+// Addresses that no machine here has: Windows refuses them, should a bind get that far.
+constexpr io::ipv4_address far4 = io::ipv4_address::from_octets(198, 51, 100, 7);
+constexpr io::ipv6_address far6 = io::ipv6_address::from_groups(0x2001, 0xdb8, 0, 0, 0, 0, 0, 7);
+} // namespace
+
+// Asked of the guard alone: a guard that is wrong here would open the port.
+TEST_CASE("iocp tests: off loopback, a UDP socket may only be bound to port 0 of any address, and "
+          "only in a program that asks name servers") {
+  CHECK(lets_bind(ipv4_endpoint({}, 0), true));
+  CHECK(lets_bind(ipv6_endpoint({}, 0), true));
+  CHECK(!lets_bind(ipv4_endpoint({}, 0), false));
+  CHECK(!lets_bind(ipv6_endpoint({}, 0), false));
+  CHECK(!lets_bind(ipv4_endpoint({}, 5353), true));
+  CHECK(!lets_bind(ipv6_endpoint({}, 5353), true));
+  CHECK(!lets_bind(ipv4_endpoint(far4, 0), true));
+  CHECK(!lets_bind(ipv6_endpoint(far6, 0), true));
+  CHECK(!lets_bind(ipv6_endpoint(io::ipv6_address::mapped({}), 0), true));
+  CHECK(lets_bind(ipv4_endpoint(io::ipv4_address::from_octets(127, 9, 8, 7), 53), false));
+}
+
+TEST_CASE("iocp tests: a datagram from a socket that nobody bound ends the test program") {
+  const port p; // Winsock, for the calls below
+  CHECK(vtr::testing::panics(
+      [] { (void)send_to_loopback(::WSASocketW(AF_INET, SOCK_DGRAM, 0, nullptr, 0, 0)); }));
+  port q;
+  const auto bound = iocp::udp_socket::bind(q, loopback<ipv4_endpoint>());
+  CHECK_EQ(send_to_loopback(bound.socket()), 0);
+}
+
 TEST_CASE("iocp tests: a UDP socket or a listener off loopback ends the test program") {
   CHECK(vtr::testing::panics([] {
     port p;
-    (void)iocp::udp_socket::bind(p, {});
+    (void)iocp::udp_socket::bind(p, {far4, 0});
   }));
   CHECK(vtr::testing::panics([] {
     port p;
-    (void)iocp::udp6_socket::bind(p, {});
+    (void)iocp::udp6_socket::bind(p, {far6, 0});
   }));
   CHECK(vtr::testing::panics([] {
     port p;
@@ -365,6 +410,16 @@ TEST_CASE("iocp: a connect to a port nobody listens on throws connection_refused
   CHECK(a.threw == (caught{thrown::connection_failure, vtr::errc::connection_refused}));
 }
 
+TEST_CASE("iocp: only a machine that says it has no IPv6 is taken for one without") {
+  refuse_sockets(1, WSAENOBUFS, 2); // after the two of IPv4: no socket just now
+  const auto caught_now = io::testing::caught_from([] { const port p; });
+  CHECK(caught_now == (caught{thrown::io_failure, vtr::errc::io_failure}));
+  without_ipv6(true);
+  CHECK(port().functions(true).connect == nullptr);
+  without_ipv6(false);
+  CHECK(port().functions(true).connect != nullptr);
+}
+
 // --- addresses and options ----------------------------------------------------------------
 
 TEST_CASE("iocp: a datagram carries its source and the address it was sent to") {
@@ -511,6 +566,102 @@ TEST_CASE("iocp: a port destroyed before a socket with an operation panics; it w
     port p;
     *listener = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
     start_detached(accept_into(*listener, new iocp::tcp_stream));
+  }));
+}
+
+namespace {
+task<void> connect_pairs(port& p, std::vector<iocp::tcp_stream>& all, std::size_t count) {
+  auto door = iocp::tcp_listener::listen(p, loopback<ipv4_endpoint>());
+  while (all.size() < count) {
+    all.push_back(std::move(*co_await iocp::connect(p, door.local_endpoint())));
+    all.push_back(std::move(*co_await door.accept()));
+  }
+}
+// Reads a stream until it is closed, and then turns to a socket of its own that is open: it
+// sends to itself for ever, or only waits.
+task<void> read_then_use_another(port& p, iocp::tcp_stream& stream, bool sends) {
+  std::array<std::byte, 8> room;
+  std::array<std::byte, 1> sent{};
+  auto own = iocp::udp_socket::bind(p, loopback<ipv4_endpoint>());
+  try {
+    (void)co_await stream.read(vtr::lease::borrow(room));
+  } catch (const vtr::state_conflict&) { // closed
+  }
+  for (;;) {
+    if (sends) {
+      lease one = vtr::lease::borrow(sent);
+      one.commit(1);
+      (void)co_await own.send_to(std::move(one), own.local_endpoint());
+    }
+    (void)co_await own.receive_from(vtr::lease::borrow(room));
+  }
+}
+} // namespace
+
+TEST_CASE("iocp: a coroutine that starts anew on an open socket while the port goes is named") {
+  for (const bool sends : {true, false}) {
+    const auto start = now();
+    const auto [panicked, text] = vtr::testing::panics_with([sends] {
+      ::CloseHandle(::CreateThread( // a port that goes on for ever
+          nullptr, 0,
+          [](void*) -> DWORD {
+            ::Sleep(10'000);
+            ::ExitProcess(0);
+          },
+          nullptr, 0, nullptr));
+      std::vector<iocp::tcp_stream> pair;
+      port p;
+      VTR_ASSERT(drive(p, connect_pairs(p, pair, 2)));
+      start_detached(read_then_use_another(p, pair.front(), sends));
+      pair.front().close();
+      pair.back().close();
+    });
+    CHECK(panicked && text.contains("started another operation on an open socket"));
+    CHECK(now() - start < time::seconds(4)); // not when Windows' time is up
+  }
+}
+
+TEST_CASE("iocp: a port that Windows does not let go panics after five seconds and says why") {
+  const auto start = now();
+  const auto [panicked, text] = vtr::testing::panics_with([] {
+    port p;
+    p.packet_due(); // as of a packet that never comes
+  });
+  CHECK(panicked && text.contains("does not let go of it"));
+  CHECK(now() - start < time::seconds(20));
+}
+
+namespace {
+// Reads until the stream is closed, and then is busy for longer than ~port waits for Windows.
+task<void> read_and_be_busy(iocp::tcp_stream& stream, bool busy) {
+  std::array<std::byte, 4> room;
+  bool closed = false;
+  try {
+    (void)co_await stream.read(vtr::lease::borrow(room));
+  } catch (const vtr::state_conflict&) {
+    closed = true;
+  }
+  if (closed && busy)
+    ::Sleep(5200);
+}
+} // namespace
+
+TEST_CASE("iocp: a port that resumes a slow coroutine while it goes takes back the rest") {
+  CHECK(vtr::testing::holds_in_child([] {
+    // More than one call to Windows gives back, so that some are left after the slow one.
+    constexpr std::size_t count = 80;
+    std::vector<iocp::tcp_stream> all;
+    all.reserve(count);
+    {
+      port p;
+      if (!drive(p, connect_pairs(p, all, count)))
+        return false;
+      for (iocp::tcp_stream& each : all)
+        start_detached(read_and_be_busy(each, &each == &all.front()));
+      for (iocp::tcp_stream& each : all)
+        each.close();
+    }
+    return true;
   }));
 }
 

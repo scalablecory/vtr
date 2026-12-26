@@ -14,8 +14,8 @@ namespace {
 
 constexpr io::ipv6_address here = io::ipv6_address::from_groups(0, 0, 0, 0, 0, 0, 0, 1);
 
-task<void> serve(net::system_network& net, uring::tcp6_listener& door, tls::testing::identity who,
-                 std::uint64_t times) {
+task<void> serve(net::system_network& net, net::system_network::listener_type& door,
+                 tls::testing::identity who, std::uint64_t times) {
   for (std::uint64_t i = 0; i < times; ++i) {
     auto stream = co_await door.accept();
     if (!stream)

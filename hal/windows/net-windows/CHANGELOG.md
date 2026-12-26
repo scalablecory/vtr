@@ -1,0 +1,12 @@
+# Changelog: net-windows
+
+Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-release-topology.md); unreleased and unlicensed (decision 0001).
+
+## 0.1.0 (unreleased)
+
+- Experimental: `net::system_network`, a Windows system's network as one object, and
+  `net::run`, which starts a program on it (decision 0261), with `net-linux`'s names.
+- Known hazard (README): Two networks in one program are two loops.
+- Known hazard (README): A refusal takes two seconds.
+- Known hazard (README): A good https server can be refused.
+- Known hazard (README): Windows' firewall asks about a listener that others can reach.

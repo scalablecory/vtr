@@ -59,6 +59,11 @@ certificate whose purposes Windows does not tell is not trusted.
 - **A good server can be unknown here.** Windows brings only some authorities, and loads
   one of the others when its own check first needs it. This does not cause that, so such a
   server is `unknown_issuer` here and fine in a browser.
+- **Microsoft's own list of distrusted certificates is not read.** Only the certificates
+  in the store of untrusted ones are left out. The list that Windows Update keeps up to
+  date is in the registry (`DisallowedCertEncodedCtl`), not in that store. And only
+  authorities are compared: a distrusted certificate between the authority and the server
+  is not noticed.
 - **What the administrator added is in the list,** a company's proxy or a virus scanner for
   example, which can then speak for every server. That is what the system means by it.
 

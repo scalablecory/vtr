@@ -7,6 +7,10 @@ What you get reads and writes like any stream. For web pages and services take
 [web-client](../../net/web-client/USAGE.md), which stands on this. With OpenSSL you write
 these steps yourself, and forgetting the one that checks the name goes unnoticed.
 
+It runs on Linux with io_uring and on Windows. On Windows some servers that Windows itself
+trusts are refused: "its certificate is from nobody that is trusted here". Windows loads
+some authorities only when its own check needs them, and nobody asks for them here yet.
+
 ## A first program
 
 A mail server says what it is in its first line.

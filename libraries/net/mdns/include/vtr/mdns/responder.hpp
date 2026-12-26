@@ -216,6 +216,7 @@ class responder {
   static_assert(MaxServices <= 8, "four bits per service in a 32-bit mask");
 
 public:
+  using lives_on_network = void; // net::needs_network
   using endpoint = typename Socket::endpoint_type;
   using address_type = typename endpoint::address_type;
   static constexpr bool dual_stack = std::is_same_v<endpoint, io::ipv6_endpoint>;
