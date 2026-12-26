@@ -17,6 +17,8 @@ foreach(example coffee_machine router_comes_later sensor_on_ipv6 net_config_cost
   vtr_example(NAME ${example} SOURCES examples/${example}.cpp
               DEPS net-config net-config-testing OUTPUT examples/${example}.out)
 endforeach()
+vtr_example(NAME fridge_day SOURCES examples/fridge_day.cpp examples/lab.hpp
+            DEPS net-config net-config-testing web-client OUTPUT examples/fridge_day.out)
 # Pay-for-use: a program with leased_address has nothing of the other protocols' clients.
 if(TARGET coffee_machine AND NOT WIN32)
   add_test(NAME net_config_footprint COMMAND ${Python3_EXECUTABLE}

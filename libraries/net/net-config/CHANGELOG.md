@@ -4,9 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
-- `net::machine` (`machine.hpp`, decision 0261): the network of a computer without an operating
-  system as one object, a `net::network` for `net::run`, `net::connect` and `web::client`: the
-  card, the stack, addresses of both families, names, and the watch on the cable.
+- `net::machine` (`machine.hpp`, decision 0261): the network of a computer without an
+  operating system as one object, a `net::network` for `net::run`, `net::connect` and
+  `web::client`: the card, the stack, addresses of both families, names, and the watch on
+  the cable. The usage guide begins with it (`examples/fridge_day.cpp`).
 - `leased_address::cable_back()` and `any_address6::cable_back()`: the cable was out for a
   moment, so the server is asked whether the address still holds, which is used meanwhile.
 - `leased_address`, `any_address` and `any_address6` (decision 0248): the address of a machine

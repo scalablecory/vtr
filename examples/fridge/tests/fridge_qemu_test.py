@@ -1,18 +1,24 @@
 #!/usr/bin/env python3
-"""The fridge's image on a PC of QEMU (ctest fridge_qemu), with a name server and a web server
-outside it, on this machine's loopback in a namespace of the test's own. QEMU's user network is
-the fridge's router: it has the DHCP server, and hands questions for names on to ours.
+"""The fridge's image on a PC of QEMU, with a name server and a web server outside it, on this
+machine's loopback in a namespace of the test's own. QEMU's user network is the fridge's router:
+it has the DHCP server, and hands questions for names on to ours.
 
-1. The fridge starts with nothing said to it, and its first report arrives, by name.
-2. Its cable is out for two seconds: the display says nothing of it, and the next report arrives.
-3. Its cable is out for longer: the display says that, and after its return a report arrives.
-4. The web server goes: the display says that nobody answers there.
+The fridge starts with nothing said to it, and its first report arrives, by name. Then, all of
+these or the one that --only names (each a ctest of its own):
 
-usage: fridge_qemu_test.py IMAGE [--arch x86_64|aarch64]"""
+- moment (fridge_qemu): its cable is out for two seconds; the display says nothing of it, and
+  the next report arrives.
+- cable (fridge_cable_qemu): its cable is out for longer; the display says that, and after its
+  return a report arrives.
+- server (fridge_server_qemu): the web server goes; the display says that nobody answers there.
+
+usage: fridge_qemu_test.py IMAGE [--arch x86_64|aarch64] [--only moment|cable|server]
+       fridge_qemu_test.py IMAGE [--arch x86_64|aarch64] --cost PAGES"""
 import argparse
 import http.server
 import os
 import pathlib
+import re
 import shutil
 import subprocess
 import sys
@@ -77,52 +83,79 @@ class Fridge:
             time.sleep(0.05)
 
 
-def story(fridge, slower):
-    def reported(what, within=15):
+class Story:
+    """What happens to the fridge, part by part."""
+    PARTS = ('moment', 'cable', 'server')
+
+    def __init__(self, fridge, lab, slower):
+        self.fridge, self.lab, self.slower, self.seen = fridge, lab, slower, 0
+        self.start = time.monotonic()
+
+    def reported(self, what, within=15):
         before = len(Lab.reports)
-        fridge.within(within * slower, what, lambda: len(Lab.reports) > before)
+        self.fridge.within(within * self.slower, what, lambda: len(Lab.reports) > before)
 
-    def says(text, within=25):
-        fridge.within(within * slower, 'the display: ' + text,
-                      lambda: text in fridge.display()[seen:])
+    def says(self, text, within=25):
+        """Waits for it on what the display has shown since `seen`."""
+        self.fridge.within(within * self.slower, 'the display: ' + text,
+                           lambda: text in self.fridge.display()[self.seen:])
 
-    seen = 0
-    start = time.monotonic()
-    reported('the first report', 30)
-    print('first report after %.1f s' % (time.monotonic() - start))
-    assert Lab.reports[0] == ('lab.example', '/fridges/3', '4.0'), Lab.reports[0]
-    says('sent')
+    def tell(self, only):
+        self.reported('the first report', 30)
+        print('first report after %.1f s' % (time.monotonic() - self.start))
+        assert Lab.reports[0] == ('lab.example', '/fridges/3', '4.0'), Lab.reports[0]
+        self.says('sent')
+        for part in self.PARTS:
+            if only in (None, part):
+                getattr(self, part)()
+                print('%s: done after %.1f s' % (part, time.monotonic() - self.start))
 
-    fridge.cable('off')
-    time.sleep(2)
-    fridge.cable('on')
-    reported('a report after two seconds without the cable')
-    says('sent\nsent')  # and nothing between them
+    def moment(self):
+        self.fridge.cable('off')
+        time.sleep(2)
+        self.fridge.cable('on')
+        self.reported('a report after two seconds without the cable')
+        self.says('sent\nsent')  # and nothing between them
 
-    seen = len(fridge.display())
-    fridge.cable('off')
-    says('this machine has no link: no cable is plugged in, or its other end is off')
-    fridge.cable('on')
-    reported('a report after the cable is back')
-    print('all of it after %.1f s' % (time.monotonic() - start))
+    def cable(self):
+        self.seen = len(self.fridge.display())
+        self.fridge.cable('off')
+        self.says('this machine has no link: no cable is plugged in, or its other end is off')
+        self.fridge.cable('on')
+        self.reported('a report after the cable is back')
+
+    def server(self):
+        self.seen = len(self.fridge.display())
+        self.lab.shutdown()
+        self.lab.server_close()
+        self.says('nobody answers there')
+
+    def cost(self, most):
+        """For cost_machine.cpp and cost_by_hand.cpp: two reports, and the pages they took."""
+        self.says('cost: done', 50)
+        shown = self.fridge.display()
+        assert shown.count('cost: report taken') == 2, 'a report was lost'
+        peak = max(int(n) for n in re.findall(r'(\d+) pages at most', shown))
+        assert peak <= most, '%d pages, more than %d' % (peak, most)
 
 
 def main():
     options = argparse.ArgumentParser(description=__doc__)
     options.add_argument('image')
     options.add_argument('--arch', default='x86_64', choices=SLOWER)
+    options.add_argument('--only', choices=Story.PARTS)
+    options.add_argument('--cost', type=int, metavar='PAGES', help='the most a report may take')
     options = options.parse_args()
     enter({'lab.example': [(A, LAB)]})
     lab = http.server.ThreadingHTTPServer(('127.0.0.1', 80), Lab)
     threading.Thread(target=lab.serve_forever, daemon=True).start()
     fridge = Fridge(options.image, options.arch)
     try:
-        story(fridge, SLOWER[options.arch])
-        seen = len(fridge.display())
-        lab.shutdown()
-        lab.server_close()
-        fridge.within(25 * SLOWER[options.arch], 'the display says that the server is gone',
-                      lambda: 'nobody answers there' in fridge.display()[seen:])
+        story = Story(fridge, lab, SLOWER[options.arch])
+        if options.cost:
+            story.cost(options.cost)
+        else:
+            story.tell(options.only)
     except AssertionError as wrong:
         print('FAIL:', wrong)
         return 1

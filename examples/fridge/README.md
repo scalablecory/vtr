@@ -39,6 +39,8 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
   the serial line for messages.
 - `tests/network_contract.cpp`: an image that checks `net::network`'s contract on
   `net::machine` with this board.
+- `tests/cost.hpp`, `tests/cost_machine.cpp`, `tests/cost_by_hand.cpp`: two images that
+  print the memory of a report, with `net::machine` and without it.
 
 ## Verification
 
@@ -46,8 +48,12 @@ The cable was out for two seconds after the first `sent`: that is not worth a wo
   one that answers 503 and none; and on `net::machine` in an office
   ([`net-config-testing`](../../libraries/net/net-config-testing/README.md)), by name and
   without its cable.
-- `fridge_qemu` (`kvm-x86_64`, `qemu-aarch64`): what "See it run" shows, in a network
-  namespace of its own; nothing leaves the machine.
+- `fridge_qemu`, `fridge_cable_qemu` and `fridge_server_qemu` (`kvm-x86_64`,
+  `qemu-aarch64`): what "See it run" shows, a part each, in a network namespace of its
+  own; nothing leaves the machine.
+- `fridge_cost_qemu` and `fridge_cost_by_hand_qemu` (the same presets): a report takes at
+  most 240 pages of 4 KiB with all that the network holds, on `net::machine` and on its
+  parts put together by hand.
 - `fridge_network_contract_qemu` (the same presets): the ten cases of the contract in an
   image, and that it gives its address back.
 

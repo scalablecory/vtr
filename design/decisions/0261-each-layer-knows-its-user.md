@@ -793,4 +793,15 @@ form that has to reach into `detail/`.
   passes in `hal/linux/net-linux/examples/thermometer_test.cpp`; both run on Linux and
   Windows. Partial: UDP to other machines is lost, a server over TLS is a web server or
   none, and `tls-connect`'s own test keeps its server.
+- Slice 5: A's fridge is `examples/fridge/`, one `report` for Linux, an image and two
+  kinds of test. The image reports by name to a server outside its guest, on `kvm-x86_64`
+  and `qemu-aarch64`, through a cable that is pulled for two seconds and for longer
+  (`fridge_qemu`, `fridge_cable_qemu`, `fridge_server_qemu`), and `net::machine` passes
+  the networks' contract there (`fridge_network_contract_qemu`) and on simulated cables
+  (`net_machine_test`). Against the same parts put together by hand
+  (`examples/fridge/tests/cost_by_hand.cpp`, `kvm-x86_64`) the object is 1,152 bytes
+  larger, the image's code 27,972 bytes, and the pages the same: 203 of 4 KiB at rest, 231
+  at a report's peak, 227 between two. hello-web's images do not change by a byte.
+  Partial: the board is made by hand (`platform::pc` is the Linux lead's), one kind of
+  card was tried, and no real computer has booted it.
 - The pages linked under "Outside vtr".

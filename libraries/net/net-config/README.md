@@ -145,6 +145,12 @@ knows, unless the program names another allocator. Nothing else is allocated.
 - 3 name servers (`name_server_list::most`): the DHCPv6 server's first, then the routers'.
   Of a DHCP server's list only the first, because `dhcp::lease_info` has one.
 - A host name has 63 characters at most.
+- `machine`, on `kvm-x86_64` with an e1000e card (`examples/fridge/tests/cost.hpp`; pages
+  are of 4 KiB): 38,704 bytes, and 203 pages at rest, of which the card's receive ring of
+  256 buffers takes 128. A `web.post` by name takes 28 more at its peak, and 24 of them
+  stay in the pools until the next. The same parts put together by hand take 37,552 bytes
+  and the same pages; `fridge_cost_qemu` and `fridge_cost_by_hand_qemu` hold both under
+  240.
 - Sizes, x86-64: `leased_address` 1072 bytes, `any_address` 1352, `any_address6` 1440
   (`examples/net_config_cost.cpp` holds them). On `qemu-cortex-m`: 928, 1136 and 1264.
 - `machine_name` 1720 bytes and 2992 with one service, `service_browser` 464,
@@ -200,6 +206,8 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
 - A fixed address: `stack::configure` is one line.
 - Keeping a DHCP lease over a restart: `dhcp::client` with a store does.
 - More than one network card.
+- A `machine` needs a board (`net::board`), and there is not yet a board that comes with
+  the library: `examples/fridge/pc_board.hpp` is one to copy.
 - Names and services over IPv6, and a service's texts (TXT) in a browser.
 - Name servers of a router for IPv4-only machines, search lists, and a hosts file for
   `resolver`.
