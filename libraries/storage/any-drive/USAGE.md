@@ -162,7 +162,9 @@ last card is new, and has no file system at all.
   twice.
 - **`changed`** waits until a card is put in, and tells each one once, at most half a
   second later. It works while other calls run, and needs a device that can tell: a slot
-  with a card detect wire, or a USB stick. For another device it does not compile.
+  with a card detect wire, or a USB stick. For another device it does not compile. It
+  also waits after a failure: when a card is full or not the gate's, the loop comes back
+  to `changed`, which returns with the next card.
 - **An `append` of nothing** makes the `.ours` file. `greet` does it at once, so that a
   card is the gate's before the first line, and a pull during that line needs no person.
 - **The two coroutines need no lock.** A call waits until the ones before it have ended.
