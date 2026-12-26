@@ -5,12 +5,13 @@
 // Contract:
 //  - A task is awaited at most once, as an rvalue (`co_await std::move(t)` or
 //    `co_await f()`), while it holds a frame that has not finished (asserted).
-//  - The task object owns the frame, before, during and after the await: the frame is freed
-//    when the task is destroyed or assigned over, not when the coroutine finishes. Its
-//    result is read once by the await.
-//  - Destroying a task frees its frame whatever its state. Destroying one suspended inside
-//    an operation abandons that operation; the operation, not the frame, owns its buffer
-//    until terminal completion (async-io).
+//  - The task object owns the frame until the await takes it: `t` holds none after
+//    `co_await std::move(t)`. The frame is freed at the end of the full-expression with the
+//    `co_await`, once its result is read, and so are the task's own parameters.
+//  - Destroying a task frees its frame whatever its state, and with it every task that it is
+//    waiting for, wherever that one was made: nothing goes on in a frame that is gone.
+//    Destroying one suspended inside an operation abandons that operation; the operation,
+//    not the frame, owns its buffer until terminal completion (async-io).
 //  - An exception that leaves the body is stored in the promise and rethrown by the await
 //    (`co_await` rethrows it; decision 0096 item 5): it crosses any chain of awaits with the
 //    standard semantics, one rethrow per frame. Until the await, or the task's destruction, the
@@ -25,8 +26,8 @@
 // awaited at once as a prvalue (`co_await f(...)`) is a safe elide context: Clang 20 at
 // -O1 and above places the callee's frame inside the caller's and calls no operator new
 // for it. The attribute's precondition is that such a callee's frame cannot outlive the
-// await, which holds because the temporary task owns the frame and is destroyed at the
-// end of the full-expression, and the await never releases it. A task stored and awaited
+// await, which holds because the await's own awaiter owns the frame and is destroyed at the
+// end of the full-expression, and never releases it. A task stored and awaited
 // later (`co_await std::move(t)`) or handed to a runner is not elided. GCC ignores the
 // attribute and never elides a task's frame. `coro_elide_test` counts the frames.
 #pragma once
@@ -176,11 +177,22 @@ public:
       return h.promise().take();
     }
   };
-  // Rvalue only, once: the task must hold an unfinished frame (asserted). The task keeps
-  // owning the frame after the await.
-  awaiter operator co_await() && noexcept {
+  // What `co_await` waits through: it owns the frame, and lies in the frame that waits, so the
+  // two are destroyed together.
+  struct owning_awaiter : awaiter {
+    explicit owning_awaiter(handle_type taken) noexcept : awaiter{taken} {}
+    owning_awaiter(owning_awaiter&& other) noexcept : awaiter{std::exchange(other.h, {})} {}
+    owning_awaiter& operator=(owning_awaiter&&) = delete;
+    ~owning_awaiter() {
+      if (this->h)
+        this->h.destroy();
+    }
+  };
+  // Rvalue only, once: the task must hold an unfinished frame (asserted), which it gives up
+  // to the await.
+  owning_awaiter operator co_await() && noexcept {
     VTR_ASSERT(h_ && !h_.done());
-    return awaiter{h_};
+    return owning_awaiter{release()};
   }
 
   // For runners (executor, detached starters): give up ownership of the frame; the caller

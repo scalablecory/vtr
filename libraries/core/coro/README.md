@@ -73,8 +73,11 @@ Footprint gate: `coro_footprint`.
 
 ## Ownership, cancellation, allocation
 
-A task owns its frame from the coroutine's call until the task is destroyed or assigned
-over. Destroying a task that is suspended inside an I/O operation abandons that operation;
+A task owns its frame from the coroutine's call until the task is awaited, destroyed or
+assigned over. An await takes the frame and frees it when its result is read, so a task
+goes with the coroutine that waits for it, wherever it was made, and `t` holds nothing
+after `co_await std::move(t)`.
+Destroying a task that is suspended inside an I/O operation abandons that operation;
 the operation keeps its buffer until terminal completion (see `async-io`). A stream's
 operations do not allow it: abandoning one is a usage error, and panics. Destroying a task
 whose `when_all` still runs destroys the children that have not ended, the last one first,
@@ -119,7 +122,7 @@ coro throws one failure of its own, and carries what a task's body lets escape (
 - `co_await` of a `task` rethrows the exception that ended its body, after the body's
   frames have unwound; the task keeps it in its promise (an `exception_ptr`) from the
   end of the body until the await or its destruction. Guarantee: the awaiting frame is
-  as it was before the await; the task's frame is finished and still owned by the task.
+  as it was before the await; the task's frame is finished, and freed with the await.
 - `when_all` keeps the first child's exception, waits for every child, then rethrows it;
   later ones are released unseen, and so are the results of the others. It owns no
   cancellation source, so the other children run on; `exec::when_all` stops them.
@@ -174,7 +177,7 @@ nothing walks it in a program without throw-trace's capture.
   `unhandled_exception` does (`coro_elide_test`); `when_all`'s wrappers still do. A task
   stored and awaited later is elided only where Clang's own analysis proves it safe. The
   attribute's contract, that such a frame cannot outlive the await, holds by construction:
-  the temporary task owns the frame until the end of the full-expression. A function that
+  the await owns the frame until the end of the full-expression. A function that
   passes an awaited call's task on to a coroutine that finishes it within the await may
   mark that parameter `VTR_CORO_AWAIT_ELIDABLE_ARGUMENT` (`when_all`, `exec::when_all`,
   `exec::when_any`).
