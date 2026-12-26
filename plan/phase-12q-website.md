@@ -268,6 +268,19 @@ Claude's reading:
     is held back, and more. It is off by default.
   - [ ] Found by the fresh reader: the simple boost's picture is narrower than Contour's,
     which makes its hump look steeper than it is.
+- [x] Each protocol's line lights its own rows: "on the github page app, when i click the
+  `web::https{}` line it highlights a QUIC handshake. i'd expect it to highlight the
+  HTTP/1 requests over TLS? https should highlight the TLS ALPN and the HTTP/1 requests,
+  h2 should highlight the TLS ALPN and the HTTP/2 requests, and h3 the same for quic/h3."
+  And: "i'd like to see http/1 over TLS and plaintext in the example both, actually." The
+  recording ends with a few requests of each kind over new connections; the log says
+  `HTTP/1.1 TLS` for the one over TLS; `website_make_test` holds the rows to the requests.
+  On addresses: "it is OK to show real addresses so long as they are local, just don't
+  show my public IP in the gif": `tools/screenshots/recording.py` refuses a capture that
+  shows one it knows.
+  - [ ] What it knows is the addresses of the machine's own interfaces and the IPv6 ones
+    that the guest took. Behind a NAT the public address is on neither, and nothing on the
+    screen can carry it in the user-mode network; another network mode would need a look.
 - [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
   the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
   a handler throws, and not only its picture here; the text version for `curl` stays.

@@ -173,6 +173,14 @@ class ConnectionTest(unittest.TestCase):
         self.assertEqual(conn.wait([1, 3]), {1: 200, 3: 404})
         self.assertIn((h2.SETTINGS, h2.ACK, 0, b''), sent_frames(sock.sent))
 
+    def test_a_streams_status_is_known_before_it_ends(self):
+        sock = FakeSocket([server_frame(h2.SETTINGS, 0, 0) +
+                           server_frame(h2.HEADERS, h2.END_HEADERS, 3, b'\x8d') +
+                           server_frame(h2.HEADERS, h2.END_HEADERS, 1, b'\x88')])
+        conn = h2.Connection(sock, 'a')
+        self.assertEqual((conn.status(1), conn.status(3)), (200, 404))
+        self.assertEqual(conn.ended, set())
+
     def test_a_headers_frame_can_end_the_stream(self):
         sock = FakeSocket([server_frame(h2.HEADERS, h2.END_HEADERS | h2.END_STREAM, 1,
                                         b'\x89')])

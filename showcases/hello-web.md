@@ -17,19 +17,22 @@ vtr.local's claim run at once, the claim's probes and announcement shown as they
 QEMU's user-mode network carries the image's traffic through the host's own connection:
 pool.ntp.org resolves to public pool servers and time.home.arpa to the home network's own
 time server, and the clock moves from the RTC's time to NTP's, the times turning to UTC.
-Then two live-log streams stay open, pinned live at the Web zone's
-foot, while three clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS
-connection (one handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and
-read, a 404, a 400 and the two failing routes with a cross. A request is handled in
-microseconds once its head has arrived, so its line ends at once, and only the held
-`/log` streams stay live in the Web zone. The Network zone keeps a live line for each open
-connection, its protocol and the requests it has carried so far, and the Time zone shows
-ten whole lines of NTP's queries, their offsets and the clock's moves. The status bar
-counts the operations in flight, the core's busy share and the requests served. The
-user-mode network carries no multicast, so vtr.local is advertised with nobody to answer,
-and its IPv6 is QEMU's own, not the LAN's. Each frame is a QMP
-screendump, exact to the pixel ([still](../examples/hello-web/docs/event-log.png); the
-build is in [docs/README.md](../examples/hello-web/docs/README.md)).*
+Then two live-log streams stay open, pinned live at the Web zone's foot, while three
+clients on the host send requests at once: HTTP/1.1, HTTP/2 on one TLS connection (one
+handshake line, then its requests) and HTTP/3 over QUIC, JSON posted and read, a 404, a
+400 and the two failing routes with a cross. A request is handled in microseconds once its
+head has arrived, so its line ends at once, and only the held `/log` streams stay live in
+the Web zone. At the end a few requests come over new connections, one of each kind:
+HTTP/1.1 in plain text and over TLS, HTTP/2 and HTTP/3. The last frame has their three
+handshakes, each with the protocol that ALPN chose, their requests, and a live-log stream
+that is still open. The Network zone keeps a live line for each open connection, its
+protocol and the requests it has carried so far, and the Time zone shows ten whole lines
+of NTP's queries, their offsets and the clock's moves. The status bar counts the
+operations in flight, the core's busy share and the requests served. The user-mode network
+carries no multicast, so vtr.local is advertised with nobody to answer, and its IPv6 is
+QEMU's own, not the LAN's. Each frame is a QMP screendump, exact to the pixel
+([still](../examples/hello-web/docs/event-log.png); the build is in
+[docs/README.md](../examples/hello-web/docs/README.md)).*
 
 ## The whole application
 

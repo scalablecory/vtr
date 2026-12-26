@@ -166,22 +166,32 @@ class Connection:
                 raise ConnectionError('the server closed the connection')
             self.pending += got
 
+    def take_frame(self):
+        """Reads a frame and does what it asks."""
+        kind, flags, stream, payload = self.read_frame()
+        if kind == SETTINGS and not flags & ACK:
+            self.sock.sendall(frame(SETTINGS, ACK, 0))
+        elif kind == PING and not flags & ACK:
+            self.sock.sendall(frame(PING, ACK, 0, payload))
+        elif kind == GOAWAY:
+            raise ConnectionError('GOAWAY, error code %d' %
+                                  int.from_bytes(payload[4:8], 'big'))
+        elif kind == RST_STREAM:
+            raise ConnectionError('stream %d reset, error code %d' %
+                                  (stream, int.from_bytes(payload[:4], 'big')))
+        elif kind == HEADERS and stream not in self.statuses:
+            self.statuses[stream] = response_status(header_block(flags, payload))
+        if kind in (HEADERS, DATA) and flags & END_STREAM:
+            self.ended.add(stream)
+
     def wait(self, streams):
         """Reads frames until every stream of STREAMS ended: {stream: status}."""
         while not set(streams) <= self.ended:
-            kind, flags, stream, payload = self.read_frame()
-            if kind == SETTINGS and not flags & ACK:
-                self.sock.sendall(frame(SETTINGS, ACK, 0))
-            elif kind == PING and not flags & ACK:
-                self.sock.sendall(frame(PING, ACK, 0, payload))
-            elif kind == GOAWAY:
-                raise ConnectionError('GOAWAY, error code %d' %
-                                      int.from_bytes(payload[4:8], 'big'))
-            elif kind == RST_STREAM:
-                raise ConnectionError('stream %d reset, error code %d' %
-                                      (stream, int.from_bytes(payload[:4], 'big')))
-            elif kind == HEADERS and stream not in self.statuses:
-                self.statuses[stream] = response_status(header_block(flags, payload))
-            if kind in (HEADERS, DATA) and flags & END_STREAM:
-                self.ended.add(stream)
+            self.take_frame()
         return {stream: self.statuses.get(stream) for stream in streams}
+
+    def status(self, stream):
+        """Reads frames until STREAM's headers are there, and leaves it open: its status."""
+        while stream not in self.statuses:
+            self.take_frame()
+        return self.statuses[stream]
