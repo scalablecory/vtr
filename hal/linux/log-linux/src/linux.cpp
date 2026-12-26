@@ -4,6 +4,7 @@
 
 #include <cerrno>
 #include <charconv>
+#include <csignal>
 #include <cstdio>
 #include <cstdlib>
 #include <fcntl.h>
@@ -13,7 +14,40 @@
 
 namespace vtr::log::linux_stderr {
 
-fd_out::fd_out(int fd) noexcept : fd_out(fd, false, via::write, true) {}
+namespace {
+// write(2) to a pipe, without the signal that Linux sends the writing thread when nobody
+// reads any more. errno is write's.
+ssize_t write_to_pipe(int fd, std::string_view piece) noexcept {
+  ::sigset_t broken_pipe, before, waiting;
+  ::sigemptyset(&broken_pipe);
+  ::sigaddset(&broken_pipe, SIGPIPE);
+  ::pthread_sigmask(SIG_BLOCK, &broken_pipe, &before);
+  // One that waits already can only be there when the thread had it blocked.
+  const bool was_blocked = ::sigismember(&before, SIGPIPE) == 1;
+  const bool was_waiting =
+      was_blocked && ::sigpending(&waiting) == 0 && ::sigismember(&waiting, SIGPIPE) == 1;
+  const ssize_t n = ::write(fd, piece.data(), piece.size());
+  const int error = errno;
+  if (n < 0 && error == EPIPE && !was_waiting) {
+    constexpr ::timespec at_once{};
+    while (::sigtimedwait(&broken_pipe, nullptr, &at_once) < 0 && errno == EINTR) {
+    }
+  }
+  if (!was_blocked)
+    ::pthread_sigmask(SIG_UNBLOCK, &broken_pipe, nullptr);
+  errno = error;
+  return n;
+}
+} // namespace
+
+fd_out::via fd_out::way_to(int fd) noexcept {
+  struct ::stat st{};
+  if (::fstat(fd, &st) != 0)
+    return via::write; // not open: each write fails and is counted
+  return S_ISFIFO(st.st_mode) ? via::pipe : S_ISSOCK(st.st_mode) ? via::send : via::write;
+}
+
+fd_out::fd_out(int fd) noexcept : fd_out(fd, false, way_to(fd), true) {}
 
 fd_out::fd_out(int fd, bool owned, via how, bool blocks) noexcept
     : fd_(fd), owned_(owned), how_(how), blocks_(blocks), terminal_(::isatty(fd) == 1) {}
@@ -25,7 +59,7 @@ fd_out fd_out::never_blocking(int fd) noexcept {
   if (S_ISREG(st.st_mode) || S_ISBLK(st.st_mode))
     return fd_out(fd, false, via::write, false);
   if (S_ISSOCK(st.st_mode))
-    return fd_out(fd, false, via::send, false);
+    return fd_out(fd, false, via::send_at_once, false);
   // A pipe, FIFO or terminal: a description of its own, so O_NONBLOCK leaves the shared
   // one (the parent's, a shell's) as it was.
   char path[32];
@@ -33,7 +67,7 @@ fd_out fd_out::never_blocking(int fd) noexcept {
   const int own = ::open(path, O_WRONLY | O_NONBLOCK | O_CLOEXEC | O_NOCTTY);
   if (own < 0)
     return fd_out(fd);
-  return fd_out(own, true, via::write, false);
+  return fd_out(own, true, way_to(own), false);
 }
 
 fd_out::fd_out(fd_out&& other) noexcept
@@ -73,9 +107,21 @@ void fd_out::release() noexcept {
 
 bool fd_out::put(std::string_view piece) noexcept {
   while (!piece.empty()) {
-    const ssize_t n = how_ == via::send
-                          ? ::send(fd_, piece.data(), piece.size(), MSG_DONTWAIT | MSG_NOSIGNAL)
-                          : ::write(fd_, piece.data(), piece.size());
+    ssize_t n = 0;
+    switch (how_) {
+    case via::write:
+      n = ::write(fd_, piece.data(), piece.size());
+      break;
+    case via::pipe:
+      n = write_to_pipe(fd_, piece);
+      break;
+    case via::send:
+      n = ::send(fd_, piece.data(), piece.size(), MSG_NOSIGNAL);
+      break;
+    case via::send_at_once:
+      n = ::send(fd_, piece.data(), piece.size(), MSG_NOSIGNAL | MSG_DONTWAIT);
+      break;
+    }
     if (n > 0) {
       piece.remove_prefix(static_cast<std::size_t>(n));
       started_ = true;

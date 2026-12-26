@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- `console_logger` (`vtr/log/system.hpp`): a logger to standard error, standard output or
+  any descriptor in one line. log-windows has the same one, and the component name
+  `log-system` stands for the one of the system that is built for.
+- No write of `fd_out` raises SIGPIPE any more, on a pipe, a FIFO or a socket: a reader
+  that has gone is a counted failure, whatever the program does about the signal. A
+  socket given to `fd_out(fd)` is written with `send(2)`.
 - A usage guide (`USAGE.md`), and an example whose reader stands still.
 - `fd_out::never_blocking`: a pipe, FIFO or terminal written through a non-blocking
   description of its own, a socket with `MSG_DONTWAIT | MSG_NOSIGNAL`; `blocks()`.

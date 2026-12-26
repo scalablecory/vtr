@@ -3343,14 +3343,16 @@ does not follow. Not `color`, `theme` and `text-grid`.
         provider for Windows take the same calls.
       - Holds 4: any alignment, large pages, and memory given back inside a region.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): a logger to standard error in
-      one line, which outlives its reader.
-      Target example: examples/stderr_log_target.cpp (new): the server whose reader stands
-      still, with a set-up of one line, and whose reader then goes.
-      - `log::sinks<console>(console(fd_out::never_blocking(to),` breaks 1: wanted
-        `log::logger lg(clock, log::linux_stderr::sink());`, as for `log-windows`.
-      - "With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
-        process" breaks 5: wanted an output that never raises the signal.
+- [x] `log-linux` ([guide](../hal/linux/log-linux/USAGE.md)): graded shippable
+      (2026-12-26): a logger to standard error in one line, which outlives its reader.
+      Target example: `hal/linux/log-linux/examples/stderr_log.cpp`: the server whose
+      reader stands still, and then goes.
+      - [x] `log::console_logger lg;`, the same class as in `log-windows`
+        (`log_linux_logger_test`).
+      - [x] No write raises SIGPIPE, whatever the program does about it
+        (`log_linux_logger_test`).
+      - [ ] What a line through a pipe costs is not measured: `log_linux_bench` has it,
+        and wants a quiet machine.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: waiting or not is one word, and any descriptor will do.
       - Holds 4: pipes, terminals, sockets and files, with colours where they belong.
@@ -3575,14 +3577,14 @@ does not follow. Not `color`, `theme` and `text-grid`.
       - Holds 2: a refusal is a value that says why.
       - Holds 3: the provider for Linux, `mmap_provider`, takes the same calls.
       - Holds 5: no example reaches inside the library or works around a defect.
-- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the console
-      in one line, and the last lines after a crash.
-      Target example: examples/stderr_log_target.cpp (new): the four lines, with a set-up of
-      one.
-      - `time::clock_ref(clock), log::sinks<console>(console(std::move(out), options)));`
-        breaks 1: wanted `log::logger lg(clock, log::windows_console::sink());`.
-      - "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a handler
-        for crashes that writes them.
+- [ ] `log-windows` ([guide](../hal/windows/log-windows/USAGE.md)): a logger to the
+      console in one line, and the last lines after a crash. Target example:
+      `hal/windows/log-windows/examples/log_windows_first.cpp`: the four lines, with a
+      set-up of one.
+      - [x] `log::console_logger lg;`, the same class as in `log-linux`
+        (`log_windows_test`).
+      - [ ] "A crash that is not a panic loses the lines in the ring" breaks 4: wanted a
+        handler for crashes that writes them.
       - Holds 2: lost lines are counted, and the log says how many.
       - Holds 3: the handle, the buffer's size and the way to write are options, and a
         program without them takes none.

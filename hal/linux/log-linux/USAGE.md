@@ -3,60 +3,86 @@
 Your server writes its log to a pipe, and the program at the other end stops reading:
 somebody pressed Ctrl+S in the terminal, or the collector hangs. The pipe holds 64 KiB.
 Then the next `fprintf(stderr, ...)` waits, and a server on one thread answers nobody. If
-your program writes [`vtr::log`](../../../libraries/core/log/USAGE.md) to a terminal or a
-pipe, use this for its output. If it writes to a file, or may wait, an output of your own
-that calls `std::fwrite` is enough, as in that guide.
+the collector ends instead, Linux ends your server too. With this library's logger
+neither happens. A tool that prints a few lines and has nobody to serve is fine with
+`fprintf`.
 
 ## What you get
 
-Link `vtr::log-linux`. It has one type, `fd_out`, the output for `log::console_sink`. A
-line took 0.4 µs to `/dev/null` on a Ryzen 9 5950X ([README](README.md#benchmarks)).
+Link `vtr::log-linux` and include `<vtr/log/system.hpp>`. `log::console_logger lg;` is the
+whole set-up.
 
-- **`fd_out::never_blocking(fd)` loses lines, and not time,** when the reader stands
-  still. The next line that gets through comes after
-  `log: 12 lines dropped: the output was not ready`; if none does, nobody reads of the
-  loss, and `dropped_lines()` has the count. It works for a pipe, a terminal and a socket.
-  It does not set `O_NONBLOCK` on your standard error, which the shell that started the
-  program shares.
-- **`fd_out(fd)` waits,** for ever if the reader never wakes up, and loses nothing. Take
-  it for a tool that has nobody to serve.
-- **Colours** for warnings and errors come with `options_for(fd, now)`, on a terminal and
-  unless `NO_COLOR` is set.
+- **It writes to standard error,** or with `lg(log::stream::standard_output)` to standard
+  output, or to any descriptor: `lg(log::linux_stderr::fd_out::never_blocking(fd))`.
+- **When the reader stands still, lines are lost,** and not time. The next line that gets
+  through comes after `log: 12 lines dropped: the output was not ready`; if none does,
+  `lg.console().out().dropped_lines()` has the count.
+- **When the reader goes, the program lives.** No line raises `SIGPIPE`, and the rest of
+  the program keeps the signal as it was.
+- **Colours** for warnings and errors come on a terminal, unless `NO_COLOR` is set.
+
+**Lines are written when you say so:** at `lg.flush()`, and when the logger is destroyed.
+Until then up to 64 lines wait in memory; the log says how many more there were. They are
+lost at `std::exit` and at a crash. In a server on vtr's event loop, the task `log::drain`
+writes them.
 
 **A file is written as it is:** the write waits for the disk, if it has to.
 
-**Ignore `SIGPIPE`.** When the reader of a pipe has gone, Linux ends a program that writes
-to it. After `std::signal(SIGPIPE, SIG_IGN);` the lines are lost, and the server lives.
+**To lose nothing, wait:** `lg(log::linux_stderr::fd_out(fd))` waits for the reader, for
+ever if it never wakes up.
 
 [In your own program](../../../libraries/USAGE.md#in-your-own-program): how CMake gets
 this library.
 
 ## What then works
 
-Here the reader sleeps while the server serves 200 pages. The pipe is a small one, so that
-it is soon full:
+<!-- example: examples/log_linux_first.cpp -->
+```cpp
+// A server's log: coloured on a terminal, plain in a pipe or a file.
+#include <vtr/io/address.hpp>
+#include <vtr/log/system.hpp>
+
+using namespace vtr;
+
+int main() {
+  log::console_logger lg(log::stream::standard_output); // without this, standard error
+
+  lg.info<log::cat::dhcp, "lease {addr} for {lease_s}s">(
+      io::ipv4_address::from_octets(10, 0, 2, 15), 86400u);
+  lg.notice<log::cat::ntp, "synchronized, offset {offset}">(time::microseconds(-312));
+  lg.warning<log::cat::tls, "handshake failed: alert {alert}">(40u);
+  lg.error<log::cat::http, "GET {path} {status}">("/fail", 500u);
+} // and here the lines are written, unless lg.flush() did it before
+```
+
+<!-- output: examples/log_linux_first.out -->
+```text
++0.00... I dhcp lease 10.0.2.15 for 86400s
++0.00... N ntp  synchronized, offset -312.000 us
++0.00... W tls  handshake failed: alert 40
++0.00... E http GET /fail 500
+```
+
+`+0.00...` is the time in seconds since the logger was made. `dhcp`, `ntp`, `tls` and
+`http` are categories of vtr's own. How to make yours, what to log, and how several
+threads log is in the [guide of `log`](../../../libraries/core/log/USAGE.md).
+
+### When nobody reads
+
+Here the reader sleeps while the server serves 200 pages, and later it ends. The pipe is a
+small one, so that it is soon full:
 
 <!-- example: examples/stderr_log.cpp -->
 ```cpp
-// A server logs to a pipe, and the program that reads it stands still for a while. The server
-// does not: it loses lines, and says how many.
-#include <chrono>
+// A server logs to a pipe. The program that reads it stands still for a while, and then it is
+// gone. The server goes on both times: it loses lines, and says how many.
 #include <cstdio>
 #include <fcntl.h>
 #include <string>
 #include <unistd.h>
-#include <vtr/log/linux.hpp>
-#include <vtr/log/logger.hpp>
+#include <vtr/log/system.hpp>
 
 using namespace vtr;
-
-// The time since Linux started, for the log.
-struct steady {
-  time::instant now() noexcept {
-    return time::instant{
-        std::chrono::nanoseconds(std::chrono::steady_clock::now().time_since_epoch()).count()};
-  }
-};
 
 // Shows the last `lines` lines of what has come through the pipe.
 void read_log(int pipe, int lines) {
@@ -76,32 +102,29 @@ int main() {
     return 1;
   ::fcntl(ends[1], F_SETPIPE_SZ, 4096); // a small one, which is soon full
 
-  using log::linux_stderr::fd_out;
-  using console = log::console_sink<fd_out>;
-  steady clock;
-  const int to = ends[1]; // STDERR_FILENO in your server
-  log::logger<log::config, log::sinks<console>> lg(
-      time::clock_ref(clock),
-      log::sinks<console>(
-          console(fd_out::never_blocking(to), log::linux_stderr::options_for(to, clock.now()))));
+  // In your server: log::console_logger lg;
+  log::console_logger lg(log::linux_stderr::fd_out::never_blocking(ends[1]));
 
   for (unsigned page = 1; page <= 200; ++page) {
     lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
-    lg.drain_some(8);
+    lg.flush();
   }
   std::puts("200 pages served; the reader wakes up, and reads to:");
   read_log(ends[0], 2);
 
   lg.warning<log::cat::http, "GET {path} {status}">("/old", 404u);
-  lg.drain_some(8);
+  lg.flush();
   std::puts("then:");
   read_log(ends[0], 2);
-  ::close(ends[0]);
+
+  ::close(ends[0]); // the reader ends
+  lg.info<log::cat::http, "GET {path} {status}">("/news", 200u);
+  lg.flush();
+  std::printf("nobody reads any more, and the server lives: %llu lines lost in all\n",
+              static_cast<unsigned long long>(lg.console().out().dropped_lines()));
   ::close(ends[1]);
 }
 ```
-
-`...` is the time in seconds:
 
 <!-- output: examples/stderr_log.out -->
 ```text
@@ -111,24 +134,14 @@ int main() {
 then:
 log: 54 lines dropped: the output was not ready
 +... W http GET /old 404
+nobody reads any more, and the server lives: 55 lines lost in all
 ```
 
-146 lines were in the pipe, 54 were lost, and the server noticed nothing. `http` is a
-category of vtr's own. `drain_some(8)` writes up to 8 of the lines that were logged, and
-nothing is written without it. How to make your own category, what to log, and how
-several threads log is in the [guide of `log`](../../../libraries/core/log/USAGE.md).
+146 lines were in the pipe, 54 were lost while the reader slept and one after it had gone.
+The server noticed nothing.
 
 ## Where it stands
 
-Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-vtr's own web servers log through it. To set it up takes more words than it should.
-
-The list below is what we want to improve. What comes after "Wanted" does not exist yet.
-
-- `log::sinks<console>(console(fd_out::never_blocking(to),` breaks 1: the output, its
-  options, the sink and the list of sinks are four steps. Wanted:
-  `log::logger lg(clock, log::linux_stderr::sink());`.
-- "With SIGPIPE at its default, a write to a pipe whose reader has gone kills the process"
-  breaks 5: the program has to know that, and do something about it. Wanted: an output
-  that never raises the signal.
+vtr's own web servers log through its output.

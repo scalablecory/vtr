@@ -28,4 +28,22 @@ BENCHMARK("log-linux: a record's console line written to /dev/null", n) {
   }
 }
 
+// A pipe's write holds SIGPIPE back. The read that keeps the pipe empty is counted, too.
+BENCHMARK("log-linux: a record's console line through a pipe, written and read", n) {
+  static bench_clock clock;
+  static int ends[2] = {-1, -1};
+  if (ends[0] < 0 && ::pipe(ends) != 0)
+    return;
+  static vtr::log::logger<vtr::log::config, vtr::log::sinks<console>> lg(
+      vtr::time::clock_ref(clock),
+      vtr::log::sinks<console>(
+          console(vtr::log::linux_stderr::fd_out(ends[1]), {.colors = true, .uptime_origin = {}})));
+  char line[512];
+  for (std::uint64_t i = 0; i < n; ++i) {
+    lg.info<vtr::log::cat::http, "GET {path} {status}">("/items/42", 200u);
+    lg.drain_some(1);
+    vtr::bench::do_not_optimize(::read(ends[0], line, sizeof line));
+  }
+}
+
 VTR_BENCH_MAIN

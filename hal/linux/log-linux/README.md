@@ -2,14 +2,20 @@
 
 Status: experimental (0.1.0). Decision 0108 (item 23).
 
-Names: target `vtr::log-linux`, include `<vtr/log/linux.hpp>`, namespace
-`vtr::log::linux_stderr`: the Linux side of `log`'s console sink.
+Names: target `vtr::log-linux`, includes `<vtr/log/system.hpp>` (`vtr::log`) and
+`<vtr/log/linux.hpp>` (`vtr::log::linux_stderr`): the Linux side of `log`'s console sink.
 
-The log console on a Linux process: `fd_out` writes `log::console_sink`'s lines to a file
-descriptor (stderr by default), and `options_for` turns colours on when the descriptor
-is a terminal and `NO_COLOR` is unset or empty. Host-OS specific (`write`, `isatty`,
-`getenv`): kind `hosted`. It is not a logger of its own; `log` is.
+The log console on a Linux process: `console_logger` is `log::logger` with its clock,
+output and sink in one line. Of its parts, `fd_out` writes `log::console_sink`'s lines to
+a file descriptor (stderr by default), and `options_for` turns colours on when the
+descriptor is a terminal and `NO_COLOR` is unset or empty. Host-OS specific (`write`,
+`isatty`, `getenv`): kind `hosted`.
 
+- `console_logger<Config>`: never waits for its reader, unless it is given an output that
+  does. `flush()` and its end write what was logged. log-windows has the same class in a
+  header of the same path; `log-system` in CMake is the one for the system built for.
+- No write raises SIGPIPE, whatever the program does about it. The signal's disposition
+  and the thread's mask stay as they are.
 - `fd_out::write`: the whole piece, across partial writes and EINTR; any other failure
   drops the rest of the line and is counted, never retried in a spin; a line cut after
   some of it went out is still ended (SGR 0 on a terminal, and a newline).
@@ -23,12 +29,13 @@ is a terminal and `NO_COLOR` is unset or empty. Host-OS specific (`write`, `isat
 - `colors_wanted(is_terminal, no_color)`: the rule alone; `options_for(fd, origin)` and
   `stderr_options(origin)` read the process's state.
 
-API: `vtr/log/linux.hpp`. [USAGE.md](USAGE.md) shows it in use.
+API: `vtr/log/system.hpp`, `vtr/log/linux.hpp`. [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the field texts are escaped by `log`).
 Footprint gate: `log-linux_footprint`.
 
 ## Files
+- `include/vtr/log/system.hpp`: `console_logger`, `stream`.
 - `include/vtr/log/linux.hpp`: `fd_out`, `colors_wanted`, `options_for`, `stderr_options`.
 - `src/linux.cpp`: their bodies over `write(2)`, `send(2)`, `open(2)`, `isatty(3)` and
   `getenv(3)`.
@@ -42,7 +49,7 @@ log's drain, never a logging call site, but the drain's whole core) while the te
 pipe is full; `never_blocking` drops the line instead. There is nothing to cancel.
 
 ### Errors
-Nothing throws. A failed write (EPIPE with SIGPIPE ignored, EBADF, EAGAIN on a
+Nothing throws. A failed write (EPIPE, EBADF, EAGAIN on a
 non-blocking descriptor, a write of zero bytes) drops what was left of its line (the
 rest of its piece, and the later pieces up to the one ending in a newline) and
 increments `failures()`: a console's failure is not the logging caller's (decision
@@ -55,9 +62,9 @@ runs on from it; that write is counted too when it fails.
 - No coroutines, no frames.
 
 ## Known hazards
-- With SIGPIPE at its default, a write to a pipe whose reader has gone kills the
-  process, as any write does: a host that may lose its reader ignores SIGPIPE
-  (`never_blocking`'s sends on a socket never raise it).
+- An end without the logger's destructor (`std::exit`, a crash) loses the lines that were
+  not flushed.
+- A line to a pipe makes two system calls more than one to a file, to hold SIGPIPE back.
 - `never_blocking` without `/proc` (or on a descriptor `/proc/self/fd` cannot reopen)
   writes the descriptor as it is: `blocks()` is then true. A regular file or block device
   is always written as it is: its writes wait on the disk, not on a reader.
@@ -67,6 +74,11 @@ runs on from it; that write is counted too when it fails.
 - Writing a file the sink opens itself.
 
 ## Verification
+`tests/log_linux_logger_test.cpp` (5 cases): a reader that has gone raises no SIGPIPE on a
+pipe or a socket, waiting or not; a signal that waited already stays, and the thread's
+mask with it; `console_logger` on both standard streams, with a configuration of its own,
+its flush and its end.
+
 `tests/log_linux_test.cpp`: a whole line, a write larger than the pipe across partial
 writes, a write interrupted by a signal and retried, a closed reader (counted twice, no
 crash), a full non-blocking pipe (dropped, counted, returns), a failed piece dropping
@@ -81,7 +93,8 @@ and a console sink's line through `fd_out`. Mutations: `tests/mutations.json`.
 ## Benchmarks
 
 A record's coloured console line written to `/dev/null` takes 405.4 ns. 2026-12-24, AMD
-Ryzen 9 5950X (32 hardware threads, not pinned), kernel
-6.18.58.1-microsoft-standard-WSL2, clang 20.1.2 optimized (linux-clang), under the
-measurement lock at a 1-minute load average of 0.94 to 1.10, fastest of 5 runs. Reproduce
-with `tools/bench/collect.py --preset linux-clang --runs 5 log_linux_bench`.
+Ryzen 9 5950X (32 hardware threads, not pinned), kernel 6.18.58.1-microsoft-standard-WSL2,
+clang 20.1.2 optimized (linux-clang), under the measurement lock at a 1-minute load
+average of 0.94 to 1.10, fastest of 5 runs. Reproduce with
+`tools/bench/collect.py --preset linux-clang --runs 5 log_linux_bench`. A line through a
+pipe has its own benchmark there and no number yet.

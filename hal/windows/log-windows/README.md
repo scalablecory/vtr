@@ -2,14 +2,19 @@
 
 Status: experimental (0.1.0). Windows only. Decision 0214.
 
-Names: target `vtr::log-windows`, include `<vtr/log/windows.hpp>`, namespace
-`vtr::log::windows_console`: the Windows side of `log`'s console sink.
+Names: target `vtr::log-windows`, includes `<vtr/log/system.hpp>` (`vtr::log`) and
+`<vtr/log/windows.hpp>` (`vtr::log::windows_console`): the Windows side of `log`'s console
+sink.
 
-An output for `log::console_sink` that never makes the logging loop wait for the console:
-`hal/linux/log-linux`'s `never_blocking` for Windows, where a console's writes always wait.
-A thread writes; the loop copies each line into a ring and goes on. It is not a logger of
-its own; `log` is.
+`console_logger` is `log::logger` with its clock, output and sink in one line. Of its
+parts, `console_out` is an output for `log::console_sink` that never makes the logging
+loop wait for the console: `hal/linux/log-linux`'s `never_blocking` for Windows, where a
+console's writes always wait. A thread writes; the loop copies each line into a ring and
+goes on.
 
+- `console_logger<Config>`: `flush()` and its end hand over what was logged. log-linux has
+  the same class in a header of the same path; `log-system` in CMake is the one for the
+  system built for.
 - A full ring drops the line whole and counts it. The next line that fits follows a notice
   of how many were lost: `log: 12 lines dropped: the output was not ready`.
 - UTF-8 on a console whatever its code page, and colours unless `NO_COLOR` is set and not
@@ -17,15 +22,16 @@ its own; `log` is.
 - A panic waits for the log's last lines before it prints, and does not print to a console
   that is stuck, so the process always ends.
 
-API: `vtr/log/windows.hpp` (`console_out`, `output_options`). [USAGE.md](USAGE.md) shows it
-in use.
+API: `vtr/log/system.hpp` (`console_logger`), `vtr/log/windows.hpp` (`console_out`,
+`output_options`). [USAGE.md](USAGE.md) shows it in use.
 
 Untrusted input: none (the field texts are escaped by `log`)
 Footprint gate: none (a Windows program has no symbol table to check; decision 0210 item 8)
 
 ## Files
 
-- `include/vtr/log/windows.hpp`: `console_out` and its options.
+- `include/vtr/log/system.hpp`: `console_logger`, `stream`.
+- `include/vtr/log/windows.hpp`: `console_out` and its options, `standard_output`.
 - `src/windows.cpp`: the ring, the writer thread, and what a panic does with them.
 
 ## Ownership, cancellation, allocation
@@ -100,9 +106,10 @@ refuses the event or the thread, and `std::bad_alloc`. Nothing else throws. A wr
 All run on Windows (decision 0210 item 5), in the `windows-clang` preset. Mutations:
 `tests/mutations.json`.
 
-- `log_windows_test` (14 cases): order across the ring's end, a pipe nobody reads, the
-  notice's place, failed and partial writes, UTF-8, the end with a stuck output and with a
-  thread that cannot be ended, and a second output refused.
+- `log_windows_test` (16 cases): `console_logger` on both standard streams, with a
+  configuration of its own, its flush and its end; order across the ring's end, a pipe
+  nobody reads, the notice's place, failed and partial writes, UTF-8, the end with a stuck
+  output and with a thread that cannot be ended, and a second output refused.
 - `log_windows_panic_test` (11 cases): each panic above in a child process, one with another
   thread holding the heap's lock.
 - `log_windows_console_test` (5 cases): on a pseudoconsole, colours, UTF-8 and the mode
