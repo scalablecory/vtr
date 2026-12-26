@@ -106,7 +106,7 @@ task<void> basic_drive<D, System, Clock>::keep(std::string_view path,
                                                std::span<const std::byte> bytes) {
   co_await turns_.wait();
   call now(*this);
-  cause failed = co_await begin(now, false);
+  cause failed = co_await begin(now, false, true); // the old file may be somebody else's there
   if (!failed) {
     const std::uint32_t checksum = crc32(bytes);
     failed = co_await change([&] { return replace(path, bytes, checksum); });
@@ -133,7 +133,7 @@ task<bool> basic_drive<D, System, Clock>::remove(std::string_view path) {
   co_await turns_.wait();
   call now(*this);
   bool there = false;
-  cause failed = co_await begin(now, false);
+  cause failed = co_await begin(now, false, true); // as in keep()
   if (!failed)
     failed = co_await change([&] { return remove_once(path, there); });
   failed = co_await end(now, failed);

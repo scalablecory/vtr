@@ -28,8 +28,14 @@
 // medium or its capacity changed: that, like a medium that is not there, ends the use of the
 // medium, and so does a failed command whose sense cannot be read, since the unit reports a
 // change once. Requests then fail with not_connected until find_medium() succeeds, so that a
-// file system does not go on over another medium. Not found: a change whose report was lost
-// with the failed command's own status (a bus error, or a time limit).
+// file system does not go on over another medium.
+//
+// A unit whose medium can be taken out (info().id.removable) ends the use of the medium for two
+// more reasons, since another card may be in it and nobody says so: it reports a reset, or a
+// command broke off for a fault or its limit. Most sticks call themselves so too, though nothing
+// can be taken out of them: one such fault costs them a find_medium(). A unit that is not
+// removable goes on by itself after both. Not found: a change that is reported just when a
+// caller cancels the request.
 //
 // read_blocks, write_blocks and flush throw as every block device's (concepts.hpp):
 // io_failure, its code kept, for a failure of the bus, the device or the medium (io_failure,

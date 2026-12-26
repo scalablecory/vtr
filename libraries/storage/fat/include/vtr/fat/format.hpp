@@ -3,8 +3,10 @@
 // empty root directory (with a volume label entry when one is given). A power cut at any time
 // leaves the old volume as it was, no volume (mount() fails with not_fat), or the new one: the
 // old boot sector's signature goes first and the new one's comes last, each in a write that
-// changes only it, and the device is flushed around them. An old exFAT volume's backup boot
-// sector loses its signature too, so that nothing mounts that volume over the new one.
+// changes only it, and the device is flushed around them. Between the two the first sector is a
+// FAT boot sector without its signature, by which a format that was cut short can be told from
+// another disk's first sector. An old exFAT volume's backup boot sector loses its signature too,
+// so that nothing mounts that volume over the new one.
 //
 // The type, unless asked for, follows the size: FAT12 below 16 MiB, FAT16 below 512 MiB,
 // FAT32 above. The cluster size, unless asked for, is the one that the specification's tables
@@ -204,6 +206,8 @@ task<result<void>> write_flushed(D& dev, std::uint64_t lba, std::span<std::byte>
 // its signature, and nothing else, so a torn write leaves the old volume or none. An exFAT
 // volume has a second boot sector in sector 12, which alone makes it a volume. A FAT volume has
 // tables or data there: so that one goes second, when no FAT volume is left to be damaged.
+// A first sector without a volume's jump, a partition table for one, stays: without its
+// signature nobody would know it, and format() writes over it next.
 // Mirrored in libraries/storage/exfat/include/vtr/exfat/format.hpp: change both.
 template <io::block_device D>
 task<result<void>> retire(D& dev, std::span<std::byte> block) {
@@ -211,6 +215,8 @@ task<result<void>> retire(D& dev, std::span<std::byte> block) {
     auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(block));
     // One that cannot be read, or is past the device's end, is no boot sector either.
     if (!old.status || (block[510] == std::byte{0} && block[511] == std::byte{0}))
+      continue;
+    if (boot == 0 && block[0] != std::byte{0xeb} && block[0] != std::byte{0xe9})
       continue;
     block[510] = block[511] = std::byte{0};
     if (auto done = co_await write_flushed(dev, boot, block); !done)
@@ -246,14 +252,23 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     co_return std::unexpected(error::invalid_argument);
   if (auto done = co_await detail::retire(dev, scratch.first(bps)); !done)
     co_return std::unexpected(done.error());
-  // Zero the reserved region, the FATs and the root directory (or root cluster).
+  // From now on the first sector says that a FAT volume begins here and is not finished: without
+  // its signature, and with no size, so that also torn over an old sector it is no volume.
+  std::byte* s = scratch.data();
+  detail::boot_sector(s, l, o);
+  store_le16(s + 19, 0);
+  store_le32(s + 32, 0);
+  s[510] = s[511] = std::byte{0};
+  if (auto done = co_await detail::write_flushed(dev, 0, scratch.first(bps)); !done)
+    co_return std::unexpected(done.error());
+  // Zero the rest of the reserved region, the FATs and the root directory (or root cluster).
   const std::uint64_t zero_end =
       l.data_start + (l.type == fat_type::fat32 ? l.sectors_per_cluster : 0);
   std::size_t chunk = scratch.size() / bps;
   if (chunk > shape.max_transfer_blocks)
     chunk = shape.max_transfer_blocks;
   std::memset(scratch.data(), 0, chunk * bps);
-  for (std::uint64_t at = 0; at < zero_end;) {
+  for (std::uint64_t at = 1; at < zero_end;) {
     const std::size_t n = zero_end - at < chunk ? static_cast<std::size_t>(zero_end - at) : chunk;
     vtr::lease w = vtr::lease::borrow(scratch.first(n * bps));
     w.commit(static_cast<std::uint32_t>(n * bps));
@@ -262,7 +277,6 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
       co_return std::unexpected(error::io);
     at += n;
   }
-  std::byte* s = scratch.data();
   // The FATs' first sector: the reserved entries (and FAT32's root cluster).
   std::memset(s, 0, bps);
   if (l.type == fat_type::fat12) {

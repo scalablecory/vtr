@@ -97,8 +97,9 @@ throws for anything else.
 - **`erase_and_format`** erases, and no other call does. It stands here because the two
   cards are new. In your program put it behind a button, and say there what goes: the one
   partition that this drive would take, or else the only one that is meant for files, or a
-  card that is not divided. Afterwards the `.ours` file is there, and empty. For **the
-  whole card with all of its partitions** there is `erase_whole_disk`.
+  card that is not divided. It refuses a card that may have been divided once, and says
+  so. Afterwards the `.ours` file is there, and empty. For **the whole card with all of
+  its partitions** there is `erase_whole_disk`.
 
 Each call here looks for the card, uses it and lets go of it, so the card may be another
 one the next time. For a program that writes often, `drive.open()` and `drive.close()`

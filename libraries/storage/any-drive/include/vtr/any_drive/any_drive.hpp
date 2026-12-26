@@ -147,7 +147,7 @@ private:
   };
 
   // Which drive is open on the medium that is there, if one is; asks the device. For a call that
-  // `goes_on` with the ones before it, the open one also when another medium is there: it refuses.
+  // `goes_on` with the medium that was open, the open one also when another is there: it refuses.
   [[gnu::noinline]] task<std::optional<kind>> held(bool goes_on);
   [[nodiscard]] bool only_reads() const noexcept {
     return fat_.only_reads() || exfat_.only_reads();

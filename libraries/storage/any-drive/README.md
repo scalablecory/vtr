@@ -95,7 +95,9 @@ told.
 
 ## Verification
 
-- `any_drive_away_test` (8 cases): the simulated SD card, in a slot with the wire, without
+- `any_drive_reader_test` (2 cases): a card that is exchanged in a simulated USB reader,
+  which says so, says only that it was reset, or whose answer is lost.
+- `any_drive_away_test` (9 cases): the simulated SD card, in a slot with the wire, without
   it, and with one that is tied to ground, goes to a PC between two calls and at each
   command of a call, and comes back with the PC's files: they stay, and each line that a
   call said was safe is there. The same for the user of `fat::drive`'s `volume()`.

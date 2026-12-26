@@ -225,7 +225,7 @@ task<void> any_drive<D, Clock>::append(std::string_view path, std::span<const st
 
 template <io::block_device D, class Clock>
 task<void> any_drive<D, Clock>::keep(std::string_view path, std::span<const std::byte> bytes) {
-  return with([path, bytes](auto& on) { return on.keep(path, bytes); });
+  return with([path, bytes](auto& on) { return on.keep(path, bytes); }, true);
 }
 
 template <io::block_device D, class Clock>
@@ -264,7 +264,7 @@ task<void> any_drive<D, Clock>::make_directory(std::string_view path) {
 
 template <io::block_device D, class Clock>
 task<bool> any_drive<D, Clock>::remove(std::string_view path) {
-  return with([path](auto& on) { return on.remove(path); });
+  return with([path](auto& on) { return on.remove(path); }, true);
 }
 
 template <io::block_device D, class Clock>

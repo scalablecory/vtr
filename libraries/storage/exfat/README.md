@@ -192,7 +192,8 @@ be lost, torn or reordered):
 11. **`format` cut short** leaves the old volume whole, no volume, or the new one: both
     old boot sectors lose their signature before anything else is written, and the new
     boot regions are written when all they describe is durable. An old FAT volume is left
-    whole or without a boot sector.
+    whole or without a boot sector. Until the end the first sector has the name of an
+    exFAT volume and no signature, so that a drive knows a format that was not finished.
 
 12. **A `sync()` that succeeds is true, whatever failed before it** (decision 0241). After
     a flush that failed, every sector that the cache still has is written again, data

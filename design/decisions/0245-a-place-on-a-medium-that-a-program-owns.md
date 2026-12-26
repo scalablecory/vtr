@@ -289,6 +289,22 @@ Read on 2026-12-24; nothing is copied.
     advises to format it. A second GPT without the first is a damaged table.
   - A table that is damaged, in one copy or in both, had partitions that somebody may want
     back, so only `erase_whole_disk()` erases such a disk.
+  - **A disk without a table is erased whole only if nothing speaks against it.** An MBR
+    whose 55AAh is gone reads as no table, and so does one that is all zeros. So
+    `erase_and_format()` refuses (`may_hold_files`) a first block that it does not know,
+    one with sound entries and without the mark, and a disk with a FAT, exFAT or NTFS
+    volume at block 63, 256, 2048, 8192, 16384 or 32768. An extended partition without
+    another in it is refused too. A blank first block with nothing at these places goes
+    on, since a new card is so: a disk with only a Linux partition and a blank first block
+    is missed. To ask at every disk without a volume was the alternative, and a new card
+    is the most common of those.
+  - **A format that was cut short is not somebody else's disk.** From its first write to
+    its last one, `format` of `fat` and `exfat` keeps in the first sector the boot sector
+    of the new volume without its signature. Nothing mounts it, and `erase_and_format()`
+    knows it and starts again. Zeros there would have looked blank, and what an old
+    partition left at the places above would then speak against the program's own format.
+    A sector that is torn within itself in the first write can be neither, and is
+    refused.
 - **12. `append(path, bytes)`** makes the file if there is none, and returns when the
   bytes are safe. **`keep(path, bytes)`** replaces a file whole. **`load(path, memory)`**
   gives the bytes, or nothing for no such file. The caller's memory is the limit on what a

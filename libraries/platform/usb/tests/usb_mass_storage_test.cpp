@@ -73,10 +73,14 @@ struct sim_bed {
     return true;
   }
 };
-using rig = usb::testing::storage_rig<sim_bed>;
+// A stick whose medium stays in it, unless the case says otherwise: such a one goes on by itself
+// after a reset and a recovery.
+struct rig : usb::testing::storage_rig<sim_bed> {
+  explicit rig(storage_options shape = {.removable = false}) : storage_rig(shape) {}
+};
 
 storage_options at_speed(speed s, std::uint32_t block_size = 512) {
-  storage_options o;
+  storage_options o{.removable = false};
   o.speed = s;
   o.bulk_packet = s == speed::super ? 1024 : s == speed::high ? 512 : 64;
   o.block_size = block_size;
@@ -490,6 +494,74 @@ TEST_CASE("mass storage: a failed command whose sense is lost ends the use of th
     REQUIRE(f.find_medium().has_value());
     CHECK(f.reads_as(3, 0));
   }
+}
+
+TEST_CASE("mass storage: a reset or a broken-off command ends the use of a removable medium") {
+  const scsi::sense reset{scsi::sense_key::unit_attention, scsi::code_reset, 0};
+  for (const bool removable : {true, false})
+    for (const status_fault fault :
+         {status_fault::none, status_fault::phase_error, status_fault::never}) {
+      rig f({.removable = removable});
+      REQUIRE(f.start().has_value());
+      REQUIRE(f.write(3, 1, 9).ok());
+      REQUIRE(f.flush().ok());
+      if (fault == status_fault::none)
+        f.stick.attentions = {reset};
+      else
+        f.stick.status_faults = {fault};
+      const auto first = f.write(4, 1, 8);
+      CHECK_EQ(first.ok(), fault == status_fault::none && !removable);
+      if (fault == status_fault::none && removable)
+        CHECK(first.code() == io::error::not_connected);
+      f.stick.status_faults.clear(); // `never` stays until then
+      const auto sent = f.stick.commands.size();
+      CHECK_EQ(f.drive.ready(), !removable);
+      CHECK_EQ(f.drive.stats().media_lost, removable ? 1u : 0u);
+      if (!removable) {
+        CHECK(f.write(4, 1, 8).ok());
+        continue;
+      }
+      CHECK(f.write(4, 1, 8).code() == io::error::not_connected);
+      CHECK(f.flush().code() == io::error::not_connected); // it tells of what may be lost
+      CHECK_EQ(f.stick.commands.size(), sent);
+      REQUIRE(f.find_medium().has_value());
+      CHECK(f.reads_as(3, 9));
+      CHECK(f.write(4, 1, 8).ok());
+      CHECK(f.flush().ok());
+    }
+}
+
+TEST_CASE("mass storage: a removable stick that reports its own start is used at once") {
+  const scsi::sense reset{scsi::sense_key::unit_attention, scsi::code_reset, 0};
+  for (const std::size_t times : {1, 2, 3}) { // to the first commands, one after another
+    rig f({.removable = true});
+    f.stick.attentions.assign(times, reset);
+    REQUIRE(f.start().has_value());
+    CHECK(f.drive.ready());
+    CHECK(f.stick.attentions.empty());
+    CHECK_EQ(f.drive.stats().media_lost, 0u);
+    CHECK(f.write(3, 1, 9).ok());
+    CHECK(f.flush().ok());
+    // And at each find_medium(), as after a reset of the port.
+    f.stick.attentions.assign(times, reset);
+    const auto before = f.world.now();
+    REQUIRE(f.find_medium().has_value());
+    CHECK(f.world.now() - before < msc::ready_poll);
+    CHECK(f.reads_as(3, 9));
+  }
+}
+
+TEST_CASE("mass storage: a canceled request leaves a removable medium in use") {
+  rig f({.removable = true});
+  REQUIRE(f.start().has_value());
+  REQUIRE(f.write(3, 1, 7).ok());
+  f.stick.status_faults = {status_fault::never};
+  io::cancel_source src;
+  exec::executor::deadline later(f.ex, src, f.world.now() + time::seconds(1));
+  CHECK(f.read(3, 1, src.token()).code() == io::error::canceled);
+  f.stick.status_faults.clear();
+  CHECK(f.reads_as(3, 7));
+  CHECK_EQ(f.drive.stats().recoveries, 1u);
 }
 
 TEST_CASE("mass storage: other unit attentions repeat the command, a bounded number of times") {

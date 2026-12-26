@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Changed: on a unit whose medium can be taken out, as INQUIRY says and most sticks say,
+  `msc::disk` ends the use of the medium when the unit reports a reset, and when a command
+  broke off for a fault or its limit: another card may be in the reader, and it need not
+  say so. Requests then fail with `not_connected` until `find_medium()`. The simulated
+  stick has `storage_options::removable`, true as before.
 - `usb::stick::medium_sign()` and `timers()`, by which a drive's `changed()` tells a stick
   that is plugged in (decision 0262). A card that is exchanged in a reader is not told.
 - `usb::sockets` (`vtr/usb/sockets.hpp`): every device in every socket of a controller,

@@ -93,9 +93,17 @@ choices below are Claude's, and the PC lead accepted the design on 2026-12-26.
       does it throw `was_away`: in the middle of a call, whose work may be on the medium
       or not; after a use of `volume()`, whose user may have had something unwritten; and
       for a `read()` that is not at a file's beginning, or a program would put one file
-      together from two. The alternative, to throw at every exchange, made a program that
-      holds its drive open fail for what the same program with a closed drive does not
-      notice.
+      together from two. **`remove()` and `keep()` never go on by themselves with another
+      card**: their name came from the card that was there, and on somebody else's the
+      same name, `IMG_0001.JPG` for one, is another picture. `append()` and
+      `make_directory()` destroy nothing, and go on. Of an exchange while the drive is
+      closed nothing can be known: a program that removes what it has listed holds the
+      drive open for both. The alternative, to throw at every exchange, made a program
+      that holds its drive open fail for what the same program with a closed drive does
+      not notice.
+    - **A USB reader** tells of an exchange once, and only to the next command. After a
+      reset it may have forgotten it, and a fault on the bus may take the answer. So
+      `usb::msc::disk` ends the use of a removable medium for both (decision 0232).
     - `sd::card` says `closed` when no card is in it, and a USB host says it when its
       controller shut down with a buffer that it may still write to. The drive tells the
       two apart by the device's `ready()` before the request, and gives memory up only for

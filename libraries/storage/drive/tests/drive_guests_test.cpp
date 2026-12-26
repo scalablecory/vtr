@@ -260,6 +260,149 @@ TEST_CASE("erase_and_format() erases nothing when it is not clear what is meant"
   }
 }
 
+using disk_bytes = std::vector<std::byte>;
+constexpr std::size_t disk_blocks = 40000; // behind the last place where a volume is looked for
+
+void put_at(disk_bytes& disk, std::size_t lba, const disk_bytes& block) {
+  std::copy_n(block.begin(), 512, disk.begin() + static_cast<std::ptrdiff_t>(lba * 512));
+}
+// The first block of a volume without the mark at its end, or a table.
+void lose_mark(disk_bytes& disk) { disk[510] = disk[511] = std::byte{0}; }
+void put_table(disk_bytes& disk, std::uint8_t type) {
+  const pt::mbr_entry entry{.type = type, .first = 2048, .count = 4096};
+  pt::build_mbr(std::span(disk).first(512), std::span(&entry, type != 0), 7);
+}
+
+TEST_CASE("erase_and_format() takes a disk without a table only when nothing speaks against it") {
+  const disk_bytes volume = empty_card();
+  disk_bytes ntfs(512);
+  std::memcpy(ntfs.data(), "\xeb\x52\x90NTFS    ", 11);
+  ntfs[510] = std::byte{0x55};
+  ntfs[511] = std::byte{0xaa};
+  const disk_bytes* const both[] = {&volume, &ntfs};
+  struct trial {
+    std::string what;
+    disk_bytes disk;
+    std::optional<drive_error> want; // none: it is erased
+  };
+  std::vector<trial> trials;
+  const auto add = [&](std::string what, std::optional<drive_error> want, auto change) {
+    disk_bytes disk(disk_blocks * 512);
+    change(disk);
+    trials.push_back({std::move(what), std::move(disk), want});
+  };
+  constexpr auto files = drive_error::may_hold_files;
+  add("blank", {}, [](disk_bytes&) {});
+  add("erased flash", {}, [](disk_bytes& d) { std::ranges::fill(d, std::byte{0xff}); });
+  add("old bytes behind a blank block", {},
+      [](disk_bytes& d) { std::fill(d.begin() + 512, d.end(), std::byte{0x5a}); });
+  add("a program and no partition", {}, [](disk_bytes& d) {
+    put_table(d, 0);
+    d[0] = std::byte{0xfa};
+  });
+  add("a program without the mark", files, [](disk_bytes& d) { d[0] = std::byte{0xfa}; });
+  add("a table without the mark", files, [](disk_bytes& d) {
+    put_table(d, 0x83);
+    lose_mark(d);
+  });
+  add("an empty partition of the kind that has others in it", drive_error::other_partitions,
+      [](disk_bytes& d) {
+        disk_bytes none(512);
+        put_table(none, 0);
+        put_table(d, 0x05);
+        put_at(d, 2048, none);
+      });
+  for (const std::size_t at : {63, 256, 2048, 8192, 16384, 32768})
+    for (const disk_bytes* block : both) {
+      const std::string place = " at " + std::to_string(at);
+      add("a volume" + place, files, [&](disk_bytes& d) { put_at(d, at, *block); });
+      add("a volume behind an empty table" + place, files, [&](disk_bytes& d) {
+        put_table(d, 0);
+        put_at(d, at, *block);
+      });
+    }
+  // A volume begins in block 0: what is behind it is old.
+  for (const bool cut : {false, true})
+    for (const disk_bytes* block : both)
+      add("a volume on the whole disk", {}, [&](disk_bytes& d) {
+        put_at(d, 0, *block);
+        put_at(d, 2048, volume);
+        if (cut)
+          lose_mark(d);
+      });
+  for (const auto& [what, disk, want] : trials) {
+    card one(disk);
+    rig r(one);
+    const auto got = run(r.in, r.on.erase_and_format());
+    if (got.ok() != !want || (want && !got.is(*want)))
+      std::printf("  %s: %s\n", what.c_str(), got.ok() ? "erased" : got.text.c_str());
+    CHECK_EQ(got.ok(), !want);
+    if (!want) {
+      CHECK_EQ(loaded(one, ours), "");
+      continue;
+    }
+    CHECK(got.is(*want));
+    CHECK_EQ(r.in.changes(), 0u);
+    CHECK(one.bytes() == disk);
+    CHECK(run(r.in, r.on.erase_whole_disk()).ok());
+    CHECK_EQ(loaded(one, ours), "");
+  }
+}
+
+TEST_CASE("a format of a whole disk that a power cut broke off is done again without a question") {
+  const disk_bytes volume = empty_card();
+  const pt::guid name{.bytes = {9}};
+  for (int start = 0; start < 6; ++start) {
+    disk_bytes disk(disk_blocks * 512);
+    if (start == 1) { // a program, and no partition
+      put_table(disk, 0);
+      disk[0] = std::byte{0xfa};
+    } else if (start == 2) {
+      REQUIRE(pt::build_gpt(disk, 512, name, {}));
+    } else if (start == 3) { // on the whole disk, over an old partition
+      put_at(disk, 0, volume);
+      put_at(disk, 2048, volume);
+    } else if (start == 4) { // for erase_whole_disk()
+      put_table(disk, 0x83);
+      put_at(disk, 8192, volume);
+    } else if (start == 5) {
+      const pt::gpt_spec part{.type = pt::type_guid::efi_system, .first = 2048, .last = 6000};
+      REQUIRE(pt::build_gpt(disk, 512, name, {&part, 1}));
+    }
+    unsigned again = 0, untouched = 0;
+    for (unsigned at = 1;; ++at) {
+      card one(disk);
+      {
+        rig r(one);
+        one.dev.cut_power_after_writes(at, {.seed = at, .torn_blocks = false});
+        const auto first =
+            start < 4 ? run(r.in, r.on.erase_and_format()) : run(r.in, r.on.erase_whole_disk());
+        const bool done = first.ok() && one.dev.powered();
+        one.dev.power_on();
+        if (done)
+          break;
+      }
+      const bool begun = !std::equal(disk.begin(), disk.begin() + 512, one.media.begin());
+      rig r(one);
+      const auto next = run(r.in, r.on.erase_and_format());
+      // With partitions it is refused until something of the format is on the disk.
+      CHECK_EQ(next.ok(), start < 4 || begun);
+      if (!next.ok()) {
+        ++untouched;
+        CHECK(next.is(drive_error::other_partitions));
+        continue;
+      }
+      ++again;
+      CHECK_EQ(loaded(one, ours), "");
+      bare_volume v(one);
+      REQUIRE(v.mount(true));
+      CHECK_EQ(v.faults(), 0u);
+    }
+    CHECK(again > 5);
+    CHECK(untouched <= 1);
+  }
+}
+
 TEST_CASE("on an open drive no call leaves anything in memory that is not on the card") {
   card one(empty_card(8192));
   rig r(one);

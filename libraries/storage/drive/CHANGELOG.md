@@ -11,7 +11,8 @@ unlicensed (decision 0001).
   and a call after a `keep()` wrote an old sector of the directory over the PC's. Nothing
   that was read before the card was away is used now: the next call opens the card anew.
   When the card goes away in the middle of a call, after a use of `volume()`, or before a
-  `read()` that is not at a file's beginning, the call throws the new `error::was_away`.
+  `remove()`, a `keep()` or a `read()` that is not at a file's beginning, the call throws
+  the new `error::was_away`.
   After a failed request over an `sd::card`, `volume()` writes nothing until a call has
   looked. In a slot without the wire that tells of cards this costs a read of one block
   for each call on an open drive; elsewhere nothing. `keep()` on an open FAT drive takes
@@ -20,10 +21,12 @@ unlicensed (decision 0001).
   USB reader".
 - Fixed: `erase_and_format()` erased the whole disk with all partitions when none of them
   held this file system, also when a cut in an earlier `erase_and_format()` had left it
-  so, and when the table was damaged. It takes the only partition for files then, or
-  refuses. New: `erase_whole_disk()`, for a person who means that. Hazards named:
-  "`erase_and_format()` erases another system's volume", "`erase_whole_disk()` asks for
-  nothing".
+  so, and when the table was damaged or had lost its mark. It takes the only partition for
+  files then, or refuses. A disk without a table is erased only when its first block is
+  blank or a volume's and nothing else speaks for files; else the new
+  `error::may_hold_files`. New: `erase_whole_disk()`, for a person who means that. Hazards
+  named: "`erase_and_format()` erases another system's volume", "`erase_and_format()` does
+  not see everything behind a blank first block", "`erase_whole_disk()` asks for nothing".
 - Fixed: each card that was pulled out of an open drive cost 8 KB of memory for good
   (exFAT: 16 KB), on an `sd::card` and a USB stick. Memory is given up only when the
   controller shut down.

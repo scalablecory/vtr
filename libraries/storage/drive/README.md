@@ -105,7 +105,8 @@ frames.
 - `malformed_data`: `lost_table`, `first_copy_damaged`, `changed`; a damaged table or
   volume.
 - `out_of_space`: a full volume, and `no_buffer_space` without memory.
-- `invalid_argument`: every other code, among them a disk that holds something else.
+- `invalid_argument`: every other code, among them a disk that holds something else, and
+  `may_hold_files`, which only `erase_and_format()` throws.
 - What the device's `find_medium()` throws passes through.
   `no_card_detect` is from `changed()` alone.
 - Values: `load()` and `read()` give nothing for no such file, `list()` is empty for no
@@ -177,7 +178,9 @@ code where nobody calls them.
   makes the time short.
 - **A card that is exchanged on an open drive.** The next call goes on with the card that
   is there, the same or another. After a use of `volume()` it throws `was_away` instead:
-  what that user had not synced is lost. `open()` never throws it.
+  what that user had not synced is lost. So do `remove()` and `keep()`, since on another
+  card the file of that name can be somebody else's. `open()` never throws it. **A closed
+  drive says nothing of an exchange**: each call takes the card that is in.
 - **A card that goes away in the middle of an `append()`** makes it throw `was_away`,
   though the line may be on the card. A program that adds it again can have it twice.
 - **A card detect wire that is tied to ground** says that the first card never left. Over
@@ -185,13 +188,20 @@ code where nobody calls them.
   it throws `was_away`. What a call answers from memory until then is the old card's.
 - **A card that is exchanged in a USB reader** is found only by a request that fails,
   since only the reader is told. A call that needs no request, as a `holds()` or `list()`
-  whose blocks are in memory, answers for the card that has gone, and a change can reach
-  the new one if the reader reports nothing. `close()` the drive before the card goes to a
-  PC.
+  whose blocks are in memory, answers for the card that has gone. Over `usb::msc::disk`
+  the request fails when the reader says that the medium changed or that it was reset, or
+  when its answer is lost; a change can reach the new card only if the reader reports
+  nothing, or says that its medium cannot be taken out. `close()` the drive before the
+  card goes to a PC.
 - **A line between a `load()` and a `keep()`.** Each call has its turn, but two calls do
   not belong together: another coroutine's can come between.
 - **`erase_and_format()` erases another system's volume** when it is in the only partition
-  for files, as an NTFS volume of Windows is.
+  for files, as an NTFS volume of Windows is, or on the whole disk without a table.
+- **`erase_and_format()` does not see everything behind a blank first block.** A disk
+  whose first block is all zeros looks like a new card. The rest of a GPT, and a FAT,
+  exFAT or NTFS volume at one of the usual places (blocks 63, 256, 2048, 8192, 16384 and
+  32768), make it refuse, with `may_hold_files` or `lost_table`. A Linux partition alone,
+  or a volume that begins elsewhere, is erased.
 - **`erase_whole_disk()` asks for nothing**: every partition goes, a Linux system's too.
 - **A cut can cost lines that were safe,** over FAT. On a card that leaves a sector half
   old and half new, the size of a file that `append()` was changing can come out too
@@ -239,8 +249,9 @@ tests are the same cases over exFAT.
   above.)
 - `drive_tree_test` (19 cases): `list`, `read`, directories, `remove`, dates, turns, 720
   to 1,760 power cuts for each call that writes.
-- `drive_guests_test` (7 cases): what others left on the card: a file marked read-only,
-  names that are none, a damaged partition beside the good one; what an erase takes.
+- `drive_guests_test` (9 cases): what others left on the card: a file marked read-only,
+  names that are none, a damaged partition beside the good one; what an erase takes and
+  what it refuses; a format of a whole disk cut at each write, and done again.
 - `drive_changed_test` (12 cases): cards put in and out, on a drive open and closed. A
   card that goes to a PC at each request of a call: `any-drive`'s `any_drive_away_test`.
 - `drive_step_test` (2 cases): each call broken off at each frame. `drive_refused_test` (5

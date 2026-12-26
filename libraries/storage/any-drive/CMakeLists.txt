@@ -8,6 +8,8 @@ vtr_test(NAME any_drive_test SOURCES tests/any_drive_test.cpp
   DEPS any-drive partition executor simulation)
 vtr_test(NAME any_drive_away_test SOURCES tests/any_drive_away_test.cpp
   DEPS any-drive block sd executor simulation)
+vtr_test(NAME any_drive_reader_test SOURCES tests/any_drive_reader_test.cpp
+  DEPS any-drive block usb executor simulation)
 vtr_example(NAME drive_guests SOURCES examples/drive_guests.cpp
   DEPS any-drive block executor OUTPUT examples/drive_guests.out FOOTPRINT any-drive)
 vtr_example(NAME drive_any SOURCES examples/drive_any.cpp

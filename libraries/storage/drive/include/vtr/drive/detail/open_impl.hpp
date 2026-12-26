@@ -601,8 +601,9 @@ auto basic_drive<D, System, Clock>::find_room() -> task<cause> {
   const auto found = co_await std::move(reading);
   if (!found)
     co_return window_.failure() ? device_failure(*window_.failure()) : cause(found.error());
+  // One of the old kind has an entry then, of a partition for others that nothing says a word of.
   if (found->partitions().empty())
-    co_return cause{};
+    co_return found->k == partition::kind::gpt ? cause{} : cause(error::other_partitions);
   const partition::partition_info* only = nullptr;
   for (const partition::partition_info& part : found->partitions()) {
     if (!may_be_meant(part) || !detail::is_for_files(part))
@@ -614,6 +615,44 @@ auto basic_drive<D, System, Clock>::find_room() -> task<cause> {
   if (only == nullptr)
     co_return error::other_partitions;
   window_.take(only->first, only->count);
+  co_return cause{};
+}
+
+// Whether nothing speaks against writing over a whole disk without a partition: may_hold_files when
+// something does. A volume that begins in its first block may go, also one that a format which was
+// cut short has left. It reads the places where most first partitions begin; what is only
+// elsewhere, or is no FAT, exFAT or NTFS, is not seen behind a first block that is blank.
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::is_free() -> task<cause> {
+  if (const cause failed = co_await read_first_block(0))
+    co_return failed;
+  const io::block_geometry shape = window_.geometry();
+  switch (partition::first_block_says(sectors().first(shape.block_size), shape.block_count)) {
+  case partition::contents::fat:
+  case partition::contents::exfat:
+  case partition::contents::ntfs:
+    co_return cause{};
+  case partition::contents::lost_table:
+  case partition::contents::something_else:
+    co_return error::may_hold_files;
+  case partition::contents::table: // a GPT without a partition, as find_room() says
+  case partition::contents::empty_table:
+  case partition::contents::nothing_known:
+    break;
+  }
+  const cause there = co_await what_is_there();
+  if (there == cause(error::lost_table) || !says_other_contents(there))
+    co_return there;
+  // At 1 MiB, also in blocks of 4096 bytes, at 4, 8 and 16 MiB, and where disks of 63 sectors a
+  // track had it.
+  for (const std::uint64_t start : {63, 256, 2048, 8192, 16384, 32768}) {
+    if (start >= shape.block_count)
+      break;
+    if (const cause failed = co_await read_first_block(start))
+      co_return failed;
+    if (partition::volume_in(first_block()))
+      co_return error::may_hold_files;
+  }
   co_return cause{};
 }
 
@@ -629,12 +668,9 @@ auto basic_drive<D, System, Clock>::format_volume(typename System::format_option
     unclear = co_await find_room();
   } else if (!unclear && beside_damaged_) {
     unclear = co_await is_shown_ours();
-  } else if (!unclear && window_.has_all()) {
-    // The disk can have been divided though its first block says nothing of it.
-    const cause there = co_await what_is_there();
-    if (there == cause(error::lost_table) || !says_other_contents(there))
-      unclear = there;
   }
+  if (!whole && !unclear && window_.has_all())
+    unclear = co_await is_free();
   if (unclear)
     co_return unclear;
   {

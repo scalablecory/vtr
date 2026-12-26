@@ -121,6 +121,67 @@ TEST_CASE("partition: identify() finds an MBR without partitions, and no boot pr
   CHECK(identify(old) == contents::lost_table);
 }
 
+TEST_CASE("partition: first_block_says() tells what a block was that has lost its mark") {
+  const auto says = [](disk& d) { return pt::first_block_says(d.block(0), 4096); };
+  const auto lose_mark = [](disk& d) { d.block(0)[510] = d.block(0)[511] = std::byte{0}; };
+  for (const std::uint32_t bs : {512u, 4096u}) {
+    const pt::mbr_entry data{.type = 0x83, .first = 2048, .count = 2048};
+    disk sound(2, bs);
+    pt::build_mbr(sound.block(0), std::span(&data, 1), 1);
+    CHECK(says(sound) == contents::table);
+    lose_mark(sound);
+    CHECK(says(sound) == contents::lost_table);
+    disk half(2, bs); // of the mark
+    pt::build_mbr(half.block(0), std::span(&data, 1), 1);
+    half.block(0)[510] = std::byte{0};
+    CHECK(says(half) == contents::lost_table);
+    pt::build_mbr(half.block(0), std::span(&data, 1), 1);
+    half.block(0)[511] = std::byte{0};
+    CHECK(says(half) == contents::lost_table);
+
+    disk protective(2, bs);
+    protective.block(0)[pt::mbr_entry_offset + 4] = std::byte{0xee};
+    CHECK(says(protective) == contents::lost_table);
+    CHECK(says(protective) == contents::table); // it got the mark
+
+    // An entry that ends outside the disk: with the mark a damaged table, without it anything.
+    disk outside(2, bs);
+    const pt::mbr_entry far{.type = 0x83, .first = 2048, .count = 2049};
+    pt::build_mbr(outside.block(0), std::span(&far, 1), 1);
+    CHECK(says(outside) == contents::table);
+    lose_mark(outside);
+    CHECK(says(outside) == contents::something_else);
+
+    disk program(2, bs);
+    pt::build_mbr(program.block(0), {}, 1);
+    CHECK(says(program) == contents::empty_table);
+    program.block(0)[0] = std::byte{0xfa};
+    CHECK(says(program) == contents::empty_table);
+    lose_mark(program);
+    CHECK(says(program) == contents::something_else);
+
+    for (const std::byte fill : {std::byte{0}, std::byte{0xff}, std::byte{0x55}}) {
+      disk one_byte(2, bs);
+      const bool blank = fill != std::byte{0x55};
+      for (const std::size_t other : {std::size_t{bs}, std::size_t{0}, std::size_t{bs} - 1}) {
+        std::ranges::fill(one_byte.block(0), fill);
+        if (other < bs)
+          one_byte.block(0)[other] = std::byte{0x11};
+        CHECK_EQ(says(one_byte) == contents::nothing_known, blank && other == bs);
+      }
+    }
+    const std::pair<std::string_view, contents> volumes[] = {
+        {"MSDOS5.0", contents::fat}, {"EXFAT   ", contents::exfat}, {"NTFS    ", contents::ntfs}};
+    for (const auto& [name, what] : volumes) {
+      disk volume(2, bs);
+      boot_sector(volume.block(0).first(512), name);
+      CHECK(says(volume) == what);
+      lose_mark(volume);
+      CHECK(says(volume) == what);
+    }
+  }
+}
+
 TEST_CASE("partition: identify() finds a volume without a table by its boot sector") {
   const struct {
     std::string_view name;

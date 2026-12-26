@@ -29,6 +29,7 @@ enum class error : std::uint8_t {
   unsuitable_alignment, // the device wants buffers at multiples of more than 4096 bytes
   no_card_detect,       // changed() in a slot without the wire that tells of a card
   was_away,             // the medium was taken out, or changed, since the drive was opened
+  may_hold_files,       // no table, but signs of one or of a volume: only erase_whole_disk() erases
 };
 
 // What happened, for the person who runs the program.
@@ -80,6 +81,9 @@ enum class error : std::uint8_t {
   case error::was_away:
     return "the card was taken out meanwhile: save again what you were saving, "
            "it may not be on the card";
+  case error::may_hold_files:
+    return "this disk may hold somebody's files, though its beginning does not say where: see that "
+           "it is the right one, and erase_whole_disk() erases all of it";
   }
   return "unknown error";
 }
@@ -117,6 +121,7 @@ constexpr errc to_errc(error why) noexcept {
   case error::other_contents:
   case error::unsuitable_alignment:
   case error::no_card_detect:
+  case error::may_hold_files:
     break;
   }
   return errc::unsupported;

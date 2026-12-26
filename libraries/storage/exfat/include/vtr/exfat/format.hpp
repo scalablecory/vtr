@@ -6,7 +6,9 @@
 //
 // A format cut short leaves the old volume whole, no volume, or the new one: first both old
 // boot sectors lose their signature, and the new regions follow when everything they
-// describe is durable. The device is flushed twice, and once for each old boot sector.
+// describe is durable. Between the two the first sector has the name of an exFAT volume and no
+// signature, by which such a format can be told from another disk's first sector. The device is
+// flushed three times, and once for each old boot sector.
 //
 // The cluster size, unless asked for, follows the specification's guidance (4 KiB up to
 // 256 MiB, 32 KiB up to 32 GiB, 128 KiB above); one FAT; the FAT starts at sector 24
@@ -37,6 +39,10 @@ namespace detail {
 // The recommended up-case table, compressed (7.2.5.1): its size, and its checksum as the
 // specification gives it.
 inline constexpr std::uint32_t format_upcase_bytes = 5836, format_upcase_checksum = 0xe619d30d;
+
+// The jump and the name with which a boot sector begins (3.1.1, 3.1.2).
+inline constexpr std::uint8_t boot_name[11] = {0xeb, 0x76, 0x90, 'E', 'X', 'F',
+                                               'A',  'T',  ' ',  ' ', ' '};
 
 // That table's 16-bit values one after the other: the capital of each unit, but for the four
 // stretches of units that have none, which are 0xFFFF and their length.
@@ -137,6 +143,8 @@ task<result<void>> flush(D& dev) {
 // their signature, and nothing else, so a torn write leaves the old volume or none. `one`: a
 // sector. A FAT volume has tables or data in sector 12: so that one goes second, when no FAT
 // volume is left to be damaged.
+// A first sector without a volume's jump, a partition table for one, stays: without its
+// signature nobody would know it, and format() writes over it next.
 // Mirrored in libraries/storage/fat/include/vtr/fat/format.hpp: change both.
 template <class D>
 task<result<void>> retire(D& dev, std::span<std::byte> one) {
@@ -144,6 +152,8 @@ task<result<void>> retire(D& dev, std::span<std::byte> one) {
     auto old = co_await dev.read_blocks(boot, 1, vtr::lease::borrow(one));
     // One that cannot be read is no boot sector either, and is written later.
     if (!old.status || (one[510] == std::byte{0} && one[511] == std::byte{0}))
+      continue;
+    if (boot == 0 && one[0] != std::byte{0xeb} && one[0] != std::byte{0xe9})
       continue;
     one[510] = one[511] = std::byte{0};
     if (auto r = co_await put(dev, boot, one); !r)
@@ -205,9 +215,14 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     co_return std::unexpected(error::invalid_argument);
   if (auto r = co_await detail::retire(dev, one); !r)
     co_return std::unexpected(r.error());
-  // The rest of the old boot sector: a torn write of the new one, which has the signature,
-  // must not mix with another file system's.
-  if (auto r = co_await detail::zero(dev, one, 0, 1, bps); !r)
+  // From now on the first sector says that an exFAT volume begins here and is not finished: it
+  // has the name, and else zeros, with which a torn write of the new one, which has the signature,
+  // may mix; with another file system's bytes it must not.
+  std::memset(s, 0, bps);
+  std::memcpy(s, detail::boot_name, sizeof detail::boot_name);
+  if (auto r = co_await detail::put(dev, 0, one); !r)
+    co_return std::unexpected(r.error());
+  if (auto r = co_await detail::flush(dev); !r)
     co_return std::unexpected(r.error());
   // The FAT: zeroed, then its first sectors with the media entries and the three chains.
   if (auto r = co_await detail::zero(dev, scratch, l.fat_offset, l.fat_length, bps); !r)
@@ -288,10 +303,7 @@ task<result<layout>> format(D& dev, std::span<std::byte> scratch, format_options
     for (std::uint32_t i = 0; i < 12; ++i) {
       std::memset(s, 0, bps);
       if (i == 0) {
-        s[0] = std::byte{0xeb};
-        s[1] = std::byte{0x76};
-        s[2] = std::byte{0x90};
-        std::memcpy(s + 3, "EXFAT   ", 8);
+        std::memcpy(s, detail::boot_name, sizeof detail::boot_name);
         store_le64(s + 72, l.volume_length);
         store_le32(s + 80, l.fat_offset);
         store_le32(s + 84, l.fat_length);

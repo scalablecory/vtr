@@ -228,6 +228,9 @@ And closed it. Mia
   line a number or its time, as here, and drop the second one when you read the file.
 - **A `read` that goes on in the middle of a file** throws `was_away` too, so that no file
   is put together from two cards. Read it again from its beginning.
+- **`remove` and `keep`** throw `was_away` when the card was away since the last call. The
+  name came from the card that was there, and on another one the picture of that name is
+  somebody else's. Look at the card again before you say it a second time.
 - **The `.ours` file is asked for again.** Somebody else's card in the same slot is not
   repaired, and says what is wrong with it.
 - **`co_await drive.close()`** before the card goes leaves it as a PC expects it, with
@@ -282,8 +285,9 @@ vtr::task<void> make_new(auto& drive) {
   was there. A card without one gets FAT up to 32 GB and exFAT above, as PCs expect.
 - **`erase_whole_disk`** erases **the whole card with all of its partitions.** A card that
   comes out of another computer can need it: `erase_and_format` refuses when only another
-  system's partitions are there, when more than one could be meant, and when the list of
-  them is damaged. Give it a button of its own.
+  system's partitions are there, when more than one could be meant, when the list of them
+  is damaged, and when the card may hold files though its beginning does not say where.
+  Give it a button of its own.
 - **On a card with one volume of each kind** the drive takes the one with the `.ours`
   file. When neither has it, or both do, it takes none. If all of your disks have a GPT,
   name the partition: `{.ours = log, .partition = u"orchard"}`.

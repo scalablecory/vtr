@@ -1876,7 +1876,17 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
             without it, and with one tied to ground), also from the user of `volume()`
             over an `sd::card`. Between two calls an exchange is no failure.
       - [x] `erase_and_format()` leaves other systems' partitions (`drive_guests_test`),
-            and `erase_whole_disk()` is for who means all of it.
+            and `erase_whole_disk()` is for who means all of it. A disk whose table is
+            damaged, or whose beginning nobody knows, is refused with `may_hold_files`.
+      - [x] `remove()` and `keep()` take no file of a card that was put in for the open
+            one (`any_drive_away_test`); a card that is exchanged in a USB reader keeps
+            its files also when the reader says only "reset" or its answer is lost
+            (`any_drive_reader_test`).
+      - [ ] Behind a blank first block, a disk with only another system's partition, or
+            with a volume that begins at an unusual place, is not seen and is erased.
+      - [ ] On a disk that tears a sector within itself, a cut in the first write of a
+            format can leave a first block that nobody knows: only `erase_whole_disk()`
+            takes that disk again.
       - [ ] With a card detect that is tied to ground, the first call after an exchange
             throws `was_away`, and one that needs no request answers for the old card.
       - [ ] No test compiles a device without either and sees it refused.

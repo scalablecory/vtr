@@ -9,6 +9,8 @@ unlicensed (decision 0001).
 - Fixed: `read()` past the valid data of a file whose damaged length needs more clusters
   than the volume has gives `corrupt`. It gave zeros to that length, up to 2^64 bytes, so
   a program that read to the end did not come back.
+- Changed: during `format` the first sector names an exFAT volume without its signature,
+  by which a format that was cut short is known. It takes a flush more.
 - New: `volume::free_bytes()`, the free space, counted.
 - New: `next(cursor, entry)`, into an object of the caller's.
 - `format` writes the up-case table that the specification recommends, as other systems

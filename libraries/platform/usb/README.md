@@ -201,7 +201,9 @@ buffers. What it keeps from one request to the next, and what ends it:
   canceled: ended by a recovery that succeeds (the next request does it first), `start()`
   or `detach()`.
 - The use of a medium: ended by sense data that says it is gone or another, and by a
-  failed command whose sense data cannot be read; begun by `find_medium()`.
+  failed command whose sense data cannot be read; begun by `find_medium()`. Where the unit
+  says that its medium can be taken out (`info().id.removable`, as most sticks do), also
+  by a reset that it reports, and by a command that broke off or ran over its limit.
 - Writes in the stick's cache: ended by a `flush()` that succeeds. When the stick may have
   lost them (it reports a reset, a power loss or a deferred error, its medium went, or
   `detach()` or `start()` was called), the next `flush()` or `fua` write fails with
@@ -492,7 +494,7 @@ register model, and on QEMU raspi3b the Pi compositions (`platforms/rpi-3b` thro
 usb-hub, `platforms/rpi-zero-2w`). Recovery runs in virtual time with a bound on the
 loop's turns, so a spin fails it; it is not tested on QEMU, whose DWC2 model asserts when
 usb-net is unplugged. Hot-plug on a hub runs there over xHCI
-(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (51 cases, the
+(`kernel_xhci_hotplug_virt_qemu`). Mass storage: `usb_mass_storage_test` (54 cases, the
 block contract and lost writes among them), `dwc2_storage_test` and `xhci_storage_test`
 over the register models, and QEMU's `usb-storage` over both controllers with FAT and
 exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames refused.
@@ -500,9 +502,9 @@ exFAT on it. `usb_refused_test`: the disk and every `run` with coroutine frames 
 `usb_root_watch_test`, `xhci_root_watch_test`, `dwc2_root_watch_test`: one contract for
 the root ports. `usb_sockets_test` (11 cases), `xhci_sockets_test`, `dwc2_sockets_test`:
 one for `sockets` and `stick`. `usb_keyboards_test` (9 cases): `keyboards`. The examples
-of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and `kernel_guides_note_qemu`
-(`platforms/aarch64-kernel`) type on the two for a Pi. The cases of each test, and which
-mutation spec is its, are in `tests/README.md`.
+of the usage guide run as tests; `kernel_guides_raspi3b_qemu` and
+`kernel_guides_note_qemu` (`platforms/aarch64-kernel`) type on the two for a Pi. The cases
+of each test, and which mutation spec is its, are in `tests/README.md`.
 
 ## Benchmarks
 

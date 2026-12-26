@@ -102,6 +102,32 @@ constexpr bool is_empty_mbr(std::span<const std::byte> s) noexcept {
 
 } // namespace detail
 
+// What the first block of a disk says to a program that is about to write over the whole disk.
+// Unlike identify(), it also says what a block was that has lost only the mark at its end, which
+// makes read_table() call the disk one without a table: `lost_table` when its four entries are
+// sound, and the volume (volume_in()) that begins there. A format that was cut short leaves such a
+// volume. `nothing_known`: only zeros, or only ones; `empty_table`: the mark, and no entry, though
+// a program may stand there; `table`: the mark and an entry, sound or not; `something_else`: all
+// else. `block` has at least 512 bytes, and gets the mark if it has none.
+constexpr contents first_block_says(std::span<std::byte> block,
+                                    std::uint64_t disk_blocks) noexcept {
+  const std::byte fill = block[0];
+  if ((fill == std::byte{0} || fill == std::byte{0xff}) &&
+      std::ranges::all_of(block, [fill](std::byte b) { return b == fill; }))
+    return contents::nothing_known;
+  const bool marked = block[510] == std::byte{0x55} && block[511] == std::byte{0xaa};
+  block[510] = std::byte{0x55};
+  block[511] = std::byte{0xaa};
+  const std::expected<mbr, error> found = parse_mbr(block, disk_blocks);
+  if (found && (!found->empty() || found->protective()))
+    return marked ? contents::table : contents::lost_table;
+  if (const auto volume = volume_in(block))
+    return *volume;
+  if (!marked)
+    return contents::something_else;
+  return found ? contents::empty_table : contents::table;
+}
+
 // See the top of this file. `scratch`: a lease whose capacity holds at least one block; more is
 // read at once when it holds more. It comes back through the reference, emptied. An error::io
 // when the disk failed a read, or has no blocks (it may not be open); error::too_short when

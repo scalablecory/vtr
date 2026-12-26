@@ -162,7 +162,10 @@ public:
   // the call goes on with the medium that is there, as on a closed drive: with this one, the same
   // or another. Throws was_away when that would hide a loss: a medium that goes away in the middle
   // of a call (what the call had to do may be on it, or not), after a use of volume(), and for a
-  // read() that is not at a file's beginning. Then the drive is closed.
+  // read() that is not at a file's beginning. And for a remove() and a keep(), also when the same
+  // medium is back: their name came from the one that was there, and on another the file of that
+  // name can be somebody else's. Then the drive is closed. On a closed drive a call takes the
+  // medium that it finds, whichever it is: nothing can be known of an exchange there.
   task<void> open(open_options how = {});
 
   // Unmounts the volume. When it throws, the drive is closed all the same, and what volume()'s
@@ -228,11 +231,17 @@ public:
   // **Erases** the volume that open() would take, and makes a new, empty one there. For a person
   // who has said that the card may be erased. When there is no such volume, it takes the only
   // partition whose type is one for files, whatever is in it, as another system's volume or what a
-  // cut has left; and the whole device when it is not divided at all. No other partition is
-  // written. It erases nothing when more than one could be meant (which_partition), when all
-  // partitions are for something else (other_partitions), or when the table of them is damaged or
-  // lost: then only erase_whole_disk() does. It leaves the options::ours file on the new volume,
-  // empty.
+  // cut has left. No other partition is written. It takes the whole device when that has a volume
+  // without a table, a table without a partition, or a first block that is blank, as a new card's.
+  // It leaves the options::ours file on the new volume, empty.
+  //
+  // It erases nothing when more than one partition could be meant (which_partition), when all are
+  // for something else (other_partitions), when the table of them is damaged or a part of it is
+  // gone (lost_table and the table's own errors), and when there is no table but something speaks
+  // for files (may_hold_files): a first block that it does not know, or a FAT, exFAT or NTFS volume
+  // at one of the places where first partitions begin. Then only erase_whole_disk() erases.
+  // **Not seen:** behind a first block that is blank, a partition of another system, as Linux's, or
+  // one that begins elsewhere.
   task<void> erase_and_format(typename System::format_options how = {});
 
   // **Erases the whole device**, all partitions and what is in them, and makes one volume of it.
@@ -395,8 +404,8 @@ private:
   // Each has a frame of its own only while it runs: together they are far larger than what the
   // calls keep during their work.
   //
-  // begin(): `goes_on` for a call that belongs to the ones before it, which is not to go on with
-  // another medium.
+  // begin(): `goes_on` for a call that belongs to the medium that was open, by the calls before it
+  // or by a name that may be of it: it is not to go on with another one.
   [[gnu::noinline]] task<cause> begin(call& now, bool read_only, bool goes_on = false);
   [[gnu::noinline]] task<cause> open_next();
   [[gnu::noinline]] task<cause> same_medium();
@@ -420,6 +429,7 @@ private:
   [[gnu::noinline]] task<cause> what_is_there();
   [[gnu::noinline]] task<cause> repair_volume();
   [[gnu::noinline]] task<cause> find_room();
+  [[gnu::noinline]] task<cause> is_free();
   [[gnu::noinline]] task<cause> format_volume(typename System::format_options how, bool whole);
 
   // files_impl.hpp

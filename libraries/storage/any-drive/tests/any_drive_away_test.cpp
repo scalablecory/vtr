@@ -238,6 +238,43 @@ TEST_CASE("a file that is read in parts is not put together from two cards") {
   }
 }
 
+TEST_CASE("remove() and keep() take no file of a card that was put in for the open one") {
+  constexpr std::string_view picture = "/IMG_0001.JPG";
+  for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire})
+    for (const bool exfat : {false, true})
+      for (int call = 0; call < 4; ++call) {
+        rig r(fresh(false), wire);
+        REQUIRE(r.run(r.on.open()).ok());
+        REQUIRE(r.run(r.on.append(picture, "ours")).ok());
+        contents theirs = fresh(exfat);
+        {
+          desk pc{theirs};
+          REQUIRE(pc.run(pc.on.append(picture, "THEIRS")).ok());
+        }
+        r.at_the_pc([&](desk& pc) { *pc.media = theirs; });
+        const auto made = call == 0   ? r.run(r.on.keep(picture, "new"))
+                          : call == 1 ? r.run(r.on.append("/log.txt", "one\n"))
+                          : call == 2 ? r.run(r.on.make_directory("/logs"))
+                                      : outcome<void>{};
+        const bool gone_on = call == 1 || call == 2;
+        if (call == 3) {
+          const auto removed = r.run(r.on.remove(picture));
+          CHECK(removed.was_away);
+        } else {
+          CHECK_EQ(made.ok(), gone_on);
+          CHECK_EQ(made.was_away, !gone_on);
+        }
+        CHECK_EQ(r.on.is_open(), gone_on);
+        CHECK_EQ(r.text(picture), "THEIRS");
+        if (!gone_on) {
+          CHECK(r.bytes() == theirs);
+          // The drive is closed now, and says nothing of the card that it finds.
+          CHECK(r.run(r.on.remove(picture)).value == true);
+          CHECK_EQ(r.text(picture), "(none)");
+        }
+      }
+}
+
 TEST_CASE("an open drive goes on with a card of the other kind that takes the place of its own") {
   for (const slot_kind wire : {slot_kind::no_wire, slot_kind::wire})
     for (const bool exfat : {false, true}) {
