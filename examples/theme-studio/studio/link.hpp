@@ -9,6 +9,9 @@
 //                        beyond sRGB, oklch-0.70165-0.22602-158.12
 //   second=COLOR         a second color, or
 //   harmony=NAME         one found from the first: analogous, triad, split (the usual), opposite
+//   third=found          a third color: the harmony's other one, or beside a second color the one
+//                        farthest from both; never with harmony=opposite, which has none
+//   third=COLOR          or one of its own
 //   contrast=high
 //   light.ROLE=COLOR     a given color, in one form; dark.ROLE; both.ROLE
 //   leave=ROLE.ROLE      a pair that is not checked
@@ -47,9 +50,14 @@ struct linked {
 bool take_part(linked& to, std::string_view part) noexcept;
 // Whether a pair names the chart's set, and there is none: no link and no snippet says that.
 [[nodiscard]] bool leaves_no_set(const design& what) noexcept;
+// Whether a third color is to be found where the harmony has none, and whether a color or a pair
+// names a role of the third while there is none: no link and no snippet says these either.
+[[nodiscard]] bool finds_no_third(const design& what) noexcept;
+[[nodiscard]] bool names_no_third(const design& what) noexcept;
 
 // Takes one part of a design back: "dark.accent", "leave=accent.danger", "second", "harmony",
-// "contrast", "series" or "pin", as a line of the snippet names it. False when it is not there.
+// "third", "contrast", "series" or "pin", as a line of the snippet names it. False when it is not
+// there.
 bool undo_part(design& in, std::string_view part) noexcept;
 
 [[nodiscard]] std::string_view name_of(theme::harmony which) noexcept;

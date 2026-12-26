@@ -26,7 +26,7 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
     (void)studio::undo_part(left, line.substr(0, line.find('\t')));
   }
   if (left.look.replacements.count != 0 || left.look.exemptions.count != 0 || left.charted != 0 ||
-      left.pinned)
+      left.pinned || left.look.has_second || left.look.third_from != vtr::theme::third_color::none)
     std::abort();
   return 0;
 }

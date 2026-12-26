@@ -147,6 +147,22 @@ Claude's reading:
     colors when it gets a bar of its own; "Paste" and "Copy", beside "Does not compile
     yet" and "Copied".
 
+  The owner (2026-12-26): "(this is a new ask) we have triad but it only shows a second
+  color -- we should add a third color so triad shows all options it finds." And of the
+  first look at it: "theme studio: i like it but it seems like the neighbor/triad/split
+  should all add a third color? only triad adds the third right now."
+  - [x] `vtr::theme` has a third color for a recipe that asks, `.third()` for the
+    harmony's other partner or `.third(color)`, with the roles that `second` has, told
+    apart from the others and checked (`theme_third_test`; decision 0239, item 30). A
+    theme that does not ask is as before, to the bit.
+  - [x] The studio's module: Neighbor, Triad and Split bring both of their colors, and a
+    visit without a link opens with three; a link, a snippet and a pasted snippet have the
+    third (`studio_core_test`, `studio_paste_test`, `studio_compiled_*_test`). Links from
+    before open with two colors. Claude's reading: a third color can be taken away, given
+    by hand, and moved, as the second can.
+  - [ ] The page shows it: the forms, the row of colors and the two dots of each harmony
+    (`examples/theme-studio/page/`).
+
   Claude's reading of the wish for oklch: the colors are written as derived, before any
   rounding to 8 bits, and the checks run on the values as written. Of the one before it:
   the theme library supports these colors, and not the page alone; Rec. 2100 includes

@@ -40,6 +40,12 @@ inline constexpr named_role named_roles[] = {
     {detail::second_active, "Second button, pressed", "the pressed second button"},
     {detail::second_tint, "Second note", "the second note"},
     {detail::second_text, "Text in the second color", "text in the second color"},
+    {detail::third, "Third button", "the third button"},
+    {detail::on_third, "Text on the third button", "the third button's text"},
+    {detail::third_hover, "Third button under the pointer", "the third button under the pointer"},
+    {detail::third_active, "Third button, pressed", "the pressed third button"},
+    {detail::third_tint, "Third note", "the third note"},
+    {detail::third_text, "Text in the third color", "text in the third color"},
     {detail::focus, "Keyboard ring", "the keyboard ring"},
     {detail::success, "Success", "success"},
     {detail::on_success, "Text on success", "text on success"},
@@ -63,7 +69,7 @@ inline constexpr named_role named_roles[] = {
 };
 
 // The role with a name as a style sheet writes it, of those above: the only roles that a link or
-// the page can name.
+// the page can name. Those of the third color are here too when the theme has none.
 [[nodiscard]] constexpr const named_role* find_role(std::string_view name) noexcept {
   for (const named_role& each : named_roles)
     if (each.who.name == name)

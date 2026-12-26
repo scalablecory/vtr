@@ -26,6 +26,9 @@ constexpr auto changed = theme::from(0x6d28d9)
                              .with(danger, 0xff5555)
                              .expect(0x7d9e8796);
 [[maybe_unused]] constexpr theme::checked<changed> changed_colors;
+// It has a third color where the recipe asks for one: another number than with two.
+constexpr auto three = theme::from(0xdc2626).partner(0x0ea5e9).third().expect(0x96cc2e08);
+[[maybe_unused]] constexpr theme::checked<three> three_colors;
 // Remarks are refused where there are any: this theme has one, in the dark.
 constexpr auto quiet = theme::from(0x6d28d9).no_remarks();
 [[maybe_unused]] constexpr theme::checked<quiet, theme::light> quiet_colors;

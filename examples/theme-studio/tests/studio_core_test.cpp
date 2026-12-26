@@ -115,6 +115,18 @@ TEST_CASE("a link that the studio did not write is refused whole") {
                                       "seed=6d28d9&pixel=no&pixel=no",
                                       "seed=6d28d9&hdr=p3",
                                       "seed=6d28d9&hdr=rec2020&hdr=rec2020",
+                                      "seed=6d28d9&third=",
+                                      "seed=6d28d9&third=none",
+                                      "seed=6d28d9&third=Found",
+                                      "seed=6d28d9&third=00c26",
+                                      "seed=6d28d9&third=found&third=found",
+                                      "seed=6d28d9&third=found&third=00c26e",
+                                      "seed=6d28d9&harmony=opposite&third=found",
+                                      "seed=6d28d9&third=found&harmony=opposite",
+                                      "seed=6d28d9&both.third=00c26e",
+                                      "seed=6d28d9&leave=accent.on-third",
+                                      "seed=6d28d9&leave=other-partner.accent",
+                                      "seed=6d28d9&third=found&dark.other-partner=00c26e",
                                       "seed=6d28d9&unknown=1",
                                       "seed=6d28d9&<b>=1"})
     if (read(link))
@@ -122,7 +134,7 @@ TEST_CASE("a link that the studio did not write is refused whole") {
 }
 
 TEST_CASE("a link has as many given colors as a recipe holds, and none more") {
-  std::string link = "seed=6d28d9";
+  std::string link = "seed=6d28d9&third=found";
   int given = 0;
   for (const char* form : {"both", "light", "dark"})
     for (const studio::named_role& each : studio::named_roles) {
@@ -210,8 +222,103 @@ TEST_CASE("a part of a design is taken back by the name that its line has") {
     CHECK(!studio::undo_part(what, part));
 }
 
-TEST_CASE("the first design has nothing to mend and nothing to look at") {
-  CHECK_EQ(notes_of({}).count, 0);
+TEST_CASE("the first design has three colors, nothing to mend and nothing to look at") {
+  const studio::design first = studio::opening();
+  CHECK_EQ(link_of(first), "seed=6d5dfc&third=found&made=1234abcd");
+  CHECK_EQ(notes_of(first).count, 0);
+}
+
+TEST_CASE("a link from before there were third colors opens with the two that it had") {
+  for (const std::string_view link :
+       {std::string_view("seed=6d28d9"), std::string_view("seed=6d28d9&harmony=triad"),
+        std::string_view("seed=6d28d9&second=0ea5e9"), full}) {
+    const studio::design what = design_of(link);
+    CHECK(!what.look.has_third());
+    CHECK_EQ(theme::derive(what.look, theme::light).count, 42);
+    CHECK(link_of(what).starts_with(link.substr(0, link.find("&made"))));
+  }
+  // The number that its writer had for its colors is still theirs.
+  CHECK_EQ(theme::fingerprint(design_of("seed=6d28d9").look), 0x7d9e8796u);
+}
+
+TEST_CASE("a harmony of two partners brings both, and the complement takes the other away") {
+  studio::design what = design_of("seed=6d28d9");
+  for (const auto which : {theme::harmony::analogous, theme::harmony::triad,
+                           theme::harmony::complement, theme::harmony::split_complement}) {
+    studio::set_harmony(what, which);
+    const bool two = which != theme::harmony::complement;
+    CHECK_EQ(what.look.has_third(), two);
+    CHECK_EQ(studio::can_find_third(what), two);
+    CHECK(read(link_of(what)).has_value());
+  }
+  // Taken away it stays away, until the harmony is chosen again, the same one or another.
+  CHECK(studio::drop_third(what));
+  CHECK(!studio::drop_third(what));
+  CHECK_EQ(link_of(what), "seed=6d28d9&made=1234abcd");
+  studio::set_harmony(what, theme::harmony::split_complement);
+  CHECK_EQ(link_of(what), "seed=6d28d9&third=found&made=1234abcd");
+  CHECK(studio::drop_third(what));
+  CHECK(studio::find_third(what));
+  CHECK_EQ(link_of(what), "seed=6d28d9&third=found&made=1234abcd");
+}
+
+TEST_CASE("a third color of a person's own stays, whatever harmony they choose") {
+  studio::design what = studio::opening();
+  studio::set_third(what, 0x00c26e);
+  for (const auto which : {theme::harmony::complement, theme::harmony::triad,
+                           theme::harmony::analogous, theme::harmony::complement}) {
+    studio::set_harmony(what, which);
+    CHECK_EQ(color_of(what, theme::light, other_partner).code, 0x00c26eu);
+  }
+  // Beside the complement there is none to find: this one stays.
+  CHECK(!studio::find_third(what));
+  CHECK_EQ(link_of(what), "seed=6d5dfc&harmony=opposite&third=00c26e&made=1234abcd");
+}
+
+TEST_CASE("what was given to the third color goes with it, and nothing can be given without it") {
+  studio::design what = design_of("seed=6d28d9&third=found&both.third=00c26e&dark.accent=8044f2"
+                                  "&light.on-third=000000&leave=third.accent&leave=accent.danger");
+  studio::set_harmony(what, theme::harmony::complement);
+  CHECK_EQ(link_of(what),
+           "seed=6d28d9&harmony=opposite&dark.accent=8044f2&leave=accent.danger&made=1234abcd");
+  CHECK(!studio::give(what, where::both, third, 0x00c26e));
+  CHECK(!studio::give(what, where::dark, third_text, 0x00c26e));
+  CHECK(read(link_of(what)).has_value());
+  studio::set_harmony(what, theme::harmony::triad);
+  CHECK(studio::give(what, where::both, third, 0x00c26e));
+  CHECK(studio::undo_part(what, "third"));
+  CHECK(!studio::undo_part(what, "third"));
+  CHECK_EQ(what.look.replacements.count, 1);
+}
+
+TEST_CASE("a second color that is made one's own leaves both colors where they were") {
+  for (const std::string_view link :
+       {"seed=6d28d9&third=found", "seed=1e88e5&harmony=triad&third=found",
+        "seed=0f766e&harmony=analogous&third=found", "seed=6d28d9",
+        "seed=oklch-0.70165-0.22602-158.12&third=found"}) {
+    studio::design what = design_of(link);
+    const auto before = theme::derive_wide(what.look);
+    studio::keep_second(what);
+    CHECK(what.look.has_second);
+    const auto after = theme::derive_wide(what.look);
+    for (const theme::mode shown : {theme::light, theme::dark}) {
+      REQUIRE(after[shown].srgb.count == before[shown].srgb.count);
+      REQUIRE(after[shown].widest == before[shown].widest);
+      // On the screens that show all of it. A narrower one had a partner of a color that it can
+      // show, and has the nearest to the wide one now. A color that sRGB has is rounded to its hex.
+      const auto same = [&](const auto& now, const auto& then) {
+        CHECK(theme::difference(*now.find(second), *then.find(second)) < 0.002);
+        if (what.look.has_third())
+          CHECK(theme::difference(*now.find(other_partner), *then.find(other_partner)) < 0.002);
+      };
+      if (after[shown].widest == theme::gamut::srgb)
+        same(after[shown].srgb, before[shown].srgb);
+      else if (after[shown].widest == theme::gamut::p3)
+        same(after[shown].p3, before[shown].p3);
+      else
+        same(after[shown].rec2020, before[shown].rec2020);
+    }
+  }
 }
 
 TEST_CASE("the faults come first, and each has a way out that ends it and brings no other") {
@@ -413,4 +520,17 @@ TEST_CASE("notes speak in a person's words") {
     CHECK(!studio::brief(each).empty());
   CHECK_EQ(studio::brief(*studio::find_role("accent-hover")), "Under the pointer");
   CHECK_EQ(studio::brief(*studio::find_role("on-danger")), "Its text");
+  // Of a third color: the pair by their words, and a given one that had to move.
+  const auto near = notes_of(design_of("seed=6d28d9&third=6d30d9"));
+  REQUIRE(near.count != 0);
+  CHECK_EQ(studio::say(near.items[0]).view(),
+           "The third button and the main button have nearly the same color.");
+  bool moved = false;
+  for (const studio::note& each : notes_of(design_of("seed=6d28d9&third=f4f4ff")))
+    if (each.found.first == third && each.matters == studio::weight::worth_knowing) {
+      CHECK_EQ(studio::say(each).view(),
+               "The third button is a shade of your color, which would get lost here.");
+      moved = true;
+    }
+  CHECK(moved);
 }

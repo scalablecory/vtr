@@ -1,5 +1,7 @@
 #include "design.hpp"
 
+#include <vtr/theme/derive.hpp>
+
 namespace studio {
 
 namespace {
@@ -36,7 +38,63 @@ theme::recipe design::built(int shown) const noexcept {
                       .readable_on(surface, theme::for_marks));
 }
 
+design opening() noexcept {
+  design out;
+  set_harmony(out, out.look.turn);
+  return out;
+}
+
+bool is_of_third(const theme::role& who) noexcept {
+  using namespace theme::roles;
+  for (const theme::role& each :
+       {other_partner, third, on_third, third_hover, third_active, third_tint, third_text})
+    if (who == each)
+      return true;
+  return false;
+}
+
+bool can_find_third(const design& in) noexcept {
+  return in.look.has_second || theme::has_other_partner(in.look.turn);
+}
+
+bool drop_third(design& in) noexcept {
+  theme::recipe& look = in.look;
+  const bool had = look.third_from != theme::third_color::none;
+  look.third_from = theme::third_color::none;
+  keep_only(look.replacements, [](const replacement& each) { return !is_of_third(each.who); });
+  keep_only(look.exemptions, [](const exemption& each) {
+    return !is_of_third(each.first) && !is_of_third(each.second);
+  });
+  return had;
+}
+
+bool find_third(design& in) noexcept {
+  if (!can_find_third(in))
+    return false;
+  in.look = in.look.third();
+  return true;
+}
+
+void set_third(design& in, const theme::given_color& color) noexcept {
+  in.look = in.look.third(color);
+}
+
+void set_harmony(design& in, theme::harmony which) noexcept {
+  in.look = in.look.partner(which);
+  if (in.look.third_from != theme::third_color::given && !find_third(in))
+    (void)drop_third(in);
+}
+
+void keep_second(design& in) noexcept {
+  if (in.look.third_from == theme::third_color::found)
+    if (const auto other = theme::widest_other_partner_of(in.look))
+      set_third(in, *other);
+  in.look = in.look.partner(theme::widest_partner_of(in.look));
+}
+
 bool give(design& to, where in, const theme::role& who, const theme::given_color& color) noexcept {
+  if (is_of_third(who) && !to.look.has_third())
+    return false;
   auto& list = to.look.replacements;
   const replacement made{who, color, {in != where::dark, in != where::light}};
   const auto is_same_line = [&](const replacement& each) {

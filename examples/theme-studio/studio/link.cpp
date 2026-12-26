@@ -54,11 +54,13 @@ struct pair {
 theme::role role_named(std::string_view name) noexcept {
   if (name == series.name)
     return series;
-  const named_role* const known = find_role(name);
-  return known != nullptr                     ? known->who
-         : name == theme::roles::brand.name   ? theme::roles::brand
-         : name == theme::roles::partner.name ? theme::roles::partner
-                                              : theme::role{};
+  if (const named_role* const known = find_role(name))
+    return known->who;
+  using namespace theme::roles;
+  for (const theme::role& start : {brand, partner, other_partner})
+    if (name == start.name)
+      return start;
+  return {};
 }
 std::optional<pair> read_pair(std::string_view text) noexcept {
   const theme::role first = role_named(cut(text, '.')), second = role_named(text);
@@ -86,6 +88,15 @@ bool take_part(linked& to, std::string_view part) noexcept {
       if (value == harmonies[i])
         look.turn = static_cast<theme::harmony>(i);
     return look.turn != usual_harmony;
+  }
+  if (key == "third") { // what goes with it is known at the end: the parts have no order
+    if (look.third_from != theme::third_color::none)
+      return false;
+    if (const auto color = from_address(value))
+      look = look.third(*color);
+    else if (value == "found")
+      look = look.third();
+    return look.third_from != theme::third_color::none;
   }
   if (key == "contrast") {
     const bool fits = value == "high" && look.wanted != theme::level::high;
@@ -154,6 +165,22 @@ bool leaves_no_set(const design& what) noexcept {
   return false;
 }
 
+bool finds_no_third(const design& what) noexcept {
+  return what.look.third_from == theme::third_color::found && !what.look.has_third();
+}
+
+bool names_no_third(const design& what) noexcept {
+  if (what.look.has_third())
+    return false;
+  for (const theme::replacement& each : what.look.replacements)
+    if (is_of_third(each.who))
+      return true;
+  for (const theme::exemption& each : what.look.exemptions)
+    if (is_of_third(each.first) || is_of_third(each.second))
+      return true;
+  return false;
+}
+
 std::string_view name_of(theme::harmony which) noexcept {
   return harmonies[static_cast<std::size_t>(which)];
 }
@@ -167,6 +194,10 @@ link_text write_link(const design& what, std::uint32_t made) noexcept {
   } else if (look.turn != usual_harmony) {
     out.add("&harmony=").add(name_of(look.turn));
   }
+  if (look.third_from == theme::third_color::found)
+    out.add("&third=found");
+  else if (look.third_from == theme::third_color::given)
+    out.add("&third=").add(as_address(look.third_seed));
   if (look.wanted == theme::level::high)
     out.add("&contrast=high");
   for (const theme::replacement& each : look.replacements) {
@@ -203,7 +234,7 @@ std::optional<linked> read_link(std::string_view text) noexcept {
   while (!text.empty())
     if (!take_part(*out, cut(text, '&')))
       return std::nullopt;
-  if (leaves_no_set(out->what))
+  if (leaves_no_set(out->what) || finds_no_third(out->what) || names_no_third(out->what))
     return std::nullopt;
   return out;
 }
@@ -215,6 +246,8 @@ bool undo_part(design& in, std::string_view part) noexcept {
     look = look.partner(usual_harmony);
     return before.look.has_second || before.look.turn != usual_harmony;
   }
+  if (part == "third")
+    return drop_third(in);
   if (part == "contrast") {
     look.wanted = theme::level::standard;
     return before.look.wanted != look.wanted;

@@ -24,6 +24,8 @@ vtr_example(NAME theme_picture SOURCES examples/theme_picture.cpp DEPS theme
   OUTPUT examples/theme_picture.svg)
 vtr_example(NAME theme_brand SOURCES examples/theme_brand.cpp DEPS theme
   OUTPUT examples/theme_brand.out)
+vtr_example(NAME theme_calendar SOURCES examples/theme_calendar.cpp DEPS theme
+  OUTPUT examples/theme_calendar.svg)
 vtr_example(NAME theme_lanes SOURCES examples/theme_lanes.cpp DEPS theme
   OUTPUT examples/theme_lanes.svg)
 vtr_example(NAME theme_picker SOURCES examples/theme_picker.cpp DEPS theme

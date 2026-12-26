@@ -322,10 +322,17 @@ TEST_CASE("what a third color must hold is checked of an override") {
     CHECK(found.what == kind::unseen);
     CHECK(found.first == who);
   }
-  // An override is used as it is given, and the rules that read it follow.
-  const auto own = theme::derive(base.with(third, 0x0ea5e9), light);
-  CHECK_EQ(color(own, third).code, 0x0ea5e9u);
-  CHECK(off(hue(color(own, third_text)), hue(0x0ea5e9)) < 4);
+  // Text that its own tint carries is lost on the page.
+  const auto dark_tint = base.with(third_tint, 0x202020).with(third_text, 0xf0f0f0);
+  const auto lost = theme::check(dark_tint, theme::derive(dark_tint, light));
+  CHECK(count(lost, kind::contrast, third_text) > 0);
+  // An override is used as it is given, also where a found color would have moved, and the rules
+  // that read it follow.
+  for (const std::uint32_t value : {0x0ea5e9u, 0x6d28d9u}) {
+    const auto own = theme::derive(base.with(third, value), light);
+    CHECK_EQ(color(own, third).code, value);
+    CHECK(off(hue(color(own, third_text)), hue(value)) < 4);
+  }
 }
 
 TEST_CASE("a button in the third color that looks the same when pressed is a remark") {
@@ -378,7 +385,7 @@ TEST_CASE("the compiler derives a third color as the running program does") {
 }
 
 TEST_CASE("each screen has a third color of its own, in one hue and told apart") {
-  int themes_beyond_srgb = 0, themes_beyond_p3 = 0;
+  int themes_beyond_srgb = 0, themes_beyond_p3 = 0, stronger = 0;
   for (int turn = 0; turn < 360; turn += 24)
     for (const auto& seed : {theme::p3(theme::turned(0x00c26e, turn).code),
                              theme::rec2020(theme::turned(0xe01010, turn).code)})
@@ -396,6 +403,7 @@ TEST_CASE("each screen has a third color of its own, in one hue and told apart")
           const theme::tone wide = theme::tone_of(color(now.p3, other_partner));
           CHECK(off(narrow[2], wide[2]) < 1);
           CHECK(wide[1] > narrow[1] - 0.002);
+          stronger += wide[1] > narrow[1] + 0.01;
           const auto alone = theme::widest_other_partner_of(asked);
           REQUIRE(alone.has_value());
           if (now.widest == gamut::p3) {
@@ -410,6 +418,7 @@ TEST_CASE("each screen has a third color of its own, in one hue and told apart")
       }
   CHECK(themes_beyond_srgb > 100);
   CHECK(themes_beyond_p3 > 20);
+  CHECK(stronger > 50);
 }
 
 TEST_CASE("the compiler checks a wide theme with a third color, given beyond sRGB or found") {

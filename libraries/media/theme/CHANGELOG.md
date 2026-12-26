@@ -14,6 +14,17 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   along, and a status color the other three. What the library itself chose is a remark at
   most, but for a set with two members of one color, which is refused; `no_remarks` makes
   the remarks errors. `carries` says which text lies on a color of the program's own.
+- A third color, for a recipe that asks: `.third()` takes the other partner of the
+  harmony, `.third(color)` one of the program's own. The theme then has `third`,
+  `on_third`, `third_hover`, `third_active`, `third_tint` and `third_text`, checked like
+  those of `second`, and `other_partner`, the color that they start from. A found one
+  keeps clear of `accent`, `second` and `danger` for every vision; a remark says it of a
+  given one. `other_partner_of` and `widest_other_partner_of` give it alone,
+  `has_other_partner` and `degrees_of_other` say what a harmony has. A complement has
+  none, which is a finding of the new kind `no_third`. A theme that does not ask is as
+  before, to the bit, and so is its fingerprint. `third` and the other names are new in
+  `theme::roles`: with `using namespace theme::roles`, a variable of that name now shadows
+  one.
 - **Other colors:** `distinct` with several colors to keep clear of and no `stagger` given
   now looks among lightnesses farther apart first, so that a color-blind reader can tell
   up to six chart colors from four statuses. Such a set has other colors than before, and
