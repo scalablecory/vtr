@@ -139,6 +139,20 @@ Link `vtr::linklocal` and `vtr::netstack`, and for the TAP device `vtr::uring` a
 
 ## When a neighbor takes the address
 
+The hook is where the machine hears of it. It must call `lost()`, and may do more, like
+telling of it:
+
+<!-- example: examples/linklocal_neighbors.cpp#lost -->
+```cpp
+w.machine.set_address_lost_hook(
+    [](void* self) noexcept {
+      auto* m = static_cast<machine*>(self);
+      std::printf("%6.1f s: the address is lost\n", m->shop.seconds());
+      m->own_address.lost();
+    },
+    this);
+```
+
 [`linklocal_neighbors.cpp`](examples/linklocal_neighbors.cpp) puts one of three neighbors
 on a cable that exists only in the program, where an hour takes no time:
 

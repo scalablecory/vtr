@@ -28,6 +28,7 @@ struct machine {
   explicit machine(workshop& w)
       : shop(w), host(w),
         own_address(w.loop, host, {.seed = vtr::random::key{1, 2}, .mac = w.machine.mac()}) {
+    // guide: lost
     w.machine.set_address_lost_hook(
         [](void* self) noexcept {
           auto* m = static_cast<machine*>(self);
@@ -35,6 +36,7 @@ struct machine {
           m->own_address.lost();
         },
         this);
+    // guide: end
   }
   machine(const machine&) = delete;
   machine& operator=(const machine&) = delete;
