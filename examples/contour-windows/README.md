@@ -4,9 +4,9 @@
 Windows 11, for what programs play there (decision 0254), turns its knobs, and takes it
 away again. The effect itself is `contour_effect.dll`, which `contour.exe` carries inside.
 
-**It has run in a virtual machine only**, where its installation, its removal and turning
-it were tried with a gentler sound than it has here (`tools/winvm/README.md`). It has not
-run on a real computer, and nobody has listened to it. Its tests run in the engine of
+**It has run in a virtual machine only**, where its installation, its removal, turning it
+and the levels of its sound were tried (`tools/winvm/README.md`). It has not run on a real
+computer, and nobody has listened to it. Its tests run in the engine of
 [`audio-effect-windows`](../../hal/windows/audio-effect-windows/README.md).
 
 | knob | from | to | at first |
@@ -67,8 +67,9 @@ bass gets softer for it, so turn up the volume.
    | `contour off` | the sound as it was, to compare; `contour on` brings Contour back |
 
 5. **Remove it.** Type `contour remove`, or choose Contour under "Installed apps" in
-   Windows' settings. Everything of it goes. The program itself goes when the computer
-   starts next.
+   Windows' settings. Everything of it goes, and what you set too: installed again, it
+   begins with bass 0.6. The program itself goes when the computer starts next. Remove it
+   while your loudspeakers are connected, or Windows may keep what you set.
 
 What is different while it is there:
 

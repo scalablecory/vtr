@@ -191,9 +191,11 @@ The order is the close-out's ("Limitations and recommended order of further work
           `contour-windows`.
     - [ ] The web page's text, knobs and charts (`examples/contour-wav/page/`,
           `examples/website/`) still call what is gone.
-    - [ ] `contour-windows` has not run in the virtual machine with these knobs:
-          `tools/winvm/installer.py` expects 8.6 dB less of the voices, which only its
-          unit tests have seen.
+    - [x] `contour-windows` with these knobs in the virtual machine: installed, turned,
+          upgraded and removed, with the levels of its curves (decisions 0254 and 0260,
+          "Evidence"). A removal forgets the settings now.
+          - [ ] The hour of sound was not repeated with these knobs, and a removal while
+                the output is unplugged was not looked at for settings that stay.
     - [ ] The owner has not heard the library's own yellow, orange and red. If they still
           miss the texture, that is the item above on nonlinear texture.
     - [ ] The phase and a gain that follows the level were never measured on the unit; the
