@@ -2762,6 +2762,12 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
+  kvm-x86_64: 64) keeps only the tests of its own directory (`tests_of`), and an image's
+  test is registered in the root `CMakeLists.txt`: `web_match_qemu` is "no test on
+  kvm-x86_64", and the run ends with 0 in 2 seconds. It keeps those that begin with the
+  component's name, and says that a run without any test is no pass. (The PC's lead, the
+  router's merge, 2026-12-25.)
 - [ ] **N85.** `winvm.py run` says its parts with their minutes before it begins and does
   the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
   (From the self-review of Contour's installer, 2026-12-25.)
