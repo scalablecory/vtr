@@ -1,6 +1,8 @@
 // The words and sentences of `contour`; contract in contour_command.hpp.
 #include "contour_command.hpp"
 
+#include "contour_install.hpp"
+
 #include <algorithm>
 #include <charconv>
 #include <cstdio>
@@ -14,7 +16,10 @@ using std::string;
 using std::string_view;
 
 constexpr string_view help =
-    "contour: more bass and treble for everything that an output of Windows plays\n"
+    "contour: more bass and treble for what programs play through an output of Windows\n"
+    "\n"
+    "  contour install        adds it to an output; it tells what that does, and asks\n"
+    "  contour remove         takes all of it away again\n"
     "\n"
     "  contour status         what is set, on every output\n"
     "  contour on             or off\n"
@@ -23,11 +28,13 @@ constexpr string_view help =
     "  contour treble 4       decibels, from 0 to 6.4\n"
     "  contour hold on        hold back loud bass, or off\n"
     "\n"
-    "  --output NAME          another output than the default one: a part of its name will do\n"
+    "  --output NAME          for \"install\", another output than the default one: a part of\n"
+    "                         its name will do\n"
+    "  --yes                  for \"install\" and \"remove\", does not ask\n"
     "\n"
-    "It cannot install Contour yet. Until Contour is installed, there is nothing to set.\n";
+    "Contour is on one output at a time. Until it is installed, there is nothing to set.\n";
 
-enum class what { help, status, bass, treble, hold, strength, on, off };
+enum class what { help, status, bass, treble, hold, strength, on, off, install, remove };
 struct verb {
   string_view name;
   what does;
@@ -48,6 +55,8 @@ constexpr verb verbs[]{
     {"bass", what::bass, verb::number, least_of("bass"), most_of("bass")},
     {"treble", what::treble, verb::number, least_of("treble"), most_of("treble")},
     {"hold", what::hold, verb::onoff},
+    {"install", what::install},
+    {"remove", what::remove},
     {"help", what::help},
     {"--help", what::help},
     {"/?", what::help},
@@ -57,6 +66,9 @@ struct request {
   what does = what::help;
   double number = 0; // or 0 and 1, for off and on
   std::optional<string_view> output;
+  // Windows' own name of the output, which this program gives to itself (contour_install.cpp).
+  std::optional<string_view> output_id;
+  bool yes = false;
 };
 
 string text(double number) {
@@ -91,10 +103,15 @@ std::optional<answer> read_value(const verb& of, string_view word, request& to) 
 std::optional<answer> read(std::span<const string_view> words, request& to) {
   const verb* found = nullptr;
   for (std::size_t i = 0; i < words.size(); ++i) {
-    if (words[i] == "--output") {
-      if (to.output || i + 1 == words.size() || words[i + 1].empty())
+    if (words[i] == "--output" || words[i] == "--output-id") {
+      auto& which = words[i] == "--output" ? to.output : to.output_id;
+      if (to.output || to.output_id || i + 1 == words.size() || words[i + 1].empty())
         return unclear("--output wants one name behind it.");
-      to.output = words[++i];
+      which = words[++i];
+      continue;
+    }
+    if (words[i] == "--yes") {
+      to.yes = true;
       continue;
     }
     if (found != nullptr)
@@ -111,8 +128,12 @@ std::optional<answer> read(std::span<const string_view> words, request& to) {
     if (auto wrong = read_value(*found, words[++i], to))
       return wrong;
   }
-  if (found == nullptr && to.output)
+  if (found == nullptr && (to.output || to.output_id))
     return unclear("What is to be done with that output?");
+  if (to.yes && to.does != what::install && to.does != what::remove)
+    return unclear("--yes is for \"install\" and \"remove\".");
+  if (to.does == what::remove && (to.output || to.output_id))
+    return unclear("\"remove\" takes Contour away from wherever it is, without --output.");
   return std::nullopt;
 }
 
@@ -164,6 +185,8 @@ answer status_of(const fx::output& of, computer& on) {
            text(strength) + "\n";
     say += "  bass " + text(now.bass) + " dB, treble " + text(now.treble) + " dB, loud bass " +
            (now.hold ? "is held back" : "is not held back") + "\n";
+    if (!settings.has_played())
+      say += "  no sound has gone through it since Windows started\n";
     // Asked of the effect itself, so that no limit is written down twice.
     if (of.format.rate != 0) {
       const fx::running<contour_effect> trial(of.format.form());
@@ -172,8 +195,23 @@ answer status_of(const fx::output& of, computer& on) {
     }
     return {0, say};
   } catch (const vtr::failure& e) {
+    if (e.is(fx::settings_error::elsewhere))
+      return {0, say + "  as Windows makes it, without Contour\n"};
     return {1, say + "  " + e.what() + "\n"};
   }
+}
+
+// The outputs with the one first that has Contour, for whoever names none.
+void put_ours_first(std::vector<fx::output>& all, computer& on) {
+  for (auto at = all.begin(); at != all.end(); ++at)
+    try {
+      (void)on.open(*at);
+      std::rotate(all.begin(), at, at + 1);
+      return;
+    } catch (const vtr::failure& e) {
+      if (!e.is(fx::settings_error::elsewhere))
+        return; // it says why when it is asked for
+    }
 }
 
 void change(const request& to, fx::settings<contour_effect>& settings) {
@@ -196,10 +234,16 @@ void change(const request& to, fx::settings<contour_effect>& settings) {
     break;
   case what::help:
   case what::status:
+  case what::install:
+  case what::remove:
     return;
   }
   settings.save(now);
 }
+
+constexpr const char* not_here =
+    "Contour is installed, but it cannot play now: its output is not connected, or the\n"
+    "installation was cut off. \"contour remove\" takes it away in either case.\n";
 } // namespace
 
 answer run(std::span<const string_view> words, computer& on) {
@@ -208,23 +252,41 @@ answer run(std::span<const string_view> words, computer& on) {
     return *wrong;
   if (asked.does == what::help)
     return {0, string(help)};
+  if (asked.does == what::remove)
+    return remove(!asked.yes, on);
   try {
     std::vector<fx::output> all = on.outputs();
     const bool installed = on.installed();
+    // Windows knows no effect of a sound card that is not connected.
+    const bool away = !installed && on.is_there();
     if (all.empty())
       return {1, string("Nothing is connected that could play now.\n") +
-                     (installed ? "" : "Contour is not installed on this computer.\n")};
+                     (installed ? ""
+                      : away    ? not_here
+                                : "Contour is not installed on this computer.\n")};
     if (asked.output) {
       fx::output one;
       if (auto wrong = choose(all, *asked.output, one))
         return *wrong;
       all = {one};
+    } else if (asked.output_id) {
+      const auto same = std::ranges::find(all, *asked.output_id, &fx::output::id);
+      if (same == all.end())
+        return {1, "Nothing was changed: this output is no longer there.\n"};
+      all = {fx::output(*same)};
+    }
+    if (asked.does == what::install) {
+      if (!asked.output && !asked.output_id && !all.front().is_default)
+        return {1, "Windows has no default output now. Name one with --output.\n"};
+      return install(all.front(), !asked.yes, on);
     }
     if (!installed) {
       if (asked.does != what::status)
-        return {1, "Contour is not installed on this computer, so nothing was changed.\n"};
-      string say = "Contour is not installed on this computer. The sound of these outputs is as "
-                   "Windows makes it:\n";
+        return {1, away ? string("Nothing was changed. ") + not_here
+                        : "Contour is not installed on this computer, so nothing was changed. "
+                          "\"contour install\" does it.\n"};
+      string say = away ? not_here : "Contour is not installed on this computer. ";
+      say += "The sound of these outputs is as Windows makes it:\n";
       for (const auto& each : all)
         say += "  " + name_of(each) + "\n";
       return {0, say};
@@ -238,8 +300,8 @@ answer run(std::span<const string_view> words, computer& on) {
       }
       return whole;
     }
-    if (!asked.output && !all.front().is_default)
-      return {1, "Windows has no default output now. Name one with --output.\n"};
+    if (!asked.output)
+      put_ours_first(all, on);
     {
       auto settings = on.open(all.front());
       change(asked, settings);

@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **Contour has an installer for Windows 11** (decision 0254, items 17 to 19, still
+  proposed): `contour install` and `contour remove`, tried in a virtual machine
+  (`tools/winvm/`) and on no real computer. ccache does not see what `#embed` takes in: a
+  program that embeds a built file is compiled without it (`vtr_carries_effect`).
 - **The error page is new** (the owner, 2026-12-25, in several rounds; phase 12q has the
   words): the failure's message, type, place and source line first, its cause inside it,
   then the calls in words. Two switches the owner asked for: `web::error_page{.shown,

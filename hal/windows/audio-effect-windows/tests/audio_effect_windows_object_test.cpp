@@ -711,6 +711,30 @@ TEST_CASE("object: a store that cannot be read leaves the settings as they are")
   CHECK(apart(settled(f, in), settled({.louder = -3}, 1, in)) < 1e-4F);
 }
 
+TEST_CASE("object: it leaves a mark when sound begins to go through it, and only then") {
+  const auto now = [] {
+    FILETIME time{};
+    GetSystemTimeAsFileTime(&time);
+    return std::uint64_t{time.dwHighDateTime} << 32 | time.dwLowDateTime;
+  };
+  fixture f;
+  const auto mark = [&f] { return fx::windows::read_mark(f.device.store, id); };
+  REQUIRE(f.initialize() == S_OK);
+  CHECK_EQ(mark(), 0u);
+  REQUIRE(f.lock(48000, 16) == S_OK); // which it passes unchanged
+  CHECK_EQ(mark(), 0u);
+  REQUIRE(f.unlock() == S_OK);
+  const std::uint64_t before = now();
+  REQUIRE(f.lock() == S_OK);
+  CHECK(mark() >= before);
+  CHECK(mark() <= now());
+  CHECK(f.device.store.value({id, fx::windows::on_key}).vt == VT_EMPTY); // no setting
+  REQUIRE(f.unlock() == S_OK);
+  f.device.store.read_only = true;
+  CHECK(f.lock() == S_OK); // it plays without one
+  CHECK(f.logged("it cannot leave its mark"));
+}
+
 TEST_CASE("object: Windows' switch goes to the store, and on again is as strong as before") {
   fixture f;
   f.device.store.changed = [&](const PROPERTYKEY&) { f.tell(); };
