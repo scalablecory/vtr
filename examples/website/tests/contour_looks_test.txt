@@ -1,6 +1,15 @@
-the tops in the first lines: those of the picture: true
+the tops over the pictures: those of the picture: true
 what hold does, in words: as in the picture: true
 at first:
+  in light: enough looked at: true, too faint: none
+  in dark: enough looked at: true, too faint: none
+  1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  960 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  700 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  480 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  390 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+  320 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
+off:
   in light: enough looked at: true, too faint: none
   in dark: enough looked at: true, too faint: none
   1280 wide: no wider than the window: true, beyond it: none, words cut off: none, on each other: none
@@ -39,19 +48,20 @@ refused:
 the way to the others: here is: Contour, broken: none
 what a screen reader gets:
   heading "Contour: turn up the bass, and the boost moves deeper"
-  image "Contour at all settings of the bass knob. From 0 to +5.5 dB its peak slides from 114 Hz to 43 Hz. Now it is at 49 Hz."
-  image "An ordinary boost at all settings. Its peak stands at 60 Hz."
-  slider "Turn the bass" = +5.0 dB at 60 Hz
-  status ""
-  button "Choose another file"
+  group "Player"
   button "Play"
-  checkbox "With Contour"
-  checkbox "An ordinary boost instead"
   slider "Place in the song" = 0:00 of 0:01
   status ""
   slider "Volume" = 100 %
+  button "Play the demo song"
+  button "or use another WAV file"
+  group "What you hear"
+  radio "Off the song as it is"
+  radio "Simple boost more bass and treble, as on any equalizer"
+  radio "Contour the same, but deeper as you turn it up"
   heading "How much louder each pitch gets"
-  image "How much louder each pitch gets: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz"
+  image "How much louder each pitch gets with the simple boost: +5.0 dB at 60 Hz, 0.0 dB at 1,000 Hz, +4.0 dB at 16,000 Hz"
+  group ""
   status ""
   slider "Bass" = +5.0 dB at 60 Hz
   status ""
@@ -60,11 +70,15 @@ what a screen reader gets:
   slider "Strength" = 100 %
   checkbox "Hold the bass back where it is loud"
   button "Back to the first setting"
-  button "Save the song with Contour"
+  button "Save it with the simple boost"
   heading "What makes it more than a boost"
+  image "Contour at all settings of the bass knob. From 0 to +5.5 dB its peak slides from 114 Hz to 43 Hz. Now it is at 49 Hz."
+  image "A simple boost at all settings. Its peak stands at 60 Hz."
+  slider "Turn the bass" = +5.0 dB at 60 Hz
+  status ""
   heading "The bass can hold itself back"
-  image "How much the bass at 60 Hz is raised. Not held back: +5.0 dB, however loud it is, as by an ordinary boost. Held back: +5.0 dB while it is soft, less from about −31 dB on, and −1.0 dB where it is loud."
+  image "How much the bass at 60 Hz is raised. Not held back: +5.0 dB, however loud it is, as by a simple boost. Held back: +5.0 dB while it is soft, less from about −31 dB on, and −1.0 dB where it is loud."
   heading "Where it comes from"
   heading "The file that you save"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Contour | Libraries | Boards | Source on GitHub | turn | file | play | with | plain | Place in the song | volume | The same in numbers | bass | treble | strength | hold | reset | save | Its application | vtr's Contour library | contour_wav
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Contour | Libraries | Boards | Source on GitHub | play | Place in the song | volume | demo | file | boost | The same in numbers | bass | treble | strength | hold | reset | save | turn | Its application | vtr's Contour library | contour_wav
 without a ring that is seen: none

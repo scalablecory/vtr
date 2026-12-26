@@ -247,10 +247,27 @@ Claude's reading:
     Its looks are tested, and a fresh reader has read it.
   - [ ] Heard in headless Edge alone: no Firefox, no Safari, no telephone, and no person
     has listened to it.
-  - [ ] Found by the fresh reader: a visitor without a WAV file has nothing to play. A
-    short made-up song in the page would let them compare.
-  - [ ] Also the reader's: the ordinary boost's picture is narrower than Contour's, which
-    makes its hump look steeper than it is.
+  - [x] A demo song, and one switch (the owner, 2026-12-25): "find me a really good public
+    domain or appropriately creative commons song, modern trance or dubstep, that will
+    showcase Contour. I'd like the Contour page to be able to upload a WAV or to use this
+    default song, so there's no friction to try it out. most people don't have WAVs
+    available and wouldn't be bothered the steps to get one. i'd also like the contour
+    page to allow the user to flip between "off", "simple EQ type frequency boost" and
+    "contour"." The page has both: one press plays the song, the switch has three
+    positions whose middle is equally loud, and the chart, its table and the saved file
+    follow it. The owner on the songs: "i think i prefer Represent the Game and Coven of
+    Witches. i can't tell much difference from simple boost and contour -- it is very
+    subtle." Both are in: the button plays the first, and a second one changes to the
+    other. A minute of each, AAC at 192 kb/s, 1.4 MB, fetched when it is asked for.
+  - [ ] The words and pictures that compare Contour with the simple boost wait for the
+    library's range, which may grow: the owner compares versions by ear. Measured with the
+    page's player and both songs, bass at +5 dB: Contour gives 25 to 45 Hz 1.6 and 1.0 dB
+    more than the simple boost.
+  - [ ] With `hold`, the same songs' 45 to 80 Hz are 0.2 dB below the original at +5 dB on
+    the bass knob, and 2.3 and 2.5 below it at +3: they are so loud that the whole boost
+    is held back, and more. It is off by default.
+  - [ ] Found by the fresh reader: the simple boost's picture is narrower than Contour's,
+    which makes its hump look steeper than it is.
 - [x] The error page: "The exception page needs to be beautified a bit, it sticks out on
   the pages site". Claude's reading: the page itself, which `libraries/net/web` sends when
   a handler throws, and not only its picture here; the text version for `curl` stays.

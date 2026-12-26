@@ -22,13 +22,14 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
       {file.get(), count}, &reads, data[3] < 128 ? SIZE_MAX : data[3] - 128u};
   const auto page =
       std::make_unique<wav_app::visitor<wav_app::memory_file>>(wav_app::memory_file(source));
-  if (!page->open(count) || !page->measure(how)) {
+  const auto with = data[0] % 2 ? wav_app::voice::contour : wav_app::voice::boost;
+  if (!page->open(count) || !page->measure(how, with)) {
     VTR_ASSERT(!page->said().empty());
     return 0;
   }
   VTR_ASSERT(page->said().empty() && page->turned_db() <= 0 && page->seconds() > 0);
   wav_app::memory_result result;
-  if (!page->apply(how, result)) {
+  if (!page->apply(how, result, with)) {
     VTR_ASSERT(reads > source.fails_at && !page->said().empty());
     return 0;
   }

@@ -9,10 +9,11 @@
 //
 // The room: where Contour's sound would pass full scale, all are turned down by the same, which
 // does not depend on the switch between Contour and the song. The ordinary boost has a part in it
-// from when it is first chosen. How far is known once the whole song was heard
-// (`visitor::measure`, then `room_for`). Until then, and always for what that has not seen,
-// `live` listens a hundredth of a second ahead and is down before a peak would be cut off. It
-// comes up again only when `make_room` says so, and slowly, so the level does not pump.
+// from when it is first chosen. How far is known once the whole song was heard with each
+// (`visitor::measure`, then `room_for`), and then the switch changes no level at all. Until then,
+// and always for what that has not seen, `live` listens a hundredth of a second ahead and is down
+// before a peak would be cut off. It comes up again only when `make_room` says so, and slowly, so
+// the level does not pump.
 //
 // No allocation, no lock, nothing thrown.
 #pragma once
