@@ -10,6 +10,7 @@
 
 #include <algorithm>
 #include <array>
+#include <coroutine>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +18,8 @@
 #include <utility>
 #include <vtr/buffer/lease.hpp>
 #include <vtr/io/address.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
 #include <vtr/ip/icmp6.hpp>
 #include <vtr/ip/ipv6.hpp>
 #include <vtr/net/stack.hpp>
@@ -48,12 +51,14 @@ public:
   }
 
   // Whether the stack sends `frame` to the neighbor, or asks where it is.
+  // By the address and not by the card's: what the stack believes of a neighbor's card, anybody
+  // on the cable can tell it.
   [[nodiscard]] bool takes(std::span<const std::byte> frame) const noexcept {
-    if (frame.size() < ip_end)
-      return false;
-    if (std::memcmp(frame.data(), card_.bytes.data(), 6) == 0)
-      return true;
-    return asks_where(frame);
+    return has_neighbor_at(frame, destination) || asks_where(frame);
+  }
+  // Whether a frame from the cable says that it comes from the machine itself.
+  [[nodiscard]] bool forged(std::span<const std::byte> frame) const noexcept {
+    return has_neighbor_at(frame, source);
   }
   // Keeps it for deliver(). More than there is room for are lost, as on a cable.
   void put(lease frame) noexcept {
@@ -81,15 +86,20 @@ private:
   static constexpr std::size_t ip_begin = 14, source = ip_begin + 8, destination = source + 16,
                                ip_end = ip_begin + 40, target = ip_end + 8;
 
-  // A neighbor solicitation (RFC 4861 4.3) for the neighbor.
-  [[nodiscard]] bool asks_where(std::span<const std::byte> frame) const noexcept {
-    if (frame.size() < target + 16 || frame[12] != std::byte{0x86} || frame[13] != std::byte{0xdd})
-      return false;
-    if (frame[ip_begin + 6] != std::byte{ip::v6::next::icmp6} ||
-        frame[ip_end] != std::byte{ip::icmp6::type::neighbor_solicitation})
+  // An IPv6 frame with the neighbor's address at this place.
+  [[nodiscard]] bool has_neighbor_at(std::span<const std::byte> frame,
+                                     std::size_t place) const noexcept {
+    if (frame.size() < std::max(ip_end, place + 16) || frame[12] != std::byte{0x86} ||
+        frame[13] != std::byte{0xdd})
       return false;
     const io::ipv6_address wanted = neighbor();
-    return !wanted.is_any() && std::memcmp(&frame[target], wanted.bytes.data(), 16) == 0;
+    return !wanted.is_any() && std::memcmp(&frame[place], wanted.bytes.data(), 16) == 0;
+  }
+  // A neighbor solicitation (RFC 4861 4.3) for the neighbor.
+  [[nodiscard]] bool asks_where(std::span<const std::byte> frame) const noexcept {
+    return has_neighbor_at(frame, target) &&
+           frame[ip_begin + 6] == std::byte{ip::v6::next::icmp6} &&
+           frame[ip_end] == std::byte{ip::icmp6::type::neighbor_solicitation};
   }
 
   static void turn_round(std::span<std::byte> frame) noexcept {
@@ -117,6 +127,54 @@ private:
   io::mac_address card_; // the neighbor's
   std::array<lease, 16> frames_;
   std::size_t first_ = 0, count_ = 0;
+};
+
+// The machine's card for receive_loop, without the frames that say they come from the neighbor
+// that does not exist: those come empty, which the stack drops. So nobody on the cable gets
+// between the machine and itself, or is taken for it.
+template <io::packet_device Card>
+class guarded_card {
+public:
+  guarded_card(Card& card, const self_reach& self) noexcept : card_(&card), self_(&self) {}
+
+  class next_frame {
+  public:
+    next_frame(guarded_card& on, lease into, io::cancel_token stop)
+        : self_(on.self_), wait_(on.card_->receive(std::move(into), stop)) {}
+    bool await_ready() noexcept { return wait_.await_ready(); }
+    auto await_suspend(std::coroutine_handle<> caller) noexcept {
+      return wait_.await_suspend(caller);
+    }
+    io::completion<std::size_t> await_resume() {
+      io::completion<std::size_t> got = wait_.await_resume();
+      if (got.status && self_->forged(got.buffer.bytes())) {
+        got.buffer.clear();
+        got.status = 0;
+      }
+      return got;
+    }
+
+  private:
+    const self_reach* self_;
+    decltype(std::declval<Card&>().receive(lease{}, io::cancel_token{})) wait_;
+  };
+  next_frame receive(lease into, io::cancel_token stop = {}) {
+    return {*this, std::move(into), stop};
+  }
+  io::outcome<void> try_transmit(lease frame) { return card_->try_transmit(std::move(frame)); }
+  [[nodiscard]] io::mac_address mac() const noexcept { return card_->mac(); }
+  [[nodiscard]] io::packet_capabilities capabilities() const noexcept {
+    return card_->capabilities();
+  }
+  [[nodiscard]] bool rx_checksum_ok() const noexcept
+    requires requires(const Card& card) { card.rx_checksum_ok(); }
+  {
+    return card_->rx_checksum_ok();
+  }
+
+private:
+  Card* card_;
+  const self_reach* self_;
 };
 
 } // namespace vtr::net::detail

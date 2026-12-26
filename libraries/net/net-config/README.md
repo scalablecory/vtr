@@ -205,10 +205,11 @@ of `lone_service_browser` 168 and 1064 with another of 760 and 408 for what it h
   `resolver`.
 
 ## Verification
-`net_machine_test` (14 cases): `net::network`'s contract on `machine`, what a connect says
-without a cable, an address, a name server or an answer, each family alone and one after
-the other, every way that the cable and the address go, a tenth of the frames lost, and
-the end. In QEMU the contract is `fridge_network_contract_qemu` (`examples/fridge`).
+`net_machine_test` (15 cases; forged frames are one): `net::network`'s contract on
+`machine`, what a connect says without a cable, an address, a name server or an answer,
+each family alone and one after the other, every way that the cable and the address go, a
+tenth of the frames lost, and the end. In QEMU the contract is
+`fridge_network_contract_qemu` (`examples/fridge`).
 
 `net_config_test`: the waits (several waiters, limits, a run that ends or throws), each
 trouble with a server that causes it and its order after another, a lease that ends, an

@@ -4,7 +4,13 @@
 #include <array>
 #include <cstdio>
 #include <optional>
+#include <span>
 #include <string>
+#include <vtr/core/endian.hpp>
+#include <vtr/ethernet/ethernet.hpp>
+#include <vtr/ip/icmp6.hpp>
+#include <vtr/ip/ipv4.hpp>
+#include <vtr/ip/ipv6.hpp>
 #include <vtr/net/connect.hpp>
 #include <vtr/net/run.hpp>
 #include <vtr/net/testing/network_contract.hpp>
@@ -389,6 +395,105 @@ TEST_CASE("machine: a cable that loses every tenth frame costs time and nothing 
 TEST_CASE("machine: what it sends to itself arrives, and is not on the cable") {
   office_with_lab in;
   CHECK_EQ(net::run(in.net, [](auto& on) { return pours_to_itself(on); }), much);
+}
+
+namespace {
+// Somebody on the cable who sends IPv6 frames that he makes himself, each to the machine.
+struct forger {
+  static constexpr io::mac_address mac{{0x02, 0, 0, 0, 0, 0x66}};
+  sim::packet_port port;
+  machine_type& net;
+  paged_buffer_pool<> buffers{2048};
+  forger(office_with_lab& in) : port(in.office.network.seg, mac), net(in.net) {}
+
+  // The address that stands for the machine itself inside it (detail/self_reach.hpp).
+  [[nodiscard]] io::ipv6_address inside() const {
+    io::ipv6_address at = net.tcp_ip().ipv6_link_local();
+    at.bytes[15] ^= 1;
+    return at;
+  }
+  void send(const io::ipv6_address& from, std::uint8_t kind, std::span<const std::byte> message) {
+    lease packet = buffers.try_acquire();
+    const auto frame = packet.append(
+        static_cast<std::uint32_t>(ethernet::header_size + ip::v6::header_size + message.size()));
+    ethernet::write(frame, {net.card().mac(), mac, ethernet::type_ipv6});
+    ip::v6::header header;
+    header.payload_length = static_cast<std::uint16_t>(message.size());
+    header.next_header = kind;
+    header.hop_limit = 255;
+    header.source = from;
+    header.destination = net.tcp_ip().ipv6_link_local();
+    ip::v6::write(frame.subspan(ethernet::header_size), header);
+    std::ranges::copy(message, frame.subspan(ethernet::header_size + ip::v6::header_size).begin());
+    (void)port.try_transmit(std::move(packet));
+  }
+  // One byte to a UDP port.
+  void datagram(const io::ipv6_address& from, std::uint16_t to) {
+    std::array<std::byte, 9> message{};
+    store_be16(&message[0], 5000);
+    store_be16(&message[2], to);
+    store_be16(&message[4], message.size());
+    message[8] = std::byte{'!'};
+    store_be16(&message[6], ip::checksum_fold(ip::checksum_add(
+                                ip::v6::pseudo_header_sum(from, net.tcp_ip().ipv6_link_local(),
+                                                          ip::v6::next::udp, message.size()),
+                                message)));
+    send(from, ip::v6::next::udp, message);
+  }
+  // "The machine inside is at my card", RFC 4861 4.4.
+  void claims_inside(const io::ipv6_address& from) {
+    std::array<std::byte, 32> room{};
+    const std::size_t size = ip::icmp6::nd::write_na(room, inside(), false, true, mac);
+    const auto message = std::span(room).first(size);
+    ip::icmp6::seal(from, net.tcp_ip().ipv6_link_local(), message);
+    send(from, ip::v6::next::icmp6, message);
+  }
+};
+
+// Whether a datagram from there arrives.
+task<bool> arrives_from(forger& bad, const io::ipv6_address& from) {
+  auto socket = bad.net.bind({{}, 6000});
+  bad.datagram(from, 6000);
+  std::array<std::byte, 4> room;
+  io::cancel_source late;
+  const exec::executor::deadline limit(bad.net.loop(), late, bad.net.loop().now() + 1_s);
+  const auto got = co_await socket.receive_from(lease::borrow(room), late.token());
+  co_return got.status.has_value();
+}
+struct forged_story {
+  bool from_stranger = false, from_inside = true;
+  std::uint64_t on_cable = 0;
+  std::size_t right = 0;
+};
+task<forged_story> forged(forger& bad) {
+  machine_type& net = bad.net;
+  while (!net.own_address())
+    (void)co_await net.loop().sleep_for(100_ms);
+  const auto stranger = io::ipv6_address::from_groups(0xfe80, 0, 0, 0, 0, 0, 0, 0x66);
+  forged_story told;
+  told.from_stranger = co_await arrives_from(bad, stranger);
+  told.from_inside = co_await arrives_from(bad, bad.inside());
+  auto door = net.listen({{}, 9000});
+  auto here = co_await net.connect({io::ipv6_address::loopback(), 9000});
+  auto there = co_await door.accept();
+  bad.claims_inside(stranger);
+  (void)co_await net.loop().sleep_for(100_ms);
+  const std::uint64_t before = net.card().stats().tx_frames;
+  auto ended = co_await when_all(drinks(*there), pours(*here));
+  told.right = std::get<0>(ended);
+  told.on_cable = net.card().stats().tx_frames - before;
+  co_return told;
+}
+} // namespace
+
+TEST_CASE("machine: nobody on the cable gets between the machine and itself") {
+  office_with_lab in;
+  forger bad(in);
+  const forged_story told = net::run(in.net, [&](auto&) { return forged(bad); });
+  CHECK(told.from_stranger);
+  CHECK(!told.from_inside);
+  CHECK_EQ(told.right, much);
+  CHECK(told.on_cable < 10);
 }
 
 namespace {

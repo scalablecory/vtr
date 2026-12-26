@@ -127,7 +127,7 @@ void machine<Card>::start() {
   phase_ = phase::working;
   asking_since_ = loop_->now();
   try {
-    begin(receiving_, receive_loop(stack_, card_, frames_, stop_receiving_->token()),
+    begin(receiving_, receive_loop(stack_, guarded_, frames_, stop_receiving_->token()),
           "net::machine receives");
     begin(asking_, keep(four_, stop_asking_->token()), "net::machine asks for an address");
     begin(asking6_, keep(six_, stop_asking_->token()), "net::machine asks for an IPv6 address");

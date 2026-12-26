@@ -217,6 +217,7 @@ private:
   tcp_buffer_pools<> buffers_{settings_};
   protocol_stack<protocols> stack_;
   detail::self_reach self_{stack_};
+  detail::guarded_card<Card> guarded_{card_, self_};
   leased_address four_;
   any_address6 six_;
 
