@@ -2805,6 +2805,12 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N110.** `tools/usage/careless.py` misses nothing in silence: it runs the tests that a
+  test's fixtures require and builds what is missing (five whole runs did not try
+  `wav_meter`, whose input another test writes); it ends with one list of all that was not
+  tried, each with its reason; it does not run programs that a mutation run left in
+  `build/`; and `check.py gate` runs it over a component's changed examples, since nothing
+  runs it today. (From the self-review of careless.py's second part, 2026-12-26.)
 - [ ] **N109.** `check.py gate` says its price first and, like `mutate.py`, stops when that is
   over the tier unless told to go on (a gate of six components took 20 min 22 s, 8 of them
   to build `sd`'s dependents for the first time); and `check.py test --dependents` runs the
