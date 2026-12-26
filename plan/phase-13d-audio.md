@@ -187,9 +187,10 @@ The order is the close-out's ("Limitations and recommended order of further work
         dB: "i can't tell much difference from simple boost and contour -- it is very
         subtle", and "hold isn't what i was looking for -- i was looking for what made
         smartvektor sound so great to me." Their own measurements of a ZO2 2.3, "the one i
-        adore", peak at 8.5, 11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`, "Measurement evidence
-        inspected"); our knob ends at 5.5. The owner compares filters of those curves by
-        ear now. Then: a knob over the measured range, the peak sliding as measured, fitted
+        adore", peak at 8.5, 11.9 and 14.8 dB (`research/projects/smartvektor-hardware.md`,
+        "Measurement evidence inspected"); our knob ends at 5.5. The owner on filters of
+        those three curves, on the same songs: "the zo options sound great". What to build:
+        a knob over the measured range, the peak sliding as measured, fitted
         to the curves within a stated error, and the web page's text and charts with it. If
         the owner still misses the texture, that is the item above on nonlinear texture.
 - [ ] Validate the first EQ profile and EQ-01 to EQ-04 in the code (decision 0083).
