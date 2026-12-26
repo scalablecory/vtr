@@ -502,6 +502,10 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
             reads the reset and resets an unclaimed request's sending side
             (H3_REQUEST_CANCELLED). Row 80: `parse_length` refuses 10^19 to 2^64 - 1
             too (19 digits at most), past any body a server takes.
+      - [x] `rfc9114.md` rows 123 and 132: two `qpack_test` cases, a lowered capacity
+            evicting one entry, two at once and all, and a literal with a post-base name
+            reference with and without the N bit (`rfc9204.md` rows 28 and 29). Neither
+            failed; four mutations killed.
     - [x] Built or listed in Not supported, each with its test (the sub-items):
           `rfc9113.md` 142 (resets the peer makes us send, CVE-2025-8671, do not spend
           `reset_budget`), 107 (`:path` "*" with a method other than OPTIONS is not
@@ -557,6 +561,16 @@ section below keeps its analysis; its items are ticked, and its benchmark moved 
           inside a value served; row 15, CONNECT (above).
     - [ ] `qpack_qifs_test` runs qifs's qpack-05 encodings (`netbsd.qif`, six encoders)
           and the error files; the qpack-02, -03 and -06 directories are not run.
+      - [ ] They cannot be run as qpack-05 is: qpack-06 is a symbolic link to qpack-05 in
+            the corpus (revision da52cd93), and qpack-02 and -03 are encodings of earlier
+            drafts whose static table differs from RFC 9204 Appendix A. Decoded as
+            RFC 9204, all 122 qpack-02 files and 84 of 117 qpack-03 files fail, the first
+            line wrong at a static index (read as `age: 0`, RFC 9204's index 2, where the
+            QIF has `:method: GET`, HPACK's index 2; `content-length` where it has
+            `:path`). Running them
+            needs the drafts' static tables in the test, not the library (no deviation on
+            the wire); the lead decides whether that is worth having or the item closes
+            without the change.
     - [x] Six `rfc9000.md` rows (5, 6, 101, 103, 153, 158), which cited `quic_h3spec`
           from h3spec's case list, each have a unit case of their own (reserved bits of
           each header form, empty Initial and Handshake packets, out-of-range parameters
