@@ -359,7 +359,8 @@ TLS the last byte of the record holding it, which the TLS stream's pump hook pla
 response sealed into one record with the next's first bytes ends with that record, the
 client unable to read it sooner), with a "sending" step when it waits for the window, an
 "acked at" record after its end when the peer acknowledges that byte (the UEFI host and a
-twin given an input tap; a Linux socket's kernel takes the acknowledgments), a quiet
+twin given an input tap; a Linux socket's kernel takes the acknowledgments), an aside that
+`/log` and the display show and the console leaves out (`log::site::aside`), a quiet
 status (the display's state of its line) "streaming" for a streamed request and "reading
 body" for a pulling route's request with a body (`request_step`), and each server
 connection is an operation, the parent of its handshake and requests (`delivery.hpp`,

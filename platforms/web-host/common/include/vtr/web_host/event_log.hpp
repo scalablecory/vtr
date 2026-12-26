@@ -494,11 +494,11 @@ public:
       op.template status<"streaming">();
   }
   // A sent request's acknowledgment (deliveries, with an input tap): a progress after its
-  // end, "acked at" the time since the request's start. Its parts stay ended.
+  // end, "acked at" the time since the request's start: an aside (log::site::aside), which
+  // /log and the display show and the console leaves out. Its parts stay ended.
   void request_acked(const held_request& held) noexcept {
     request_op op = resumed<log::cat::http>(held.op);
-    op.template progress<"acked at {elapsed}">(lg_.clock().now() -
-                                               time::instant{held.op.started_ns});
+    op.template aside<"acked at {elapsed}">(lg_.clock().now() - time::instant{held.op.started_ns});
     (void)op.release();
   }
   void request_failed(request_op& op, const http::request_head& head, const io::ipv6_address& peer,

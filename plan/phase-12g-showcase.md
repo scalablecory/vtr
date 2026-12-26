@@ -2190,13 +2190,23 @@ line), each part's absence still proven by a footprint gate.
                 loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
                 operation's end ...", `test_screenshots_dashboard`'s "an ended request's
                 acknowledgment is a tick ...".
-            - [ ] The console prints the acknowledgment as a line of its own ("I http ~
-                  #N acked at ..."), one more line per native-stack request, which roughly
-                  doubles the log's HTTP lines. The lead (2026-12-26): it stays in `/log`'s
-                  events, where the panel draws its tick, and on the display's ended line,
-                  but the console's text log leaves it out, as it leaves out quiet
-                  statuses. Test: hello_web_qemu's console holds no "acked at" line, and
-                  /log's events still carry it.
+            - [x] The console leaves the acknowledgment out: it is an aside
+                  (`operation::aside`, `log::site::aside`), which the console sink prints
+                  only with `console_options::asides` and text_grid's log sinks never
+                  draw; `/log`'s sink sets it, so the panel still draws its tick, and the
+                  zoned display still shows it on the ended line. The lead (2026-12-26):
+                  it stays in `/log`'s events and on the display, but the console's text
+                  log leaves it out, as it leaves out quiet statuses. Console lines per
+                  native-stack request: one fewer (none for the acknowledgment). hello_web
+                  +24 symbol bytes on kvm-x86_64 (console_sink::write +16), +28 on
+                  qemu-aarch64; hello_minimal and web_app_uefi +0 on both. Tests:
+                  hello_web_qemu's check_acked (the console holds no "acked at" line,
+                  `/log` carries one for a GET / made while it streams; one kvm-x86_64
+                  run, 22.9 s), log_operation_test's "an aside is a progress record the
+                  console prints only when asked for asides", text_grid_log_test's "an
+                  operation's aside draws no row ...", hello_web_events_twin's "the live
+                  log's sink writes an aside the console leaves out, and no status" and
+                  the input-tap case's `aside` check.
           - [x] A request's steps are quiet statuses (decision 0244 A2), its line's state
                 on the display, which the console and /log leave out (2026-12-26): a
                 streamed request says "streaming" from its start (a held stream's line no

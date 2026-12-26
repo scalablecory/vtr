@@ -106,6 +106,14 @@ public:
   [[gnu::always_inline]] void status(const A&... args) noexcept {
     write<kind::progress, L, S, true>(args...);
   }
+  // An aside: a progress record the console and text_grid's log sink leave out, which the
+  // sinks that keep every record (the web host's live log, canvas's zoned display) show
+  // ("acked at 82.000 ms", after a request's end). For a step too frequent for the console's
+  // reader that a feed's or a display's reader still wants.
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void aside(const A&... args) noexcept {
+    write<kind::progress, L, S, false, true>(args...);
+  }
   // The `done` end, at the start's level or at E (a colour, not a filter).
   template <message_text S, field_arg... A>
   [[gnu::always_inline]] void done(const A&... args) noexcept {
@@ -144,13 +152,13 @@ private:
   operation(Logger* lg, std::uint32_t id, std::uint32_t parent, time::instant started) noexcept
       : lg_(lg), started_(started), id_(id), parent_(parent) {}
 
-  template <kind K, level E, message_text S, bool Quiet = false, class... A>
+  template <kind K, level E, message_text S, bool Quiet = false, bool Aside = false, class... A>
   void write(const A&... args) noexcept {
-    static_assert(site_of<E, C, S, K, Quiet>.field_count == sizeof...(A),
+    static_assert(site_of<E, C, S, K, Quiet, Aside>.field_count == sizeof...(A),
                   "one argument per {placeholder} in the message");
     if (lg_ != nullptr)
-      lg_->push(site_of<E, C, S, K, Quiet>, op_stamp{id_, parent_, started_, lg_->clock().now()},
-                args...);
+      lg_->push(site_of<E, C, S, K, Quiet, Aside>,
+                op_stamp{id_, parent_, started_, lg_->clock().now()}, args...);
   }
   template <kind K, level E, message_text S, class... A>
   void end(const A&... args) noexcept {
@@ -179,6 +187,11 @@ public:
   template <message_text S, field_arg... A>
   [[gnu::always_inline]] void status(const A&... /*args*/) const noexcept {
     static_assert(site_of<L, C, S, kind::progress, true>.field_count == sizeof...(A),
+                  "one argument per {placeholder} in the message");
+  }
+  template <message_text S, field_arg... A>
+  [[gnu::always_inline]] void aside(const A&... /*args*/) const noexcept {
+    static_assert(site_of<L, C, S, kind::progress, false, true>.field_count == sizeof...(A),
                   "one argument per {placeholder} in the message");
   }
   template <message_text S, field_arg... A>

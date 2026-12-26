@@ -452,12 +452,13 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   x86-64 hosts only.
 - `hello_web_events_twin` (`sim/events_twin_test.cpp`, the live log's cases in
   `sim/live_log_twin_test.cpp`, the site in `sim/events_twin.hpp`) and
-  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 38 cases include
+  `hello_web_events_linux` (`tests/events_linux_test.py`): the twin's 39 cases include
   HTTP/1.1 on the HTTPS port named "HTTP/1.1 TLS", in a throw's line too, a request's end
   when its response's last byte is sent (at once for the greeting, after round trips with
   a "sending" step for `/big`, twice on one host), its "acked at" record when the receive
   loop's input tap is given (a round trip after its end, within the client's delayed-ACK
-  bound; none without the tap), its parent connection, an HTTPS connection as the parent
+  bound; none without the tap; an aside, which `/log`'s sink writes and the console
+  leaves out), its parent connection, an HTTPS connection as the parent
   of its handshake and of its request (a plain one beside it of its own), a fetch's lookup
   as the fetch's child (two fetches at once each with its own), the mDNS address lines
   (every address advertised named after a gain, a loss and a mixed change, four long IPv6

@@ -210,6 +210,8 @@ TEST_CASE("hello-web events twin: with the receive loop's input tap a sent reque
   const sent_request small = request_over_slow_link("/", 1, true);
   REQUIRE(small.was_acked);
   CHECK(small.acked.line.starts_with("I http ~ acked at "));
+  CHECK(small.acked.aside); // so the console prints no line for it, and /log does
+  CHECK(!small.acked.quiet);
   // The time it says is its record's own, since the request's start (to the microsecond:
   // three decimals of milliseconds, truncated).
   const std::string_view said = std::string_view(small.acked.line).substr(18);

@@ -13,6 +13,8 @@ unlicensed (decision 0001).
 - `log_sink` and `marked_log_sink` draw no row for an operation's status (decision 0244
   amendment A2: `log::site::quiet`), as the console prints no line for it.
 - Usage guide unchanged: its examples log no status.
+- `log_sink` and `marked_log_sink` draw no row for an aside (`log::site::aside`), as the
+  console prints no line for it.
 
 - `USAGE.md`, the usage guide, with five examples whose output is tested; they replace
   `text_grid_example`.

@@ -28,7 +28,9 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
   `cancelled` records carry its id, its parent's and its start's instant, so a sink draws
   a line that evolves, with its elapsed time and the operations under it. A token nothing
   ended writes `cancelled` when it goes. Ids are per core, never 0. Its `status` is a
-  progress record stating its state now (decision 0244 A2), which the console leaves out.
+  progress record stating its state now (decision 0244 A2), which the console leaves out;
+  its `aside` a progress record the console prints only with `console_options::asides`
+  (a feed's), for a step too frequent for the console's reader.
 - Compile-time filtering: a level below `min_level`, a category `enabled<C>` refuses, or
   a logger with no sink costs no code at the call site (a footprint gate proves it); an
   operation whose start is compiled out is an empty token that writes nothing.

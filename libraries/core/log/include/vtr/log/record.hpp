@@ -141,6 +141,10 @@ struct site {
   // its line's current state, which the line-per-record sinks (the console, text_grid's
   // log sink) leave out; only kind::progress sites have it.
   bool quiet = false;
+  // An aside (operation::aside): a progress record that the console and text_grid's log
+  // sink leave out, and that the sinks for a reader who asked for every record (the web
+  // host's live log, a recording) keep. Only kind::progress sites have it, never with quiet.
+  bool aside = false;
   const category* cat = nullptr;
   std::string_view text;
   std::uint8_t field_count = 0;

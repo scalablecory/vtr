@@ -57,7 +57,8 @@ std::vector<std::string> logged_lines(const Recording* recording) {
 }
 
 // A record of an operation as a twin checks it: its kind, its id and its parent's (0 for
-// none), its line (logged_line_of), and whether it is a status (log::site::quiet).
+// none), its line (logged_line_of), and whether it is a status (log::site::quiet) or an
+// aside (log::site::aside).
 struct logged_op {
   vtr::log::kind what = vtr::log::kind::event;
   std::uint32_t id = 0;
@@ -65,6 +66,7 @@ struct logged_op {
   std::string line;
   vtr::time::duration elapsed{}; // since its start (0 for the start itself)
   bool quiet = false;
+  bool aside = false; // a line of /log's and the display's, none of the console's
 };
 
 // Every operation record `recording` holds, oldest first (events left out).
@@ -81,7 +83,8 @@ std::vector<logged_op> logged_ops(const Recording* recording) {
                             .parent = r.parent(),
                             .line = logged_line_of(*recording, i),
                             .elapsed = r.at - r.started(),
-                            .quiet = r.where->quiet});
+                            .quiet = r.where->quiet,
+                            .aside = r.where->aside});
   }
   return out;
 }

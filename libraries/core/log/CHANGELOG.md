@@ -21,6 +21,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   operation's state now, its site marked `site::quiet`; the console sink leaves it out.
   `site_of` takes the mark as a fifth parameter (default false).
 - Usage guide updated: the watering example's valve states "flowing" with `status`.
+- `operation::aside`: a progress record marked `site::aside`, which the console sink
+  prints only when `console_options::asides` is set (the web host's live log sets it, so
+  `/log` keeps a request's "acked at" and the console leaves it out). `site_of` takes the
+  mark as a sixth parameter (default false); a site is never both quiet and an aside.
+- Usage guide unchanged: none of its examples has a step for a feed alone.
 
 - `queued_sink` (`vtr/log/queued.hpp`): a sending sink behind a queue of its own, which
   the drain fills at once, so that a slow one (the paced console) falls behind alone. It

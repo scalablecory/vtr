@@ -415,6 +415,31 @@ TEST_CASE("log: a status is a progress record of its operation that the console 
   CHECK_EQ(console_line(f.sink()[2]), "+1.000 I net  ~ #1 draining\n");
 }
 
+TEST_CASE("log: an aside is a progress record the console prints only when asked for asides") {
+  fixture f;
+  f.clock.at = time::instant{1'000'000'000};
+  auto request = f.lg.start<log::cat::http, "GET /">();
+  request.aside<"acked at {t}">(time::milliseconds(82));
+  request.progress<"sending">(); // a progress beside it still has its line
+  request.done<"200">();
+  f.lg.drain_some(10);
+  REQUIRE(f.sink().size() == 4);
+  const log::record& aside = f.sink()[1];
+  CHECK(aside.kind() == log::kind::progress);
+  CHECK(aside.where->aside);
+  CHECK(!aside.where->quiet);
+  CHECK(!f.sink()[2].where->aside);
+  CHECK_EQ(aside.op_id(), request.id().value);
+  CHECK_EQ(message(aside), "acked at 82.000 ms");
+  CHECK_EQ(console_line(aside), "");
+  CHECK_EQ(console_line(f.sink()[2]), "+1.000 I http ~ #1 sending\n");
+  std::string fed;
+  int writes = 0;
+  log::console_sink<string_out> feed(string_out{&fed, &writes}, {.asides = true});
+  feed.write(aside);
+  CHECK_EQ(fed, "+1.000 I http ~ #1 acked at 82.000 ms\n");
+}
+
 TEST_CASE("log: the console colours an operation's mark by its kind") {
   fixture f;
   auto op = f.lg.start<log::cat::app, "x">();

@@ -27,7 +27,8 @@
 // message (vtr/log/text.hpp: fields substituted, their texts escaped). With `colors`, ANSI SGR
 // sequences colour the level letter by level, the category by its palette colour, and a warning's
 // or error's message by its level; each coloured part is followed by SGR 0, so a colour never leaks
-// into the next part or line.
+// into the next part or line. A status (site::quiet) is no line; an aside (site::aside) is one
+// only with `console_options::asides` (the web host's live log sets it).
 //
 // The output is the host's: anything with `void write(std::string_view) noexcept`, the
 // images' serial console (`x86_64::serial_console`, `aarch64`'s) or vtr/log/linux.hpp's
@@ -51,6 +52,7 @@ inline constexpr std::size_t console_chunk = 128;
 // How a console sink prints.
 struct console_options {
   bool colors = false;           // ANSI SGR colours (a terminal that is asked for them)
+  bool asides = false;           // a line for each aside too (site::aside), as a feed prints
   time::instant uptime_origin{}; // the instant printed as +0.000
 };
 
@@ -342,6 +344,8 @@ void console_sink<Out, Marks>::sgr(line& ln, unsigned code) const noexcept {
 template <text_out Out, bool Marks>
 void console_sink<Out, Marks>::write(const record& rec) noexcept {
   if (rec.where->quiet) // a status states a line's state: no line of its own (site::quiet)
+    return;
+  if (rec.where->aside && !opts_.asides) // an aside: a line only where it is asked for
     return;
   line ln(out_);
   clock_.write(ln, rec.at, opts_.uptime_origin);

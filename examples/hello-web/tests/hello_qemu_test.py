@@ -16,8 +16,9 @@ answers pool.ntp.org with the host's address, where chronyd serves its local clo
    started at the firmware's RTC); GET / for a browser is the dashboard (dashboard.html,
    text/html), GET /stability its JSON record, GET /metrics the host's counters, GET
    /log.js the log panel's script, and GET /log the live log's first events (each named
-   for its level, its data a console line); the console shows no ring drop and a
-   request's "acked at" record (the peer's acknowledgment of its response's last byte);
+   for its level, its data a console line); the console shows no ring drop and no
+   request's "acked at" record (the peer's acknowledgment of its response's last byte),
+   which /log's events carry;
 3. chronyd and dnsmasq stopped: GET /now is still NTP's time (the clock's holdover).
 
 With --memory (hello_web_qemu), after step 3 and 3 s idle GET /metrics' memory gauges
@@ -599,15 +600,43 @@ def check_ring_kept(out, what):
 
 
 # A sent response's acknowledgment (event_log.hpp's request_acked), which the image's
-# receive loop gives its event log through its input tap (host_input.hpp).
+# receive loop gives its event log through its input tap (host_input.hpp): an aside
+# (log::site::aside), a line of /log's and none of the console's.
 ACKED_LINE = re.compile(r' I http ~ #\d+ acked at \d+(\.\d{3})? [num]?s$', re.M)
+# How long /log is read for an acknowledgment after the request that makes one.
+ACKED_WAIT_S = 10
 
 
-def check_acked(out):
-    """Why the console shows no request's acknowledgment after the routes, or None."""
-    if ACKED_LINE.search(hello_lab.plain(out)):
-        return None
-    return 'no "acked at" record of a request on the console'
+def check_acked(addr, tls, out):
+    """Why the acknowledgments are not where they belong, or None: the console holds no
+    "acked at" line after the routes, and /log's events carry one for a GET / made while
+    the stream is open."""
+    found = ACKED_LINE.search(hello_lab.plain(out))
+    if found:
+        return 'the console printed an acknowledgment: %r' % found.group(0).strip()
+    c = log_connection(addr, tls)
+    try:
+        c.request('GET', '/log', headers={'Host': 'vtr.local', 'Accept': 'text/event-stream'})
+        r = c.getresponse()
+        if r.status != 200:
+            return 'GET /log: %r' % r.status
+        got = get(addr, '/', tls)
+        if got[0] != 200:
+            return 'GET / beside /log: %r' % (got,)
+        deadline = time.monotonic() + ACKED_WAIT_S
+        while time.monotonic() < deadline:
+            line = r.readline()
+            if not line:
+                return 'GET /log ended before an acknowledgment'
+            text = hello_lab.SGR.sub('', line.decode('utf-8', 'replace')).rstrip('\r\n')
+            if text.startswith('data:') and ACKED_LINE.search(text[5:]):
+                say('/log carries %r' % text[5:])
+                return None
+        return 'no "acked at" event on /log in %d s after GET /' % ACKED_WAIT_S
+    except (OSError, http.client.HTTPException) as e:
+        return 'GET /log: %s' % e
+    finally:
+        c.close()
 
 
 def check_fail(addr, error_page):
@@ -1441,7 +1470,7 @@ def scenario_whole(run):
     # Seconds after the routes' burst: the console has sent its warning by now if there was
     # one.
     must(check_ring_kept(run.out, 'the routes, /fail and the clock\'s requests'))
-    must(check_acked(run.out))
+    must(check_acked(run.addr, None, run.out))
     # After /now's 503: these take seconds, in which the clock would be set.
     if args.ipv6:
         must(check_ipv6(run.out, args.mdns, run.addr, args.https, run.lab.tmp))
