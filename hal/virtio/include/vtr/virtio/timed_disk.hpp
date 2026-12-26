@@ -72,6 +72,7 @@ class timed_disk {
 
 public:
   using device_type = blk_device<Registers, Dma, QueueDepth, watch_type>;
+  static constexpr bool medium_stays = device_type::medium_stays;
   // How long the processor may sleep while a disk without an interrupt has requests.
   static constexpr time::duration poll_period = time::microseconds(10);
 

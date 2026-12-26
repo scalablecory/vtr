@@ -34,6 +34,13 @@ struct rig {
   slot in;
   test_drive on;
 };
+// The same with a clock.
+struct dated_rig {
+  explicit dated_rig(card& one) : on(in, clock, {.ours = ours}) { in.put(one); }
+  slot in;
+  set_clock clock;
+  dated_drive on;
+};
 
 std::vector<std::string> names_on(card& one) {
   bare_volume v(one);
@@ -189,7 +196,8 @@ TEST_CASE("load() reads by one rule: the file with bytes, else a whole one besid
     CHECK(loaded(one, settings) == "22");
     unsigned besides = 0;
     for (const std::string& name : names_on(one))
-      besides += drive::detail::checksum_beside(name, settings.substr(1)).has_value();
+      besides +=
+          drive::detail::checksum_beside(name, settings.substr(1), std::identity{}).has_value();
     CHECK_EQ(besides, 0u);
   }
 }
@@ -418,16 +426,27 @@ TEST_CASE("what a program wrote itself and the disk lost is not this call's: it 
 }
 
 TEST_CASE("a file that is shorter after a failed flush is said, and not filled up") {
-  card one(prepared());
-  card shorter = with_files({{ours, "o"}});
-  rig r(one);
-  REQUIRE(run(r.in, r.on.open()).ok());
-  r.in.fail_at = 2; // the append's first flush
-  r.in.unnoticed = &shorter;
-  CHECK(run(r.in, r.on.append(ours, "two\n")).is(vtr::drive::error::changed));
-  CHECK(r.in.unnoticed == nullptr);
-  CHECK(!r.on.is_open());
-  CHECK(loaded(shorter, ours) == "o");
+  unsigned said = 0;
+  for (unsigned at = 1;; ++at) { // each request of the append once
+    card one(prepared());
+    card shorter = with_files({{ours, "o"}});
+    rig r(one);
+    REQUIRE(run(r.in, r.on.open()).ok());
+    r.in.fail_at = at;
+    r.in.unnoticed = &shorter;
+    const auto out = run(r.in, r.on.append(ours, "two\n"));
+    if (r.in.unnoticed != nullptr) // no request came after the one that failed, or none failed
+      break;
+    if (out.ok()) { // before it had seen the length
+      CHECK(loaded(shorter, ours) == "otwo\n");
+      continue;
+    }
+    ++said;
+    CHECK(out.is(vtr::drive::error::changed));
+    CHECK(!r.on.is_open());
+    CHECK(loaded(shorter, ours) == "o");
+  }
+  CHECK(said != 0);
 }
 
 TEST_CASE("a file handle of volume() ends when a call had to mount again") {
@@ -463,6 +482,7 @@ struct sweep {
   unsigned cuts = 0, old = 0, now = 0, only_beside = 0, hidden = 0;
 };
 // Cuts the power at each write of a keep() and an append(), and in the next try once more.
+template <class rig>
 sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
   sweep seen;
   for (unsigned at = 1, done = 0; !done; ++at)
@@ -525,9 +545,10 @@ sweep cut_everywhere(block::tear_shape shape, unsigned seeds) {
 
 } // namespace
 
-TEST_CASE("a power cut leaves the old settings or the new ones, and the lines before it") {
+namespace {
+void check_cuts(sweep (*cut)(block::tear_shape, unsigned)) {
   for (const auto shape : {block::tear_shape::any, block::tear_shape::new_prefix}) {
-    const sweep seen = cut_everywhere(shape, 40);
+    const sweep seen = cut(shape, 40);
     std::printf("%u cuts: old %u, new %u, only beside its name %u, hidden until a repair %u\n",
                 seen.cuts, seen.old, seen.now, seen.only_beside, seen.hidden);
     CHECK(seen.cuts > 500);
@@ -536,6 +557,15 @@ TEST_CASE("a power cut leaves the old settings or the new ones, and the lines be
     CHECK(seen.only_beside > 10);
     CHECK((seen.hidden > 0) == kit::is_exfat);
   }
+}
+} // namespace
+
+TEST_CASE("a power cut leaves the old settings or the new ones, and the lines before it") {
+  check_cuts(cut_everywhere<rig>);
+}
+
+TEST_CASE("a power cut costs files that get a date no more than those without one") {
+  check_cuts(cut_everywhere<dated_rig>);
 }
 
 // What a keep() that was cut off early left beside a file is not what a later append() had, when
@@ -560,6 +590,42 @@ TEST_CASE("a file beside a file with bytes is never taken for it, whatever cuts 
     }
   CHECK(cuts > 750);
   CHECK((torn > 0) == kit::is_exfat);
+}
+
+TEST_CASE("on a used card only a cut before the first line's name is saved asks for a person") {
+  constexpr std::string_view log = "/gate.csv"; // not on the card yet
+  for (const bool greeted : {false, true}) {    // whether an append(log, "") made it before
+    unsigned cuts = 0, asked = 0, last_asked = 0;
+    for (unsigned at = 1, done = 0; !done; ++at)
+      for (unsigned seed = 0; seed < 40; ++seed) {
+        card one(prepared());
+        rig r(one, {.ours = log});
+        if (greeted)
+          REQUIRE(run(r.in, r.on.append(log, "")).ok());
+        one.dev.cut_power_after_writes(at, {.seed = seed, .shape = block::tear_shape::any});
+        if (run(r.in, r.on.append(log, "opened\n")).ok() && one.dev.powered()) {
+          ++done;
+          break;
+        }
+        ++cuts;
+        one.dev.power_on();
+        rig next(one, {.ours = log});
+        const auto again = run(next.in, next.on.append(log, "opened again\n"));
+        if (!again.ok()) {
+          CHECK(again.is(drive_error::needs_repair));
+          CHECK(!greeted);
+          ++asked;
+          last_asked = at;
+          REQUIRE(run(next.in, next.on.repair()).ok());
+          REQUIRE(run(next.in, next.on.append(log, "opened again\n")).ok());
+        }
+        CHECK(loaded(one, "/other.txt") == "other");
+        CHECK(loaded(one, log).ends_with("opened again\n"));
+      }
+    std::printf("%u cuts, %u ask, the last at write %u\n", cuts, asked, last_asked);
+    CHECK(cuts > 100);
+    CHECK((asked > 0) == !greeted);
+  }
 }
 
 TEST_CASE("a new file has its whole name after a power cut, or is not there") {

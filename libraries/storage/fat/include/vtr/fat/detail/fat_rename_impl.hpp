@@ -98,6 +98,11 @@ task<result<void>> volume<D, CacheSectors, Letters>::create(std::string_view pat
     co_return there;
   if (auto r = co_await create_entry(dir, what.name, attr::archive, 0, made, true); !r)
     co_return r;
+  co_return co_await finish_entry(made);
+}
+
+template <io::block_device D, std::size_t CacheSectors, class Letters>
+task<result<void>> volume<D, CacheSectors, Letters>::finish_entry(const entry_record& made) {
   // As in rename(): complete on the disk while it does not count, and then its first byte.
   second_entry unfinished{this, made};
   const slot_pos at = made.where();

@@ -186,10 +186,10 @@ lost, torn or reordered):
     empty file can keep both. When a failed request breaks a rename off once the disk may
     have the second name, the volume asks for a repair (`needs_repair()`); before that the
     new entry is taken back.
-12. **A file made by `create()` has its whole name or is not there,** by the same way. One
-    that `open` or `mkdir` makes can be left under its short name (`NOTES~1.TXT`) when a
-    cut tears the sector, or an empty file with a senseless name beside it: that saves a
-    `sync()` or two.
+12. **A file made by `create()` and a directory made by `mkdir()` have their whole name or
+    are not there,** by the same way. A file that `open` makes can be left under its short
+    name (`NOTES~1.TXT`) when a cut tears the sector, or an empty file with a senseless
+    name beside it: that saves a `sync()` or two.
 
 ### Ownership and frames
 

@@ -4,7 +4,7 @@ nothing                     240       0      0       0
 format a card of 8 MiB     3040       2     12       2
 mount                      2176       1      1       1
 unmount                    1824       0      1       1
-make a directory           4192       2      7       3
+make a directory           4320       2      8       4
 open a new file in it      4320       2      0       0
 the first line, sync       2736       2      5       4
 one more, sync             2656       2      2       2

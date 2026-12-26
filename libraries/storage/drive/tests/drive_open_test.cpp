@@ -540,19 +540,15 @@ TEST_CASE("close() says that what was written may be lost, and the drive is clos
   CHECK(!r.on.is_open());
 }
 
-TEST_CASE("a second call while one runs panics, and so does forget()") {
+TEST_CASE("forget() while a call runs panics") {
   card one = made();
-  const auto during = [&](auto second) {
-    return vtr::testing::panics([&] {
-      rig r(&one);
-      outcome<nothing> out;
-      bool done = false;
-      (void)start_detached(watch(r.on.append(ours, "1\n"), out, done));
-      second(r);
-    });
-  };
-  CHECK(during([](rig& r) { (void)r.append("2\n"); }));
-  CHECK(during([](rig& r) { r.on.forget(); }));
+  CHECK(vtr::testing::panics([&] {
+    rig r(&one);
+    outcome<nothing> out;
+    bool done = false;
+    (void)start_detached(watch(r.on.append(ours, "1\n"), out, done));
+    r.on.forget();
+  }));
 }
 
 TEST_CASE("a device that wants buffers at more than a page is refused") {

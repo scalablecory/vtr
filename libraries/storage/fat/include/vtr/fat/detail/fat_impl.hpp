@@ -313,7 +313,10 @@ task<result<file>> volume<D, CacheSectors, Letters>::mkdir(std::string_view path
     write_short(*s, dot_name(1), attr::directory, *c, 0);
     write_short(*s + 32, dot_name(2), attr::directory, parent, 0);
   }
-  if (auto e = co_await create_entry(dir, what.name, attr::directory, *c, entry); !e) {
+  auto e = co_await create_entry(dir, what.name, attr::directory, *c, entry, true);
+  if (e)
+    e = co_await finish_entry(entry);
+  if (!e) {
     (void)co_await free_chain(*c);
     co_return std::unexpected(e.error());
   }

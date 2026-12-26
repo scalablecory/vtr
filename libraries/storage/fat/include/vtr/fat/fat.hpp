@@ -347,6 +347,8 @@ public:
   // safe after the next one.
   task<result<void>> create(std::string_view path);
 
+  // Makes a directory, or fails with exists. After a power cut it has this whole name and is empty,
+  // or it is not there, as with create().
   task<result<file>> mkdir(std::string_view path);
 
   // Removes a file or an empty directory. The entry's removal is made durable (a sync)
@@ -671,6 +673,9 @@ private:
   [[gnu::noinline]] task<result<void>> create_entry(const file& dir, std::string_view name,
                                                     std::uint8_t attributes, std::uint32_t cluster,
                                                     entry_record& out, bool whole = false);
+  // After create_entry(..., true) for a new name: saves the entry before it counts. A failure
+  // takes it back.
+  [[gnu::noinline]] task<result<void>> finish_entry(const entry_record& made);
   // The slots of create_entry(): `total` free ones after another, the directory grown if needed.
   // `end`: the slot after them when it becomes the directory's end and is not empty.
   [[gnu::noinline]] task<result<void>> free_slots(const file& dir, std::uint32_t total,

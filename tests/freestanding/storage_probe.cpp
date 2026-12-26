@@ -25,7 +25,7 @@ template class vtr::kept::kept_value<settings, blocks>;
 template class vtr::kept::kept_value<settings, flash>;
 
 template class vtr::fat::drive<vtr::block::memory_device<8, 64>>;
-template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::fat::drive_system>;
+template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::fat::drive_system<>>;
 template class vtr::exfat::drive<vtr::block::memory_device<8, 64>>;
 template class vtr::drive::basic_drive<vtr::block::memory_device<8, 64>, vtr::exfat::drive_system>;
 

@@ -22,12 +22,24 @@ task<void> load(test_drive& on) {
   (void)co_await on.load(ours, memory);
 }
 task<void> holds(test_drive& on) { (void)co_await on.holds(ours); }
+task<void> read(test_drive& on) {
+  static std::array<char, 64> memory;
+  (void)co_await on.read(ours, 1, memory);
+}
+task<void> list(test_drive& on) { (void)co_await on.list("/"); }
+task<void> free_bytes(test_drive& on) { (void)co_await on.free_bytes(); }
+task<void> remove(test_drive& on) { (void)co_await on.remove("/other.txt"); }
 const call calls[] = {
     {"open", [](test_drive& on) { return on.open(); }},
     {"append", [](test_drive& on) { return on.append(ours, "two\n"); }},
     {"keep", [](test_drive& on) { return on.keep(settings, "21 degrees\n"); }},
     {"load", load},
     {"holds", holds},
+    {"read", read},
+    {"list", list},
+    {"free_bytes", free_bytes},
+    {"make_directory", [](test_drive& on) { return on.make_directory("/logs/new"); }},
+    {"remove", remove},
     {"repair", [](test_drive& on) { return on.repair(); }},
     {"close", [](test_drive& on) { return on.close(); }},
 };
@@ -54,10 +66,11 @@ const std::vector<std::byte>& prepared(bool marked) {
     REQUIRE(run(in, on.erase_and_format({.sectors_per_cluster = kit::is_exfat ? 64u : 0u})).ok());
     REQUIRE(run(in, on.keep(settings, "20 degrees\n")).ok());
     REQUIRE(run(in, on.append(ours, "one\n")).ok());
+    REQUIRE(run(in, on.append("/other.txt", "other")).ok());
     const auto sound = one.bytes();
     REQUIRE(run(in, on.open()).ok());
     REQUIRE(run(in, on.append(ours, "")).ok());
-    REQUIRE(run(in, on.append("/other.txt", "other")).ok());
+    REQUIRE(run(in, on.append("/more.txt", "more")).ok());
     return std::array{sound, one.bytes()}; // the second was not unmounted
   }();
   return made[marked];

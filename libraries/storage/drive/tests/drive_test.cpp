@@ -2,6 +2,7 @@
 // device, and the codes. What a drive does is tested with each file system
 // (testing/station.hpp).
 #include <vtr/drive/drive.hpp>
+#include <vtr/fat/name.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <string>
@@ -10,7 +11,9 @@
 using namespace vtr;
 
 TEST_CASE("a file beside is known by its name's length, its ending and eight digits") {
-  using drive::detail::checksum_beside;
+  const auto checksum_beside = [](std::string_view found, std::string_view wanted) {
+    return drive::detail::checksum_beside(found, wanted, fat::all_letters::capital);
+  };
   constexpr std::string_view name = "settings.txt";
   CHECK_EQ(checksum_beside("settings.txt.1A2B3C4D.new", name).value_or(0), 0x1a2b3c4du);
   CHECK_EQ(checksum_beside("SETTINGS.TXT.1a2b3c4d.NEW", name).value_or(0), 0x1a2b3c4du);
@@ -19,6 +22,12 @@ TEST_CASE("a file beside is known by its name's length, its ending and eight dig
         "settings.txt_1A2B3C4D.new", "settings.txt.1A2B3C4D.old", "settingsXtxt.1A2B3C4D.new",
         "settings.txt.1A2B3C4D.new2", "settings.txt.+A2B3C4D.new"})
     CHECK(!checksum_beside(other, name));
+  // By the volume's letters: a capital can have another number of bytes than its small letter.
+  CHECK(checksum_beside("ÉTÉ.1A2B3C4D.new", "été").has_value());
+  CHECK(checksum_beside("ⱥ.1A2B3C4D.new", "Ⱥ").has_value());
+  CHECK(!checksum_beside("ÉTÉ.1A2B3C4D.new", "ete").has_value());
+  CHECK(!drive::detail::checksum_beside("ÉTÉ.1A2B3C4D.new", "été", fat::ascii_letters::capital));
+  CHECK(!checksum_beside("\xff.1A2B3C4D.new", "\xff").has_value()); // no name on any volume
 }
 
 TEST_CASE("a path is split at its last slash") {

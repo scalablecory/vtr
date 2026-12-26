@@ -18,12 +18,6 @@ namespace vtr::drive {
 
 namespace detail {
 
-// A device that can look for its medium: `task<io::result<void>> find_medium(cancel_token)`.
-template <class D>
-concept finds_medium = requires(D& device) {
-  { device.find_medium(io::cancel_token{}) } -> std::same_as<task<io::result<void>>>;
-};
-
 // The partition that a PC starts from: it belongs to the PC, whatever file system it has.
 constexpr bool starts_a_pc(const partition::partition_info& part) noexcept {
   return part.mbr_type == 0xef || part.type == partition::type_guid::efi_system;
@@ -60,8 +54,9 @@ constexpr error not_ours(partition::contents what) noexcept {
 
 // --- the public calls ---
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::open(open_options how) {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::open(open_options how) {
+  co_await turns_.wait();
   call now(*this);
   cause failed;
   if (open_ && volume_.read_only() && !how.read_only)
@@ -75,8 +70,9 @@ task<void> basic_drive<D, System>::open(open_options how) {
     detail::raise_cause(failed);
 }
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::close() {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::close() {
+  co_await turns_.wait();
   call now(*this);
   if (!open_)
     co_return;
@@ -92,8 +88,9 @@ task<void> basic_drive<D, System>::close() {
     detail::raise_cause(failed);
 }
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::repair() {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::repair() {
+  co_await turns_.wait();
   call now(*this);
   cause failed;
   if (!open_) {
@@ -110,8 +107,9 @@ task<void> basic_drive<D, System>::repair() {
     detail::raise_cause(failed);
 }
 
-template <io::block_device D, class System>
-task<void> basic_drive<D, System>::erase_and_format(typename System::format_options how) {
+template <io::block_device D, class System, class Clock>
+task<void> basic_drive<D, System, Clock>::erase_and_format(typename System::format_options how) {
+  co_await turns_.wait();
   call now(*this);
   now.opened = !open_;
   drop();
@@ -123,8 +121,8 @@ task<void> basic_drive<D, System>::erase_and_format(typename System::format_opti
 
 // --- one call ---
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::begin(call& now, bool read_only) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::begin(call& now, bool read_only) -> task<cause> {
   if (!open_) {
     now.opened = true;
     co_return co_await open_volume(read_only, repairs::ours);
@@ -133,8 +131,8 @@ auto basic_drive<D, System>::begin(call& now, bool read_only) -> task<cause> {
 }
 
 // Repairs what a change of this program left on an open drive when it was broken off.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::settle() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::settle() -> task<cause> {
   if (!volume_.needs_repair()) {
     if (!broken_off_)
       co_return cause{};
@@ -149,8 +147,8 @@ auto basic_drive<D, System>::settle() -> task<cause> {
 }
 
 // Takes a call to its end, whose work ended with `so_far`, and gives what is to be thrown.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::end(call& now, cause so_far) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::end(call& now, cause so_far) -> task<cause> {
   if (ends_mount(so_far)) {
     drop();
   } else if (now.opened && open_) {
@@ -164,8 +162,8 @@ auto basic_drive<D, System>::end(call& now, cause so_far) -> task<cause> {
   co_return so_far;
 }
 
-template <io::block_device D, class System>
-void basic_drive<D, System>::drop() noexcept {
+template <io::block_device D, class System, class Clock>
+void basic_drive<D, System, Clock>::drop() noexcept {
   volume_.abandon();
   open_ = false;
   broken_off_ = false;
@@ -173,34 +171,34 @@ void basic_drive<D, System>::drop() noexcept {
     memory_.release();
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::why(volume_error failed) const noexcept -> cause {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::why(volume_error failed) const noexcept -> cause {
   if ((failed == volume_error::io || failed == volume_error::writes_lost) && window_.failure() &&
       detail::medium_is_gone(*window_.failure()))
     return error::no_medium;
   return failed;
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::device_failure(errc code) const noexcept -> cause {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::device_failure(errc code) const noexcept -> cause {
   return detail::medium_is_gone(code) ? cause(error::no_medium) : cause(code);
 }
 
 // Whether the volume cannot be used any more after a call that failed so.
-template <io::block_device D, class System>
-bool basic_drive<D, System>::ends_mount(cause c) noexcept {
+template <io::block_device D, class System, class Clock>
+bool basic_drive<D, System, Clock>::ends_mount(cause c) noexcept {
   return c.from == cause::origin::device || c == cause(error::no_medium) ||
          c == cause(error::changed) || may_try_again(c);
 }
 
-template <io::block_device D, class System>
-bool basic_drive<D, System>::may_try_again(cause c) noexcept {
+template <io::block_device D, class System, class Clock>
+bool basic_drive<D, System, Clock>::may_try_again(cause c) noexcept {
   return c == cause(volume_error::io) || c == cause(volume_error::writes_lost);
 }
 
 // Whether opening failed for what is on the medium, and not for the device or the memory.
-template <io::block_device D, class System>
-bool basic_drive<D, System>::says_other_contents(cause c) noexcept {
+template <io::block_device D, class System, class Clock>
+bool basic_drive<D, System, Clock>::says_other_contents(cause c) noexcept {
   switch (c.from) {
   case cause::origin::drive:
     return c != cause(error::no_medium) && c != cause(error::unsuitable_alignment);
@@ -218,8 +216,8 @@ bool basic_drive<D, System>::says_other_contents(cause c) noexcept {
 
 // --- finding the volume ---
 
-template <io::block_device D, class System>
-bool basic_drive<D, System>::take_memory(std::uint32_t block_size) {
+template <io::block_device D, class System, class Clock>
+bool basic_drive<D, System, Clock>::take_memory(std::uint32_t block_size) {
   const std::size_t wanted = System::memory(block_size) + work_bytes;
   // What a device that shut down may write to still is not used again, for this device or the next.
   if (window_.used_memory() || (window_.may_hold_memory() && memory_.bytes().size() < wanted)) {
@@ -231,16 +229,16 @@ bool basic_drive<D, System>::take_memory(std::uint32_t block_size) {
   return !memory_.bytes().empty();
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::open_volume(bool read_only, repairs which) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::open_volume(bool read_only, repairs which) -> task<cause> {
   cause failed = co_await find_volume();
   if (!failed)
     failed = co_await mount(read_only);
   if (!failed && volume_.needs_repair()) {
     if (which == repairs::ours) {
       auto ours = step_result<bool>(false);
-      if (!how_.ours.empty())
-        ours = co_await is_there(how_.ours);
+      if (!ours_.empty())
+        ours = co_await is_there(ours_);
       if (!ours)
         failed = ours.error();
       else if (!*ours)
@@ -254,8 +252,8 @@ auto basic_drive<D, System>::open_volume(bool read_only, repairs which) -> task<
   co_return failed;
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::mount(bool read_only) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::mount(bool read_only) -> task<cause> {
   auto mounting = System::mount(volume_, window_, sectors(), read_only);
   const auto mounted = co_await std::move(mounting);
   open_ = mounted.has_value();
@@ -267,8 +265,8 @@ auto basic_drive<D, System>::mount(bool read_only) -> task<cause> {
 }
 
 // The same volume, which this program has written to, so its repair is not another's.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::mount_again() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::mount_again() -> task<cause> {
   volume_.abandon();
   open_ = false;
   window_.forget_failure();
@@ -279,8 +277,8 @@ auto basic_drive<D, System>::mount_again() -> task<cause> {
 }
 
 // Chooses the blocks and takes the memory.
-template <io::block_device D, class System>
-auto basic_drive<D, System>::find_volume() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::find_volume() -> task<cause> {
   std::expected<partition::table<>, partition::error> found;
   for (bool looked = false;;) {
     window_.take_all();
@@ -307,12 +305,12 @@ auto basic_drive<D, System>::find_volume() -> task<cause> {
   if (!found)
     co_return found.error();
   if (found->k == partition::kind::none)
-    co_return how_.partition.empty() ? cause{} : cause(error::no_such_partition);
+    co_return partition_.empty() ? cause{} : cause(error::no_such_partition);
 
   const partition::partition_info* chosen = nullptr;
   for (const partition::partition_info& part : found->partitions()) {
-    if (!how_.partition.empty()) {
-      if (!detail::has_name(part, how_.partition))
+    if (!partition_.empty()) {
+      if (!detail::has_name(part, partition_))
         continue;
     } else {
       if (detail::starts_a_pc(part))
@@ -327,19 +325,19 @@ auto basic_drive<D, System>::find_volume() -> task<cause> {
       co_return error::which_partition;
     chosen = &part;
   }
-  if (found->dropped != 0 && (chosen != nullptr || how_.partition.empty()))
+  if (found->dropped != 0 && (chosen != nullptr || partition_.empty()))
     co_return error::which_partition; // one that was not looked at could be meant too
   // After the choice, so that erase_and_format() knows of two that fit.
   if (found->k == partition::kind::gpt && !found->primary_ok)
     co_return error::first_copy_damaged;
   if (chosen == nullptr)
-    co_return how_.partition.empty() ? error::other_partitions : error::no_such_partition;
+    co_return partition_.empty() ? error::other_partitions : error::no_such_partition;
   window_.take(chosen->first, chosen->count);
   co_return cause{};
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::find_medium() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::find_medium() -> task<cause> {
   if constexpr (detail::finds_medium<D>) {
     auto finding = window_.device().find_medium(io::cancel_token{});
     const io::result<void> found = co_await std::move(finding);
@@ -350,8 +348,8 @@ auto basic_drive<D, System>::find_medium() -> task<cause> {
   co_return cause{};
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::begins_volume(const partition::partition_info& part)
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::begins_volume(const partition::partition_info& part)
     -> task<step_result<bool>> {
   const std::uint32_t size = window_.geometry().block_size;
   const auto got = co_await window_.read_blocks(part.first, 1, vtr::lease::borrow(sectors()));
@@ -360,8 +358,8 @@ auto basic_drive<D, System>::begins_volume(const partition::partition_info& part
   co_return System::begins_volume(got.buffer.bytes(), size, part.count);
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::what_is_there() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::what_is_there() -> task<cause> {
   vtr::lease buffer = vtr::lease::borrow(sectors());
   auto looking = partition::identify(window_, buffer);
   const auto found = co_await std::move(looking);
@@ -375,8 +373,8 @@ auto basic_drive<D, System>::what_is_there() -> task<cause> {
 
 // --- repairing and making one ---
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::repair_volume() -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::repair_volume() -> task<cause> {
   const std::size_t words = System::repair_words(volume_.geometry());
   const detail::page_memory memory(words * sizeof(std::uint64_t));
   if (memory.bytes().empty())
@@ -391,13 +389,13 @@ auto basic_drive<D, System>::repair_volume() -> task<cause> {
   co_return cause{};
 }
 
-template <io::block_device D, class System>
-auto basic_drive<D, System>::format_volume(typename System::format_options how) -> task<cause> {
+template <io::block_device D, class System, class Clock>
+auto basic_drive<D, System, Clock>::format_volume(typename System::format_options how)
+    -> task<cause> {
   if (const cause failed = co_await find_volume()) {
-    const bool none_there =
-        failed == cause(error::other_partitions) ||
-        (how_.partition.empty() &&
-         (failed == cause(error::first_copy_damaged) || failed.from == cause::origin::table));
+    const bool none_there = failed == cause(error::other_partitions) ||
+                            (partition_.empty() && (failed == cause(error::first_copy_damaged) ||
+                                                    failed.from == cause::origin::table));
     if (!none_there)
       co_return failed;
     window_.take_all();
@@ -415,9 +413,9 @@ auto basic_drive<D, System>::format_volume(typename System::format_options how) 
   }
   if (const cause failed = co_await mount(false))
     co_return failed;
-  if (how_.ours.empty())
+  if (ours_.empty())
     co_return cause{};
-  const auto made = co_await open_or_make(how_.ours);
+  const auto made = co_await open_or_make(ours_);
   if (!made)
     co_return made.error();
   const auto synced = co_await volume_.sync();
