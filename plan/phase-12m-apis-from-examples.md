@@ -357,7 +357,13 @@ Each batch of 12l appends its components' items under its own heading below.
           transfer or request, since the controller has its address.
       - [ ] `io::packet_device`'s contract lets a receive be abandoned, with the buffer
             kept until the device is done with it. `ecm_device` and `lan95xx::device`
-            panic there; it would take the transfer out of the frame.
+            panic there, and their READMEs say so. Sized by reading on 2026-12-26, not
+            built: the transfer, its halt clear and its cancel link move from the frame
+            into the device, about 35 lines more and 70 touched in each driver, before
+            tests. Each device grows by about 400 bytes, and each frame that receives
+            shrinks by as much. A second receive at a time would be refused, as in the
+            other drivers; now it is queued. A frame that the cancel no longer stops is
+            best dropped: kept, its buffer could outlive its pool.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.

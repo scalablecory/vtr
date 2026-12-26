@@ -112,7 +112,8 @@ Footprint gate: `usb_footprint`.
   `include/vtr/usb/detail/keyboards_impl.hpp` has its bodies.
 - `include/vtr/usb/cdc_descriptors.hpp`: CDC and ECM constants, `find_ecm`,
   `parse_notification`.
-- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts.
+- `include/vtr/usb/cdc_ecm.hpp`: `ecm_device`, declared with its contracts. A receive
+  cannot be abandoned: cancel it, then await it.
 - `include/vtr/usb/detail/cdc_ecm_impl.hpp`: the bodies of `ecm_device`'s member
   functions.
 - `include/vtr/usb/hid_keyboard.hpp`: the HID boot keyboard: `find_keyboard`,
@@ -304,6 +305,8 @@ the hubs and root ports on it, and has no `reset_port`.
   and per transfer in `rx_discarded`; the receive goes on with the next transfer. A frame
   that never ends fails the receive with `message_too_long` after `discard_limit` (64)
   transfers, so a babbling function shows in the counters and the caller's back-off.
+- ECM receives: destroying a coroutine that waits for one panics. Other packet devices let
+  the receive go, as `io::packet_device` asks; here cancel it and await its end first.
 - ECM halts: a STALL on the bulk IN is cleared and the receive tried again, once per
   receive (`halts`; a second throws `io_failure`); a stalled send fails (`tx_errors`) and
   clears the OUT endpoint's halt, the sends queued behind it failing until the clear is
