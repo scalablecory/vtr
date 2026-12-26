@@ -306,6 +306,64 @@ stack) go together.
         name, sim_NAME.hpp), namespace `vtr::NAME::testing`, "Not for images." in its header
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
+- [ ] Shared: one call for the end of a program that prints. A proposal (2026-12-26, from
+      12l's examples); nothing of it is in the tree until the lead has read it. The user
+      is somebody who writes a command-line program and types `> sum.txt` behind it. When
+      the disk is full, `printf` and `main`'s `return 0` both say that all went well. So
+      38 sources under `libraries/` and `hal/` ask `fflush`, most by lines like these:
+
+      ```cpp
+      if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+        return std::perror("the sum cannot be written"), 1;
+      return good ? 0 : 1;
+      ```
+
+      It is also not quite right. When a flush in the middle of the program has failed,
+      the one at the end returns 0; and with an unbuffered output it always does. Only
+      `std::ferror(stdout)` still knows. A person should not have to know that.
+      - **A, recommended: what `main` returns.** One line in place of three, in the same
+        place, and it says what it does:
+
+        ```cpp
+        return vtr::end_of_output(good ? 0 : 1);        // charconv_first
+        return vtr::end_of_output();                    // nmea_where, which returned nothing
+        return vtr::end_of_output(same ? 0 : 1, 2);     // crypto_first: 1 is "not the same",
+                                                        // so lost output has to be 2
+        ```
+
+        It flushes, asks `ferror` too, writes "the output cannot be written: No space left
+        on device" to stderr, and returns the second number (1 unless given) in place of
+        the first. It does nothing for a `return 0` further up, nor for `std::exit`.
+      - **B: a guard, `main`'s first line.** `vtr::fail_on_lost_output();`, or with `(2)`.
+        Every way out is covered, `std::exit` too, and nobody can forget one. But it works
+        from `std::atexit`: the status that `main` returns is no longer the program's,
+        which a reader of `main` does not see; a handler cannot change the status but with
+        `_Exit`, so what would run after it does not run. For a program with many ways to
+        succeed.
+      - **C: nothing in `main`;** including the header is enough, by a static object. The
+        shortest guide, and the wrong one: an include with an effect, a global initializer
+        that strict pay-for-use forbids, no way to say `crypto_first`'s 2 (it gave 1), and
+        it is gone without a word when somebody tidies the include away.
+      - Tried: the three examples in all three forms, with GCC and Clang into `/dev/full`,
+        and on Windows with a standard output that cannot be written (`charconv_first` and
+        `crypto_first`; `nmea_where` is not built there). Each returned 0 when all was
+        well and failed with the reason when not. Windows says "Bad file descriptor" in
+        that trial; a disk that is really full was not tried there. `crypto_first` for
+        Windows grew by 28 KB, `charconv_first` by 0.5 to 1.
+      - What others do. Python flushes at its end, reports the error and exits with 120
+        (B, in the runtime); perl does the same with 1; `echo`, `awk` and `sort` fail with
+        a message, GNU's by `atexit(close_stdout)` (B). These were run. Known but not run
+        here: Rust's `println!` panics at the failed write, and Go's `fmt.Println` returns
+        an error that hardly anybody reads, so a Go program is silent as in C.
+      - None of them helps a program without an end: `nmea_where` on a live receiver goes
+        on for days after the disk is full. It has to ask in its loop; the sketch's
+        `vtr::output_arrived()`, on which all three stand, is that question.
+      - A program that a person copies needs the header with it, as it needs the other
+        `vtr` headers that it includes.
+      - Where it would live: a hosted-only header of its own in `core`,
+        `<vtr/core/output.hpp>`, that no other header includes, so an image and a program
+        that does not call it stay at +0 bytes. Then the 38 are converted, with their
+        guides, in one batch.
 
 Each batch of 12l appends its components' items under its own heading below.
 
