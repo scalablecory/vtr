@@ -32,11 +32,19 @@ def png(width, height, color, rows, palette=None):
             chunk(b'IDAT', zlib.compress(b''.join(rows))) + chunk(b'IEND', b''))
 
 
-def studio_in(folder, page='<header>\n  <h1>Theme studio</h1>\n'):
+STUDIO = '''<link rel="stylesheet" href="studio.css">
+</head>
+<body>
+<main></main>
+</body>
+'''
+
+
+def studio_in(folder):
     """A folder like the studio's, in FOLDER."""
     studio = Path(folder) / 'studio'
     studio.mkdir()
-    (studio / 'index.html').write_text(page)
+    (studio / 'index.html').write_text(STUDIO)
     (studio / 'studio.css').write_text('h1 { margin: 0 }\n')
     return studio
 
@@ -85,7 +93,8 @@ class FromTheTree(unittest.TestCase):
         studio = studio_in(cls.folder.name)
         cls.out = Path(cls.folder.name) / 'vtr'
         make_site.make(cls.out, studio, contour_in(cls.folder.name), 'https://example.org/vtr/')
-        cls.page = (cls.out / 'index.html').read_text(encoding='utf-8')
+        cls.page = (cls.out / 'hello-web.html').read_text(encoding='utf-8')
+        cls.first = (cls.out / 'index.html').read_text(encoding='utf-8')
 
     @classmethod
     def tearDownClass(cls):
@@ -101,16 +110,42 @@ class FromTheTree(unittest.TestCase):
         self.assertIn('the last %d of %d lines' % (len(end.split('\n')), program.count('\n')),
                       self.page)
 
+    def test_the_first_page_has_a_piece_of_the_program_and_says_where_it_is_cut(self):
+        program = (make_site.ROOT / 'examples/hello-web/hello.cpp').read_text(encoding='utf-8')
+        piece = re.search(r'<pre><code>(.*?)</code>', self.first, re.S)[1]
+        self.assertTrue(piece.endswith('<i>    …</i>'))
+        handler, main = [html.unescape(text) for text in re.split(r'<i> *…</i>\n?', piece)[:2]]
+        for text in (handler, main):
+            self.assertIn('\n' + text, program)
+        self.assertEqual(handler.split('\n')[0], 'std::string_view hello() {')
+        self.assertTrue(handler.endswith('\n}\n'))
+        self.assertTrue(main.startswith('int vtr::platform::app_main()'))
+        self.assertTrue(main.endswith('    web::h3{},\n'))
+        for changed in (program.replace(' hello() {', ' hi() {'),
+                        program.replace('    web::h3{},\n', '')):
+            with self.assertRaisesRegex(Stale, 'not found: the (handler|lines)'):
+                make_site.excerpt(changed)
+
     def test_the_disclaimer_is_there_once_and_the_marker_leads_to_it(self):
-        text = ' '.join(re.sub(r'<[^>]+>', '', self.page).split())
+        text = ' '.join(re.sub(r'<[^>]+>', '', self.first).split())
         for said in ('No human has reviewed the code', "It isn't meant for professional projects"):
             self.assertEqual(text.count(said), 1)
-        header = self.page[self.page.index('<header'):self.page.index('</header>')]
-        self.assertRegex(header, r'<a class="tag" href="./#notice">.*AI-written experiment</a>')
-        self.assertEqual(self.page.count('id="notice"'), 1)
+        header = self.first[self.first.index('<header'):self.first.index('</header>')]
+        self.assertRegex(header, r'<a class="told" href="./#notice">.*AI-written experiment</a>')
+        self.assertEqual(self.first.count('id="notice"'), 1)
+        self.assertNotIn('id="notice"', self.page)
+
+    def test_every_page_has_a_title_and_a_description_of_its_own(self):
+        for pattern in (r'<title>(.+?)</title>', r'<meta name="description" content="(.{40,}?)">'):
+            found = [re.findall(pattern, path.read_text(encoding='utf-8'))
+                     for path in self.out.glob('*.html') if path.name != 'failure.html']
+            self.assertEqual([len(each) for each in found], [1] * 5)
+            self.assertEqual(len({each[0] for each in found}), 5)
+        for page, address in ((self.first, ''), (self.page, 'hello-web.html')):
+            self.assertIn('property="og:url" content="https://example.org/vtr/%s"' % address, page)
 
     def test_the_license_is_the_readmes_words(self):
-        text = ' '.join(re.sub(r'<[^>]+>', '', self.page).split())
+        text = ' '.join(re.sub(r'<[^>]+>', '', self.first).split())
         self.assertIn('no rights are granted to use, modify or redistribute this work', text)
 
     def test_the_sizes_are_all_there_and_add_up(self):
@@ -174,11 +209,12 @@ class FromTheTree(unittest.TestCase):
 
     def test_every_page_has_the_same_way_to_the_others_and_says_which_it_is(self):
         ways, ends = set(), set()
-        for name, here in (('index', []), ('libraries', ['libraries']), ('boards', ['boards']),
+        for name, here in (('index', []), ('hello-web', ['hello-web']),
+                           ('libraries', ['libraries']), ('boards', ['boards']),
                            ('contour', ['contour'])):
             page = (self.out / (name + '.html')).read_text(encoding='utf-8')
             way = page[page.index('<nav aria-label="Site">'):page.index('</nav>')]
-            self.assertEqual(re.findall(r'href="(\w+)\.html" aria-current="page"', page), here)
+            self.assertEqual(re.findall(r'href="([\w-]+)\.html" aria-current="page"', page), here)
             ways.add(way.replace(' aria-current="page"', ''))
             ends.add(page[page.index('<footer>'):page.index('</footer>')])
             self.assertIn("default-src 'none'", page)
@@ -215,23 +251,27 @@ class FromTheTree(unittest.TestCase):
         self.assertTrue((self.out / 'failure.html').read_bytes() == sent.read_bytes())
         self.assertRegex(self.page, r'<iframe src="failure.html" [^>]*\bsandbox title="')
 
-    def test_the_studio_has_a_way_back_in_the_site_alone(self):
-        self.assertEqual((self.out / 'theme-studio/index.html').read_text(),
-                         '<header>\n  <h1><a href="../">vtr</a> Theme studio</h1>\n')
-        self.assertEqual((self.out / 'theme-studio/studio.css').read_text(),
-                         'h1 { margin: 0 }\nh1 a { color: inherit }\n')
-        source = Path(self.folder.name) / 'studio'
-        self.assertNotIn('<a', (source / 'index.html').read_text())
-        self.assertNotIn('h1 a', (source / 'studio.css').read_text())
-        # The real one has the title that is looked for.
-        real = make_site.read('examples/theme-studio/page/index.html')
-        self.assertEqual(real.count(make_site.STUDIO_TITLE), 1)
+    def test_the_studio_has_the_same_way_in_the_site_alone(self):
+        made = (self.out / 'theme-studio/index.html').read_text()
+        way = made[made.index('<div class="site">'):made.index('</div>') + len('</div>\n')]
+        self.assertEqual(re.findall(r'<a [^>]*href="([^"]+)"', way), [
+            '../', '../#notice', '../hello-web.html', './', '../contour.html', '../libraries.html',
+            '../boards.html', make_site.REPOSITORY])
+        self.assertIn('href="./" aria-current="page">Theme', way)
+        # Nothing else is changed, and the studio's own folder not at all.
+        sheet = '<link rel="stylesheet" href="../way.css">\n'
+        source = (Path(self.folder.name) / 'studio/index.html').read_text()
+        self.assertEqual(made.replace(way, '').replace(sheet, ''), source)
+        self.assertEqual(source, STUDIO)
+        # The real one has the lines that are looked for.
+        self.assertIn('class="site"',
+                      make_site.with_way(make_site.read('examples/theme-studio/page/index.html')))
 
-    def test_a_studio_without_its_title(self):
-        with tempfile.TemporaryDirectory() as folder:
-            with self.assertRaisesRegex(Stale, "title in the studio's page"):
-                make_site.make(Path(folder) / 'vtr', studio_in(folder, '<h1>Studio</h1>'),
-                               contour_in(folder), '')
+    def test_a_studio_without_the_lines_that_are_looked_for(self):
+        for line, name in ((make_site.STUDIO_HEAD, 'studio.css'), (make_site.STUDIO_BODY, 'body')):
+            for page in (STUDIO.replace(line, ''), STUDIO.replace(line, 2 * line)):
+                with self.assertRaisesRegex(Stale, 'has no single <.*' + name):
+                    make_site.with_way(page)
 
     def test_the_folder_is_emptied_first(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -240,6 +280,60 @@ class FromTheTree(unittest.TestCase):
             (out / 'old.html').write_text('old')
             make_site.make(out, studio, contour_in(folder), '')
             self.assertFalse((out / 'old.html').exists())
+
+
+def frames(data):
+    """Each picture of the GIF DATA: (how long it stands, its bytes)."""
+    at, out, delay = 13 + make_site.opening.colors(data[10]), [], 0
+    while data[at] != 0x3B:
+        begins = at
+        if data[at] == 0x21:
+            if data[at + 1] == 0xF9:
+                delay = int.from_bytes(data[at + 4:at + 6], 'little')
+            at = make_site.opening.blocks_end(data, at + 2)
+        else:
+            at = make_site.opening.blocks_end(
+                data, at + 11 + make_site.opening.colors(data[at + 9]))
+            out.append((delay, data[begins:at]))
+    return out
+
+
+class Opening(unittest.TestCase):
+    @staticmethod
+    def gif(*delays, tail=b'\x3b'):
+        """A GIF with a picture for each of DELAYS; every second one has colors of its own."""
+        data = b'GIF89a\x01\x00\x01\x00\x80\x00\x00' + bytes(6)
+        data += b'\x21\xff\x0bNETSCAPE2.0\x03\x01\x00\x00\x00'
+        for i, delay in enumerate(delays):
+            own = b'\x80' + bytes(6) if i % 2 else b'\x00'
+            data += b'\x21\xf9\x04\x04' + delay.to_bytes(2, 'little') + b'\x00\x00'
+            data += b'\x2c' + bytes(4) + b'\x01\x00\x01\x00' + own + b'\x02\x02' + bytes([i, 1])
+            data += b'\x00'
+        return data + tail
+
+    def test_it_ends_with_the_first_picture_that_stands_and_repeats(self):
+        whole = self.gif(25, 99, 100, 125, 17)
+        made = make_site.opening.opening(whole)
+        pictures = [picture for _, picture in frames(whole)[:3]]
+        self.assertEqual(frames(made), list(zip([25, 99, 300], pictures)))
+        self.assertEqual(made[:38], whole[:38])  # and with it that it goes round
+        self.assertTrue(made.endswith(b'\x3b'))
+
+    def test_what_has_no_rest_or_is_no_gif(self):
+        for data, why in ((b'\x89PNG\r\n', 'no GIF'), (self.gif(25, 25), 'never rests'),
+                          (self.gif(25, tail=b''), 'never rests')):
+            with self.assertRaisesRegex(Stale, why):
+                make_site.opening.opening(data)
+
+    def test_that_of_the_recording_is_its_boot_and_about_half_of_its_size(self):
+        whole = (make_site.ROOT / make_site.DOCS / 'event-log.gif').read_bytes()
+        made = make_site.opening.opening(whole)
+        self.assertLess(len(made), 0.6 * len(whole))
+        few, many = frames(made), frames(whole)
+        self.assertTrue([picture for _, picture in few]
+                        == [picture for _, picture in many[:len(few)]])
+        self.assertLess(sum(delay for delay, _ in few[:-1]), 1000)
+        self.assertGreater(len(few), 10)
 
 
 class Measured(unittest.TestCase):

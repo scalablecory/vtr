@@ -1,7 +1,42 @@
+the first page:
 what a screen reader gets:
   link "Skip to the page"
   link "vtr"
   link "AI-written experiment"
+  link "hello-web"
+  link "Theme studio"
+  link "Contour"
+  link "Libraries"
+  link "Boards"
+  link "Source on GitHub"
+  heading "C++ from scratch, down to the bare machine"
+  heading "This C++ file boots as a web server"
+  image "The server's own screen: bars for what it is doing, and a line for each request, connection and clock query."
+  button "Pause"
+  link "See what each line does"
+  heading "One color makes this page's theme"
+  slider "Hue" = 38 degrees
+  link "Open the theme studio"
+  heading "This bass boost moves deeper as you turn it up"
+  image "How much louder each pitch gets. Contour's peak is +8.6 dB at 38 Hz, the simple boost's +8.2 dB at 60 Hz."
+  slider "Bass" = +8.6 dB at 38 Hz
+  link "Hear it on a song"
+  heading "This is an experiment"
+  heading "Read on"
+  link "The libraries"
+  link "The boards"
+  link "The plan"
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | pause | See what each line does | hue | studio | bass | Hear it on a song | The libraries | The boards | The plan
+without a ring that is seen: none
+an arrow on the hue: moved: true, another color: true, says: 40 degrees
+back: the color: true, the focus is on: hue
+an arrow on the bass: +8.7 dB at 37 Hz
+the page of hello-web:
+what a screen reader gets:
+  link "Skip to the page"
+  link "vtr"
+  link "AI-written experiment"
+  link "hello-web"
   link "Theme studio"
   link "Contour"
   link "Libraries"
@@ -27,7 +62,6 @@ what a screen reader gets:
   image "The server's screen: a status line with its address and the time, a bar for each operation in the lanes HTTP, TLS, DNS, DHCP, mDNS, NET and NTP, and under them a line for each request, lookup and clock query, with its result and how long it took."
   button "Pause"
   link "Full size"
-  heading "This is an experiment"
   heading "The compiler finds the letters that tell routes apart"
   textbox "Try a path"
   button "/ntp"
@@ -35,21 +69,12 @@ what a screen reader gets:
   button "/items/42"
   table "The routes by the length of their paths"
   heading "Exceptions, with no operating system"
-  heading "One color makes this page's theme"
-  slider "Hue" = 38 degrees
-  link "Open the theme studio"
   heading "What is in the N bytes"
   heading "The whole program"
-  heading "Read on"
   link "hello-web, part by part"
-  link "The libraries"
-  link "The boards"
-  link "The plan"
-the Tab key stops at: Skip to the page | vtr | AI-written experiment | Theme studio | Contour | Libraries | Boards | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.home.arpa"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | path | /ntp | /items | /items/42 | The server's error page for /fail | hue | studio | Network Network driver, Ethernet and IP, TCP, QUIC N KB | Security TLS, X.509, Cryptography N KB | HTTP HTTP/1.1, HTTP/2, HTTP/3, Shared by all three N KB | Addresses, names and time DHCP, DNS, mDNS, NTP and the clock N KB | Application Web framework, JSON, Event log, Screen N KB | C++ and the machine Boot and platform, Runtime, Exceptions, Unwind tables, Function names N KB | The rest of the file Read-only data, Data, Relocations, Other code, Headers and alignment N KB | Show hello.cpp | Read the recorded screen as text | What each option does | hello-web, part by part | The libraries | The boards | The plan
+the Tab key stops at: Skip to the page | vtr | AI-written experiment | hello-web | Theme studio | Contour | Libraries | Boards | Source on GitHub | hello.cpp | store{}, | web::tls_identity{}, | web::https{}, | web::h2{}, | web::h3{}, | web::ntp("pool.ntp.org", {.local = "time.home.arpa"}), | web::stability{}, | web::metrics{}, | web::mdns("vtr"), | web::ipv6{}, | web::link_local{}, | web::error_page{}, | web::event_log_levels{}.with(vtr::log::cat::ntp, vtr::log::level::debug), | web::live_log{}, | web::zoned_display{hello_web::display_look} | pause | Full size | path | /ntp | /items | /items/42 | The server's error page for /fail | Network Network driver, Ethernet and IP, TCP, QUIC N KB | Security TLS, X.509, Cryptography N KB | HTTP HTTP/1.1, HTTP/2, HTTP/3, Shared by all three N KB | Addresses, names and time DHCP, DNS, mDNS, NTP and the clock N KB | Application Web framework, JSON, Event log, Screen N KB | C++ and the machine Boot and platform, Runtime, Exceptions, Unwind tables, Function names N KB | The rest of the file Read-only data, Data, Relocations, Other code, Headers and alignment N KB | hello-web, part by part | Show hello.cpp | Read the recorded screen as text | What each option does
 without a ring that is seen: none
 Enter on a line: pressed: true, the focus stays: true, statuses, its own and the routes': 2
 Escape: pressed: false
 Space: pressed: true
 a path typed: /log: the whole path matches: answered by web::log_stream, the row: /log
-an arrow on the hue: moved: true, another color: true, says: 40 degrees
-back: the color: true, the focus is on: hue

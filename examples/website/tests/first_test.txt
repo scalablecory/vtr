@@ -1,0 +1,40 @@
+the letters are those of the address: true
+at first: screen.png, Pause
+then: opening.gif, as large as the still one: 1280x800
+paused: screen.png, Play
+played: opening.gif, Pause
+asked for at first: opening.gif screen.png
+without the module: it says that it runs vtr: false
+with it: it says so: true
+its own color: 0xff4f00, the band has it: true, back: false
+the bass at 0.2: +2.2 dB at 68 Hz, as Contour's own page says: true, a screen reader hears it: true
+the bass at 0.6: +8.6 dB at 38 Hz, as Contour's own page says: true, a screen reader hears it: true
+the bass at 0.8: +12.0 dB at 29 Hz, as Contour's own page says: true, a screen reader hears it: true
+the bass at 1: +14.9 dB at 23 Hz, as Contour's own page says: true, a screen reader hears it: true
+turned up: the peak goes deeper each time: true, the simple boost's stands: true
+at its end: none, peaks: 0
+text in light: on rgb(250, 244, 243), enough looked at: true, too faint: none
+text in dark: on rgb(20, 12, 10), enough looked at: true, too faint: none
+over the hues: colors: 25, too faint: none
+lightness over the hues: vtr's is one: true, HSL's is not: true, in the text: true, the hues are drawn: true
+a blue one: 0x2b97ff, 252 degrees, /vtr/theme-studio/#seed=2b97ff&made=cc912e6d
+back: true, true, theme-studio/, the button is gone: true
+windows: 28, wrong: none
+the ways on: See what each line does -> hello-web.html, Open the theme studio -> theme-studio/, Hear it on a song -> contour.html
+the studio has the page's color: true
+a snippet pasted there: true, its address: /vtr/theme-studio/#seed=6d28d9&made=7d9e8796
+the way on /vtr/: says that it is here: , too many lines: none, too faint: 0
+the way on /vtr/hello-web.html: says that it is here: hello-web, too many lines: none, too faint: 0
+the way on /vtr/theme-studio/: says that it is here: Theme studio, too many lines: none, too faint: 0
+the way on /vtr/contour.html: says that it is here: Contour, too many lines: none, too faint: 0
+the way on /vtr/libraries.html: says that it is here: Libraries, too many lines: none, too faint: 0
+the way on /vtr/boards.html: says that it is here: Boards, too many lines: none, too faint: 0
+it is one way: vtr /vtr/, AI-written experiment /vtr/#notice, hello-web /vtr/hello-web.html, Theme studio /vtr/theme-studio/, Contour /vtr/contour.html, Libraries /vtr/libraries.html, Boards /vtr/boards.html, Source on GitHub GitHub
+where it leads: addresses: 7, broken: none
+/vtr/#whole: leads to /vtr/hello-web.html#whole, which is there: true
+/vtr/#line-by-line: leads to /vtr/hello-web.html#line-by-line, which is there: true
+/vtr/#notice: leads to /vtr/#notice, which is there: true
+asked for beyond its own folder: none
+links of its own that are broken: none
+links elsewhere: https://github.com/scalablecory/vtr
+kept in the browser: cookies: "", storage: 0

@@ -31,7 +31,9 @@ jobs:
       - run: tools/check.py build -p wasm website
         id: site
         if: ${{ !cancelled() && steps.ready.outcome == 'success' }}
-      - run: tools/check.py test website_page_test,website_page_test_wide,website_keys_test -p wasm
+      - run: tools/check.py test website_first_test,website_first_test_wide,website_keys_test -p wasm
+        if: ${{ !cancelled() && steps.site.outcome == 'success' }}
+      - run: tools/check.py test website_hello_test,website_hello_test_wide -p wasm
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
       - run: tools/check.py test website_lists_test,website_lists_test_wide -p wasm
         if: ${{ !cancelled() && steps.site.outcome == 'success' }}
@@ -51,7 +53,10 @@ jobs:
           }
           picture first 1280x900 vtr/
           picture first-low 1366x650 vtr/
-          picture first-whole 1280x6000 vtr/
+          picture first-whole 1280x3600 vtr/
+          picture hello-web 1280x900 vtr/hello-web.html
+          picture hello-web-low 1366x650 vtr/hello-web.html
+          picture hello-web-whole 1280x6000 vtr/hello-web.html
           picture libraries 1280x1600 vtr/libraries.html
           picture boards 1280x1600 vtr/boards.html
           picture studio 1366x650 vtr/theme-studio/
