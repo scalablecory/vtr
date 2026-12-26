@@ -4,6 +4,7 @@
 #include <cstring>
 #include <limits>
 #include <vector>
+#include <vtr/audio/chain.hpp>
 #include <vtr/audio_process/serial.hpp>
 #include <vtr/testing/testing.hpp>
 struct memory_source {
@@ -275,6 +276,91 @@ TEST_CASE("contour-wav: dynamics composition matches independent long double fra
     }
   }
   CHECK(groups[0].gain_db < -.1); // Ensures the dynamic branch was exercised.
+}
+TEST_CASE(
+    "contour-wav: movement is a number from -1 to 1, has its own room, and at most 32 channels") {
+  const auto c = wav_app::parse("bass=.8\nmovement=-.5\nroom=on\n", {});
+  REQUIRE(c);
+  CHECK(c->movement == -.5);
+  CHECK(std::fabs(20 * std::log10(c->gain()) + room(c->moving()).value) < 1e-9);
+  CHECK(wav_app::parse("bass=.8", {})->movement == 0);
+  CHECK(wav_app::parse("movement=1", {}) && wav_app::parse("movement=-1", {}));
+  for (auto s : {"movement=1.01", "movement=-1.01", "movement=nan", "movement=", "movement=rings",
+                 "movement=0\nmovement=0"})
+    CHECK(!wav_app::parse(s, {}));
+  std::array<vtr::signal_filter::section_coefficients, 3> co{};
+  CHECK(wav_app::prepare({vtr::wav::format::pcm_s16, 32, 48000}, *c, co).has_value());
+  CHECK(wav_app::prepare({vtr::wav::format::pcm_s16, 33, 48000}, *c, co).error() ==
+        wav_app::error::movement_channels);
+  CHECK(wav_app::prepare({vtr::wav::format::pcm_s16, 33, 48000}, {}, co).has_value());
+}
+TEST_CASE("contour-wav: a movement gives the sound of contour::moving, and strength mixes it in") {
+  using namespace vtr;
+  // Two blows of a deep drum, and a voice. In the second channel both are softer.
+  constexpr std::size_t frames = 48000, tail = 700;
+  std::vector<float> input(2 * frames);
+  for (std::size_t i = 0; i < frames; ++i) {
+    const double at = static_cast<double>(i % 24000) / 48000;
+    const double sample = .3 * std::exp(-at / .2) * std::sin(2 * fmath::pi * 50 * at) +
+                          .05 * std::sin(2 * fmath::pi * 900 * at);
+    input[2 * i] = static_cast<float>(sample);
+    input[2 * i + 1] = static_cast<float>(sample / 3);
+  }
+  std::vector<std::byte> file(80 + input.size() * 4);
+  const auto head = wav::write_header({wav::format::float32, 2, 48000}, frames, file);
+  REQUIRE(head);
+  file.resize(*head + input.size() * 4);
+  REQUIRE(audio_sample::encode(wav::format::float32, input, std::span(file).subspan(*head)));
+  for (const double strength : {1., .4}) {
+    wav_app::settings cfg;
+    cfg.knobs = {.8, .3};
+    cfg.movement = 1;
+    cfg.strength = strength;
+    cfg.gain_db = -6;
+    cfg.tail_frames = tail;
+    memory_source source{file, 100000};
+    const auto header = wav_app::inspect(source);
+    REQUIRE(header);
+    std::array<signal_filter::section_coefficients, 3> co{};
+    REQUIRE(wav_app::prepare(header->info(), cfg, co));
+    std::array<signal_filter::section_state, 6> states{};
+    std::array<double, 2> scratch{};
+    std::array<float, 512> samples{}, plain{};
+    std::array<std::byte, 4096> bytes{};
+    memory_sink sink, nowhere;
+    sink.maximum = nowhere.maximum = 100000;
+    wav_app::workspace work{states, scratch, samples, bytes};
+    if (strength != 1) { // it says what it lacks before it writes anything
+      const auto refused = wav_app::render(source, sink, *header, cfg, co, work);
+      CHECK(!refused && refused.error() == wav_app::error::storage && sink.bytes.empty());
+      work.plain = plain;
+    }
+    REQUIRE(wav_app::render(source, sink, *header, cfg, co, work));
+    memory_source encoded{sink.bytes, 100000};
+    REQUIRE(wav_app::inspect(encoded));
+    std::vector<float> made(2 * (frames + tail)), wanted = input;
+    REQUIRE(encoded.bytes.size() == made.size() * 4);
+    REQUIRE(audio_sample::decode(wav::format::float32, encoded.bytes, made));
+    wanted.resize(made.size());
+    const auto dry = wanted;
+    audio::chain moves{audio::stereo(48000), contour::moving{.8, .3, 1}};
+    moves.process(wanted);
+    const double gain = std::pow(10, -6 / 20.);
+    double off = 0;
+    for (std::size_t i = 0; i < made.size(); ++i)
+      off = std::max(off, std::fabs(static_cast<double>(made[i]) -
+                                    gain * (strength * static_cast<double>(wanted[i]) +
+                                            (1 - strength) * static_cast<double>(dry[i]))));
+    CHECK(off < 3e-7);
+    // A sample that is no number is refused, with the movement too.
+    auto strange = file;
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    std::memcpy(&strange[*head + 4000], &nan, 4);
+    memory_source bad{strange, 100000};
+    const auto again = wav_app::inspect(bad);
+    REQUIRE(again);
+    CHECK(!wav_app::render(bad, nowhere, *again, cfg, co, work));
+  }
 }
 TEST_CASE("contour-wav: PCM16 to float32 bypass partial IO and explicit tail") {
   using namespace vtr;

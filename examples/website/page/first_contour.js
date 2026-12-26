@@ -32,7 +32,7 @@ export async function draw() {
       + `<path class="goes" d="${path(all.map(({ top }) => [x(top.hz), y(top.db)]))}"/>`
       + `<path class="simple" d="${line(boost)}"/><path class="ours" d="${line(now.line)}"/>`
       + (now.top ? dot("simple", { hz: BOOST_HZ, db: stands }) + dot("ours", now.top) : "")
-      + text(LOW, height - 6, "deepest notes", "start") + text(140, height - 6, "warmth") + text(HIGH, height - 6, "voices", "end");
+      + text(LOW, height - 6, width > 440 ? "deepest notes" : "deepest", "start") + text(140, height - 6, "warmth") + text(HIGH, height - 6, "voices", "end");
     const says = now.top ? `${decibels(now.top.db)} dB at ${pitch(now.top.hz)}` : "none";
     $("bass-says").textContent = says;
     knob.setAttribute("aria-valuetext", says);

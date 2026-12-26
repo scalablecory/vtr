@@ -375,5 +375,6 @@
   "test": "core_test",
   "filter": "a UTF-8 text is read as UTF-16",
   "why": "a malformed text has a size"
- }
+ },
+ {"file": "libraries/core/core/examples/core_example.cpp", "from": "      vtr::load_be32(file, 12) != 0x49484452)", "to": "      false)", "test": "core_example_runs", "why": "a size is made up for a file that only begins like a PNG"}
 ]

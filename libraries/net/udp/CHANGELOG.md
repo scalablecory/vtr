@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The example `udp_report` fails when a line could not be sent.
 - The usage guide's first program sends to Linux's own sockets, through a TUN device, over
   IPv4 and IPv6 (`udp_report`; its test `udp_report_runs` is skipped where Linux gives no
   such device).

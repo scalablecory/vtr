@@ -276,6 +276,14 @@ public:
   [[nodiscard]] decibels turned() const noexcept {
     return turned<detail::place_of<Effect, Effects...>()>();
   }
+  // What runs for an effect, for a display that reads more of it than `turned`: an effect whose
+  // `running` has such calls names them in its own header. To be asked by the thread that calls
+  // `process`.
+  template <described Effect>
+    requires(times<Effect> == 1)
+  [[nodiscard]] const auto& running() const noexcept {
+    return std::get<detail::place_of<Effect, Effects...>()>(running_);
+  }
 
   // How much of the effects is heard: 0 is the sound as it came, 1 as it goes out of the
   // last effect, and between them is the mixture. Glides there in 20 ms. What is outside

@@ -99,12 +99,21 @@ constexpr theme::checked&lt;look&gt; colors;</code></pre>
 <section class="notice" id="notice" aria-labelledby="notice-title">
   <div class="note">
     <h2 id="notice-title"><svg viewBox="0 0 24 22" aria-hidden="true"><path d="M12 0 24 22H0zM10.7 7.5l.4 7h1.8l.4-7zM10.8 16.4v2.4h2.4v-2.4z"/></svg>This is an experiment</h2>
-    <p>How far can AI agents get on a hugely complex code base, working on their own for a long
-      time? vtr is one attempt to find out, and it is hands-off on purpose. Agents wrote it. An
-      experienced systems engineer guided the design in places, but only so much.</p>
-    <p>So enjoy it for what it is. No human has reviewed the code, and there are plenty of bugs
-      in it. It isn't meant for professional projects, and it doesn't promise to be fit for
-      them. Please don't use it as if it did.</p>
+    <p>vtr gives AI agents a hugely complex code base and has them organize their own work on it,
+      for long stretches with nobody watching. They are asked for:</p>
+    <ul>
+      <li>code that an expert in the field would find useful, thorough and correct</li>
+      <li>architecture and optimization that would impress an enthusiast</li>
+      <li>APIs that are usable in the real world, not just in a quick demo</li>
+    </ul>
+    <p>The goal is to discover the process that gets them there, with as little human steering as
+      possible and no human code review. One problem to solve on the way is the monkey's paw: an
+      agent can deliver exactly what was asked for, and it is still totally wrong. The process
+      has to capture what a person meant, not only what they typed.</p>
+    <p>The experiment is still running, and this code is full of bugs. An experienced systems
+      engineer has steered some parts more than others, so the quality is inconsistent, and no
+      human has reviewed any of it. It isn't meant for professional projects, and it doesn't
+      promise to be fit for them. Please don't use it as if it did.</p>
   </div>
 </section>
 

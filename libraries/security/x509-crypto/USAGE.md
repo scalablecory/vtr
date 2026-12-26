@@ -207,7 +207,7 @@ more.txt: NOT SIGNED with the key of this certificate
 $ x509_crypto_document webserver.pem bill.txt bill.sig
 bill.txt: this certificate is not for signing documents, so nothing was checked
 $ x509_crypto_document plumber.old bill.txt bill.sig
-cannot read plumber.old
+cannot read plumber.old, or it is empty
 ```
 
 The signature is what `openssl dgst -sha256 -sign key.pem -out bill.sig bill.txt` writes.

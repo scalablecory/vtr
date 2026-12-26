@@ -292,7 +292,9 @@ On the Windows PC (`uname -r` says `microsoft`):
 - Work that the owner looks at while it is built: first the tests of what will not change;
   the page's own mutations come after their last remark, its test of looks (contrast, words
   cut off or on each other, narrow widths) with its first version, and a fresh reader
-  before each time they see it. A page that waits for remarks is merged meanwhile. A request of
+  before each time they see it, who uses it: presses every control and says what moved or
+  changed that should not. The report names that reader, or says that there was none. A page
+  that waits for remarks is merged meanwhile. A request of
   theirs that changes the files under test ends the running check. Looks go to them as a
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
@@ -525,7 +527,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   Write, a `plan.py resolve` or a merge goes in a call of its own before the commit, and
   you read its result first: a refused step does not stop the commit after it.
 - Commit each coherent unit on your branch; say in the message when its tests have not
-  run. Commit before a gate: `check_release` resolves a README's names from `git
+  run. In a sweep over components each component is a unit: commit it when its tests are
+  green. A script that commits several stops at the first refusal and never merges.
+  Commit before a gate: `check_release` resolves a README's names from `git
   ls-files`. A message that names paths or holds backticks goes through `git commit -F
   FILE`, a file written with Write (a heredoc is a shell edit the hook does not see).
   Every commit, merges included, ends with the attribution lines your session

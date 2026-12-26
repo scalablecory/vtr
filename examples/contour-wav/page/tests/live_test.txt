@@ -1,8 +1,10 @@
-contour, 44100 Hz, channels 2, bass 0.8, treble 0, height 0.25: room 0.0, samples 583b7d4e
-contour, 96000 Hz, channels 1, bass 0.35, treble 1, height 0.5: room -4.3, samples 20643440
-contour, 48000 Hz, channels 2, bass 1, treble 0.4, height 1.36: room -14.0, samples 007f4fde
-boost, 48000 Hz, channels 2, bass 0.8, treble 0.5, height 0.25: room 0.0, samples e118feee
-original, 48000 Hz, channels 2, bass 0.8, treble 0.5, height 0.25: room 0.0, samples 473eaf81
+contour, 44100 Hz, channels 2, bass 0.8, treble 0, movement 0, height 0.25: room 0.0, the bass knob told 1, up to 0.80, last 0.80, samples 583b7d4e
+contour, 96000 Hz, channels 1, bass 0.35, treble 1, movement 0, height 0.5: room -4.3, the bass knob told 1, up to 0.35, last 0.35, samples 20643440
+contour, 48000 Hz, channels 2, bass 1, treble 0.4, movement 0, height 1.36: room -14.0, the bass knob told 1, up to 1.00, last 1.00, samples 007f4fde
+boost, 48000 Hz, channels 2, bass 0.8, treble 0.5, movement 0, height 0.25: room 0.0, the bass knob told 1, up to 0.80, last 0.80, samples e118feee
+original, 48000 Hz, channels 2, bass 0.8, treble 0.5, movement 0, height 0.25: room 0.0, the bass knob told 1, up to 0.80, last 0.80, samples 473eaf81
+contour, 44100 Hz, channels 2, bass 0.8, treble 0, movement 1, height 0.1: room 0.0, the bass knob told often, up to 1.50, last 1.50, samples 5a53a98b
+contour, 192000 Hz, channels 1, bass 0.6, treble 0.2, movement -0.5, height 0.5: room -3.4, the bass knob told often, up to 0.95, last 0.60, samples 6f7da22c
 a rate that Contour does not take: Error: no player for 8000 Hz, 1 channels; the song goes on as it is: true
 0 ms for five of 2.9 ms each: Error: at once 1000; the song as it is: false
 0.1 ms for five of 2.9 ms each: Error: at once 47; the song as it is: false

@@ -1,8 +1,7 @@
-// Turns down the one note of a recording that booms, wherever it is too loud:
+// Turns down the one note of a recording that booms, wherever it is too loud, and writes 16 bits:
 // band_first song.wav better.wav 73
 #include <cstdio>
 #include <cstdlib>
-#include <filesystem>
 #include <vtr/audio/band.hpp>
 #include <vtr/audio/chain.hpp>
 #include <vtr/wav/file.hpp>
@@ -16,7 +15,13 @@ int main(int argc, char** argv) {
     std::puts("usage: band_first FROM.wav TO.wav 73 (the note, in Hz: 73 is a bass's low D)");
     return 1;
   }
-  if (std::error_code none; std::filesystem::equivalent(argv[1], argv[2], none)) {
+  char* rest = nullptr;
+  const audio::hertz note{std::strtod(argv[3], &rest)};
+  if (*rest != '\0') { // "73,5"
+    std::printf("%s: not a number\n", argv[3]);
+    return 1;
+  }
+  if (wav::replaces(argv[2], argv[1])) {
     std::printf("%s: %s\n", argv[2], describe(wav::file_error::same_file));
     return 1;
   }
@@ -27,7 +32,6 @@ int main(int argc, char** argv) {
   }
 
   // Of what the note has above -24 dB, a tenth stays.
-  const audio::hertz note{std::atof(argv[3])};
   const auto held =
       audio::apply(*song, audio::hold_back(note, {.q = 1.5, .threshold = -24_dB, .ratio = 10}));
   if (!held) {

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- The example `sample_louder` writes every whole sample when the sound ends inside one; it
+  dropped the last block. It and `sample_pipe` say what they could not read or write, and
+  `sample_louder` leaves the bytes of a Windows pipe as they are.
 - `decoder`, for bytes that are cut anywhere; `dither`, and `encode` with it, which refuses
   no sample; `name(format)`; `sound`, `form`, `layout`, `mono` and `stereo`; the units
   `hertz`, `decibels`, `lufs` and `duration` with their literals (decision 0247 items 3, 4

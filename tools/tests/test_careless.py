@@ -2,8 +2,10 @@
 tools/tests/careless_mutations.json."""
 import contextlib
 import io
+import os
 from pathlib import Path
 import signal
+import subprocess
 import sys
 import tempfile
 import time
@@ -13,11 +15,13 @@ from unittest import mock
 TOOLS = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(TOOLS / 'usage'))
 import careless  # noqa: E402
+import careless_trials  # noqa: E402
 
 USAGE = '[ $# = 2 ] || { echo "usage: copy FROM TO"; exit 1; }\n'
 READ = '[ -f "$1" ] && [ -s "$1" ] || { echo "$1 cannot be read"; exit 1; }\n'
 SAME = '[ "$1" -ef "$2" ] && { echo "that is the same file"; exit 1; }\n'
-COPY = 'cat "$1" > "$2" && echo "$(wc -l < "$1") lines"\n'
+COPY = ('cat "$1" > "$2" || { rm -f "$2"; echo "$2 cannot be written"; exit 1; }\n'
+        'echo "$(wc -l < "$1") lines"\n')
 FILES = 'printf "a\\nb\\n" > from.txt\n'
 
 
@@ -27,7 +31,7 @@ class Careless(unittest.TestCase):
         self.addCleanup(directory.cleanup)
         self.root = Path(directory.name)
 
-    def tries(self, example, driver=FILES + '"$1" from.txt to.txt', status=None):
+    def tries(self, example, driver=FILES + '"$1" from.txt to.txt', status=None, prefix=()):
         """{what was tried: (verdict, the rest of its line)} of an example and its test."""
         program = self.root / 'copy'
         program.write_text('#!/bin/sh\n' + example)
@@ -37,9 +41,9 @@ class Careless(unittest.TestCase):
         test = self.root / 'driver.sh'
         test.write_text('cd "%s"\n%s\n' % (work, driver))
         command = ['sh', str(test), str(program), '--status', str(status or 0)]
-        with mock.patch.object(careless, 'LIMIT', 1), \
+        with mock.patch.object(careless_trials, 'LIMIT', 1), \
                 contextlib.redirect_stdout(io.StringIO()) as out:
-            self.bad = careless.example('copy', command, str(self.root), [])
+            self.bad = careless.example('copy', command, str(self.root), prefix)
         self.lines = out.getvalue().splitlines()
         return {s[8:36].strip(): (s[2:6].strip(), s[37:]) for s in self.lines
                 if s.startswith('  ')}
@@ -49,8 +53,11 @@ class Careless(unittest.TestCase):
         self.assertEqual(self.bad, 0)
         self.assertEqual({what: verdict for what, (verdict, _) in got.items()}, {
             'no name': 'ok', 'a directory for from.txt': 'ok', 'an empty from.txt': 'ok',
-            'half of from.txt': 'look', 'no file from.txt': 'ok', 'both are from.txt': 'ok',
-            'and as ./from.txt': 'ok', 'and by a link': 'ok'})
+            'half of from.txt': 'look', 'no file from.txt': 'ok', 'no folder for to.txt': 'ok',
+            'both are from.txt': 'ok',
+            'and as ./from.txt': 'ok', 'and by a link': 'ok', 'all by ./': 'ok',
+            'all in another folder': 'ok', 'a word too many': 'ok', 'output to /dev/full': 'ok',
+            'the same again': 'ok', 'a full disk': 'ok', 'again after a full disk': 'ok'})
         self.assertIn('1 lines', got['half of from.txt'][1])
         self.assertEqual(self.lines[0], 'copy from.txt to.txt')
 
@@ -67,7 +74,9 @@ class Careless(unittest.TestCase):
         self.assertEqual(got['and by a link'][0], 'bad')
 
     def test_a_crash_and_a_failure_that_counts_as_done(self):
-        got = self.tries('[ $# = 2 ] || exit 0\n[ -f "$1" ] || kill -SEGV $$\n' + SAME + COPY)
+        got = self.tries('[ $# = 2 ] || exit 0\n[ -f "$1" ] || { echo hm; kill -SEGV $$; }\n' +
+                         SAME + COPY)
+        self.assertEqual(got['a directory for from.txt'][0], 'bad')
         self.assertEqual(got['no name'][0], 'bad')
         self.assertEqual(got['no file from.txt'][0], 'bad')
         self.assertIn('SIGSEGV', got['a directory for from.txt'][1])
@@ -185,28 +194,356 @@ class Careless(unittest.TestCase):
         self.assertEqual(self.lines[0], 'copy x 2-x')
 
     def test_output_without_an_end(self):
-        with mock.patch.object(careless, 'WRITTEN', 1 << 20), \
-                mock.patch.object(careless, 'LIMIT', 30):
-            careless_run = careless.run({'files': self.files(), 'inputs': [], 'outputs': [],
-                                         'program': 'head'},
-                                        ('', '', ['-c', '3000000', '/dev/zero'], None, None), [])
-        self.assertEqual(careless_run[0], -signal.SIGXFSZ)
+        with mock.patch.object(careless_trials, 'WRITTEN', 1 << 20), \
+                mock.patch.object(careless_trials, 'LIMIT', 30):
+            result = self.runs(['head', '-c', '3000000', '/dev/zero'])
+        self.assertEqual(result.status, -signal.SIGXFSZ)
 
-    def files(self):
+    def runs(self, words, prefix=(), **trial):
+        """One run of a command, without an example or a test."""
         (self.root / 'files').mkdir()
-        return self.root / 'files'
+        line = {'files': self.root / 'files', 'inputs': [], 'outputs': [], 'program': words[0]}
+        return careless_trials.run(line, careless.Trial('', '', words[1:], **trial), prefix)
+
+    # What is written, and where.
+
+    def test_lost_output(self):
+        got = self.tries('cat "$1" 2> /dev/null\nexit 0', FILES + '"$1" from.txt')
+        self.assertEqual(got['output to /dev/full'][0], 'bad')
+
+    def test_lost_words_beside_a_file(self):
+        got = self.tries(USAGE + READ + SAME + COPY + 'exit 0')
+        self.assertEqual(got['output to /dev/full'][0], 'look')
+
+    def test_a_full_disk_that_counts_as_done(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$2" 2> /dev/null\necho done')
+        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0   done'))
+
+    def test_a_full_disk_that_counts_as_done_without_a_file(self):
+        got = self.tries(USAGE + READ + SAME +
+                         'cat "$1" > "$2" 2> /dev/null || rm "$2"\necho done')
+        self.assertEqual(got['a full disk'][:2], ('bad', 'status 0   done'))
+
+    def test_a_full_disk_fails_the_write_and_ends_nobody(self):
+        got = self.tries(USAGE + READ + SAME + 'a=$(cat "$1")\n'
+                         'echo "$a" 2> /dev/null > "$2" || { rm "$2"; echo full; exit 1; }')
+        self.assertEqual(got['a full disk'], ('ok', 'status 1   full'))
+
+    def test_a_full_disk_that_leaves_half_a_file(self):
+        half = 'cat "$1" > "$2" 2> /dev/null || { echo "the disk is full"; exit 1; }\necho done'
+        got = self.tries(USAGE + READ + SAME + half)
+        self.assertEqual(got['a full disk'], ('bad', 'status 1  to.txt left the disk is full'))
+
+    def test_a_full_disk_that_leaves_a_file_of_its_own(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" 2> /dev/null > "$2.tmp" ||\n'
+                         '{ echo full; exit 1; }\n'
+                         'mv "$2.tmp" "$2"')
+        self.assertEqual(got['a full disk'], ('bad', 'status 1  to.txt.tmp left full'))
+
+    def test_a_full_disk_where_an_old_output_lies(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$2" 2> /dev/null\necho done',
+                         'cp "%s" from.txt; cp from.txt to.txt\n"$1" from.txt to.txt'
+                         % self.text())
+        self.assertEqual(got['a full disk'][0], 'bad')
+        self.assertNotIn('an empty to.txt', got)  # written with the same bytes, it is an output
+        self.assertEqual(got['output to /dev/full'][0], 'ok')
+
+    def text(self):
+        path = self.root / 'text'
+        path.write_text('a\nb\n')
+        return path
+
+    def test_a_refusal_that_leaves_what_it_began(self):
+        got = self.tries(USAGE + READ + SAME + COPY +
+                         '[ "$(tail -n 1 "$1")" = b ] || { echo "cut off"; exit 1; }')
+        self.assertEqual(got['half of from.txt'], ('look', 'status 1  to.txt left cut off'))
+
+    def test_an_output_that_cannot_be_opened(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$2" 2> /dev/null; exit 0')
+        self.assertEqual(got['no folder for to.txt'][0], 'bad')
+
+    def test_an_output_in_the_wrong_place(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" > "$(basename "$2")"')
+        self.assertEqual(got['all in another folder'][0], 'bad')
+        self.assertEqual(got['all by ./'][0], 'ok')
+
+    def test_a_file_that_goes_with_its_input_to_another_folder(self):
+        got = self.tries('cat "$1.key" && cat "$1"', FILES + 'echo k > from.txt.key\n"$1" from.txt')
+        self.assertEqual(got['all in another folder'][0], 'ok')
+
+    def test_an_output_that_grows_with_each_run(self):
+        got = self.tries(USAGE + READ + SAME + 'cat "$1" >> "$2"')
+        self.assertEqual(got['the same again'][0], 'look')
+
+    def test_an_image_that_does_not_grow_has_its_room(self):
+        got = self.tries('[ -f "$2" ] || { echo "no image"; exit 1; }\n'
+                         'printf x | dd of="$2" conv=notrunc 2> /dev/null; cat "$1"',
+                         FILES + 'echo old > to.txt\n"$1" from.txt to.txt')
+        self.assertNotIn('a full disk', got)
+
+    def test_a_failure_that_is_in_the_way_of_the_next_try(self):
+        got = self.tries(USAGE + READ + SAME + '[ ! -e lock ] || { echo locked; exit 1; }\n'
+                         'touch lock\n' + COPY + 'rm lock')
+        self.assertEqual(got['a full disk'][0], 'ok')
+        self.assertEqual(got['again after a full disk'], ('bad', 'status 1   locked'))
+        self.assertEqual(got['the same again'][0], 'ok')
+
+    def test_a_second_time_without_a_word(self):
+        got = self.tries('[ ! -e "$2" ] || exit 1\n' + COPY)
+        self.assertEqual(got['the same again'][0], 'bad')
+
+    # Files that nobody named.
+
+    KEY = '[ -e key ] || echo secret-secret > key || { rm -f key; echo full; exit 1; }\n'
+
+    def test_a_key_of_its_own_that_is_not_looked_at(self):
+        got = self.tries(self.KEY + 'cat key > /dev/null 2>&1\ncat "$1"', FILES + '"$1" from.txt')
+        self.assertEqual(got['a directory for its key'][0], 'bad')
+        self.assertEqual(got['its key empty'][0], 'look')
+        self.assertEqual(got['half of its key'][0], 'look')
+        self.assertEqual(got['its key for from.txt'], ('look', 'status 0   secret-secret'))
+
+    def test_a_key_that_is_made_anew_when_it_is_empty(self):
+        got = self.tries('[ -s key ] || echo secret-secret > key\ncat key "$1"',
+                         FILES + '"$1" from.txt')
+        self.assertEqual(got['its key empty'][0], 'bad')
+        self.assertIn('key changed', got['its key empty'][1])
+
+    def test_a_file_that_it_finds_by_itself(self):
+        got = self.tries('cat settings > /dev/null 2>&1\ncat "$1"',
+                         FILES + 'echo fast > settings\n"$1" from.txt')
+        self.assertEqual(got['a directory for its settings'][0], 'bad')
+        self.assertEqual([w for w in got if 'from.txt.' in w], [])
+
+    def test_files_that_it_makes_for_itself(self):
+        got = self.tries('cat "$1" > new && mv new "$1.out"\ncat "$1" > report\necho done',
+                         FILES + '"$1" from.txt')
+        self.assertEqual(got["another's new"], ('look', 'status 0  new changed done'))
+        self.assertEqual(got["another's report"], ('look', 'status 0  report changed done'))
+        self.assertEqual(got["another's from.txt.out"][0], 'look')
+        self.assertNotIn("another's from.txt", got)
+
+    def test_an_input_by_the_name_of_a_file_that_it_makes(self):
+        got = self.tries(USAGE + READ + SAME + ': > "$2.part"; cat "$1" >> "$2.part"\n'
+                         'mv "$2.part" "$2"')
+        self.assertEqual(got['from.txt is to.txt.part'][0], 'bad')
+        self.assertIn('to.txt.part changed', got['from.txt is to.txt.part'][1])
+
+    def test_a_key_that_was_there_before_and_is_made_anew(self):
+        got = self.tries('[ "$(wc -c < key)" -ge 10 ] || echo fresh > key\ncat "$1"',
+                         FILES + 'echo secret-secret > key\n"$1" from.txt')
+        self.assertEqual(got['half of its key'][0], 'bad')
+        self.assertIn('key changed', got['half of its key'][1])
+
+    def test_a_count_that_it_writes_each_time(self):
+        got = self.tries('n=$(cat count 2> /dev/null)\n'
+                         '[ "$n" ] || { [ -e count ] && kill -SEGV $$; n=0; }\n'
+                         'echo $((n + 1)) > count; echo "$n"; cat "$1"',
+                         FILES + '"$1" from.txt')
+        self.assertIn('SIGSEGV', got['its count empty'][1])
+        self.assertEqual(got['its count for from.txt'][0], 'look')
+
+    def test_a_refusal_to_write_over_somebody_elses(self):
+        got = self.tries('[ ! -e report ] || { echo "a report is there"; exit 1; }\n'
+                         'cat "$1" > report', FILES + '"$1" from.txt')
+        self.assertEqual(got["another's report"][0], 'ok')
+
+    # Standard input.
+
+    PIPE = FILES + 'cat from.txt | "$1"'
+
+    def test_a_pipe_is_noted_and_comes_again(self):
+        got = self.tries('[ -p /dev/stdin ] || { echo "no pipe"; exit 1; }\ncat', self.PIPE)
+        self.assertEqual(self.lines[0], 'copy < what-came')
+        self.assertEqual(got['half of what-came'], ('look', 'status 0   a'))
+        self.assertEqual(got['an empty what-came'][0], 'look')
+        self.assertEqual(got['in two pieces'], ('ok', 'status 0   b'))
+        self.assertNotIn('a directory for what-came', got)
+
+    def test_the_first_piece_taken_for_all(self):
+        got = self.tries('dd bs=4096 count=1 2> /dev/null', self.PIPE)
+        self.assertEqual(got['in two pieces'], ('bad', 'status 0   a'))
+
+    def test_the_first_piece_in_a_file(self):
+        got = self.tries('sleep 0.2; dd bs=4096 count=1 of="$1" 2> /dev/null; echo done',
+                         FILES + 'cat from.txt | "$1" to.txt')
+        self.assertEqual(got['in two pieces'], ('bad', 'status 0   done'))
+
+    def test_a_last_line_that_a_file_lacks(self):
+        got = self.tries('while read -r a; do echo "$a"; done > "$1"; echo done',
+                         FILES + 'cat from.txt | "$1" to.txt')
+        self.assertEqual(got['no last line end'][0], 'look')
+
+    def test_the_time_of_day_is_no_difference(self):
+        with mock.patch.object(careless, 'CLOCK', 0.01):
+            got = self.tries('cat; n=$(cat "%s/n"); echo "$((n / 3))"; echo $((n + 1)) > "%s/n"'
+                             % (self.root, self.root),
+                             FILES + 'echo -1 > "%s/n"; cat from.txt | "$1"' % self.root)
+        self.assertEqual(got['in two pieces'][0], 'look')
+
+    def test_standard_input_from_a_file_without_a_name(self):
+        got = self.tries('cat', 'exec 3<> t; printf "a\\nb\\n" >&3; exec 3< t; rm t; "$1" <&3')
+        self.assertEqual(self.lines[0], 'copy < what-came')
+        self.assertEqual(got['half of what-came'], ('look', 'status 0   a'))
+
+    def test_what_changes_each_time_is_not_compared(self):
+        got = self.tries('cat\ndate +%N', self.PIPE)
+        self.assertNotIn('in two pieces', got)
+
+    def test_a_long_line(self):
+        got = self.tries('[ "$(wc -c)" -lt 5000 ] || kill -SEGV $$\necho ok', self.PIPE)
+        self.assertEqual(got['a line of 5000 characters'][0], 'bad')
+        self.assertEqual(got['no last line end'][0], 'ok')
+
+    def test_a_last_line_without_its_end(self):
+        got = self.tries('while read -r a; do echo "$a"; done', self.PIPE)
+        self.assertEqual(got['no last line end'], ('look', 'status 0   a'))
+
+    def test_an_example_that_reads_no_more(self):
+        self.tries('head -c 1 > /dev/null; echo enough', 'yes | head -c 1000000 | "$1"')
+        self.assertEqual((self.bad, self.lines[0]), (0, 'copy < what-came'))
+
+    # Words and paths.
+
+    def test_words(self):
+        got = self.tries('n=${2%%[,x]*}\nhead -n "$n" "$1"', FILES + '"$1" from.txt 1')
+        self.assertEqual(got['"1,5" for 1'][0], 'bad')
+        self.assertEqual(got['"1x" for 1'][0], 'bad')
+        self.assertEqual(got['"" for 1'][0], 'ok')
+        self.assertEqual(got['a word too many'][0], 'look')
+        self.assertNotIn('"" for from.txt', got)
+
+    def test_a_number_that_makes_a_difference(self):
+        got = self.tries('cat "$1"; echo "$2"', FILES + '"$1" from.txt -2.5 --v3 2026-12-24')
+        self.assertEqual(got['"-2.5,5" for -2.5'][0], 'look')
+        self.assertEqual(got['"--v3x" for --v3'][0], 'bad')
+        self.assertNotIn('"2026-12-24,5" for 2026-12-24', got)
+        self.assertNotIn('"" for --v3', got)
+
+    def test_a_number_that_is_text_in_the_output(self):
+        got = self.tries('{ cat "$1"; echo "$3"; } > "$2"; echo done',
+                         FILES + '"$1" from.txt to.txt 2024')
+        self.assertEqual(got['"2024x" for 2024'][0], 'look')
+
+    def test_each_option_is_a_kind(self):
+        self.tries('cat "$2"', FILES + '"$1" --encode from.txt; "$1" --decode from.txt')
+        self.assertEqual([s for s in self.lines if not s.startswith('  ')],
+                         ['copy --encode from.txt', 'copy --decode from.txt'])
+
+    def test_a_link_whose_place_is_taken(self):
+        got = self.tries(USAGE + READ + 'cat "$1" > new && mv new "$2"')
+        self.assertEqual(got['and by a link'][0], 'look')
+
+    def test_a_status_above_128_is_no_signal(self):
+        self.assertEqual(careless_trials.signaled(130, b'from.txt is empty\n'),
+                         (130, b'from.txt is empty\n'))
+        self.assertEqual(careless_trials.signaled(250, b''), (250, b''))
+        self.assertEqual(careless_trials.signaled(134, b'what\nAborted\n'), (-6, b'what'))
+
+    def test_a_directory_that_is_empty_is_there(self):
+        got = self.tries('cat "$1" > out/x', FILES + 'mkdir out\n"$1" from.txt')
+        self.assertIn('half of from.txt', got)
+
+    def test_too_much_beside_the_input_is_said(self):
+        with mock.patch.dict('os.environ', {'PYTHONPATH': ''}):
+            self.tries('cat big "$1"', FILES + 'truncate -s 65M big\n"$1" from.txt')
+        self.assertIn('more than 64 MiB', self.lines[1])
+
+    def test_words_alone(self):
+        got = self.tries('echo "$1"', '"$1" hello')
+        self.assertEqual(self.lines[0], 'copy hello')
+        self.assertEqual(sorted(got), ['"" for hello', 'a word too many', 'output to /dev/full',
+                                       'the same again'])
+
+    def test_a_path_with_a_folder(self):
+        got = self.tries('case "$1" in */*) echo "no folders"; exit 1;; esac\ncat "$1"',
+                         FILES + '"$1" from.txt')
+        self.assertEqual(got['all by ./'][0], 'bad')
+        self.assertEqual(got['all in another folder'][0], 'bad')
+
+    def test_a_folder_is_no_output(self):
+        got = self.tries('cat "$1"', FILES + 'mkdir d\n"$1" from.txt d')
+        self.assertNotIn('no folder for d', got)
+
+    def test_a_test_that_fails_with_the_stand_in_is_named(self):
+        self.tries('cat "$1"', FILES + '"$1" from.txt; exit 3')
+        self.assertEqual(self.lines[0], 'copy: its test fails with the stand-in in its place')
+
+    # What a run may touch, and what it leaves.
+
+    def test_a_cage(self):
+        prefix = careless_trials.alone()
+        if not prefix:
+            self.skipTest('no namespaces here')
+        outside = self.root / 'outside'
+        mark = 'cage-%s' % self.root
+        with mock.patch.dict('os.environ', {careless_trials.MARK: mark}):
+            result = self.runs(
+                ['sh', '-c', 'echo x > "%s"\necho y > inside\nreadlink /proc/self/ns/net\n'
+                 'setsid sh -c \'echo z > "$HOME/z"; exec sleep 60\' &\n'
+                 'until [ -s "$HOME/z" ]; do sleep 0.01; done; kill -ABRT $$' % outside], prefix)
+        self.assertEqual(careless_trials.left_running(mark), [])
+        self.assertIn('net:[', result.said)
+        self.assertNotIn(os.readlink('/proc/self/ns/net'), result.said)
+        self.assertFalse(outside.exists())
+        self.assertEqual({n: size for n, (size, _) in result.files.items()}, {'inside': 2})
+        self.assertEqual(result.status, -signal.SIGABRT)
+        self.assertIn('Read-only', result.said)
+        self.assertNotIn('Aborted', result.said)
+
+    def test_the_test_itself_leaves_nothing_behind(self):
+        prefix = careless_trials.alone()
+        if not prefix:
+            self.skipTest('no namespaces here')
+        self.tries('cat "$1"', FILES + '"$1" from.txt; echo "$HOME" > "%s/home"\n'
+                   'setsid env -i sh -c \'while sleep 0.05; do echo x >> "%s/lives"; done\' &\n'
+                   'until [ -s "%s/lives" ]; do sleep 0.05; done' % ((self.root,) * 3),
+                   prefix=prefix)
+        self.assertEqual(self.bad, 0)
+        self.assertNotEqual((self.root / 'home').read_text().strip(), str(Path.home()))
+        size = (self.root / 'lives').stat().st_size
+        time.sleep(0.3)
+        self.assertEqual((self.root / 'lives').stat().st_size, size)
+
+    def test_what_still_runs_at_the_end_is_ended(self):
+        with mock.patch.dict('os.environ', {careless_trials.MARK: 'test-%s' % self.root}):
+            process = subprocess.Popen(['sleep', '60'], start_new_session=True)
+        self.addCleanup(process.wait)
+        self.addCleanup(process.kill)
+        self.assertEqual(careless_trials.left_running('test-%s' % self.root), ['sleep'])
+        self.assertEqual(process.wait(timeout=10), -signal.SIGKILL)
+        self.assertEqual(careless_trials.left_running('test-%s' % self.root), [])
+
+    def test_a_whole_run(self):
+        program = self.root / 'copy'
+        program.write_text('#!/bin/sh\ncat "$1"\n')
+        program.chmod(0o755)
+        (self.root / 'from.txt').write_text('a\n')
+        known = {'copy': ([str(program), 'from.txt'], str(self.root)),
+                 'none': (['sh', '-c', 'exit 1', 'none'], str(self.root))}
+        with mock.patch.object(careless, 'tests', return_value=known), \
+                contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(careless.main(['copy']), 0)
+            self.assertEqual(careless.main(['copy', 'unknown']), 1)
+            with mock.patch.object(careless, 'left_running', return_value=['sleep']):
+                self.assertEqual(careless.main(['copy']), 1)
+        self.assertIn('still running at the end, and ended now: sleep', out.getvalue())
+        self.assertIn('no test unknown_runs', out.getvalue())
+        self.assertIn('  look  half of from.txt', out.getvalue())
 
     def test_kinds_that_are_not_tried_are_counted(self):
         self.tries('cat "$2"', FILES + 'for a in a b c d e f; do "$1" $a from.txt; done')
         self.assertEqual(self.lines[0], 'copy: 2 more kinds of command line are not tried')
 
     def test_a_refusal_says_why(self):
-        self.assertEqual(careless.verdict('missing', 1, [], True, ''), 'bad')
-        self.assertEqual(careless.verdict('missing', 1, [], True, 'std::bad_alloc'), 'bad')
-        self.assertEqual(careless.verdict('missing', 1, [], True, 'no such file'), 'ok')
-        self.assertEqual(careless.verdict('missing', -6, [], True, 'no such file'), 'bad')
-        self.assertEqual(careless.verdict('missing', 1, [], True, 'ERROR: AddressSanitizer: x'),
-                         'bad')
+        trial = careless.Trial('', 'missing', [])
+        good = careless.Good(b'', {}, set(), set(), None, True, True)
+        for status, said, expected in ((1, '', 'bad'), (1, 'std::bad_alloc', 'bad'),
+                                       (1, 'no such file', 'ok'), (-6, 'no such file', 'bad'),
+                                       (1, 'ERROR: AddressSanitizer: x', 'bad')):
+            result = careless_trials.Result(status, [], said, b'', {}, set(), set(), {})
+            self.assertEqual(careless.verdict(trial, result, good, {'changes': [], 'outputs': []}),
+                             expected, said)
 
     def test_a_program_that_is_not_built_is_no_pass(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:

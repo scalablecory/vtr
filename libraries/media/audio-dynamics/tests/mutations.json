@@ -1,0 +1,4 @@
+[
+ {"file": "libraries/media/audio-dynamics/examples/band_first.cpp", "from": "  if (wav::replaces(argv[2], argv[1])) {", "to": "  if (false) {", "test": "band_first_runs", "why": "a stopped recording is gone after it was read"},
+ {"file": "libraries/media/audio-dynamics/examples/band_first.cpp", "from": "  if (*rest != '\\0') {", "to": "  if (*rest == '\\1') {", "test": "band_first_runs", "why": "73,5 is taken for 73"}
+]

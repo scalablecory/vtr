@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs resample_file (the command given) on a song of three pitches, up and down, and
 measures them before and after; then on what it has to refuse."""
+import contextlib
 import pathlib
 import sys
 
@@ -37,3 +38,9 @@ with folder():
     show('./resample_file sogn.wav new.wav 48000')
     write('loud.wav', 44100, 0.1, lambda t: (9 * tone(t, 440),))  # distorted: up to full scale
     show('./resample_file loud.wav new.wav 48000')
+    # Without a word unless it goes wrong: a stopped recording is a song.wav.part, and a file
+    # song.wav is written there first.
+    pathlib.Path('song.wav').rename('song.wav.part')
+    with contextlib.redirect_stdout(None):
+        show_refused('./resample_file song.wav.part song.wav 48000', 'song.wav.part')
+        show_refused('./resample_file song.wav.part new2.wav 48000x', 'song.wav.part')

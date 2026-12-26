@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Runs band_first (the command given) on a song whose D booms, and on one whose D does not,
 and measures three pitches before and after; then on what it has to refuse."""
+import contextlib
 import pathlib
 import sys
 
@@ -27,3 +28,9 @@ with folder():
                                                        level('better.wav', hz), what))
     show_refused('./band_first song.wav ./song.wav 73', 'song.wav')
     show('./band_first song.wav better.wav D')
+    # Without a word unless it goes wrong: a stopped recording is a song.wav.part, and a file
+    # song.wav is written there first.
+    pathlib.Path('song.wav').rename('song.wav.part')
+    with contextlib.redirect_stdout(None):
+        show_refused('./band_first song.wav.part song.wav 73', 'song.wav.part')
+        show_refused('./band_first song.wav.part new.wav 73,5', 'song.wav.part')

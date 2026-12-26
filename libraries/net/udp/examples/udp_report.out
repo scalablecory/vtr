@@ -8,6 +8,7 @@ $ unshare -rn
 # echo "door open" | ./udp_report
 <14>cellar: door open
 <14>cellar: door open
-# seq -s , 500 | ./udp_report
+# seq -s , 500 | ./udp_report || echo "it says so in its exit status"
 not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
 not sent: the packet does not fit into its buffer: send less at once, or use a larger buffer
+it says so in its exit status
