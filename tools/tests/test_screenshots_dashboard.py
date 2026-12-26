@@ -408,6 +408,28 @@ class DashboardTest(unittest.TestCase):
         self.assertEqual(spans[4][-1][1], 'rgb(0, 0, 0)')
         self.assertEqual(spans[5][2], ['shop', 'rgb(136, 136, 136)'])  # no lane: text-soft
 
+    def test_a_boot_step_is_a_row_of_the_web_zone_and_its_log_line_has_the_boot_lane(self):
+        # A host's boot step as /log sends it (an aside event of cat::boot), beside a DNS one
+        # whose lane is another zone's.
+        lines = ('info +1.192 I boot platform ready, 208 MiB of memory in 9 regions',
+                 'info +1.300 I dns  > #4 lookup a.test')
+        image = Image(lines=lines)
+        self.addCleanup(image.close)
+        with tempfile.TemporaryDirectory() as profile:
+            with shots.cdp.Browser(SHELL, 800, 600, profile) as page:
+                page.attach()
+                page.navigate(image.url)
+                page.wait_until("({operations: document.getElementById('z1').textContent"
+                                ".includes('a.test')})", 10)
+                web = page.evaluate("document.getElementById('z0').textContent")
+                ink = page.evaluate(
+                    "[...document.querySelectorAll('#l div')].map(d => [...d.children]"
+                    ".filter(s => s.textContent.trim() == 'boot').map(s => "
+                    "getComputedStyle(s).color)).flat()")
+        self.assertIn('• BOOT platform ready, 208 MiB', web)  # the row cut at 800 px
+        rgb = 'rgb(%d, %d, %d)' % tuple(int(LANE_INK[7][n:n + 2], 16) for n in (1, 3, 5))
+        self.assertEqual(ink, [rgb])
+
     def test_the_page_tags_its_requests_and_its_zones_mark_its_own_rows_you(self):
         # Every request the page's script makes carries the page's tag, /log's and each fetch's;
         # of four lines from one address, the two with that tag say "you" at their label's

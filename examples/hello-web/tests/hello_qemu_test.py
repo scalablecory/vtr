@@ -1118,6 +1118,11 @@ BOOT_STEPS = (r'platform ready, \d+ MiB of memory in \d+ regions', r'NIC up, lin
 BOOT_CLOCK = r'clock synchronized by NTP, stratum \d+'
 BOOT_CLOCK_LABEL = re.compile(BOOT_CLOCK)
 BOOT_LINE = re.compile(r'^(\S+) I boot (.*)$')
+# NTP's first adjustment (a step, or with an RTC its move from the RTC's time), whose
+# instant the clock's boot line carries; and how far apart the two may print (each record's
+# instant read when it was made, the same adjustment's).
+STEP_LINE = re.compile(r"^(\S+) I ntp  clock (stepped|moved from .*'s time to NTP's) by ")
+BOOT_CLOCK_SLACK_S = 0.01
 # How long BootWatch reads /log for the clock's step.
 BOOT_WATCH_S = 60
 
@@ -1151,12 +1156,13 @@ def check_boot_screen(st, serial, ppm, addr):
 
 
 class BootWatch(threading.Thread):
-    """GET /log from the lease on, its boot lines (BOOT_LINE: (time, message)) kept, until the
-    clock's (BOOT_CLOCK) or BOOT_WATCH_S; `failure` says why the stream could not be read."""
+    """GET /log from the lease on, its boot lines (BOOT_LINE: (time, message)) kept, and the
+    time of NTP's first adjustment (STEP_LINE), until the clock's boot line (BOOT_CLOCK) or
+    BOOT_WATCH_S; `failure` says why the stream could not be read."""
 
     def __init__(self, addr):
         super().__init__(daemon=True)
-        self.addr, self.lines, self.failure = addr, [], None
+        self.addr, self.lines, self.failure, self.stepped = addr, [], None, None
 
     def run(self):
         c = http.client.HTTPConnection(self.addr, 80, timeout=20)
@@ -1175,6 +1181,9 @@ class BootWatch(threading.Thread):
                     return
                 text = hello_lab.SGR.sub('', line.decode('utf-8', 'replace')).rstrip('\r\n')
                 found = BOOT_LINE.match(text[5:]) if text.startswith('data:') else None
+                stepped = STEP_LINE.match(text[5:]) if text.startswith('data:') else None
+                if stepped and self.stepped is None:
+                    self.stepped = stepped.group(1)
                 if found:
                     self.lines.append(found.groups())
                     if re.fullmatch(BOOT_CLOCK, found.group(2)):
@@ -1211,6 +1220,11 @@ def check_boot_log(watch, addr, out):
         if key[0] != 0 or not -0.001 <= key[1] - printed <= slack:  # each cut to ms
             return 'the %s boot line at %r, the console\'s at %.3f s' % (
                 what, watch.lines[0 if what == 'ready' else 1][0], printed)
+    stepped = start_key(watch.stepped) if watch.stepped else None
+    if stepped is None or stepped[0] != keys[-1][0] or \
+            abs(stepped[1] - keys[-1][1]) > BOOT_CLOCK_SLACK_S:
+        return 'the clock\'s boot line at %s, NTP\'s adjustment at %s: not one instant' % (
+            watch.lines[-1][0], watch.stepped)
     shown = re.search(r' I boot ', hello_lab.plain(out))
     if shown:
         return 'the console printed a boot step: %r' % hello_lab.plain(out)[
