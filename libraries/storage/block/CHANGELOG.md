@@ -8,6 +8,7 @@ unlicensed (decision 0001).
 
 - `medium_stays` of `memory_device`, and of a `slice` over such a device: nobody can take
   the medium out, so a `fat::drive` takes it without `find_medium()` (decision 0262).
+  Usage guide unchanged: a program says nothing about it, `fat::drive` asks.
 - The example `block_file` says that the image cannot be read, where it said that it does
   not fit.
 - `memory_device` keeps no more than `io::block_device` promises, so a program's test may
