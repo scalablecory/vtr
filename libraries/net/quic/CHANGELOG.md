@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- Added: `connection::send_ended(stream)`, true once a stream's sending part is done
+  (Data Sent, Data Recvd or reset; a stream gone counts as done), and the driver's
+  `sent(connection&)` call on a server handler that has it, after each turn's packets
+  went to the socket: an event log ends a request when its FIN went out.
+- Usage guide unchanged: the guide's tasks do not watch a stream's sending end.
 - Fixed: `connection::close` starts its closing period (three PTOs, RFC 9000 10.2) at the
   driver's next turn, `send` or `on_timeout`, which brings the time, rather than at the
   connection's last event: a connection quiet for longer than three PTOs ended at its next

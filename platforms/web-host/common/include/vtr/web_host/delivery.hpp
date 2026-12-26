@@ -171,6 +171,18 @@ public:
       swap_ = &swap_transmitter_of<stack_type>;
     }
   }
+  // Follows a transport whose bytes count as sent once its server tells them written: an
+  // HTTP/3 connection, whose server tells a stream's response written when QUIC handed the
+  // packet carrying its FIN to the socket (h3_handshakes.hpp). A held end then ends when it
+  // is told, with no tap.
+  void follow_told() noexcept {
+    transport_ = this;
+    stack_ = nullptr;
+    marks_ = [](const void* /*transport*/) noexcept -> std::optional<send_marks> {
+      return send_marks{};
+    };
+    swap_ = nullptr;
+  }
   // Stops following the transport (it closes): held ends are ended by closed().
   void forget() noexcept {
     transport_ = nullptr;
@@ -243,7 +255,9 @@ public:
   // stack is not the one the tap is on now, or the pool refused (the caller ends the request
   // at once). The caller fills the rest.
   [[nodiscard]] held_request* hold(connection_watch& conn, std::uint32_t stream = 0) noexcept {
-    if (!conn.marks() || (tap_.stack != nullptr && tap_.stack != conn.stack_))
+    // A connection followed with follow_told needs no tap, so any stack's tap is no bar.
+    if (!conn.marks() ||
+        (conn.stack_ != nullptr && tap_.stack != nullptr && tap_.stack != conn.stack_))
       return nullptr;
     pool_ptr<held_request> slot = pool_.acquire();
     if (!slot)
@@ -263,6 +277,20 @@ public:
   // `conn`'s HTTP/2 server wrote stream `stream`'s response whole (its END_STREAM flushed):
   // its held end, alone, takes the written mark as above.
   void written(connection_watch& conn, std::uint32_t stream) noexcept { arm(conn, true, stream); }
+  // `conn`'s HTTP/3 server sent its packets: each held end not armed whose stream
+  // `went(stream)` says has its FIN sent takes the written mark as above.
+  template <class Went>
+  void written_if(connection_watch& conn, Went went) noexcept {
+    const std::optional<send_marks> now = conn.marks();
+    for (held_request* record = conn.held_; record != nullptr; record = record->next)
+      if (!record->armed && now && went(record->stream)) {
+        record->armed = true;
+        record->target = now->written;
+      }
+    changed(conn, now);
+    if (conn.held_ != nullptr)
+      watch(conn);
+  }
 
   // `conn` closes: its held ends end now, it is no longer watched and it is forgotten.
   void closed(connection_watch& conn) noexcept {
@@ -293,15 +321,7 @@ public:
 private:
   // written's: the held ends not armed (`one`: only `stream`'s) take the written mark.
   void arm(connection_watch& conn, bool one, std::uint32_t stream) noexcept {
-    const std::optional<send_marks> now = conn.marks();
-    for (held_request* record = conn.held_; record != nullptr; record = record->next)
-      if (!record->armed && now && (!one || record->stream == stream)) {
-        record->armed = true;
-        record->target = now->written;
-      }
-    changed(conn, now);
-    if (conn.held_ != nullptr)
-      watch(conn);
+    written_if(conn, [one, stream](std::uint32_t held) { return !one || held == stream; });
   }
   // Links `conn` into the watched list, the tap put on its stack first when none was.
   void watch(connection_watch& conn) noexcept {

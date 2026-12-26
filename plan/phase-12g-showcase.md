@@ -2128,11 +2128,12 @@ line), each part's absence still proven by a footprint gate.
               the HTTP/3 server's turns through `http3::server::serve`'s watch; quic and
               http3 hold no log). `hello_web_h3_twin` checks both ends,
               `http3_server_test` the watch.
-            - [ ] `quic_peer`'s IPv4 path (a host whose UDP socket is IPv4 only) has no
-                  test: the twins' HTTP/3 socket is dual-stack, so every peer arrives
-                  mapped, and the mutant that drops the path survives
-                  `hello_web_h3_twin`. A twin over an IPv4-only set with web::h3 would
-                  cover it.
+            - [x] `quic_peer`'s IPv4 path (a host whose UDP socket is IPv4 only) is
+                  tested: `hello_web_events_h3` (events_app.cpp with `HELLO_EVENTS_H3`,
+                  web::h3 and no web::ipv6, simulated host) and its twin
+                  `hello_web_events_h3_twin`'s "on an IPv4-only socket a QUIC client's
+                  connection, handshake and requests name its IPv4 address"; the mutant
+                  that drops the path dies there.
         - [x] A server request on the native stack ends when its response's last byte is
               handed to the device, and a connection is an operation (decision 0244 A1).
               The owner (2026-12-24): "on native stack, that'll be weird for the request
@@ -2158,12 +2159,27 @@ line), each part's absence still proven by a footprint gate.
                 end is out before it comes, and a console line cannot change once written.
                 The marks report it (`marks::acknowledged`); a later record ("acked +150
                 ms") or a structured sink could show it.
+            - [ ] Left open in the j3 batch (2026-12-25), with item "Over TLS ..." below:
+                  it needs deliveries to keep watching a request after its end until
+                  `acknowledged` reaches its target, a new record kind or step that log,
+                  the zoned display and `waterfall.js` draw, and a host that cannot know
+                  (a Linux socket) showing none. The lead's constraint: `waterfall.js` has
+                  61 bytes of room under its 3,584 (3,523 now); room is made first by
+                  shrinking what is there, never by raising the budget.
           - [ ] A request's other steps (reading its body, its handler waiting, streaming
                 its response) are not records: no hook in the logged handler sees them. A
                 held stream's line shows "…" for its whole life. Its connection's line
                 states its version and requests so far after each request ends (decision
                 0244 A2); a request's own steps are still none.
-          - [ ] HTTP/3's QUIC connections have no operation (the TCP server's only).
+          - [x] HTTP/3's QUIC connections are operations, as the TCP server's are: "QUIC
+                client {peer}" (category net) from the turn after its first Initial to its
+                closing or draining ("closed after {n} requests"), the parent of its QUIC
+                handshake and of its requests (`h3_handshakes.hpp`'s record holds a
+                `connection_watch`; `h3_told` derives from the logged handler and gives
+                each call its connection from http3's new `stream_started(conn, stream)`
+                hook). A slot another client takes ends the first's connection. Test:
+                hello_web_h3_twin's "an HTTP/3 connection is an operation, the parent of
+                its handshake and of its requests ...".
           - [x] HTTP/2 requests on the native stack end when their own response's last
                 byte is sent, as HTTP/1.1's do: http2's server tells a handler with
                 `response_written(stream)` each stream once the write carrying its
@@ -2185,13 +2201,35 @@ line), each part's absence still proven by a footprint gate.
                   after. Tests: http2_told_test's "twenty streams ended before one flush
                   are each told after it, none early" and "when the memory refuses a
                   larger table, ...".
-            - [ ] HTTP/3 requests still end at the answer: quic's stream slot knows when
-                  its FIN is packed (`fin_pending` cleared), but neither quic nor http3
-                  reports it, and the server would need a per-turn watch over a public
-                  accessor quic lacks, as `h3_handshakes.hpp` has for the handshake.
+            - [x] HTTP/3 requests end when the packet carrying their response's FIN went
+                  to the socket: quic's driver tells a handler with `sent(connection&)`
+                  after each turn's send loop, http3's watched turn passes it to a watch
+                  that has it, and the host's watch then arms each held end whose stream
+                  `quic::connection::send_ended` (new: Data Sent, Data Recvd or reset)
+                  says is done (`deliveries::written_if`; a QUIC connection followed with
+                  `connection_watch::follow_told`, sent once told, needs no tap). Test:
+                  hello_web_h3_twin's "an HTTP/3 connection is an operation ..." (with a 2
+                  KiB client window, `/waterfall.js` ends a round trip after `/`, which
+                  ends in the turn that answered it).
           - [ ] Over TLS the written mark is the TCP stream's when http::connection
                 tells: a record TLS still holds then is not counted, so such an end can
                 come early.
+            - [ ] Left open in the j3 batch (2026-12-25). What tls-stream keeps
+                  (`plain_len_` unsealed, `q_len_` queued ciphertext) does not place a
+                  response's last byte in TCP's sequence space. Counters of plaintext
+                  sealed and taken would, but a look at them comes only with the tap's
+                  frames, which leave during the pump's write, before such a counter
+                  moves, so on an idle connection the end would wait for its close. The
+                  lead's decision for whoever builds it: a pump-write completion hook,
+                  called after each transport write the pump makes returns, as a template
+                  knob on the stream, not plain fields, so a TLS program that does not
+                  tell pays no pointer, counter or test per write (strict pay-for-use
+                  first); the event log reads TCP's written mark when it fires. The end
+                  then lands at the TCP mark of the pump write that carried the response's
+                  last record, so records sealed after it into that same write can delay
+                  it (this over-wait is written into the log's docs with it). Its case:
+                  two pipelined responses that share one pump write, the first's end no
+                  earlier than the TCP mark of the write holding its last byte.
           - [ ] The tap serves one stack at a time: a connection on a second stack while
                 the tap is on the first ends its request at the answer.
         - [x] The part-3 trial frame's polish: a connection's line counts "1 request" and
@@ -2251,8 +2289,17 @@ line), each part's absence still proven by a footprint gate.
         - [ ] The frame's cost and rate measured on the kvm-x86_64 image itself (the
               sink's `frame_ns_max` and frame count, read from the image): not yet
               printed or served.
+        - [ ] Retake the pictures on the live network after the j5 and j6 batch. The
+              2026-12-25 batch changed what they would show: a fetch's DNS lookup drawn
+              under its fetch, a body route's handler under its request, an HTTPS
+              connection's handshake and requests under it, each HTTP/3 connection a line
+              of its own in the Network zone with its handshake and requests under it,
+              an HTTP/3 request ending when its FIN went, the GIF's "in flight" count
+              taken from a frame drawn whole, and the browser panel's bars on free
+              sub-rows with times kept across the uptime-to-UTC switch. The README's, the
+              showcase's and docs/README.md's captions are rewritten with the retake.
     - [x] (j4) The browser: the dashboard's operations panel (`waterfall.js` at
-          `/waterfall.js`, 3,439 bytes, held to decision 0116's 3,584 by its generated
+          `/waterfall.js`, 3,523 bytes, held to decision 0116's 3,584 by its generated
           header's `static_assert`) draws the display's lanes and zones from `/log`'s
           events, which already carry what it needs: each line as the console writes it,
           an operation's mark, id, elapsed time and parent (`vtr/log/console.hpp`). So

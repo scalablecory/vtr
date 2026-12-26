@@ -65,13 +65,13 @@ folded. At the page's end all of it is text, with the addresses that
 twin show the same. `web::error_page{.source_lines = false}` leaves the source lines out,
 `{.shown = false}` answers the bare 500, and `web::error_page_without_source{}` keeps the
 source out of the program altogether; a server that strangers can reach should not show
-the page ([web's guide](../../libraries/net/web/USAGE.md#when-it-goes-wrong)).
-`hello_web` is built with `vtr_app(... TRACES)`, which links throw-trace's capture (the
-runtime's throw wrapped in the image, interposed on Linux with libstdc++ kept a shared
-library, decision 0107 item 7) into every build of it. The trace and the awaited frames
-are named from the same name table everywhere (`take(...)`, `ship(...)`,
-`vtr::web::router<...>::pull_body(...)`): in the image it is embedded; the Linux process
-and the twin's test binary get it appended to their file after the link
+the page ([web's guide](../../libraries/net/web/USAGE.md#when-it-goes-wrong)). `hello_web`
+is built with `vtr_app(... TRACES)`, which links throw-trace's capture (the runtime's
+throw wrapped in the image, interposed on Linux with libstdc++ kept a shared library,
+decision 0107 item 7) into every build of it. The trace and the awaited frames are named
+from the same name table everywhere (`take(...)`, `ship(...)`,
+`vtr::web::router<...>::pull_body<...>(...)`): in the image it is embedded; the Linux
+process and the twin's test binary get it appended to their file after the link
 (`vtr_trace_names`), and name what it does not hold (the shared libraries' frames) by
 their exported symbols. `strip` drops the appended table; a stripped Linux process names
 only its exported functions, shows a coroutine's frames as addresses and marks no class.
@@ -140,7 +140,9 @@ does not reach. Its variant macro `HELLO_EVENTS_IPV6`, set by
 and its fetching routes take `web::fetcher6`, so each host's IPv6 fetch path is built and
 the Linux and simulated ones run; `HELLO_EVENTS_H2`, set on `hello_web_events_h2` (every
 host), adds `web::h2` without `web::h3`, so a host's HTTP/2-only Alt-Svc is built and
-tested; `HELLO_EVENTS_UNCOVERED`, set on `hello_web_events_uncovered` (Linux), adds
+tested; `HELLO_EVENTS_H3`, set on `hello_web_events_h3` (simulated host), adds `web::h3`
+without `web::ipv6`, so HTTP/3 on an IPv4-only socket is tested; `HELLO_EVENTS_UNCOVERED`,
+set on `hello_web_events_uncovered` (Linux), adds
 `web::mdns("uncovered")`, a name the given leaf does not cover, so the Linux host's panic
 at start is tested.
 
@@ -313,14 +315,18 @@ HTTPS probes. Presence and absence of TLS, both probe selections, resource arith
 connection counts and RAM bounds are checked offline; regression mutations are in
 `tools/tests/hello_qemu_limits_mutations.json`.
 
-- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 15 cases): hello.cpp over HTTP/3 on the
+- `hello_web_h3_twin` (`sim/twin_h3.cpp`, 16 cases; its client in `sim/h3_client.hpp`):
+  hello.cpp over HTTP/3 on the
   simulated UDP with `http3::testing::client` pinning the key: the greeting, an item, a
   404 and `/metrics`, no Alt-Svc over HTTP/3, the service's counts and the host's 2048
   octets advertised as its receive limit (its datagram buffers); `/metrics`' `http3` row
   (a 200, a 404 and a 431 the connection answered itself) and `h3` object; Alt-Svc on port
   80 (every TLS alternative) and on TCP 443 (h3 alone); two pipelined requests on port 80
   counted on their connection, the first ended when sent; a QUIC handshake logged as an
-  operation to its confirmation, and one the client refuses to its alert; a `/log` stream
+  operation to its confirmation, and one the client refuses to its alert; the QUIC
+  connection an operation, the parent of its handshake and requests, each request ending
+  when its response's FIN went (with a 2 KiB client window `/waterfall.js` a round trip
+  after `/`), and closed after 2 requests; a `/log` stream
   over HTTP/2 on TCP 443 logged from the client's address; an HTTP/2 connection on TCP 443
   read frame by frame (`sim/h2_frames.hpp`), one ALTSVC frame on stream 0 naming h3 for
   its first request's origin before the response's HEADERS; with a router's advertisement,
@@ -508,6 +514,10 @@ connection counts and RAM bounds are checked offline; regression mutations are i
   answer too, and the HTTPS port nothing, no ALTSVC frame over HTTP/2 either (decision
   0108 item 17); a live-log stream over HTTP/2 logged when the connection's end stops it,
   from the client's address.
+  `hello_web_events_h3_twin` (`sim/events_h3_twin_test.cpp`, 1 case), the program built
+  with `HELLO_EVENTS_H3` (web::h3, no web::ipv6), simulated host only: HTTP/3 on an
+  IPv4-only UDP socket, the QUIC connection, its handshake and its requests logged with
+  the client's IPv4 address (`quic_peer`'s IPv4 path).
 - The QEMU tests below share a lab, `tests/hello_lab.py`: a namespace with tap0, dnsmasq
   and chronyd, the image's boot command, and its console, a file whose path each test
   prints first and which stays when the test fails or is killed at its time limit. Each

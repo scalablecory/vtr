@@ -272,14 +272,18 @@ operation a bar from its start to its end that grows while it waits (a short one
 mark), and zones (web, network, time) of lines that evolve: an anti-aliased ring while the
 operation is live, then a check, a cross or a dash, with its start, category, label, state
 and a duration that ticks. A line still live when newer ones would scroll it away stays
-pinned at its zone's foot until it ends. Its task paints only the rows that changed, and
-nothing at all while nothing moves. The colours are `hello_web::display_look`, from
-[colors.hpp](../examples/hello-web/colors.hpp): one theme, `vtr::theme`'s, built from a
-single brand colour and checked when it compiles (text contrast on its surface, the lanes
-told apart from each other and from the status colours, under the three common colour
-vision deficiencies too). The same theme writes the dashboard's `/theme.css`, so the
-screen and the browser match. On the Linux host the option changes nothing; an image
-without it keeps text-grid's line log, and one without `DISPLAY` neither.
+pinned at its zone's foot until it ends. Each connection, HTTP/3's QUIC ones included, is
+an operation from its first packet to its close and the parent of its handshake and its
+requests, a fetch the parent of its DNS lookup; a request on the native stack ends when
+its response's last byte went out (over HTTP/3, the packet carrying its FIN). Its task
+paints only the rows that changed, and nothing at all while nothing moves. The colours are
+`hello_web::display_look`, from [colors.hpp](../examples/hello-web/colors.hpp): one theme,
+`vtr::theme`'s, built from a single brand colour and checked when it compiles (text
+contrast on its surface, the lanes told apart from each other and from the status colours,
+under the three common colour vision deficiencies too). The same theme writes the
+dashboard's `/theme.css`, so the screen and the browser match. On the Linux host the
+option changes nothing; an image without it keeps text-grid's line log, and one without
+`DISPLAY` neither.
 
 **`web::live_log{}`** streams the event log to the page as it happens (decision 0116
 amendment A2). `web::events<"/log", web::log_stream>` is a server-sent events route: each
@@ -295,9 +299,10 @@ that reconnects sends the last one it read (`Last-Event-ID`) and the stream resu
 it instead of repeating the ring. The page's operations panel
 ([waterfall.js](../examples/hello-web/waterfall.js), at `/waterfall.js`) reads the same
 events and draws what the display draws, by its rules: a lane per subsystem with a bar per
-operation over the last four seconds (whole while live, faint once ended, three sub-rows
-and "+N"), and below it the Web, Network and Time zones, a row per operation with a ring,
-a check or a cross. It needs nothing more from the image than the console's lines.
+operation over the last four seconds (whole while live, faint once ended, a live one on a
+sub-row no other bar holds, three sub-rows and "+N"), and below it the Web, Network and
+Time zones, a row per operation with a ring, a check or a cross. It needs nothing more
+from the image than the console's lines.
 
 <img src="../examples/hello-web/docs/dashboard.png" alt="The dashboard at / in a browser: the clock and NTP source, the clock's stability charts, the server's counters, the operations' lanes and zones, and the live event log" width="760">
 

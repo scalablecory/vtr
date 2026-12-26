@@ -356,7 +356,10 @@ path (`request_line.hpp`); on the native stack a request ends when its response'
 byte is sent (on HTTP/2 each stream's own, told by the server's `response_written`), with
 a "sending" step when it waits for the window, and each server connection is an operation,
 the parent of its handshake and requests (`delivery.hpp`, decision 0244 A1; a Linux
-socket's request ends at its write); each DNS answer of the NTP service's and the
+socket's request ends at its write); each HTTP/3 connection is one too ("QUIC client
+{peer}", to its closing or draining), the parent of its QUIC handshake and requests, and
+an HTTP/3 request ends when the packet carrying its response's FIN went to the socket, on
+every host (`h3_handshakes.hpp`); each DNS answer of the NTP service's and the
 fetcher's resolvers (`reported_resolver`, `lease_resolver`), each TLS handshake and its
 failure (an HTTP/3 connection's too, from its first Initial to its confirmation or close,
 `h3_handshakes.hpp`), the NTP pool's sources added and replaced, each source's state
@@ -475,8 +478,9 @@ an image on this host for a file that calls `run_services` itself.
   slots and `http3::server` on one UDP socket), `h3_side` (it, the Alt-Svc sets and the
   TCP server under one `when_all`), `h3_alpn`, `h3_storage`.
 - `common/include/vtr/web_host/h3_handshakes.hpp`: `h3_handshakes`, each HTTP/3
-  connection's handshake as an event log operation, read after each turn of the HTTP/3
-  server; `quic_peer`.
+  connection and its handshake as event log operations, read after each turn of the HTTP/3
+  server and after its packets went, its requests' ends armed as their FINs go; `h3_told`
+  (the logged handler, told each call's connection); `quic_peer`.
 - `common/include/vtr/web_host/alt_svc.hpp`: `alt_svc` (the prepared Alt-Svc sets),
   `announced_handler` (a handler with them as its `always_fields`), `h3_announced_handler`
   (one that also names HTTP/3 for HTTP/2's ALTSVC frame), `h2_alt_svc` and

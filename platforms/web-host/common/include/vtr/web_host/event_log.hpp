@@ -506,11 +506,15 @@ public:
       return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer.v4());
     return lg_.template start<log::cat::tls, "handshake from {peer}">(parent, peer);
   }
-  // An HTTP/3 connection's handshake (h3_handshakes.hpp), ended as a TLS one is.
-  [[nodiscard]] handshake_op quic_handshake_started(const io::ipv6_address& peer) noexcept {
+  // An HTTP/3 connection's handshake (h3_handshakes.hpp), under its connection's operation
+  // when it has one, ended as a TLS one is.
+  [[nodiscard]] handshake_op
+  quic_handshake_started(const io::ipv6_address& peer,
+                         const connection_watch* conn = nullptr) noexcept {
+    const log::op_id parent{conn != nullptr ? conn->op.id : 0};
     if (peer.is_v4_mapped())
-      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer.v4());
-    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(peer);
+      return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(parent, peer.v4());
+    return lg_.template start<log::cat::tls, "QUIC handshake from {peer}">(parent, peer);
   }
 
   // A server connection is an operation in category net (delivery.hpp; its requests, its
@@ -525,6 +529,16 @@ public:
       op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer.v4());
     else
       op = lg_.template start<log::cat::net, "{port} client {peer}">(port, peer);
+    conn.op = parts_of(std::move(op));
+  }
+  // An HTTP/3 connection (h3_handshakes.hpp), from its first Initial to its close: as a TCP
+  // one, "QUIC client 10.0.0.4", ended by connection_ended.
+  void quic_connection_started(connection_watch& conn, const io::ipv6_address& peer) noexcept {
+    log::operation<logger_type, log::level::info, log::cat::net> op;
+    if (peer.is_v4_mapped())
+      op = lg_.template start<log::cat::net, "QUIC client {peer}">(peer.v4());
+    else
+      op = lg_.template start<log::cat::net, "QUIC client {peer}">(peer);
     conn.op = parts_of(std::move(op));
   }
   void connection_ended(connection_watch& conn) noexcept {

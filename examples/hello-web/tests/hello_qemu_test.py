@@ -445,8 +445,9 @@ PAGE_NAMED = {
               re.compile(CALLED % ('1', r'take\(\.\.\.\)', RAISED), re.M),
               re.compile(CALLED % ('2', r'ship\(\.\.\.\)', r'take\(db, 9\);'), re.M),
               re.compile(AWAITED % 'fail' +
-                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;::pull_body\(\.\.\.\)'
-                         r' \(awaited\)\n(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
+                         r'  #\d+ 0x[0-9a-f]+ vtr::web::router&lt;\.\.\.&gt;'
+                         r'::pull_body&lt;\.\.\.&gt;\(\.\.\.\) \(awaited\)\n'
+                         r'(?:  #\d+ 0x[0-9a-f]+ \S.* \(awaited\)\n)*'
                          r'  #\d+ 0x[0-9a-f]+ vtr::detail::run_detached\(\.\.\.\) \(awaited\)\n'
                          r'\nthrown while handling this, the root cause:\n', re.M),
               re.compile(AWAITED % 'ship' +

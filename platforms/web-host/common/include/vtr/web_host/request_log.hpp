@@ -308,13 +308,21 @@ public:
     if (conn_ != nullptr)
       events_->response_written(*conn_, stream);
   }
+  // For an HTTP/3 server's calls (h3_handshakes.hpp's h3_told): the connection the next call
+  // serves (null: one the events do not follow) and its stream's held-end key.
+  void told_stream(connection_watch* conn, std::uint32_t stream) noexcept {
+    conn_ = conn;
+    stream_ = stream;
+  }
 
 private:
   Handler* handler_;
   Events* events_;
-  web::cause_source* causes_;        // set for each call when given; null: no route takes a cause
-  connection_watch* conn_ = nullptr; // set in a with_connection copy; null: none
-  std::uint32_t stream_ = 0;         // the HTTP/2 stream of the next call; set by stream_started
+  web::cause_source* causes_; // set for each call when given; null: no route takes a cause
+  // Set in a with_connection copy, or before each HTTP/3 call (told_stream); null: none.
+  connection_watch* conn_ = nullptr;
+  // The next call's stream: HTTP/2's (stream_started) or HTTP/3's key (told_stream).
+  std::uint32_t stream_ = 0;
 };
 
 // The handler a host serves: `Handler` wrapped in a logged_handler over `Events`, or, when
