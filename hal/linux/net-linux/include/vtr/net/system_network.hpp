@@ -13,7 +13,11 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
+#include <string_view>
 #include <utility>
 #include <vtr/core/failure.hpp>
 #include <vtr/coro/task.hpp>
@@ -23,6 +27,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/secret_file.hpp>
 #include <vtr/random/system.hpp>
 #include <vtr/time/time.hpp>
 #include <vtr/uring/net6.hpp>
@@ -94,6 +99,44 @@ public:
   // millisecond or two. Throws: as x509::system_anchors (no list).
   [[nodiscard]] static x509::certificate_list authorities() { return x509::system_anchors(); }
   [[nodiscard]] system_time& wall_clock() noexcept { return time_; }
+
+  // Waits for the person at the console to end the program, with Ctrl-C or `kill`: true then,
+  // false once `stop` is. While a call waits, the first such signal does nothing else, and the
+  // next one ends the program at once, as every one does when no call waits. A signal that is
+  // ignored (nohup) or that the program handles itself stays so, and is not heard here. Throws:
+  // out_of_space (no_descriptors, no_buffer_space).
+  task<bool> ctrl_c(io::cancel_token stop = {});
+  // Prints a line for that person, on the standard output. It is lost when nobody reads there
+  // and the pipe is full.
+  void tell(std::string_view line) noexcept;
+
+  // The first bytes of the file `path`, which has a secret of the program's, into `out`; nothing
+  // when there is no such file. For a small one when the program starts: it blocks. Throws:
+  // io_failure (secret_file_error::cannot_read).
+  [[nodiscard]] static std::optional<secret_file> read_secret(std::string_view path,
+                                                              std::span<std::byte> out);
+  // Writes the file, for this user alone to read. After a failure or a power cut it is the old
+  // one or the new one, whole. Throws: io_failure (secret_file_error::cannot_write).
+  static void write_secret(std::string_view path, std::span<const std::byte> bytes);
+  // A program that is killed meanwhile leaves its part beside the file, `path` with sixteen
+  // digits and ".new" behind it: nobody uses it again, and it may be removed.
+  //
+  // While it lives, whoever else asks for the lock of this file gets none: another program, or
+  // another thread or call of this one. So nobody writes between a look at the file and a write.
+  class secret_lock {
+  public:
+    secret_lock(secret_lock&& other) noexcept : directory_(std::exchange(other.directory_, -1)) {}
+    secret_lock& operator=(secret_lock&&) = delete;
+    ~secret_lock();
+
+  private:
+    friend class system_network;
+    explicit secret_lock(int directory) noexcept : directory_(directory) {}
+    int directory_; // of the file, locked by flock; negative when there is none
+  };
+  // Does not wait: nothing when somebody has it. Where the file's directory cannot be locked, as
+  // on NFS, everybody gets one that keeps nobody out. One lock serves a whole directory.
+  [[nodiscard]] static std::optional<secret_lock> lock_secret(std::string_view path);
 
   // The ring below, for what this object has no call for: a file, another socket.
   [[nodiscard]] uring::ring& ring() noexcept { return ring_; }

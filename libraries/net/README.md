@@ -32,6 +32,7 @@ cites the decision records behind it.
 | [`web`](web/README.md) | Typed router over `http`'s handler: route tables as types, bindings, refusals |
 | [`web-client`](web-client/README.md) | Asks a web server by its address, over http and https |
 | [`web-json`](web-json/README.md) | JSON results and body parameters for `web`'s handlers, over `json` |
+| [`web-server`](web-server/README.md) | A web server in your own program: one call serves a table of `web`'s routes on any `network` until it is told to end |
 | [`quic`](quic/README.md) | QUIC version 1 and its packet protection, on `tls` |
 | [`http3`](http3/README.md) | HTTP/3 (RFC 9114) server connection over `quic`, into `http`'s request type |
 
@@ -49,6 +50,7 @@ field-coding <- qpack
 http, qpack, quic <- http3
 dns      <- network
 network, uri, http <- web-client
+network, http, web <- web-server
 ```
 
 `dhcp`, `dhcp6`, `dns`, `mdns`, `ntp` and `http` depend on no other library of this area:

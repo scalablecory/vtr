@@ -1,18 +1,20 @@
-# net-config: an address and a name for your machine, and why it has none
+# net-config: the network of a device without an operating system
 
-You have built a machine: a board, or a virtual one, that runs your program and no
-operating system. It hangs on the network, and nobody can reach it before it has an
-address. When it gets none, somebody will stand in front of it and ask why. And when it
-has one, people would rather type `coffee.local`. Here each of these is an object. One
-asks for the address, keeps it, gives it back at the end, and says in words what stands in
-the way. Another has the name, and a third knows which printers there are.
+A fridge reports its temperature to a web service. On Linux that is a few lines, for the
+system has the network: an address, the name servers, an eye on the cable. Your fridge has
+no system, only your program. Here all of that is one object, `net::machine`, and the
+program is the same few lines. When a report fails, the display says in words what is
+wrong: the cable, the address, the name or the other end.
 
-Take it when the network stack is in your program: `vtr::net::stack`, in an image that
-boots by itself or in a Linux process on a TAP device. A program on the system's sockets
-does not need it, for there the system has the address.
+You can also take the parts one by one: an object that has the address, one that has a
+name such as `coffee.local`, one that knows which printers there are. A program on Linux
+or Windows needs none of them, and takes `net::system_network`
+([on Linux](../../../hal/linux/net-linux/USAGE.md)).
 
 | You want | Take |
 |---|---|
+| to reach others by name, and be reached, on a device with one network card | `net::machine` |
+| | **or the parts, on a stack that you have made:** |
 | the address that a router or a company's server gives | `net::leased_address` |
 | the same, and one that works on a bare cable while there is no server | `net::any_address` |
 | the same for IPv6 | `net::any_address6` |
@@ -23,8 +25,122 @@ does not need it, for there the system has the address.
 
 ## A first program
 
-A coffee machine shows on its display how to reach it. The test tries it in three networks
-that exist only in the program, so you can run this now, and it takes no time.
+The fridge, and a bad day of its network. `report` is what runs in the device. The rest is
+a test: the office, its cable and the laboratory exist only in the program, so you can run
+this now, and its minute and a half takes no time.
+
+<!-- example: examples/fridge_day.cpp -->
+```cpp
+// A fridge with no operating system that reports its temperature, and a bad day of its network.
+#include "lab.hpp"
+
+#include <print>
+#include <string_view>
+#include <vtr/net/run.hpp>
+#include <vtr/net_config/machine.hpp>
+#include <vtr/net_config/testing/office_board.hpp>
+#include <vtr/web/client.hpp>
+
+using namespace vtr;
+using namespace vtr::literals;
+
+void display(auto& net, std::string_view line) {
+  std::println("{:3} s: {}", net.loop().now().ns / 1'000'000'000, line);
+}
+
+// Every ten seconds, for as long as the fridge is on.
+task<void> report(auto& net, io::cancel_token off) {
+  web::client web(net);
+  while (!off.requested()) {
+    try {
+      const auto answer =
+          co_await web.post("http://lab.example/fridges/3", "4.0", {.within = 15_s}, off);
+      if (answer)
+        display(net, answer->ok() ? "sent" : answer->reason());
+    } catch (const failure& e) { // no cable, no address, no such name, nobody answers
+      display(net, e.what());
+    }
+    (void)co_await net.loop().sleep_for(10_s, off);
+  }
+}
+
+// What happens to it.
+task<void> bad_day(auto& net, laboratory& lab, io::cancel_source& off) {
+  exec::executor& loop = net.loop();
+  (void)co_await loop.sleep_for(12_s);
+  net.card().unplug(); // somebody trips over the cable
+  (void)co_await loop.sleep_for(2_s);
+  net.card().plug_in();
+  (void)co_await loop.sleep_for(16_s);
+  net.card().unplug(); // the cleaner needs the socket
+  (void)co_await loop.sleep_for(25_s);
+  net.card().plug_in();
+  (void)co_await loop.sleep_for(25_s);
+  lab.close();
+  (void)co_await loop.sleep_for(15_s);
+  off.request_cancel();
+}
+
+int main() {
+  net::testing::office office; // a network that exists only here: its hours take no time
+  laboratory lab(office);
+  net::testing::office_board board(office);
+
+  net::machine net(board, {.hostname = "fridge-3"});
+  io::cancel_source off;
+  net::run(net, [&](auto& on) -> task<void> {
+    on.loop().spawn(bad_day(on, lab, off));
+    return report(on, off.token());
+  });
+}
+```
+
+<!-- output: examples/fridge_day.out -->
+```text
+  4 s: sent
+ 14 s: sent
+ 24 s: sent
+ 40 s: this machine has no link: no cable is plugged in, or its other end is off
+ 50 s: this machine has no link: no cable is plugged in, or its other end is off
+ 60 s: sent
+ 70 s: sent
+ 80 s: nobody answers there
+ 90 s: nobody answers there
+```
+
+Two seconds without the cable, at 12 s, are not worth a word: connections stay open for as
+long as `.cable_patience`, 10 seconds. After a longer time the machine may be in another
+network, so it lets go of its address and asks for a new one. Nobody wrote any of that in
+`report`.
+
+On a real device only the board is another one, and `main` ends with the same two lines:
+`net::machine net(board, {.hostname = "fridge-3"})` and `net::run(net, ...)`. The board is
+an object of yours that says where the time, the random numbers, the interrupts and the
+network card come from. [`examples/fridge`](../../../examples/fridge/README.md) has one
+for a PC with an Intel card, in 50 lines to copy, and an image that boots on it.
+
+- **The first report waits for an address**, which takes four to seven seconds after the
+  start: the server's answer, and then a question to the neighbors whether somebody has
+  that address. `.within` counts from the call, so give a call that may be the first one
+  15 seconds.
+- **`net::run` starts the network, runs your program and ends the network:** open
+  connections get a second for their last bytes, and the server gets its address back. It
+  waits for what you start with `on.loop().spawn`, and not for a coroutine that you let go
+  with `vtr::start_detached`: that one is told `not_running` afterwards, and the network
+  must still be there for it to ask.
+- **Where is it allocating?** The memory comes in pages, as they are needed. On the PC of
+  that example the network rests in 812 KiB, of which the card's receive buffers are 512.
+  A report takes 112 KiB more while it runs, coroutine frames, TCP buffers and all, and
+  96 of them stay in the pools for the next one.
+
+Link `vtr::net-config` and `vtr::web-client`, and `vtr::net-config-testing` for the test.
+
+[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+
+## Only the address
+
+A coffee machine shows on its display how to reach it. It has a stack of its own making,
+`vtr::net::stack`, and wants nothing but the address:
 
 <!-- example: examples/coffee_machine.cpp -->
 ```cpp
@@ -94,10 +210,7 @@ one that takes its offer back: coffee only: a server refuses the address that it
 `exec::when_all` ends both when one of them ends by an exception. `now()` has the address,
 or none (`is_any()`) and the `trouble`, for which `describe` has the words. The seed makes
 the messages' numbers hard to guess: take it from the machine's entropy, and never a
-constant outside a test. Link `vtr::net-config`, and `vtr::net-config-testing` for the
-test.
-
-[In your own program](../../USAGE.md#in-your-own-program): how CMake gets this library.
+constant outside a test. (`net::machine` takes its seeds from the board.)
 
 ## An address with no server around
 
@@ -403,8 +516,20 @@ say more about a service is in the guide of [mdns](../mdns/USAGE.md), which does
 
 ## When it goes wrong
 
-The network never makes `run` throw or give up. It goes on asking, about once a minute,
-and `trouble` has what became of the last question for an address:
+With `net::machine` the call that failed says it, as the first program shows. The machine
+itself goes on: it asks for an address until it has one. `net.trouble()` tells without a
+call whether the cable, the address or the name server is missing, `net.own_address()`
+where others reach the machine, and `net.ipv4().now().trouble` why there is no address, in
+the words below.
+
+- **A network with IPv6 alone, or IPv4 alone,** needs nothing from you. An address of the
+  family that is missing fails at once, except in the first 15 seconds after the start or
+  the cable's return, when the answer may still be on its way.
+- **What was open when the cable went for long** ends with an error, and never hangs.
+
+The parts tell more. The network never makes `run` of an address object throw or give up.
+It goes on asking, about once a minute, and `trouble` has what became of the last question
+for an address:
 
 | It says | Then look at |
 |---|---|
@@ -435,7 +560,8 @@ checked, another machine has it (the next one comes by itself), and the last thr
 - **More than 32 services** of one type: the first 32 stay, `left_out()` counts the rest,
   and `{.most = 100}` as the third argument makes room.
 
-- **When the cable comes back**, call `cable_in()`. The machine may be in another network,
+- **When the cable comes back**, call `cable_in()` of an address object of your own
+  (`net::machine` does it for you). The machine may be in another network,
   where its old address is of no use and the server says nothing about it. The call lets
   go of the address and asks as at the start; it costs the open connections.
 - **What is thrown** is a mistake of the program, when the object is made:
@@ -455,17 +581,19 @@ checked, another machine has it (the next one comes by itself), and the last thr
 ```text
 leased_address:  1072 bytes
 any_address:     1352 bytes
-any_address6:    1440 bytes
+any_address6:    1448 bytes
 machine_name:    1720 bytes, with a service 2992
 service_browser: 464 bytes
 lone_service_browser: 704 bytes
-resolver:        3440 bytes, with IPv6 3512
+resolver:        3448 bytes, with IPv6 3520
 frames sent:    15 in the first minute
                 107 after 23 hours, with a lease of an hour
 ```
 
-- **The objects are large for a local variable of a coroutine**, whose frame then holds
-  them. On a small chip make them where your other long-lived objects are.
+- **A machine is large**, for it holds the stack's tables: make it a `static` in `main`.
+  Against the same parts put together by hand it adds 1,240 bytes and no page of memory.
+- **The other objects are large for a local variable of a coroutine**, whose frame then
+  holds them. On a small chip make them where your other long-lived objects are.
 - **Where is it allocating?** For coroutine frames, from the default pool, and one buffer
   of 2048 bytes for each message, which goes back when the message is out or read. Name a
   source of pages of your own as the last argument.
@@ -479,21 +607,28 @@ frames sent:    15 in the first minute
 ## Testing your program
 
 `net::testing::office` is the network of this page: a machine with its card, a DHCP
-server, a DHCPv6 server and an IPv6 router. `office.dhcp.now = manner::silent` changes
-what the server does from then on; the others are `honest`, `stops_short`, `refuses` and
-`offers_wrong`, and for DHCPv6 `has_none` and `withdraws`. `office.router6` says what the
-router tells, and `office.dhcp.next` which address is given next. `office.name_server`
-knows `www.example.com`, and takes other hosts and manners, those of
-`dns::testing::server_script`. `office.add_machine(50)` adds a neighbor that has
-10.0.0.50, and `add_neighbor` one with a name, which has `switch_off`, `switch_on` and
-`pull_plug`. `run_for` lets time go by, which takes none. `finish(stop)` asks your tasks
-to stop and waits for them. With the same seeds every run is the same.
+server, a DHCPv6 server and an IPv6 router. A `net::testing::office_board` puts your
+`net::machine` into it, and `net.card().unplug()` and `plug_in()` are its cable.
+`office.dhcp.now = manner::silent` changes what the server does from then on; the others
+are `honest`, `stops_short`, `refuses` and `offers_wrong`, and for DHCPv6 `has_none` and
+`withdraws`. `office.router6` says what the router tells, and `office.dhcp.next` which
+address is given next. `office.name_server` knows `www.example.com`, and takes other hosts
+and manners, those of `dns::testing::server_script`. `office.add_machine(50)` adds a
+neighbor that has 10.0.0.50, and `add_neighbor` one with a name, which has `switch_off`,
+`switch_on` and `pull_plug`. `run_for` lets time go by, which takes none. `finish(stop)`
+asks your tasks to stop and waits for them. With the same seeds every run is the same.
 
 ## Where it stands
 
-Grade: **shippable**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
+Grade: **informed demo**, by [five points](../../../plan/phase-12l-usage.md#the-rubric).
 
-Ready for machines on the native stack with one network card. The objects have met real
-servers and neighbors by hand, each once ([which](tests/README.md)). To keep an address
+The list below is what we want to improve. What comes after "Wanted" does not exist yet.
+
+- "a board that comes with the library" breaks 4: a device's program copies the one of the
+  fridge, or writes its own. Wanted: one for each platform, as `platform::pc pc;`.
+
+`net::machine` runs in QEMU, on x86-64 and AArch64, with an Intel card; no real computer
+has booted it. The other objects have met real servers and neighbors by hand, each once
+([which](tests/README.md)). All are for one network card. To keep an address
 over a power cut, use `dhcp::client` with a store: its
 [guide](../dhcp/USAGE.md#keep-the-address-over-a-power-cut) shows how.

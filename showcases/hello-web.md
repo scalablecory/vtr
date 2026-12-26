@@ -548,15 +548,15 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | TLS | TLS 1.3 server: the handshake and record layer, the stream over TCP | 116.4 KB |
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
-| **HTTP** | | **265.3 KB** |
-| HTTP/1.1 | its parser, and its server compiled twice: over TCP and over TLS | 101.7 KB |
-| HTTP/2 | its server, HPACK | 81.5 KB |
+| **HTTP** | | **265.5 KB** |
+| HTTP/1.1 | its parser, and its server compiled twice: over TCP and over TLS | 101.8 KB |
+| HTTP/2 | its server, HPACK | 81.6 KB |
 | HTTP/3 | its server, QPACK | 64.8 KB |
 | Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.3 KB |
-| **Addresses, names and time** | | **163.5 KB** |
-| DHCP | clients for IPv4 and IPv6, and the link-local address taken without a server | 52.6 KB |
+| **Addresses, names and time** | | **163.7 KB** |
+| DHCP | clients for IPv4 and IPv6, and the link-local address taken without a server | 52.7 KB |
 | DNS | the resolver | 15.4 KB |
-| mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 49.7 KB |
+| mDNS | the `vtr.local` responder, over IPv4 and IPv6 | 49.8 KB |
 | NTP and the clock | the pool, the clock discipline and its filter, the wall clock, the statistics of its stability | 45.9 KB |
 | **Application** | | **327.7 KB** |
 | Web framework | routing, parameter binding, error pages, the host's services | 177.3 KB |

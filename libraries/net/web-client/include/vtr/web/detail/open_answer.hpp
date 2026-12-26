@@ -20,8 +20,9 @@ namespace vtr::web::detail {
 // Throws `code` as the kind that its errc belongs to.
 [[noreturn]] void raise_error(error code);
 // Throws a failure of net::connect or tls::connect again as web::error; one that is of neither
-// is what it was. Called from its handler.
-[[noreturn]] void raise_as_web_error(const failure& below);
+// is what it was. `own`, this machine's trouble if it has any, takes the place of a server that
+// hung up or took too long. Called from its handler.
+[[noreturn]] void raise_as_web_error(const failure& below, std::optional<error> own = {});
 // The error for the code with which http or the stream under it ended.
 [[nodiscard]] error error_for(errc code) noexcept;
 

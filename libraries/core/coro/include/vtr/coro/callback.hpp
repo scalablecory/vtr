@@ -12,7 +12,8 @@
 // call counts. A second one, and one that comes when the coroutine is no longer there, does
 // nothing: `done` is no pointer but a number in a table of this thread, and a number is not
 // used twice. So it is called on the coroutine's own thread (core), never by another one and
-// not by an interrupt handler.
+// not by an interrupt handler. For the first answer of several, give each source the same
+// `done`.
 //
 // `begin` may return a call that takes it back, `return [&, id]() noexcept {
 // loop.cancel(id); };`. It runs, once, if the wait ends without an answer: the coroutine was
@@ -217,12 +218,14 @@ using undo_of = std::remove_cvref_t<std::invoke_result_t<Begin&, callback_done<T
 
 } // namespace detail
 
-// What `callback` returns: awaited once, at once.
+namespace detail {
+
+// The wait itself, as the awaiting coroutine sees it.
 template <class T, class Undo>
-class [[nodiscard]] callback_awaiter : detail::callback_wait<T, Undo> {
+class callback_awaiter : callback_wait<T, Undo> {
 public:
   template <class Begin>
-  explicit callback_awaiter(Begin& begin) : detail::callback_wait<T, Undo>(&go_on) {
+  explicit callback_awaiter(Begin& begin) : callback_wait<T, Undo>(&go_on) {
     this->ask(begin);
   }
 
@@ -232,17 +235,30 @@ public:
   T await_resume() { return this->take(); }
 
 private:
-  static void go_on(detail::callback_answer<T>& to) noexcept {
+  static void go_on(callback_answer<T>& to) noexcept {
     if (const auto waiter = static_cast<callback_awaiter&>(to).waiter_)
       waiter.resume();
   }
   std::coroutine_handle<> waiter_{}; // null until the await: the answer waits for it
 };
 
+} // namespace detail
+
+// What `callback` returns: awaited once, at once. One kept in a variable does not compile
+// there: it would outlive the wait, and when its coroutine is destroyed, whatever goes before
+// it could answer it and resume a frame that is half gone.
+template <class T, class Undo>
+class [[nodiscard]] callback_question : detail::callback_awaiter<T, Undo> {
+public:
+  using detail::callback_awaiter<T, Undo>::callback_awaiter;
+  detail::callback_awaiter<T, Undo>& operator co_await() && noexcept { return *this; }
+  void operator co_await() & = delete; // write `co_await vtr::callback(...)`
+};
+
 // The header comment. Await it at once; `begin` is called here, and not kept.
 template <class T = void, begins_callback<T> Begin>
-callback_awaiter<T, detail::undo_of<T, Begin>> callback(Begin&& begin) {
-  return callback_awaiter<T, detail::undo_of<T, Begin>>(begin);
+callback_question<T, detail::undo_of<T, Begin>> callback(Begin&& begin) {
+  return callback_question<T, detail::undo_of<T, Begin>>(begin);
 }
 
 } // namespace vtr

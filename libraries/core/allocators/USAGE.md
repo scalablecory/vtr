@@ -329,11 +329,13 @@ has. Of 100,000 blocks of 64 bytes, 25 that stayed, one in each, kept all 6 MiB.
   it less than 64 bytes, counted between multiples of 16. It also comes to pieces: after
   many blocks of mixed sizes a large one may find no room, though enough bytes are free.
 - **A block goes back twice, or with another size.** The pool does not notice, and two
-  owners later get the same memory. AddressSanitizer finds it only for blocks of more than
-  32 KiB. `std_allocator` and `create` pass the right size for you, so use them where you
-  can, and `vtr::gheap` where a mistake must be noticed. `free_list_heap` ends the program
-  at a second free, with `free_list_heap: invalid or double free`, unless the block has
-  been handed out again in between.
+  owners later get the same memory. Test with AddressSanitizer: it reports the second
+  time, and any use of a block that went back, unless the block has been handed out again
+  in between. It does not see a wrong size. `std_allocator` and `create` pass the right
+  size for you, so use them where you can, and `vtr::gheap` where a mistake must be
+  noticed. `free_list_heap` ends the program at a second free, with
+  `free_list_heap: invalid or double free`, unless the block has been handed out again in
+  between.
 - **An interrupt handler allocates.** None of these can be used there.
 
 An `align` of 0 means that the caller has no wish. The pool and the heap then align by the

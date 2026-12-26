@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- The examples that write a sound say why, when it cannot be written.
 - `workspace<Sections, Channels>`: the states and the scratch in one object (decision 0247
   item 19). `bind` takes it as it takes a `workspace_view`.
 - `describe(error)`: each error in words, for the person who runs the program.

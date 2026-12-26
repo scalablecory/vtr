@@ -17,6 +17,10 @@ int main() {
       good += celsius;
     }
   }
+  if (!std::feof(stdin) || minutes == 0)
+    return std::fprintf(stderr, "reading %d is no number\n", minutes + 1), 1;
   std::printf("average: %.2f C, with all of them %.2f C\n", good / (minutes - thrown_out),
               all / minutes);
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the average"), 1;
 }

@@ -31,10 +31,12 @@ int main() {
   oscillator::crystal clock(
       {.kind = oscillator::watch_crystal, .compared_to = timebase::ms(1)}); // how well you compare
 
-  double now, off, celsius;
+  double now = -1, off, celsius;
   while (std::scanf("%lf %lf %lf", &now, &off, &celsius) == 3)
     clock.compare(
         {.at = timebase::s(now), .offset = timebase::ahead(timebase::s(off)), .celsius = celsius});
+  if (!std::feof(stdin) || now < 0)
+    return std::fputs("each line has to have three numbers\n", stderr), 1;
 
   const auto day = timebase::s(86'400);
   std::puts("at       gains in a day");
@@ -44,6 +46,8 @@ int main() {
                 then.rate.gained_in(day).ahead().seconds(), then.within.of(day).seconds(),
                 then.seen ? "" : "  (it was never like that)");
   }
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the table"), 1;
 }
 ```
 
