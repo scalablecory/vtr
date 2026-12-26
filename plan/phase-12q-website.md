@@ -155,13 +155,20 @@ Claude's reading:
   show the routes in another section, noting how they decompose into an efficient trie at
   compile time". The lead's reading: a visitor comes to it to see what the compiler makes of
   a table that they could have written themselves, and that it costs next to nothing when
-  the program runs. A rough version stands: hello-web's table and its trie beside it, read
-  from `hello.cpp` by `examples/website/routes.py`.
+  the program runs. The router is no trie any more (decision 0259, not on main yet), so the
+  section shows its new form: the paths by their length, the character that tells them
+  apart, one comparison, and the steps of a path that the visitor types. A rough version
+  stands. `examples/website/routes.py` works the form out from the text of `hello.cpp` by
+  the record's rule; it is not the compiler's own table yet.
   - [ ] What the owner says of it.
-  - [ ] A test that compares the page's trie with the compiler's. The site's own build
-    cannot make the compiler's, because the page heap refuses a target of 32 bits. A
-    program for the host prints it; by hand the two were the same (2026-12-25).
-  - [ ] Its page tests, mutations and a fresh reader.
+  - [ ] The compiler's table: a program for the host prints it, and a test compares it with
+    the page's, once the router's code is on main. The site's own build cannot make it,
+    because the page heap refuses a target of 32 bits.
+  - [ ] The time on the page (9.5 ns) is a prototype's, and the record does not name its
+    processor: take both from the finished router's measurement.
+  - [ ] A typed path with an escape (`/%6eow`) or a character outside ASCII: the page takes
+    it as it is typed, the server decodes it and counts bytes.
+  - [ ] Its page tests, mutations and a fresh reader; the website's README.
 
 ## Part 3: what the owner asked for next (2026-12-25)
 

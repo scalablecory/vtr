@@ -95,27 +95,28 @@ figcaption a { white-space: nowrap; }
 .note p { font-size: 1.125rem; max-width: 48rem; }
 .note p:last-child { margin: 0; }
 
-/* The table of routes, and the tree that it becomes. */
+/* The table of routes, and what the compiler makes of it. */
 .routes { padding-top: 0; }
 .routes > p { max-width: 48rem; }
 .pair { display: grid; grid-template-columns: minmax(0, 6fr) minmax(0, 5fr); gap: 1.5rem 3rem; align-items: start; }
 .pair pre { padding: 1rem; background: var(--raised); border: 1px solid var(--border); font-size: 0.8125rem; white-space: pre-wrap; overflow-wrap: break-word; }
 .pair code { font-size: inherit; }
 .route { display: inline-block; max-width: calc(100% - 2ch); padding-left: 2ch; text-indent: -2ch; vertical-align: top; }
-button.route { font: inherit; text-align: left; border: 0; margin: 0; padding-block: 0; padding-right: 0; background: none; color: inherit; text-decoration: underline dotted var(--outline) 1px; text-underline-offset: 0.25em; }
-button.route:hover { background: var(--accent-tint); }
-.trie, .trie ul { list-style: none; margin: 0; padding: 0; }
-.trie { font: 0.8125rem/1.6 var(--code); }
-.trie li { position: relative; display: grid; grid-template-columns: max-content minmax(0, 1fr); column-gap: 1.25rem; }
-.trie ul { grid-column: 1 / -1; padding-left: 0.5rem; }
-.trie ul > li { padding-left: 1.5rem; }
-.trie ul > li::before { content: ""; position: absolute; left: 0; top: 0; width: 1.1rem; height: 0.8em; border: solid var(--outline); border-width: 0 0 1px 1px; }
-.trie ul > li:not(:last-child)::after { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--outline); }
-.trie code { font-weight: 700; align-self: start; }
-.trie div > span { display: block; width: fit-content; color: var(--text-soft); overflow-wrap: anywhere; }
-.trie b { font-weight: 400; color: var(--text); }
-.trie small { font-size: inherit; }
-button.route[aria-pressed="true"], .trie .on > code, .trie span.on, .trie span.on b { background: var(--accent); color: var(--on-accent); text-decoration: none; }
+.try-path { display: flex; align-items: center; gap: 1rem; margin: 1.5rem 0 0.75rem; font-weight: 600; }
+.try-path input { flex: 1; min-width: 0; max-width: 20rem; padding: 0.4rem 0.7rem; font: 1rem var(--code); color: var(--text); background: var(--raised); border: 2px solid var(--outline); }
+#steps { min-height: 8.2em; margin: 0; padding-left: 1.4rem; font-size: 0.9375rem; } /* five lines: the table below stays */
+#lengths { width: 100%; border-collapse: collapse; font: 0.8125rem/1.6 var(--code); }
+#lengths tbody { border-top: 1px solid var(--border); }
+#lengths th { padding: 0.15rem 1rem 0.15rem 0; text-align: left; vertical-align: top; font-weight: 600; }
+#lengths thead th { font-weight: 400; color: var(--text-soft); }
+#lengths td { padding: 0.15rem 1rem 0.15rem 0; vertical-align: top; }
+#lengths td:last-child { width: 100%; padding-right: 0; color: var(--text-soft); overflow-wrap: anywhere; }
+#lengths code { font-size: inherit; white-space: nowrap; }
+#lengths i { font-style: normal; font-weight: 700; background: var(--accent); color: var(--on-accent); }
+#lengths td span { display: block; }
+#lengths b { font-weight: 400; color: var(--text); }
+#lengths small { font-size: inherit; }
+#lengths .on td { background: var(--accent-tint); }
 
 .color {
   background: var(--accent);

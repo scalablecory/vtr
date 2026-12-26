@@ -1,6 +1,7 @@
-"""hello-web's routes for the first page: the table as hello.cpp has it, and the trie that the web
-library's compiler-run code builds of it (libraries/net/web, detail/table.hpp, build_trie). This
-is a reading of the text of hello.cpp, because the site's build cannot compile that program for
+"""hello-web's routes for the first page: the table as hello.cpp has it, and how the web library's
+router takes it apart while it compiles (decision 0259: by the length of the path, then by the
+character that tells most of the routes of that length apart, then one comparison). This is a
+reading of the text of hello.cpp, because the site's build cannot compile that program for
 WebAssembly. make_site.py calls it."""
 import html
 import re
@@ -9,13 +10,7 @@ import tree
 
 METHODS = {'get': 'GET', 'post': 'POST', 'put': 'PUT', 'patch': 'PATCH', 'delete_': 'DELETE',
            'events': 'GET'}  # web/routes.hpp and web/events.hpp
-
-
-class Node:
-    """A node of the trie: its number, what its edge says, its routes and its children."""
-
-    def __init__(self, number, name):
-        self.number, self.name, self.ends, self.children = number, name, [], []
+EXAMPLE = '/ntp'
 
 
 def split(text):
@@ -46,84 +41,97 @@ def table(program):
     return out
 
 
-def trie(routes):
-    """The nodes of the trie, the root first. A node tries its names in the order in which the
-    table has them, then what captures one part of the path, then what takes all the rest."""
-    nodes = [Node(0, '/')]
-    for number, (_, _, path, _, _) in enumerate(routes):
-        at = nodes[0]
-        for part in path[1:].split('/') if path != '/' else []:
-            found = next((child for child in at.children if child.name == part), None)
-            if found is None:
-                # Two captures can be one node or two: that depends on their handlers' types.
-                if part.startswith('{') and any(
-                        child.name.startswith('{') and child.name.endswith('...}') ==
-                        part.endswith('...}') for child in at.children):
-                    raise tree.Stale('two names for the captures at one place, in ' + path)
-                found = Node(len(nodes), part)
-                nodes.append(found)
-                at.children.append(found)
-            at = found
-        at.ends.append(number)
-    for node in nodes:
-        node.children.sort(key=lambda child: child.name.startswith('{') +
-                           child.name.endswith('...}'))
-    return nodes
-
-
-def drawn(node, routes):
-    """NODE with all that is under it, as an item of a list."""
-    ends = ''.join('<span data-route="%d">%s <b>%s</b>%s</span>' % (
-        number, routes[number][1], html.escape(routes[number][3]),
-        ''.join(' <small>%s</small>' % html.escape(re.sub(r'^web::accepts<"(.*)">$', r'\1', option))
-                for option in routes[number][4])) for number in node.ends)
-    under = ''.join(drawn(child, routes) for child in node.children)
-    return '<li data-node="%d"><code>%s</code><div>%s</div>%s</li>' % (
-        node.number, html.escape(node.name if node.number == 0 else '/' + node.name), ends,
-        '<ul>%s</ul>' % under if under else '')
-
-
-def ways(nodes):
-    """For each route the numbers of the nodes on its way, the root first."""
+def told_apart(paths):
+    """{path: the places that are read to tell it from the others} of PATHS, all of one length:
+    the place with the most different characters, the first of several, and so on in each group
+    that it leaves."""
+    if len(paths) == 1:
+        return {paths[0]: []}
+    place = max(range(len(paths[0])), key=lambda i: (len({path[i] for path in paths}), -i))
     out = {}
-
-    def walk(node, way):
-        way = [*way, node.number]
-        out.update(dict.fromkeys(node.ends, way))
-        for child in node.children:
-            walk(child, way)
-
-    walk(nodes[0], [])
+    for char in dict.fromkeys(path[place] for path in paths):
+        group = told_apart([path for path in paths if path[place] == char])
+        out.update({path: [place, *places] for path, places in group.items()})
     return out
+
+
+def kind(program, handler):
+    """What the capture of a route with one takes: "digits" for a number without a sign."""
+    arguments, = tree.one(r'\b%s\(([^()]*)\) \{' % re.escape(handler), program,
+                          "the handler " + handler)
+    if not re.search(r'std::uint\d+_t \w+$', arguments):
+        raise tree.Stale('%s: a kind of capture that the site does not know' % handler)
+    return 'digits'
+
+
+def rows(program, routes):
+    """The picture: a group of rows for each length, and one for the routes with a capture."""
+    ends, handler_of = {}, {}
+    for _, method, path, handler, options in routes:
+        accepts = ''.join(' <small>%s</small>' % html.escape(
+            re.sub(r'^web::accepts<"(.*)">$', r'\1', option)) for option in options)
+        ends.setdefault(path, []).append('<span>%s <b>%s</b>%s</span>' % (
+            method, html.escape(handler), accepts))
+        handler_of[path] = handler
+    fixed = [path for path in ends if '{' not in path]
+    out = []
+    for length in sorted({len(path) for path in fixed}):
+        group = told_apart([path for path in fixed if len(path) == length])
+        for i, (path, places) in enumerate(group.items()):
+            letters = ''.join('<i>%s</i>' % char if at in places else char
+                              for at, char in enumerate(path))
+            first = '<th scope="rowgroup" rowspan="%d">%d</th>' % (len(group), length)
+            out.append('%s<tr data-path="%s" data-places="%s">%s<td><code>%s</code></td>'
+                       '<td>%s</td></tr>' % (
+                           '<tbody>' if i == 0 else '', path, ' '.join(map(str, places)),
+                           first if i == 0 else '', letters, ''.join(ends[path])))
+        out.append('</tbody>')
+    varied = [path for path in ends if '{' in path]
+    for i, path in enumerate(varied):
+        before, _, after = tree.one(r'^([^{]*)(\{\w+\})([^{]*)$', path,
+                                    'one capture in the route ' + path)
+        out.append('%s<tr data-before="%s" data-kind="%s" data-after="%s">%s<td><code>%s</code>'
+                   '</td><td>%s</td></tr>' % (
+                       '<tbody>' if i == 0 else '', before, kind(program, handler_of[path]), after,
+                       '<th scope="rowgroup" rowspan="%d">other</th>' % len(varied)
+                       if i == 0 else '', html.escape(path), ''.join(ends[path])))
+    out.append('</tbody>' if varied else '')
+    return '\n'.join(out), fixed, varied
+
+
+def example(fixed):
+    """The steps of EXAMPLE in words, for a page without its script (page/first.js has them for
+    any path, in the same words)."""
+    if EXAMPLE not in fixed:
+        raise tree.Stale('no route %s in hello.cpp, the example of its section' % EXAMPLE)
+    same = [path for path in fixed if len(path) == len(EXAMPLE)]
+    steps = ['%d characters: %s' % (len(EXAMPLE), listed(same))]
+    for place in told_apart(same)[EXAMPLE]:
+        same = [path for path in same if path[place] == EXAMPLE[place]]
+        steps.append('character %d is <b>%s</b>: %s' % (place + 1, EXAMPLE[place], listed(same)))
+    steps.append('compared once, as a whole: it is <code>%s</code>' % EXAMPLE)
+    return ''.join('<li>%s</li>' % step for step in steps)
+
+
+def listed(paths):
+    words = ['<code>%s</code>' % path for path in paths]
+    return ' or '.join([', '.join(words[:-1]), words[-1]] if words[1:] else words)
 
 
 def values(program):
     """What the names of the section in page/index.html stand for."""
     routes = table(program)
-    nodes = trie(routes)
-    way = ways(nodes)
-    code = ['using api = web::routes&lt;']
-    for number, (text, *_) in enumerate(routes):
-        code.append('  <span class="route" data-route="%d" data-way="%s">%s</span>' % (
-            number, ' '.join(map(str, way[number])),
-            html.escape(text, quote=False) + ',' * (number + 1 < len(routes))))
-    code.append('&gt;;')
-    # An example of two routes that go one way as far as they can.
-    shared = next(((routes[node.ends[0]][2], routes[child.ends[0]][2]) for node in nodes[1:]
-                   for child in node.children if node.ends and child.ends), None)
-    if shared is None:
-        raise tree.Stale('two routes of hello.cpp with a common beginning')
-    web = tree.read('libraries/net/web/README.md')
-    made, written = tree.one(r'\n\| Clang 20 \| (\d+) \| (\d+) \| [\d.]+ \| \d+ \| [\d.]+ \|\n',
-                             web, "the instructions a request, in web's README")
+    picture, fixed, varied = rows(program, routes)
+    if not varied:
+        raise tree.Stale('no route of hello.cpp has a capture, and the page names one')
     refused, = tree.one(r'"web: (two routes match the same requests, [^("]+?) \(', tree.read(
         'libraries/net/web/include/vtr/web/detail/table.hpp'), "the compiler's words on two routes")
-    others, = tree.one(r'hand-written dispatcher of the same (\d+) routes', web,
-                       "the routes of web's benchmark")
     return {
-        'routes': '\n'.join(code), 'trie': '<ul class="trie">%s</ul>' % drawn(nodes[0], routes),
-        'route_count': str(len(routes)), 'node_count': str(len(nodes)),
-        'shared': '<code>%s</code> and <code>%s</code>' % tuple(map(html.escape, shared)),
-        'router_made': made, 'router_written': written, 'router_routes': others,
+        'routes': 'using api = web::routes&lt;\n%s\n&gt;;' % '\n'.join(
+            '  <span class="route">%s%s</span>' % (
+                html.escape(text, quote=False), ',' if i < len(routes) else '')
+            for i, (text, *_) in enumerate(routes, 1)),
+        'lengths': picture, 'route_count': str(len(routes)), 'example': EXAMPLE,
+        'steps': example(fixed), 'varied': '<code>%s</code>' % html.escape(varied[0]),
         'refused': refused,
     }
