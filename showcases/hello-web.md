@@ -495,7 +495,7 @@ byte of the file is in one row, and the rows stand in groups with their sums:
 | X.509 | certificate parsing, and the writer of the certificate issued at boot | 20.4 KB |
 | Cryptography | TLS 1.3's AEAD ciphers, key exchange and signatures, SHA-2, HMAC, the DRBG | 62.9 KB |
 | **HTTP** | | **264.6 KB** |
-| HTTP/1.1 | its server and parser, compiled twice: over TCP and over TLS | 101.7 KB |
+| HTTP/1.1 | its parser, and its server compiled twice: over TCP and over TLS | 101.7 KB |
 | HTTP/2 | its server, HPACK | 81.0 KB |
 | HTTP/3 | its server, QPACK | 64.6 KB |
 | Shared by all three | requests, responses and their fields, URIs, the Huffman code of HPACK and QPACK | 17.3 KB |

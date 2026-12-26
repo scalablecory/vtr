@@ -1175,6 +1175,15 @@ correctness objective are not in dispute. No held check is a pass or waiver.
 
 ## Code size
 
+- [ ] One HTTP/1.1 server for both ports. The owner asked on 2026-12-25 whether it is compiled
+      twice "because we don't type erase the source stream", and whether that gains anything:
+      nearly nothing (`research/http1-per-stream-type.md`). An erased stream whose awaiters
+      allocate nothing, with one handler type, in `https_server` alone: hello_web.efi is
+      73,216 bytes (4.0 %) smaller, for 1 % more instructions of a small request over TCP
+      and none over TLS; a program with one kind of stream pays nothing. The document lists
+      what the prototype (0b7769715, off main) leaves out.
+- [ ] TLS's handshake keyed by the hash, not by the cipher suite: AES-128-GCM's and
+      ChaCha20-Poly1305's copies are the same code, about 34 KB (the same document).
 - From phase 12g, (c) names in an image (decision 0107 item 10; 13j's T9):
   - [ ] The panic's image line and trace cost every VM image 1,410 bytes of text
     (`hello_minimal` kvm-x86_64: `_Unwind_Backtrace` 677, `vtr_image_line` 576, the
