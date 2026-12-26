@@ -152,14 +152,13 @@ There is no window with knobs. A window is a later item.
   at its start that another program could have laid beside it, and carries the effect as it
   was built last. It reads the file. No test here starts the program, which can change the
   computer: `tools/winvm` does, in a virtual machine.
+- `contour_effect_bench.cpp`: 10 ms of stereo at 48 and 192 kHz, still, moving, after
+  silence, and without the third knob.
 - Mutations: `mutations.json`.
 
 The program ends with 0 when it is done, 1 when it could not do it, and 2 when it did not
 understand. It opens an output's settings only when Contour is installed; before that,
 `status` reads what the sound card's driver names as its effects, as `install` does.
-
-- `contour_effect_bench.cpp`: 10 ms of stereo at 48 and 192 kHz, still, moving, after
-  silence, and without the third knob.
 
 ```sh
 tools/check.py test -p windows-clang \

@@ -404,6 +404,67 @@ the owner.
       - [x] The listener's, true: with the program that installs, and tried in the virtual
             machine.
 
+- [ ] What is left before the owner could install it on their own PC, in this order
+      (Claude's list, 2026-12-26). A "round" is one run of the test machine, 75 minutes
+      without the hour of sound.
+      - [ ] **1. What they listen on.** One question. Bluetooth is refused today, and an
+            HDMI output is not tried. Everything below is for a sound card or a USB
+            device.
+      - [ ] **2. A look at their PC that changes nothing:** `contour status` there, which
+            only reads. It says whether their card can have it, and beside which effects
+            of its maker. A minute, and their word, since no program of ours has run
+            there.
+      - [ ] **3. A new version over an old one.** Today it is a removal and an
+            installation: the sound stops twice, all that was set is forgotten, and the
+            output has to be chosen again. The first weeks will have several versions. One
+            batch: the program and the DLL change places while the audio service rests,
+            the driver package stays; and a round.
+      - [ ] **4. The way back when there is no sound,** for somebody who cannot ask us:
+            `contour remove` is tried after every fault that we could make, but it is
+            `contour.exe` itself. Add the few lines of Windows' own tools that do the same
+            without it, on the page and in the program's folder, tried in the machine with
+            `contour.exe` deleted. Half a batch and a round.
+      - [ ] **5. `contour` from any folder.** After the installation one types it in
+            `C:\Program Files\Contour`, or by its whole path. The installation puts it on
+            the path, and the removal takes it off. A few lines and one part of a round.
+      - [ ] **6. How soft it gets.** The voices are 8.6 dB softer at the start and up to
+            19.5 dB with everything turned up. Whoever installs it hears that first. See
+            the next item.
+      - [ ] **7. The first installation on a real card,** with the owner beside it:
+            install, listen, restart, remove, look. All sound stops for some seconds,
+            twice. Half an hour of theirs. A real card, sleep, and a screen that takes its
+            sound along cannot be tried anywhere else.
+      - [ ] Not needed for that: a window with knobs (a program of its own), a signature
+            by Microsoft (only for giving it to others), protected films, which are tried
+            there in a minute.
+- [ ] That the effect learns how much room the music really needs. The room of today is
+      for a tone at the pitch that goes up the most; on the website the two songs need
+      about 3 dB. The lead asks for a level that goes down gently when it must and never
+      up while something plays, with no limiter and no pumping. Claude's ideas, and the
+      owner decides by listening:
+      - **A. Begin at the full room, and remember.** The effect measures what each sound
+        would have needed, and comes up only in a pause of some seconds, to that and 1 dB
+        more. The output's store keeps it. The first loud beat is clean, always. One hears
+        the first song as soft as today, and the next one louder. If a later song needs
+        more, B's way down follows.
+      - **B. Begin at what music needs, about 3 dB, and go down.** The first loud beat
+        that needs more goes over full scale, and Windows' own limiter takes that off for
+        the moment, as it does today with some music. Then all of the sound sinks by about
+        1 dB a second until it fits, and stays there until a pause. One hears a chorus
+        that gets a little softer than it began, once in a song at most, and the limiter
+        for some seconds.
+      - **C. The bass gives way, not the voices.** As B, but what sinks is the bass knob:
+        the sound's level never moves. The first loud beat is as in B. One hears less
+        added bass in the loudest songs, and the voices as loud as they were. It asks for
+        no turning of the volume, and it gives least where somebody wants most.
+      - Claude would try A with C as its way down: nothing goes over at first, the voices
+        stay where they are within a song, and only the added bass of a rare song shrinks.
+      - The price: first the three ways over the two songs and some louder ones as files
+        to listen to, by a program outside of the tree (half a batch); then the one that
+        is liked, a part of its own beside `contour` (a batch), and the hour in the
+        machine with real music. To settle before: when a pause is one (songs without a
+        gap never let it come up), and what a turn of a knob does to what was learned.
+
 **The owner's:** a try on their own PC (it changes how that PC plays sound, needs
 administrator rights and a certificate of ours that the whole PC then trusts, and is only for
 after the installer and the virtual machine); Microsoft's signature, which their own PC does
