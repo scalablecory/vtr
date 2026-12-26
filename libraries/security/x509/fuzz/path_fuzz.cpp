@@ -1,6 +1,7 @@
 // Fuzzes path validation with attacker-chosen certificate chains and trust stores. Input:
 // one byte holding the number of anchors (low two bits) and the verifier's behaviour (bit
-// 2: accept every signature, else accept those whose last signature byte is even), then
+// 2: accept every signature, else accept those whose last signature byte is even; bits 3 and
+// 4: which certificates a second verifier distrusts), then
 // certificates as a 16-bit big-endian length and that many DER bytes; the first ones are
 // the anchors, the rest the peer's chain. The search must end within its signature budget
 // and, on success, name a path that is consistent (leaf first, each certificate once).
@@ -20,6 +21,17 @@ struct fuzz_verifier {
     ++calls;
     return accept_all || signature.empty() || (static_cast<unsigned>(signature.back()) & 1) == 0;
   }
+};
+
+// Distrusts a quarter of all certificates, by their last byte.
+struct picky_verifier {
+  fuzz_verifier& signatures;
+  unsigned quarter;
+  bool verify(signature_algorithm a, const public_key_view& k, bytes m, bytes s) {
+    return signatures.verify(a, k, m, s);
+  }
+  bool distrusts_der(bytes der) const { return (static_cast<unsigned>(der.back()) & 3) == quarter; }
+  bool distrusts(const certificate& cert) const { return distrusts_der(cert.der); }
 };
 
 } // namespace
@@ -65,5 +77,17 @@ extern "C" int LLVMFuzzerTestOneInput(const std::uint8_t* data, std::size_t size
           __builtin_trap();
   }
   (void)verify_chain<8>(chain, anchors, now, reference_identity::none(), v, o);
+  // The same with a system that distrusts some of them.
+  picky_verifier picky{v, (data[0] >> 3) & 3U};
+  std::size_t at = chain.size();
+  r = verify_chain<8>(chain, anchors, now, reference_identity::none(), picky, o, &at);
+  if (r) {
+    for (std::size_t a = 0; a < r->length; ++a)
+      if (picky.distrusts_der(chain[r->peer_index[a]]))
+        __builtin_trap();
+  } else if (r.error() == error::distrusted) {
+    if (at >= chain.size() || !picky.distrusts_der(chain[at]))
+      __builtin_trap();
+  }
   return 0;
 }

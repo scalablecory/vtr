@@ -2798,6 +2798,15 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N107.** `mutate.py --touched` names and compiles the entries that a branch's change made
+  stale (a type changed, and old entries no longer compiled, seen at the end); and
+  `commit_checks.py` leaves alone what a merge brings from main (it refused a merge for the
+  spaces at the ends of lines of a review's patch file). (From the self-review of Windows'
+  trust, 2026-12-26.)
+- [ ] **N106.** `check.py gate` says at its start how many commits main is ahead; and it printed
+  "not passed on windows-clang at this code" for two components right after their
+  windows-clang tests had passed in the same call: find out why. (From the self-review of
+  the test network, 2026-12-26.)
 - [ ] **N105.** `check.py test -p windows-clang A,B`: a test that the preset does not have is
   skipped and named when others of the list exist, instead of refusing the list. (From the
   same self-review as N104.)

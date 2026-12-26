@@ -23,6 +23,7 @@
 #include <vector>
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/error.hpp>
+#include <vtr/x509/system_trust.hpp>
 
 namespace vtr::x509 {
 
@@ -39,25 +40,58 @@ public:
   certificate_list(certificate_list&&) = default;
   certificate_list& operator=(certificate_list&&) = default;
 
-  // In their order. Good for as long as the list lives and nothing is added.
-  [[nodiscard]] std::span<const certificate> certificates() const& noexcept { return parsed_; }
+  // In their order, those that were added with a date left out (`trusted` has them too). Good
+  // for as long as the list lives and nothing is added.
+  [[nodiscard]] std::span<const certificate> certificates() const& noexcept {
+    return trusted().certificates();
+  }
   void certificates() && = delete; // it would look into a list that is gone
   // The same as DER, which is what `verify_chain` takes from a server.
-  [[nodiscard]] std::span<const bytes> encoded() const& noexcept { return encoded_; }
+  [[nodiscard]] std::span<const bytes> encoded() const& noexcept {
+    return std::span<const bytes>(encoded_).first(encoded_.size() - until_.size());
+  }
   void encoded() && = delete;
+  // The whole list for whoever judges a server: which authorities count for its certificate,
+  // and what the system knows. Good for as long as `certificates`.
+  [[nodiscard]] trusted_view trusted() const& noexcept { return {parsed_, until_, system()}; }
+  void trusted() && = delete;
+  // How many there are, those with a date too.
+  [[nodiscard]] std::size_t size() const noexcept { return parsed_.size(); }
 
   // Adds a copy of one certificate in DER. An error adds nothing.
   [[nodiscard]] result<void> add(bytes der);
+  // The same of an authority that is trusted only for servers' certificates that were issued at
+  // `issued_until` (seconds since 1970) or before.
+  [[nodiscard]] result<void> add(bytes der, der::seconds issued_until);
 
-  // How many certificates `system_anchors` found and could not read. 0 after `read_pem`.
+  // How many certificates `system_anchors` found and could not read. 0 after `read_pem`. One
+  // that the system does not trust for servers is not counted.
   [[nodiscard]] std::size_t left_out() const noexcept { return left_out_; }
   void leave_one_out() noexcept { ++left_out_; }
 
+  // Whether the system that this list came from refuses `cert` whoever signed it: ask about
+  // each certificate that a server sends, as x509_crypto::verify_chain_for and tls::connect do
+  // when they are given the list. False for a list that came from no system.
+  [[nodiscard]] bool distrusts(const certificate& cert) const noexcept {
+    return system() != nullptr && system()->distrusts(cert);
+  }
+  // What `distrusts` asks: null for a list that came from no system. It goes with the list.
+  [[nodiscard]] const system_trust* system() const noexcept { return system_.get(); }
+  // For `system_anchors`: takes what a std::unique_ptr owns.
+  template <class Unique>
+  void keep(Unique system) noexcept {
+    system_ = system_trust_owner(system.release());
+  }
+
 private:
+  result<void> add_at(std::size_t place, bytes der);
+
   std::vector<std::vector<std::byte>> owned_; // each stays where it is when this one grows
-  std::vector<certificate> parsed_;
-  std::vector<bytes> encoded_;
+  std::vector<certificate> parsed_;           // those with a date at the end, as `until_`
+  std::vector<bytes> encoded_;                // in the same order
+  std::vector<der::seconds> until_;           // the dates, latest first
   std::size_t left_out_ = 0;
+  system_trust_owner system_; // empty but for a list of a system that has one
 };
 
 // Why a text gives no certificates.

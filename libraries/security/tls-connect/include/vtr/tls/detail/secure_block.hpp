@@ -33,6 +33,8 @@
 #include <vtr/x509/certificate.hpp>
 #include <vtr/x509/error.hpp>
 #include <vtr/x509/hostname.hpp>
+#include <vtr/x509/path.hpp>
+#include <vtr/x509/system_trust.hpp>
 
 namespace vtr::tls::detail {
 
@@ -59,15 +61,13 @@ namespace vtr::tls::detail {
 // 1970.
 inline constexpr std::int64_t before_vtr = 1'735'689'600;
 
-// x509's check of the server's certificate, which keeps why it said no: the alert that a client
-// gets of it is one word for many reasons.
+// x509's check of the server's certificate, as x509_authenticator does it, but that it heeds
+// what the system distrusts, asks it for an authority that nobody here knows, and keeps why it
+// said no: the alert that a client gets of it is one word for many reasons.
 class remembering_authenticator {
-  using checks = x509_authenticator<default_provider::schemes>;
-
 public:
-  static constexpr std::size_t max_chain = checks::max_chain;
-  explicit remembering_authenticator(std::span<const x509::certificate> trusted) noexcept
-      : checks_(trusted) {}
+  static constexpr std::size_t max_chain = 8;
+  explicit remembering_authenticator(x509::trusted_view trusted) noexcept : trusted_(trusted) {}
 
   [[nodiscard]] result<x509::public_key_view>
   authenticate(certificate_chain chain, std::string_view host, std::int64_t now) noexcept {
@@ -76,15 +76,48 @@ public:
       why_ = connect_error::clock_not_set;
       return std::unexpected(alert::internal_error);
     }
-    auto key = checks_.authenticate(chain, host, now);
-    if (!key)
-      why_ = word_for(checks_.last_error());
-    return key;
+    const auto name = x509::reference_identity::from_host(host);
+    if (!name)
+      return refuse(name.error());
+    x509_signature_verifier<default_provider::schemes> signatures;
+    x509::heeding_verifier heeds(signatures, trusted_);
+    const auto check = [&](std::span<const x509::certificate> authorities) {
+      return x509::verify_chain<max_chain>(chain, authorities, now, *name, heeds);
+    };
+    if (chain.empty())
+      return refuse(x509::error::truncated);
+    const auto own = x509::parse(chain[0]);
+    if (!own)
+      return refuse(own.error());
+    const auto path = check(trusted_.certificates_for(*own));
+    if (path)
+      return own->key;
+    // The system may have an authority that its list did not show, or a better one than an
+    // expired one of the same name. It is believed for this check only.
+    if (trusted_.system() != nullptr &&
+        another_authority_may_help(path.error(), *own, now, *name)) {
+      const auto found = trusted_.system()->authority_for(chain, now);
+      if (const auto root = x509::parse_trust_anchor(found))
+        if (check(std::span(&*root, 1)))
+          return own->key;
+    }
+    return refuse(path.error());
   }
   // Empty while no certificate was refused.
   [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
 
 private:
+  // Whether `why` is about the path and not about the server's own certificate, nor about a
+  // chain that is made to keep others busy.
+  bool another_authority_may_help(x509::error why, const x509::certificate& own, std::int64_t now,
+                                  const x509::reference_identity& name) const noexcept {
+    return why != x509::error::too_many_certificates && why != x509::error::search_budget &&
+           !trusted_.distrusts(own) && x509::check_leaf(own, now, name).has_value();
+  }
+  std::unexpected<alert> refuse(x509::error why) noexcept {
+    why_ = word_for(why);
+    return std::unexpected(static_cast<alert>(x509::to_alert(why)));
+  }
   static connect_error word_for(x509::error why) noexcept {
     switch (why) {
     case x509::error::expired:
@@ -95,11 +128,13 @@ private:
       return connect_error::other_name;
     case x509::error::unknown_issuer:
       return connect_error::unknown_authority;
+    case x509::error::distrusted:
+      return connect_error::distrusted;
     default:
       return connect_error::bad_certificate;
     }
   }
-  checks checks_;
+  x509::trusted_view trusted_;
   std::optional<connect_error> why_;
 };
 
@@ -112,7 +147,7 @@ public:
 
   // `name` is a host name or an address, of at most x509's longest.
   secure_block(exec::executor& loop, crypto::hmac_drbg chance, clock_ref clock,
-               std::span<const x509::certificate> trusted, Stream below, std::string_view name,
+               x509::trusted_view trusted, Stream below, std::string_view name,
                std::span<const std::string_view> alpn) noexcept
       : loop_(&loop), chance_(std::move(chance)), checks_(trusted),
         client_({.random = chance_,
@@ -255,8 +290,8 @@ private:
 // Throws: connect_error (bad_name, no_random_numbers, no_memory).
 template <io::converted_stream Stream, random::entropy_source Entropy>
 block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
-                               std::span<const x509::certificate> trusted, Stream below,
-                               std::string_view name, std::span<const std::string_view> alpn) {
+                               x509::trusted_view trusted, Stream below, std::string_view name,
+                               std::span<const std::string_view> alpn) {
   using block = secure_block<Stream>;
   // The pages come in powers of two.
   static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");

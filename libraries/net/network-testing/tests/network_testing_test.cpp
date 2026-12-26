@@ -1,0 +1,283 @@
+// A made_up_network: the contract of every network, its machines and what goes wrong with them,
+// its time and its random numbers, and what expect_failure says.
+#include "small_programs.hpp"
+
+#include <array>
+#include <vtr/net/testing/system_network_checks.hpp>
+
+namespace {
+
+// The addresses that the network's own resolver has for `name`, as text, or how it ended.
+task<std::string> look_up(auto& net, std::string_view name, dns::family kind) {
+  auto names = net.resolver();
+  const dns::result found = co_await names.resolve(name, kind);
+  if (found.code != dns::status::ok)
+    co_return "status " + std::to_string(static_cast<int>(found.code));
+  co_return kind == dns::family::ipv4 ? io::text(found.v4(0)).c_str()
+                                      : io::text(found.v6(0)).c_str();
+}
+std::string found(made_up_network& net, std::string_view name, dns::family kind) {
+  return net::run(net, [&](auto& on) { return look_up(on, name, kind); });
+}
+std::string ended_as(dns::status code) {
+  return "status " + std::to_string(static_cast<int>(code));
+}
+
+// How a connection to `to` went.
+task<std::string> knock(auto& net, io::ipv6_endpoint to, time::duration most) {
+  try {
+    const auto got =
+        co_await io::within(net.loop(), most, [&](auto stop) { return net.connect(to, stop); });
+    co_return got ? "connected" : "stopped";
+  } catch (const connection_failure& e) {
+    co_return e.is(errc::connection_refused) ? "refused"
+    : e.is(errc::timed_out)                  ? "timed out"
+                                             : "something else";
+  }
+}
+
+// What expect_failure says of a program that `launch` starts.
+std::string said(made_up_network& net, auto launch, auto code) {
+  try {
+    expect_failure(net, launch, code);
+  } catch (const net::testing::unexpected_end& e) {
+    return e.what();
+  }
+  return "as expected";
+}
+
+std::array<std::byte, 16> numbers_of(std::uint64_t seed) {
+  made_up_network net({.seed = seed});
+  std::array<std::byte, 16> out;
+  CHECK(net.entropy().fill(out));
+  return out;
+}
+
+} // namespace
+
+TEST_CASE("network-testing: the made-up network is one as a system's") {
+  CHECK(net::testing::passes_suite<made_up_network>(net::testing::loopback6));
+  CHECK(net::testing::passes_suite<made_up_network>(net::testing::loopback4));
+}
+
+TEST_CASE("network-testing: a machine has a name and an address of each family") {
+  made_up_network net;
+  net.add_host("lab.example");
+  const auto six = found(net, "lab.example", dns::family::ipv6);
+  CHECK_EQ(six, "2001:db8:1::1");
+  CHECK_EQ(found(net, "LAB.example.", dns::family::ipv6), six);
+  CHECK_EQ(six, io::text(net.address_of("lab.example")).c_str());
+  CHECK_EQ(found(net, "lab.example", dns::family::ipv4), "198.18.0.1");
+  CHECK_EQ(found(net, "other.example", dns::family::ipv6), ended_as(dns::status::no_such_name));
+  CHECK_EQ(found(net, "a..example", dns::family::ipv6), ended_as(dns::status::bad_name));
+  CHECK_EQ(found(net, "localhost", dns::family::ipv6), "::1");
+  CHECK_EQ(found(net, "192.0.2.77", dns::family::ipv4), "192.0.2.77");
+  CHECK_EQ(found(net, "192.0.2.77", dns::family::ipv6), ended_as(dns::status::no_data));
+}
+
+TEST_CASE("network-testing: a name under .local is found when the test made its machine") {
+  made_up_network net;
+  CHECK_EQ(found(net, "grinder.local", dns::family::ipv6), ended_as(dns::status::local_name));
+  expect_failure(
+      net, [](auto& on) { return ask(on, "grinder.local"); }, net::connect_error::local_name);
+  server grinder(net, "grinder.local", 7000, {step::says("hot"), step::hangs_up()});
+  CHECK_EQ(net::run(net, [](auto& on) { return ask(on, "grinder.local"); }), "hot");
+}
+
+TEST_CASE("network-testing: a machine whose name is an address has that one") {
+  made_up_network net;
+  server six(net, "2001:db8:77::7", 7000, {step::says("six"), step::hangs_up()});
+  server four(net, "203.0.113.7", 7000, {step::says("four"), step::hangs_up()});
+  CHECK_EQ(net::run(net, [](auto& on) { return ask(on, "2001:db8:77::7"); }), "six");
+  CHECK_EQ(net::run(net, [](auto& on) { return ask(on, "203.0.113.7"); }), "four");
+}
+
+TEST_CASE("network-testing: what is no name, or this machine, makes no machine") {
+  made_up_network net;
+  const auto refused = [&](std::string_view name) {
+    try {
+      net.add_host(name);
+    } catch (const invalid_argument&) {
+      return true;
+    }
+    return false;
+  };
+  CHECK(refused(""));
+  CHECK(refused("a..example"));
+  CHECK(refused("two words"));
+  CHECK(refused("::1"));
+  CHECK(refused("127.0.0.1"));
+  CHECK(!refused("lab.example"));
+  bool unknown = false;
+  try {
+    net.silence("other.example");
+  } catch (const state_conflict& e) {
+    unknown = e.is(errc::not_found);
+  }
+  CHECK(unknown);
+}
+
+TEST_CASE("network-testing: each failure of the network has its text") {
+  made_up_network net;
+  CHECK_EQ(said(net, ask_lab, net::connect_error::no_such_name), "as expected");
+  net.add_host("lab.example");
+  CHECK_EQ(said(net, ask_lab, net::connect_error::nobody_answers), "as expected");
+  net.names_silent();
+  CHECK_EQ(said(net, ask_lab, net::connect_error::names_silent), "as expected");
+  net.names_silent(false);
+  net.unplug();
+  CHECK_EQ(said(net, ask_lab, net::connect_error::names_silent), "as expected");
+  net.plug_in();
+  const auto before = net.loop().now();
+  CHECK_EQ(said(net, ask_lab, net::connect_error::nobody_answers), "as expected");
+  CHECK(net.loop().now() - before < 1_s);
+  // A name server that comes back while somebody asks is asked again.
+  net.names_silent();
+  net.after(2_s, [&] { net.names_silent(false); });
+  CHECK_EQ(said(net, ask_lab, net::connect_error::nobody_answers), "as expected");
+}
+
+TEST_CASE("network-testing: a machine refuses, is silent, or does not exist") {
+  made_up_network net;
+  server lab(net, "lab.example", 7000, {});
+  const auto lab_at = net.address_of("lab.example");
+  const auto knocked = [&](io::ipv6_endpoint to, time::duration most) {
+    return net::run(net, [&](auto& on) { return knock(on, to, most); });
+  };
+  CHECK_EQ(knocked({lab_at, 7000}, 1_s), "connected");
+  CHECK_EQ(knocked({lab_at, 7001}, 1_s), "refused");
+  net.silence("lab.example");
+  CHECK_EQ(knocked({lab_at, 7000}, 60_s), "stopped");
+  const auto begin = net.loop().now();
+  CHECK_EQ(knocked({lab_at, 7000}, 1_h), "timed out");
+  CHECK(net.loop().now() - begin == 127_s);
+  net.silence("lab.example", false);
+  CHECK_EQ(knocked({lab_at, 7000}, 1_s), "connected");
+  const auto nobody = *io::parse_ipv6("2001:db8:99::1");
+  CHECK_EQ(knocked({nobody, 7000}, 1_h), "timed out");
+  // While the cable is out; and it is plugged in again while somebody tries.
+  net.unplug();
+  net.after(10_s, [&] { net.plug_in(); });
+  CHECK_EQ(knocked({lab_at, 7000}, 5_s), "stopped");
+  CHECK_EQ(knocked({lab_at, 7000}, 60_s), "connected");
+}
+
+TEST_CASE("network-testing: the machine's connections to itself need no cable") {
+  made_up_network net;
+  net.unplug();
+  const auto itself = [&](auto& on) -> task<bool> {
+    net::testing::connection<made_up_network> both;
+    co_await net::testing::connect_to_itself(on, net::testing::loopback6, &both);
+    (void)co_await both.from.write(text_lease("hello"));
+    std::array<std::byte, 9> room;
+    const auto got = co_await io::within(
+        on.loop(), 1_s, [&](auto stop) { return both.to.read(lease::borrow(room), stop); });
+    const bool heard = got.status && *got.status == 5;
+    co_return heard&& both.from.peer_endpoint() == both.to.local_endpoint();
+  };
+  CHECK(net::run(net, itself));
+}
+
+TEST_CASE("network-testing: a listener that closes resets who was not accepted") {
+  made_up_network net;
+  const auto early = [](auto& on) -> task<void> {
+    auto door = on.listen({net::testing::loopback6, 80});
+    auto caller = co_await on.connect({net::testing::loopback6, 80});
+    door.close();
+    (void)co_await read_all(*caller);
+  };
+  expect_failure(net, early, errc::connection_reset);
+}
+
+TEST_CASE("network-testing: listening is for this machine's own addresses") {
+  made_up_network net;
+  net.add_host("lab.example");
+  for (const auto at : {net.address_of("lab.example"), *io::parse_ipv6("2001:db8:99::1")}) {
+    errc why{};
+    try {
+      auto door = net.listen({at, 80});
+    } catch (const invalid_argument& e) {
+      why = e.code();
+    }
+    CHECK(why == errc::address_unavailable);
+  }
+}
+
+TEST_CASE("network-testing: the same seed gives the same numbers, another one others") {
+  CHECK(numbers_of(1) == numbers_of(1));
+  CHECK(numbers_of(1) != numbers_of(2));
+}
+
+TEST_CASE("network-testing: bytes can arrive in pieces") {
+  const std::string long_text(5000, 'x');
+  const auto pieces_of = [](made_up_config how, const std::string& text) {
+    made_up_network net(how);
+    server lab(net, "lab.example", 7000, {step::says(text), step::hangs_up()});
+    std::vector<std::size_t> sizes = net::run(net, [](auto& on) { return reads(on); });
+    std::size_t sum = 0;
+    for (const std::size_t each : sizes)
+      sum += each;
+    CHECK_EQ(sum, text.size());
+    return sizes;
+  };
+  const auto pieces = [&](made_up_config how) { return pieces_of(how, long_text); };
+  CHECK_EQ(pieces({}).size(), 2u); // reads() takes 4096 bytes at a time
+  CHECK(pieces({.in_pieces = true}).size() > 39);
+  int cut = 0; // a line of five bytes, with a hundred seeds
+  for (unsigned seed = 1; seed <= 100; ++seed)
+    cut += pieces_of({.seed = seed, .in_pieces = true}, "21.5\n").size() > 1 ? 1 : 0;
+  CHECK(cut > 10);
+  CHECK(cut < 90);
+  CHECK(pieces({.in_pieces = true}) == pieces({.in_pieces = true}));
+  CHECK(pieces({.in_pieces = true}) != pieces({.seed = 2, .in_pieces = true}));
+}
+
+TEST_CASE("network-testing: the date is the test's, and goes on with the time") {
+  made_up_network net;
+  CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'200'000u); // noon on 1 July 2026
+  net::run(net, [](auto& on) { return rest(on, 90_s); });
+  CHECK_EQ(net.wall_clock().unix_ms(), 1'782'907'290'000u);
+  net.set_date(2036, 2, 29);
+  CHECK_EQ(net.wall_clock().unix_ms(), 2'087'899'200'000u);
+}
+
+TEST_CASE("network-testing: expect_failure names both failures, the time and the seed") {
+  made_up_network net;
+  const auto fails = [](auto& on) -> task<void> {
+    co_await on.loop().sleep_for(1500_ms);
+    raise<io_failure>(errc::io_failure);
+  };
+  CHECK_EQ(said(net, fails, errc::io_failure), "as expected");
+  CHECK_EQ(said(net, fails, net::connect_error::no_such_name),
+           "expected the failure \"there is no such name\", and it was \"" +
+               std::string(io_failure(errc::io_failure).what()) + "\", after 1.5 s");
+  CHECK_EQ(said(
+               net, [](auto& on) { return rest(on, 2_s); }, net::connect_error::no_such_name),
+           "expected the failure \"there is no such name\", and the program ended without one, "
+           "after 2 s");
+  const auto throws_a_number = [](auto& on) -> task<void> {
+    std::array<std::byte, 4> four;
+    (void)on.entropy().fill(four);
+    throw 5;
+    co_return;
+  };
+  CHECK_EQ(said(net, throws_a_number, net::connect_error::no_such_name),
+           "expected the failure \"there is no such name\", and it was something that is no "
+           "std::exception, after 0 s (seed 1)");
+}
+
+TEST_CASE("network-testing: a datagram to another machine is lost") {
+  made_up_network net;
+  net.add_host("lab.example");
+  const auto sends = [](auto& on, io::ipv6_address to) -> task<bool> {
+    auto socket = on.bind({{}, 0});
+    std::array<std::byte, 64> room;
+    const auto sent = co_await socket.send_to(text_lease("hello"), {to, 53});
+    CHECK(sent.status.has_value());
+    const auto got = co_await io::within(
+        on.loop(), 1_h, [&](auto stop) { return socket.receive_from(lease::borrow(room), stop); });
+    co_return !got.status && got.status.error() == io::error::timed_out;
+  };
+  const auto lab = net.address_of("lab.example");
+  CHECK(net::run(net, [&](auto& on) { return sends(on, lab); })); // and nobody says so
+}

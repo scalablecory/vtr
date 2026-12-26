@@ -129,9 +129,9 @@ TEST_CASE("dns words: each way that a lookup or a connect can end has words of i
     words.insert(dns::describe(static_cast<dns::status>(code)));
   CHECK_EQ(words.size(), 10u);
   words.clear();
-  for (int code = 0; code <= static_cast<int>(dns::connect_status::no_resources); ++code)
+  for (int code = 0; code <= static_cast<int>(dns::connect_status::local_name); ++code)
     words.insert(dns::describe(static_cast<dns::connect_status>(code)));
-  CHECK_EQ(words.size(), 7u);
+  CHECK_EQ(words.size(), 8u);
   CHECK_EQ(std::string(dns::describe(dns::status::no_such_name)), "there is no such name");
   CHECK_EQ(std::string(dns::describe(dns::status::local_name)),
            "names under .local are asked for on the local network (mdns), not of a server");

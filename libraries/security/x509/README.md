@@ -26,6 +26,11 @@ Each header opens with its contract; `## Files` says which holds what. The entry
 - `vtr/x509/pem.hpp`: `read_pem`, the certificates of a PEM text in a `certificate_list`
   that owns them, or a `pem_error` with the line and a sentence. `x509-linux` and
   `x509-windows` have `system_anchors()`, which gives the system's list in the same type.
+- `vtr/x509/system_trust.hpp`: `system_trust`, what else a system knows and a list can
+  carry: whom it distrusts, and an authority that the list lacks. `verify_chain` heeds the
+  first through a verifier that has `distrusts` (`heeding_verifier`).
+- `vtr/x509/distrust_list.hpp`: `distrust_list`, the certificates that Windows' own list
+  distrusts, by their hashes, read on any system.
 - `vtr/x509/hostname.hpp`: `reference_identity`, the name or address a client expects.
 - `vtr/x509/error.hpp`: one `error` enum for DER, profile and path errors, and
   `to_alert`, its TLS alert.
@@ -47,7 +52,7 @@ Examples: `examples/x509_first.cpp` (the names and dates of a certificate file),
 The verifier on `vtr::crypto` is the separate library `x509-crypto`
 (`x509_crypto::verifier`), so x509 links no crypto.
 
-Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); PEM files, fuzzed by `x509_pem_fuzz`; `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
+Untrusted input: certificates from a peer's Certificate message (DER), fuzzed by `x509_parse_fuzz` (DER reader and parser) and `x509_path_fuzz` (chains and trust stores through path validation); PEM files, fuzzed by `x509_pem_fuzz`; a system's list of distrusted certificates (PKCS #7), fuzzed by `x509_distrust_fuzz`; `x509_write_fuzz` writes fuzzed profiles with `issue` and parses them back, every field equal
 Footprint gate: `x509_footprint`
 
 ## Files
@@ -60,6 +65,10 @@ Footprint gate: `x509_footprint`
   system's list, `pem_error` and its sentences.
 - `include/vtr/x509/anchors_error.hpp`: `anchors_error`, what `system_anchors` of
   `x509-linux` and `x509-windows` throws.
+- `include/vtr/x509/system_trust.hpp`: `system_trust`, its owner in a `certificate_list`,
+  `trusted_view` and `heeding_verifier`.
+- `include/vtr/x509/distrust_list.hpp`: `distrust_list`.
+- `include/vtr/x509/testing/made_list.hpp`: writes such a list, for tests.
 - `include/vtr/x509/path.hpp`: `verify_chain` (depth-first path building and RFC 5280
   6.1 validation), `verify_options`, `verified_path` and `check_name_constraints`.
 - `include/vtr/x509/hostname.hpp`: `reference_identity` and `match_host`, RFC 9525
@@ -79,6 +88,7 @@ Footprint gate: `x509_footprint`
   search.
 - `src/hostname.cpp`: DNS name validity and matching, IP literal parsing.
 - `src/pem.cpp`: the blocks of a PEM text, base64, and the list.
+- `src/distrust_list.cpp`: the parser of `distrust_list`, and the search in it.
 
 ## Ownership, cancellation, allocation
 
@@ -151,7 +161,9 @@ Decided by Claude under the owner's delegation; decision 0046 has the alternativ
 - **Algorithms**: EC P-256/P-384 (named curves, uncompressed points), Ed25519, RSA
   2048-4096 bits (a multiple of 8); ecdsa-with-SHA256/384, Ed25519, sha256/384/512 with
   RSA (NULL parameters), RSASSA-PSS with SHA-256/384/512, MGF1 of the same hash, salt of
-  the hash length. Others parse as `unsupported` and fail only where used.
+  the hash length. Others parse as `unsupported` and fail only where used: a chain
+  through an authority whose key is smaller is refused (`unsupported_public_key`), one
+  that ends at a trusted root with such a key as well.
 - **Path**: depth-first from the leaf; issuers by byte-equal names, anchors first,
   matching key identifiers first (a mismatch is a hint: the candidate is still tried);
   failed candidates are skipped (backtracking). An anchor is an issuer, never a pin: its
@@ -252,6 +264,12 @@ passed over, or named in the error); BER, high tag numbers, version 2 certificat
 - `x509_pem_test` (16 cases): files as people have them, each refusal with its line, the
   limits, and `dns_names()`; `x509_pem_fuzz` reads any text, and writes DER as PEM and
   reads it back.
+- `x509_distrust_test` (12 cases): lists of our own making with hashes of each length,
+  each way to be damaged or of an unknown kind; paths with a distrusted certificate at
+  each place; authorities with a date, at its second and one after; `check_leaf`.
+  `x509_distrust_fuzz` reads any bytes as a list.
+- `x509_distrust_refused_*`: somebody's own list that knows whom its system distrusts, and
+  would lose that in a `trusted_view`, does not compile.
 - `x509_parse_fuzz`, `x509_path_fuzz`, seeded with real certificates and chains.
 - `x509_der_writer_test`: every element type, the length forms at each boundary (127,
   128, 255, 256, 65535, 65536), UTCTime and GeneralizedTime around 1950, 2050 and
