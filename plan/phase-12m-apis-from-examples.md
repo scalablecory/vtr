@@ -417,9 +417,9 @@ stack) go together.
             it in its first program.
       - [x] The 39 examples of the PC's components that asked `fflush` or `ferror` by hand
             end with it, and their guides show it.
-      - [ ] Not moved over, as others work there: `fat_card`, `partition_file` and
-            `whos_there`, and the Linux lead's `http_fetch` and `quic_hq`, which return 0
-            when their output is lost.
+      - [ ] Not moved over, as others work there, though each returns 0 when its output is
+            lost: `fat_card`, `partition_file`, `fat_first`, `exfat_first`, `whos_there`,
+            and the Linux lead's `http_fetch` and `quic_hq`.
       - [ ] The examples that take no word, no input and write no file were not moved
             over, and `careless.py` does not try them with a full disk (484 command lines
             on 2026-12-26). To decide: whether a story that a program tells is worth the
