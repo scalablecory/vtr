@@ -20,7 +20,8 @@ binary, whose debug climb catches the root too, and `time_test` kills that one.
 - `executor_run_test.cpp`: `run.hpp`'s `run`, with a device that answers after a time,
   once simulated and once real. Results of each form, one that can only be moved included;
   the time of simulated sources with an executor and without; the three ways in which
-  nothing can come any more, which panic; an exception that leaves the task.
+  nothing can come any more, which panic; an exception that leaves the task. In each form,
+  the end of a task whose frame Clang puts on the stack of the function that calls `run`.
 - `executor_launch_test.cpp`: `run(launch)` gives the task's result, waits for what was
   spawned, and throws what the task threw once nothing else runs; with a spawned task
   still running it panics, early or late, with the exception's text and the count; a long

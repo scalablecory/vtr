@@ -82,6 +82,33 @@ task<std::int64_t> rings(bell& b, int times) {
 task<int> answers(int with) { co_return with; }
 task<void> waits_for_nothing() { co_await std::suspend_always{}; }
 
+// One that ends a run that goes on for ever. Its poll() is a call for the compiler, too.
+struct patient_bell : real_bell {
+  [[gnu::noinline]] bool poll() noexcept {
+    if (polls > 1000)
+      vtr::panic("run goes on after the end of its task");
+    return real_bell::poll();
+  }
+};
+// It also sleeps, for the form with a blocking source.
+struct sleeping_bell : patient_bell {
+  void wait(instant) noexcept {}
+};
+task<void> notes_a_ring(bell& b, std::int64_t& out) {
+  out = (co_await b.ring(milliseconds(10))).ns;
+}
+// Functions with nothing of their own on the stack: Clang puts the task's frame there.
+[[gnu::noinline]] void run_alone(patient_bell& b, std::int64_t& out) {
+  exec::run(notes_a_ring(b, out), b);
+}
+[[gnu::noinline]] void run_awake(exec::executor& ex, patient_bell& b, std::int64_t& out) {
+  exec::run(ex, notes_a_ring(b, out), b);
+}
+[[gnu::noinline]] void run_asleep(exec::executor& ex, sleeping_bell& b, patient_bell& beside,
+                                  std::int64_t& out) {
+  exec::run<void>(ex, notes_a_ring(b, out), b, beside);
+}
+
 template <class F>
 bool panics_saying(std::string_view what, F call) {
   const auto [died, text] = testing::panics_with(call);
@@ -121,6 +148,27 @@ TEST_CASE("run: a real source without an executor is asked until it answers") {
   CHECK_EQ(exec::run(rings(b, 2), b), milliseconds(20).ns);
   simulated_bell beside; // it is never asked, and keeps nobody from waiting
   CHECK_EQ(exec::run(rings(b, 1), b, beside), milliseconds(30).ns);
+}
+
+TEST_CASE("run: ends when its task has ended, with the task's frame on the stack") {
+  std::int64_t at = 0;
+  patient_bell alone;
+  run_alone(alone, at);
+  CHECK_EQ(at, milliseconds(10).ns);
+}
+
+TEST_CASE("run: with an executor it ends when its task has ended, with the frame on the stack") {
+  ticking clock;
+  exec::executor ex{time::clock_ref(clock)};
+  std::int64_t at = 0;
+  patient_bell awake;
+  run_awake(ex, awake, at);
+  CHECK_EQ(at, milliseconds(10).ns);
+  at = 0;
+  sleeping_bell asleep;
+  patient_bell beside;
+  run_asleep(ex, asleep, beside, at);
+  CHECK_EQ(at, milliseconds(10).ns);
 }
 
 TEST_CASE("run: with an executor a simulated source keeps the executor's time") {

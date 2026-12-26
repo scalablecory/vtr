@@ -117,8 +117,31 @@ T result_of(task<T>& t) noexcept {
   return promise.take();
 }
 
+// The three loops are functions that are not inlined and take the task by reference. Clang 20
+// at -O2 miscompiles a function that both creates a task and polls until it has ended: with the
+// task's frame on that function's stack, it takes a poll() that is not given the frame for one
+// that cannot change it, and the loop never sees the end
+// (`bug-reports/clang/002-elided-frame-tail-call`).
+template <class T, class... Sources>
+[[gnu::noinline]] T run_polling(task<T>& work, Sources&... sources) noexcept {
+  begin(work);
+  while (!work.done()) {
+    bool progress = false;
+    ((progress |= sources.poll()), ...);
+    if (progress)
+      continue;
+    time::instant next = time::instant::max();
+    (min_due(next, sources), ...);
+    if (next != time::instant::max())
+      (move_time(sources, next), ...);
+    else if constexpr ((simulated_source<Sources> && ...))
+      nothing_can_come();
+  }
+  return result_of(work);
+}
 template <class T, class Blocking, class... Polled>
-T run_sleeping(executor& ex, task<T>& t, Blocking& blocking, Polled&... polled) noexcept {
+[[gnu::noinline]] T run_sleeping(executor& ex, task<T>& t, Blocking& blocking,
+                                 Polled&... polled) noexcept {
   auto follow = [&]() noexcept { (move_time(polled, ex.now()), ...); };
   follow();
   begin(t);
@@ -129,7 +152,7 @@ T run_sleeping(executor& ex, task<T>& t, Blocking& blocking, Polled&... polled) 
   return result_of(t);
 }
 template <class T, class... Polled>
-T run_awake(executor& ex, task<T>& t, Polled&... polled) noexcept {
+[[gnu::noinline]] T run_awake(executor& ex, task<T>& t, Polled&... polled) noexcept {
   auto follow = [&]() noexcept { (move_time(polled, ex.now()), ...); };
   follow();
   begin(t);
@@ -146,20 +169,7 @@ T run_awake(executor& ex, task<T>& t, Polled&... polled) noexcept {
 // a limit needs a clock, and so an executor.
 template <class T, io::event_source... Sources>
 T run(task<T> work, Sources&... sources) noexcept {
-  detail::begin(work);
-  while (!work.done()) {
-    bool progress = false;
-    ((progress |= sources.poll()), ...);
-    if (progress)
-      continue;
-    time::instant next = time::instant::max();
-    (detail::min_due(next, sources), ...);
-    if (next != time::instant::max())
-      (detail::move_time(sources, next), ...);
-    else if constexpr ((simulated_source<Sources> && ...))
-      detail::nothing_can_come();
-  }
-  return detail::result_of(work);
+  return detail::run_polling(work, sources...);
 }
 
 // With an executor, whose clock the task may sleep on. Spawned tasks run beside it, and may
