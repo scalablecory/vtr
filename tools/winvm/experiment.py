@@ -21,7 +21,7 @@ import stick
 HERE = Path(__file__).resolve().parent
 SOFT, LOUD, BASS = 1000, 440, 60  # hertz; a tone is told from the others by its pitch
 TONES = {'soft': (SOFT, -12.0), 'loud': (LOUD, 0.0), 'bass': (BASS, 0.0),
-         'soft-bass': (BASS, -12.0)}
+         'soft-bass': (BASS, -12.0), 'deep': (30, -12.0), 'high': (10000, -12.0)}
 NEAR = 0.5  # dB
 # An output's identifier: in a device's name, and as a key of the registry.
 OUTPUT = re.compile(r'(\{0\.0\.0\.00000000\}\.|\\Audio\\Render\\)(\{[0-9a-f-]{36}\})', re.I)

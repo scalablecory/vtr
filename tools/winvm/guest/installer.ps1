@@ -56,6 +56,10 @@ function Do-remains($step) {
       Where-Object InstanceId -like '*#VTR_CONTOUR*').Count
     cards = @(& "$env:WINDIR\System32\reg.exe" query $keys['interfaces'] /s /f $contour 2>$null |
       Where-Object { $_ -match '^\s*HKEY|REG_' }).Count
+    # What a listener has set: values named by the effect and a number, in a key `User`.
+    settings = @(Get-ChildItem "Registry::$($keys['outputs'])" -Recurse -ErrorAction Ignore |
+      Where-Object { $_.Name -like "*{$contour}\User" } | ForEach-Object { $_.GetValueNames() } |
+      Where-Object { $_ -like "{$contour},*" }).Count
     volume = $volume
     outputs = @(Get-PnpDevice -Class AudioEndpoint -PresentOnly -ErrorAction SilentlyContinue |
       ForEach-Object { "$($_.Status) $($_.FriendlyName)" })

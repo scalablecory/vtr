@@ -152,6 +152,10 @@ void this_computer::set_volume(const string& card, const volume& to) {
     fail(static_cast<std::uint32_t>(got));
 }
 
+void this_computer::forget_settings() {
+  windows::forget_settings(*devices(), guid_of(names_.id_bytes));
+}
+
 trial this_computer::try_it(const string& card) {
   const auto output = output_at(card);
   if (!output)

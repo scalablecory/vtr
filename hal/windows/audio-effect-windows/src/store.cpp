@@ -40,8 +40,8 @@ HRESULT read_settings(IAudioSystemEffectsPropertyStore& store, const GUID& id,
   if (const HRESULT got = read_one(*user, {id, strength_key}, false, is.strength); FAILED(got))
     return got;
   for (std::size_t i = 0; i < dials.size(); ++i)
-    if (const HRESULT got = read_one(*user, {id, first_knob_key + static_cast<DWORD>(i)},
-                                     dials[i].is_switch, is.knobs[i]);
+    if (const HRESULT got =
+            read_one(*user, {id, first_knob_key + dials[i].place}, dials[i].is_switch, is.knobs[i]);
         FAILED(got))
       return got;
   out = std::move(is);
