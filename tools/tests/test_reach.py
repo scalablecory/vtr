@@ -216,6 +216,17 @@ class Commands(Tree):
         self.assertIn('[INCOMPLETE] 1 test(s) name no target, so whether they reach it is not '
                       'known: lost\n', err)
 
+    def test_the_users_tests_are_built_from_the_headers_or_the_sources(self):
+        def users(*dirs, tests=self.listed()):
+            return self.run_cmd(lambda _, c: reach.users_tests(c, 'p', dirs), tests)
+        got, _, err = users('libraries/core/a')
+        self.assertEqual(got, ['a_test', 'image', 'refused'])
+        self.assertIn('[INCOMPLETE] p does not compile', err)
+        self.assertEqual(users('libraries/core/b')[0], ['b_app', 'image'])  # it has only src/
+        self.assertEqual(users('libraries/core/c')[0], [])  # its test uses it from outside
+        self.assertEqual(users('libraries/core/a', 'libraries/core/b')[0],
+                         ['a_test', 'b_app', 'image', 'refused'])
+
     def test_a_complete_answer_does_not_say_at_least(self):
         _, out, err = self.run_cmd(reach.cmd_affected_tests, self.listed(),
                                    header='libraries/core/a/tests/hook.hpp')
