@@ -16,11 +16,15 @@ Windows, on a network that a test makes up, and compiles for boards.
 - A line for the person at the console: where it serves, which handler failed and why.
 - A test calls the API in one line, without a port of the system.
 - Another website cannot use a server that is for this machine alone (DNS rebinding).
+- https with one option, `web::https`: a certificate that the server makes for itself,
+  kept in a file or in flash, so that a browser is asked to trust it once.
 
 API: `vtr/web/serve.hpp` (`serve`), `vtr/web/serve_options.hpp` (`port`,
 `from_everywhere`, `called`, `limits`, `times`, `tells`, `arenas_from`),
-`vtr/web/serve_error.hpp` (`serve_error`); for tests `vtr/web/testing/caller.hpp`
-(`web::testing::caller`), over [`network-testing`](../network-testing/README.md)'s network.
+`vtr/web/serve_error.hpp` (`serve_error`); `vtr/web/https.hpp` (`https`, `kept_in`),
+`vtr/web/kept_identity.hpp` (`kept_identity`), `vtr/web/https_error.hpp` (`https_error`);
+for tests `vtr/web/testing/caller.hpp` (`web::testing::caller`), over
+[`network-testing`](../network-testing/README.md)'s network.
 
 Examples: `examples/porch_lamp.cpp` (a lamp with three routes).
 
@@ -31,6 +35,12 @@ Untrusted input: none of its own (requests are parsed by `http`, targets by `uri
 - `include/vtr/web/serve.hpp`: the call, and what it promises.
 - `include/vtr/web/serve_options.hpp`: what it can be told.
 - `include/vtr/web/serve_error.hpp`: why it does not start.
+- `include/vtr/web/https.hpp`: the option for https, and one connection's TLS.
+- `include/vtr/web/https_error.hpp`: why there is no https.
+- `include/vtr/web/kept_identity.hpp`: the server's key and certificate as they are kept,
+  and the format of the file.
+- `include/vtr/web/detail/own_identity.hpp`, `src/own_identity.cpp`: makes the key and the
+  certificate, and looks at a kept one.
 - `include/vtr/web/testing/caller.hpp`: calls an API in a test.
 - `include/vtr/web/detail/server.hpp`: the listener, the connections, the end.
 - `include/vtr/web/detail/serving.hpp`, `src/serving.cpp`: what a server knows of its
@@ -52,11 +62,22 @@ default pool and pages; a request takes a response buffer of 4 KiB and an arena,
 them back. When there is no memory a request gets 503 at once, or its connection is
 closed; a 500, when it was the handler that got none.
 
+With `web::https` each connection has 64 KiB of pages more, for its keys and records,
+wiped when it ends. Without pages it is closed at once. Without memory for a frame of its
+sender the program ends, or that connection never does: `partial`, a defect of
+`tls-stream` (TSM-1 in `plan/reviews/2026-12-26-tls-stream-out-of-memory.md`).
+
+The server's own key is wiped when `serve` ends, and so are the copies that it makes. What
+a place of `kept::value` copies in its own frames is not.
+
 ### Errors
 
 `serve` throws before it serves: `state_conflict` for a port that is taken or not
 allowed, `invalid_argument` for `limits` or `times` that make no sense, and what the
-network's `listen` throws. Afterwards nothing that a client does is a failure. What a
+network's `listen` throws. With `web::https` also `https_error`: a kept key that is
+damaged, a file that is something else, a name that no certificate can have; and what
+reading or writing the file throws. Nothing that was kept is written over then. Afterwards
+nothing that a client does is a failure. What a
 handler throws is a 500 to its client, without the text, and a line for the user.
 
 ## Limits and frames
@@ -76,10 +97,14 @@ the ones after that are closed.
   server refuses its other methods. A route that changes something takes PUT, POST or
   DELETE.
 - **A handler that computes holds up everybody.** All connections share one thread.
+- **Who can read the key's file can pose as the server.** On Linux it is made for its user
+  alone, and the server warns when others can read it. On Windows it is made for the user,
+  the system and administrators, and the server does not look again.
 
 ## Not supported
 
-- HTTPS, HTTP/2 and HTTP/3.
+- HTTP/2 and HTTP/3; TLS 1.2; a certificate from an authority.
+- Plain HTTP on the port that speaks https: such a client gets no answer, and no hint.
 - Several threads: a second server on the same port, in a thread of its own.
 
 ## Verification
@@ -91,9 +116,14 @@ the ones after that are closed.
   that only point here, each limit, failures, lines, a machine without other programs.
 - `web_server_end_test` (8 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, and with a handler that takes no notice.
-- `web_server_memory_test` (4 cases): each block that a request of each kind takes, refused
-  in turn, then all from there on; no page for a buffer; no memory to begin.
-- `web_server_system_test` (1 case): the system's sockets, with `web-client`.
+- `web_server_https_test` (15 cases): who believes the certificate; a kept one after a
+  restart, with other names, out of its dates, damaged at each byte, locked, readable by
+  others; the end during a handshake; clients that speak no TLS.
+- `web_server_memory_test` (5 cases): each block that a plain request of each kind takes,
+  refused in turn, then all from there on; no page for a buffer or for a secure
+  connection; no memory to begin.
+- `web_server_system_test` (2 cases): the system's sockets and files, with `web-client`,
+  over http and https.
 - `porch_lamp_runs`: the example, with a taken port and a Ctrl-C.
 - `serve_probe.cpp` in `tests/freestanding/`: all of it compiles for 32-bit boards.
 

@@ -136,10 +136,17 @@ stack) go together.
     - [x] Slice 4: plain HTTP, on this machine only unless told, with the owner's limits
           as one option, none set unless told, and an end that answers the open requests
           (`libraries/net/web-server/include/vtr/web/serve.hpp`).
-    - [ ] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
+    - [x] Slice 4: `web::https{}` with HTTP/1.1, with a certificate of its own, and
           `web::kept_in(...)`, which keeps key and certificate in a file or in flash
-          (`libraries/security/x509-crypto/include/vtr/x509-crypto/own_certificate.hpp`,
+          (`libraries/net/web-server/include/vtr/web/https.hpp`,
           `kept::value`), so that a browser trusts a device once.
+      - [ ] Without memory for a frame of `tls-stream`'s sender, https ends the program or
+            a connection waits for ever: TSM-1, the Linux lead's, with a patch.
+      - [ ] Plain HTTP on the https port gets no answer. Wanted: a 400 or a redirect that
+            says `https://`, from the first byte that is not a TLS record.
+      - [ ] On Windows nobody looks whether others can read a key's file that somebody
+            else has made.
+      - [ ] `kept::value` copies the key in its own frames and does not wipe it.
     - [ ] HTTP/2, HTTP/3 and the certificate that follows the addresses, out of
           `platforms/web-host/`, with 12i's A1. The Linux lead's files.
   - [ ] D. `tls::connect` (record, "D. A secure stream from a name"). Under it:
@@ -148,12 +155,9 @@ stack) go together.
     - [x] Slice 1: the stream as one object that owns transport, buffers and state;
           `tls::connect` and `tls::over(net, stream, name)`, `finish()`, and the mail
           example (`libraries/security/tls-connect/examples/mail_hello.cpp`).
-    - [ ] Trusting one exact certificate. A device that made its own (`x509-crypto`'s
-          `own_certificate`) is refused also when that certificate is in `.authorities`,
-          because it has no mark of an authority (`tls_connect_test`, "a device's own
-          certificate"). A client of `web::serve`'s kept certificate (slice 4) needs it.
-          Wanted: an option that names the certificate, compared byte for byte in place of
-          the chain, with its dates still checked.
+    - [x] Trusting one exact certificate: `connect_options::exactly`, compared byte for
+          byte in place of the chain, with its dates and its key still checked, and
+          `web::client`'s option of the same name.
   - [ ] E. A test network with web servers in it (record, "E. The test network with
         servers in it").
     - [x] Slice 3: `net::testing::made_up_network` is a `net::network` that a test makes
@@ -233,8 +237,6 @@ stack) go together.
         `io::write_text(mail, "a1 LOGOUT\r\n")`, of the `async-io` item.
       - `while (const auto line = lines.next(rest)) {` breaks 1: wanted
         `io::read_line(mail)`, of the same item.
-      - "Trusting one exact certificate" breaks 4: wanted `{.exactly = its_certificate}`
-        (D above).
       - Holds 2: each reason to refuse a server has a text and a kind of its own.
       - Holds 3: time limit, authorities, clock and protocols are options with defaults,
         and the resolver is one argument.

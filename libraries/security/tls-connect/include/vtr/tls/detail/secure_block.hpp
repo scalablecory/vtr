@@ -3,6 +3,7 @@
 // lets go, so the block goes when that has come back.
 #pragma once
 
+#include <algorithm>
 #include <coroutine>
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +28,7 @@
 #include <vtr/tls/authenticate.hpp>
 #include <vtr/tls/client.hpp>
 #include <vtr/tls/connect_error.hpp>
+#include <vtr/tls/exact_certificate.hpp>
 #include <vtr/tls/provider.hpp>
 #include <vtr/tls/record.hpp>
 #include <vtr/tls_stream/stream.hpp>
@@ -63,11 +65,14 @@ inline constexpr std::int64_t before_vtr = 1'735'689'600;
 
 // x509's check of the server's certificate, as x509_authenticator does it, but that it heeds
 // what the system distrusts, asks it for an authority that nobody here knows, and keeps why it
-// said no: the alert that a client gets of it is one word for many reasons.
+// said no: the alert that a client gets of it is one word for many reasons. With `exactly` it
+// takes that one certificate, in its dates, and asks nobody.
 class remembering_authenticator {
 public:
   static constexpr std::size_t max_chain = 8;
-  explicit remembering_authenticator(x509::trusted_view trusted) noexcept : trusted_(trusted) {}
+  explicit remembering_authenticator(x509::trusted_view trusted,
+                                     exact_certificate exactly = {}) noexcept
+      : trusted_(trusted), exactly_(exactly) {}
 
   [[nodiscard]] result<x509::public_key_view>
   authenticate(certificate_chain chain, std::string_view host, std::int64_t now) noexcept {
@@ -76,6 +81,8 @@ public:
       why_ = connect_error::clock_not_set;
       return std::unexpected(alert::internal_error);
     }
+    if (exactly_.given())
+      return the_one(chain, *exactly_.given(), now);
     const auto name = x509::reference_identity::from_host(host);
     if (!name)
       return refuse(name.error());
@@ -111,6 +118,23 @@ public:
   [[nodiscard]] std::optional<connect_error> why() const noexcept { return why_; }
 
 private:
+  // The server's own certificate when it is `expected`, byte for byte, and in its dates. That
+  // the server has its key is for the caller to check, as with every other.
+  result<x509::public_key_view>
+  the_one(certificate_chain chain, std::span<const std::byte> expected, std::int64_t now) noexcept {
+    if (chain.empty() || !std::ranges::equal(chain[0], expected)) {
+      why_ = connect_error::other_certificate;
+      return std::unexpected(alert::bad_certificate);
+    }
+    const auto own = x509::parse(chain[0]);
+    if (!own)
+      return refuse(own.error());
+    if (now < own->not_before)
+      return refuse(x509::error::not_yet_valid);
+    if (now > own->not_after)
+      return refuse(x509::error::expired);
+    return own->key;
+  }
   // Whether `why` is about the path and not about the server's own certificate, nor about a
   // chain that is made to keep others busy.
   bool another_authority_may_help(x509::error why, const x509::certificate& own, std::int64_t now,
@@ -139,6 +163,7 @@ private:
     }
   }
   x509::trusted_view trusted_;
+  exact_certificate exactly_;
   std::optional<connect_error> why_;
 };
 
@@ -151,9 +176,9 @@ public:
 
   // `name` is a host name or an address, of at most x509's longest.
   secure_block(exec::executor& loop, crypto::hmac_drbg chance, clock_ref clock,
-               x509::trusted_view trusted, Stream below, std::string_view name,
+               const remembering_authenticator& checks, Stream below, std::string_view name,
                std::span<const std::string_view> alpn) noexcept
-      : loop_(&loop), chance_(std::move(chance)), checks_(trusted),
+      : loop_(&loop), chance_(std::move(chance)), checks_(checks),
         client_({.random = chance_,
                  .clock = clock,
                  .authenticator = checks_,
@@ -294,8 +319,8 @@ private:
 // Throws: connect_error (bad_name, no_random_numbers, no_memory).
 template <io::converted_stream Stream, random::entropy_source Entropy>
 block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref clock,
-                               x509::trusted_view trusted, Stream below, std::string_view name,
-                               std::span<const std::string_view> alpn) {
+                               const remembering_authenticator& checks, Stream below,
+                               std::string_view name, std::span<const std::string_view> alpn) {
   using block = secure_block<Stream>;
   // The pages come in powers of two.
   static_assert(sizeof(block) <= 65536, "a secure connection no longer fits 64 KiB");
@@ -309,7 +334,7 @@ block_owner<Stream> make_block(exec::executor& loop, Entropy& entropy, clock_ref
   if (room == nullptr)
     raise_error(connect_error::no_memory);
   auto* const made =
-      ::new (room) block(loop, std::move(*chance), clock, trusted, std::move(below), name, alpn);
+      ::new (room) block(loop, std::move(*chance), clock, checks, std::move(below), name, alpn);
   try {
     made->prepare_the_end();
   } catch (...) {

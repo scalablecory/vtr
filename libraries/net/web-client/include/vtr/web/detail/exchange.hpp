@@ -55,6 +55,7 @@ struct common {
   Network* net;
   Names* names; // null: the network's own, made for each lookup
   tls::trust authorities = {};
+  tls::exact_certificate exactly = {};
   tls::time_source clock = {};
   kept_text host = {}; // whom the last request was at
   std::array<std::optional<idle_connection>, max_idle> idle = {};
@@ -355,6 +356,7 @@ private:
     Network& net = *shared_->net;
     const tls::connect_options how{.within = config_.head_timeout,
                                    .authorities = shared_->authorities,
+                                   .exactly = shared_->exactly,
                                    .clock = shared_->clock,
                                    .alpn = protocols};
     if (shared_->names != nullptr)

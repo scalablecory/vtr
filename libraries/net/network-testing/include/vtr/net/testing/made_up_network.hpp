@@ -19,8 +19,12 @@
 #pragma once
 
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <map>
+#include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,6 +34,7 @@
 #include <vtr/io/cancel.hpp>
 #include <vtr/net/network.hpp>
 #include <vtr/net/run.hpp>
+#include <vtr/net/secret_file.hpp>
 #include <vtr/net/testing/expect_failure.hpp>
 #include <vtr/net/testing/made_up_chance.hpp>
 #include <vtr/net/testing/made_up_ports.hpp>
@@ -47,6 +52,13 @@ struct made_up_config {
   // message is cut with some seeds only.
   bool in_pieces = false;
   [[nodiscard]] bool valid() const noexcept { return one_way > time::duration::zero(); }
+};
+
+// A file with a secret on the made-up machine.
+struct made_up_file {
+  std::vector<std::byte> bytes;
+  bool others_can_read = false;
+  bool locked = false; // it can be neither read nor written
 };
 
 // The time of day. It moves with the network's time.
@@ -97,6 +109,10 @@ public:
   task<bool> ctrl_c(io::cancel_token stop = {});
   // A line for the person who runs the program; `told` has them all.
   void tell(std::string_view line) noexcept;
+  // As on a system's network; `files` has them all, and no disk.
+  [[nodiscard]] std::optional<secret_file> read_secret(std::string_view path,
+                                                       std::span<std::byte> out);
+  void write_secret(std::string_view path, std::span<const std::byte> bytes);
 
   // --- what the test says -------------------------------------------------------------------
 
@@ -128,6 +144,10 @@ public:
   void press_ctrl_c() noexcept;
   // What the program told the person who runs it, line by line.
   [[nodiscard]] const std::vector<std::string>& told() const noexcept;
+  // The files with secrets on this machine, by their paths, for the test to read and to change.
+  [[nodiscard]] std::map<std::string, made_up_file, std::less<>>& files() noexcept;
+  // From now on others can read each file that is written, as on a stick, which has no rights.
+  void disk_without_rights() noexcept;
 
   // Lets what is on its way arrive, for a look at a server after the program has ended. The
   // servers' own questions (`heard`, `requests`) do it.

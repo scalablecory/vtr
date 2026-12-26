@@ -237,6 +237,28 @@ void made_up_network::press_ctrl_c() noexcept {
 }
 void made_up_network::tell(std::string_view line) noexcept { state_->told.emplace_back(line); }
 const std::vector<std::string>& made_up_network::told() const noexcept { return state_->told; }
+std::map<std::string, made_up_file, std::less<>>& made_up_network::files() noexcept {
+  return state_->files;
+}
+std::optional<secret_file> made_up_network::read_secret(std::string_view path,
+                                                        std::span<std::byte> out) {
+  const auto at = state_->files.find(path);
+  if (at == state_->files.end())
+    return std::nullopt;
+  const made_up_file& file = at->second;
+  if (file.locked)
+    raise<io_failure>(secret_file_error::cannot_read);
+  const std::size_t size = std::min(file.bytes.size(), out.size());
+  std::copy_n(file.bytes.begin(), size, out.begin());
+  return secret_file{.size = size, .others_can_read = file.others_can_read};
+}
+void made_up_network::write_secret(std::string_view path, std::span<const std::byte> bytes) {
+  made_up_file& file = state_->files[std::string(path)];
+  if (file.locked)
+    raise<io_failure>(secret_file_error::cannot_write);
+  file = {.bytes = {bytes.begin(), bytes.end()}, .others_can_read = state_->disk_without_rights};
+}
+void made_up_network::disk_without_rights() noexcept { state_->disk_without_rights = true; }
 
 void made_up_network::add_host(std::string_view name) { (void)state_->add(name); }
 void made_up_network::silence(std::string_view name, bool silent) {

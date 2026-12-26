@@ -121,17 +121,32 @@ private:
 // Nobody was named to be told, so the network is, if it has a console.
 struct tells_network {};
 
-template <class Network, class Router, class Told>
+// The connections as they come, without web::https (whose end is in vtr/web/https.hpp), and
+// what stands in the place of that option.
+struct not_secured;
+struct in_the_clear {
+  static constexpr std::string_view scheme = "http";
+  explicit in_the_clear(const not_secured&) noexcept {}
+};
+struct not_secured {
+  using secured_by = in_the_clear;
+};
+
+template <class Network, class Router, class Told, class Secured>
 class server {
   using listener_type = io::legacy_listener<typename Network::listener_type>;
   using stream_type = typename listener_type::stream_type;
+  static constexpr bool in_secret = !std::same_as<Secured, in_the_clear>;
 
 public:
   // Listens. Throws: invalid_argument (bad_limits, bad_times); state_conflict (port_taken,
   // port_refused); what the network's listen throws.
-  server(Network& net, Router& router, Told told, std::uint16_t port, bool everybody,
-         const web::limits& most, const web::times& waits, alloc::arena_memory* arenas)
-      : net_(&net), router_(&router), told_(std::move(told)), all_(most, waits, arenas),
+  template <class Security>
+  server(Network& net, Router& router, Told told, const Security& secured, std::uint16_t port,
+         bool everybody, const web::limits& most, const web::times& waits,
+         alloc::arena_memory* arenas)
+      : net_(&net), router_(&router), told_(std::move(told)), secured_(secured),
+        all_(most, waits, arenas),
         listener_(listen(net, port, everybody || !has_loopback<Network>())),
         port_(listener_->local_endpoint().port()) {
     all_.for_everybody = everybody || !has_loopback<Network>();
@@ -142,10 +157,15 @@ public:
   [[nodiscard]] serving& all() noexcept { return all_; }
 
   // Serves until `stop`, or Ctrl-C where the network hears of it, and to the end of the last
-  // connection. Throws: out_of_space when there is not even memory to begin.
+  // connection. Throws: out_of_space when there is not even memory to begin; what the key and
+  // its certificate can throw (vtr/web/https.hpp).
   vtr::task<void> run(io::cancel_token stop) {
+    // The port is taken already: who comes now waits for a moment.
+    if constexpr (in_secret)
+      co_await secured_.begin(*net_, all_.names,
+                              [this](std::string_view text) noexcept { tell(text); });
     if constexpr (has_loopback<Network>())
-      tell(serving_line("http", {loopback, port_}, all_.for_everybody).view());
+      tell(serving_line(Secured::scheme, {loopback, port_}, all_.for_everybody).view());
     co_await exec::with_scope(
         stop, [this](exec::open_scope& scope) { return accept_until_stopped(scope); });
   }
@@ -211,7 +231,7 @@ private:
     while (!until.requested()) {
       const std::optional<io::ipv6_address> now = net_->own_address();
       if (now && now != last) {
-        tell(serving_line("http", {*now, port_}, false).view());
+        tell(serving_line(Secured::scheme, {*now, port_}, false).view());
         last = now;
       }
       (void)co_await net_->loop().sleep_for(time::seconds(1), until);
@@ -236,12 +256,28 @@ private:
     [[gnu::always_inline]] io::admission admit(stream_type& accepted, io::cancel_token) {
       serving& all = to->all_;
       if (all.connections < all.most_connections) {
-        if (started([&] { return to->serve_one(std::move(accepted)); }))
+        if (started([&] {
+              if constexpr (in_secret)
+                return to->serve_one_in_secret(std::move(accepted));
+              else
+                return to->serve_one(std::move(accepted));
+            }))
           return {.taken = true, .reply = {}};
         ++all.stats.frame_refusals;
-        return {.taken = false, .reply = http::busy_reply(all.answers)};
+        if constexpr (in_secret)
+          return {.taken = false, .reply = {}};
+        else
+          return {.taken = false, .reply = http::busy_reply(all.answers)};
       }
       ++all.stats.rejected_connections;
+      // Its client expects TLS, and a handshake is work: it is closed.
+      if constexpr (in_secret)
+        return {.taken = false, .reply = {}};
+      else
+        return refuse_with_a_text(accepted);
+    }
+    io::admission refuse_with_a_text(stream_type& accepted) {
+      serving& all = to->all_;
       vtr::lease reply = http::busy_reply(all.answers);
       if (!reply.empty() && all.refusing < most_refusing && started([&] {
             return refuse(all, to->net_->loop(), std::move(accepted), std::move(reply));
@@ -278,6 +314,57 @@ private:
       stream.close();
     }
     all_.stats.accept_gate.connection_ended();
+  }
+
+  // The same over TLS. A client that shakes no hands has the time of a request's head for it.
+  vtr::task<void> serve_one_in_secret(stream_type&& accepted) {
+    {
+      visit of(all_);
+      io::no_delay(accepted);
+      try {
+        using below = typename Network::stream_type;
+        const auto line = secured_.open(static_cast<below&&>(accepted));
+        auto& state = line->state();
+        // Made now, while there is nothing to wait for if there is no memory for it.
+        vtr::task<void> quiet = state.quiesce();
+        try {
+          const bool secure = co_await shake_hands(state);
+          if (secure) {
+            using handle = io::legacy_stream<decltype(state.handle())>;
+            watched_stream<handle> stream(handle(state.handle()), of);
+            co_await answer(stream, of);
+            stream.close();
+          }
+        } catch (const vtr::out_of_space&) {
+          ++all_.stats.frame_refusals;
+        } catch (const std::bad_alloc&) {
+          ++all_.stats.frame_refusals;
+        }
+        state.close();
+        co_await std::move(quiet);
+      } catch (const vtr::out_of_space&) { // for the line itself, or `quiet`
+        ++all_.stats.frame_refusals;
+      } catch (const std::bad_alloc&) {
+        ++all_.stats.frame_refusals;
+      }
+    }
+    all_.stats.accept_gate.connection_ended();
+  }
+  // False when it came to nothing: the client went, sent what is no TLS, or was too slow, or
+  // the server ends. Throws: out_of_space.
+  template <class State>
+  vtr::task<bool> shake_hands(State& state) {
+    exec::executor& loop = net_->loop();
+    io::linked_cancel_source end(all_.ending.token());
+    const exec::executor::deadline limit(loop, end.source(), loop.now() + all_.config.head_timeout);
+    bool secure = false;
+    try {
+      secure = co_await state.handshake(end.token());
+    } catch (const vtr::out_of_space&) {
+      throw;
+    } catch (const vtr::failure&) { // the client's, or its connection's
+    }
+    co_return secure;
   }
 
   template <class Stream>
@@ -323,6 +410,7 @@ private:
   Network* net_;
   Router* router_;
   [[no_unique_address]] Told told_;
+  [[no_unique_address]] Secured secured_;
   serving all_;
   bool by_key_ = false;                   // Ctrl-C ended it
   std::optional<listener_type> listener_; // none once nobody new is let in

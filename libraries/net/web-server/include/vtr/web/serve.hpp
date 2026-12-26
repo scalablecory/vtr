@@ -42,6 +42,8 @@
 // as any other, a 500: the server cannot tell it from a full disk. Nothing panics, nobody is
 // kept waiting for memory, and the next request is served if there is some again.
 //
+// Over https: the option web::https, in a header of its own (vtr/web/https.hpp).
+//
 // The next step down: http::serve (vtr/http/server.hpp) with a web::router, where the listener,
 // the buffers and the limits are the program's.
 #pragma once
@@ -124,6 +126,24 @@ struct told_by {
   }
 };
 
+// The option that says how connections are secured (web::https), or that none is.
+inline constexpr not_secured nothing_secures;
+template <class Option>
+concept secures = requires { typename Option::secured_by; };
+template <class... Option>
+const auto& secured_with(const std::tuple<Option...>& options) noexcept {
+  static_assert((0 + ... + (secures<Option> ? 1 : 0)) <= 1, "web::serve: web::https once");
+  constexpr std::size_t at = [] {
+    std::size_t index = 0;
+    (void)((secures<Option> ? false : (++index, true)) && ...);
+    return index;
+  }();
+  if constexpr (at == sizeof...(Option))
+    return nothing_secures;
+  else
+    return std::get<at>(options);
+}
+
 template <class Api, net::network Network, class... State, class... Option>
 task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
                                std::tuple<Option...> options) {
@@ -144,9 +164,11 @@ task<void> serve_until_stopped(Network& net, std::tuple<State&...> state,
       std::tuple_cat(state, std::apply([](auto&... one) { return std::tie(one...); }, today));
   auto app = std::apply([]<class... S>(S&... each) { return router<Api, S...>(each...); }, all);
 
-  server<Network, decltype(app), decltype(told_by<Option...>::make(options))> it(
-      net, app, told_by<Option...>::make(options), option_of<port>(options).number, everybody,
-      option_of<limits>(options), option_of<times>(options), arenas);
+  const auto& security = secured_with(options);
+  using security_type = typename std::remove_cvref_t<decltype(security)>::secured_by;
+  server<Network, decltype(app), decltype(told_by<Option...>::make(options)), security_type> it(
+      net, app, told_by<Option...>::make(options), security, option_of<port>(options).number,
+      everybody, option_of<limits>(options), option_of<times>(options), arenas);
   serving& all_of_it = it.all();
   std::apply([&all_of_it](const auto&... each) { (take_names(all_of_it, each), ...); }, options);
   co_await it.run(option_of<io::cancel_token>(options));
@@ -167,9 +189,9 @@ task<void> serve(Network& net, Args&&... args) {
       "name (home) and not made in the call or moved into it");
   static_assert((0 + ... + (detail::is_stop_token<Args> ? 1 : 0)) <= 1,
                 "web::serve: one stop token; join two of them with io::linked_cancel_source");
+  auto state = std::tuple_cat(detail::as_state<Args>(args)...);
   return detail::serve_until_stopped<Api>(
-      net, std::tuple_cat(detail::as_state<Args>(args)...),
-      std::tuple_cat(detail::as_option<Args>(std::forward<Args>(args))...));
+      net, state, std::tuple_cat(detail::as_option<Args>(std::forward<Args>(args))...));
 }
 
 } // namespace vtr::web

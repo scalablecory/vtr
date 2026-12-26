@@ -1,0 +1,264 @@
+// web::serve over https (decision 0261, C), with a certificate that the server makes itself:
+//
+//   web::serve<lamp_api>(net, home, web::https{});
+//   web::serve<lamp_api>(net, home, web::https{.credentials = web::kept_in("house.key")});
+//
+// Nobody has signed such a certificate, so a browser warns, and asks whether to go on. The
+// server prints the certificate's fingerprint, to compare with what the browser shows. A
+// program trusts the server with tls::connect's and web::client's option `exactly`.
+//
+// Without `credentials` each start makes a new key, and the browser asks again. With
+// `web::kept_in` the server stays the same one:
+// - kept_in("house.key"): in a file, which only the person who runs the program can read. It is
+//   made at the first start, and replaced whole, so that a power cut leaves the old one or the
+//   new one. Where others can read it, the server says so and goes on.
+// - kept_in(place): in a place that keeps one web::kept_identity, as kept::value has them in
+//   flash or on a disk (vtr/kept/value.hpp). It outlives the server.
+// A place that holds something else, or a key that is damaged, ends serve before it serves, and
+// nothing is written over.
+//
+// The certificate is for `localhost`, 127.0.0.1, [::1] and what web::called names, host names
+// and addresses. It does not run out. When the names change, the next start makes a new one
+// with the same key.
+//
+// The port speaks https alone: TLS 1.3, and HTTP/1.1 in it.
+//
+// Memory: 64 KiB of pages for each connection beside what plain HTTP takes, from its first byte
+// to its last.
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <new>
+#include <optional>
+#include <span>
+#include <string_view>
+#include <type_traits>
+#include <utility>
+#include <vtr/allocators/pages.hpp>
+#include <vtr/core/failure.hpp>
+#include <vtr/coro/task.hpp>
+#include <vtr/crypto/bytes.hpp>
+#include <vtr/crypto/hmac_drbg.hpp>
+#include <vtr/exec/executor.hpp>
+#include <vtr/io/cancel.hpp>
+#include <vtr/io/concepts.hpp>
+#include <vtr/io/legacy.hpp>
+#include <vtr/random/entropy.hpp>
+#include <vtr/time/time.hpp>
+#include <vtr/tls/connection.hpp>
+#include <vtr/tls/provider.hpp>
+#include <vtr/tls/record.hpp>
+#include <vtr/tls/server.hpp>
+#include <vtr/tls_stream/stream.hpp>
+#include <vtr/web/detail/own_identity.hpp>
+#include <vtr/web/https_error.hpp>
+#include <vtr/web/kept_identity.hpp>
+#include <vtr/web/serve.hpp>
+
+namespace vtr::web {
+
+// A place that keeps one kept_identity, as kept::kept_value<kept_identity, ...> is.
+template <class Place>
+concept identity_place = requires(Place& place, kept_identity value) {
+  { place.load() } -> std::same_as<task<std::optional<kept_identity>>>;
+  { place.save(value) } -> std::same_as<task<void>>;
+};
+
+struct kept_nowhere {};
+// The path outlives the start of the server.
+struct kept_in_file {
+  std::string_view path;
+};
+// The place outlives the server.
+template <identity_place Place>
+struct kept_in_place {
+  Place* place;
+};
+
+// Where the server's key and certificate stay. The file is for one server.
+constexpr kept_in_file kept_in(std::string_view path) noexcept { return {path}; }
+template <identity_place Place>
+constexpr kept_in_place<Place> kept_in(Place& place) noexcept {
+  return {&place};
+}
+
+namespace detail {
+template <class Kept>
+class secure_end;
+} // namespace detail
+
+// The option.
+template <class Kept = kept_nowhere>
+struct https {
+  using serve_option = void;
+  using secured_by = detail::secure_end<Kept>;
+  Kept credentials = {};
+};
+https() -> https<kept_nowhere>;
+template <class Kept>
+https(Kept) -> https<Kept>;
+
+namespace detail {
+
+// A network whose system keeps a file that only its user can read, as net::system_network does.
+template <class Network>
+concept keeps_secrets = requires(Network& net, std::string_view path, std::span<std::byte> out,
+                                 std::span<const std::byte> bytes) {
+  { net.read_secret(path, out)->size } -> std::convertible_to<std::size_t>;
+  { net.read_secret(path, out)->others_can_read } -> std::convertible_to<bool>;
+  net.write_secret(path, bytes);
+};
+
+// A clock at which nothing happens: a server without tickets reads none.
+struct no_time {
+  [[nodiscard]] std::uint64_t unix_ms() const noexcept { return 0; }
+};
+
+inline constexpr std::string_view secure_protocols[] = {"http/1.1"};
+
+// The server's end of one TLS connection over `Stream`: keys, buffers and state, in one block of
+// pages, which is wiped when it goes. It does not move. Before it goes, `state().quiesce()` has
+// ended.
+template <io::converted_stream Stream>
+class secure_line {
+  using server_type = tls::server<tls::default_provider, own_identity::signer>;
+
+public:
+  using state_type = tls::stream_state<server_type, Stream>;
+
+  secure_line(crypto::hmac_drbg& chance, const own_identity& who, Stream below) noexcept
+      : server_({.random = chance,
+                 .clock = tls::clock_ref(clock_),
+                 .certificates = who.chain(),
+                 .key = who.key(),
+                 .alpn = secure_protocols},
+                messages_),
+        state_(server_, std::move(below), {.in = in_, .out = out_, .plain = plain_}) {}
+
+  [[nodiscard]] state_type& state() noexcept { return state_; }
+
+  static void free(secure_line* one) noexcept {
+    one->~secure_line();
+    crypto::wipe({reinterpret_cast<std::byte*>(one), sizeof(secure_line)});
+    alloc::pages::deallocate(one, sizeof(secure_line), alignof(secure_line));
+  }
+
+private:
+  [[no_unique_address]] no_time clock_;
+  server_type server_;
+  state_type state_;
+  // A record as large as they can be, in and out; small writes until they are sealed; and a
+  // first message of the client that comes in several records, which is over 1 KiB today.
+  std::byte in_[tls::max_record], out_[tls::max_record], plain_[4096], messages_[16384];
+};
+
+// Owns a line.
+template <io::converted_stream Stream>
+class line_owner {
+public:
+  explicit line_owner(secure_line<Stream>* one) noexcept : line_(one) {}
+  line_owner(const line_owner&) = delete;
+  line_owner& operator=(const line_owner&) = delete;
+  ~line_owner() { secure_line<Stream>::free(line_); }
+  secure_line<Stream>* operator->() const noexcept { return line_; }
+
+private:
+  secure_line<Stream>* line_;
+};
+
+// What a server with web::https has beside one without: who it is, and how a connection begins.
+template <class Kept>
+class secure_end {
+public:
+  static constexpr std::string_view scheme = "https";
+  explicit secure_end(const https<Kept>& option) noexcept : kept_(option.credentials) {}
+
+  // Finds out who the server is, or makes it. `tell` takes a line for the program's user.
+  // Throws: https_error; what the place throws.
+  template <class Network, class Tell>
+  task<void> begin(Network& net, std::span<const std::string_view> names, Tell tell) {
+    auto made = crypto::hmac_drbg::instantiate({.entropy = random::entropy_ref(net.entropy())});
+    if (!made)
+      raise<io_failure>(https_error::no_random_numbers);
+    chance_.emplace(std::move(*made));
+    std::optional<std::int64_t> now;
+    if constexpr (knows_time<Network>)
+      now = static_cast<std::int64_t>(net.wall_clock().unix_ms() / 1000);
+    if constexpr (std::same_as<Kept, kept_in_file>) {
+      static_assert(keeps_secrets<Network>,
+                    "web::kept_in: this network's machine has no files. Keep the key in flash or "
+                    "on a disk: web::kept_in(place), with a place of kept::value");
+      from_file(net, names, now, tell);
+    } else if constexpr (!std::same_as<Kept, kept_nowhere>) {
+      co_await from_place(names, now, random::entropy_ref(net.entropy()));
+    } else {
+      who_.make(names, random::entropy_ref(net.entropy()));
+    }
+    tell(certificate_line(who_.certificate()).view());
+    co_return;
+  }
+
+  // One connection's TLS. Throws: out_of_space; `below` is closed then.
+  template <io::converted_stream Stream>
+  line_owner<Stream> open(Stream below) {
+    using line_type = secure_line<Stream>;
+    // The pages come in powers of two.
+    static_assert(sizeof(line_type) <= 65536, "a secure connection no longer fits 64 KiB");
+    void* const room = alloc::pages::allocate(sizeof(line_type), alignof(line_type));
+    if (room == nullptr)
+      raise<out_of_space>(errc::no_buffer_space);
+    return line_owner<Stream>(::new (room) line_type(*chance_, who_, std::move(below)));
+  }
+
+private:
+  template <class Network, class Tell>
+  void from_file(Network& net, std::span<const std::string_view> names,
+                 std::optional<std::int64_t> now, Tell tell) {
+    wiped<std::array<std::byte, most_identity_file + 1>> file; // one more shows a longer one
+    bool warned = false;
+    if (const auto found = net.read_secret(kept_.path, file.value)) {
+      const auto bytes = std::span<const std::byte>(file.value).first(found->size);
+      const bool good = who_.take_file(bytes, names, now);
+      warned = found->others_can_read;
+      if (warned)
+        tell(readable_line(kept_.path).view());
+      if (good)
+        return;
+    }
+    who_.make(names, random::entropy_ref(net.entropy()));
+    wiped<kept_identity> keep;
+    who_.to_keep(keep.value);
+    net.write_secret(
+        kept_.path,
+        file_of_identity(keep.value, std::span(file.value).template first<most_identity_file>()));
+    // It was made for its user alone, but a disk without rights, as a stick's, forgets that.
+    const auto made = net.read_secret(kept_.path, file.value);
+    if (made && made->others_can_read && !warned)
+      tell(readable_line(kept_.path).view());
+  }
+  task<void> from_place(std::span<const std::string_view> names, std::optional<std::int64_t> now,
+                        random::entropy_ref chance) {
+    wiped<kept_identity> keep;
+    {
+      wiped<std::optional<kept_identity>> found;
+      found.value = co_await kept_.place->load();
+      if (found.value) {
+        const bool good = who_.take(*found.value, names, now);
+        if (good)
+          co_return;
+      }
+    }
+    who_.make(names, chance);
+    who_.to_keep(keep.value);
+    co_await kept_.place->save(keep.value);
+  }
+
+  [[no_unique_address]] Kept kept_;
+  std::optional<crypto::hmac_drbg> chance_; // of all connections
+  own_identity who_;
+};
+
+} // namespace detail
+} // namespace vtr::web

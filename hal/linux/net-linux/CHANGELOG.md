@@ -10,6 +10,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   closed. When an operation is still under way after a second on a stream or socket that
   is open, it panics and says so; a coroutine that receives again and again kept it for
   good.
+- `system_network::read_secret` and `write_secret`: a small file for its user alone,
+  replaced whole, such as a server's key.
+Usage guide unchanged: `web::kept_in` is how a program uses them.
 - The guide says how its programs run on Windows.
 - The guide tests its programs on a network that the test makes up (`network-testing`),
   one of them for an hour of its time.

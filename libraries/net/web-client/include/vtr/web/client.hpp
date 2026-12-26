@@ -80,6 +80,9 @@ struct request_options {
 // The options of a client. What they look into outlives it.
 struct client_options {
   tls::trust authorities = {}; // whom to believe over https; else whom this system trusts
+  // The certificate of the one server that this client is for, which made it itself: it and no
+  // other is accepted, whatever the authorities say and wherever a redirect leads.
+  tls::exact_certificate exactly = {};
   tls::time_source clock = {}; // the time that certificates are checked by; else the network's
 };
 
@@ -109,10 +112,10 @@ public:
   using lives_on_network = void; // net::needs_network
   // Names are looked up as this system does.
   explicit client(Network& net, client_options options = {}) noexcept
-      : common_{&net, nullptr, options.authorities, options.clock} {}
+      : common_{&net, nullptr, options.authorities, options.exactly, options.clock} {}
   // Names are looked up by `names`, any resolver of vtr::dns.
   client(Network& net, Names& names, client_options options = {}) noexcept
-      : common_{&net, &names, options.authorities, options.clock} {}
+      : common_{&net, &names, options.authorities, options.exactly, options.clock} {}
   client(const client&) = delete;
   client& operator=(const client&) = delete;
 

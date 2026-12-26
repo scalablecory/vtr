@@ -11,4 +11,6 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - `expect_failure`: runs a program that has to fail, and says how it did.
 - `made_up_network::ctrl_c` and `tell`, as a system's network has them, and for the test
   `press_ctrl_c` and `told`.
+- `made_up_network::read_secret` and `write_secret`, as a system's network has them, and
+  `files`, with which a test reads and changes what they keep.
 - Hazard named: "A program that is stuck ends the whole test program".

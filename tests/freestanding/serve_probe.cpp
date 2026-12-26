@@ -6,6 +6,7 @@
 #include <string_view>
 
 #include <vtr/net/run.hpp>
+#include <vtr/web/https.hpp>
 #include <vtr/web/serve.hpp>
 
 namespace network_freestanding {
@@ -24,9 +25,23 @@ struct machine : board {
   [[nodiscard]] std::optional<io::ipv6_address> own_address() const noexcept { return {}; }
 };
 
+// A place in flash, as kept::value makes them.
+struct flash {
+  std::optional<web::kept_identity> there;
+  task<std::optional<web::kept_identity>> load() { co_return there; }
+  task<void> save(web::kept_identity value) {
+    there = value;
+    co_return;
+  }
+};
+
 task<void> serve(machine& alone, board& other, lamp& home, io::cancel_token stop) {
   co_await web::serve<lamp_api>(alone, home, web::port{80}, stop);
   co_await web::serve<lamp_api>(other, home, web::limits{.requests = 10}, web::times{}, stop);
+  flash key;
+  co_await web::serve<lamp_api>(alone, home, web::port{443},
+                                web::https{.credentials = web::kept_in(key)}, stop);
+  co_await web::serve<lamp_api>(alone, home, web::port{443}, web::https{}, stop);
 }
 
 } // namespace network_freestanding

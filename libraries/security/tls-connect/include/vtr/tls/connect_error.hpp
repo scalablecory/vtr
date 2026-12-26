@@ -15,6 +15,7 @@ enum class connect_error : std::uint8_t {
   other_name,        // it is for another name
   unknown_authority, // nobody that is trusted here has signed it
   distrusted,        // the system refuses it, or one above it, whoever signed it
+  other_certificate, // it is not the one that `exactly` names
   bad_certificate,   // anything else that is wrong with it
   // The server.
   not_tls,           // what it answers is no TLS
@@ -32,7 +33,7 @@ enum class connect_error : std::uint8_t {
   no_memory,
 };
 
-constexpr error_list<connect_error, 18> errors_of(connect_error) noexcept {
+constexpr error_list<connect_error, 19> errors_of(connect_error) noexcept {
   using enum connect_error;
   return {"tls connect",
           {{expired, "its certificate has expired"},
@@ -41,6 +42,7 @@ constexpr error_list<connect_error, 18> errors_of(connect_error) noexcept {
            {unknown_authority, "its certificate is from nobody that is trusted here"},
            {distrusted, "its certificate, or one that vouches for it, is on this system's list of "
                         "those not to trust"},
+           {other_certificate, "its certificate is not the one that is expected of it"},
            {bad_certificate, "its certificate cannot be accepted"},
            {not_tls, "it does not speak TLS"},
            {no_common_version, "it does not speak TLS 1.3, or none of the ciphers known here"},
@@ -65,6 +67,7 @@ constexpr errc to_errc(connect_error code) noexcept {
   case other_name:
   case unknown_authority:
   case distrusted:
+  case other_certificate:
   case bad_certificate:
     return errc::authentication;
   case not_tls:

@@ -37,6 +37,8 @@ Footprint gate: `net-linux_footprint`
   where there is no IPv6.
 - `src/console.cpp`: Ctrl-C and `kill`, and lines for the console. A program that calls
   neither does not link it.
+- `src/secret_file.cpp`: `read_secret` and `write_secret`, a small file that only its user
+  can read, replaced whole. Linked by who calls them (`web-server`, for its key).
 
 ## Ownership, cancellation, allocation
 
@@ -80,6 +82,8 @@ connected or accepted: a program that writes a byte at a time sends as many pack
   a kernel without io_uring, an old one, a forbidden one; no descriptor left; no IPv6.
 - `net_linux_console_test` (4 cases): Ctrl-C and `kill` heard by all who wait, given back
   afterwards, and left alone where they are ignored or the program's own.
+- `net_linux_secret_file_test` (4 cases): a file that is written, read and replaced for
+  its user alone, what an interrupted write leaves, and what cannot be done.
 - `net_linux_first_runs`, with IPv4 and IPv6 callers; `whos_there_runs`, where one
   computer answers, one refuses and one says nothing; `net_app_test_runs`,
   `thermometer_test_runs`, `net_linux_cost_runs`.

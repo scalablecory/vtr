@@ -311,6 +311,42 @@ TEST_CASE("network-testing: a wait for Ctrl-C can be stopped, and nobody waits a
   CHECK(text.find("the program does not wait for it") != std::string::npos);
 }
 
+TEST_CASE("network-testing: a file with a secret is kept, cut to the room, and refused if locked") {
+  made_up_network net;
+  std::array<std::byte, 8> room{};
+  CHECK(!net.read_secret("house.key", room).has_value());
+  const std::string_view key = "secret";
+  net.write_secret("house.key", std::as_bytes(std::span(key)));
+  const auto whole = net.read_secret("house.key", room);
+  REQUIRE(whole.has_value());
+  CHECK_EQ(whole->size, 6u);
+  CHECK(!whole->others_can_read);
+  CHECK(std::memcmp(room.data(), key.data(), 6) == 0);
+  const auto cut = net.read_secret("house.key", std::span(room).first(2));
+  REQUIRE(cut.has_value());
+  CHECK_EQ(cut->size, 2u);
+
+  net.files()["house.key"].others_can_read = true;
+  CHECK(net.read_secret("house.key", room)->others_can_read);
+  net.write_secret("house.key", {}); // a new file, which only its writer can read
+  CHECK(!net.read_secret("house.key", room)->others_can_read);
+  net.disk_without_rights();
+  net.write_secret("house.key", {});
+  CHECK(net.read_secret("house.key", room)->others_can_read);
+  net.files()["house.key"].locked = true;
+  const auto reads = [](auto& on) -> task<void> {
+    std::array<std::byte, 8> bytes;
+    (void)on.read_secret("house.key", bytes);
+    co_return;
+  };
+  const auto writes = [](auto& on) -> task<void> {
+    on.write_secret("house.key", {});
+    co_return;
+  };
+  expect_failure(net, reads, net::secret_file_error::cannot_read);
+  expect_failure(net, writes, net::secret_file_error::cannot_write);
+}
+
 TEST_CASE("network-testing: a datagram to another machine is lost") {
   made_up_network net;
   net.add_host("lab.example");

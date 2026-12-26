@@ -1,7 +1,7 @@
 // web::serve when the machine runs out of memory at any step: the client gets a 503 or a closed
 // connection at once, nothing panics, and the next request is answered. This program can refuse
 // each block of the default pool in turn, and its pages come from the test, which can end them.
-#include "lamp_house.hpp"
+#include "secure_caller.hpp"
 
 #include <new>
 #include <string>
@@ -125,6 +125,43 @@ struct short_scene : scene {
       : request(std::move(what)), all(&where), shortage{how...} {}
 };
 
+// The same over https. The client's own connection takes as much memory as the server's.
+template <class Shortage>
+task<void> ask_in_secret(short_scene<Shortage>& on) {
+  (void)co_await on.sleep(1_ms);
+  {
+    const auto start = on.net.loop().now();
+    std::string got;
+    on.shortage.begin();
+    try {
+      secure_caller one(on.net);
+      co_await one.connect();
+      co_await one.say(on.request);
+      got = co_await one.hear(5_s);
+      CHECK(!got.empty() || one.goodbye);
+    } catch (const vtr::failure&) { // the client's own part, or the server hung up
+      ++on.all->closed;
+    } catch (const std::bad_alloc&) {
+      ++on.all->client;
+    }
+    on.shortage.end();
+    on.all->answered += got.starts_with("HTTP/1.1 200");
+    // The handler thinks for two seconds, and after an answer hear() waits for five more.
+    CHECK(on.net.loop().now() - start < (got.empty() ? 3_s : 8_s));
+  }
+  std::string heard;
+  try {
+    secure_caller after(on.net);
+    co_await after.connect();
+    co_await after.say(get("/porch"));
+    heard = co_await after.hear();
+  } catch (const vtr::failure& e) {
+    heard = e.what();
+  }
+  CHECK_EQ(heard.substr(heard.size() - 7), "\r\n\r\noff");
+  on.stop();
+}
+
 void refuses_each(std::size_t count) {
   for (const std::string& request : requests()) {
     seen all;
@@ -170,6 +207,13 @@ TEST_CASE("web server: without a page for its buffers a request is refused, and 
     });
     CHECK_EQ(all.refused + all.closed, 1);
   }
+}
+
+TEST_CASE("web server: without a page for its keys a secure connection is closed at once") {
+  seen all;
+  short_scene<no_pages> at(get("/porch"), all);
+  play<noting_api>(at, ask_in_secret<no_pages>, kept);
+  CHECK_EQ(all.answered, 0);
 }
 
 TEST_CASE("web server: a machine without memory for the server is an exception, not a panic") {

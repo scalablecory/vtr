@@ -163,6 +163,37 @@ TEST_CASE("issue: the leaf parses with every field of the profile") {
   CHECK(der::equal(cert->signature, fake_signature()));
 }
 
+TEST_CASE("issue: further names stand after the first, each a host name") {
+  leaf_profile p = profile();
+  const std::string_view more[] = {"attic.example", "10-1.example"};
+  p.more_dns_names = more;
+  const auto der = issued(p);
+  auto cert = parse(der);
+  REQUIRE(cert.has_value());
+  const auto names = names_of(*cert);
+  REQUIRE(names.size() == 5u);
+  CHECK_EQ(der::as_chars(names[0].second), "vtr.local");
+  CHECK_EQ(der::as_chars(names[1].second), "attic.example");
+  CHECK_EQ(der::as_chars(names[2].second), "10-1.example");
+  CHECK(names[2].first == name_type::dns_name);
+  CHECK(der::equal(names[3].second, v4));
+  CHECK(match_host(*cert, *reference_identity::from_host("attic.example")).has_value());
+  // As many octets as the comment of `more_dns_names` says.
+  CHECK(der.size() <= leaf_bound(p.dns_name.size(), 2, p.common_name.size()) + 4 + 13 + 4 + 12);
+  // Alone they make a subjectAltName too.
+  p.dns_name = {};
+  p.ip_addresses = {};
+  const auto alone_der = issued(p);
+  auto alone = parse(alone_der);
+  REQUIRE(alone.has_value());
+  CHECK_EQ(names_of(*alone).size(), 2u);
+  for (const std::string_view bad : {"", "*.example", "10.0.0.7", "a b"}) {
+    const std::string_view with_bad[] = {"attic.example", bad};
+    p.more_dns_names = with_bad;
+    CHECK_EQ(throws_of(p, 1024), thrown::invalid_argument);
+  }
+}
+
 TEST_CASE("issue: the leaf matches its name and each address, and no other") {
   const auto der = issued(profile());
   auto cert = parse(der);

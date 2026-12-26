@@ -8,6 +8,9 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   (decision 0261), with its options `port`, `from_everywhere`, `called`, `limits`,
   `times`, `tells` and `arenas_from`, and `serve_error`.
 - `web::testing::caller`, with which a program tests its own API.
+- `web::https`: TLS 1.3 with a certificate that the server makes for itself, and
+  `web::kept_in`, which keeps it in a file or in a place of `kept::value`.
+- Known hazard (README): Who can read the key's file can pose as the server.
 - Known hazard (README): `web::from_everywhere` is everybody.
 - Known hazard (README): A GET that changes something can be sent by any website.
 - Known hazard (README): A handler that computes holds up everybody.

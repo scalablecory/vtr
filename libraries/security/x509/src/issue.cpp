@@ -24,6 +24,8 @@ void check(const leaf_profile& p) {
   bool good = !p.common_name.empty() && p.common_name.size() <= max_common_name &&
               printable_ascii(p.common_name);
   good = good && (p.dns_name.empty() || valid_dns_name(p.dns_name, false));
+  for (const std::string_view more : p.more_dns_names)
+    good = good && valid_dns_name(more, false);
   for (const auto address : p.ip_addresses)
     good = good && (address.size() == 4 || address.size() == 16);
   // The serial with its top bit cleared must not be zero (RFC 5280 4.1.2.2: positive).
@@ -88,12 +90,17 @@ void extensions(writer& w, const leaf_profile& p) {
   x = begin(w, detail::oid::subject_key_id, false);
   w.octets(p.subject_key_id);
   end(w, x);
-  if (!p.dns_name.empty() || !p.ip_addresses.empty()) {
+  if (!p.dns_name.empty() || !p.more_dns_names.empty() || !p.ip_addresses.empty()) {
     x = begin(w, detail::oid::subject_alt_name, false);
     const auto names = w.open(der::tag::sequence);
-    if (!p.dns_name.empty())
+    const auto add_name = [&w](std::string_view dns_name) {
       w.element(der::tag::context(static_cast<std::uint8_t>(name_type::dns_name)),
-                std::as_bytes(std::span(p.dns_name)));
+                std::as_bytes(std::span(dns_name)));
+    };
+    if (!p.dns_name.empty())
+      add_name(p.dns_name);
+    for (const std::string_view more : p.more_dns_names)
+      add_name(more);
     for (const auto address : p.ip_addresses)
       w.element(der::tag::context(static_cast<std::uint8_t>(name_type::ip_address)), address);
     w.close(names);

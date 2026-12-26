@@ -145,7 +145,7 @@
  },
  {
   "file": "libraries/security/x509/src/issue.cpp",
-  "from": "  if (!p.dns_name.empty() || !p.ip_addresses.empty()) {",
+  "from": "  if (!p.dns_name.empty() || !p.more_dns_names.empty() || !p.ip_addresses.empty()) {",
   "to": "  if (true) {",
   "test": "x509_issue_test",
   "filter": "without a name or an address",

@@ -191,8 +191,9 @@ ours.key:1: this is a private key, and a certificate was wanted: keep the key to
 ```
 
 `ours` comes from `x509::read_pem`, which takes the text of the file. There is no option
-that turns the check off. A device that made its own certificate, without an authority,
-cannot be asked over https yet.
+that turns the check off. For a device that made its own certificate, without an
+authority, `.exactly` takes that one certificate in place of the authorities. It holds for
+every address that the client is asked for.
 
 A resolver of your own is one argument more, `web::client web(net, names, {...})`: any of
 [`dns`](../dns/USAGE.md). `request("DELETE", address, "")` sends other methods.

@@ -11,7 +11,7 @@
 // clock); the caller's SubjectPublicKeyInfo; extensions, in this order: basicConstraints
 // with cA false (an empty SEQUENCE, DEFAULT omitted), critical; keyUsage digitalSignature,
 // critical; extKeyUsage id-kp-serverAuth; subjectKeyIdentifier; subjectAltName (the
-// dNSName, then one iPAddress per address), not critical since the subject is not empty
+// dNSNames, then one iPAddress per address), not critical since the subject is not empty
 // (4.2.1.6), and omitted when there is neither a name nor an address.
 //
 // Errors (decision 0096): a profile issue() cannot write is refused with
@@ -42,6 +42,9 @@ struct leaf_profile {
   std::string_view common_name;
   // The subjectAltName dNSName (a host name, as valid_dns_name); empty: none.
   std::string_view dns_name;
+  // Further dNSNames, after `dns_name`, each by the same rule and none empty. leaf_bound counts
+  // none: each adds 4 octets and its own.
+  std::span<const std::string_view> more_dns_names = {};
   // The subjectAltName iPAddress entries, 4 (IPv4) or 16 (IPv6) octets each, in order.
   std::span<const std::span<const std::byte>> ip_addresses;
   // The subjectKeyIdentifier: RFC 7093 method 1 (the leftmost 160 bits of the SHA-256 of

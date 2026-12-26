@@ -133,6 +133,8 @@ struct network_state {
   };
   std::vector<key_waiter*> at_the_key;
   std::vector<std::string> told;
+  std::map<std::string, made_up_file, std::less<>> files;
+  bool disk_without_rights = false;
 };
 
 } // namespace vtr::net::testing::detail

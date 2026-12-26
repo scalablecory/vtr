@@ -8,6 +8,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
   `net::run`, which starts a program on it (decision 0261), with `net-linux`'s names.
 - `system_network::ctrl_c`, which waits for Ctrl-C or Ctrl-Break, and `tell`, which prints a
   line for the person at the console.
+- `system_network::read_secret` and `write_secret`, as `net-linux` has them: a small file
+  for its user, the system and administrators, replaced whole.
 - Known hazard (README): Two networks in one program are two loops.
 - Known hazard (README): A refusal takes two seconds.
 - Known hazard (README): A good https server can be refused.

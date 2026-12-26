@@ -98,8 +98,8 @@
  },
  {
   "file": "libraries/security/tls-connect/include/vtr/tls/detail/connect_steps.hpp",
-  "from": "  if (options.authorities.given())",
-  "to": "  if (options.authorities.given() && !options.authorities.given()->certificates().empty())",
+  "from": "  if (options.authorities.given() || options.exactly.given()) {",
+  "to": "  if ((options.authorities.given() && !options.authorities.given()->certificates().empty()) || options.exactly.given()) {",
   "test": "tls_connect_test",
   "filter": "what the network does not know",
   "why": "an empty list of authorities is taken for none given, so the system's are trusted"

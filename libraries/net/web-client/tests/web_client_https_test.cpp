@@ -85,6 +85,22 @@ TEST_CASE("web client: a certificate that is not good is told, and nothing is as
   CHECK_EQ(w.host, "lab.example");
 }
 
+TEST_CASE("web client: the one certificate that it is told is accepted, and no other") {
+  world w;
+  const auto theirs = w.theirs.who().chain;
+  const auto page = [&](tls::exact_certificate exactly) {
+    w.exactly = exactly;
+    return securely(w);
+  };
+  w.trusts = false; // no authority vouches for it
+  CHECK_EQ(page(theirs[0]), "200 OK: hello");
+  CHECK_EQ(page(std::span<const std::byte>()),
+           "authentication_failure: its certificate is not the one that is expected of it");
+  w.trusts = true;
+  CHECK_EQ(page(theirs[0].first(theirs[0].size() - 1)),
+           "authentication_failure: its certificate is not the one that is expected of it");
+}
+
 TEST_CASE("web client: https to a door that speaks http, and an answer that is cut off") {
   world w;
   CHECK_EQ(w.run([](world& on, test_client& web) -> task<std::string> {

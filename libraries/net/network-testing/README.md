@@ -82,10 +82,10 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - A path that loses, reorders or delays: its streams are the simulator's, without TCP.
 
 ## Verification
-- `network_testing_test` (17 cases): the contract suite that the systems' networks pass
+- `network_testing_test` (18 cases): the contract suite that the systems' networks pass
   (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left
-  out; machines, names, the cable, the date, the seed, Ctrl-C, and the texts of
-  `expect_failure`.
+  out; machines, names, the cable, the date, the seed, Ctrl-C, files with a secret, and
+  the texts of `expect_failure`.
 - `network_testing_server_test` (15 cases): each step of a server, and what ends a program
   that is stuck, or does not end one that waits for a time.
 - `web-client`'s `web_client_made_up_test`: the web server, with the client that it is

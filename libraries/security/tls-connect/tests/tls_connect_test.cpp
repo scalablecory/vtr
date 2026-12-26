@@ -105,6 +105,7 @@ struct meeting {
   bool lookup_hangs = false;
   dns::status lookup_ends = dns::status::ok;
   tls::certificate_chain sends; // in place of the usual certificate, for the same key
+  std::optional<tls::testing::identity> another; // in place of the usual server
   seen saw;
 
   using act = std::function<task<std::string>(net::system_network&, made_up_names&, std::uint16_t)>;
@@ -117,7 +118,7 @@ struct meeting {
     made_up_names names(net.loop(),
                         {{std::string(self.host), loopback, self.lookup_ends, self.lookup_hangs}});
     io::cancel_source over;
-    auto who = self.theirs.who(self.server_alpn);
+    auto who = self.another.value_or(self.theirs.who(self.server_alpn));
     if (!self.sends.empty())
       who.chain = self.sends;
     if (self.how != manner::absent)
@@ -150,6 +151,24 @@ struct meeting {
                                      std::string_view host, std::uint16_t port,
                                      tls::connect_options options) {
     co_return co_await greet(co_await tls::connect(net, names, host, port, options));
+  }
+};
+
+// A device with a certificate that it made itself, for `server.test`.
+struct device {
+  random::system_source chance;
+  x509_crypto::own_certificate::key key = x509_crypto::own_certificate::key::generate(chance);
+  x509_crypto::own_certificate own{"server.test", key, chance};
+  tls::testing::signer signs{key};
+
+  // What a client gets of it that looks for `host`. `with`: the key that it signs with.
+  std::string met_with(tls::connect_options options, std::string_view host = "server.test",
+                       const tls::testing::signer* with = nullptr) {
+    const std::span<const std::byte> chain[] = {own.der()};
+    meeting one;
+    one.another.emplace(chain, with != nullptr ? *with : signs);
+    one.host = host;
+    return one.greeting(options);
   }
 };
 
@@ -538,36 +557,73 @@ TEST_CASE("tls connect: an authority whose key is too small speaks for nobody, a
 }
 
 TEST_CASE("tls connect: a device's own certificate is refused, also when it is in the list") {
-  // It has no mark of an authority, and nothing here trusts one exact certificate.
-  random::system_source chance;
-  const auto key = x509_crypto::own_certificate::key::generate(chance);
-  const x509_crypto::own_certificate own("server.test", key, chance);
-  const std::span<const std::byte> chain[] = {own.der()};
-  const tls::testing::signer signs(key);
+  // It has no mark of an authority. `exactly` is for it.
+  device lamp;
   x509::certificate_list mine;
-  REQUIRE(mine.add(own.der()).has_value());
-  meeting one;
-  const std::string end = one.run([&](auto& net, auto&, std::uint16_t) {
-    return [](net::system_network& on, tls::testing::identity who,
-              tls::connect_options with) -> task<std::string> {
-      auto door = on.listen({loopback, 0});
-      made_up_names names(on.loop(), {{"server.test", loopback}});
-      seen saw;
-      io::cancel_source over;
-      on.loop().spawn(serve(on, door, who, manner::echo, saw, over.token()));
-      std::string told_;
-      try {
-        told_ = co_await greet(
-            co_await tls::connect(on, names, "server.test", door.local_endpoint().port(), with));
-      } catch (const vtr::failure& e) {
-        told_ = told(e);
-      }
-      over.request_cancel();
-      (void)co_await on.loop().sleep_for(time::milliseconds(20));
-      co_return told_;
-    }(net, {.chain = chain, .key = signs}, {.authorities = mine});
-  });
-  CHECK_EQ(end, "authentication_failure: its certificate cannot be accepted");
+  REQUIRE(mine.add(lamp.own.der()).has_value());
+  CHECK_EQ(lamp.met_with({.authorities = mine}),
+           "authentication_failure: its certificate cannot be accepted");
+}
+
+TEST_CASE("tls connect: one exact certificate is accepted, by any name, and no other is") {
+  device lamp;
+  device impostor; // the same name, another key
+  constexpr std::string_view other =
+      "authentication_failure: its certificate is not the one that is expected of it";
+  CHECK_EQ(lamp.met_with({.exactly = lamp.own.der()}), "hello\n");
+  CHECK_EQ(lamp.met_with({.exactly = lamp.own.der()}, "attic.example"), "hello\n");
+  CHECK_EQ(impostor.met_with({.exactly = lamp.own.der()}), other);
+  // The same key and the same name, and yet another certificate.
+  random::system_source chance;
+  const x509_crypto::own_certificate newer("server.test", lamp.key, chance);
+  CHECK_EQ(lamp.met_with({.exactly = newer.der()}), other);
+  // Not a byte more or less, nor another; and nothing is nobody, not everybody.
+  std::vector<std::byte> bytes(lamp.own.der().begin(), lamp.own.der().end());
+  bytes.push_back(std::byte{0});
+  CHECK_EQ(lamp.met_with({.exactly = std::span<const std::byte>(bytes)}), other);
+  bytes.resize(bytes.size() - 2);
+  CHECK_EQ(lamp.met_with({.exactly = std::span<const std::byte>(bytes)}), other);
+  CHECK_EQ(lamp.met_with({.exactly = std::span<const std::byte>()}), other);
+}
+
+TEST_CASE("tls connect: with `exactly` no authority is asked, and none helps") {
+  device lamp;
+  meeting usual; // whose certificate an authority has signed
+  auto options = usual.theirs.options();
+  CHECK_EQ(usual.greeting(options), "hello\n");
+  options.exactly = lamp.own.der();
+  CHECK_EQ(usual.greeting(options),
+           "authentication_failure: its certificate is not the one that is expected of it");
+}
+
+TEST_CASE("tls connect: the dates of the exact certificate count, and so does its key") {
+  device lamp;
+  struct clock {
+    std::uint64_t ms;
+    [[nodiscard]] std::uint64_t unix_ms() const noexcept { return ms; }
+  };
+  // Good from 2026 on: a second before, and then.
+  clock early{1'767'225'599'000}, first{1'767'225'600'000}, never_set{5'000};
+  const auto at = [&](clock& now) {
+    return lamp.met_with({.exactly = lamp.own.der(), .clock = now});
+  };
+  CHECK_EQ(at(early), "authentication_failure: its certificate is not valid yet");
+  CHECK(at(first).starts_with("hello"));
+  CHECK_EQ(at(never_set),
+           "state_conflict: this machine's clock is not set, so no certificate can be checked");
+  // One that ends: at its last second, and after it.
+  meeting usual;
+  const auto chain = usual.theirs.who({}).chain;
+  const auto until = x509::parse(chain[0])->not_after;
+  const auto met = [&](clock& now) { return usual.greeting({.exactly = chain[0], .clock = now}); };
+  clock last{static_cast<std::uint64_t>(until) * 1000};
+  clock after{(static_cast<std::uint64_t>(until) + 1) * 1000};
+  CHECK(met(last).starts_with("hello"));
+  CHECK_EQ(met(after), "authentication_failure: its certificate has expired");
+  // Who shows it and has not its key.
+  device thief;
+  CHECK(lamp.met_with({.exactly = lamp.own.der()}, "server.test", &thief.signs).find("hello") ==
+        std::string::npos);
 }
 
 TEST_CASE("tls connect: each thing that a server can do wrong has a text of its own") {
