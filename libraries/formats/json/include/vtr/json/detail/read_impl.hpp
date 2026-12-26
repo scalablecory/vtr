@@ -266,6 +266,10 @@ void each<T>::step() {
   constexpr std::size_t before = 48; // of them in front of the mark, when the line is longer
   std::string out = std::to_string(why.line) + ":" + std::to_string(why.column) + ": ";
   out += describe(read_failure{why.code, why.offset, {}, false});
+  if (!why.names.empty()) {
+    out += ' ';
+    out += why.names;
+  }
   if (!why.pointer.empty()) {
     out += " (";
     std::size_t at = 0;

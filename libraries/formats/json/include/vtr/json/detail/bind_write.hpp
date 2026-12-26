@@ -18,6 +18,11 @@ void write(basic_writer<Sink, Options>& out, const V& value) noexcept {
     out.value(value.view());
   } else if constexpr (detail::growing_text<V>) {
     out.value(std::string_view(value.data(), value.size()));
+  } else if constexpr (named<V>) {
+    for (const auto& entry : detail::names_of<V>.entries)
+      if (entry.value == value)
+        return out.value(entry.name);
+    out.refuse(error::unnamed_value);
   } else if constexpr (std::same_as<V, float>) {
     out.single(value);
   } else if constexpr (detail::is_bounded<V>::value || detail::is_out_array<V>::value ||

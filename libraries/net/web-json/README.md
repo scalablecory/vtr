@@ -78,6 +78,7 @@ Compliance matrices (`research/protocols/compliance/`): `rfc9457.md`, `rfc8259.m
 - `include/vtr/web/time_json.hpp`: the NTP clock's reading and status as JSON.
 - `include/vtr/web/detail/json_problem.hpp`: the body of a problem.
 - `src/json.cpp`: the media type check, the 400 problem, the 413, 415 and 500.
+- `src/named.cpp`: the 400 problem of a type with an enumeration, which has its names.
 - `src/checked.cpp`: the 422 problem and the 503, which only a type with a `check()` or a
   container links.
 - `src/time_json.cpp`: the reading, and the status written member by member.

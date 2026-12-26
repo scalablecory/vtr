@@ -53,10 +53,12 @@ TEST_CASE("json number: each error maps to one errc and describes itself") {
   CHECK(to_errc(error::not_finite) == vtr::errc::invalid_argument);
   CHECK(to_errc(error::missing_member) == vtr::errc::malformed);
   CHECK(to_errc(error::too_long) == vtr::errc::malformed);
+  CHECK(to_errc(error::unknown_name) == vtr::errc::malformed);
+  CHECK(to_errc(error::unnamed_value) == vtr::errc::invalid_argument);
   CHECK_EQ(std::string_view(domain_of(error::too_deep).name), "json");
-  for (int e = 1; e <= static_cast<int>(error::too_long); ++e)
+  constexpr int last = static_cast<int>(error::unnamed_value);
+  for (int e = 1; e <= last; ++e)
     CHECK(std::string_view(describe(static_cast<error>(e))) != "unknown");
   CHECK_EQ(std::string_view(describe(static_cast<error>(0))), "unknown");
-  CHECK_EQ(std::string_view(describe(static_cast<error>(static_cast<int>(error::too_long) + 1))),
-           "unknown");
+  CHECK_EQ(std::string_view(describe(static_cast<error>(last + 1))), "unknown");
 }

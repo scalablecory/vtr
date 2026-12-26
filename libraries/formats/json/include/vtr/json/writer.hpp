@@ -138,8 +138,8 @@ public:
   // A character is not a value, nor is a compiler's 128-bit integer or floating type, or an
   // enumeration of 64 bits: without this, each would reach `value(double)`, `value('a')` as
   // the character's code. Write a character as a string (`value(std::string_view(&c, 1))`),
-  // an enumeration as its number (`std::to_underlying`), a longer number as the `double`
-  // that it is cast to.
+  // an enumeration as its number (`std::to_underlying`) or by its name (names.hpp, with
+  // `json::write`), a longer number as the `double` that it is cast to.
   template <detail::misleads_double T>
   void value(T) = delete;
   void value(double d) noexcept;
@@ -149,8 +149,15 @@ public:
   void null() noexcept { write_scalar("null"); }
   void value(std::nullptr_t) noexcept { null(); }
 
-  // The first failure (`overflow`, `invalid_utf8`, `not_finite`), or empty. After one,
-  // nothing more is written.
+  // In the place of a value that cannot be written: `why` is the failure, if there is none yet.
+  void refuse(error why) noexcept {
+    before_value(); // the structure stays checked
+    fail(why);
+    after_value();
+  }
+
+  // The first failure (`overflow`, `invalid_utf8`, `not_finite`, `unnamed_value`, or what the
+  // caller refused with), or empty. After one, nothing more is written.
   [[nodiscard]] constexpr std::optional<error> failure() const noexcept {
     if (!failed_)
       return std::nullopt;

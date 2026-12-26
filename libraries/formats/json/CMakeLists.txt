@@ -12,6 +12,8 @@ vtr_test(NAME json_writer_test SOURCES tests/json_writer_test.cpp DEPS json)
 vtr_test(NAME json_fields_test SOURCES tests/json_fields_test.cpp DEPS json)
 vtr_test(NAME json_containers_test SOURCES tests/json_containers_test.cpp DEPS json)
 vtr_test(NAME json_one_call_test SOURCES tests/json_one_call_test.cpp DEPS json)
+vtr_test(NAME json_names_test SOURCES tests/json_names_test.cpp DEPS json)
+vtr_test(NAME json_room_test SOURCES tests/json_room_test.cpp DEPS json)
 # It replaces operator new, which ThreadSanitizer's runtime defines.
 if(NOT CMAKE_CXX_FLAGS MATCHES "-fsanitize=thread")
   vtr_test(NAME json_memory_test SOURCES tests/json_memory_test.cpp DEPS json)
@@ -28,11 +30,13 @@ vtr_fuzz(NAME json_bind_fuzz SOURCES fuzz/bind_fuzz.cpp DEPS json
 vtr_benchmark(NAME json_bench SOURCES benchmarks/json_bench.cpp DEPS json)
 vtr_example(NAME json_first SOURCES examples/json_first.cpp DEPS json
   OUTPUT examples/json_first.out)
+vtr_example(NAME json_names SOURCES examples/json_names.cpp DEPS json
+  OUTPUT examples/json_names.out)
 vtr_example(NAME json_backup SOURCES examples/json_backup.cpp DEPS json
   OUTPUT examples/json_backup.out)
 vtr_example(NAME json_forecast SOURCES examples/json_forecast.cpp DEPS json
   OUTPUT examples/json_forecast.out)
-vtr_example(NAME json_board SOURCES examples/json_board.cpp DEPS json arena
+vtr_example(NAME json_board SOURCES examples/json_board.cpp DEPS json
   OUTPUT examples/json_board.out)
 vtr_example(NAME json_write SOURCES examples/json_write.cpp DEPS json
   OUTPUT examples/json_write.out FOOTPRINT json)
@@ -47,8 +51,10 @@ if(VTR_BUILD_TESTS AND NOT VTR_FREESTANDING)
     "the struct has a constructor" "the struct has a base" "an array written with brackets"
     "more than 32 members" "a word names a member of another struct"
     "needs memory that outlives the call" "take a std::map" "unknown. (Member = )?void ?[*]"
-    "a member that is a text, a list or a map")
-  foreach(n RANGE 14)
+    "a member that is a text, a list or a map" "two values with one name"
+    "one value under two names" "the values are of one enumeration"
+    "an enumeration needs its names")
+  foreach(n RANGE 18)
     add_test(NAME json_fields_refused_${n} COMMAND ${CMAKE_CXX_COMPILER} -std=c++23
       -fsyntax-only -DVTR_CASE=${n} -I${VTR_ROOT}/libraries/formats/json/include
       -I${VTR_ROOT}/libraries/core/core/include -I${VTR_ROOT}/libraries/core/charconv/include

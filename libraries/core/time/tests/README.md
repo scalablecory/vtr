@@ -21,9 +21,11 @@ debug check in `erase` is killed by the executor's `timer_owner_test`.
 
 `tests/time_queue_test.cpp`: `timer_queue` with an entry whose node is not its first base,
 so that a cast that ignores the difference fails, and with one that is defined after the
-queue; `move` earlier and later, of the first entry and of others, and its panic for one that
-is in no queue. `text` at the last value below each unit and the first in it, with zeros in
-the decimals, negative, and for the shortest and the longest duration, which fit exactly.
+queue; `move` earlier and later, of the first entry and of others, and its panic for one
+that is in no queue; `repeat` on time, late, early and at the ends of time, of an entry
+that is in the queue and one that is out, and its panic for no time between the turns.
+`text` at the last value below each unit and the first in it, with zeros in the decimals,
+negative, and for the shortest and the longest duration, which fit exactly.
 
 ## time_system_clock_test, time_literals_refused
 

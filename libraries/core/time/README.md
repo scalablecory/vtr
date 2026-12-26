@@ -72,9 +72,9 @@ coroutines, no frames, no allocation.
 - **A node destroyed while in the heap corrupts it.** The heap does not own its nodes;
   owners erase them first (the executor's timers do, in their destructors). A node cannot
   be copied or moved, so a container that would move it does not compile.
-- **A repeating timer can keep its loop busy.** One set again to a time not later than
-  `now` comes out of the same `pop_expired` loop again, and one set from its old time
-  comes out once for each missed turn ([USAGE.md](USAGE.md) has the form that does not).
+- **A repeating timer can keep its loop busy.** One set again by hand to a time not later
+  than `now` comes out of the same `pop_expired` loop again, and one set from its old time
+  comes out once for each missed turn. `timer_queue::repeat` does neither.
 - **A single removal can be long.** After n inserts with no removal, one merges a list of
   n: milliseconds for a million nodes.
 
@@ -91,8 +91,9 @@ coroutines, no frames, no allocation.
   type taken where floating ones are refused; the heap's order, erase and expiry, 100,000
   nodes with no recursion, and random operation sequences against a sorted reference model
   (`tests/heap_model.hpp`); nodes that cannot be copied or moved; the panics on misuse.
-- `time_queue_test` (7 cases): the queue's first, its order after a move, and the type it
-  gives back; a duration's text on both sides of each unit and at the ends of time.
+- `time_queue_test` (11 cases): the queue's first, its order after a move, the turns of a
+  timer that repeats, and the type it gives back; a duration's text on both sides of each
+  unit and at the ends of time.
 - `time_system_clock_test` (2 cases): it tells `steady_clock`'s time and sleeps as asked.
 - `time_literals_refused_0` to `_2`: a literal with a fraction, and one too long for a
   duration, do not compile, and the message says so.

@@ -27,6 +27,11 @@ consteval std::size_t shortest_text() {
     return 4; // true
   } else if constexpr (std::same_as<M, std::string_view> || is_text<M> || growing_text<M>) {
     return 2;
+  } else if constexpr (named<M>) {
+    std::size_t shortest = no_limit;
+    for (const auto& entry : names_of<M>.entries)
+      shortest = entry.name.size() < shortest ? entry.name.size() : shortest;
+    return shortest + 2;
   } else if constexpr (is_optional<M>::value) {
     constexpr std::size_t held = shortest_text<typename M::value_type>();
     return held < 4 ? held : 4; // null
@@ -151,12 +156,16 @@ public:
     T out{};
     if (value(out))
       return out;
-    const read_failure why = failure();
+    const failure_type why = failure();
     r_.refuse(code_);
     return std::unexpected(why);
   }
 
 private:
+  using failure_type = typename read_result<T>::error_type;
+  static constexpr bool with_names = std::same_as<failure_type, named_read_failure>;
+  struct no_names {};
+
   bool fail(error code) noexcept {
     code_ = code;
     return false;
@@ -209,6 +218,16 @@ private:
         if (r_.text().size() > Limit && decoded_size(r_.text()) > Limit)
           return fail(error::too_long);
       return text(out);
+    } else if constexpr (named<M>) {
+      if (first != token::string)
+        return fail(error::wrong_type);
+      for (const auto& entry : names_of<M>.entries)
+        if (raw_equals(r_.text(), entry.name)) {
+          out = entry.value;
+          return true;
+        }
+      names_ = std::string_view(joined_names<M>.data(), joined_names<M>.size());
+      return fail(error::unknown_name);
     } else if constexpr (is_bounded<M>::value || is_view_array<M>::value || growing_list<M>) {
       if (first != token::begin_array)
         return fail(error::wrong_type);
@@ -444,8 +463,8 @@ private:
 
   // The refusal as a value: its pointer formatted into the store (the reader's path, and
   // for a missing member its name escaped as RFC 6901 3 says).
-  read_failure failure() noexcept {
-    read_failure out{code_, r_.offset(), {}, false};
+  failure_type failure() noexcept {
+    failure_type out = refusal();
     if constexpr (requires { r_.path(); }) {
       const std::span<const path_element> path = r_.path();
       std::size_t bound = missing_.empty() ? 0 : 1 + 2 * missing_.size();
@@ -479,11 +498,20 @@ private:
     }
     return out;
   }
+  // The same without its pointer.
+  failure_type refusal() noexcept {
+    if constexpr (with_names)
+      return {{code_, r_.offset(), {}, false}, names_};
+    else
+      return {code_, r_.offset(), {}, false};
+  }
 
   Reader r_;
   Store& store_;
   error code_ = error::unexpected_end; // the first refusal; set by fail and fail_reader
   std::string_view missing_;           // the missing member's name, for its pointer
+  // The names of the enumeration that a text was none of; set with `unknown_name`.
+  [[no_unique_address]] std::conditional_t<with_names, std::string_view, no_names> names_;
 };
 
 } // namespace vtr::json::detail

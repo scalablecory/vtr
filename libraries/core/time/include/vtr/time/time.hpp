@@ -108,14 +108,19 @@ concept clock = requires(C& c) {
   { c.now() } noexcept -> std::same_as<instant>;
 };
 
-// Type-erased reference to a clock, for code that must not be templated on the clock
-// (one indirect call per read).
+// Any clock, for code that must not be templated on it (one indirect call per read). A
+// function that takes a clock_ref is given the clock itself. It only points to the clock,
+// which has to live longer; one that is gone after the call does not compile.
 class clock_ref {
 public:
   template <clock C>
     requires(!std::same_as<std::remove_cv_t<C>, clock_ref>)
-  explicit clock_ref(C& c) noexcept
-      : ctx_(&c), fn_([](void* p) noexcept { return static_cast<C*>(p)->now(); }) {}
+  clock_ref(C& c) noexcept // NOLINT(google-explicit-constructor): a clock is given as it is
+      : ctx_(const_cast<std::remove_cv_t<C>*>(__builtin_addressof(c))),
+        fn_([](void* p) noexcept { return static_cast<C*>(p)->now(); }) {}
+  template <clock C>
+    requires(!std::same_as<std::remove_cv_t<C>, clock_ref>)
+  clock_ref(const C&&) = delete; // a temporary clock would be gone before it is read
   instant now() const noexcept { return fn_(ctx_); }
 
 private:

@@ -91,5 +91,23 @@ struct limited {
   static constexpr auto json = vtr::json::members(vtr::json::at_most(3, &limited::count));
 };
 [[maybe_unused]] const auto got = vtr::json::read<limited>("{}");
+#elif VTR_CASE >= 15
+enum class level { debug, info };
+#if VTR_CASE == 15
+[[maybe_unused]] constexpr auto list =
+    vtr::json::names("debug", level::debug, "debug", level::info);
+#elif VTR_CASE == 16
+[[maybe_unused]] constexpr auto list =
+    vtr::json::names("debug", level::debug, "info", level::debug);
+#elif VTR_CASE == 17
+enum class other { info };
+[[maybe_unused]] constexpr auto list = vtr::json::names("debug", level::debug, "info", other::info);
+#elif VTR_CASE == 18
+struct log {
+  level at = level::info;
+  static constexpr auto json = vtr::json::members();
+};
+[[maybe_unused]] const auto got = vtr::json::read<log>("{}");
+#endif
 #endif
 } // namespace

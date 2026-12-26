@@ -169,6 +169,48 @@ TEST_CASE("fixed_frames: hold every frame of a program, the start's and when_all
   CHECK(frames.largest() > 64);
 }
 
+namespace {
+template <class Frames>
+struct desk { // names its frames once, for all that it runs
+  Frames& frames;
+  Frames& coroutine_frame_allocator() noexcept { return frames; }
+  vtr::task<void> count(event& on, int& sum) {
+    co_await on;
+    ++sum;
+  }
+  vtr::task<void> stop(event& on) {
+    co_await on;
+    throw std::runtime_error("closed");
+  }
+};
+struct plain_desk {
+  static vtr::alloc::default_pool coroutine_frame_allocator() noexcept { return {}; }
+  vtr::task<void> set(int& to) {
+    to = 5;
+    co_return;
+  }
+};
+} // namespace
+TEST_CASE("start: with an object that names its frames, the start's lies there too") {
+  counting_frames frames;
+  desk work{frames};
+  event on;
+  int sum = 0;
+  vtr::start(work, work.count(on, sum));
+  CHECK_EQ(frames.in_use(), std::size_t{2}); // the start's and count's
+  on.fire();
+  CHECK_EQ(sum, 1);
+  std::string heard;
+  vtr::start(work, work.stop(on), [&heard](const std::exception& e) { heard = e.what(); });
+  CHECK_EQ(frames.in_use(), std::size_t{2});
+  on.fire();
+  CHECK_EQ(heard, std::string("closed"));
+  CHECK_EQ(frames.in_use(), std::size_t{0});
+  plain_desk plain; // its allocator is a value without state
+  vtr::start(plain, plain.set(sum));
+  CHECK_EQ(sum, 5);
+}
+
 TEST_CASE("fixed_frames: gone before its frames are, it panics") {
   CHECK(vtr::testing::panics([] {
     vtr::fixed_frames<1, 64> frames;

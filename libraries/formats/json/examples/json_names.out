@@ -1,0 +1,4 @@
+{"everything":"info","parts":{"network":"debug"}}
+logging:1:46: none of the names debug, info, error (/parts/network)
+  {"everything": "error", "parts": {"network": "verbose"}}
+                                               ^

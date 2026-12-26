@@ -197,7 +197,128 @@ TEST_CASE("sync rings (model, TSO): the wake flag's fences keep a wakeup from be
   CHECK(runs < max_runs);
 }
 
+namespace {
+// A semaphore of the model. One that is never released is found as a thread that waits for ever.
+template <class A>
+struct model_signal {
+  typename A::template atomic<int> open;
+  static inline bool too_many = false; // a release while another one was open
+  explicit model_signal(int n) : open(n) {}
+  void release() {
+    if (open.exchange(1) != 0)
+      too_many = true;
+  }
+  void acquire() {
+    while (open.exchange(0) == 0)
+      model::spin_pause();
+  }
+};
+
+// A producer pushes `values`, rings after each, and closes or says no more: whether the
+// consumer gets all of the values in every schedule, ends when it is told, and never two
+// releases are open.
+enum class at_the_end { closes, falls_silent };
+template <class A>
+std::uint64_t bell_schedules(int values, at_the_end last, bool* out_violation) {
+  model::scheduler s;
+  return s.explore(
+      [=](model::scheduler& sch) {
+        struct state {
+          sync::mpsc_ring<int, 4, A> ring;
+          sync::bell<model_signal<A>, A> bell;
+          int got = 0;
+          bool ended = false;
+        };
+        auto st = std::make_shared<state>();
+        sch.spawn([=] {
+          for (int v = 0; v < values; ++v) {
+            (void)st->ring.try_push(int{v});
+            st->bell.ring();
+          }
+          if (last == at_the_end::closes)
+            st->bell.close();
+        });
+        sch.spawn([=] {
+          while ((last == at_the_end::closes || st->got < values) && st->ring.wait(st->bell))
+            st->ring.drain([&](int&&) noexcept { ++st->got; });
+          st->ended = true;
+        });
+        return [=] { return st->ended && st->got == values && !model_signal<A>::too_many; };
+      },
+      wake_flag_runs, out_violation);
+}
+} // namespace
+
+TEST_CASE("sync rings (model): a bell's consumer gets each value and ends when it is closed") {
+  for (const int values : {0, 1, 2}) {
+    bool violation = false;
+    const auto runs = bell_schedules<model::atomics>(values, at_the_end::closes, &violation);
+    std::printf("bell, %d values: %llu interleavings\n", values,
+                static_cast<unsigned long long>(runs));
+    CHECK(!violation);
+    CHECK((runs < max_runs || wake_flag_runs != max_runs)); // explored to the end
+  }
+}
+
+TEST_CASE("sync rings (model, TSO): a bell wakes its consumer with no later ring to help") {
+  for (const auto last : {at_the_end::closes, at_the_end::falls_silent}) {
+    bool violation = false;
+    const auto runs = bell_schedules<model::tso_atomics>(1, last, &violation);
+    std::printf("bell (TSO): %llu interleavings\n", static_cast<unsigned long long>(runs));
+    CHECK(!violation);
+    CHECK((runs < max_runs || wake_flag_runs != max_runs));
+  }
+}
+
 // --- real threads --------------------------------------------------------------------------
+
+namespace {
+// Fails the test at a release while another one is open, which a std::binary_semaphore must
+// never see.
+struct one_open {
+  std::binary_semaphore inner;
+  std::atomic<int> open{0};
+  explicit one_open(int n) : inner(n) {}
+  void release() noexcept {
+    if (open.fetch_add(1) != 0)
+      too_many = true;
+    inner.release();
+  }
+  void acquire() noexcept {
+    inner.acquire(); // no producer releases again before the next prepare_sleep()
+    open.fetch_sub(1);
+  }
+  static inline std::atomic<bool> too_many = false;
+};
+} // namespace
+TEST_CASE("sync rings: a bell between threads, whose consumer sleeps and ends with every value") {
+  constexpr std::uint32_t per = 20'000;
+  constexpr int producers = 3;
+  auto ring = std::make_unique<sync::mpsc_ring<std::uint32_t, 64>>();
+  sync::bell<one_open> bell;
+  std::atomic<int> running = producers;
+  std::vector<std::thread> threads;
+  for (int p = 0; p < producers; ++p)
+    threads.emplace_back([&] {
+      for (std::uint32_t v = 1; v <= per; ++v) {
+        while (!ring->try_push(std::uint32_t{v})) {
+          bell.ring();
+          std::this_thread::yield();
+        }
+        bell.ring();
+      }
+      if (running.fetch_sub(1) == 1)
+        bell.close();
+    });
+  std::uint64_t sum = 0;
+  while (ring->wait(bell))
+    ring->drain([&](std::uint32_t&& v) noexcept { sum += v; });
+  for (std::thread& t : threads)
+    t.join();
+  CHECK_EQ(sum, std::uint64_t{producers} * per * (per + 1) / 2);
+  CHECK(!one_open::too_many);
+  CHECK(!ring->wait(bell)); // closed stays closed
+}
 
 TEST_CASE("sync rings: a million values from one thread to another, in order") {
   constexpr std::uint64_t total = 1'000'000;

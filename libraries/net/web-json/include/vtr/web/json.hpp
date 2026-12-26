@@ -32,7 +32,8 @@
 //     one the arena cannot hold, the router's);
 //   - 400 for anything else `json::read` refuses, answered as an RFC 9457 problem
 //     (`application/problem+json`: `title`, `status`, `detail` from `json::describe`, and
-//     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member).
+//     the extension member `pointer`, the RFC 6901 JSON Pointer of the first bad member). A text
+//     that is none of an enumeration's names has them in the extension member `names`;
 //   - 422 when the type has a `std::optional<web::problem> check() const` and it finds one: a
 //     problem as for the 400, with the check's `detail` and `pointer`. So no handler sees a
 //     value that its type does not allow. A member's check() is asked by the body's own, and
@@ -99,6 +100,7 @@ void write_coded(http::response& rs) noexcept;
 // Answers a body json::read refused with `failure` as the 400 problem (the header
 // comment); a plain 400 when no buffer is left for the problem.
 void write_problem(http::response& rs, const vtr::json::read_failure& failure) noexcept;
+void write_problem(http::response& rs, const vtr::json::named_read_failure& failure) noexcept;
 
 // Answers a body that its type's check() refused as the 422 problem, in the same form.
 void write_unprocessable(http::response& rs, const problem& wrong) noexcept;

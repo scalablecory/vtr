@@ -13,6 +13,7 @@
 // containers throw `std::bad_alloc`, which these calls let through.
 #pragma once
 
+#include <concepts>
 #include <cstddef>
 #include <expected>
 #include <iterator>
@@ -35,10 +36,18 @@ struct mistake {
   std::size_t line = 1;
   std::size_t column = 1;
   std::string pointer; // the JSON Pointer (RFC 6901) of the member, as in a `read_failure`
+  // The names that there are, when a text was none of an enumeration's (`unknown_name`), as
+  // "debug, info, error"; they are the program's own and stay.
+  std::string_view names;
 
   mistake() = default;
   // From a refusal of `read(text, store)`, for `explain`.
   mistake(std::string_view text, const read_failure& why);
+  template <std::same_as<named_read_failure> Failure> // a template: `{code, ...}` is no Failure
+  mistake(std::string_view text, const Failure& why)
+      : mistake(text, static_cast<const read_failure&>(why)) {
+    names = why.names;
+  }
 };
 
 namespace detail {
@@ -91,6 +100,10 @@ consteval void check_member() {
           (check_member<Member, typename std::remove_cvref_t<decltype(f)>::member_type>(), ...);
         },
         description_of<Member>().items);
+  else if constexpr (std::is_enum_v<Member>)
+    static_assert(named<Member>,
+                  "json::read: an enumeration needs its names beside it: constexpr auto "
+                  "json_names(level) { return json::names(\"debug\", level::debug, ...); }");
   else
     static_assert(readable<Member>, "json::read: no JSON is read into this member's type");
 }
@@ -197,11 +210,12 @@ private:
 //       {"path": "/etc", "skip": "*.tmp"}
 //                                ^
 //
-// The text may be a stranger's: at most 72 characters of its line are shown, those around
-// the mistake, and 72 of the pointer; whatever is not printable is a "?" (a tab a space), so
-// nothing in it can speak to a terminal. The mark is under the right character where each is
-// one column wide. A line that is empty is not shown, nor a mark under it. `text` is the text
-// that was read.
+// The text may be a stranger's: at most 72 characters of its line are shown, those around the
+// mistake, and 72 of the pointer; whatever is not printable is a "?" (a tab a space), so nothing in
+// it can speak to a terminal. The names of an enumeration are the program's own and come as they
+// are: "2:12: none of the names debug, info, error (/level)". The mark is under the right character
+// where each is one column wide. A line that is empty is not shown, nor a mark under it. `text` is
+// the text that was read.
 [[nodiscard]] std::string explain(std::string_view text, const mistake& why);
 
 } // namespace vtr::json

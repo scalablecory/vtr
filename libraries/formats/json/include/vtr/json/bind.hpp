@@ -25,15 +25,16 @@
 // JSON (the reader's codes), `wrong_type` (`null` for a member that is not optional
 // included), `missing_member`, `duplicate_member` (in a map too), `unknown_member` (with
 // `refuse_unknown`), `not_integer` and `out_of_range` (`number.hpp`), `too_long` (more
-// than a `bounded` holds, or than `at_most` says), `too_deep` (nesting past the type's own
+// than a `bounded` holds, or than `at_most` says), `unknown_name` (a text that is none of an
+// enumeration's names: names.hpp), `too_deep` (nesting past the type's own
 // depth plus `extra_depth`, inside a skipped member too), and `overflow` when `store` is
 // full. Only a type with a container that takes its own memory can throw: what that
 // container throws, `std::bad_alloc` for a heap that is full.
 //
 // `write(writer, value)` writes a described type as an object in its description's order
 // (an empty optional member omitted), arrays as arrays, `std::nullopt` elsewhere as `null`.
-// The writer records what goes wrong (a full sink, a NaN: writer.hpp); `write` checks
-// nothing of its own.
+// The writer records what goes wrong (a full sink, a NaN, an enumeration's value that has no
+// name: writer.hpp).
 #pragma once
 
 #include <array>
@@ -50,6 +51,7 @@
 #include <vtr/json/detail/shapes.hpp>
 #include <vtr/json/error.hpp>
 #include <vtr/json/fields.hpp>
+#include <vtr/json/names.hpp>
 #include <vtr/json/number.hpp>
 #include <vtr/json/pointer.hpp>
 #include <vtr/json/reader.hpp>
@@ -81,7 +83,7 @@ template <class M, bool Read>
 consteval bool maps() {
   if constexpr (integer_member<M> || std::same_as<M, double> || std::same_as<M, float> ||
                 std::same_as<M, bool> || std::same_as<M, std::string_view> || is_text<M> ||
-                growing_text<M>) {
+                growing_text<M> || named<M>) {
     return true;
   } else if constexpr (is_optional<M>::value) {
     return !is_optional<typename M::value_type>::value && maps<typename M::value_type, Read>();
@@ -152,6 +154,10 @@ struct hashes {
   template <class M>
   static constexpr bool of = hashed_map<M>;
 };
+struct has_names {
+  template <class M>
+  static constexpr bool of = named<M>;
+};
 
 // How many arrays and objects `M`'s JSON nests at most.
 template <class M>
@@ -220,8 +226,18 @@ constexpr const char* describe(const read_failure& failure) noexcept {
   return failure.code == error::overflow ? "no memory left for the value" : describe(failure.code);
 }
 
+// The refusal of a type that has an enumeration in it, wherever: with the names that there
+// are when a text was none of them (`unknown_name`), as "debug, info, error"; else empty. The
+// names are the program's own and stay.
+struct named_read_failure : read_failure {
+  std::string_view names;
+};
+
+// What `read` returns: its error is a `read_failure`, or a `named_read_failure` when T has an
+// enumeration.
 template <class T>
-using read_result = std::expected<T, read_failure>;
+using read_result = std::expected<T, std::conditional_t<detail::anywhere<detail::has_names, T>(),
+                                                        named_read_failure, read_failure>>;
 
 // Whether reading a `T` cannot throw: it has no container that takes memory by itself, and no
 // struct whose own code may throw when one is made or moved.

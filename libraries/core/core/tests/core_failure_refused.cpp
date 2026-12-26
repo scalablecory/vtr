@@ -12,12 +12,20 @@ constexpr std::size_t codes = 2;
 
 #if VTR_CASE == 5
 enum class error { torn = 1, wet };
+#elif VTR_CASE == 6
+enum class error : unsigned char { torn = 1, dry = 255, wet = 2 }; // dry is not in the list
 #else
 enum class error : unsigned char { torn = 1, wet };
 #endif
+#if VTR_CASE == 7
+constexpr auto errors_of(error) noexcept { // nor is wet in this one
+  return vtr::list_errors<error>("book", {{error::torn, "torn"}});
+}
+#else
 constexpr vtr::error_list<error, codes> errors_of(error) noexcept {
   return {"book", {{error::torn, "torn"}, {error::wet, "wet"}}};
 }
+#endif
 
 void refused() {
 #if VTR_CASE == 3

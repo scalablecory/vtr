@@ -10,7 +10,7 @@ using namespace vtr;
 int main() {
   time::system_clock clock;
   const time::instant start = clock.now();
-  const egg_timer egg(time::clock_ref(clock), 30_ms);
+  const egg_timer egg(clock, 30_ms);
 
   while (!egg.ready())
     clock.sleep_until(clock.now() + egg.left());
