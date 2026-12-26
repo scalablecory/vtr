@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Why a picker that shows the strongest color at each Oklch hue has a hard edge at blue.
+"""Why a picker that goes out from grey to the end of the gamut has a hard edge at blue.
 
   blue_edge.py            print every number that ../blue-edge-in-oklch.md quotes
   blue_edge.py --figures  the same, and write the figures beside this file
@@ -36,33 +36,98 @@ def corner(space, gamut, name='blue'):
     return (lab[0], *polar(lab))
 
 
-# ---- The largest chroma at a lightness and hue, by search: what the picker does.
+# ---- Where a ray of one lightness and hue is inside the gamut, exactly.
+#
+# Along the ray each cone value of Oklab is a straight line in the chroma, cubed, so each light
+# of the screen is a cubic in the chroma, and the ray crosses the gamut's walls at its roots.
+# CIELAB is built the same way, but for a straight piece near black.
 
 BACK = {'Oklab': sp.oklab_to_xyz, 'CIELAB': sp.cielab_to_xyz}
 FROM_XYZ = {name: sp.inverse(m) for name, m in GAMUTS.items()}
+KINK = 6 / 29  # CIELAB is a cube above this and a straight line below
 
 
-def shows(space, gamut, light, a, b, slack=1e-9):
-    return all(-slack <= t <= 1 + slack
-               for t in mul(FROM_XYZ[gamut], BACK[space]([light, a, b])))
-
-
-def exits(space, gamut, light, hue, steps=400):
-    """The first chroma at which the ray leaves the gamut, and the last."""
+def cubics(space, gamut, light, hue, m1=sp.OKLAB_M1, m2=sp.OKLAB_M2):
+    """[(from, to, three cubics)]: red, green and blue light as polynomials in the chroma."""
     c, s = math.cos(math.radians(hue)), math.sin(math.radians(hue))
-    top = 0.5 if space == 'Oklab' else 200
-    inside = [shows(space, gamut, light, c * top * i / steps, s * top * i / steps)
-              for i in range(steps + 1)]
+    if space == 'Oklab':
+        lines = [(r[0] * light, r[1] * c + r[2] * s) for r in sp.inverse(m2)]
+        weights, ends = sp.matmul(FROM_XYZ[gamut], sp.inverse(m1)), [0, 1]
+    else:
+        y = (light + 16) / 116
+        lines = [(y, c / 500),(y, 0.0), (y, -s / 200)]
+        weights = [[t * w for t, w in zip(r, sp.WHITE)] for r in FROM_XYZ[gamut]]
+        bends = ((KINK - p) / q for p, q in lines if q)
+        ends = sorted([0, 400] + [t for t in bends if 0 < t < 400])
+    out = []
+    for lo, hi in zip(ends, ends[1:]):
+        cones = []
+        for p, q in lines:
+            if space == 'Oklab' or p + q * (lo + hi) / 2 > KINK:
+                cones.append((p ** 3, 3 * p * p * q, 3 * p * q * q, q ** 3))
+            else:
+                cones.append((3 * KINK ** 2 * (p - 4 / 29), 3 * KINK ** 2 * q, 0, 0))
+        out.append((lo, hi, [[sum(r[j] * cones[j][n] for j in range(3)) for n in range(4)]
+                             for r in weights]))
+    return out
 
-    def halve(i):
-        lo, hi = top * i / steps, top * (i + 1) / steps
-        for _ in range(40):
-            mid = (lo + hi) / 2
-            lo, hi = (mid, hi) if shows(space, gamut, light, c * mid, s * mid) else (lo, mid)
-        return lo
-    first = inside.index(False) - 1
-    last = max(i for i, good in enumerate(inside) if good)
-    return halve(first), halve(last)
+
+def value(p, x):
+    return ((p[3] * x + p[2]) * x + p[1]) * x + p[0]
+
+
+def roots(p, lo, hi):
+    """Where the cubic P is 0 between LO and HI: one halving in each piece that only rises or
+    only falls."""
+    a, b, c = 3 * p[3], 2 * p[2], p[1]
+    root, turns = b * b - 4 * a * c, []
+    if root > 0:
+        q = -(b + math.copysign(math.sqrt(root), b)) / 2
+        turns = [n / d for n, d in ((q, a), (c, q)) if d]
+    cuts = [lo] + sorted(t for t in turns if lo < t < hi) + [hi]
+    out = []
+    for x, y in zip(cuts, cuts[1:]):
+        rises = value(p, x) < 0
+        if rises == (value(p, y) < 0):
+            continue
+        for _ in range(48):
+            mid = (x + y) / 2
+            x, y = (mid, y) if (value(p, mid) < 0) == rises else (x, mid)
+        out.append((x + y) / 2)
+    return out
+
+
+def inside(space, gamut, light, hue, *matrices):
+    """[[from, to]]: the chromas at which the ray is inside the gamut, from grey outwards. A
+    corner that the ray only touches is a piece without length."""
+    out = []
+    for lo, hi, lights in cubics(space, gamut, light, hue, *matrices):
+        cuts = {lo, hi}
+        for p in lights:
+            cuts.update(roots(p, lo, hi) + roots([p[0] - 1] + p[1:], lo, hi))
+        cuts = sorted(cuts)
+
+        def fits(x, slack, all_three=lights):
+            return all(-slack <= value(p, x) <= 1 + slack for p in all_three)
+        for x, y in zip(cuts, cuts[1:]):
+            if fits((x + y) / 2, 0):
+                if out and out[-1][1] >= x - 1e-12:
+                    out[-1][1] = y
+                else:
+                    out.append([x, y])
+            elif fits(y, 1e-9) and (not out or y - out[-1][1] > 1e-6):
+                out.append([y, y])
+    return out
+
+
+def first_exit(space, gamut, light, hue):
+    """The chroma at which the way out from grey leaves the gamut: what the picker shows."""
+    return inside(space, gamut, light, hue)[0][1]
+
+
+def largest(space, gamut, light, hue):
+    """The largest chroma that the gamut has there, beyond a gap or not."""
+    return inside(space, gamut, light, hue)[-1][1]
 
 
 # ---- The gamut's side at one lightness, walked from a corner: works in any space.
@@ -178,25 +243,31 @@ def say(title):
 
 
 def the_edge():
-    say('1. Largest chroma (first exit) at blue\'s own lightness, by degrees from its hue')
+    say('1. The first exit at blue\'s own lightness, by degrees from its hue')
     offsets = (-10, -5, -2, -1, -0.1, 0.1, 0.5, 1, 2, 5, 10)
     print('  %-17s' % '' + ' '.join('%6g' % d for d in offsets))
     for space in ('Oklab', 'CIELAB'):
         for gamut in GAMUTS:
             light, c, h = corner(space, gamut)
-            row = [exits(space, gamut, light, h + d)[0] for d in offsets]
+            row = [first_exit(space, gamut, light, h + d) for d in offsets]
             print('  %-6s %-9s ' % (space, gamut)
                   + ' '.join('%6.*f' % (3 if space == 'Oklab' else 1, t) for t in row)
                   + '   blue: L %.4g C %.4g h %.2f' % (light, c, h))
+    say('   The first exit and the largest chroma in Oklab, where they differ')
+    for gamut in ('sRGB', 'Rec. 2020'):
+        light, c, h = corner('Oklab', gamut)
+        for d in (-0.1, -0.001, 0, 0.001, 0.01, 0.1, 0.15, 0.25):
+            pieces = inside('Oklab', gamut, light, h + d)
+            print('  %-9s %+6.3f degrees: first exit %.4f (%.1f %%), largest %.4f (%.1f %%)' % (
+                gamut, d, pieces[0][1], 100 * pieces[0][1] / c, pieces[-1][1],
+                100 * pieces[-1][1] / c))
     light, c, h = corner('Oklab', 'sRGB')
-    first = exits('Oklab', 'sRGB', light, h - 1e-7)[0]
-    print('  at sRGB blue\'s own hue the ray leaves at %.4f and is in the gamut again at %.4f'
-          % (first, c))
-    lab = [t * 0.29 / c for t in sp.oklab(mul(GAMUTS['sRGB'], (0, 0, 1)))]
+    lab =[t * 0.29 / c for t in sp.oklab(mul(GAMUTS['sRGB'], (0, 0, 1)))]
     rgb = mul(FROM_XYZ['sRGB'], sp.oklab_to_xyz([light, lab[1], lab[2]]))
-    print('  between them, at chroma 0.29, linear RGB is %.5f %.5f %.5f' % tuple(rgb))
-    say('   The steepest slope (chroma per degree, and % of blue\'s) by the interval it is taken '
-        'over')
+    print('  on blue\'s own ray at chroma 0.29, linear RGB is %.5f %.5f %.5f' % tuple(rgb))
+    cross_check()
+    say('   The steepest slope of the first exit (chroma per degree, and % of blue\'s) by the '
+        'interval it is taken over')
     widths = (COLUMN, 0.1, 0.01, 0.001)
     print('  %-17s' % '' + ' '.join('%15g' % w for w in widths))
     for space in ('Oklab', 'CIELAB'):
@@ -206,40 +277,96 @@ def the_edge():
                 for w in widths))
 
 
+def cross_check():
+    """The roots against the walk along the sides, and against CSS's matrices."""
+    worst = 0
+    for space in ('Oklab', 'CIELAB'):
+        for gamut in GAMUTS:
+            light, c, h = corner(space, gamut)
+            for other in ('green', 'red'):
+                for _, d, part in walk(space, gamut, other)[1:]:
+                    if abs(d) < 40:
+                        ends = [e for piece in inside(space, gamut, light, h + d) for e in piece]
+                        worst = max(worst, min(abs(e / c - part) for e in ends))
+    print('  the roots and the walk along the sides differ by at most %.1g of blue\'s chroma'
+          % worst)
+    assert worst < 1e-6
+    worst = 0
+    for gamut in GAMUTS:
+        light, _, h = corner('Oklab', gamut)
+        blue = sp.oklab(mul(GAMUTS[gamut], (0, 0, 1)), sp.CSS_M1, sp.CSS_M2)
+        for d in (-5, -1, -0.1, 0.1, 0.5, 5):
+            other = inside('Oklab', gamut, blue[0], polar(blue)[1] + d, sp.CSS_M1, sp.CSS_M2)
+            worst = max(worst, abs(other[0][1] - first_exit('Oklab', gamut, light, h + d)))
+    print('  with CSS\'s matrices the first exits change by at most %.5f' % worst)
+
+
 def steepest(space, gamut, width):
-    """The steepest rise over WIDTH degrees within 3 degrees of blue, a slope and its % of
-    blue's chroma. From the walked sides, so that it is exact at a small width."""
+    """The steepest rise of the first exit over WIDTH degrees within 3 degrees of blue, a slope
+    and its % of blue's chroma. From the walked sides, so that it is exact at a small width."""
     c = corner(space, gamut)[1]
     green, red = walk(space, gamut, 'green'), walk(space, gamut, 'red')
     lean = max(p[1] for p in green)
 
-    def largest(d):
+    def reach(d):
         return at_degrees(green, d) if d <= lean and at_degrees(green, d) else at_degrees(red, d)
     starts = [-3 + i * 0.05 for i in range(120)] + [
         lean - width * i / 20 for i in range(21)] + [-width * i / 20 for i in range(1, 21)]
-    best = max(abs(largest(s + width) - largest(s)) for s in starts if s > -3) / width
+    best = max(abs(reach(s + width) - reach(s)) for s in starts if s > -3) / width
     return best * c, 100 * best
 
 
 def the_fold():
-    say('2. The fold: how far the green side leans over blue\'s hue, and the jump it makes')
-    for name, m1, m2 in (('Ottosson', sp.OKLAB_M1, sp.OKLAB_M2), ('CSS', sp.CSS_M1, sp.CSS_M2)):
-        SPACES['Oklab'] = lambda v, a=m1, b=m2: sp.oklab(v, a, b)
-        for gamut in GAMUTS:
-            green, red = walk('Oklab', gamut, 'green'), walk('Oklab', gamut, 'red')
-            top = max(green, key=lambda p: p[1])
-            if top[1] <= 0:
-                print('  %-8s %-9s no fold' % (name, gamut))
-                continue
-            print('  %-8s %-9s leans %.2f degrees, at %.0f %% of blue\'s chroma; just past it '
-                  '%.0f %%; at blue\'s own hue %.0f %% and 100 %%; green light is %.2f %% there'
-                  % (name, gamut, top[1], 100 * top[2], 100 * at_degrees(red, top[1]),
-                     100 * at_degrees(green[2:], 0), 100 * top[0]))
-    SPACES['Oklab'] = sp.oklab
+    say('2. The fold in Oklab: how far the green side leans over blue\'s hue, and the two jumps')
+    for gamut in GAMUTS:
+        green, red = walk('Oklab', gamut, 'green'), walk('Oklab', gamut, 'red')
+        top = max(green, key=lambda p: p[1])
+        if top[1] <= 0:
+            print('  %-9s no fold' % gamut)
+            continue
+        print('  %-9s leans %.2f degrees; green light is %.2f %% there; the first exit jumps there '
+              'from %.0f to %.0f %% of blue\'s chroma, the largest chroma at blue\'s hue from '
+              '%.0f to 100 %%' % (gamut, top[1], 100 * top[0], 100 * top[2],
+                                 100 * at_degrees(red, top[1]), 100 * at_degrees(green[2:], 0)))
+    say('   Is there another? 80 by 80 colors on every wall of the gamut, looked at along the ray '
+        'from grey')
+    for gamut in GAMUTS:
+        blue_h = corner('Oklab', gamut)[2]
+        back = [v for v in walls() if not faces_out(gamut, v)]
+        hues = [turn(polar(sp.oklab(mul(GAMUTS[gamut], v)))[1], blue_h) for v in back]
+        print('  %-9s %d of them face inwards%s' % (gamut, len(back), back and (
+            ', all without red: %s; %.2f to %.2f degrees from blue\'s hue'
+            % (all(v[0] == 0 for v in back), min(hues), max(hues))) or ''))
+
+
+def walls(n=80):
+    """Colors on the six walls of a gamut, closer together towards the edges of each."""
+    parts = [(1 - math.cos(math.pi * (i + 0.5) / n)) / 2 for i in range(n)]
+    for wall in range(3):
+        for end in (0, 1):
+            for p in parts:
+                for q in parts:
+                    rgb = [p, q]
+                    rgb.insert(wall, end)
+                    yield rgb
+
+
+def faces_out(gamut, rgb):
+    """Whether a step away from grey, at one Oklab lightness and hue, leaves the gamut here.
+    Next to white, where Oklab's grey is off by 4e-5, there is no telling: yes."""
+    lms = mul(sp.OKLAB_M1, mul(GAMUTS[gamut], rgb))
+    lab = mul(sp.OKLAB_M2, [t ** (1 / 3) for t in lms])
+    if math.hypot(lab[1], lab[2]) < 1e-3:
+        return True
+    step = [r[1] * lab[1] + r[2] * lab[2] for r in sp.OKLAB_M2_INVERSE]
+    lights = mul(FROM_XYZ[gamut], mul(sp.OKLAB_M1_INVERSE,
+                                      [d * t ** (2 / 3) for d, t in zip(step, lms)]))
+    wall = next(i for i, t in enumerate(rgb) if t in (0, 1))
+    return lights[wall] < 0 if rgb[wall] == 0 else lights[wall] > 0
 
 
 def picked(light, hue):
-    c = exits('Oklab', 'sRGB', light, hue, 100)[0]
+    c = first_exit('Oklab', 'sRGB', light, hue)
     return sp.oklab_to_xyz([light, c * math.cos(math.radians(hue)),
                             c * math.sin(math.radians(hue))])
 
@@ -254,6 +381,7 @@ def the_sides():
     light, c, h = corner('Oklab', 'sRGB')
     lean = max(p[1] for p in walk('Oklab', 'sRGB', 'green'))
     pairs = [('across the jump, 0.02 degrees', lean - 0.01, lean + 0.01),
+             ('at blue\'s hue, first exit and blue', 0, None),
              ('one degree with the jump in it', lean - 0.5, lean + 0.5),
              ('the degree before the jump', lean - 1.01, lean - 0.01),
              ('the degree from -5', -5, -4), ('the degree from +5', 5, 6),
@@ -261,14 +389,15 @@ def the_sides():
              ('from just past the jump to +5', lean + 0.01, 5)]
     print('  %-33s %7s %9s %10s %8s' % ('', 'Oklab', 'CIEDE2000', 'CAM16-UCS', 'JzAzBz'))
     for name, p, q in pairs:
-        va, vb = picked(light, h + p), picked(light, h + q)
+        va = picked(light, h + p)
+        vb = mul(GAMUTS['sRGB'], (0, 0, 1)) if q is None else picked(light, h + q)
         print('  %-33s %7.3f %9.2f %10.2f %8.4f   %s %s' % (
             name, *differences(va, vb), hex_of(va), hex_of(vb)))
     va, vb = picked(light, h + lean - 0.01), picked(light, h + lean + 0.01)
     for s, f in SPACES.items():
         (ca, ha), (cb, hb) = polar(f(va)), polar(f(vb))
-        print('    the pair across the jump in %-9s: chroma %.4g and %.4g (%.0f %%), hue %.1f and '
-              '%.1f' % (s, ca, cb, 100 * ca / cb, ha, hb))
+        print('    the pair across the jump in %-9s: chroma %.4g and %.4g (%.0f %% more), hue '
+              '%.1f and %.1f' % (s, ca, cb, 100 * cb / ca - 100, ha, hb))
     row = [picked(light, d) for d in range(361)]
     steps = sorted((sp.ciede2000(sp.cielab(a), sp.cielab(b)), d)
                    for d, (a, b) in enumerate(zip(row, row[1:])))
@@ -333,12 +462,15 @@ def the_corners():
         for gamut in GAMUTS:
             print('  %-7s %-9s ' % (space, gamut) + ', '.join('%s %s' % (name, ' '.join(
                 '%+.1f' % s[1] for s in tangents(space, gamut, name))) for name in CORNERS))
-    say('   Chroma left 1 degree below and above the corner (search, sRGB)')
+    print('  corners with both sides on one side of the ray, so that one leans: %s' % ', '.join(
+        '%s in %s' % (name, gamut) for name in CORNERS for gamut in GAMUTS
+        if len({turned > 0 for _, _, turned in tangents('Oklab', gamut, name)}) == 1))
+    say('   Chroma left 1 degree below and above the corner (sRGB)')
     for space in ('Oklab', 'CIELAB'):
         for name in CORNERS:
             light, c, h = corner(space, 'sRGB', name)
             print('  %-7s %-8s h %6.2f: %.0f %% and %.0f %%' % (space, name, h, *(
-                100 * exits(space, 'sRGB', light, h + d)[0] / c for d in (-1, 1))))
+                100 * first_exit(space, 'sRGB', light, h + d) / c for d in (-1, 1))))
 
 
 def the_spaces():
@@ -360,14 +492,27 @@ def the_spaces():
             name, *corner('CAM16-UCS', 'sRGB'), *(100 * at_degrees(w, d) for d in (-0.2, -1)),
             observers('CAM16-UCS')))
     SPACES['CAM16-UCS'] = sp.cam16_ucs
+    kept = sp.PAPER_WHITE
+    for sp.PAPER_WHITE in (48, 100, 203, 400, 1000):
+        print('  white at %4d cd/m^2, sRGB: ' % sp.PAPER_WHITE + '; '.join(
+            '%s leans %.3f, green side %+.0f %% per degree, %s' % (
+                s, max(p[1] for p in walk(s, 'sRGB', 'green')),
+                next(t[1] for t in tangents(s, 'sRGB', 'blue') if 'G' in t[0]),
+                observers(s).split(', ')[-1]) for s in ('JzAzBz', 'ICtCp')))
+    sp.PAPER_WHITE = kept
 
 
 def observers(space):
-    hues = [polar(SPACES[space](v))[1] for v in sp.hung_blue()]
+    first, second = ([polar(SPACES[space](v))[1] for v in sp.hung_blue(rows)]
+                     for rows in (sp.HUNG_BLUE, sp.HUNG_BLUE_BY_LIGHTNESS))
+    return ('at 1/4, 2/4, 3/4 and all of the chroma %s, at lightness 20 to 90 %s, sd %.1f and %.1f'
+            % (' '.join('%.0f' % h for h in first), ' '.join('%.0f' % h for h in second),
+               deviation(first), deviation(second)))
+
+
+def deviation(hues):
     mean = sum(hues) / len(hues)
-    spread = math.sqrt(sum((h - mean) ** 2 for h in hues) / (len(hues) - 1))
-    return 'at 1/4, 2/4, 3/4 and all of the chroma %s, sd %.1f' % (
-        ' '.join('%.0f' % h for h in hues), spread)
+    return math.sqrt(sum((h - mean) ** 2 for h in hues) / (len(hues) - 1))
 
 
 def the_crease():
@@ -397,6 +542,12 @@ def the_eye():
             text.append('%s\'s side at that y: x %.4f' % (
                 gamut, b[0] + (p[1] - b[1]) * (g[0] - b[0]) / (g[1] - b[1])))
         print('  %-9s x %.4f y %.4f; %s' % (name, *p, ', '.join(text)))
+    _, green, blue = PRIMARIES['sRGB']
+    for name, how in sp.ADAPTATIONS.items():
+        off = [x - blue[0] - (y - blue[1]) * (green[0] - blue[0]) / (green[1] - blue[1])
+               for x, y in map(sp.xy, sp.hung_blue(how=how))]
+        print('  white converted as in %-9s: 2/4 and 3/4 are %+.4f and %+.4f in x from sRGB\'s side'
+              % (name, off[1], off[2]))
     print('  direction from the reference to 3/4: %.1f degrees, to 2/4: %.1f; sides: sRGB %.1f, P3 '
           '%.1f, Rec. 2020 %.1f' % (angle_to(points[3], points[2]), angle_to(points[3], points[1]),
                                     *(angle_to(p[2], p[1]) for p in PRIMARIES.values())))
@@ -432,15 +583,13 @@ def the_price():
 
 def the_remedies():
     say('10. A lower limit, sRGB at blue\'s lightness')
-    w = walk('Oklab', 'sRGB', 'green')
-    kept = [100 * at_degrees(w, -d) for d in range(41)]
+    sides = walk('Oklab', 'sRGB', 'green') + walk('Oklab', 'sRGB', 'red')
     for step in (1, 2, 5, 10):
-        most = min(k + step * d for d, k in enumerate(kept))
         print('  a limit that climbs at most %d %% of blue\'s chroma a degree lets blue keep '
-              '%.0f %%' % (step, min(most, 100)))
+              '%.0f %%' % (step, min(100 * c + step * abs(d) for _, d, c in sides)))
     light, c, _ = corner('Oklab', 'sRGB')
-    even, at = min((exits('Oklab', 'sRGB', light, d, 60)[0], d) for d in range(360))
-    print('  one limit for the whole row: chroma %.3f (set at hue %d), %.0f %% of blue\'s'
+    even, at = min((first_exit('Oklab', 'sRGB', light, d / 4), d / 4) for d in range(1440))
+    print('  one limit for the whole row: chroma %.3f (set at hue %.0f), %.0f %% of blue\'s'
           % (even, at, 100 * even / c))
 
 

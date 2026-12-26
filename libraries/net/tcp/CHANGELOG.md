@@ -4,6 +4,12 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- The usage guide begins with a web server on a TUN device of Linux, which `curl` visits
+  (`examples/tcp_web.cpp`, its server in `examples/page_server.hpp`). The simulated line
+  and its download are under "Testing your program", as is `tcp_page`, a silent visitor
+  and one who comes after. The example's server does not answer an opening segment while
+  its only place is taken, so the visitor's TCP asks again; it used to refuse.
+
 - `connection::acknowledged_mark`, `sent_mark` and `written_mark` (SND.UNA, SND.MAX and the
   end of the bytes written), for netstack's send watch (decision 0244 A1).
   Usage guide unchanged: accessors a driver reads, not a task the guide shows.

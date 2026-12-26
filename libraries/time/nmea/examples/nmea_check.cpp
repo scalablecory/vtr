@@ -10,8 +10,9 @@ time::instant now() { return {std::chrono::steady_clock::now().time_since_epoch(
 int main() {
   // guide: check
   nmea::receiver gps({.released = {2026, 1, 1}});
-  for (int c, bytes = 0; bytes < 2000 && (c = std::getchar()) != EOF; ++bytes)
-    gps.feed(char(c), now());
+  char heard[2000];
+  const std::size_t size = std::fread(heard, 1, sizeof heard, stdin);
+  gps.feed({heard, size}, now());
 
   if (const auto at = gps.position(now()); !at)
     std::puts(describe(at.error()));

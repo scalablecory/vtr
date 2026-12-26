@@ -20,6 +20,10 @@ now on the PC's lead merges its work into main itself, and what it has taken is 
 
 Since a596484f9:
 
+- **HTTP/1.1's server is in hello_web twice for nearly no gain** (measured for the owner,
+  `research/http1-per-stream-type.md`). Two items in phase 12h, "Code size", would take about
+  105 KB off the image: one server for both ports, and TLS's handshake keyed by the hash.
+  They are in your components: take them, or say under your claim that the PC may.
 - **The recording's caption** in the README and `showcases/hello-web.md` says only what is
   so now: "no delay added" and "real" are gone. The owner, 2026-12-25: "you should not add
   'we changed to do X' type text like snuck in here, rather should only address current

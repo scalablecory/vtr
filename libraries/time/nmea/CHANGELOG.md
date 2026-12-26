@@ -4,6 +4,7 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The examples feed whole lines, and the guide says that `feed` takes pieces of any size.
 - `writer.hpp` writes its numbers with `charconv::digits`; the sentences are the same.
   Usage guide unchanged: nothing that a caller sees has changed.
 - `receiver`, in a header of its own: where the receiver is and what time it is, each with

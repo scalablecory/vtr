@@ -60,10 +60,9 @@ int main() {
             "y=\"204\">E</text><text x=\"200\" y=\"380\">S</text><text x=\"26\" "
             "y=\"204\">W</text></g>");
   nmea::framer framer;
-  for (int c; (c = std::getchar()) != EOF;) {
-    const char byte = static_cast<char>(c);
-    framer.feed_all({&byte, 1}, draw_satellites);
-  }
+  char line[128];
+  while (std::fgets(line, sizeof line, stdin))
+    framer.feed_all(line, draw_satellites);
   std::puts("<g text-anchor=\"start\"><circle cx=\"90\" cy=\"416\" r=\"6\" fill=\"#257de0\"/>"
             "<text x=\"101\" y=\"420\">GPS</text>\n"
             "<circle cx=\"160\" cy=\"416\" r=\"6\" fill=\"#f47230\"/>"

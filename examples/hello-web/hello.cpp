@@ -69,6 +69,10 @@ web::result<item, web::not_found_t> find(store& db, std::uint32_t id) {
   return web::not_found();
 }
 
+std::span<const item> list(store& db) {
+  return {db.items, db.count};
+}
+
 web::result<web::created_with<item>, web::insufficient_storage_t> add(store& db, item posted) {
   if (db.count == 8)
     return web::insufficient_storage();
@@ -120,6 +124,7 @@ using api = web::routes<
   web::get<"/theme.css", theme>,
   web::get<"/dashboard.js", dashboard_panel>,
   web::get<"/items/{id}", find>,
+  web::get<"/items", list>,
   web::post<"/items", add>,
   web::get<"/now", now>,
   web::get<"/ntp", web::time_status_page, web::accepts<"text/plain">>,

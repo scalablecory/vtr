@@ -297,6 +297,9 @@ Verification names the file. Where a composition's spec holds a library's mutati
   one property in common is a finding about all runs over those fixtures. A generator is
   proven with the fault put back, on several seeds, not by a count of its interesting
   inputs.
+- Another program's output is compared only for what that program promises: a list without a
+  promised order is sorted first. A bad input differs from the good one in something that
+  the answer shows, or a wrong answer passes for the right one.
 - A mutant that makes code only slower, or lets it take more memory, survives a test of
   answers: bound the time or count the memory.
 - `--quiet` prints what was not killed, the summary and a line a minute: use it for output

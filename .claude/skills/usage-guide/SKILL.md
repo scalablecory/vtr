@@ -38,6 +38,12 @@ the one that a real caller has over the one that shows a feature.
 - Build and run on linux-gcc, then write the `.out` file (the template says how). A
   hand-checked result (a value from the standard, a second tool) beats one copied from the
   program.
+- The first program meets something real where a PC has it: Linux itself behind a TUN or TAP
+  device (`tools/netns/example_net.py`), a file, a port, in the pieces in which the system
+  gives them. A simulated peer sends what we expect; it belongs under "Testing your
+  program" (the owner, 2026-12-25). Try it by hand with the peer before writing its test,
+  and type a session that the guide shows once in a terminal: a driver has none, and a
+  background program that a shell stops passes there.
 - Rewrite or delete the examples that are there. One that only exercises the API is a
   test: check that a test covers it, then remove it. A `FOOTPRINT` moves to the smallest
   one left.

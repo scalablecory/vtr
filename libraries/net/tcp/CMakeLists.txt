@@ -70,5 +70,12 @@ vtr_example(NAME tcp_loss SOURCES examples/tcp_loss.cpp DEPS tcp
   FOOTPRINT tcp OUTPUT examples/tcp_loss.out)
 vtr_example(NAME tcp_trouble SOURCES examples/tcp_trouble.cpp DEPS tcp
   OUTPUT examples/tcp_trouble.out)
-vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp DEPS tcp ip random
-  OUTPUT examples/tcp_page.out)
+vtr_example(NAME tcp_page SOURCES examples/tcp_page.cpp examples/page_server.hpp
+  DEPS tcp ip random OUTPUT examples/tcp_page.out)
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux") # a TUN device
+  vtr_example(NAME tcp_web SOURCES examples/tcp_web.cpp examples/page_server.hpp
+    DEPS tcp ip random OUTPUT examples/tcp_web.out DRIVER examples/tcp_web.py)
+  if(TEST tcp_web_runs) # tools/netns/example_net.py skips it where Linux gives no such network
+    set_tests_properties(tcp_web_runs PROPERTIES SKIP_RETURN_CODE 77)
+  endif()
+endif()

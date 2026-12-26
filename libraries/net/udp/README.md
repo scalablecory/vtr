@@ -65,6 +65,8 @@ IP header counts too, which leaves 65,507 bytes of data. No coroutines, no frame
   each refusal with its reason, a missing checksum, offload, the headers alone, and data
   that lies in the buffer already, at every overlap. Mutations of both files' code:
   `tests/mutations.json`.
+- `udp_report_runs`: Linux's sockets take what the guide's first program sends through a
+  TUN device, over IPv4 and IPv6.
 - `fuzz/datagram_fuzz.cpp` (`udp_datagram_fuzz`): any bytes as a packet, and what was read
   written again.
 - `netstack_input_fuzz`, and the `netstack` tests (its UDP datagram contract, corrupted

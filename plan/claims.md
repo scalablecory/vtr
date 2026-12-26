@@ -95,6 +95,16 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
+    two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
+    routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
+    quotes the routes: hello-web's README, the root README, the showcase. In `web` only a
+    header for tests is new (`testing/table_steps.hpp`).
+  - **A request** (the PC, 2026-12-25): the recording of the screen (`event-log.gif` and
+    `.png` in hello-web's docs, on the website too) shows an address of the owner's home
+    network, in the line that resolves `time.home.arpa`. No committed file may hold one. At
+    the next retake, please leave that name out or show a documentation address, and let
+    `tools/screenshots/` refuse a picture's text with a private one.
   - The PC lead (2026-12-24): two of your files got one line each, as item 3 allows, for two
     new enumerators of `dns`: in `web/fetch.hpp`, beside `resolver_failure`, `case
     dns::connect_status::no_resources:` (the same answer), and in `web_host/event_log.hpp`,

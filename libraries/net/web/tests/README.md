@@ -28,6 +28,10 @@ What each test covers, the evidence behind the README's Verification.
   with another first number.
 - `web_large_table_test`: 200 routes compile at Clang's default limit of
   constant-evaluation steps, and each takes its path (1 case).
+- `web_table_steps_test`: what `vtr/web/testing/table_steps.hpp` reads from a table's tree
+  for each route: the length, each character looked at, the text and the capture, on tables
+  with a shared length, a catch-all, two characters looked at, a switch behind a capture
+  and one behind a shared text (4 cases).
 - `web_heads_test`: which responses use a prepared head (text, declared outcomes,
   `created`, a run-time status the table names, the refusals, `OPTIONS *`) and which do
   not (an unnamed status, a body type's content type, a handler binding the response);

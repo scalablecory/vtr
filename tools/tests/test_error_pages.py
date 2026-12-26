@@ -54,6 +54,30 @@ class PagesTest(unittest.TestCase):
                 self.answer(said)
 
 
+class PrivateTest(unittest.TestCase):
+    def test_what_a_published_page_must_not_hold_is_found(self):
+        for text in ('/home/somebody/vtr/hello.cpp:87', '/Users/somebody/x', r'C:\src\hello.cpp',
+                     '/root/vtr', '10.0.2.15', 'fe80::1', '2001:db8::7', '52:54:00:12:34:56'):
+            self.assertEqual(error_pages.private('<p>at %s</p>' % text, []), [text])
+        self.assertEqual(error_pages.private('on Box-7, by me', ['box-7', 'me', '']),
+                         ['Box-7', 'me'])
+
+    def test_what_the_page_says_of_the_program_is_not(self):
+        text = ('vtr::raise&lt;vtr::state_conflict&gt; at web::add::be web::be hello.cpp:87 '
+                'std::byte libraries/net/web/x.hpp:1041:12 GET /fail 500 1.2.3 12:30 some name-7')
+        self.assertEqual(error_pages.private(text, ['me', 'name']), [])
+
+    def test_a_page_is_kept_byte_for_byte_or_refused(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder, 'fail.html')
+            path.write_bytes(b'<p>a\r\n\xc3\xa9</p>')
+            self.assertEqual(error_pages.kept_page(path), b'<p>a\r\n\xc3\xa9</p>')
+            for name in (error_pages.socket.gethostname(), error_pages.getpass.getuser()):
+                path.write_text('at ' + name, encoding='utf-8')
+                with self.assertRaisesRegex(RuntimeError, 'not to be published'):
+                    error_pages.kept_page(path)
+
+
 class ShowTest(unittest.TestCase):
     def test_a_picture_is_cropped_to_what_the_page_shows(self):
         def take(_, out, want, _found):
@@ -94,9 +118,14 @@ class CaptionsTest(unittest.TestCase):
 
 
 class MainTest(unittest.TestCase):
-    def run_main(self, optimizer=('oxipng', '/bin/oxipng'), found='edge', wrong=False):
-        """main() with a stand-in for the image, the browser and the optimizer, which makes every
-        picture 5 bytes: (status, folder's files)."""
+    def run_main(self, optimizer=('oxipng', '/bin/oxipng'), found='edge', wrong=False,
+                 page=b'the page'):
+        """main() with a stand-in for the image, which answers PAGE, the browser and the
+        optimizer, which makes every picture 5 bytes: (status, folder's files)."""
+        def fetch(command, **_):
+            for _, kept, _ in error_pages.pages():
+                Path(command[command.index('--fetch') + 1], kept).write_bytes(page + kept.encode())
+
         def optimize(path, tool, **_):
             self.assertEqual(tool, optimizer)
             Path(path).write_bytes(b'small')
@@ -112,7 +141,7 @@ class MainTest(unittest.TestCase):
                 mock.patch.object(error_pages.browser, 'find', return_value=found), \
                 mock.patch.object(error_pages.shots, 'build_note', return_value='commit c'), \
                 mock.patch.object(error_pages, 'show', show), \
-                mock.patch.object(error_pages.subprocess, 'run'), \
+                mock.patch.object(error_pages.subprocess, 'run', fetch), \
                 contextlib.redirect_stdout(io.StringIO()), \
                 contextlib.redirect_stderr(io.StringIO()):
             Path(out, 'README.md').write_text(RECORD, encoding='utf-8')
@@ -130,7 +159,8 @@ class MainTest(unittest.TestCase):
         status, files = self.run_main()
         self.assertEqual(status, 0)
         record = files.pop('README.md').decode()
-        self.assertEqual(files, {FAIL: b'small', PLAIN: b'small'})
+        self.assertEqual(files, {FAIL: b'small', PLAIN: b'small',
+                                 'error-page-fail.html': b'the pagefail.html'})
         self.assertIn('`%s` (5 bytes)' % FAIL, record)
         self.assertIn('`%s` (5 bytes)' % PLAIN, record)
         self.assertIn('built at commit c and booted', record)
@@ -139,8 +169,9 @@ class MainTest(unittest.TestCase):
         self.assertEqual(self.run_main(found=None)[0], 77)
 
     def test_a_page_that_fails_leaves_every_file_as_it_was(self):
-        status, files = self.run_main(wrong=True)
-        self.assertEqual((status, files), ('raised', {'README.md': RECORD.encode()}))
+        for wrong in ({'wrong': True}, {'page': b'/home/somebody/'}):
+            status, files = self.run_main(**wrong)
+            self.assertEqual((status, files), ('raised', {'README.md': RECORD.encode()}))
 
 
 if __name__ == '__main__':

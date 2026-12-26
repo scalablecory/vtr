@@ -3,7 +3,7 @@
 - Status: auto-accepted (implemented before the owner could accept it, 2026-12-25)
 - Date: 2026-12-25
 - Phase: 12i
-- Governs: `libraries/net/web/`
+- Governs: `libraries/net/web/`, `examples/website/`
 
 ## Context
 

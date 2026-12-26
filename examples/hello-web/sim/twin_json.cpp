@@ -128,6 +128,29 @@ TEST_CASE("hello-web json twin: an item is JSON, and a posted one is answered 20
   CHECK_EQ(t.get("/items/4").code, 404);
 }
 
+TEST_CASE("hello-web json twin: /items lists the items to a GET, takes one with a POST and "
+          "answers 405 to other methods") {
+  twin t;
+  const reply three = t.get("/items");
+  CHECK_EQ(three.code, 200);
+  CHECK_EQ(three.field("Content-Type"), "application/json");
+  CHECK_EQ(three.body,
+           R"([{"id":0,"name":"boot"},{"id":1,"name":"serve"},{"id":2,"name":"ship"}])");
+  CHECK_EQ(t.post(R"({"name":"rope"})").body, R"({"id":3,"name":"rope"})");
+  CHECK_EQ(t.get("/items").body, R"([{"id":0,"name":"boot"},{"id":1,"name":"serve"},)"
+                                 R"({"id":2,"name":"ship"},{"id":3,"name":"rope"}])");
+  const reply refused = t.send("DELETE /items HTTP/1.1\r\nHost: vtr\r\nConnection: close\r\n\r\n");
+  CHECK_EQ(refused.code, 405);
+  CHECK_EQ(refused.field("Allow"), "GET, POST, HEAD");
+  // The longest list that the store holds: eight items, each name of 32 characters.
+  const std::string longest(32, 'x');
+  for (int i = 4; i < 8; ++i)
+    CHECK_EQ(t.post(R"({"name":")" + longest + R"("})").code, 201);
+  const reply full = t.get("/items");
+  CHECK_EQ(full.code, 200);
+  CHECK(full.body.ends_with(R"({"id":7,"name":")" + longest + R"("}])"));
+}
+
 TEST_CASE("hello-web json twin: a body that is not JSON's media type is 415") {
   twin t;
   CHECK_EQ(t.post(R"({"name":"a"})", "").code, 415);
