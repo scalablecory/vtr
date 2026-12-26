@@ -10,9 +10,11 @@
 // sim_bench.hpp. `tools/check.py list "usb: <words>"` finds a case.
 #include "sim_bench.hpp"
 
+#include <cstdlib>
 #include <vector>
 #include <vtr/coro/when_all.hpp>
 #include <vtr/io/testing/packet_contract.hpp>
+#include <vtr/testing/panics.hpp>
 
 using namespace usb_tests;
 
@@ -279,6 +281,57 @@ TEST_CASE("usb: transfers on one pipe run in order, one at a time") {
     CHECK_EQ(std::to_integer<int>(b.fn.from_host[i][0]), i + 1);
   CHECK_EQ(b.hc.max_running, 1u); // one pipe: never two at once
   CHECK(!out.busy);
+}
+
+// Destroys `waiting` before it runs, while its transfer does, or after `stop` has ended it;
+// whether that panics, and says what was done.
+enum class given_up { unstarted, running, canceled };
+bool panics_given_up(bench& b, task<void> waiting, given_up when, io::cancel_source& stop) {
+  const auto [aborted, text] = vtr::testing::panics_with([&] {
+    if (when != given_up::unstarted) {
+      waiting.handle().resume();
+      b.hc.poll();
+    }
+    if (when == given_up::canceled) {
+      stop.request_cancel();
+      b.hc.poll();
+      if (!waiting.done())
+        std::abort(); // the child's: read as a panic, which is not expected here
+    }
+    waiting = {};
+  });
+  CHECK_EQ(aborted, text.contains("usb: a coroutine was destroyed while its transfer ran"));
+  return aborted;
+}
+
+TEST_CASE("usb: destroying a coroutine panics while its transfer runs, not before or after") {
+  for (const given_up when : {given_up::unstarted, given_up::running, given_up::canceled}) {
+    bench b;
+    b.hc.set_port_reset(true);
+    b.hc.set_port_reset(false);
+    b.fn.configuration = 2;
+    b.fn.alternates[1] = 1;
+    pipe in{0, 2, direction::in, transfer_type::bulk, 64, 0, speed::full};
+    io::cancel_source stop;
+    io::completion<std::size_t> r{};
+    CHECK_EQ(panics_given_up(b, one(b.hc, in, b.pool.try_acquire(), stop.token(), r), when, stop),
+             when == given_up::running);
+  }
+}
+
+TEST_CASE("usb: destroying a coroutine panics while its ECM receive runs, not before or after") {
+  for (const given_up when : {given_up::unstarted, given_up::running, given_up::canceled}) {
+    ecm_fixture f;
+    REQUIRE(f.ok);
+    io::cancel_source stop;
+    io::completion<std::size_t> r{};
+    io::testing::caught thrown;
+    CHECK_EQ(panics_given_up(f.b,
+                             io::testing::receive_caught(f.e, f.b.pool.try_acquire(), &r, &thrown,
+                                                         stop.token()),
+                             when, stop),
+             when == given_up::running);
+  }
 }
 
 TEST_CASE("usb: transfers wait for a free channel and cancel while waiting or running") {

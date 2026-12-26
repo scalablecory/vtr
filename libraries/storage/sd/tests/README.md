@@ -13,6 +13,7 @@ each killed by the test it names, with the filter given.
 - The block contract suite for SDHC and SDSC cards.
 - Every error path: command timeout, response and data CRC, status error bits, busy
   timeout, removal, a controller that never completes, cancellation.
+- A coroutine destroyed before, during and after its request: it panics during it alone.
 - A block that the card cannot correct: it sends nothing, the data times out, and the
   status after it (CARD_ECC_FAILED) makes that an `io_failure`; a write cures the block.
 - Error bits in a CMD13 during and after programming; CMD55 without APP_CMD and a

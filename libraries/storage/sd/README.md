@@ -61,7 +61,9 @@ A read appends exactly the requested bytes to it (a controller that reports anot
 fails the request with `io_failure`); a canceled read gives the lease back as it came,
 the blocks that did arrive trimmed off. Cancellation asks the controller to stop the
 request (it completes with `canceled` once the controller let go of the buffer), then
-the card is brought back to the transfer state with CMD13 and CMD12. Nothing but the
+the card is brought back to the transfer state with CMD13 and CMD12. Destroying the
+coroutine that waits for a request panics while the request runs, since the controller
+still has its address: cancel it, then await it. Nothing but the
 coroutine frames is allocated.
 
 ### Errors

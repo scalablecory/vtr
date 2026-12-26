@@ -1,5 +1,6 @@
 // lan95xx: the driver over usb::testing::sim_host with the LAN95xx function model
 // (sim_lan95xx.hpp), which records every request the device would not accept.
+#include <cstdlib>
 #include <cstring>
 #include <vtr/coro/detached.hpp>
 #include <vtr/exec/executor.hpp>
@@ -7,6 +8,7 @@
 #include <vtr/lan95xx/testing/sim_lan95xx.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 #include <vtr/usb/enumerate.hpp>
 
@@ -818,6 +820,34 @@ TEST_CASE("lan95xx: a receive canceled inside a frame does not leave its rest as
   CHECK_EQ(*next.status, 100u);
   CHECK(next.buffer.bytes()[0] == std::byte{9});
   CHECK_EQ(f.nic.stats().rx_frames, 1u);
+}
+
+TEST_CASE("lan95xx: destroying a coroutine panics while its receive runs, not before or after") {
+  enum class given_up { unstarted, running, canceled };
+  for (const given_up when : {given_up::unstarted, given_up::running, given_up::canceled}) {
+    fixture f;
+    REQUIRE(f.ok);
+    io::cancel_source stop;
+    io::completion<std::size_t> out{};
+    io::testing::caught thrown;
+    const auto [aborted, text] = vtr::testing::panics_with([&] {
+      auto waiting =
+          io::testing::receive_caught(f.nic, f.pool.try_acquire(), &out, &thrown, stop.token());
+      if (when != given_up::unstarted) {
+        waiting.handle().resume();
+        f.hc.poll();
+      }
+      if (when == given_up::canceled) {
+        stop.request_cancel();
+        f.hc.poll();
+        if (!waiting.done())
+          std::abort(); // the child's: read as a panic, which is not expected here
+      }
+      waiting = {};
+    });
+    CHECK_EQ(aborted, when == given_up::running);
+    CHECK_EQ(text.contains("usb: a coroutine was destroyed while its transfer ran"), aborted);
+  }
 }
 
 // --- link ----------------------------------------------------------------------------------

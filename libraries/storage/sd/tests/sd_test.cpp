@@ -12,9 +12,11 @@
 #include <vtr/sd/card.hpp>
 #include <vtr/sd/testing/sim_card.hpp>
 #include <vtr/sim/world.hpp>
+#include <vtr/testing/panics.hpp>
 #include <vtr/testing/testing.hpp>
 
 #include <algorithm>
+#include <cstdlib>
 #include <vector>
 
 using namespace vtr;
@@ -436,6 +438,38 @@ TEST_CASE("sd: a controller that never completes fails the request at command_li
   CHECK_EQ(f.buffers_free(), buf_count);
   f.host.hang = false;
   CHECK(f.read(1).status.has_value());
+}
+
+TEST_CASE("sd: destroying a coroutine panics while its request runs, not before or after") {
+  enum class given_up { unstarted, running, canceled };
+  struct body {
+    static task<void> run(sim_host& host, sd::request& r) { co_await sd::submit(host, r); }
+  };
+  for (const given_up when : {given_up::unstarted, given_up::running, given_up::canceled}) {
+    fixture f;
+    REQUIRE(f.up);
+    f.host.hang = true;
+    io::cancel_source stop;
+    sd::request r;
+    r.cmd = {sd::cmd::send_status, 0, sd::response_type::r1};
+    r.token = stop.token();
+    const auto [aborted, text] = vtr::testing::panics_with([&] {
+      auto waiting = body::run(f.host, r);
+      if (when != given_up::unstarted) {
+        waiting.handle().resume();
+        f.host.poll();
+      }
+      if (when == given_up::canceled) {
+        stop.request_cancel();
+        f.host.poll();
+        if (!waiting.done())
+          std::abort(); // the child's: read as a panic, which is not expected here
+      }
+      waiting = {};
+    });
+    CHECK_EQ(aborted, when == given_up::running);
+    CHECK_EQ(text.contains("sd: a coroutine was destroyed while its request ran"), aborted);
+  }
 }
 
 TEST_CASE("sd: a second request while one runs is refused with no_buffer_space") {

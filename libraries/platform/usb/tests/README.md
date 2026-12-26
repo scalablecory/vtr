@@ -13,7 +13,8 @@ transfers, a controller's queue that passes over a transfer that has to wait and
 failed one's pipe until its completion ran, a failed OUT taken in part or not, root port
 and hub enumeration, the Clear_TT_Buffer request, CDC-ECM (the shared packet contract,
 zero-length packets, over-long and endless frames, halted endpoints, send deadlines, link
-notifications), and recovery.
+notifications), recovery, and a coroutine destroyed before, during and after its transfer
+or ECM receive, which panics during it alone.
 
 The recovery cases run a composition's view (the supervisor, the notification reader, a
 receive loop that stops on `closed`, a link watcher every 250 ms) in virtual time with a

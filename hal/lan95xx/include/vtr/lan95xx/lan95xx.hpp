@@ -289,7 +289,7 @@ public:
     node t_{};
     node c_{}; // the CLEAR_FEATURE(ENDPOINT_HALT) of a stalled receive
     bool cleared_ = false;
-    std::coroutine_handle<> waiter_{};
+    usb::transfer_waiter waiter_; // panics when the coroutine is destroyed before complete()
     io::result<std::size_t> result_{std::size_t{0}};
   };
   receive_awaiter receive(vtr::lease l, io::cancel_token t = {}) noexcept {
