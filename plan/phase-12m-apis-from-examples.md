@@ -381,6 +381,10 @@ Each batch of 12l appends its components' items under its own heading below.
             shrinks by as much. A second receive at a time would be refused, as in the
             other drivers; now it is queued. A frame that the cancel no longer stops is
             best dropped: kept, its buffer could outlive its pool.
+    - [ ] TSM-1 (`plan/reviews/2026-12-26-tls-stream-out-of-memory.md`): `tls-stream` without
+          memory for its sender ends the program or hangs. The patch beside the review waits
+          for the Linux lead's word (`plan/claims.md`); with it, web-server's https case for
+          an empty pool comes in.
     - [ ] `tls-stream`: a read lends the state's receive buffer to the transport, and
           `~stream_state` asserts that no write runs, but not that no read does. It takes
           a state destroyed while a read waits.

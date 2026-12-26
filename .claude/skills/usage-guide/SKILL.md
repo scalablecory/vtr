@@ -108,6 +108,20 @@ the one that a real caller has over the one that shows a feature.
   before it opens anything), tells what it cut or left out, and returns non-zero when it
   failed. Before its guide is written, `tools/usage/careless.py NAME` runs it with no file, a
   directory, an empty file, half a file, a missing one, and the same file under both names.
+  A clean run is not enough: `careless.py -h` says what it does not try.
+- For each first program, from its first draft, answer these seven in the batch's notes, a line
+  each, and use it once for a task of your own, with its output in a pipe:
+
+  | | The question |
+  |---|---|
+  | Lost output | Does it look at the last write and the close (`/dev/full`)? |
+  | Cut input | Which ways of ending has this loop, and does the answer tell them apart? A terminal's line ends at 4095 characters. |
+  | Half a file | What lies there after a failure, and does the second run work? |
+  | Names | Is it the same under `./x`, from another folder, and for each file that the program makes itself? |
+  | Numbers | Is the whole word read (`1,5`, `10x`)? |
+  | Size | Does it read to the end, or to the size? A file in `/proc` says 0. |
+  | Reach | What would the reader's own data do here? |
+- A file with a secret is made with its rights, not given them after.
 - For each `if (!x)` in code that people will copy, list the errors that reach it: a failed
   read is not a missing file, and a pause meant for one failure may serve all. The same for
   each `(void)` and each result dropped: what does it say when something is wrong?
