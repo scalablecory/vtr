@@ -1,0 +1,11 @@
+# Whose the demo song on the page of Contour is, and what its licence asks to be said. The page's
+# line and the text beside the song on the site are made from this (song.py).
+file = "placeholder.wav"
+rate = 44100
+title = "Placeholder"
+artist = "vtr"
+artist_url = "https://github.com/ScalableCory/vtr"
+url = "https://github.com/ScalableCory/vtr"
+license = "CC0 1.0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+changes = "This is an excerpt, faded in and out, and the page changes its sound."

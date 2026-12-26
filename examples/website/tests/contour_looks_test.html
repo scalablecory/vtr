@@ -24,7 +24,7 @@ await until(() => /slides/.test($("lean").getAttribute("aria-label")) && /Howeve
 
 // The numbers of the text against those that the pictures compute.
 const slides = $("lean").getAttribute("aria-label").match(/from (\d+ Hz) to (\d+ Hz)/).slice(1);
-say("the tops in the first lines", `those of the picture: ${slides.every((hz) => words(doc.querySelector("header p")).includes(hz))}`);
+say("the tops over the pictures", `those of the picture: ${slides.every((hz) => words(doc.querySelector("#travel p")).includes(hz))}`);
 const [soft, loud] = [/Held back: \+([\d.]+) dB while/, /and \u2212([\d.]+) dB where/].map((what) => Number(what.exec($("lift").getAttribute("aria-label"))[1]));
 const hold = all("h2").find((each) => /hold itself/.test(each.textContent)).nextElementSibling;
 say("what hold does, in words", `as in the picture: ${words(hold).includes(`its ${soft} dB`) && words(hold).includes(`${loud} dB below`)}`);
@@ -35,17 +35,21 @@ const choose = (name, bytes) => {
   $("file").files = data.files;
   $("file").dispatchEvent(new page.Event("change", { bubbles: true }));
 };
-// Whatever the page can show: a player, a line for the boost, a saved file, or a refusal.
+// Whatever the page can show: a player, the line of each voice, a saved file, or a refusal.
 const states = {
   "at first": async () => {},
+  "off": async () => { doc.querySelector('[value="original"]').click(); },
   "with a song": async () => {
     choose("A song with a rather long name, as they have.wav", wav({ format: "s16", rate: 44100, channels: 2, frames: 44100 }));
     await until(() => $("player").checkVisibility() && /softer/.test($("level").textContent), "the player");
-    $("plain").click();
+    doc.querySelector('[value="boost"]').click();
     $("save").click();
     await until(() => $("saved").textContent, "a result");
   },
-  "with hold": async () => { $("hold").click(); },
+  "with hold": async () => {
+    doc.querySelector('[value="contour"]').click();
+    $("hold").click();
+  },
   "refused": async () => {
     choose("no.wav", new TextEncoder().encode("GIF89a and more"));
     await until(() => $("refused").checkVisibility(), "a refusal");
@@ -53,7 +57,7 @@ const states = {
 };
 
 const seen = (at) => at.checkVisibility() && !at.closest("[hidden]");
-const line = "#line, #beside, .picture .way, .picture .now, .picture .level";
+const line = "#line, .picture .way, .picture .now, .picture .level";
 const faintDrawing = () => all(`svg.picture text, #chart text, .picture .mark, #summit-dot, ${line}`).filter(seen).filter((each) => {
   const look = page.getComputedStyle(each), text = each.localName === "text";
   return contrast(numbers(look.fill === "none" ? look.stroke : look.fill), under(each.closest("section"))) < (text ? 4.5 : 3);
@@ -106,7 +110,7 @@ for (const each of all("a[href]").map(({ href }) => new URL(href)).filter(({ ori
 }
 say("the way to the others", `here is: ${all("nav [aria-current]").map(words)}, broken: ${broken.join(" ") || "none"}`);
 
-const useful = new Set(["button", "checkbox", "heading", "image", "progressbar", "slider", "status"]);
+const useful = new Set(["button", "checkbox", "group", "heading", "image", "progressbar", "radio", "slider", "status"]);
 lines.push("what a screen reader gets:");
 for (const { role, name, value } of (await tree(page)).filter(({ role }) => useful.has(role)))
   lines.push(`  ${role} "${name}"${role === "slider" ? ` = ${value}` : ""}`);
@@ -121,9 +125,10 @@ for (let i = 0; i < 60; ++i) {
   await drawn();
   const on = doc.activeElement;
   if (!document.hasFocus() || document.activeElement !== frame || on === doc.body) break;
-  const name = on.getAttribute("aria-label") ?? (on.id || words(on));
+  const name = on.getAttribute("aria-label") ?? (on.id || on.value || words(on));
   stops.push(name);
-  if (!ringed(on.id === "file" ? $("choose") : on)) unseen.push(name);
+  // What is drawn for an input that is not seen itself.
+  if (!ringed(on.id === "file" ? $("choose") : on.type === "radio" ? on.closest("label") : on)) unseen.push(name);
 }
 say("the Tab key stops at", stops.join(" | "));
 say("without a ring that is seen", unseen.join(" | "));

@@ -16,7 +16,7 @@ const ask = (file, [strength, bass, treble, hold] = [1, 5, 4, false], more = { s
   worker.onerror = ({ message }) => failed(new Error(message));
   worker.onmessage = ({ data }) => {
     Object.assign(all, data);
-    if (!data.result && !data.refused && !data.failed && (more.save || !("peak" in data))) return;
+    if (!data.result && !data.refused && !data.failed && (more.save || !("boostPeak" in data))) return;
     worker.terminate();
     done(all);
   };
@@ -46,6 +46,10 @@ await part("same as the command", async () => {
     const looked = await ask(new Blob([bytes]), knobs, { save: false });
     const again = await ask(new Blob([bytes]), knobs, { save: true, peak: looked.peak });
     line("  in two steps", `peak ${looked.peak.toFixed(3)}, of the file ${looked.filePeak.toFixed(3)}, nothing saved: ${!looked.result}, then the same: ${await hash(await again.result.arrayBuffer()) === await hash(await result.arrayBuffer())}`);
+    // And with the simple boost, which the command does not have.
+    const boost = await ask(new Blob([bytes]), knobs, { save: true, voice: "boost" });
+    const told = await ask(new Blob([bytes]), knobs, { save: true, voice: "boost", peak: looked.boostPeak });
+    line("  the simple boost", `peak ${looked.boostPeak.toFixed(3)}, turned ${boost.turned}, ${(await hash(await boost.result.arrayBuffer())).slice(0, 16)}, in two steps the same: ${await hash(await told.result.arrayBuffer()) === await hash(await boost.result.arrayBuffer())}`);
   }
 });
 

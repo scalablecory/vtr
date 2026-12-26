@@ -13,11 +13,12 @@ it but for a link back.
 - The libraries can be searched by the words of their names, sentences and first programs.
   A guide's grade has other words there: "polished" is `shippable`, "rough edges" is
   `informed demo`.
-- `contour.html` plays a WAV file of the visitor's through
-  [Contour](../../libraries/media/contour/USAGE.md), switches between the song, Contour
-  and an ordinary boost, and saves the result; the file stays in the browser. Its pictures
-  say what makes Contour more than a boost: all settings of the bass knob at once, for
-  both, and how much a soft and a loud bass is raised.
+- `contour.html` plays a demo song at one press, or a WAV file of the visitor's, through
+  [Contour](../../libraries/media/contour/USAGE.md). A switch goes between the song as it
+  is, a simple boost and Contour while it plays, and what it says can be saved; the file
+  stays in the browser. The pictures say what makes Contour more than a boost: all
+  settings of the bass knob at once, for both, and how much a soft and a loud bass is
+  raised.
 - Light and dark, down to 320 pixels wide, with the keyboard, and with less motion where the
   system asks for it. Without scripts or WebAssembly the words are the same, in the folds of
   "The whole program", and nothing can be chosen or dragged; the studio says that it needs
@@ -63,6 +64,9 @@ the build says what and makes nothing.
 - **Another error page, or other lines in `hello.cpp`:**
   `tools/screenshots/error_pages.py` takes `examples/hello-web/docs/error-page-fail.html`
   anew; nothing checks its age.
+- **Another demo song:** the file, at most 6 MB, goes into `song/`, and what its licence
+  asks to be said into `song/credits.toml`; the page's line and `song/credits.txt` on the
+  site are made of it. Any kind of file that browsers decode will do. `rate` is its own.
 - **A new measurement of the router:** `TIME` and `MACHINE` in `routes.py`.
 
 The page's own sentences are checked by nobody but their readers: read them again when
@@ -83,7 +87,9 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   libraries with their first programs, and the boards.
 - `page/contour.html`, `page/contour.js`, `page/contour.css`: the page of Contour;
   `page/contour_chart.js` is the chart beside the knobs, `page/contour_pictures.js` the
-  two others. The player and the module are [contour-wav](../contour-wav/README.md)'s.
+  two others, `page/contour_song.js` makes a WAV file of the demo song. The player and the
+  module are [contour-wav](../contour-wav/README.md)'s.
+- `song/`: the demo song and `credits.toml`, whose it is; `song.py` reads them.
 - `lines.toml`: what the page says of each line of `app_main`, and where to look for it.
 - `page/routes.js`: the steps of a path that is typed in the routes' section.
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
@@ -94,8 +100,8 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 
 - `website_make_test`: the page from this tree has the whole program, all sizes, the
   license and one disclaimer; the same way between all pages, and the studio's way back;
-  the error page as the image sent it, to the byte; each kind of thing that is missing is
-  refused; the pictures' format.
+  the error page as the image sent it, to the byte; the demo song and its credits, on the
+  page and beside it; each kind of thing that is missing is refused; the pictures' format.
 - `website_lists_make_test`: every guide and every board of this tree is on its page, with
   a link that is good; what each line says; an index or a page of another shape is
   refused.
@@ -116,13 +122,14 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
   filter of the libraries, with a pointer and with keys; each board's squares and
   functions as its line counts them; both pages' contrast, widths and links.
-- `website_contour_test` (the same way): Contour's page with a file, by keys and by
-  dropping: what is heard of three tones with each choice, the two pictures' words, a
-  dragged top, the dot of the song, what is saved, files that are none, a slow computer,
-  and browsers that lack something.
+- `website_contour_test` (the same way): Contour's page with the demo song and with a
+  file, by keys and by dropping: what is heard of three tones with each position of the
+  switch, and what the chart and the button say then, the two pictures' words, a dragged
+  top, the dot of the song, what is saved, a song that does not come, files that are none,
+  a slow computer, and browsers that lack something.
 - `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
-  page before a file, with a song, with the bass held back and with a refusal: the
-  contrast of its texts and pictures in light and dark, that no word is cut off or on
+  page at first, switched off, with a song, with the bass held back and with a refusal:
+  the contrast of its texts and pictures in light and dark, that no word is cut off or on
   another from 320 to 1280 pixels wide, its links, each stop of the Tab key, and what a
   screen reader gets.
 

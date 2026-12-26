@@ -2,19 +2,23 @@
 """Tests of make_site.py. They make the page from this tree, so they fail when a program, a
 recording or a document changed in a way that the page does not follow; the refusals run on
 texts of their own. Mutations: mutations.json."""
+import html
 import importlib.util
+import json
 import re
 import struct
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('make_site', HERE.parent / 'make_site.py')
 make_site = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(make_site)
 Stale = make_site.Stale
+song = make_site.song
 
 
 def png(width, height, color, rows, palette=None):
@@ -146,6 +150,21 @@ class FromTheTree(unittest.TestCase):
                          {'contour': ['media-src blob:']})
         self.assertEqual((self.out / 'contour/worker.js').read_text(), '// it works\n')
 
+    def test_the_demo_song_and_its_credits_on_the_page_and_beside_it(self):
+        known = song.credits()
+        page = (self.out / 'contour.html').read_text(encoding='utf-8')
+        beside = (self.out / 'song/credits.txt').read_text(encoding='utf-8')
+        line = re.search(r'<p class="credit" id="credit">(.*?)</p>', page, re.S)[1]
+        for name in ('title', 'artist', 'license', 'changes'):
+            self.assertIn(html.escape(known[name]), line)
+            self.assertIn(known[name], beside)
+        for name in ('url', 'artist_url', 'license_url'):
+            self.assertIn('href="%s"' % html.escape(known[name]), line)
+            self.assertIn(known[name], beside)
+        self.assertIn('data-song="song/%s" data-rate="%d"' % (known['file'], known['rate']), page)
+        source = make_site.ROOT / song.SONG / known['file']
+        self.assertTrue((self.out / 'song' / known['file']).read_bytes() == source.read_bytes())
+
     def test_the_error_page_is_what_the_image_sent_in_a_frame_without_scripts(self):
         sent = make_site.ROOT / make_site.DOCS / 'error-page-fail.html'
         self.assertTrue((self.out / 'failure.html').read_bytes() == sent.read_bytes())
@@ -176,6 +195,45 @@ class FromTheTree(unittest.TestCase):
             (out / 'old.html').write_text('old')
             make_site.make(out, studio, contour_in(folder), '')
             self.assertFalse((out / 'old.html').exists())
+
+
+class Song(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.at = Path(folder.name) / song.SONG
+        self.at.mkdir(parents=True)
+        self.known = {name: 'https://example.org/' + name if 'url' in name else name
+                      for name in song.KEYS} | {'title': 'Rock & Roll', 'rate': 48000}
+        patched = mock.patch.object(song, 'ROOT', Path(folder.name))
+        patched.start()
+        self.addCleanup(patched.stop)
+
+    def write(self, known, size=1):
+        (self.at / 'credits.toml').write_text(
+            ''.join('%s = %s\n' % (name, json.dumps(value)) for name, value in known.items()))
+        (self.at / 'file').write_bytes(bytes(size))
+
+    def test_the_page_escapes_what_the_text_does_not(self):
+        self.write(self.known, song.MOST)
+        self.assertIn('>Rock &amp; Roll</a> by <a ', song.values()['song'])
+        self.assertTrue(song.text().startswith('Rock & Roll\nby artist, '))
+
+    def test_a_song_without_a_file_or_something_that_its_licence_asks_for(self):
+        with self.assertRaisesRegex(Stale, 'credits.toml is not there'):
+            song.credits()
+        for change, says in (({'file': 'other'}, 'other is not there'),
+                             ({'artist': ' '}, 'says nothing for artist'),
+                             ({'more': 'x'}, 'other names than it needs: more')):
+            self.write(self.known | change)
+            with self.assertRaisesRegex(Stale, says):
+                song.credits()
+        self.write({name: value for name, value in self.known.items() if name != 'license_url'})
+        with self.assertRaisesRegex(Stale, 'other names than it needs: license_url'):
+            song.credits()
+        self.write(self.known, song.MOST + 1)
+        with self.assertRaisesRegex(Stale, 'more than'):
+            song.credits()
 
 
 class Refusals(unittest.TestCase):

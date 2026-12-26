@@ -7,6 +7,7 @@
 //
 // No allocation, nothing thrown.
 #pragma once
+#include <array>
 #include <vtr/audio/effects.hpp>
 #include <vtr/contour/enhancer.hpp>
 #include <vtr/core/panic.hpp>
@@ -33,8 +34,13 @@ public:
   }
   // What it gives a pitch, in decibels.
   [[nodiscard]] double db(double hz) const noexcept { return raw(hz) - middle_; }
-  // The factor that makes the middle as loud as it was, after the two filters.
+  // What makes the middle as loud as it was, after the two filters: decibels, and as a factor.
+  [[nodiscard]] double level_db() const noexcept { return -middle_; }
   [[nodiscard]] double level() const noexcept { return vtr::audio::decibels(-middle_).factor(); }
+  // The two filters for one that runs its own.
+  [[nodiscard]] std::array<vtr::signal_filter::section_coefficients, 2> sections() const noexcept {
+    return {low_, high_};
+  }
   // The same two filters for a chain.
   [[nodiscard]] vtr::audio::filter<> peak() const noexcept {
     return vtr::audio::peak(vtr::audio::hertz(vtr::contour::bass_hz),

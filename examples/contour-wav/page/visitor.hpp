@@ -5,7 +5,10 @@
 //   strength = S, bass_db = B, treble_db = T, hold = on or off, gain_db = turned_db(),
 //   output = bits()
 //
-// The level: Contour adds, and what then passes full scale would be cut off in a file of whole
+// Both take the ordinary boost (ordinary.hpp) in place of Contour, as the player has it; the
+// command has no such thing.
+//
+// The level: a boost adds, and what then passes full scale would be cut off in a file of whole
 // numbers. So `measure` finds the highest sample, and all of the sound is turned down by the
 // fewest tenths of a decibel that make it fit. Nothing is limited, and what fits is not
 // changed. A peak between two samples is not looked for: it costs thirty times as much, and a
@@ -15,7 +18,7 @@
 // and says whether it could. No allocation; the memory is in the object, some 200 KB of it.
 #pragma once
 #include "../app.hpp"
-#include "knobs.hpp"
+#include "live.hpp"
 #include <vtr/audio_process/cascade.hpp>
 #include <vtr/charconv/floating.hpp>
 #include <vtr/charconv/integer.hpp>
@@ -108,8 +111,9 @@ public:
     return true;
   }
 
-  // Goes through the whole file for the highest samples. False as for `open`.
-  bool measure(const knobs& how) noexcept {
+  // Goes through the whole file for the highest samples with Contour, or with the boost, which has
+  // no `hold`. Never `voice::original`. False as for `open`.
+  bool measure(const knobs& how, voice with = voice::contour) noexcept {
     said_.clear();
     double peak = 0;
     settings cfg = asked(how);
@@ -117,7 +121,7 @@ public:
     cfg.clipping = vtr::audio_sample::clipping::hard;
     nowhere none;
     piece source{*this, data_at_, true};
-    if (!go(source, none, cfg, [&peak](std::span<const float> made) noexcept {
+    if (!go(source, none, cfg, how, with, [&peak](std::span<const float> made) noexcept {
           peak = std::max(peak, highest(made));
           return std::expected<void, failure>{};
         }))
@@ -136,15 +140,15 @@ public:
                 -10;
   }
 
-  // Writes the result to `sink` (io.hpp), turned as the last `measure` with the same knobs
+  // Writes the result to `sink` (io.hpp), turned as the last `measure` with the same arguments
   // found. False as for `open`; what was written is then of no use.
   template <class Sink>
-  bool apply(const knobs& how, Sink& sink) noexcept {
+  bool apply(const knobs& how, Sink& sink, voice with = voice::contour) noexcept {
     said_.clear();
     settings cfg = asked(how);
     cfg.gain_db = turned_;
     piece source{*this, data_at_};
-    return go(source, sink, cfg, no_observer{});
+    return go(source, sink, cfg, how, with, no_observer{});
   }
 
   [[nodiscard]] std::string_view said() const noexcept { return said_.text(); }
@@ -214,10 +218,22 @@ private:
   }
 
   template <class Sink, class Observer>
-  bool go(piece& source, Sink& sink, const settings& cfg, Observer observer) noexcept {
-    const auto made = prepare(form(), cfg, sections_);
+  bool go(piece& source, Sink& sink, settings cfg, const knobs& how, voice with,
+          Observer observer) noexcept {
+    VTR_ASSERT(with != voice::original);
+    auto made = prepare(form(), cfg, sections_);
     if (!made)
       return failed(made.error().code);
+    if (with == voice::boost) {
+      const auto shape = curve::of(form().sample_rate, how);
+      VTR_ASSERT(shape); // `prepare` took them
+      const ordinary boost = shape->plain();
+      std::ranges::copy(boost.sections(), sections_.begin());
+      made = boost.sections().size();
+      cfg.strength = 1; // the boost is as strong as Contour is at the knob's strength
+      cfg.dynamics = {};
+      cfg.gain_db += boost.level_db();
+    }
     const workspace work{.states = states_,
                          .scratch = std::span(scratch_).first(form().channels),
                          .samples = samples_,

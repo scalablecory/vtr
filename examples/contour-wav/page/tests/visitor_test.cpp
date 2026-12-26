@@ -81,6 +81,20 @@ TEST_CASE("visitor: what would be cut off is turned down by the fewest tenths, a
   }
 }
 
+TEST_CASE("visitor: the simple boost fits too, and `hold` is not its") {
+  const auto file = song(2, 0.99);
+  wav_app::knobs held = first;
+  held.enhancer.hold = true;
+  wav_app::memory_result plain, with_hold;
+  for (const auto& [how, out] : {std::pair{&first, &plain}, {&held, &with_hold}}) {
+    opened one(file);
+    REQUIRE(one.of->open(file.size()) && one.of->measure(*how, wav_app::voice::boost));
+    CHECK(one.of->turned_db() < 0);
+    REQUIRE(one.of->apply(*how, *out, wav_app::voice::boost)); // it refuses what is too loud
+  }
+  CHECK(plain.bytes == with_hold.bytes);
+}
+
 TEST_CASE("visitor: other knobs on the same file tell what a new visitor tells") {
   const auto file = song(2, 0.7);
   opened both(file), fresh(file);
