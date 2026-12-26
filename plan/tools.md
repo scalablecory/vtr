@@ -2817,9 +2817,10 @@ Done:
   CMake's that its reader does not know, with the condition that it took for empty. The
   reader knows the compiler's id now, the one that was missing. (From the self-review of
   net-windows, 2026-12-26; tools batch 15.)
-- [ ] **N101.** `tools/build_diff.py PRESET --base REV PATTERN` (not there yet): which programs
-  link or compile something in one tree and not in the other. Three programs lost a guard in
-  a change of `cmake/vtr.cmake`, and a list before and after shows it in a line. (The same.)
+- [x] **N101.** `tools/build_diff.py PRESET [PATTERN] --base REV [--to REV]` names the
+  programs that link or compile something in one tree and not in the other, by two
+  configures and no build (78 s for windows-clang). Programs had lost a guard in a change
+  of `cmake/vtr.cmake`: its first line names them. (The same; tools batch 15.)
 - [ ] **N100.** `run_page.py` and `look.py` name each file of a page that never arrived: a
   picture without its style sheet came once in some 50, unexplained. (From the self-review of
   the website's three previews, 2026-12-26.)
