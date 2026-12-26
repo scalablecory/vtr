@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<title>The pages in a browser that runs no scripts</title>
+<style>body { margin: 0 } iframe { border: 0; width: 1280px; height: 900px }</style>
+<iframe id="page" sandbox="allow-same-origin"></iframe>
+<script type="module">
+// The frame's sandbox turns scripts off, and <noscript> on, as a person's setting does.
+import { letters, report, until } from "/_test/page.js";
+
+const lines = [];
+const say = (name, value) => lines.push(`${name}: ${value}`.replace(/: $/, ": none"));
+const frame = document.getElementById("page");
+const words = (each) => each.textContent.trim().replace(/\s+/g, " ");
+
+for (const file of ["", "hello-web.html", "theme-studio/", "contour.html", "libraries.html", "boards.html"]) {
+  const before = frame.contentDocument;
+  frame.src = `/vtr/${file}`;
+  await until(() => frame.contentDocument !== before && frame.contentDocument?.readyState === "complete", file);
+  const page = frame.contentWindow, doc = page.document;
+  await letters(page);
+  const seen = (what) => [...doc.querySelectorAll(what)].filter((each) => each.checkVisibility());
+  lines.push(`/vtr/${file}:`);
+  say("  scripts ran", seen("#pause, #hint, main#studio, #tool, #search").length > 0);
+  say("  it says", seen("noscript").map(words).join(" | "));
+  // Folds and links are the browser's own.
+  say("  what does nothing when it is used", seen("button, input:not([readonly]), select, textarea").map((each) => each.id || words(each)).join(" | "));
+  say("  it asks for what it cannot do", (doc.body.innerText.match(/running vtr|\b(Drag|Choose|Try|Turn it up|Find one)\b.*/g) ?? []).join(" | "));
+  say("  the way to the others", seen('nav[aria-label="Site"] a').length === 8);
+  const wide = [1280, 320].filter((each) => {
+    frame.style.width = `${each}px`;
+    return doc.documentElement.scrollWidth > page.innerWidth;
+  });
+  frame.removeAttribute("style");
+  say("  wider than the window at", wide.join(" "));
+}
+report(true, lines.join("\n") + "\n");
+</script>

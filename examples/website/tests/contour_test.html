@@ -8,7 +8,7 @@
 // contour_page_test say, with the native tests beside them (examples/contour-wav/page/tests); here
 // it is that the page plays, turns and hands them on. The keys are real ones, since a browser plays
 // nothing before a person has touched the page.
-import { report, until } from "/_test/page.js";
+import { letters, report, until } from "/_test/page.js";
 import { connect } from "/_test/tree.js";
 import { wav } from "/_sounds/sounds.js";
 
@@ -17,6 +17,7 @@ const say = (name, value) => lines.push(`${name}: ${value}`);
 const frame = document.getElementById("page");
 await until(() => frame.contentDocument?.getElementById("tool")?.hidden === false, "the page");
 const page = frame.contentWindow, doc = frame.contentDocument, $ = (id) => doc.getElementById(id);
+await letters(page);
 const words = (id) => $(id).textContent.trim().replace(/\s+/g, " "), seen = (id) => $(id).checkVisibility();
 const browser = await connect();
 const press = async (id, key) => {

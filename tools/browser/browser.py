@@ -120,6 +120,8 @@ def command(browser, inside, url, shot, size, screen=None, tools=None, looks=())
     for name, number in (('dark', 0), ('light', 1)):
         if name in looks:
             argv.append('--blink-settings=preferredColorScheme=%d' % number)
+    if 'calm' in looks:
+        argv.append('--force-prefers-reduced-motion')
     if shot and 'bars' not in looks:  # a tested page has them, with the room that they take
         argv.append('--hide-scrollbars')
     if tools:
@@ -135,8 +137,8 @@ def visit(browser, url, timeout, shot=None, size=(1280, 900), screen=None, tools
     """Opens URL and returns True when the page has loaded, or False after TIMEOUT seconds, with
     the browser ended. With SHOT, a path, writes a picture of the page there. SCREEN, a key of
     SCREENS, is what the browser takes its screen for. With TOOLS, a Tools, the visit ends as
-    that says, and there is no picture. LOOKS has any of 'light' or 'dark', what the person
-    asked their system for, and 'bars', scroll bars in a picture."""
+    that says, and there is no picture. LOOKS has any of 'light' or 'dark' and 'calm', less
+    motion, what the person asked their system for, and 'bars', scroll bars in a picture."""
     with run_folder(browser) as folder:
         inside = said_by(['wslpath', '-w', folder]) if browser == 'edge' else folder
         if tools:

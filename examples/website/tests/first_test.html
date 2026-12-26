@@ -26,8 +26,6 @@ const turn = async (knob, value) => {
   await drawn();
 };
 
-say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
-
 // ---- hello-web's preview: the recording plays, stops and goes on
 say("at first", `${picture()}, ${find("#pause").textContent}`);
 await until(() => picture() === "opening.gif", "the recording");
@@ -157,8 +155,8 @@ const arrive = async (address) => {
   await until(() => other.contentDocument?.readyState === "complete" && other.contentWindow.location.pathname.startsWith("/vtr/"), address);
   await letters(other.contentWindow);
 };
-const wideLetters = () => { // those of "?wide", or a system's own, as in lists_test.html
-  const pen = document.createElement("canvas").getContext("2d");
+const wideLetters = () => { // as in lists_test.html
+  const pen = other.contentDocument.createElement("canvas").getContext("2d");
   pen.font = `100px ${other.contentWindow.getComputedStyle(other.contentDocument.body).fontFamily}`;
   return pen.measureText("the quick brown fox").width > 950;
 };

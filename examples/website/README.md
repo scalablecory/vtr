@@ -101,10 +101,23 @@ kb/s, in ADTS frames. Against the faded source, the decoded files are within 0.0
 
 ## Publish it
 
-`.github/workflows/website.yml` builds the site on GitHub, tests it there and publishes
-it. A person starts it: Actions, website, Run workflow, on `main`. It needs one setting,
-once: Settings, Pages, Source: "GitHub Actions". When a run fails, `logs-and-pictures` at
-the foot of its page has the tests' logs and how the pages look there, for five days.
+First try it here:
+
+```sh
+examples/website/check_site.py
+```
+
+It builds the site and runs the tests that it must pass on GitHub, several at a time, each
+page also in the letters that GitHub's machine has. That takes a minute or two, and it
+says whether the site passes.
+
+Then `.github/workflows/website.yml` builds the site on GitHub, runs the same tests there
+and publishes it. A person starts it: Actions, website, Run workflow, on `main`. It needs
+one setting, once: Settings, Pages, Source: "GitHub Actions". When a test fails, the run's
+page says which and what it saw; `logs-and-pictures` at its foot has the whole logs and
+how the pages look there, for five days. The page of Contour, a person's settings and the
+sound have not run on GitHub yet: a failure there is shown and the site is published all
+the same (`UNTRIED` in `check_site.py`, `continue-on-error` in the workflow).
 
 ## Files
 
@@ -129,6 +142,7 @@ the foot of its page has the tests' logs and how the pages look there, for five 
 - `make_site.py`: makes the site; `lists.py` reads the libraries and the boards for it,
   `routes.py` the routes of hello-web, and `tree.py` is what they use to read the tree.
 - `colors.cpp`: the theme; `colors.css` is what it prints.
+- `check_site.py`: the tests before a publication, for a person and for the workflow.
 
 ## Tests
 
@@ -159,24 +173,34 @@ the foot of its page has the tests' logs and how the pages look there, for five 
   every route's path and of others, the error page's frame and folds, the contrast, that a
   chosen line, its words and the whole screen are seen in 108 windows from 360 to 1400
   pixels wide, what is asked for from where, the links.
-- `website_first_test_wide`, `website_hello_test_wide`: the same with the widest letters
-  that a system comes with, a fifth wider than Windows'.
 - `website_keys_test` (the same way): the first page and hello-web's with real keys, that
   each stop of the Tab key is seen, and what the browser tells a screen reader.
-- `website_lists_test` and `website_lists_test_wide` (the same way): the search and the
-  filter of the libraries, with a pointer and with keys; each board's squares and
-  functions as its line counts them; both pages' contrast, widths and links.
+- `website_lists_test` (the same way): the search and the filter of the libraries, with a
+  pointer and with keys; each board's squares and functions as its line counts them; both
+  pages' contrast, widths and links.
 - `website_contour_test` (the same way): Contour's page with both demo songs, each asked
   for when its button is pressed, and with a file, by keys and by dropping: what is heard
   of four tones with each position of the switch and other settings of the knobs, and what
   the chart, the knobs and the button say then, where the two peaks stand, a dragged peak,
   that only the treble moves the level, what is saved and how loud, a song that does not
   come, files that are none, a slow computer, and browsers that lack something.
-- `website_contour_looks_test` and `website_contour_looks_test_wide` (the same way): that
-  page at first, switched off, with a song, at yellow, with both knobs at their ends and
-  with a refusal: the numbers of its text against those of its pictures, the contrast of
-  its texts and pictures in light and dark, that no word is cut off or on another from 320
-  to 1280 pixels wide, its links, each stop of the Tab key, and what a screen reader gets.
+- `website_contour_looks_test` (the same way): that page at first, switched off, with a
+  song, at yellow, with both knobs at their ends and with a refusal: the numbers of its
+  text against those of its pictures, the contrast of its texts and pictures in light and
+  dark, that no word is cut off or on another from 320 to 1280 pixels wide, its links,
+  each stop of the Tab key, and what a screen reader gets.
+- `website_bare_test` (the same way): all six pages in a browser that runs no script: what
+  each says of that, that nothing is offered which then does nothing, the way between
+  them, and that they fit a window 1280 and one 320 pixels wide.
+- `website_calm_test` (the same way), for a person whose system asks for less motion: the
+  recordings stand and are not fetched until Play is pressed, a chosen line's screen is
+  there at once, and nothing moves by a style sheet.
+- Each page test but that one has a second, with `_runner` after its name: the same with
+  the letters of GitHub's runner ([letters.js](../../tools/browser/letters.js)), some of
+  them a fifth wider than Windows'.
+- `website_check_test`: the list in `check_site.py` has every test of a page, the workflow
+  runs its steps, none of which waits for another, and what a failed run says is short,
+  in the form that GitHub shows and without the machine's paths.
 
 Not tested: another browser than Chromium's, and a real screen reader. Mutations are in
 `tests/mutations.json`.

@@ -27,15 +27,15 @@ function(vtr_wasm_module)
 endfunction()
 
 # vtr_browser_test(NAME name PAGE dir/page.html MODULES target... [FILES file...]
-#   [EXPECT file] [SCREEN srgb|p3] [WIDE]): opens the page in a headless browser and passes when
+#   [EXPECT file] [SCREEN srgb|p3] [RUNNER]): opens the page in a headless browser and passes when
 # it reports success (tools/browser/run_page.py), and with EXPECT when what it reports is the
-# file's text. SCREEN is what the browser takes its screen for. WIDE makes a second test,
-# <name>_wide, of the same page and text at the address ?wide: the page asks `letters` of
-# tools/browser/page.js for wide letters. At the page's address are the files of its directory,
-# each module as /<target>.wasm, each of FILES by its name, and /module.js. Skipped where there
-# is no browser.
+# file's text. SCREEN is what the browser takes its screen for. RUNNER makes a second test,
+# <name>_runner, of the same page and text at the address ?runner: `letters` of
+# tools/browser/page.js gives the page the letters of GitHub's runner. At the page's address are the
+# files of its directory, each module as /<target>.wasm, each of FILES by its name, and /module.js.
+# Skipped where there is no browser.
 function(vtr_browser_test)
-  cmake_parse_arguments(A "WIDE" "NAME;PAGE;EXPECT;SCREEN" "MODULES;FILES" ${ARGN})
+  cmake_parse_arguments(A "RUNNER" "NAME;PAGE;EXPECT;SCREEN" "MODULES;FILES" ${ARGN})
   if(NOT VTR_BUILD_TESTS)
     return()
   endif()
@@ -57,14 +57,14 @@ function(vtr_browser_test)
     list(APPEND options --screen ${A_SCREEN})
   endif()
   set(queries "none")
-  if(A_WIDE)
-    list(APPEND queries "?wide")
+  if(A_RUNNER)
+    list(APPEND queries "?runner")
   endif()
   foreach(query IN LISTS queries)
     set(name ${A_NAME})
     set(address ${page})
-    if(query STREQUAL "?wide")
-      string(APPEND name _wide)
+    if(query STREQUAL "?runner")
+      string(APPEND name _runner)
       string(APPEND address ${query})
     endif()
     add_test(NAME ${name} COMMAND ${Python3_EXECUTABLE} ${VTR_ROOT}/tools/browser/run_page.py

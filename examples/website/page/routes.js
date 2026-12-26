@@ -108,5 +108,6 @@ for (const path of [input.value, ...twice, `${before}42${after}`]) {
 }
 input.parentElement.after(examples);
 input.readOnly = false;
+input.labels[0].textContent = "Try a path"; // without this script the page shows one, and takes none
 input.addEventListener("input", show);
 show();

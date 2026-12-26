@@ -1,7 +1,8 @@
 // What a test page imports, as "/_test/page.js", to report to run_page.py.
+import { dress } from "./letters.js";
 
-const wanted = new URLSearchParams(location.search).get("case");
-let ran = 0;
+const asked = new URLSearchParams(location.search), wanted = asked.get("case"), runner = asked.has("runner");
+let ran = 0, dressed = false;
 
 // Runs `run`, a part of the test that needs no other part before it. run_page.py's --case asks
 // for some of them by a piece of `name`; without it all run.
@@ -15,6 +16,7 @@ export async function part(name, run) {
 export function report(passed, text) {
   if (passed && wanted !== null && ran === 0)
     [passed, text] = [false, `no part of this page is named "${wanted}"`];
+  if (passed && runner && !dressed) [passed, text] = [false, "no page had the runner's letters"];
   return fetch("/_test/report",
     { method: "POST", body: JSON.stringify({ passed, text, part: wanted !== null }) });
 }
@@ -28,22 +30,13 @@ export async function until(is_so, what, most = 20000) {
   }
 }
 
-// Gives the window `page` the widest letters that a system comes with, when the test's address
-// ends in "?wide": Verdana, or on Linux DejaVu Sans. The page names its fonts in the properties
-// below, and measures on "resize" what depends on them. A machine without such letters fails.
+// Gives the window `page` the letters of GitHub's runner (letters.js), when the test's address has
+// "runner" among its parameters. Such a test calls this for each page that it opens, and fails when
+// it never does.
 export async function letters(page) {
-  if (location.search !== "?wide") return;
-  const plain = '"DejaVu Sans", Verdana', code = '"DejaVu Sans Mono", "Courier New"';
-  const pen = document.createElement("canvas").getContext("2d");
-  const widthIn = (font) => ((pen.font = `100px ${font}`), pen.measureText("the quick brown fox").width);
-  if (widthIn(plain) < 1.1 * widthIn('Arial, "Liberation Sans"') || widthIn(code) < 19 * 60) {
-    throw new Error("this machine has no wide letters");
-  }
-  const sheet = new page.CSSStyleSheet();
-  sheet.replaceSync(`:root { --letters: ${plain}; --plain: ${plain}; --sign: ${plain}; --code: ${code} }`);
-  page.document.adoptedStyleSheets = [...page.document.adoptedStyleSheets, sheet];
-  page.dispatchEvent(new page.Event("resize"));
-  await new Promise((done) => page.requestAnimationFrame(() => page.requestAnimationFrame(done)));
+  if (!runner) return;
+  await dress(page);
+  dressed = true;
 }
 
 addEventListener("error", (event) => {

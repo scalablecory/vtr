@@ -18,7 +18,6 @@ const drawn = () => new Promise((done) => page.requestAnimationFrame(() => page.
 const picture = () => find("#screen").getAttribute("src");
 const holes = () => (find("#dim path").getAttribute("d") ?? "").split("M").length - 2;
 
-say("the letters are those of the address", page.getComputedStyle(doc.body).fontFamily.includes("DejaVu") === (location.search === "?wide"));
 // ---- the program and its screen
 const options = all("button.option");
 const option = (starts) => options.find((each) => each.textContent.startsWith(starts));
@@ -128,6 +127,7 @@ await drawn();
 const inside = document.createElement("iframe");
 inside.src = "/vtr/failure.html";
 await new Promise((done) => { inside.onload = done; document.body.append(inside); });
+await letters(inside.contentWindow);
 const fold = inside.contentDocument.querySelector("details"), before = fold.open;
 fold.firstElementChild.click();
 say("the error page", `refused: ${refused.join(" ")}, scripts: ${thrown.sandbox.contains("allow-scripts")}, limited at 1280 and 390: ${heights}, "${inside.contentDocument.querySelector("h1").textContent}", a fold opens: ${!before && fold.open}, asks for: ${inside.contentWindow.performance.getEntriesByType("resource").length}`);

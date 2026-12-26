@@ -1,4 +1,3 @@
-the letters are those of the address: true
 at first: screen.png, Pause
 then: opening.gif, as large as the still one: 1280x800
 paused: screen.png, Play

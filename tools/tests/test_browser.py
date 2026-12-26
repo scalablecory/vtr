@@ -118,6 +118,28 @@ class ServerTest(Tree):
     def test_what_a_page_asks_for_in_vain_is_named_but_for_the_browsers_own_icon(self):
         self.assertEqual(self.seen(['/none.wasm', '/favicon.ico'])[1], ['/none.wasm'])
 
+    def test_the_letters_of_this_system_are_served_and_missed(self):
+        self.file('fonts/DejaVuSans.ttf', 'letters')
+        with mock.patch.object(run_page, 'FONTS', self.dir + '/fonts'):
+            got, missing = self.seen(['/_test/letters/DejaVuSans.ttf', '/_test/letters/none.ttf',
+                                      '/_test/letters.js'])
+        self.assertEqual([status for status, _, _ in got], [200, 404, 200])
+        self.assertEqual(got[0][2], 'letters')
+        self.assertIn('export async function dress', got[2][2])
+        self.assertEqual(missing, ['/_test/letters/none.ttf'])
+
+    def test_a_browser_that_ends_with_a_connection_open_is_no_trace(self):
+        site, said = run_page.Site([], 'a.html', 5), io.StringIO()
+        self.addCleanup(site.server_close)
+        with contextlib.redirect_stderr(said):
+            for error in (ConnectionResetError(104, 'reset'), ValueError('a fault')):
+                try:
+                    raise error
+                except (ConnectionError, ValueError):
+                    site.handle_error(None, ('127.0.0.1', 1))
+        self.assertNotIn('ConnectionResetError', said.getvalue())
+        self.assertIn('ValueError: a fault', said.getvalue())
+
     def test_the_first_report_counts(self):
         def visit(site):
             get(site + '/_test/frame')
@@ -272,6 +294,11 @@ class BrowserTest(Tree):
             self.assertEqual([w for w in words if 'Scheme' in w],
                              ['--blink-settings=preferredColorScheme=%d' % n for n in scheme])
 
+    def test_less_motion_is_what_a_person_asked_for(self):
+        for looks in ((), ('calm',)):
+            words = browser.command('edge', 'C:\\t', 'http://x/', None, (10, 20), looks=looks)
+            self.assertEqual('--force-prefers-reduced-motion' in words, bool(looks))
+
     def test_a_screen_is_the_color_profile_of_the_browser(self):
         for screen, profile in ((None, []), ('srgb', ['--force-color-profile=srgb']),
                                 ('p3', ['--force-color-profile=display-p3-d65'])):
@@ -389,8 +416,9 @@ class BrowserTest(Tree):
 
 class MainTest(Tree):
     def main(self, found, report, *options):
-        def visit(_browser, url, _seconds, _shot, _size, screen, tools):
+        def visit(_browser, url, _seconds, _shot, _size, screen, tools, looks):
             self.screen = screen
+            self.looks = looks
             self.tools = tools
             self.frame = get(url)[2]
             post(url.replace('frame', 'report'), report)
@@ -436,8 +464,10 @@ class MainTest(Tree):
 
     def test_the_browser_is_told_the_screen(self):
         self.main('x', {'passed': True, 'text': ''}, '--screen', 'p3')
-        self.assertEqual(self.screen, 'p3')
+        self.assertEqual((self.screen, self.looks), ('p3', ()))
         self.assertIsNone(self.tools)
+        self.main('x', {'passed': True, 'text': ''}, '--calm')
+        self.assertEqual(self.looks, ('calm',))
 
     def test_the_browser_is_given_the_tools_of_the_page(self):
         self.file('a.html', '/_test/tree.js')

@@ -1,4 +1,3 @@
-the letters are those of the address: true
 lines to choose: 15
 at first: Pause, answer: ""
 a line: screen.png, dimmed: true, rows left bright: 3, says HTTP/3: true, its size: true
