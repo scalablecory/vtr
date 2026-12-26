@@ -133,7 +133,7 @@ template <class D>
 }
 
 template <class D>
-task<result<void>> flush(D& dev) {
+[[gnu::noinline]] task<result<void>> flush(D& dev) {
   if (auto r = co_await dev.flush(); !r)
     co_return std::unexpected(error::io);
   co_return result<void>{};
