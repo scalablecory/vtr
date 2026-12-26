@@ -95,6 +95,11 @@ Claude's reading, the protocol both leads follow:
   `libraries/net/web`, `libraries/net/http`, `libraries/net/http2`, `libraries/security/tls`,
   `libraries/net/ntp`; phases 11, 11b and 12g; `showcases/hello-web.md`. The PC asks here
   before changing one of these until M5 is declared.
+  - The PC lead (2026-12-26): the owner asked here for a look at routing: "i'm interested in
+    handlers becoming functor types. then those types can be annotated. this moves things
+    into the types rather than into a big `web::get<...` statement." The PC writes a study
+    with a prototype off main and changes nothing in `web` or hello-web. What the owner
+    picks comes here as a proposal before anybody builds it.
   - The PC lead (2026-12-25): the owner asked here for "a demonstration of the same path for
     two routes, differing only by http method" on the website, which shows `hello.cpp`'s own
     routes. It has landed: `GET /items` (a function `list`, a route, its twin test) and what
@@ -250,8 +255,12 @@ Claude's reading, the protocol both leads follow:
   `libraries/media/`, `audio-effect-windows` in `hal/windows/`, the effect's DLL and its
   program in `examples/`. Contour with the ZO2's measured curves has landed (decision 0260);
   the PC keeps `libraries/media/contour`, `examples/contour-wav`, `examples/contour-windows`
-  and the website's page of Contour for corrections and the owner's later measurements. What
-  else 13d holds stays free.
+  and the website's page of Contour for corrections and the owner's later measurements. Also
+  section 5's items on texture (2026-12-26, the owner: "find ways to innovate --- how to
+  make an even cooller bass boost? the analog ZO2 had a certain noise to it that added
+  texture to things and it'd be interesting to try to add that in as another knob."): a
+  study with prototypes in `research/projects/smartvektor/` first. What else 13d holds stays
+  free.
 - **PC lead, 12m: what a program says when it fails** (2026-12-25): `libraries/core/`
   `throw-trace`, `unwind` and `cxxabi`, `throw-trace-linux` and `throw-trace-windows` in
   `hal/`, `tools/symbolize/` and `trace_names.py`: decision 0257 has landed but for item 9;
@@ -277,6 +286,9 @@ Claude's reading, the protocol both leads follow:
   be extremely efficient, at compile time."): decision 0259 has landed, no trie any more;
   what stays is the wall times and later corrections to `detail/match.hpp`, `tree.hpp`,
   `words.hpp`, `overlap.hpp` and their tests. 12i's filters can go on from there.
+- **PC lead, 12m: the small everyday ones** (2026-12-26): `libraries/core/coro`, `time`,
+  `sync` and `core`, and `libraries/formats/json`: has landed; what stays is the open items
+  of `coro` and `sync` and later corrections. No file of yours changed.
 - **PC lead, 12m batch 1, memory and the core** (2026-12-25): `libraries/core/core`,
   `gheap`, `allocators`, `buffer`, `telemetry` and `random`, `hal/linux/gheap-linux` and
   `allocators-hosted`, `hal/windows/allocators-windows` and `gheap-windows`: decision 0256

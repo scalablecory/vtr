@@ -19,6 +19,8 @@ With a heap (`vtr/json/json.hpp`):
 - `json::to_text(value)`, on one line or indented.
 - `json::members()` describes a struct by its members' own names; `or_default` and
   `at_most` say what is special about one.
+- `json::names("debug", level::debug, ...)` in a function beside an enumeration: it is
+  read and written by its names, and a mistake says which there are.
 - `json::most_memory<T>(bytes)`: the most memory that a stranger's text can take, known
   while compiling.
 
@@ -47,19 +49,21 @@ Without one (`vtr/json/bind.hpp`, `vtr/json/reader.hpp`, `vtr/json/writer.hpp`):
   `json::read<T>(text, store)` (every refusal a value with the bad member's JSON Pointer)
   and written with `json::write`; `json::bounded` for arrays and text of a peer-chosen
   length, `std::span<const T>` for a list whose elements go to the store.
+- `json::room<T, N>`: a store of the size that no text of N bytes fills.
 
 API: `vtr/json/json.hpp` (everything), which is `vtr/json/read.hpp` (`read(text)`,
 `read_at`, `each`, `mistake`, `explain`), `vtr/json/text.hpp` (`to_text`, `indented`,
-`string_sink`), `vtr/json/place.hpp` (`place_of`), `vtr/json/memory.hpp` (`most_memory`),
-`vtr/json/members.hpp` (`members`), and what lies below them: `vtr/json/fields.hpp`
-(`fields`, `or_default`, `at_most`, `refuse_unknown`, `described`, `type_t`),
-`vtr/json/bind.hpp` (`read(text, store)`, `read_next`, `read_result`, `read_failure`,
-`write`, `readable`, `writable`, `owning`, `depth`), `vtr/json/bounded.hpp` (`bounded`),
-`vtr/json/reader.hpp` (`basic_reader`, `reader`, `reader_options`, `token`,
-`path_element`), `vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`,
-`sink`, `buffer_sink`), `vtr/json/number.hpp` (`to_integer`, `to_double`, `to_float`),
-`vtr/json/string.hpp` (`unescape`, `raw_equals`), `vtr/json/pointer.hpp`
-(`format_pointer`), `vtr/json/error.hpp` (`error`, `describe`).
+`string_sink`), `vtr/json/place.hpp` (`place_of`), `vtr/json/memory.hpp` (`most_memory`,
+`room`), `vtr/json/members.hpp` (`members`), `vtr/json/names.hpp` (`names`, `named`), and
+what lies below them: `vtr/json/fields.hpp` (`fields`, `or_default`, `at_most`,
+`refuse_unknown`, `described`, `type_t`), `vtr/json/bind.hpp` (`read(text, store)`,
+`read_next`, `read_result`, `read_failure`, `named_read_failure`, `write`, `readable`,
+`writable`, `owning`, `depth`), `vtr/json/bounded.hpp` (`bounded`), `vtr/json/reader.hpp`
+(`basic_reader`, `reader`, `reader_options`, `token`, `path_element`),
+`vtr/json/writer.hpp` (`basic_writer`, `writer`, `writer_options`, `sink`, `buffer_sink`),
+`vtr/json/number.hpp` (`to_integer`, `to_double`, `to_float`), `vtr/json/string.hpp`
+(`unescape`, `raw_equals`), `vtr/json/pointer.hpp` (`format_pointer`),
+`vtr/json/error.hpp` (`error`, `describe`, `describe_without_names`).
 
 ```cpp
 struct settings {
@@ -74,6 +78,7 @@ if (!wanted) // the line, the column, and the line itself
 ```
 
 Examples: `examples/json_first.cpp` (a program's settings, read and written),
+`examples/json_names.cpp` (an enumeration by its names),
 `examples/json_backup.cpp` (nested lists, and a mistake shown at its place),
 `examples/json_forecast.cpp` (one value, and a list of any length, out of a large text),
 `examples/json_board.cpp` (without a heap), `examples/json_write.cpp` (into an array, a
@@ -99,9 +104,11 @@ elements in `store`. Such a list is counted in the text first, by its commas, so
 takes its memory once. Containers are recognized by their shape (`assign`, `emplace_back`,
 `try_emplace`), so the header includes none of the standard library's. A refusal is a
 `read_failure`: its `error` (the reader's, or `wrong_type`, `missing_member`,
-`duplicate_member`, `unknown_member`, `too_long`), its offset, and
+`duplicate_member`, `unknown_member`, `too_long`, `unknown_name`), its offset, and
 `format_pointer(r.path())` in the store (with a missing member's name appended; a text
-that breaks where an object's or array's `,` or close is due names that container).
+that breaks where an object's or array's `,` or close is due names that container). A type
+with an enumeration in it has a `named_read_failure`, with the names there are; for every
+other type the failure and the code are what they are without enumerations.
 `json::write(writer, value)` writes the same description back. `vtr::web-json` maps these
 to HTTP (decision 0108 items 1 to 7).
 
@@ -112,8 +119,9 @@ to HTTP (decision 0108 items 1 to 7).
 - `include/vtr/json/detail/read_impl.hpp`: their bodies.
 - `include/vtr/json/text.hpp`: `to_text`, `indented` and `string_sink`.
 - `include/vtr/json/place.hpp`: `place_of`, an offset's line and column.
-- `include/vtr/json/memory.hpp`: `most_memory`.
+- `include/vtr/json/memory.hpp`: `most_memory`, and `room`, a store of that size.
 - `include/vtr/json/members.hpp`: `members`, a struct described by its members' own names.
+- `include/vtr/json/names.hpp`: `names`, an enumeration's, and the concept `named`.
 - `include/vtr/json/detail/tie_members.hpp`: a struct's members as a tuple, up to 32.
 - `include/vtr/json/detail/shapes.hpp`: what counts as a text, a list and a map.
 - `include/vtr/json/reader.hpp`: `basic_reader`, its options, `token` and `path_element`.
@@ -132,7 +140,7 @@ to HTTP (decision 0108 items 1 to 7).
   `at_most`, `refuse_unknown`, `type_t`.
 - `include/vtr/json/bounded.hpp`: `bounded`.
 - `include/vtr/json/bind.hpp`: `read(text, store)`, `read_next`, `write`, `read_failure`,
-  the `readable`, `writable` and `owning` concepts, `depth`.
+  `named_read_failure`, the `readable`, `writable` and `owning` concepts, `depth`.
 - `include/vtr/json/detail/bind_read.hpp`: `read`'s walk (`binder`).
 - `include/vtr/json/detail/bind_write.hpp`: `write`'s walk.
 - `src/pointer.cpp`: `format_pointer`.
@@ -204,7 +212,9 @@ conversion boundary.
 - `members`: at most 32 members.
 - `explain` shows at most 72 characters of the line, and of the pointer.
 - Memory for a struct with lists: at most `json::most_memory<T>(bytes)`, for any text. How
-  much that is depends on the struct ("Known hazards").
+  much that is depends on the struct ("Known hazards"). A `json::room<T, N>` is that much,
+  the longest pointer that T's own names can make (32 bytes of a refused one), and where
+  T's lists have elements of more than one alignment, what these can lose between them.
 - Numbers: `charconv`'s limits (its README's "Limits and frames").
 - Stack: the reader and writer under 100 bytes besides themselves; a double read or
   written takes `charconv`'s stack (under 0.5 KiB, and up to 1.3 KiB to read some texts of
@@ -251,9 +261,10 @@ conversion boundary.
 - Duplicate member names are not detected by the reader; `read` refuses them for a
   described type (decision 0109 item 8).
 - Described member types other than `fields.hpp`'s list: a compile error, which names the
-  struct and the type. Among them are enumerations, `char`, `std::unordered_map` (a
-  stranger can choose names that collide; take a `std::map`), `std::variant`,
-  `std::deque`, and a list whose elements are optional (so a `null` in a list is refused).
+  struct and the type. Among them are an enumeration without `json::names`, `char`,
+  `std::unordered_map` (a stranger can choose names that collide; take a `std::map`),
+  `std::variant`, `std::deque`, and a list whose elements are optional (so a `null` in a
+  list is refused).
 - A document tree: a struct says what the text holds, `basic_reader` takes any other text.
 - A pointer's URI fragment form (RFC 6901 6).
 - A build without exceptions (`-fno-exceptions`).
@@ -269,11 +280,14 @@ Test by test: [tests/README.md](tests/README.md).
   `json_fields_refused_*` for what does not compile, each with its message.
 - `read`, `read_at`, `each`, `explain`, `to_text`, `find` and `more`:
   `json_one_call_test`.
+- Enumerations by their names: `json_names_test`.
 - Memory against `most_memory`, and a heap that is full at each point: `json_memory_test`.
+  A `room` against the dearest texts and random ones: `json_room_test`.
 - Random text: `json_read_fuzz`, `json_bind_fuzz` (their oracles: `json_fuzz_check_test`),
   and `web_json_fuzz` in `web-json`.
-- The guide's programs: `json_first_runs`, `json_backup_runs`, `json_forecast_runs` (a
-  text cut off inside a number), `json_board_runs` and `json_write_runs`.
+- The guide's programs: `json_first_runs`, `json_names_runs`, `json_backup_runs`,
+  `json_forecast_runs` (a text cut off inside a number), `json_board_runs` and
+  `json_write_runs`.
 - Mutations: `tests/mutations.json`.
 
 ## Benchmarks

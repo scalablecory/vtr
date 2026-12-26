@@ -1,21 +1,23 @@
-// The dashboard's operations (12g j4): the display's view (canvas::zoned_sink, decision 0244)
-// from /log's lines, by its rules: a lane per category, each operation a bar from its start
-// to its end over the last 4 s, a live one whole with a bright head, an ended one faint, 3
-// sub-rows and "+N"; below, the Web, Network and Time zones, a row per operation or event, a
-// live one kept, a check or a cross at its end. Uses log.js's feed and the page's $.
+// The display's view (canvas::zoned_sink, decision 0244) of /log's lines: a lane per
+// category, a bar per operation over 4 s (live: a bright head, on a sub-row no bar holds at
+// its start; ended: faint), 3 sub-rows, "+N"; the Web, Network and Time zones, a row each.
+// Bars keep their place when the times go from uptime to UTC. Uses log.js's feed and $.
 const WL=['http','tls','dns','dhcp','mdns','net','ntp'],WZ=[0,0,1,1,1,1,2];
-const ops={},bars=WL.map(()=>[]),zr=[[],[],[]];let tl=0,ta=0,dirty=1;
+const ops={},bars=WL.map(()=>[]),zr=[[],[],[]];let tl=0,ta=0,dirty=1,tu;
 function wfAt(s){s=s.replace('~','');if(s[0]=='+')return+s.slice(1);
 const p=s.split(':');return p[0]*3600+p[1]*60+ +p[2]}
 function wfNow(){return tl+performance.now()/1e3-ta}
-function wfRow(lane){for(let r=0;r<3;r++)
-if(!bars[lane].some(b=>b.row==r&&b.e==null))return r;return 3}
+function wfRow(l,t){for(let r=0;r<3;r++)
+if(!bars[l].some(b=>b.row==r&&(b.e??1e9)>t-.06))return r;return 3}
 function wfLine(raw){const m=/^(\S+) ([A-Z]) (\S+) +(?:([>~<x]) #(\d+) (?:\(([^)]*)\) )?)?(.*?)(?: \(in #\d+\))?$/
 .exec(raw.replace(/\x1b\[\d+m/g,''));if(!m)return;const lane=WL.indexOf(m[3]);if(lane<0)return;
-const at=wfAt(m[1]);if(at>=tl){tl=at;ta=performance.now()/1e3}
+const at=wfAt(m[1]),u=m[1][0]=='+';if(tl&&u!=tu){const d=at-wfNow();
+for(const L of bars)for(const b of L){b.s+=d;if(b.e!=null)b.e+=d}
+for(const r of zr)for(const o of r)if(o.s)o.s+=d;tl=0}tu=u;
+if(at>=tl){tl=at;ta=performance.now()/1e3}
 const[,,,c,k,id,took,msg]=m,z=zr[WZ[lane]];dirty=1;
 if(!k){bars[lane].push({s:at,e:at,tick:1});z.push({st:'ev',c,label:msg,w:''})}
-else if(k=='>'){const b={s:at,e:null,row:wfRow(lane)};bars[lane].push(b);
+else if(k=='>'){const b={s:at,e:null,row:wfRow(lane,at)};bars[lane].push(b);
 z.push(ops[id]={st:'live',c,label:msg,w:'…',s:at,b})}
 else{const o=ops[id];if(!o)return;
 o.w=msg.startsWith(o.label)?msg.slice(o.label.length).trim():msg;if(k=='~')return;

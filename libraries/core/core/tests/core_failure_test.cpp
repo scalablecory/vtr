@@ -47,12 +47,34 @@ constexpr vtr::errc to_errc(error) noexcept { return vtr::errc::exists; }
 } // namespace other
 
 namespace png {
-// A library that lists its codes with their texts; `loose` is a value it forgot to list.
-enum class error : std::uint8_t { not_png = 1, cut_short, loose };
-constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
-  return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}}};
+// A library that lists its codes with their texts.
+enum class error : std::uint8_t { not_png = 1, cut_short };
+constexpr auto errors_of(error) noexcept {
+  return vtr::list_errors<error>(
+      "png", {{error::not_png, "not a PNG file"}, {error::cut_short, "the file is cut short"}});
 }
 } // namespace png
+
+// Which values have a name, wherever the enum stands and whatever its type is.
+namespace {
+enum class plain : std::uint8_t { a1 = 1, _under = 2, größe = 3, x = ',', last = 255 };
+struct outer {
+  enum class inner : signed char { minus = -3, zero = 0, e2 = 'e' };
+};
+enum class wide : std::uint16_t { two = 2, same = 2, beyond = 300 };
+template <class E>
+consteval int named(std::initializer_list<int> values) {
+  int all = 0, expected = 0;
+  for (const bool one : vtr::core_detail::named_values_of<E>.named)
+    all += one;
+  for (const int value : values)
+    expected += vtr::core_detail::named_values_of<E>.named[value & 255];
+  return all == expected ? all : -1;
+}
+static_assert(named<plain>({1, 2, 3, ',', 255}) == 5);
+static_assert(named<outer::inner>({-3, 0, 'e'}) == 3);
+static_assert(named<wide>({2}) == 1); // 300 is not looked at
+} // namespace
 
 namespace shelf {
 // One that lists them and has an errc of its own for each.
@@ -244,8 +266,8 @@ TEST_CASE("failure: a listed code that has an errc of its own is thrown with tha
   CHECK(taken.code == vtr::errc::exists); // and not malformed_data's usual one
 }
 
-TEST_CASE("failure: a code that its library forgot to list is an unknown error") {
-  const seen s = observe([] { vtr::raise<vtr::malformed_data>(png::error::loose); });
+TEST_CASE("failure: a value that is none of its library's codes is an unknown error") {
+  const seen s = observe([] { vtr::raise<vtr::malformed_data>(static_cast<png::error>(3)); });
   CHECK_EQ(s.detail, 3);
   CHECK(std::strcmp(s.what, "unknown error") == 0);
 }

@@ -4,6 +4,10 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## Unreleased
 
+- `list_errors<error>("png", {{error::not_png, "not a PNG file"}, ...})` makes the
+  `error_list` without a count, and a code of the enum that it leaves out does not compile
+  where one is thrown; the message names it. `intrusive_list::insert(at, element)` puts
+  one before another, and `back()` is the last.
 - Fixed (decision 0256): a copy of an element that is in a list or a queue is in none, and
   assigning to an element leaves its links alone. Before, erasing the copy cut the list.
   An `intrusive_queue` is no longer copied, which gave two over the same elements, and it

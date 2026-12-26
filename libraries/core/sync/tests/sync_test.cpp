@@ -739,6 +739,57 @@ TEST_CASE("sync: channels carry move-only values") {
   CHECK_EQ(**w, 6);
 }
 
+namespace {
+using letters = sync::channel<std::unique_ptr<int>, 1>;
+manual sends_own(letters& ch, std::unique_ptr<int>& letter, io::cancel_token t,
+                 io::result<void>* out) {
+  *out = co_await ch.send(letter, t);
+}
+} // namespace
+TEST_CASE("sync: a value that could not be sent is still the caller's") {
+  env e;
+  letters ch(e.ex);
+  auto first = std::make_unique<int>(1), second = std::make_unique<int>(2);
+  io::result<void> r = pending;
+  auto sent_at_once = sends_own(ch, first, {}, &r);
+  CHECK(r.has_value());
+  CHECK(!first); // sent, so it is gone
+
+  io::cancel_source off;
+  io::result<void> canceled = pending, closed = pending, late = pending;
+  auto a = sends_own(ch, second, off.token(), &canceled);
+  CHECK(second); // it waits for room, and stays where it is
+  off.request_cancel();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK((!canceled && canceled.error() == io::error::canceled));
+  REQUIRE(second);
+  auto b = sends_own(ch, second, {}, &closed);
+  ch.close();
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK((!closed && closed.error() == io::error::closed));
+  auto c = sends_own(ch, second, {}, &late);
+  CHECK((!late && late.error() == io::error::closed));
+  REQUIRE(second);
+  CHECK_EQ(*second, 2);
+}
+
+TEST_CASE("sync: a value that waited for room is moved from its place once there is some") {
+  env e;
+  letters ch(e.ex);
+  auto first = std::make_unique<int>(1), second = std::make_unique<int>(2);
+  io::result<void> r = pending, later = pending;
+  auto a = sends_own(ch, first, {}, &r);
+  auto b = sends_own(ch, second, {}, &later);
+  REQUIRE(second);
+  CHECK(ch.try_receive().has_value());
+  CHECK(!second);
+  CHECK_EQ(e.ex.run_ready(8), 1u);
+  CHECK(later.has_value());
+  const auto got = ch.try_receive();
+  REQUIRE(got.has_value());
+  CHECK_EQ(**got, 2);
+}
+
 // What was granted and then canceled is not lost: the wait succeeds.
 
 TEST_CASE("sync: a semaphore unit granted and then canceled is the waiter's") {

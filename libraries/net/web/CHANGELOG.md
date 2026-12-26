@@ -4,6 +4,11 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Fixed: in a table with a body route, a handler's `web::cause` was 0, the router's pull
+  running after the host's source had been reset. The router now takes the cause the
+  source holds at its call and binds it in both of the pull's dispatches.
+- Usage guide unchanged: a handler takes a `web::cause` as before; it now gets it in a
+  table with a body route too.
 - `vtr/web/testing/table_steps.hpp`, for tests: `steps_of_routes<Routes>()` gives for each
   route what the router reads of a path before it is that route's.
 - Usage guide unchanged: the header is for tests of the router and pictures of it.

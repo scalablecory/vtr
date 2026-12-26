@@ -7,7 +7,7 @@ include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 # links no JSON code (web never depends on json). <vtr/web/time_json.hpp>: web's NTP clock
 # and its status as described types (decision 0108 amendment A2).
 vtr_library(NAME web-json KIND portable DEPS web json
-  SOURCES src/json.cpp src/checked.cpp src/time_json.cpp)
+  SOURCES src/json.cpp src/named.cpp src/checked.cpp src/time_json.cpp)
 vtr_test(NAME web_json_test SOURCES tests/web_json_test.cpp DEPS web-json)
 vtr_test(NAME web_json_containers_test SOURCES tests/web_json_containers_test.cpp DEPS web-json)
 vtr_test(NAME web_json_time_test SOURCES tests/web_json_time_test.cpp DEPS web-json)

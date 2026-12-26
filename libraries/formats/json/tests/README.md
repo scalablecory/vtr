@@ -34,10 +34,19 @@ The summary is in the component's [README](../README.md#verification).
   with nothing lost. The first case checks the counting itself: what Microsoft's
   `std::allocator` adds to a piece of 4096 bytes or more is not in it, nor a refusal's
   pointer.
-- `json_fields_refused_*` (15): a description with a name that is not plain ASCII, a name
-  twice, or a member under two names, a struct that `members` cannot take apart, and a
-  type that `read(text)` refuses: each fails with the message that says what to do. One
-  with no members compiles.
+- `json_names_test` (9 cases): an enumeration read and written by its names, in a struct,
+  a list, a map and an optional, in a class, without a heap; an unknown name refused with
+  the names there are, by `read`, `read_at`, `each` and `explain`; names with escapes; a
+  value without a name; the memory and the failure's type of types with and without one.
+- `json_room_test` (9 cases): the dearest texts of a room's length, 20,000 random ones,
+  whole, cut off and broken, lists of several alignments; the place of a refusal's
+  pointer, and of a refused name of 32 bytes and of 33; a longer text; `clear`; pieces
+  that do not fit.
+- `json_fields_refused_*` (19): a description with a name that is not plain ASCII, a name
+  twice, or a member under two names, a struct that `members` cannot take apart, a type
+  that `read(text)` refuses, an enumeration without names, and names that are given twice
+  or for two enumerations: each fails with the message that says what to do. One with no
+  members compiles.
 - `json_read_fuzz`: strings decoded, numbers against strtod and strtoll, `skip()` against
   a full read, the text rewritten and read back the same.
 - `json_bind_fuzz`: a text read into a struct that owns and into one that borrows, by

@@ -116,6 +116,25 @@ task<void> gets(raw_peer& p, std::vector<std::string> paths, io::cancel_token st
   }
 }
 
+// Each of `streams` told once: `early` of them before the last END_STREAM was handed on
+// (a flush early), each of the others once its own was.
+void check_told_once_each(const told_log& log, const std::vector<std::uint64_t>& ends,
+                          std::size_t streams, std::size_t early) {
+  std::vector<bool> told(streams, false);
+  std::size_t before = 0;
+  for (std::size_t i = 0; i < streams; ++i) {
+    const std::uint32_t id = log.written_streams[i];
+    REQUIRE(id % 2 == 1 && id / 2 < streams);
+    CHECK(!told[id / 2]);
+    told[id / 2] = true;
+    if (log.written_at[i] < ends[streams - 1])
+      ++before;
+    else
+      CHECK(log.written_at[i] >= ends[id / 2]);
+  }
+  CHECK_EQ(before, early);
+}
+
 } // namespace
 
 TEST_CASE("h2 told: each call is told its stream first, and each stream is told written after "
@@ -142,4 +161,58 @@ TEST_CASE("h2 told: each call is told its stream first, and each stream is told 
   CHECK(log.written_at[1] >= ends[1]);
   // /'s end went in the first flush, /big's several flushes later: told at its own.
   CHECK(log.written_at[0] < ends[1]);
+}
+
+TEST_CASE("h2 told: twenty streams ended before one flush are each told after it, none early") {
+  fixture_t<told, 8192> f;
+  told_log log;
+  f.h.log = &log;
+  auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
+  f.ex.spawn(http2::serve_connection(counted_stream{std::move(server), &log.written}, f.ex,
+                                     f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats,
+                                     f.stop.token()));
+  raw_peer p(client, http2::role::client);
+  constexpr std::size_t streams = 20;
+  const std::vector<std::string> paths(streams, "/");
+  std::vector<std::uint64_t> ends;
+  REQUIRE(f.run(gets(p, paths, f.stop.token(), &ends), seconds(30)));
+  // Each stream is answered (the fixture's six response buffers serve the first six; the
+  // others are answered 503 at once) and ends before the flush.
+  CHECK_EQ(f.sstats.refused_no_slot, 0u);
+  CHECK_EQ(f.sstats.requests, streams);
+  REQUIRE(log.written_streams.size() == streams);
+  REQUIRE(ends.size() == streams);
+  // More streams were held for one flush than the eight a fixed table would keep: every
+  // response went in the first flush, so each of them waited for it.
+  CHECK(ends[streams - 1] <= log.written_at[0]);
+  // Told in the order their slots ended (the 503s first), each once, after its END_STREAM.
+  check_told_once_each(log, ends, streams, 0);
+}
+
+TEST_CASE("h2 told: when the memory refuses a larger table, a stream past the held is told at "
+          "once and those held after the flush, each once") {
+  fixture_t<told, 8192> f;
+  told_log log;
+  f.h.log = &log;
+  // The connection's memory, refusing the table's growth past its first eight ids alone.
+  alloc::arena_memory memory;
+  memory.take = [](void* /*ctx*/, std::size_t bytes, std::size_t align) noexcept -> void* {
+    return bytes == 16 * sizeof(std::uint32_t) ? nullptr
+                                               : alloc::default_take(nullptr, bytes, align);
+  };
+  auto [client, server] = sim::legacy::make_stream_pair(f.b, f.stream_cfg);
+  f.ex.spawn(http2::serve_connection(counted_stream{std::move(server), &log.written}, f.ex,
+                                     f.conn_pool, f.resp_pool, f.h, f.scfg, f.sstats,
+                                     f.stop.token(), memory));
+  raw_peer p(client, http2::role::client);
+  constexpr std::size_t streams = 20;
+  const std::vector<std::string> paths(streams, "/");
+  std::vector<std::uint64_t> ends;
+  REQUIRE(f.run(gets(p, paths, f.stop.token(), &ends), seconds(30)));
+  CHECK_EQ(f.sstats.requests, streams);
+  REQUIRE(log.written_streams.size() == streams);
+  REQUIRE(ends.size() == streams);
+  // Twelve found no room (the table refused to grow past eight) and were told before the
+  // flush; the eight held, after it.
+  check_told_once_each(log, ends, streams, streams - 8);
 }

@@ -35,6 +35,7 @@
 #include <vtr/log/console.hpp>
 #include <vtr/log/drain.hpp>
 #include <vtr/log/paced.hpp>
+#include <vtr/log/queued.hpp>
 #include <vtr/platform/platform.hpp>
 #include <vtr/text_grid/grid.hpp>
 #include <vtr/text_grid/log_sink.hpp>
@@ -62,6 +63,39 @@ struct display_of {
   using screen_type = no_screen;
 };
 
+// Records the console's queue holds (log::queued_sink): how far the 115,200-baud console may
+// fall behind the other sinks before it drops lines and says how many. About a second of
+// the console's lines.
+inline constexpr std::size_t console_records = 64;
+
+// The console's queue: console_records records from the page heap, taken with the part and
+// given back with it; none when the heap has no room (the console then prints only the
+// notices of what it dropped).
+class console_queue {
+public:
+  console_queue() noexcept
+      : slots_(static_cast<log::record*>(alloc::pages::allocate(bytes, alignof(log::record)))) {
+    if (slots_ != nullptr)
+      for (std::size_t i = 0; i < console_records; ++i)
+        ::new (static_cast<void*>(slots_ + i)) log::record;
+  }
+  console_queue(const console_queue&) = delete;
+  console_queue& operator=(const console_queue&) = delete;
+  // The records are trivially destructible: only their pages go back.
+  ~console_queue() {
+    if (slots_ != nullptr)
+      alloc::pages::deallocate(slots_, bytes, alignof(log::record));
+  }
+  [[nodiscard]] std::span<log::record> slots() const noexcept {
+    return slots_ != nullptr ? std::span<log::record>(slots_, console_records)
+                             : std::span<log::record>();
+  }
+
+private:
+  static constexpr std::size_t bytes = console_records * sizeof(log::record);
+  log::record* slots_;
+};
+
 // The event-log part of the set over `Context` (<vtr/web_host/uefi_services.hpp>). With
 // web::ntp the clock may give the firmware RTC's time first (host_ntp.hpp), so the sinks
 // and the events mark it (`rtc`); without, they are the plain ones and pay nothing for it.
@@ -76,13 +110,17 @@ class option_part<event_log_at<Min, Slots>, Context> {
   using zoned_of = display_of<zoned, text_sink_type>;
 
 public:
-  // The serial console, paced: the drain suspends while the UART's FIFO is full
+  // The serial console, paced: its send suspends while the UART's FIFO is full
   // (<vtr/log/paced.hpp>), so a line never holds the only core for its transmit time. With
   // web::live_log it formats through a log::text_target, as the feed's sink does, so the
   // image holds one console formatter, not two.
-  using console_type = std::conditional_t<
+  using paced_type = std::conditional_t<
       live, log::paced_console<platform::serial_console, exec::executor, rtc, log::text_target>,
       log::paced_console<platform::serial_console, exec::executor, rtc>>;
+  // The console behind its own queue (<vtr/log/queued.hpp>, sent by its task beside the
+  // drain): the drain frees the logger's ring as fast as the display and the feed take
+  // records, and only the console falls behind, dropping and counting its own lines.
+  using console_type = log::queued_sink<paced_type>;
   using grid_sink_type = typename zoned_of::sink_type; // the display's sink
   using display_type = web_host::display_out<grid_sink_type>;
   using feed_sinks = web_host::feed_sinks<live, rtc, console_type, display_type>;
@@ -93,10 +131,12 @@ public:
   explicit option_part(const Context& context) noexcept(!live)
       : running_(&context.running), feed_(context.running.ex, live_records(context)),
         events_(detail::stack_clock(),
-                feed_sinks::make(feed_, time::instant{},
-                                 console_type(platform::serial_console{}, context.running.ex,
-                                              {.colors = true, .uptime_origin = time::instant{}}),
-                                 display_type{open_screen(context)})) {
+                feed_sinks::make(
+                    feed_, time::instant{},
+                    console_type(paced_type(platform::serial_console{}, context.running.ex,
+                                            {.colors = true, .uptime_origin = time::instant{}}),
+                                 console_queue_.slots()),
+                    display_type{open_screen(context)})) {
     if constexpr (rtc)
       holdover_ = time::seconds(context.template option<ntp>().holdover_s);
     events_.start_levels(context.template option<event_log_at<Min, Slots>>());
@@ -107,8 +147,10 @@ public:
   option_part(const option_part&) = delete;
   option_part& operator=(const option_part&) = delete;
 
-  // The drain until `stop`; with a display, its paint task beside it.
+  // The drain until `stop`; the console's task beside it, and with a display its paint
+  // task.
   vtr::task<void> run(io::cancel_token stop) {
+    running_->ex.spawn(events_.logger().sinks().template get<0>().run(running_->ex, stop));
     if constexpr (zoned) {
       if (screen_.opened())
         running_->ex.spawn(screen_.paint(running_->ex, *this, stop));
@@ -243,7 +285,8 @@ private:
   [[no_unique_address]] typename zoned_of::screen_type screen_;
   // With web::live_log: the feed, before the sinks that write it.
   [[no_unique_address]] typename feed_sinks::feed_type feed_;
-  events_type events_; // after the sink, which it writes to
+  console_queue console_queue_; // the console's queue, before the sinks that hold it
+  events_type events_;          // after the sink, which it writes to
   // The lease exchange's operation while one is open (log::op_parts; id 0: none): set by
   // dhcp_changed, ended by address_changed or dhcp_changed.
   log::op_parts lease_{};

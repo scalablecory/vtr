@@ -1,6 +1,6 @@
-// The body of an RFC 9457 problem, for the two answers that have one: src/json.cpp's 400 and
-// src/checked.cpp's 422. Each has a source file of its own, so that a program whose types
-// have no check() links the 400 alone, with none of the 422's text.
+// The body of an RFC 9457 problem, for the three answers that have one: src/json.cpp's 400,
+// src/named.cpp's for a type with an enumeration, and src/checked.cpp's 422. Each has a source
+// file of its own, so that a program links the answers of its types, and no other's text.
 #pragma once
 
 #include <cstddef>
@@ -10,6 +10,9 @@
 namespace vtr::web::json_detail {
 
 [[nodiscard]] inline std::string_view detail_of(const vtr::json::read_failure& why) noexcept {
+  return vtr::json::describe_without_names(why.code); // the other overload has the names
+}
+[[nodiscard]] inline std::string_view detail_of(const vtr::json::named_read_failure& why) noexcept {
   return vtr::json::describe(why.code);
 }
 [[nodiscard]] inline std::string_view detail_of(const problem& why) noexcept { return why.detail; }
@@ -36,6 +39,12 @@ template <int Status, class Why, std::size_t N>
   if (has_pointer(why)) {
     out.key("pointer");
     out.value(why.pointer);
+  }
+  if constexpr (requires { why.names; }) {
+    if (!why.names.empty()) {
+      out.key("names");
+      out.value(why.names);
+    }
   }
   out.end_object();
   if (out.complete()) {

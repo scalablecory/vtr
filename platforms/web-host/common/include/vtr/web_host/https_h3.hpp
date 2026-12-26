@@ -176,14 +176,24 @@ public:
       // A response the client stops taking, as HTTP/1.1's write_timeout bounds a send it
       // does not take (and HTTP/2's window_timeout a closed window).
       cfg.stall_timeout = http.write_timeout;
-      http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
-                                                    memory, cfg, stats_, driver_stats_);
       endpoint_ = &ep;
       if constexpr (reports_events<Reports>) {
         h3_handshakes watch(*reports.events, ep.slots(), memory);
-        co_await server.serve(ep, stop, watch);
+        if constexpr (requires(Handler& h) { h.told_stream(nullptr, 0u); }) {
+          // The logged handler, told each call's connection (h3_told).
+          h3_told<Handler, decltype(watch)> told(handler, watch);
+          http3::server<Socket, Timers, decltype(told)> server(
+              socket, timers, datagrams, responses, told, memory, cfg, stats_, driver_stats_);
+          co_await server.serve(ep, stop, watch);
+        } else {
+          http3::server<Socket, Timers, Handler> server(
+              socket, timers, datagrams, responses, handler, memory, cfg, stats_, driver_stats_);
+          co_await server.serve(ep, stop, watch);
+        }
       } else {
         (void)reports;
+        http3::server<Socket, Timers, Handler> server(socket, timers, datagrams, responses, handler,
+                                                      memory, cfg, stats_, driver_stats_);
         co_await server.serve(ep, stop);
       }
       endpoint_stats_ = ep.statistics();

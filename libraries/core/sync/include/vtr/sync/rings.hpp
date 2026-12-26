@@ -5,6 +5,8 @@
 //   mpsc_ring<T, N>  any number of producer cores, one consumer core
 //   wake_flag        the consumer says it is about to sleep; a producer that sees it rings
 //                    the consumer's doorbell (no lost wakeup, no doorbell per message)
+//   bell<Signal>     the flag with the doorbell, for a consumer that is a thread:
+//                    `while (ring.wait(bell)) ring.drain(f);`
 //
 // Bounded: try_push fails when full and the caller decides (drop, retry later, or
 // backpressure). drain(f, max) hands up to `max` values to `f` in FIFO order (per
@@ -100,6 +102,12 @@ public:
   [[nodiscard]] bool empty() const noexcept {
     return head_.load(std::memory_order_relaxed) == tail_.load(std::memory_order_acquire);
   }
+  // Consumer side: sleeps on a sync::bell until there is something to drain. False when the
+  // bell is closed and nothing is left.
+  template <class Bell>
+  [[nodiscard]] bool wait(Bell& bell) noexcept {
+    return bell.wait([this]() noexcept { return !empty(); });
+  }
   static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
@@ -188,6 +196,12 @@ public:
   [[nodiscard]] bool empty() const noexcept {
     return cells_[head_ & (N - 1)].seq.load(std::memory_order_acquire) != head_ + 1;
   }
+  // The consumer: sleeps on a sync::bell until there is something to drain. False when the
+  // bell is closed and nothing is left.
+  template <class Bell>
+  [[nodiscard]] bool wait(Bell& bell) noexcept {
+    return bell.wait([this]() noexcept { return !empty(); });
+  }
   static constexpr std::size_t capacity() noexcept { return N; }
 
 private:
@@ -241,6 +255,11 @@ public:
     A::fence();
   }
   void awake() noexcept { sleeping_.store(0, std::memory_order_relaxed); }
+  // In place of awake() for a consumer that did not sleep after all: false when a producer
+  // has seen the flag already, so that its doorbell has rung or is about to.
+  [[nodiscard]] bool call_off() noexcept {
+    return sleeping_.exchange(0, std::memory_order_relaxed) != 0;
+  }
   [[nodiscard]] bool should_ring() noexcept {
     A::fence();
     return sleeping_.load(std::memory_order_relaxed) != 0 &&
@@ -249,6 +268,67 @@ public:
 
 private:
   typename A::template atomic<std::uint32_t> sleeping_{0};
+};
+
+// What a bell sleeps on: std::binary_semaphore on a system with threads. Built from 0; as
+// many acquire() return as release() were called, and never is more than one release open.
+template <class S>
+concept signal = std::is_constructible_v<S, int> && requires(S& s) {
+  s.acquire();
+  s.release();
+};
+
+// Wakes one consumer that sleeps while its ring is empty, and tells it when no more comes.
+//
+//   sync::bell<std::binary_semaphore> bell;
+//   producer:  if (!ring.try_push(v)) ++left_out;
+//              bell.ring();               // after each push, or after several
+//              ...
+//              bell.close();              // after the last ring of the last producer
+//   consumer:  while (ring.wait(bell))
+//                ring.drain(f);
+//
+// ring() is a fence and a load while the consumer is awake: only one that sleeps costs a
+// release(). A bell that is closed stays so. It outlives the producers' last call, so its
+// owner joins them before it goes.
+template <signal Signal, class A = std_atomics>
+class bell {
+public:
+  // Any producer, after what the consumer is to find.
+  void ring() noexcept {
+    if (flag_.should_ring())
+      signal_.release();
+  }
+  // Once, when no producer will push any more.
+  void close() noexcept {
+    closed_.store(true, std::memory_order_release);
+    ring();
+  }
+  // The consumer: sleeps until `ready()` is true, which looks whether there is something to
+  // do. False when the bell is closed and there is nothing. A ring's wait() calls it; call it
+  // for a consumer of several rings.
+  template <class Ready>
+    requires std::is_nothrow_invocable_r_v<bool, Ready&>
+  [[nodiscard]] bool wait(Ready ready) noexcept {
+    while (!ready()) {
+      flag_.prepare_sleep();
+      // Looked at before the ring: what was pushed before close() is then found.
+      const bool closed = closed_.load(std::memory_order_acquire);
+      const bool found = ready();
+      if (found || closed) {
+        if (!flag_.call_off())
+          signal_.acquire(); // so that it does not end the next sleep
+        return found;
+      }
+      signal_.acquire();
+    }
+    return true;
+  }
+
+private:
+  wake_flag<A> flag_;
+  typename A::template atomic<bool> closed_{false};
+  Signal signal_{0};
 };
 
 } // namespace vtr::sync

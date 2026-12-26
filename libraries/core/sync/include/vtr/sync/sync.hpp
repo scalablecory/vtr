@@ -410,40 +410,53 @@ public:
   }
 
   // Result: success (the value is in the channel or with a receiver), error::closed or
-  // error::canceled (the value was not sent).
-  struct send_awaiter {
-    send_waiter w;
-    channel* c;
-    T value;
-    io::cancel_token t;
+  // error::canceled (the value was not sent). `Held` is a T that the awaiter holds, or a T&:
+  // the caller's own, which it moves from only when it is sent.
+  template <class Held>
+  struct [[nodiscard]] basic_send_awaiter {
+    send_waiter entry; // in the channel's list while it waits
+    channel* into;
+    Held value;
+    io::cancel_token stop;
     io::result<void> result; // here, so that the await gives a reference (dropped_result)
-    send_awaiter(channel* ch, T v, io::cancel_token tok) noexcept
-        : c(ch), value(std::move(v)), t(tok) {}
-    send_awaiter(const send_awaiter&) = delete;
-    ~send_awaiter() { wait_list::abandon(w); }
+    basic_send_awaiter(channel* ch, Held&& what, io::cancel_token until) noexcept
+        : into(ch), value(static_cast<Held&&>(what)), stop(until) {}
+    basic_send_awaiter(const basic_send_awaiter&) = delete;
+    ~basic_send_awaiter() { wait_list::abandon(entry); }
     bool await_ready() noexcept {
-      if (c->closed_)
+      if (into->closed_)
         return true;
-      if (c->count_ < N) { // no sender waits while there is room
-        c->deliver(std::move(value));
-        w.sent = true;
+      if (into->count_ < N) { // no sender waits while there is room
+        into->deliver(std::move(value));
+        entry.sent = true;
         return true;
       }
       return false;
     }
-    bool await_suspend(std::coroutine_handle<> h) noexcept {
-      w.value = &value;
-      return c->senders_.enqueue(w, h, t);
+    bool await_suspend(std::coroutine_handle<> task) noexcept {
+      entry.value = __builtin_addressof(value);
+      return into->senders_.enqueue(entry, task, stop);
     }
     [[gnu::warn_unused_result]] io::result<void>&& await_resume() noexcept {
-      if (!w.sent)
-        result = std::unexpected(w.canceled ? io::error::canceled : io::error::closed);
+      if (!entry.sent)
+        result = std::unexpected(entry.canceled ? io::error::canceled : io::error::closed);
       return std::move(result);
     }
   };
+  using send_awaiter = basic_send_awaiter<T>;
+  using lvalue_send_awaiter = basic_send_awaiter<T&>;
+  // Moves from `value` only when it is sent, as try_send does: with any other answer it is
+  // still the caller's. It must stay where it is until the await ends. To keep it in any
+  // case, send a copy: `send(T(value))`.
   // GCC and Clang warn when the answer is not looked at. Where it does not matter, write
   // `std::ignore = co_await c.send(v);`: a cast to void does not silence GCC.
-  send_awaiter send(T v, io::cancel_token t = {}) noexcept { return {this, std::move(v), t}; }
+  lvalue_send_awaiter send(T& value, io::cancel_token stop = {}) noexcept {
+    return {this, value, stop};
+  }
+  // A value of the call's own, which goes with it when it is not sent.
+  send_awaiter send(T&& value, io::cancel_token stop = {}) noexcept {
+    return {this, std::move(value), stop};
+  }
 
   struct receive_awaiter {
     receive_waiter w;

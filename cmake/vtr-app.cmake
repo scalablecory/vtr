@@ -24,7 +24,9 @@
 # EVENT_LOG, for SOURCES that include <vtr/web/log.hpp> (decision 0108 item 25):
 # each build gets the event log's components (log and sync, the live log's feed; log-linux on
 # Linux; text-grid on UEFI),
-# which only an application passing web::event_log links code of. DISPLAY, for one that
+# which only an application passing web::event_log links code of; the image is compiled with
+# VTR_WEB_HOST_EVENT_LOG, which gives its web::fetcher the event log's hook (an image without
+# EVENT_LOG has the hookless one: uefi_routes.hpp). DISPLAY, for one that
 # passes it: the UEFI image links the display's entry (vtr::platform-display, which finds
 # the firmware's framebuffer before boot services end); an image without it shows the log
 # on the serial console alone. LINK_LOCAL, for SOURCES that include <vtr/web/link_local.hpp>
@@ -104,6 +106,11 @@ function(vtr_app)
       list(APPEND uefi_deps text-grid)
     endif()
     vtr_app_uefi(NAME ${A_NAME} SOURCES ${A_SOURCES} DEPS ${uefi_deps} ${A_DEPS})
+    if(A_EVENT_LOG AND TARGET ${A_NAME})
+      # The image's web::fetcher carries the event log's hook (uefi_routes.hpp); without
+      # EVENT_LOG it is the hookless fetcher.
+      target_compile_definitions(${A_NAME} PRIVATE VTR_WEB_HOST_EVENT_LOG)
+    endif()
     if(A_TRACES AND TARGET ${A_NAME})
       target_link_libraries(${A_NAME} PRIVATE vtr::throw-trace-capture)
     endif()

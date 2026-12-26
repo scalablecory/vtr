@@ -54,11 +54,35 @@ using connector6_type =
 
 // What an application's handler names to fetch from another web server (fetch.hpp): without
 // web::ipv6 `fetcher`, over IPv4; with it `fetcher6`, which asks AAAA and A and connects
-// over either family (web_host::fetcher_of_set refuses the other pairings). Both carry the
-// event log's hook (fetch.hpp), whether or not the set has the event log: a handler names
-// the type before the options are seen.
-using fetcher = basic_fetcher<uefi_host::connector_type, exec::executor, fetch_hook>;
-using fetcher6 = basic_fetcher<uefi_host::connector6_type, exec::executor, fetch_hook>;
+// over either family (web_host::fetcher_of_set refuses the other pairings). A handler names
+// the type before the options are seen, so the image chooses it: one built with the event
+// log (vtr_app's EVENT_LOG, which defines VTR_WEB_HOST_EVENT_LOG) carries its hook
+// (fetch.hpp), any other none, no field and no test per get.
+namespace uefi_host {
+#ifdef VTR_WEB_HOST_EVENT_LOG
+using fetcher_hook = fetch_hook;
+#else
+using fetcher_hook = no_fetch_hook;
+#endif
+// What a hookless fetcher and the connectors hold: their references, settings and counters,
+// nothing for a report (web_fetch_test's assertion, over the host's own types). A fetch's
+// lookup gets its parent through the resolver's dns_hook (reports.hpp), not through these.
+using hookless_fetcher = basic_fetcher<connector_type, exec::executor, no_fetch_hook>;
+static_assert(sizeof(hookless_fetcher) <=
+                  3 * sizeof(void*) + sizeof(fetch_config) + sizeof(fetch_stats),
+              "a fetcher without the event log holds no hook");
+static_assert(sizeof(hookless_fetcher) + sizeof(fetch_hook) <=
+              sizeof(basic_fetcher<connector_type, exec::executor, fetch_hook>));
+static_assert(sizeof(connector_type) <=
+                  3 * sizeof(void*) + sizeof(dns::connect_config) + sizeof(dns::connector_stats),
+              "a connector holds its references, settings and counters alone");
+static_assert(sizeof(connector6_type) <= 3 * sizeof(void*) + sizeof(dns::connect_config) +
+                                             sizeof(dns::connector_stats) +
+                                             sizeof(dns::happy_eyeballs_config),
+              "a dual-stack connector holds its racing settings beside those alone");
+} // namespace uefi_host
+using fetcher = basic_fetcher<uefi_host::connector_type, exec::executor, uefi_host::fetcher_hook>;
+using fetcher6 = basic_fetcher<uefi_host::connector6_type, exec::executor, uefi_host::fetcher_hook>;
 
 namespace uefi_host {
 
@@ -142,8 +166,11 @@ private:
         made = &fetcher6_for(running, reports, set.template part<web::ipv6>().view());
       else
         made = &fetcher_for(running, reports);
-      if constexpr (!std::is_void_v<typename Services::events_type>)
+      if constexpr (!std::is_void_v<typename Services::events_type>) {
+        static_assert(std::is_same_v<fetcher_hook, web::fetch_hook>,
+                      "an image with web::event_log is built with vtr_app's EVENT_LOG");
         made->report_to(web_host::fetch_hook_to<web::fetch_hook>(*set.events()));
+      }
       return made;
     }
   }

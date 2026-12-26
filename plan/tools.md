@@ -511,6 +511,11 @@ Done:
   origin/main --skip-proven` chose all 200 http3 entries (13 to 85 min), 54 for a changed
   fixture, and skipped none; a scratch script found the 13 whose lines changed (63 s).
   (11 http3 batch, 2026-12-25.)
+- [ ] **A50.** `mutate.py --estimate --since BASE` run at a batch's start, so the closing
+  selection's cost is known before the work, and a selection by the functions on an
+  oracle's path rather than its included files: web-host headers every twin includes made
+  most of hello-web's spec count as affected (3.7 to 23.6 h). (12g j display,
+  2026-12-26.)
 
 ## B. check.py test, build and list
 
@@ -2460,6 +2465,11 @@ Done:
 - [ ] **J26.** `quic_hq` traces each refusal (its slots' states and the records held):
   `--trace` samples every 20 ms, too coarse for h3spec's 0.2 s run, and a temporary
   `fprintf` found the cause. (12g defects, 2026-12-25.)
+- [ ] **J27.** A keep-console mode for passing QEMU script tests (a passing run's console
+  is not kept, so "0 drops" was read from a log that held none), its ring-drop and
+  sink-drop lines counted apart; and `tools/qemu/bisect.py TEST GOOD BAD` over a
+  registered QEMU test (a bisect of `hello_web_qemu` was run by hand). (12g j display,
+  2026-12-26.)
 
 ## K. README image and screenshots
 
@@ -2784,6 +2794,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N97.** `commit_checks.py` compiles the mutants of new and changed entries: two that
+  did not build were committed. And `no_shell_edits.py` refuses inline Python that writes
+  outside a checkout, or under `build/`, although its message says that it does not. (From
+  the self-reviews of Contour's page and library, 2026-12-26.)
 - [ ] **N96.** `usage.py setup` counts the lines of each example before its first useful one,
   `usage.py openings` prints each guide's first paragraphs with its grade, and `decisions.py
   items NNNN ITEM` prints an item's whole text. (From the self-review of decision 0261,

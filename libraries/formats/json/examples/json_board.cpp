@@ -1,11 +1,9 @@
 // A thermostat without a heap: takes a plan for the day out of a message, and finds the coldest
 // hour of a forecast that is too long to keep.
-#include <cstddef>
 #include <cstdio>
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vtr/arena/arena.hpp>
 #include <vtr/json/bind.hpp>
 #include <vtr/json/members.hpp>
 #include <vtr/json/memory.hpp>
@@ -24,11 +22,9 @@ struct plan {
   std::span<const step> steps;
   static constexpr auto json = json::members(json::at_most(24, &plan::steps));
 };
-static_assert(json::most_memory<plan>(512) <= 1600);
 
 void take(std::string_view message) {
-  std::byte room[1700];
-  vtr::alloc::arena memory(room);
+  json::room<plan, 512> memory; // whatever a message of 512 bytes says
   const auto wanted = json::read<plan>(message, memory);
   if (!wanted) {
     const std::string_view where = wanted.error().pointer;
@@ -56,9 +52,8 @@ std::optional<hour> coldest(json::reader& in) {
   if (!in.find("hours") || in.next() != json::token::begin_array)
     return std::nullopt;
   while (in.more()) {
-    std::byte room[64];
-    vtr::alloc::arena notes(room);
-    const auto next = json::read_next<hour>(in, notes);
+    json::room<hour, 100> memory;
+    const auto next = json::read_next<hour>(in, memory);
     if (!next)
       return std::nullopt;
     if (!found || next->celsius < found->celsius)

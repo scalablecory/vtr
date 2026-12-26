@@ -1,4 +1,20 @@
 [
+ {"file": "libraries/formats/json/include/vtr/json/names.hpp", "from": "      if (list.entries[i].name == list.entries[j].name)", "to": "      if (false)", "test": "json_fields_refused_15", "why": "two values with one name do not compile"},
+ {"file": "libraries/formats/json/include/vtr/json/names.hpp", "from": "      if (list.entries[i].value == list.entries[j].value)", "to": "      if (false)", "test": "json_fields_refused_16", "why": "one value under two names does not compile"},
+ {"file": "libraries/formats/json/include/vtr/json/read.hpp", "from": "    static_assert(named<Member>,", "to": "    static_assert(true || named<Member>,", "test": "json_fields_refused_18", "why": "the compiler's message says that an enumeration needs its names"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "        if (raw_equals(r_.text(), entry.name)) {", "to": "        if (r_.text() == entry.name) {", "test": "json_names_test", "filter": "may be written with escapes", "why": "a name is compared as it decodes"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "      names_ = std::string_view(joined_names<M>.data(), joined_names<M>.size());", "to": "      names_ = std::string_view(joined_names<M>.data(), joined_names<M>.size() - 1);", "test": "json_names_test", "filter": "is refused with the names", "why": "the refusal has all of the names"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp", "from": "    return shortest + 2;", "to": "    return shortest + 3;", "test": "json_names_test", "filter": "takes no more memory", "why": "a name takes its letters and two quotes"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/bind_write.hpp", "from": "    out.refuse(error::unnamed_value);", "to": "    out.null();", "test": "json_names_test", "filter": "is written by its name", "why": "a value without a name is not written as something else"},
+ {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "    fail(why);\n    after_value();", "to": "    after_value();\n    (void)why;", "test": "json_names_test", "filter": "is written by its name", "why": "a refused value is a failure of the writer"},
+ {"file": "libraries/formats/json/include/vtr/json/text.hpp", "from": "  if (why == error::not_finite || why == error::unnamed_value)", "to": "  if (why == error::not_finite)", "test": "json_names_test", "filter": "is written by its name", "why": "a value without a name is the caller's mistake, no lack of memory"},
+ {"file": "libraries/formats/json/include/vtr/json/detail/read_impl.hpp", "from": "    out += why.names;", "to": "    (void)why.names;", "test": "json_names_test", "filter": "is refused with the names", "why": "explain says which names there are"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "  return all.least == all.most ? 0 : multiply(text_bytes / 4 + 1, all.most - 1);", "to": "  return all.least == all.most ? 0 : (text_bytes & 0);", "test": "json_room_test", "filter": "lists of two alignments lose", "why": "lists of several alignments lose bytes between them"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    if (align <= 1) {", "to": "    if (align == 0) {", "test": "json_room_test", "filter": "gets nothing, and no text either", "why": "a text does not put a list out of line"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    if (skipped > end_ - begin_ || bytes > end_ - begin_ - skipped)", "to": "    if (skipped + bytes > end_ - begin_ + 8)", "test": "json_room_test", "filter": "gets nothing, and no text either", "why": "a list is refused when it does not fit"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    return 21 + longest_pointer<", "to": "    return longest_pointer<", "test": "json_room_test", "filter": "has room for the pointer", "why": "the pointer of a refusal has its place, the indices in it too"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "refuses_unknown ? 1 + 2 * unknown_name_bytes : 0;", "to": "refuses_unknown ? unknown_name_bytes : 0;", "test": "json_room_test", "filter": "refused for its name", "why": "a refused member's name has its place"},
+ {"file": "libraries/formats/json/include/vtr/json/memory.hpp", "from": "    begin_ = 0;\n    end_ = size;", "to": "    end_ = size;", "test": "json_room_test", "filter": "clear makes all of it free", "why": "clear frees the lists too"},
  {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "std::convertible_to<T, double> &&\n    (character<T>", "to": "std::integral<T> &&\n    (character<T>", "test": "json_writer_test", "why": "a 128-bit integer is refused with -std=c++23 too, where std::integral does not hold for it"},
  {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 8 || (sizeof(T) > 4 && !std::floating_point<T>));", "to": "character<T>;", "test": "json_gnu_test", "why": "a 128-bit integer is refused, not written through value(double)"},
  {"file": "libraries/formats/json/include/vtr/json/writer.hpp", "from": "(character<T> || sizeof(T) > 8 || (sizeof(T) > 4 && !std::floating_point<T>));", "to": "(character<T> || sizeof(T) > 8);", "test": "json_writer_test", "why": "an enumeration of 64 bits is refused, not rounded to a double"},
@@ -91,11 +107,18 @@
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
-  "from": "      if (first != token::string)",
-  "to": "      if (first != token::string && first != token::number)",
+  "from": "      if (first != token::string)\n        return fail(error::wrong_type);\n      if constexpr (Limit",
+  "to": "      if (first != token::string && first != token::number)\n        return fail(error::wrong_type);\n      if constexpr (Limit",
   "test": "json_fields_test",
   "filter": "a value of the wrong type",
   "why": "a number is no text"
+ },
+ {
+  "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",
+  "from": "      if (first != token::string)\n        return fail(error::wrong_type);\n      for (const",
+  "to": "      if (first != token::string && first != token::number)\n        return fail(error::wrong_type);\n      for (const",
+  "test": "json_names_test",
+  "why": "a number is no name"
  },
  {
   "file": "libraries/formats/json/include/vtr/json/detail/bind_read.hpp",

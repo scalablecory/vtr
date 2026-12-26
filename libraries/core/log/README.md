@@ -49,6 +49,9 @@ name, type and value. [USAGE.md](USAGE.md) shows it in use.
 - The paced console: the console sink's lines on a UART, sent as a sending sink that
   writes what the transmit FIFO takes and suspends while it is full, so a line at a real
   baud rate never holds the drain's core; a stuck UART cuts the line, counted and noted.
+- The queued sink: a sending sink behind a queue of its own, which the drain fills at
+  once, so a slow sink (the paced console) falls behind alone and counts and announces its
+  own drops, while the other sinks and the logger's ring lose nothing to it.
 - Multicore: one SPSC ring per core, merged by the drain by instant, ties by core.
 
 API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
@@ -56,7 +59,8 @@ API: `vtr/log/logger.hpp` (`logger`, `config`, `valid`, `logger_stats`),
 (`record`, `kind`, `level`, `category`, `cat::`), `vtr/log/sink.hpp`
 (`sink`, `writing_sink`, `sending_sink`, `sinks`), `vtr/log/drain.hpp` (`drain`),
 `vtr/log/console.hpp` (`console_sink`), `vtr/log/paced.hpp` (`paced_console`,
-`paced_port`), `vtr/log/recording.hpp` (`recording_sink`),
+`paced_port`), `vtr/log/queued.hpp` (`queued_sink`), `vtr/log/recording.hpp`
+(`recording_sink`),
 `vtr/log/text.hpp` (`write_message`, `format_message`, `text_target`). Two sinks of one
 program that both format through a `text_target` (`console_sink<log::text_target>`,
 `paced_console<..., log::text_target>`) share one copy of the formatter, at an indirect
@@ -109,6 +113,8 @@ Footprint gate: `log_footprint`.
   `write_elapsed`.
 - `include/vtr/log/paced.hpp`: `paced_port`, `paced_console` (a UART's console as a
   sending sink), `stall_drains`, `line_restarts`.
+- `include/vtr/log/queued.hpp`: `queued_sink` (a sending sink behind its own queue, a
+  writing sink to the drain), `queued_drop_site`, `queued_failure_pause`.
 - `include/vtr/log/recording.hpp`: `recording_sink<N>`.
 - `examples/greenhouse.hpp`: what four of the examples share.
 
@@ -121,6 +127,14 @@ producer's until committed, the drain's until consumed; a sending sink's `send` 
 the record until its task completes. The drain is one coroutine frame (plus each sending
 sink's own per send); on `stop` it returns at its next suspension, a waiting send gets
 the same token, and records left in the rings stay there for `drain_some`.
+
+A `queued_sink` copies each record into slots its owner gives (and keeps alive), so the
+ring slot goes back as soon as the writing sinks have it; its task (`run`) is one frame,
+plus the sending sink's own per send. A full queue drops the record for that sink alone,
+counted (`dropped`) and announced through it before the first record queued after the
+gap ("dropped N records: this sink fell behind"), or once the queue is empty. A send that
+throws a `vtr::failure` is counted (`failures`) and paused after
+(`queued_failure_pause`), as the drain does.
 
 The drain sleeps when every ring is empty. A record committed on core 0 wakes it by
 requesting cancellation of the source it sleeps on; that source is registered only for
@@ -185,7 +199,9 @@ the wait, and unregistered however the wait ends.
   that core. A sink whose device takes time (a UART at a real baud rate: a 100-byte line
   is about 9 ms at 115,200) holds it that long per line, and `drain_batch` lines before
   the drain yields: such a device belongs behind a sending sink that suspends while it is
-  busy, as `paced_console` does for a UART.
+  busy, as `paced_console` does for a UART. A sending sink the drain awaits still holds
+  the ring's records while it sends: under a burst the ring fills and every sink loses
+  records. A slow one goes behind a `queued_sink`, which falls behind alone.
 - The paced console's lines and a synchronous write on the same UART (a start-up print, a
   host's print when an address changes, a panic) share it: the port ends the paced line
   with a newline before the write, so the part already sent stays on the console as a
@@ -212,6 +228,9 @@ the wait, and unregistered however the wait ends.
   fuzzed.
 - `log_drain_test` and `log_paced_test`: the task that writes, sinks that wait or fail,
   and the console on a model of a UART.
+- `log_queued_test`: a slow sink awaited by the drain makes the ring drop records for the
+  sink beside it; behind its queue only it drops, and its notice goes where the gap is; a
+  send that throws is counted and paused after.
 - `log_cores_test`: several cores, two real threads among them.
 - `log_gnu_test` and a case of `log_test`: with the compiler's extensions on and off,
   `__int128` is refused.

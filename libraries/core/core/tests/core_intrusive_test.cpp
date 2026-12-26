@@ -189,6 +189,41 @@ TEST_CASE("core: a loop over a list may take out the current element, and destro
   CHECK_EQ(digits(list), 3);
 }
 
+TEST_CASE("core: an element goes in right before another one, at the front and further on") {
+  guests list;
+  guest a{1}, b{2}, c{3}, d{4};
+  list.push_back(d);
+  CHECK(&list.back() == &d);
+  list.insert(d, b); // before the only one
+  list.insert(d, c);
+  list.insert(b, a); // before the first
+  CHECK_EQ(digits(list), 1234);
+  CHECK(&list.front() == &a && &list.back() == &d);
+  list.erase(d);
+  CHECK(&list.back() == &c);
+  list.push_back(d); // the links hold in both directions
+  CHECK_EQ(digits(list), 1234);
+}
+
+TEST_CASE("core: an element does not go in before one of no list, nor before itself") {
+  const auto dies = [](auto&& insert) {
+    return vtr::testing::panics([&] {
+      guests list;
+      guest in{1}, out{2}, another{3};
+      list.push_back(in);
+      insert(list, in, out, another);
+      vtr::testing::exit_child(0);
+    });
+  };
+  CHECK(dies([](guests& l, guest&, guest& out, guest& another) { l.insert(out, another); }));
+  CHECK(dies([](guests& l, guest& in, guest&, guest&) { l.insert(in, in); }));
+  CHECK(dies([](guests& l, guest& in, guest& out, guest&) {
+    l.erase(in);
+    (void)l.back();
+    (void)out;
+  }));
+}
+
 TEST_CASE("core: a loop over a list panics when its body took out the next element") {
   CHECK(vtr::testing::panics([] {
     guests list;

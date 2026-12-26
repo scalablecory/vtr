@@ -63,6 +63,17 @@ public:
     head_.next->prev = h;
     head_.next = h;
   }
+  // Puts `added` right before `at`, an element of this list: the way to keep one in order.
+  static void insert(T& at, T& added) noexcept {
+    Hook* after = &static_cast<Hook&>(at);
+    Hook* h = &static_cast<Hook&>(added);
+    VTR_ASSERT(after->linked());
+    VTR_ASSERT(!h->linked()); // so it is not `at` itself either
+    h->prev = after->prev;
+    h->next = after;
+    after->prev->next = h;
+    after->prev = h;
+  }
   static void erase(T& v) noexcept {
     Hook* h = &static_cast<Hook&>(v);
     VTR_ASSERT(h->linked());
@@ -73,6 +84,10 @@ public:
   T& front() noexcept {
     VTR_ASSERT(!empty());
     return static_cast<T&>(*static_cast<Hook*>(head_.next));
+  }
+  T& back() noexcept {
+    VTR_ASSERT(!empty());
+    return static_cast<T&>(*static_cast<Hook*>(head_.prev));
   }
   T* pop_front() noexcept {
     if (empty())

@@ -20,8 +20,8 @@ The evidence behind the Verification summary in `../README.md`.
   nothing. More of the knob is more at each pitch, in one hill whose top goes down.
 - The treble at seven rates: its top at 1 is as high as the bass at 1 within 0.05 dB, 50
   equal turns raise it by equal steps within 0.01 dB, and its pitch never goes down. More
-  of it is more at each pitch. With it at five places the bass, below 640 Hz, is 0.19 dB
-  from its own curve at most.
+  of it is more at each pitch up to 20 kHz, or less by under 0.01 dB for a turn. With it
+  at five places the bass, below 640 Hz, is 0.19 dB from its own curve at most.
 - Stops, refusals, silence, repeated preparation, and stereo against mono.
 
 ## contour_dynamics_test

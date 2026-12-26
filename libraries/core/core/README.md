@@ -41,11 +41,13 @@ Footprint gate: `core_footprint`.
   supplies, `VTR_ASSERT` and `VTR_DEBUG_ASSERT`; on Windows `panic_hook`.
 - `include/vtr/core/failure.hpp`: `errc` (`io::error` is its alias), `errc_name`,
   `to_string`, `error_domain`, the `library_error` concept (a library's enum with
-  `domain_of` and `to_errc`), `error_list` and the `listed_error` concept (an enum with
-  `errors_of`, its codes and their texts), `failure` and its kinds (`io_failure`,
-  `connection_failure`, `protocol_failure`, `malformed_data`, `authentication_failure`,
-  `state_conflict`, `invalid_argument`, `out_of_space`), the `failure_kind` concept and
-  `raise`.
+  `domain_of` and `to_errc`), `list_errors`, `error_list` and the `listed_error` concept
+  (an enum with `errors_of`, its codes and their texts), `failure` and its kinds
+  (`io_failure`, `connection_failure`, `protocol_failure`, `malformed_data`,
+  `authentication_failure`, `state_conflict`, `invalid_argument`, `out_of_space`), the
+  `failure_kind` concept and `raise`.
+- `include/vtr/core/detail/enumerators.hpp`: which values of an enum have a name, for
+  `list_errors`.
 - `include/vtr/core/intrusive.hpp`: `list_hook`, `auto_unlink_hook`, `intrusive_list`,
   `queue_hook`, `intrusive_queue`.
 - `include/vtr/core/memory.hpp`: `memory_overlaps`, whether two byte ranges overlap on a
@@ -105,7 +107,8 @@ one; `intrusive_list::size()` and `intrusive_queue::remove()` walk the elements.
 - **A checked load ends the program.** `load_be32(bytes, at)` panics when the place is not
   in the bytes. Input from a stranger can be short: check its length first and refuse it,
   or the stranger ends your program.
-- **A code that its library forgot to list** compiles, and reads "unknown error".
+- **A code that its library forgot to list** does not compile, but for one above 255,
+  which reads "unknown error".
 - **A Windows program can hang in a panic.** A console that is stuck (its user selects
   text, or nobody reads it) never takes the message, and the process does not end. A
   program with `log-windows`'s console output does not.

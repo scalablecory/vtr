@@ -4,6 +4,13 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- Enumerations by their names: `json::names("debug", level::debug, ...)` in a function
+  `json_names(level)` beside the type (`vtr/json/names.hpp`). The errors `unknown_name`
+  and `unnamed_value`; the refusal of a type with an enumeration is a
+  `named_read_failure`, whose `names` say which there are, as `mistake::names` and
+  `explain` do. Other types are read, refused and written as before, by the same code.
+- `json::room<T, N>` (`vtr/json/memory.hpp`): memory for one T out of any text of N bytes,
+  in place of a size worked out by hand.
 - For a program with a heap (decision 0255), in `vtr/json/json.hpp`: `read<T>(text)`,
   `read_at`, `each`, `explain`, `place_of`, `to_text`, `string_sink` and `most_memory`.
   Described members may be `std::string`, `std::vector`, `std::map` and `float`;

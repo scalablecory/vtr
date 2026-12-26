@@ -454,6 +454,12 @@ public:
                                                                std::uint64_t code) noexcept;
   // Bytes the stream can take now.
   [[nodiscard]] std::size_t writable(stream_id id) const noexcept;
+  // Whether the stream's sending part has nothing more to put in a packet: its FIN went into
+  // one, all its data before it (Data Sent or Data Recvd, RFC 9000 3.1), or it was reset
+  // (Reset Sent or Reset Recvd), or the stream is gone (an id this connection holds no
+  // stream for, as one released after its end). False while data or its FIN waits to be
+  // packed, and for a stream that has no FIN yet.
+  [[nodiscard]] bool send_ended(stream_id id) const noexcept;
 
   // Closes with an application error (CONNECTION_CLOSE 0x1d; before the handshake is
   // confirmed, 0x1c with APPLICATION_ERROR in Initial and Handshake packets, 10.2.3). The

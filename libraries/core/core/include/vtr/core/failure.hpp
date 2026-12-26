@@ -6,14 +6,16 @@
 // exception: it declares an `enum class error`, and beside it one function that `raise` and
 // `is` find by argument-dependent lookup, with each code's text:
 //
-//   constexpr vtr::error_list<error, 2> errors_of(error) noexcept {
-//     return {"png", {{error::not_png, "not a PNG file"}, {error::cut_short, "cut short"}}};
+//   constexpr auto errors_of(error) noexcept {
+//     return vtr::list_errors<error>("png", {{error::not_png, "not a PNG file"},
+//                                            {error::cut_short, "cut short"}});
 //   }
 //
 // and throws `vtr::raise<vtr::malformed_data>(error::not_png)`. A handler matches with
-// `catch (const vtr::malformed_data& e) { if (e.is(png::error::cut_short)) ... }`. A library
-// with many codes writes a `describe` with a `switch` instead, which the compiler checks for a
-// missing code, and the two functions that say where it is:
+// `catch (const vtr::malformed_data& e) { if (e.is(png::error::cut_short)) ... }`. A code that
+// the list forgets does not compile where one of them is thrown, and the message names it. (Of
+// an enum of 16 bits the values up to 255 are looked at.) A library that wants a `switch`
+// writes a `describe` with one instead, and the two functions that say where it is:
 //
 //   constexpr const vtr::error_domain& domain_of(error) noexcept; // one object per library
 //   constexpr vtr::errc to_errc(error e) noexcept;               // each value's errc
@@ -30,6 +32,7 @@
 #include <exception>
 #include <string_view>
 #include <type_traits>
+#include <vtr/core/detail/enumerators.hpp>
 
 namespace vtr {
 
@@ -145,19 +148,30 @@ concept library_error = std::is_enum_v<E> && !std::same_as<E, errc> && requires(
   { to_errc(e) } -> std::same_as<errc>;
 } && sizeof(E) <= sizeof(std::uint16_t);
 
+// One code, and what `what()` says of it.
+template <class E>
+struct error_entry {
+  E code;
+  const char* text;
+};
 // A library's `N` codes with their texts, which `errors_of(error)` returns: the short way to
-// what `domain_of` and `to_errc` say. The texts are string literals. A value that is not in
-// the list reads "unknown error"; an `N` larger than the list does not compile.
+// what `domain_of` and `to_errc` say. The texts are string literals. A value without a name
+// reads "unknown error"; a named one that is not in the list does not compile, nor does an `N`
+// larger than the list.
 template <class E, std::size_t N>
 struct error_list {
-  // One code, and what `what()` says of it.
-  struct entry {
-    E code;
-    const char* text;
-  };
+  using entry = error_entry<E>;
   const char* name; // the library's: "png"
   entry entries[N];
 };
+// Makes the list, and counts the codes: `list_errors<error>("png", {{error::torn, "torn"}})`.
+template <class E, std::size_t N>
+consteval error_list<E, N> list_errors(const char* name, const error_entry<E> (&entries)[N]) {
+  error_list<E, N> out{name, {}};
+  for (std::size_t i = 0; i < N; ++i)
+    out.entries[i] = entries[i];
+  return out;
+}
 
 // An error enum whose codes `errors_of` lists, found by argument-dependent lookup. Its `errc`
 // is the usual one of the kind that is thrown, or `to_errc(error)` where there is one.
@@ -175,11 +189,33 @@ consteval bool every_code_has_a_text() {
       return false;
   return true;
 }
+// The first value of E that has a name and is not in the list, or -1.
+template <class E>
+consteval int forgotten_code() {
+  for (std::size_t value = 0; value < values_looked_at; ++value) {
+    if (!named_values_of<E>.named[value])
+      continue;
+    bool listed = false;
+    for (const auto& one : errors_of(E{}).entries)
+      listed = listed || one.code == value_from<E>(value);
+    if (!listed)
+      return static_cast<int>(value);
+  }
+  return -1;
+}
+// Instantiated for a forgotten code, so that the message names it.
+template <auto Code>
+consteval bool is_listed() {
+  static_assert(sizeof Code == 0, "errors_of lists no text for this code");
+  return true;
+}
 template <class E>
 constexpr const char* listed_text(std::uint16_t detail) noexcept {
   static_assert(sizeof(E) <= sizeof detail, "give the enum 16 bits at most: enum class error : "
                                             "std::uint8_t");
   static_assert(every_code_has_a_text<E>(), "error_list<error, N>: N is not the number of codes");
+  if constexpr (constexpr int forgotten = forgotten_code<E>(); forgotten >= 0)
+    static_assert(is_listed<value_from<E>(static_cast<std::size_t>(forgotten))>());
   static constexpr auto list = errors_of(E{});
   for (const auto& one : list.entries)
     if (static_cast<std::uint16_t>(one.code) == detail)
