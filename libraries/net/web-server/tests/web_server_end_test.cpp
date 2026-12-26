@@ -2,6 +2,11 @@
 // nothing, then who has a request open, and in what time.
 #include "lamp_house.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <span>
+#include <vector>
+#include <vtr/allocators/pool.hpp>
 #include <vtr/testing/testing.hpp>
 
 using namespace lamp_house;
@@ -89,12 +94,41 @@ TEST_CASE("web server end: half a request behind another one has that time too")
 }
 
 namespace {
-// A network that hears of Ctrl-C when the server has begun to end, a moment after its token.
+// A network that hears of Ctrl-C when the server has begun to end, a moment after its token. By
+// then it has taken the memory that ended coroutines gave back, and filled it: who still writes
+// there is seen.
 struct late_key : made_up_network {
+  static constexpr std::byte fill{0}; // a source that was asked already would write nothing
+  struct block {
+    std::byte* at;
+    std::size_t size;
+  };
+  std::vector<block> taken;
+
+  late_key() = default;
+  late_key(const late_key&) = delete;
+  late_key& operator=(const late_key&) = delete;
+  ~late_key() {
+    for (const block& one : taken)
+      alloc::default_pool::deallocate(one.at, one.size);
+  }
   task<bool> ctrl_c(io::cancel_token until) {
     (void)co_await loop().sleep_for(1_h, until);
     (void)co_await loop().sleep_for(10_ms);
+    for (std::size_t size = 64; size <= 8192; size += 64)
+      for (int i = 0; i < 8; ++i) {
+        auto* const at = static_cast<std::byte*>(alloc::default_pool::allocate(size));
+        REQUIRE(at != nullptr);
+        std::fill_n(at, size, fill);
+        taken.push_back({at, size});
+      }
     co_return true;
+  }
+  [[nodiscard]] bool untouched() const {
+    return !taken.empty() && std::ranges::all_of(taken, [](const block& one) {
+      return std::ranges::count(std::span(one.at, one.size), fill) ==
+             static_cast<std::ptrdiff_t>(one.size);
+    });
   }
 };
 } // namespace
@@ -105,6 +139,7 @@ TEST_CASE("web server end: a Ctrl-C just behind the program's token changes noth
     (void)co_await on.sleep(100_ms);
     on.stop();
   });
+  CHECK(at.net.untouched());
   CHECK_EQ(at.net.told().size(), 1u);
   CHECK(at.ended - at.stopped < 20_ms);
 }
@@ -183,6 +218,23 @@ TEST_CASE("web server end: requests that were sent one behind the other are all 
     CHECK(has(answers, "\r\n\r\noffHTTP/1.1 200"));
     CHECK(answers.ends_with("\r\n\r\noff"));
   });
+}
+
+TEST_CASE("web server end: a request that came whole with the one before counts as one") {
+  scene at;
+  play(at, [](scene& on) -> task<void> {
+    caller one(on.net);
+    (void)co_await one.connect();
+    // With a body, for http reads on beside the handler of one that has none.
+    (void)co_await one.say(get("/porch") +
+                           "GET /think HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2\r\n\r\nhi");
+    (void)co_await on.sleep(100_ms);
+    on.stop(); // the second one is with its handler
+    const std::string answers = co_await one.hear(3_s);
+    CHECK(answers.ends_with("\r\n\r\nthought"));
+  });
+  REQUIRE(at.net.told().size() == 2u);
+  CHECK_EQ(at.net.told()[1], "ending: 1 request still gets its answer");
 }
 
 TEST_CASE("web server end: the same port serves again afterwards") {

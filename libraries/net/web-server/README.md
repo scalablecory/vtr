@@ -141,7 +141,7 @@ the ones after that are closed.
 - `web_server_test` (19 cases), on a network that the test makes up: who is served, names
   that only point here, pages of other websites, each limit, failures, lines, a machine
   without other programs, one without descriptors for a while.
-- `web_server_end_test` (10 cases): the end with idle, half-sent, running, pipelined and
+- `web_server_end_test` (11 cases): the end with idle, half-sent, running, pipelined and
   streaming requests, with a handler that takes no notice, and by both ways at once.
 - `web_server_https_test` (20 cases): who believes the certificate; a kept one after a
   restart, with other names, out of its dates, damaged at each byte, locked, open to
