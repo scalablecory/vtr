@@ -24,6 +24,7 @@ class ScriptBuildTargets(unittest.TestCase):
         args = argparse.Namespace(preset='linux-asan', test=','.join(infos), filter=None)
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', side_effect=lambda _, n: infos[n]), \
                 patch.object(check, 'planned_steps', return_value=3), \
                 patch.object(check, 'build', return_value=True) as build, \
@@ -71,6 +72,7 @@ class ScriptBuildTargets(unittest.TestCase):
         info = (['/usr/bin/g++-14', 'x.cpp'], {'LABELS': 'm1;build-nothing'})
         with patch.object(check, 'ensure_configured', return_value=True), \
                 patch.object(check, 'refreshed', return_value=True), \
+                patch.object(check, 'registered', side_effect=lambda _, names: (names, [])), \
                 patch.object(check, 'find_test', return_value=info), \
                 patch.object(check.subprocess, 'run') as run, \
                 contextlib.redirect_stdout(io.StringIO()) as out:
@@ -258,7 +260,7 @@ class GateSeveral(gate_fakes.Alone):
         probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
         # One per freestanding preset that precheck left, not one per component.
         self.assertEqual(len(probes), 3)
-        self.assertIn('no ctest tests built under vtr/tcp', out)
+        self.assertIn('[FAIL] gate linux-gcc tcp: it has no test there', out)
 
     def test_a_verdict_per_component_and_one_failure_fails_all(self):
         result, _, _, _, out = self.run_gate('core,tcp', {'core': True, 'tcp': False})

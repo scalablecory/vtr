@@ -22,9 +22,12 @@ import gate_record  # noqa: E402  the steps that passed on these files, and thei
 import known_skips  # noqa: E402  the tests that this machine cannot run
 import memory_use  # noqa: E402  a run's peak resident size, kills for memory
 import merge_base  # noqa: E402  the commit a branch left main at
+import own_tests  # noqa: E402  which tests are a component's
 import registry  # noqa: E402  cmake/registry.json
+from browser import browser  # noqa: E402  the headless browser of page tests
 from ci import deps_passed  # noqa: E402  a pass of `ci.sh deps` at this very tree
 from mutate import proven  # noqa: E402  the content of the tree's files
+from mutate import unproven  # noqa: E402  the branch's mutation entries that never ran
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -270,6 +273,33 @@ def changed_reach(args):
     return reach
 
 
+def changed_components():
+    """`test --changed`: the components of which the branch changed more than documents and
+    mutation specs, a header set's for it, after printing them; None, after saying why, when there
+    are none or git cannot tell."""
+    changed = changed_since_main()
+    if changed is None:
+        print('[FAIL] test --changed: git cannot tell what changed since main')
+        return None
+    reach = gate_reach.Reach(changed, component_of)
+    if reach.everywhere:
+        print('[note] %s changed, which every component is built with: only those with a changed '
+              'file of their own are tested' % gate_reach.list_some(reach.everywhere, 3))
+    names, documents = [], []
+    for name, (_, files) in reach.components.items():
+        if gate_reach.code(files):
+            names.append((registry.header_set(name) or (None, name))[1])
+        else:
+            documents.append(name)
+    print('test --changed: %d component(s): %s%s' % (
+        len(set(names)), ', '.join(sorted(set(names))) or 'none',
+        '; only documents changed of %s' % gate_reach.list_some(documents) if documents else ''))
+    if not names:
+        print('[FAIL] test --changed: no component\'s code changed since main')
+        return None
+    return sorted(set(names))
+
+
 def cmd_gate(args):
     """The gates of the new-library skill for one component, or several separated by commas: an
     estimate; the checks of `precheck`, with formatting; clang-tidy, then `ci.sh deps` (each once,
@@ -342,6 +372,9 @@ def cmd_gate(args):
         print('[FAIL] gate %s: no step that --only names applies to it, so nothing ran%s' % (
             name, ' (link probe: %s)' % probe_skip if probe_skip else ''))
         return check.DID_NOT_RUN
+    behind = merge_base.behind(ROOT)
+    if behind:
+        print(behind)
     print(estimate_line(progress.left), flush=True)
     # Format first: a gate that fails only on formatting is rerun whole (review 2026-12-09).
     # On a branch, what it committed is linted too, not only what is still uncommitted (a
@@ -437,12 +470,19 @@ def cmd_gate(args):
     # On the last line, whatever it is: a gate once left a file uncommitted that way.
     changed = '; its formatter rewrote %s: read and commit them' % gate_reach.list_some(
         rewritten) if rewritten else ''
+    counts = not_tested([n for n in names if not left_out[n]], dirs, own, progress,
+                        args.presets is None) \
+        if 'tests' in steps and not progress.stopped else {}
+
+    def but(missing):
+        """What a verdict adds: no reader may take it for more than ran."""
+        return '; %d of its tests did not run, named above' % missing if missing else ''
     if len(names) > 1 and verdicts:
         # One line per component, naming the steps it failed, so a gate of several says
         # what to rerun for each (`--only STEP`).
         for n, v in verdicts:
-            print('gate %s: %s' % (n, 'its steps passed' if v else 'FAILED' + (
-                ' (%s)' % ', '.join(failed[n]) if failed[n] else '')))
+            print('gate %s: %s%s' % (n, 'its steps passed' if v else 'FAILED' + (
+                ' (%s)' % ', '.join(failed[n]) if failed[n] else ''), but(counts.get(n))))
         for n in names[len(verdicts):]:
             print('gate %s: NOT RUN' % n)
     shared = [w for w, good in (('precheck', pre_ok), ('lint', lint_ok), ('deps', deps_ok),
@@ -453,6 +493,8 @@ def cmd_gate(args):
         if ok and 'tests' in steps else None
     if note:
         print(note)
+    for line in () if progress.stopped else unjudged_entries():
+        print(line)
     if progress.not_run():
         print('gate %s: %s' % (name, progress.not_run()))
     if progress.stopped:
@@ -462,16 +504,28 @@ def cmd_gate(args):
     if steps != set(GATE_STEPS):
         ran = ', '.join(s for s in ('precheck', *GATE_STEPS) if s in steps)
         print('gate %s: %s' % (name, 'the steps %s passed (only these ran: the gate is the '
-                               'whole run)' % ran if ok else verdict) + changed)
+                               'whole run)' % ran if ok else verdict) +
+              but(sum(counts.values())) + changed)
         return 0 if ok else 1
     if reach:
         print('gate %s: %s' % (name, 'what the change reaches passed (for an open batch: a '
-                               'finished item needs `gate NAME`)' if ok else verdict) + changed)
+                               'finished item needs `gate NAME`)' if ok else verdict) +
+              but(sum(counts.values())) + changed)
         return 0 if ok else 1
     print('gate %s: %s' % (name, 'all steps passed (necessary, not sufficient: see '
                            'plan/rules.md "What implemented means")' if ok else verdict) +
-          changed)
+          but(sum(counts.values())) + changed)
     return 0 if ok else 1
+
+
+def unjudged_entries():
+    """The lines that name the branch's mutation entries without a verdict: a README once called
+    16 proven that had not run."""
+    base = merge_base.with_main(ROOT)[0]
+    try:
+        return unproven.lines(ROOT, base) if base else []
+    except (OSError, ValueError, KeyError, TypeError) as e:
+        return ['[note] whether the branch\'s mutation entries ran is not known: %s' % str(e)[:160]]
 
 
 def file_ids():
@@ -487,6 +541,9 @@ def estimate_line(steps):
     low, high, unknown = gate_record.estimate(ROOT, steps)
     if len(unknown) == len(steps):
         return 'estimate: none, no step like these was timed in this checkout'
+    if 2 * len(unknown) >= len(steps):  # a sum of the few others reads as the gate's time
+        return 'estimate: none, %d of %d steps were never timed here: %s' % (
+            len(unknown), len(steps), gate_reach.list_some(unknown, 4))
     line = 'estimate: %s to %s for %d steps' % (gate_progress.seconds(low),
                                                 gate_progress.seconds(high), len(steps))
     if unknown:
@@ -497,14 +554,20 @@ def estimate_line(steps):
     return line
 
 
+def owners():
+    """{name: directory} of every component and header set, for gate_record.Tree. What asks for a
+    record uses the same as what wrote it: with another set the two never agree."""
+    return {name: cdir for name, cdir, _, _ in check.components()} | {
+        n: registry.header_set(n)[0] for n in registry.header_sets()}
+
+
 class Memory:
     """The steps of this gate that passed before on the files as they are, and those that pass
     now (tools/gate_record.py). `own`: component_steps' answer for each component."""
 
     def __init__(self, own, dirs, force_standalone):
         self.own, self.dirs, self.force = own, dirs, force_standalone
-        self.components = {name: cdir for name, cdir, _, _ in check.components()}
-        self.components |= {n: registry.header_set(n)[0] for n in registry.header_sets()}
+        self.components = owners()
         self.start = self.tree()
 
     def tree(self):
@@ -557,24 +620,74 @@ OTHER_PRESETS = ('qemu-aarch64-kernel', 'kvm-x86_64', 'qemu-aarch64', 'qemu-cort
                  'qemu-riscv32', 'windows-clang', 'wasm')
 
 
+# Those a gate adds when only they have some of a component's tests: a page is tested in a
+# browser, an image's script on the host, in seconds.
+ADDED_PRESETS = ('linux-gcc', 'wasm')
+
+
+@functools.lru_cache
+def registered(preset):
+    """cmake_tests.test_dirs of the preset, read once a gate."""
+    return cmake_tests.test_dirs(preset, ROOT)
+
+
 @functools.lru_cache
 def testing_presets(cdir, usual):
     """The presets, separated by commas, that a gate tests the component in `cdir` on:
-    `usual`, or, when none of those registers a test of it (platforms/rpi-3b on kvm-x86_64,
-    a Windows backend on Linux), those of OTHER_PRESETS that do, which a line says. `usual`
-    also when none does, or the CMake files cannot be read: the gate then fails there."""
-    def registers(preset):
-        return any(d == cdir or d.startswith(cdir + '/')
-                   for d in cmake_tests.test_dirs(preset, ROOT).values())
+    `usual`, with those of ADDED_PRESETS that alone have some of its tests; or, when none of
+    `usual` registers a test of it (platforms/rpi-3b on kvm-x86_64, a Windows backend on Linux),
+    those of OTHER_PRESETS that do, which a line says. `usual` also when none does, or the CMake
+    files cannot be read: the gate then fails there."""
+    def own(preset):
+        return {t for t, d in registered(preset).items() if own_tests.below(d, cdir)}
     try:
-        if any(registers(p) for p in usual.split(',')):
-            return usual
-        others = ','.join(p for p in OTHER_PRESETS if registers(p))
-    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError):
+        presets = usual.split(',')
+        have = set().union(*map(own, presets))
+        if not have:
+            presets = [p for p in OTHER_PRESETS if own(p)]
+            have = set().union(*map(own, presets))
+            if presets:
+                print('gate: %s has no test on %s: its presets are %s' % (cdir, usual,
+                                                                          ','.join(presets)))
+        for preset in ADDED_PRESETS if have else ():
+            if own(preset) - have:
+                presets.append(preset)
+                have |= own(preset)
+    except own_tests.UNREADABLE:
         return usual
-    if others:
-        print('gate: %s has no test on %s: its presets are %s' % (cdir, usual, others))
-    return others or usual
+    return ','.join(presets) or usual
+
+
+def elsewhere(name, cdir, presets):
+    """What Progress.missing takes: the tests of a component that only presets have which this
+    gate does not run."""
+    others = [*OTHER_PRESETS, *(p for p in check.preset_names() if p not in OTHER_PRESETS)]
+    return own_tests.elsewhere(name, cdir, presets, [p for p in others if p not in presets],
+                               own_tests.components(ROOT), registered)
+
+
+def not_tested(names, dirs, own, progress, look):
+    """{component: how many of its tests ran on no preset of this gate}, after naming each with
+    the reason. `own`: component_steps' answer for each. `look`: on the other presets too, which
+    a gate whose presets were given by hand does not."""
+    counts = {}
+    for n in names:
+        presets = [p for kind, p in own[n] if kind == 'tests']
+        covered = registry.header_set(n)
+        tested = covered[1] if covered else n
+        try:
+            others = elsewhere(tested, check.component_dir(tested) or dirs[n], presets) \
+                if presets and look else []
+        except own_tests.UNREADABLE as e:
+            print('[note] %s: which tests other presets have is not known: %s' % (n, str(e)[:160]))
+            others = []
+        count, lines = progress.missing(tested, others)
+        if count:
+            counts[n] = count
+            print('gate %s: %d of its tests did not run:' % (n, count))
+            for line in lines:
+                print(line)
+    return counts
 
 
 def component_steps(name, cdir, presets, steps):
@@ -597,8 +710,6 @@ def component_steps(name, cdir, presets, steps):
                        'qemu-riscv32' if 'riscv32' in cdir else 'kvm-x86_64')
         else:
             presets = 'linux-gcc,linux-clang,linux-asan'
-            if cdir == 'hal/wasm':  # its host tests are the small part
-                presets += ',wasm'
         presets = testing_presets(cdir, presets)
     out = [('tests', p) for p in presets.split(',') if p]
     # The release check CI runs (benchmark, example, fuzz target for untrusted input, README
@@ -684,26 +795,37 @@ def build_tests(preset, name, progress):
                      check.compiler_errors(out))
         progress.stop(failed)
         return None, False
-    why = gate_reach.interop_left_out(preset, changed_since_main())
-    left_out = []
-    tests, built = check.component_tests(
-        preset, name, without=gate_reach.INTEROP if why else None, left_out=left_out)
-    if left_out:
-        print('[skip] tests %s %s: %d %s cases: %s' % (preset, name, len(left_out),
-                                                       gate_reach.INTEROP, why))
+    interop = gate_reach.interop_left_out(preset, changed_since_main())
+    pages = None if browser.find() else 'page tests: no headless browser is on this machine'
+
+    def leave(_test, command, props):
+        if interop and gate_reach.INTEROP in check.test_labels(props):
+            return '%s cases: %s' % (gate_reach.INTEROP, interop)
+        return pages if own_tests.opens_a_page(command) else None
+    left_out = {}
+    tests, built = check.component_tests(preset, name, leave=leave, left_out=left_out)
+    for why in dict.fromkeys(left_out.values()):
+        print('[skip] tests %s %s: %d %s' % (
+            preset, name, list(left_out.values()).count(why), why))
     if not built:
         progress.stop(failed)
         if progress.stopped:
             return None, False
-    if not tests:
-        print('[FAIL] gate %s %s: no ctest tests built under vtr/%s' % (preset, name, name))
+    progress.tested(name, preset, (), left_out)
+    if not tests and not left_out:
+        print('[FAIL] gate %s %s: it has no test there' % (preset, name))
         return None, False
-    targets = {os.path.basename(exe) for _, exe, _ in tests}
-    targets.update(t for _, _, declared in tests for t in declared)
-    if not check.build(preset, sorted(targets)):
+    targets = targets_of(tests)
+    if targets and not check.build(preset, targets):
         progress.stop(failed)
         return None, False
     return tests, built
+
+
+def targets_of(tests):
+    """What to build for check.component_tests' answer."""
+    return sorted({t for _, exe, declared in tests
+                   for t in declared or ([os.path.basename(exe)] if exe else [])})
 
 
 def gate_tests_on(preset, name, slowest=0, progress=None):
@@ -718,12 +840,16 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     if tests is None:
         progress.spent(preset, building, 0.0)
         return False
+    if not tests:  # each was left out, which build_tests said and the gate's last lines repeat
+        progress.spent(preset, building, 0.0)
+        return built
     log = check.log_path('%s-gate-%s' % (preset, name))
     rx = '^(%s)$' % '|'.join(re.escape(t) for t, _, _ in tests)
     # -V so the harness's per-case SKIPPED lines reach the log of a passing test too.
     st, out, secs = check.run(['ctest', '--preset', preset, '-R', rx, '-V'], log, timeout=3600,
                               memory=True)
     progress.spent(preset, building, secs)
+    progress.tested(name, preset, [t for t, _, _ in tests], {})
     m = re.search(r'(\d+)% tests passed, (\d+) tests failed out of (\d+)', out)
     skipped = re.findall(r'^\s*\d+/\d+ Test\s+#\d+: (\S+) \.+\*+Skipped', out, re.M) + \
         re.findall(r'^(?:\d+: )?SKIPPED: (.*)$', out, re.M)
@@ -743,15 +869,18 @@ def gate_tests_on(preset, name, slowest=0, progress=None):
     if slowest:
         print('  slowest: ' + ', '.join('%s %.1f s' % (t, s) for s, t in
                                         gate_reach.slowest(out, slowest)))
+    others = {t for t, exe, _ in tests if not exe}
+    if others:
+        print('    %d of them run no program of %s (scripts, checks that something does not '
+              'compile): %s, one after another' % (len(others), name, gate_progress.seconds(sum(
+                  s for s, t in gate_reach.slowest(out, len(tests)) if t in others))))
     long = [t for t in gate_reach.slowest(out, len(tests)) if t[0] >= check.SLOW]
     if long:
         print('    %s' % check.slow_note(long))
     # A test the component's build left unbuilt fails the step, even when the rest passed.
-    if built and st == 0 and not skipped:
+    if built and st == 0 and not skipped and progress.complete(name, preset):
         # All that its result comes from: noted for the next gate (class Memory).
         why = gate_reach.interop_left_out(preset, changed_since_main())
         progress.built[step_name('tests', preset, None if why else '+interop')] = (
-            os.path.join(ROOT, 'build', preset),
-            sorted({os.path.basename(exe) for _, exe, _ in tests} |
-                   {t for _, _, declared in tests for t in declared}), [t for t, _, _ in tests])
+            os.path.join(ROOT, 'build', preset), targets_of(tests), [t for t, _, _ in tests])
     return built and st == 0 and not skipped

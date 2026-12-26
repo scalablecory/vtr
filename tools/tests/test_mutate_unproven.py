@@ -1,0 +1,129 @@
+"""tools/mutate/unproven.py: the mutation entries of a branch that no run has judged, which
+`check.py gate` names at its end. The runs are mutate.py's, with shell oracles, in a repository of
+the test's own (mutate_tree.py). Mutations: tools/tests/mutate_mutations.json."""
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import gate  # noqa: E402
+import mutate_tree  # noqa: E402
+from mutate import unproven  # noqa: E402
+
+KILL = 'grep -q alpha target.txt'
+
+
+def entry(why, cmd=KILL, **more):
+    return dict({'file': 'target.txt', 'from': 'alpha', 'to': 'omega', 'cmd': cmd, 'why': why},
+                **more)
+
+
+class Branch(unittest.TestCase):
+    def setUp(self):
+        d = tempfile.TemporaryDirectory()
+        self.addCleanup(d.cleanup)
+        self.root = Path(d.name).resolve() / 'repo'
+        self.root.mkdir()
+        self.tool = mutate_tree.make(self.root)
+        (self.root / '.gitignore').write_text('build/\n')
+        (self.root / 'target.txt').write_text('keep alpha here\n')
+        self.specs(a=[entry('old')])
+        self.commit()
+        self.base = mutate_tree.git(self.root, 'rev-parse', 'HEAD')
+
+    def specs(self, **specs):
+        for name, entries in specs.items():
+            (self.root / (name + '_mutations.json')).write_text(json.dumps(entries))
+
+    def commit(self):
+        mutate_tree.git(self.root, 'add', '-A')
+        mutate_tree.git(self.root, 'commit', '-q', '-m', 'x')
+
+    def run_tool(self, *args, root=None):
+        env = {k: v for k, v in os.environ.items()
+               if k not in ('VTR_MUTATE_SAVE', 'PYTHONDONTWRITEBYTECODE')}
+        root = root or self.root
+        return subprocess.run([sys.executable, str(Path(root) / 'tools/mutate.py'), *args],
+                              cwd=root, env=env, capture_output=True, text=True, timeout=60)
+
+    def lines(self):
+        return unproven.lines(str(self.root), self.base)
+
+    def test_what_the_branch_added_and_never_ran_is_named(self):
+        self.assertEqual(self.lines(), [])  # an entry of main's is not the branch's
+        self.specs(a=[entry('old'), entry('one'), entry('two')])
+        self.commit()
+        self.specs(b=[entry('three')])  # not committed, nor known to git
+        self.assertEqual(self.lines(), [
+            "[note] 3 of the branch's 3 mutation entries have no verdict that proves them:",
+            '    a_mutations.json: 1-2: never ran', '    b_mutations.json: 0: never ran',
+            '    tools/mutate.py --spec a_mutations.json,b_mutations.json --only branch '
+            '--skip-proven'])
+
+    def test_one_that_was_killed_is_not_named_also_after_the_code_moved_on(self):
+        self.specs(a=[entry('old'), entry('one', to='beta'), entry('two', to='gamma')])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertIn('    a_mutations.json: 2: never ran', self.lines())
+        self.run_tool('--spec', 'a_mutations.json', '--only', '2')
+        (self.root / 'target.txt').write_text('keep alpha here, and more\n')
+        self.assertEqual(self.lines(), [])
+
+    def test_a_survivor_is_named_as_one_until_a_run_kills_it(self):
+        flag = 'test -e fixed || exit 0; ' + KILL
+        self.specs(a=[entry('old'), entry('one', flag)])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertIn('    a_mutations.json: 1: survived', self.lines())
+        (self.root / 'fixed').write_text('')
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertEqual(self.lines(), [])
+
+    def test_a_survivor_that_is_expected_is_a_pass(self):
+        self.specs(a=[entry('old'), entry('one', 'true', expect='survives')])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        self.assertEqual(self.lines(), [])
+
+    def test_the_record_tells_it_when_the_run_s_file_is_gone(self):
+        self.specs(a=[entry('old'), entry('one')])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1')
+        shutil.rmtree(self.root / 'build/mutate/verdicts')
+        self.assertEqual(self.lines(), [])
+
+    def test_the_run_s_file_tells_it_when_the_record_is_of_other_options(self):
+        self.specs(a=[entry('old'), entry('one')])
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1', '--timeout', '30')
+        self.assertEqual(self.lines(), [])
+
+    def test_a_run_in_another_worktree_counts(self):
+        self.specs(a=[entry('old'), entry('one')])
+        self.commit()
+        other = self.root.parent / 'other'
+        mutate_tree.git(self.root, 'worktree', 'add', '-q', '--detach', str(other))
+        self.run_tool('--spec', 'a_mutations.json', '--only', '1', root=other)
+        self.assertEqual(self.lines(), [])
+
+    def test_an_edited_entry_is_a_new_one(self):
+        self.specs(a=[entry('old'), entry('one')])
+        self.run_tool('--spec', 'a_mutations.json')
+        self.specs(a=[entry('old'), entry('one', to='beta')])
+        self.assertIn('    a_mutations.json: 1: never ran', self.lines())
+
+
+class Gate(unittest.TestCase):
+    def test_a_repository_without_main_or_with_a_broken_spec_stops_no_gate(self):
+        ask = gate.unjudged_entries
+        with patch.object(gate.merge_base, 'with_main', return_value=(None, None)):
+            self.assertEqual(ask(), [])
+        with patch.object(gate.merge_base, 'with_main', return_value=('x', 'main')), \
+                patch.object(gate.unproven, 'lines', side_effect=ValueError('line 3')):
+            self.assertIn('is not known: line 3', ask()[0])
+
+
+if __name__ == '__main__':
+    unittest.main()
