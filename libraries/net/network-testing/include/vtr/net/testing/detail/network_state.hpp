@@ -76,6 +76,15 @@ struct network_state {
   // Gives the first connection at a door to the first accept, if there are both.
   void hand_over(door& at);
 
+  void unplug() noexcept {
+    cable_in = false;
+    cable.unplug();
+  }
+  void plug_in() {
+    cable_in = true;
+    cable.plug_in();
+  }
+
   // --- names --------------------------------------------------------------------------------
   task<dns::result> look_up(std::string name, std::uint16_t type, io::cancel_token stop);
 
@@ -98,7 +107,8 @@ struct network_state {
   exec::executor program_loop{clock};
   exec::executor server_loop{clock}; // of its own, so that net::run waits for the program alone
   sim::io_backend devices{world};
-  sim::cable cable{world};
+  sim::cable cable{world}; // for the open streams: it is in one event after plug_in()
+  bool cable_in = true;    // for who connects or asks for a name
   sim::datagram_network datagrams{devices, {.refuse_unbound = true}};
   std::vector<sim::datagram_socket> udp_sinks; // udp_nowhere's
   std::map<io::ipv6_address, io::ipv4_address> udp_numbers;

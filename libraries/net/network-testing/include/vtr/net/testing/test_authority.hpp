@@ -15,6 +15,7 @@
 
 namespace vtr::net::testing {
 
+// The authority, and the one key of all servers whose certificates it signs.
 class test_authority {
 public:
   using signer = crypto::ecdsa_p256_sha256::signer;

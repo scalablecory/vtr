@@ -77,10 +77,13 @@ scope, a lock or an event with somebody waiting in it panics when it goes.
 - A path that loses, reorders or delays: its streams are the simulator's, without TCP.
 
 ## Verification
-`network_testing_test` (3 cases): the contract suite that the systems' networks pass
-(`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left out;
-a server's steps; a program that is stuck. `web-client`'s examples `trains_test` and
-`web_client_app_test` run its client against the web server.
+- `network_testing_test` (14 cases): the contract suite that the systems' networks pass
+  (`network`'s `network_contract.hpp`), at `::1` and `127.0.0.1` and with no case left out;
+  machines, names, the cable, the date, the seed, and the texts of `expect_failure`.
+- `network_testing_server_test` (15 cases): each step of a server, and what ends a program
+  that is stuck, or does not end one that waits for a time.
+- `web-client`'s examples `trains_test` and `web_client_app_test` run its client against the
+  web server.
 
 ## Benchmarks
 None yet.

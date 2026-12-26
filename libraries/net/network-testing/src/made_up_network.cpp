@@ -40,7 +40,7 @@ task<io::outcome<made_up_stream>> network_state::connect(io::ipv6_endpoint to,
   const time::duration one_way = here ? to_itself : how.one_way;
   for (int attempt = 0; attempt < most_attempts; ++attempt) {
     const host* const of = host_at(to.address());
-    const bool hears = here || (cable.plugged_in() && of != nullptr && !of->silent);
+    const bool hears = here || (cable_in && of != nullptr && !of->silent);
     const door* const seen = hears ? door_at(to) : nullptr;
     if (!hears || (seen != nullptr && seen->arrived.size() >= backlog)) {
       const auto slept = co_await program_loop.sleep_for(time::seconds(1 << attempt), stop);
@@ -129,7 +129,7 @@ void network_state::stalled() const {
   for (const door* each : doors)
     if (each->of == nullptr && !each->waiting.empty())
       why += "; nobody connects to " + std::string(io::text(each->at).c_str());
-  if (!cable.plugged_in())
+  if (!cable_in)
     why += "; the cable is out";
   if (!why.empty())
     text += ": " + why.substr(2);
@@ -229,8 +229,8 @@ io::ipv6_address made_up_network::address_of(std::string_view name) const {
   return found->six != io::ipv6_address{} ? found->six : found->four;
 }
 void made_up_network::names_silent(bool silent) noexcept { state_->names_silent = silent; }
-void made_up_network::unplug() noexcept { state_->cable.unplug(); }
-void made_up_network::plug_in() { state_->cable.plug_in(); }
+void made_up_network::unplug() noexcept { state_->unplug(); }
+void made_up_network::plug_in() { state_->plug_in(); }
 void made_up_network::after(time::duration wait, std::function<void()> then) {
   state_->world.after(wait, std::move(then));
 }

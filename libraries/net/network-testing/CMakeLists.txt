@@ -8,4 +8,6 @@ vtr_library(NAME network-testing KIND portable
        tls-stream tls-connect
   SOURCES src/made_up_network.cpp src/made_up_ports.cpp src/server.cpp src/test_authority.cpp
           src/web_server.cpp)
-vtr_test(NAME network_testing_test SOURCES tests/network_testing_test.cpp DEPS network-testing)
+foreach(t network_testing_test network_testing_server_test)
+  vtr_test(NAME ${t} SOURCES tests/${t}.cpp DEPS network-testing)
+endforeach()

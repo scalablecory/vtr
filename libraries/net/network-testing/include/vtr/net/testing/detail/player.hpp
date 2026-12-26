@@ -105,10 +105,10 @@ task<bool> play(network_state& net, Peer& peer, std::vector<step> steps, visit& 
       peer.reset();
       co_return false;
     case step::kind::unplug:
-      net.cable.unplug();
+      net.unplug();
       break;
     case step::kind::plug_in:
-      net.cable.plug_in();
+      net.plug_in();
       break;
     }
   }

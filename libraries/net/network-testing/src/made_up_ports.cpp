@@ -251,19 +251,23 @@ task<dns::result> detail::network_state::look_up(std::string name, std::uint16_t
   if (const auto known =
           of == nullptr ? dns::known_here(name, kind, {}, program_loop.now()) : std::nullopt)
     co_return *known;
-  // A system asks two servers twice, or so.
-  const bool silent = names_silent || !cable.plugged_in();
-  const auto slept =
-      co_await program_loop.sleep_for(silent ? time::seconds(10) : how.one_way * 2, stop);
-  if (!slept) {
-    found.code = dns::status::canceled;
-  } else if (silent) {
-    found.code = dns::status::timed_out;
-  } else if (of == nullptr) {
+  // As a system asks: twice, for five seconds each.
+  for (int attempt = 0; attempt < 2; ++attempt) {
+    const bool answered = !names_silent && cable_in;
+    const auto slept =
+        co_await program_loop.sleep_for(answered ? how.one_way * 2 : time::seconds(5), stop);
+    if (!slept) {
+      found.code = dns::status::canceled;
+      co_return found;
+    }
+    if (!answered)
+      continue;
     found.code = dns::status::no_such_name;
-  } else {
-    gives(kind == dns::family::ipv4 ? of->four : of->six);
+    if (of != nullptr)
+      gives(kind == dns::family::ipv4 ? of->four : of->six);
+    co_return found;
   }
+  found.code = dns::status::timed_out;
   co_return found;
 }
 
