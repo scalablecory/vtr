@@ -316,7 +316,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   file made by hand, before the code that makes it.
 - Text for visitors (the website, a demo's page, a caption, a README's opening) says what
   is so now and what helps them. Leave out what is true but nobody would ask, and what only
-  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A
+  answers a remark or an earlier version ("no delay added") (the owner, 2026-12-25). A claim
+  is compared with what the tree says is done, the owner's own words too ("lets not oversell
+  what it hasn't done yet", 2026-12-26: vtr has not run on physical hardware). A
   remark that a sentence is unclear is answered first with "can it go?". Text that answers
   what somebody types is first a list by hand: ten careless inputs (nonsense, one letter,
   nothing) and their answers, read by somebody else before the code.
@@ -555,8 +557,9 @@ On the Windows PC (`uname -r` says `microsoft`):
   `--no-edit`. Never push.
 - Run a new fuzz target, or an old one with a new check, for real at its first commit, not
   at the close-out: `tools/fuzz/campaign.py --seconds 60 --jobs 1 TARGET`. Its first run
-  in a worktree builds the targets it names (about 5 minutes for two); `--merge` adds what
-  it found to the committed corpus. Review specs
+  in a worktree builds the targets it names (about 5 minutes for two); `--merge` puts
+  what covers something new in the place of the committed corpus and deletes seeds, named
+  ones too: `git status` before the commit, and put those back. Review specs
   (`plan/reviews/*mutations.json`) are records of the reviewed code: leave them as they
   are, and copy a live entry into its component's spec. Run `ci.sh deps` alone: a
   concurrent run overwrites `build/ci-logs/deps.log`, and a failure's only record with it.

@@ -2822,6 +2822,12 @@ Done:
   known stand in a list with their reasons, so that its exit status speaks of new ones, as
   a gate needs; "a full disk" says which file was lost, stdout or one that the program
   writes. (12m end-of-output, 2026-12-26.)
+- [ ] **N124.** `look.py --sheet`: a page's pictures at several widths, before and after, on
+  one sheet; and a gate's note on changed files names the exact mutation entries to run.
+  (12q runner-letters, 2026-12-26.)
+- [ ] **N125.** `tools/fuzz/campaign.py --merge` keeps the committed seeds that have names (it
+  deleted them and brought about 900 files), and its text says what it deletes. (12o
+  third color, 2026-12-26.)
 - [ ] **N123.** A `*_fuzz_replay` test has a limit near its usual time (most end within a
   second): `any_drive_fuzz_replay` has none of its own, and when Clang's code for
   `exec::run` looped it held the gate for the 3600 s after which `tools/gate.py` stops a

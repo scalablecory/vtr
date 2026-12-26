@@ -75,7 +75,9 @@ dependencies first: an item that needs an interface no layer has yet is a batch 
 own), with one gate, repeat-count, mutation and footprint pass and one self-review for the
 whole batch; never brief a single small item alone. A brief's scope is fixed when the
 worker starts: findings that land under a running worker's plan section go to a new
-worker, under another anchor.
+worker, under another anchor, or the finished part is merged first. Two workers on one
+component: the brief says which of them gates it, and after whose merge. A request of the
+owner about a page's sample or picture: be sure which program it shows before the brief.
 
 Before a brief that builds a new mechanism or changes a design is sent, and before a
 worker's design proposal is accepted, run the `anti-monkeys-paw` skill on it (the owner,
