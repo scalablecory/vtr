@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The example `band_first` refuses to write over its input by way of its `.part` too, and
+  a note that is no whole number (`73,5`).
 - The guide's first program holds back a note of the reader's own recording. The steady
   tone that it had is `examples/band_steady.cpp`, under "Testing your program".
 - `describe(error)`: each error in words, for the person who runs the program.

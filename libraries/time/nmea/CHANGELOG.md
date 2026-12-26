@@ -4,6 +4,8 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 
 ## 0.1.0 (unreleased)
 
+- The example `nmea_sky` draws each satellite once, where it was reported last, also from a
+  long recording; the examples that read a receiver say when nothing of it came.
 - The examples feed whole lines, and the guide says that `feed` takes pieces of any size.
 - `writer.hpp` writes its numbers with `charconv::digits`; the sentences are the same.
   Usage guide unchanged: nothing that a caller sees has changed.

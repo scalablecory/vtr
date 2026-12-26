@@ -65,4 +65,6 @@ int main(int argc, char** argv) {
       std::print(", interrupts: {}", msix->table_size);
     std::println("");
   });
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the list cannot be written"), 1;
 }

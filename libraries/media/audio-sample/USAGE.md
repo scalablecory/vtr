@@ -85,16 +85,18 @@ This program makes 16-bit sound twice as loud, between a recorder and a player. 
 std::array<std::byte, 4096> bytes;
 std::array<float, bytes.size() / 2> samples;
 while (const auto got = std::fread(bytes.data(), 1, bytes.size(), stdin)) {
-  const auto sound = std::span(bytes).first(got);
+  const auto sound = std::span(bytes).first(got - got % 2); // whole samples
   const auto count = audio::decode(audio::format::pcm_s16, sound, samples);
   if (!count)
-    return 1; // the sound ends inside a sample
+    return 1;
   const auto block = std::span(samples).first(*count);
   for (float& sample : block)
     sample *= 2;
   if (!audio::encode(audio::format::pcm_s16, block, sound, audio::clipping::hard) ||
       std::fwrite(sound.data(), 1, sound.size(), stdout) != sound.size())
-    return 1;
+    return std::perror("writing"), 1;
+  if (got % 2 != 0) // `fread` gives less than it was asked for only at the end
+    return std::fputs("the sound ends inside a sample\n", stderr), 1;
 }
 ```
 
@@ -107,7 +109,7 @@ that ends inside one, which the program refuses.
 in            0 100 -100 12000 20000 -20000
 out           0 200 -200 24000 32767 -32768
 cut at byte 3 0 200 -200 24000 32767 -32768
-one byte short: exit status 1
+one byte short: 0 200 -200 24000 32767   exit status 1
 ```
 
 What you do between `decode` and `encode` is up to you; the bytes and the samples lie in
@@ -139,7 +141,7 @@ while (const auto got = std::fread(piece.data(), 1, piece.size(), stdin)) {
   }
   const auto done = encode(samples::format::pcm_u8, *block, small, noise);
   if (!done || std::fwrite(small.data(), 1, done->bytes, stdout) != done->bytes)
-    return 1;
+    return std::perror("writing"), 1;
 }
 if (in.pending() > 0) {
   std::fputs("the sound ended inside a sample\n", stderr);

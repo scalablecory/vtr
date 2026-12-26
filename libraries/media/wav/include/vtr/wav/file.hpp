@@ -241,9 +241,19 @@ template <unsigned Room>
   return output_file(std::move(*made));
 }
 
+// Whether a file that is saved to `path` takes the place of `from`: the two are one file, by
+// whatever name, or `from` is the ".part" beside `path`, which is written first. For a program
+// that saves what it has loaded; `save` from an `input_file` asks by itself.
+[[nodiscard]] inline bool replaces(const std::filesystem::path& path,
+                                   const std::filesystem::path& from) {
+  std::error_code not_there;
+  return std::filesystem::equivalent(path, from, not_there) ||
+         std::filesystem::equivalent(detail::file_sink::part_of(path), from, not_there);
+}
+
 // Writes a sound. Errors: `form` for a rate that is no whole number, or for the channels,
 // `partial_frame`, `size_overflow` over 4 GiB, `cannot_write`; the file that was there is
-// then as it was.
+// then as it was. A sound does not know its file: see `replaces`.
 [[nodiscard]] inline std::expected<saved, problem> save(const std::filesystem::path& path,
                                                         const sound& what, save_options how = {}) {
   if (const auto good = detail::can_save(what, how); !good)
@@ -268,9 +278,7 @@ template <unsigned Room>
 template <std::invocable<std::span<float>> Change>
 [[nodiscard]] std::expected<saved, problem>
 save(const std::filesystem::path& path, input_file& from, save_options how, Change&& change) {
-  std::error_code not_there;
-  if (std::filesystem::equivalent(path, from.path(), not_there) ||
-      std::filesystem::equivalent(detail::file_sink::part_of(path), from.path(), not_there))
+  if (replaces(path, from.path()))
     return std::unexpected(file_error::same_file);
   if (const auto good = describe_form(from.form(), how); !good)
     return std::unexpected(good.error());

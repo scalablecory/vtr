@@ -106,9 +106,10 @@ the one that a real caller has over the one that shows a feature.
   another system wrote, on a full one, and with a read that fails once.
 - An example that takes a file never overwrites its input (`std::filesystem::equivalent`,
   before it opens anything), tells what it cut or left out, and returns non-zero when it
-  failed. Before its guide is written, `tools/usage/careless.py NAME` runs it with no file, a
-  directory, an empty file, half a file, a missing one, and the same file under both names.
-  A clean run is not enough: it tries nothing beyond these.
+  failed. Before its guide is written, `tools/usage/careless.py NAME` runs it as people do
+  who take no care, and its `bad` lines are repaired; read each `look`. A clean run is not
+  enough: it knows nothing of the formats (a header that says 0 bytes), of what is right,
+  or of two runs at once.
 - For each first program, from its first draft, answer these seven in the batch's notes, a line
   each, and use it once for a task of your own, with its output in a pipe:
 

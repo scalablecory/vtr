@@ -34,4 +34,6 @@ int main(int argc, char** argv) {
     std::printf("only the beginning could be read: %s\n", describe(end.error()));
     return 1;
   }
+  if (std::fflush(stdout) != 0) // into a file, on a full disk
+    return std::perror("the needle"), 1;
 }

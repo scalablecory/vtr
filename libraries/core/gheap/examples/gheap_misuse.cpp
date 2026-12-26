@@ -45,7 +45,7 @@ void make(std::string_view mistake) {
 
 int main(int argc, char** argv) {
   if (argc != 3)
-    return 1;
+    return std::puts("usage: gheap_misuse HEAP MISTAKE"), 1;
   if (std::string_view(argv[1]) == "this heap")
     make<vtr::gheap::general_heap>(argv[2]);
   else

@@ -78,7 +78,9 @@ int main(int argc, char** argv) {
                                {.address = 0x8'0000, .size = 0x20'0000})) // where the program lies
       good = false;
   }
-  return good && std::fflush(stdout) == 0 ? 0 : 1;
+  if (std::fflush(stdout) != 0) // a full disk, behind a > on the command line
+    return std::perror("the answer cannot be written"), 1;
+  return good ? 0 : 1;
 }
 ```
 

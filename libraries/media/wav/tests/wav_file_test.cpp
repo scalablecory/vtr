@@ -219,6 +219,20 @@ TEST_CASE("wav file: a file is not written while it is read") {
   CHECK(wav::save(here / "b.wav", *part, {}, unchanged) == refused(file_error::same_file));
   CHECK(content(here / "b.wav.part") == before);
 }
+TEST_CASE(
+    "wav file: a program that saves what it has loaded can ask whether that is the same file") {
+  const folder here;
+  REQUIRE(wav::save(here / "a.wav", ramp(100)));
+  put(here / "b.wav.part", content(here / "a.wav"));
+  fs::create_directory(here / "folder");
+  CHECK(wav::replaces(here / "a.wav", here / "a.wav"));
+  CHECK(wav::replaces(here / "folder/../a.wav", here / "a.wav"));
+  CHECK(wav::replaces(here / "b.wav", here / "b.wav.part"));
+  CHECK(!wav::replaces(here / "c.wav", here / "a.wav")); // one that is not there yet
+  CHECK(!wav::replaces(here / "b.wav", here / "a.wav"));
+  CHECK(!wav::replaces(here / "b.wav", here / "none.wav"));
+  fs::remove(here / "folder");
+}
 TEST_CASE("wav file: what the program's function throws leaves the old file as it was") {
   const folder here;
   REQUIRE(wav::save(here / "a.wav", ramp(100)));

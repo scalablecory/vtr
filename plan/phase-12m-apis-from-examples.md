@@ -1476,6 +1476,9 @@ and is not changed, so nothing that is new here is used by an image yet.
       network around a connection comes with it. Target example: `examples/tcp_page.cpp`
       with the server that it runs, `examples/page_server.hpp`. Open is only what the
       release check holds.
+      - [ ] `tcp_web` serves one visitor at a time: one who connects and says nothing
+        keeps the others out for 20 s, and a request with bare LF line ends gets no answer
+        (tried, 2026-12-26).
       - [x] `tcp::testing::line`, which the tests' `harness` is made of (2026-12-24).
       - [x] `open_active(secret, me, peer, now)` and `open_passive` with the same, by
         `make_first_numbers` (2026-12-24).
@@ -1611,6 +1614,9 @@ and is not changed, so nothing that is new here is used by an image yet.
         `mdns_browse_test`). Of the responder only the hook `heard` is new.
       - [x] `config::reclaim_after` is refused in decision 0248: two machines with one name
         would take turns.
+      - [ ] `mdns_first`, and `linklocal_first` with it, live on without a word when their
+        device is deleted (`ip link del tap0`; tried, 2026-12-26). Wanted: the program
+        ends and says so.
       - `class name_tag {` breaks 1: wanted a responder that takes its socket whole and
         throws its failures, with the conversion to decision 0096 (phase 13j, E9).
       - `if (!names.set_services(web_page)) {` breaks 2: wanted an exception that names the
@@ -1722,6 +1728,17 @@ and is not changed, so nothing that is new here is used by an image yet.
             draws it (0242 item 2), and a key cannot be empty (item 1).
       - [x] `return crypto::equal(right, *sent); // not ==, see below` broke 5:
             `hmac<sha256>::verify(secret, body, tag)` (0242 item 4).
+      - [ ] A secret kept in a file by a program without a network. `crypto_backup` and
+            `x509_device` each have sixty lines for it (`load`, `make`, `others_can_read`,
+            `save`), and each was wrong once: a key that everybody could read for a
+            moment, a half key after a full disk. Wanted: the key read, or made and kept,
+            in one call. `vtr/net/secret_file.hpp` has the types of a network's
+            `read_secret` and `write_secret`; for these two it would need to be reachable
+            as functions that take a path and no network; a way to make a file that must
+            not be there yet, since a key that took another's place opens nothing that the
+            other has locked; the rights looked at after the file is made and before the
+            secret goes in, as a stick with FAT has none; and "not known" beside yes and
+            no, for a system that does not tell.
       - "Password hashing (Argon2, scrypt, PBKDF2)" breaks 4: wanted Argon2id, whose memory
         the caller gives.
       - "An AEAD over a message in pieces" breaks 4: wanted a box in pieces that notices a
@@ -2020,9 +2037,8 @@ a card with its volume, and a file kept whole. Where it differs from a wish belo
       lift's log on one chip, with no checksum, padding or erase in sight.
       - [x] Settings are `vtr::kept`'s: the guide has no store of its own any more.
       - `class black_box {` breaks 4: wanted `kept::log<entry> box(flash, {.name = "rides"});`.
-      - `vtr::task<bool> blank() {` breaks 4: wanted that `kept::log` owns its erase units, by
-        a name, as `kept::value` does. The log takes the whole chip today, and cannot tell
-        somebody else's data from a first entry that the power broke off.
+      - `vtr::task<void> create() {` breaks 4: wanted that `kept::log` owns its erase
+        units, by a name, as `kept::value` does. The log takes the whole chip today.
       - `std::vector<std::byte> memory(step());` breaks 1: wanted
         `co_await flash.program(place, next)`, which pads.
       - `vtr::lease bytes = vtr::lease::borrow(memory);` breaks 1: wanted the same line.
@@ -2779,6 +2795,11 @@ does not follow. Not `color`, `theme` and `text-grid`.
             sink of the program's; `from_bytes` and `to_bytes`.
       - [x] The reader takes a length of 0xFFFFFFFF and a last pad byte that is missing.
       - [x] Its errors have a text each.
+      - [ ] A recorder that was switched off can leave a header that says 0 bytes of
+            sound, with all of it behind. `open` takes that for an empty file:
+            `filter_hum` writes 0.0 seconds and ends with 0 (tried, 2026-12-26). Wanted:
+            read to the end when the file's own size is 0 too, as with 0xFFFFFFFF, and an
+            error or a flag when `data` says 0 and bytes follow.
       - The plan had a loop over the file's blocks; `each_block` is a call in its place,
         since a file that is cut off ends a loop as a whole one does.
       - Held by the release check: `tests/test.cpp`.
