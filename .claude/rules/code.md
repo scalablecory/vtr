@@ -60,6 +60,9 @@ Advice, but for the bullets that name their check.
   reaches the symbols of programs without it. A hook only some handlers have is chosen
   with `if constexpr` in the caller, not a wrapper around the old path (a wrapper cost a
   program without the hook 66 to 90 bytes).
+- A word is loaded with `__builtin_memcpy` in code that an image runs hot: `std::memcpy` is
+  a call in a freestanding build. Code taken over from a prototype is counted again in
+  every mode that the prototype was.
 - A compile-time choice between two awaits is two statements under `if constexpr`, not an
   immediately invoked lambda that returns the awaitable, whose tables cost bytes for the
   branch never taken.
