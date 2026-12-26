@@ -2190,6 +2190,13 @@ line), each part's absence still proven by a footprint gate.
                 loop calls its hook once ...", `canvas_zoned_test`'s "a progress after an
                 operation's end ...", `test_screenshots_dashboard`'s "an ended request's
                 acknowledgment is a tick ...".
+            - [ ] The console prints the acknowledgment as a line of its own ("I http ~
+                  #N acked at ..."), one more line per native-stack request, which roughly
+                  doubles the log's HTTP lines. The lead (2026-12-26): it stays in `/log`'s
+                  events, where the panel draws its tick, and on the display's ended line,
+                  but the console's text log leaves it out, as it leaves out quiet
+                  statuses. Test: hello_web_qemu's console holds no "acked at" line, and
+                  /log's events still carry it.
           - [x] A request's steps are quiet statuses (decision 0244 A2), its line's state
                 on the display, which the console and /log leave out (2026-12-26): a
                 streamed request says "streaming" from its start (a held stream's line no
