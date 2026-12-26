@@ -147,7 +147,7 @@ struct oops : std::exception {
   const char* what() const noexcept override { return "<oops> & \"why\""; }
 };
 
-[[gnu::noinline]] std::string_view fail_plain() {
+std::string_view fail_plain() {
   throw oops{};
 }
 
@@ -356,8 +356,8 @@ lines into the image.
 `fail_plain` throws an ordinary C++ exception from a plain function, whose message
 contains `<`, `&` and `"` to show they are escaped on the page. C++ exceptions work in
 every build, the bootable image included: the project carries its own unwinder and C++
-runtime for it. `[[gnu::noinline]]` keeps `take` and `fail_plain` as frames of their own,
-so the stack trace names them.
+runtime for it. `[[gnu::noinline]]` keeps `take` as a frame of its own. The page needs
+that of no function: it names one that the compiler has inlined too.
 
 Once captured, a trace stays with its exception through later throws and rethrows.
 The Linux host shares one table across threads; it grows as needed, and a trace that finds
