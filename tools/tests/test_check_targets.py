@@ -258,7 +258,7 @@ class GateSeveral(gate_fakes.Alone):
         probes = [c for c in build.call_args_list if c.args[1] == ['freestanding_link_probe']]
         # One per freestanding preset that precheck left, not one per component.
         self.assertEqual(len(probes), 3)
-        self.assertIn('no ctest tests built under vtr/tcp', out)
+        self.assertIn('[FAIL] gate linux-gcc tcp: it has no test there', out)
 
     def test_a_verdict_per_component_and_one_failure_fails_all(self):
         result, _, _, _, out = self.run_gate('core,tcp', {'core': True, 'tcp': False})

@@ -87,29 +87,31 @@ least": a preset that does not compile some of the sources, or is not configured
 header not written yet, a test that names no target.
 
 `build -k` keeps going and lists every distinct compiler error (after a move or rename). `gate`
-first says how long it will take, by the last times of its steps in this checkout. It then runs
-what `precheck` does, with the formatting of the changed files (`--no-fix` only checks them; its
-last line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`,
-before any test. A `[run]` line says when each step starts. The gate stops when one of these fails
-and at the first configure or build that fails, and its last lines then name the steps that did NOT
-RUN; `-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops
-nothing. A component whose tests passed before on the very same files, with all that they were built
-from, the tools and the compilers, is not tested again and a line says so; `--again` tests it
+first says how long it will take, by the last times of its steps in this checkout. It then runs what
+`precheck` does, with the formatting of the changed files (`--no-fix` only checks them; its last
+line names the files it rewrote, to read again and commit), then clang-tidy and `ci.sh deps`, before
+any test. A `[run]` line says when each step starts. The gate stops when one of these fails and at
+the first configure or build that fails, and its last lines then name the steps that did NOT RUN;
+`-k` (`--keep-going`) runs every step whatever fails. A failed test or release check stops nothing.
+A component whose tests passed before on the very same files, with all that they were built from,
+the tools and the compilers, is not tested again and a line says so; `--again` tests it
 (tools/gate_record.py). When nothing failed but tests that skipped, the last line says whether each
-skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It ends
-with the build and test time of each preset and its slowest steps, and marks each test of a minute
-or more. Its
-standalone step builds and tests the component alone, and is skipped when no file of the component,
-no CMake file of a component it requires, nothing under cmake/ and no tool its build runs changed
-since main's merge base; `--standalone` runs it anyway. The QUIC interop runner's cases run on
-linux-gcc only, when the QUIC path changed. `gate --changed` finds the components itself and also
-leaves out the tests and the link probe where the changed files cannot reach them, each named with
-its reason (tools/gate_reach.py): it is for a batch that is still open, a finished item needs
-`gate NAME`. `precheck` runs what a gate fails late or often on and no test. `--only STEP[,STEP]`
-runs only those of lint, deps, tests, release, standalone and probe (naming standalone runs it
-whatever changed), to rerun what failed; its last line names the steps that ran, never "all steps
-passed". A gate of several components ends with a line per component, naming the steps it failed
-(`tests linux-clang`, `release`, `standalone`). The default preset is linux-gcc.
+skip is known on this machine (tools/known_skips.json): the gate has failed all the same. It runs
+every test of the component (tools/own_tests.py says which these are) and names, with the reason,
+each that it could not: one that only an image's preset has, a page's without a browser here. It
+ends with the build and test time of each preset and its slowest steps, marks each test of a minute
+or more, and names the mutation entries of the branch that no run has judged. Its standalone step
+builds and tests the component alone, and is skipped when no file of the component, no CMake file of
+a component it requires, nothing under cmake/ and no tool its build runs changed since main's merge
+base; `--standalone` runs it anyway. The QUIC interop runner's cases run on linux-gcc only, when the
+QUIC path changed. `gate --changed` finds the components itself and also leaves out the tests and
+the link probe where the changed files cannot reach them, each named with its reason
+(tools/gate_reach.py): it is for a batch that is still open, a finished item needs `gate NAME`.
+`precheck` runs what a gate fails late or often on and no test. `--only STEP[,STEP]` runs only those
+of lint, deps, tests, release, standalone and probe (naming standalone runs it whatever changed), to
+rerun what failed; its last line names the steps that ran, never "all steps passed". A gate of
+several components ends with a line per component, naming the steps it failed (`tests linux-clang`,
+`release`, `standalone`). The default preset is linux-gcc.
 """
 import argparse
 import contextlib
@@ -723,18 +725,17 @@ def test_build_targets(command, props, build_dir):
     return targets or None
 
 
-def component_test_names(preset, cdir, known):
-    """The names of `known` (the preset's ctest names) that the component in `cdir` adds:
-    those whose CMake files lie in its directory (tools/cmake_tests.py's reading). None
-    when the CMake files cannot be read."""
+def component_test_names(preset, name, cdir, known):
+    """The names of `known` (the preset's ctest names) that are tests of the component `name`
+    in `cdir` (tools/own_tests.py). None when the CMake files cannot be read."""
     try:
         dirs = cmake_tests.test_dirs(preset, ROOT)
-    except (cmake_tests.Unsupported, OSError, ValueError, KeyError, IndexError) as e:
-        print('[FAIL] --component-set: tools/cmake_tests.py cannot read %s: %s'
-              % (preset, str(e)[:160]))
+    except own_tests.UNREADABLE as e:
+        print('[FAIL] tests of %s: tools/cmake_tests.py cannot read %s: %s'
+              % (name, preset, str(e)[:160]))
         return None
-    return [n for n in known if n in dirs and (dirs[n] == cdir or
-                                              dirs[n].startswith(cdir + '/'))]
+    own = own_tests.of(dirs, name, cdir, own_tests.components(ROOT))
+    return [n for n in known if n in own]
 
 
 def selected_tests(args, preset, several=False):
@@ -764,7 +765,7 @@ def selected_tests(args, preset, several=False):
                 print('[FAIL] --component-set: no component %r (tools/check.py list %s)'
                       % (c, c))
                 return None
-            own = component_test_names(preset, cdir, known)
+            own = component_test_names(preset, c, cdir, known)
             if own is None:
                 return None
             if not own:
@@ -1507,6 +1508,7 @@ def lint_tidy(files):
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import registry  # noqa: E402  cmake/registry.json
 import cmake_tests  # noqa: E402  test names without a configure
+import own_tests  # noqa: E402  which tests are a component's
 if __name__ == '__main__':  # gate.py imports `check`: that is this module, not a copy
     sys.modules['check'] = sys.modules['__main__']
 import gate  # noqa: E402  `gate` and `precheck`
@@ -1565,39 +1567,58 @@ def declared_targets(props):
             if lb.startswith('build-target:')]
 
 
-def component_tests(preset, name, build_first=True, without=None, left_out=None):
-    """ctest tests whose binary is built in the component's directory, [(name, binary,
-    declared)] with `declared` the targets its build-target labels name (a script test of
-    another component that runs this one's binary needs its own as well), and whether
-    every one of them is built. A QEMU test runs a script; its image (an
-    argument) is the binary, without the extension. ctest names a test's binary only once
-    it exists, so in a freshly configured build directory the component's directory is
-    built first (the test then shows only its working directory). Tests with the label
-    `without` are not among them: their names go to the list `left_out`."""
-    left_out = [] if left_out is None else left_out
+def component_tests(preset, name, build_first=True, leave=None, left_out=None):
+    """The component's tests on `preset`, [(name, binary, targets)], and whether every one of
+    them is built: those that are its own (tools/own_tests.py), and those of others that run a
+    binary of its directory. The binary is None for a test without one there (a script, a check
+    that something does not compile); `targets` are those its labels name. A QEMU test runs a
+    script; its image (an argument) is the binary, without the extension. ctest names a test's
+    binary only once it exists, so in a freshly configured build directory the component's
+    directory is built first (the test then shows only its working directory). `leave(test, its
+    command, its properties)` gives the reason to leave a test out, or None: those go to the
+    dictionary `left_out`, {name: reason}, and so does one that names no target to build."""
+    left_out = {} if left_out is None else left_out
     left_out.clear()
     p = subprocess.run(['ctest', '--preset', preset, '--show-only=json-v1'], cwd=ROOT,
                        capture_output=True, text=True)
     if p.returncode != 0:
         return [], False
-    prefix = os.path.join(ROOT, 'build', preset, 'vtr', name) + os.sep
-    found, unbuilt = [], False
-    for t in json.loads(p.stdout).get('tests', []):
-        if t.get('command'):
-            props = {q['name']: q.get('value') for q in t.get('properties', [])}
-            binary = gate_binary(t['command'], props, prefix)
-            if binary and without in test_labels(props):
-                left_out.append(t['name'])
-            elif binary:
-                found.append((t['name'], binary, declared_targets(props)))
+    build_dir = os.path.join(ROOT, 'build', preset)
+    prefix = os.path.join(build_dir, 'vtr', name) + os.sep
+    listed = json.loads(p.stdout).get('tests', [])
+    cdir = component_dir(name)
+    own = component_test_names(preset, name, cdir, [t['name'] for t in listed]) if cdir else []
+    if own is None:
+        return [], False
+    own = set(own)
+    found, unbuilt, programs = [], False, None
+    for t in listed:
+        props = {q['name']: q.get('value') for q in t.get('properties', [])}
+        command = t.get('command')
+        if not command:
+            if build_first and (props.get('WORKING_DIRECTORY', '') + os.sep).startswith(prefix):
+                unbuilt = True
+                continue
+            if t['name'] not in own:
+                continue
+            # Its program, built elsewhere and not yet, is in ctest's file.
+            programs = ctest_file_commands(build_dir) if programs is None else programs
+            command = programs.get(t['name'], [])
+        binary = gate_binary(command, props, prefix)
+        if not binary and t['name'] not in own:
             continue
-        wd = next((q['value'] for q in t.get('properties', [])
-                   if q.get('name') == 'WORKING_DIRECTORY'), '')
-        if (wd + os.sep).startswith(prefix):
-            unbuilt = True
+        targets = test_build_targets(command, props, build_dir)
+        why = leave(t['name'], command, props) if leave else None
+        if why is None and targets is None and not binary:
+            why = 'without a label that says what to build (cmake/README.md, "ctest labels")'
+        if why:
+            left_out[t['name']] = why
+        else:
+            found.append((t['name'], binary, sorted(targets) if targets is not None else
+                          [os.path.basename(binary)]))
     if not build_first:
         return found, True
-    if not found and not unbuilt:
+    if not found and not left_out and not unbuilt:
         # A component added since this tree was configured: configure, then look again.
         if not configure(preset):
             return found, False
@@ -1609,7 +1630,7 @@ def component_tests(preset, name, build_first=True, without=None, left_out=None)
         # 2026-12-12).
         if not build(preset, ['vtr/%s/all' % name]):
             return found, False
-        return component_tests(preset, name, build_first=False, without=without,
+        return component_tests(preset, name, build_first=False, leave=leave,
                                left_out=left_out)
     return found, True
 

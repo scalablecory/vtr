@@ -724,13 +724,18 @@ Done:
   2026-12-24.)
 - [ ] **C64.** `check.py list --presets NAME`: the presets that have a component and its
   tests. A scratch program answered it for C62. (The same self-review.)
-- [ ] **C73.** `check.py gate` names the branch's mutation entries that have no verdict: 16
-  entries were called proven in a README before they had run. (From the 12m net-service
-  self-review, 2026-12-24, as I61 and N63.)
-- [ ] **C72.** `check.py gate NAME` names the tests of the component's directory that it does
-  not run: `cmake_tests.test_dirs` less `component_tests`. The gate of `wasm` ran two of five
-  tests and said ok, since a test's command named its file inside one word
-  (`--mount /x.wasm=PATH`). (From the theme and WebAssembly self-review, 2026-12-24.)
+- [x] **C73.** `check.py gate` names the branch's mutation entries that have no verdict
+  (`tools/mutate/unproven.py`), with the command that runs them: 16 entries were called
+  proven in a README before they had run. (From the 12m net-service self-review,
+  2026-12-24, as I61 and N63; tools batch 15, 2026-12-26.)
+- [x] **C72.** `check.py gate NAME` runs every test of the component, or names each that
+  it left out with the reason, and its verdict counts them. A component's tests are
+  `tools/own_tests.py`'s: those that its directory adds, scripts and checks that something
+  does not compile among them, and those of the root with its name. On linux-gcc 268 tests
+  of 38 components were in no gate; `website` ran two of four and no page test (N93, N82).
+  Wasm is a gate's preset for what only it has; tests that only an image's preset has are
+  named with the command. (From the theme and WebAssembly self-review, 2026-12-24; tools
+  batch 15, 2026-12-26.)
 - [ ] **C71.** `check.py test NAME` with an unknown name suggests the nearest test
   (`ethernet_send` for `ethernet_send_runs`). (From the 12l net-low self-review,
   2026-12-24.)
@@ -2838,11 +2843,9 @@ Done:
   lines and every "dropped N records"; and `screenshots.py` prints the room left under the
   recording's size limit, with a warning under 10 %. (From the self-review of the
   recording, 2026-12-26.)
-- [ ] **N93.** `check.py gate website` runs two of the website's four host tests and none of
-  its browser tests, and says "its steps passed": a gate runs the tests of its component or
-  names those it left out. `mutate.py`, stopped by a signal, names `--skip-proven` for the
-  rest. `tools/browser/look.py` builds a page and takes it at given sizes. (From the
-  self-review of the demo songs, 2026-12-25.)
+- [ ] **N93.** `mutate.py`, stopped by a signal, names `--skip-proven` for the rest (the
+  gate that ran two of the website's tests is C72, done). `tools/browser/look.py` builds a
+  page and takes it at given sizes. (From the self-review of the demo songs, 2026-12-25.)
 - [ ] **N92.** `ci.sh outer` ends at `linux-gcc-dependents` with "the changed components' own
   tests have not all passed at this tree" for a test that no stage of the run selects:
   `linux-gcc-changed` starts from a newer commit than the dependents do, so a component
@@ -2871,12 +2874,11 @@ Done:
   inputs, both compilers and "as in an image", instructions and times in one table; and
   `mutate.py --seeds N` for a test built from a generator: in how many seeds the mutant
   dies. (From the self-review of the router's matcher, 2026-12-25.)
-- [ ] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
-  kvm-x86_64: 64) keeps only the tests of its own directory (`tests_of`), and an image's
-  test is registered in the root `CMakeLists.txt`: `web_match_qemu` is "no test on
-  kvm-x86_64", and the run ends with 0 in 2 seconds. It keeps those that begin with the
-  component's name, and says that a run without any test is no pass. (The PC's lead, the
-  router's merge, 2026-12-25.)
+- [x] **N86.** `merge.py tests` for a component whose name is in many tests (`web` on
+  kvm-x86_64: 64) keeps the component's own as `tools/own_tests.py` has them, an image's
+  test that the root `CMakeLists.txt` registers among them (`web_match_qemu`), and
+  `--run` on a preset without any test fails: that is no pass. (The PC's lead, the
+  router's merge, 2026-12-25; tools batch 15, 2026-12-26.)
 - [ ] **N85.** `winvm.py run` says its parts with their minutes before it begins and does
   the doubtful ones first; `vtr_example` can say that an example is only compiled, and why.
   (From the self-review of Contour's installer, 2026-12-25.)
@@ -2889,9 +2891,9 @@ Done:
   --by-function` with a base prints both sides; `check.py build --at` accepts a directory
   under `build/scratch/`.
 - [ ] **N82.** `check.py test NAME --write-expected` for page tests, which lists the new
-  lines that hold "false" and asks to read them: the runner's own switch wrote a real fault
-  down as the expected text. And `check.py gate website` runs the site's script tests, not
-  `website_colors_runs` alone. (From the self-review of the website's part 2, 2026-12-25.)
+  lines that hold "false" and asks to read them: the runner's own switch wrote a real
+  fault down as the expected text. (That a gate runs the site's script tests is C72,
+  done.) (From the self-review of the website's part 2, 2026-12-25.)
 - [x] **N81.** `winvm.py ask SCRIPT.ps1` runs a script in the machine and prints its
   answer, `run --again PART` does one part of the experiment again, and `run --only PART`
   does it alone; the loud bass without an effect is a step of it. (From the self-review of

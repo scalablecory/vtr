@@ -80,6 +80,13 @@ class Gate(gate_fakes.Alone):
         self.assertIn('all steps passed', out[-1])
         self.assertNotIn('NOT RUN', '\n'.join(out))
 
+    def test_the_mutation_entries_without_a_verdict_come_before_the_last_line(self):
+        self.unjudged.return_value = ['[note] 2 entries']
+        status, out = self.run_gate()
+        self.assertEqual((status, out[-2]), (0, '[note] 2 entries'))
+        self.assertIn('all steps passed', out[-1])
+        self.assertNotIn('[note] 2 entries', self.run_gate('lint')[1])  # it has other worries
+
     def test_a_lint_failure_stops_it_before_deps_and_the_builds(self):
         status, out = self.run_gate('lint')
         self.assertEqual((status, self.ran), (1, ['lint']))
