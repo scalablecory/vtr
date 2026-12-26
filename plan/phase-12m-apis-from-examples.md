@@ -156,6 +156,18 @@ stack) go together.
         by the record's items 12 to 14: naming an expert excuses a program's length and
         nothing else, and no grade changes by it alone.
     - [ ] The `usage-guide` skill and `.claude/rules/readme.md` say the same.
+- [ ] `net-linux` ([guide](../hal/linux/net-linux/USAGE.md)): new with decision 0261.
+      Target example: examples/net_linux_first.cpp, which sends its line in one call.
+      - `std::ranges::copy(std::as_bytes(std::span(coming)), words.append(coming.size()).begin());`
+        breaks 1: wanted `io::write_text(*visitor, "somebody comes\n")`, of the `async-io`
+        item.
+      - "Listeners and UDP sockets on a machine without IPv6" breaks 4: wanted that
+        `net.listen` opens an IPv4 socket there (`uring`'s, the Linux lead's).
+      - "Ending the program in order at Ctrl-C." breaks 4: wanted a token that Ctrl-C sets
+        (slice 4 above).
+      - Holds 2: each reason for no sockets, no name and no answer has a text of its own.
+      - Holds 3: the program's functions take any network and any resolver.
+      - Holds 5: no example reaches inside the library or works around a defect.
 - [ ] `web-client` ([guide](../libraries/net/web-client/USAGE.md)): new with
       decision 0261. Target example: examples/web_client_app_test.cpp, with a server of
       one line.
