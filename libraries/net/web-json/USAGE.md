@@ -185,6 +185,9 @@ struct room {
   name for them, and one that you add is not shown until you say so.
 - **A member is required unless it is a `std::optional`** or named in `json::or_default`.
   One that is missing is a 400. So is a name of more than 20 bytes, and an `é` has two.
+- **A member that is one word out of a few** is an enumeration with
+  [its names](../../formats/json/USAGE.md#one-word-out-of-a-few). Another word is a 400
+  whose `names` lists the ones there are.
 - **JSON knows types, not sense.** That 95 degrees is no wish for a room is for `check()`
   to say. You cannot forget to ask it: each function with a `wish` gets one that has
   passed. It has to return a `std::optional<web::problem>` and be `const`. **When a body
