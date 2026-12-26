@@ -2811,6 +2811,10 @@ Done:
   console changes broke script tests one at a time. (12g async log, 2026-12-24.) Done of
   it: `check.py includers` names the targets, and `tools/sweep.py HEADER -p PRESET` checks
   the syntax of the sources (12m a-program-is-its-tasks, 2026-12-25).
+- [ ] **N113.** `tools/check.py warm NAME[,NAME]` builds side by side what a gate of these
+  components will need, and the gate's estimate says when the tree is cold: a gate of eight
+  took 29 minutes, 17 of them builds one after another, and 9 min 26 s once built. (From
+  the self-review of `web::serve`, 2026-12-26.)
 - [ ] **N112.** `tools/check.py affected-tests -p all`: every preset that has a test of the
   header, and the gate runs those of a `testing/` header, the images' included. A changed
   contract broke `kernel_gem_zcu102_qemu` and no gate booted it. (From the self-review of

@@ -266,6 +266,12 @@ stack) go together.
         the connection is closed, as over http (TSM-1).
       - "Several threads: a second server on the same port, in a thread of its own."
         breaks 4: wanted `web::threads{4}`.
+      - What its author would miss first for a device at home, in this order (2026-12-26):
+        a name in place of an address (0261's G, joined to `serve` in one line); a password
+        with a limit on guesses, since `from_everywhere` lets everybody on the network in;
+        a short way to trust the device's own certificate, its fingerprint shown where it
+        can be compared; a limit on connections that comes with `from_everywhere`, and
+        TSM-1; then page text and live updates with less code.
       - Holds 1: a server is one call, with the program's own objects.
       - Holds 3: port, reach, limits, times, https and the key's place are options.
       - Holds 5: no example reaches inside the library or works around a defect.
@@ -346,7 +352,8 @@ stack) go together.
         comment, a line under the README's "Files". No header of the driver includes one.
         First the pure move in a commit of its own, then the rest.
 - [ ] Shared: one call for the end of a program that prints. A proposal (2026-12-26, from
-      12l's examples); nothing of it is in the tree until the lead has read it. The user
+      12l's examples); the PC's lead has read it and takes A: what `main` returns stands in
+      `main`. In `libraries/core/core`, with the examples moved over to it. The user
       is somebody who writes a command-line program and types `> sum.txt` behind it. When
       the disk is full, `printf` and `main`'s `return 0` both say that all went well. So
       38 sources under `libraries/` and `hal/` ask `fflush`, most by lines like these:
