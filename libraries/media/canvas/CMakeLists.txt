@@ -2,7 +2,7 @@ cmake_minimum_required(VERSION 3.28)
 project(vtr-canvas VERSION 0.1.0 LANGUAGES CXX)
 include(${CMAKE_CURRENT_LIST_DIR}/../../../cmake/vtr.cmake)
 
-vtr_library(NAME canvas KIND portable DEPS core fmath log text-grid
+vtr_library(NAME canvas KIND portable DEPS core fmath log qr text-grid
   SOURCES src/present.cpp src/zoned_sink.cpp src/zoned_draw.cpp)
 vtr_test(NAME canvas_test SOURCES tests/canvas_test.cpp tests/canvas_shapes_test.cpp DEPS canvas)
 vtr_test(NAME canvas_zoned_test SOURCES tests/canvas_zoned_test.cpp DEPS canvas executor)

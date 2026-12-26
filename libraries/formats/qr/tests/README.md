@@ -2,16 +2,16 @@
 
 The summary is in the component's [README](../README.md#verification).
 
-- `qr_test` (12 cases): the standard's worked examples: the error correction codewords
-  of Annex I's 1-M symbol, the format information of Annex C (M, mask 5) and the version
+- `qr_test` (12 cases): the standard's worked examples: the error correction codewords of
+  Annex I's 1-M symbol, the format information of Annex C (M, mask 5) and the version
   information of Annex D (version 7); Table 7's byte capacities at the first and last
   versions; the version chosen for a text, and `min_version`; a text one byte past its
   version bound's capacity, and past 40-L's, refused; a mask given; options out of range
   panicking; each penalty rule on a hand-made symbol (a checkerboard scores nothing, a run
-  of seven, one 2 x 2 block, rule 3's pattern at an edge, in the middle, without its
-  light area, at twice the unit and down a column, rule 4 on a blank symbol); a fixed
-  symbol equal to the same text encoded at run time, at M and at H; bytes and a
-  `string_view` giving one symbol.
+  of seven, one 2 x 2 block, rule 3's pattern at an edge, in the middle, with exactly four
+  light modules on each side, with three, at twice the unit and down a column, rule 4 on a
+  blank symbol); a fixed symbol equal to the same text encoded at run time, at M and at H;
+  bytes and a `string_view` giving one symbol.
 - `qr_vectors_test` (4 cases), against an independent encoder: every version 1 to 40 at
   every level, at its whole byte capacity and at about half of it, and 5-Q under each
   mask given (328 symbols), module for module under the same mask; the capacity and the

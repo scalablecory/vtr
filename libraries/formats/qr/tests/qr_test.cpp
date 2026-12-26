@@ -141,6 +141,13 @@ TEST_CASE("qr: rule 3 counts a finder-like pattern once for each side with four 
   mid.set(0, 10, true);
   for (int x = 0; x < 7; ++x)
     mid.set(x + 4, 10, pattern[x]);
+  // Exactly four light modules on each side, between dark ones: both sides count (three:
+  // `mid`'s side before it, which does not).
+  qr::symbol<1> four = blank();
+  four.set(0, 10, true);
+  for (int x = 0; x < 7; ++x)
+    four.set(x + 5, 10, pattern[x]);
+  four.set(16, 10, true);
   // 1011011 is no pattern: its 3 must be three times the others.
   qr::symbol<1> none = blank();
   const bool other[7] = {true, false, true, true, false, true, true};
@@ -157,6 +164,7 @@ TEST_CASE("qr: rule 3 counts a finder-like pattern once for each side with four 
   CHECK_EQ(detail::line_penalty(blank(), 10, true), n1(21));
   CHECK_EQ(detail::line_penalty(edge, 10, true), 2 * detail::penalty_n3 + n1(14));
   CHECK_EQ(detail::line_penalty(mid, 10, true), 1 * detail::penalty_n3 + n1(10));
+  CHECK_EQ(detail::line_penalty(four, 10, true), 2 * detail::penalty_n3);
   CHECK_EQ(detail::line_penalty(none, 10, true), n1(7) + n1(7));
   CHECK_EQ(detail::line_penalty(wide, 10, true), 2 * detail::penalty_n3 + n1(6) + n1(7));
   // The same down a column.
