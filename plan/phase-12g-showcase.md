@@ -2216,10 +2216,19 @@ line), each part's absence still proven by a footprint gate.
               hello_minimal, web_app_uefi and hello_web_events (no display) unchanged by
               it. Tests: canvas_test's "every linear value goes to the code ... nearest",
               test_screen_text's "the distances are read from the canvas header".
-        - [ ] One GIF frame (of 87) shows "1 in flight" while the Network zone shows two
-              live lines; the next frames agree. The sink counts the boot's order right
-              (canvas_zoned_test's "operations live at once ..."); the cause, perhaps a
-              screendump taken mid-paint, is not found.
+        - [x] One GIF frame (of 87) showed "1 in flight" while the Network zone showed two
+              live lines, the next frames agreeing: the count is right
+              (canvas_zoned_test's "operations live at once ..."), but `paint` copied each
+              part to the framebuffer as soon as it drew it, the status bar first, then
+              the waterfall (the slow part), then the zones, so a screendump between them
+              showed this frame's count over the last one's rows. A frame's parts are now
+              queued and copied in one pass once it is drawn whole, rows that follow one
+              another as one rectangle (`zoned_stats::copies`). Test: canvas_zoned_test's
+              "a frame reaches the screen in one pass once it is drawn whole ...".
+          - [ ] A screendump during that copy pass can still mix two frames (GOP's
+                framebuffer has no page flip); the pass is a few row copies long, against
+                the whole frame's drawing before. Not reproduced either way: the next
+                retake's frames are read for it.
       - [x] Frame cost (canvas_bench, linux-clang, i7-4810MQ): a frame with one live line
             193,387 ns, a still frame 228 ns; at the paint task's 20 frames a second while
             something is live, about 0.4% of a core per live line.

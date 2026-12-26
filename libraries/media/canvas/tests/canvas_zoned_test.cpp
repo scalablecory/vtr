@@ -868,6 +868,25 @@ TEST_CASE("zoned: a still screen paints nothing, a live line repaints its row, a
   CHECK_EQ(s.sink.stats().still, still + 1);
 }
 
+TEST_CASE("zoned: a frame reaches the screen in one pass once it is drawn whole, the rows it "
+          "redrew side by side copied as one rectangle") {
+  screen s;
+  auto a = s.lg.start<log::cat::http, "GET /a">();
+  auto b = s.lg.start<log::cat::http, "GET /b">();
+  s.paint();
+  const zoned_stats before = s.sink.stats();
+  s.at(50); // both live rows tick, side by side in their zone, and the waterfall moves
+  CHECK(s.paint());
+  const zoned_stats after = s.sink.stats();
+  CHECK_EQ(after.rows_drawn, before.rows_drawn + 2);
+  // The waterfall, then the two rows as one: copied after everything was drawn, so a read
+  // of the screen meanwhile sees the whole last frame.
+  CHECK_EQ(after.copies, before.copies + 2);
+  CHECK(after.pixels_presented > before.pixels_presented);
+  a.done<"200">();
+  b.done<"200">();
+}
+
 TEST_CASE("zoned: the status bar shows the host's text and the counts") {
   screen s;
   s.sink.status("vtr.local 192.168.100.20");
