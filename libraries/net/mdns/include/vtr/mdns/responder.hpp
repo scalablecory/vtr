@@ -29,6 +29,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <concepts>
 #include <cstring>
 #include <optional>
 #include <span>
@@ -43,6 +44,7 @@
 #include <vtr/io/timer.hpp>
 #include <vtr/mdns/detail/split_writer.hpp>
 #include <vtr/mdns/names.hpp>
+#include <vtr/mdns/own_messages.hpp>
 #include <vtr/pools/buffer_pool.hpp>
 #include <vtr/random/generator.hpp>
 
@@ -138,6 +140,21 @@ struct address_change {
 // heard(std::span<const std::byte> message, endpoint from) noexcept`, by which a browse_table
 // (browse.hpp) shares the responder's socket: each query and each response from port 5353 that
 // another host sent to the group. The bytes are valid during the call.
+//
+// An observer with the three functions below says that other programs of this computer use port
+// 5353 too, a system's own responder for one, and that what we send comes back to us:
+//   echo echo_of(std::span<const std::byte> message, endpoint from) noexcept
+//       whether a message is our own (own_messages.hpp)
+//   void sent(std::span<const std::byte> message) noexcept
+//       before each message that goes out
+//   bool is_own(const address_type& address) noexcept
+//       whether this computer has the address on this link, also one beyond our records
+// Then the others are heard as other machines are, no unicast answer is asked for or given to
+// port 5353 of this computer (15.1: it may reach another program), and the host's name is
+// shared by one rule: who answers for it is one, or they say the same. When another program of
+// this computer gives the name other addresses of the computer than we do, or not all, we are
+// its guest: our services stay, and point at the name, but it alone answers for the addresses.
+// A guest asks whether it still does, and takes the name when nobody answers.
 struct no_observer {
   void state_changed(state, const char*) noexcept {}
 };
@@ -169,6 +186,17 @@ struct dual_addresses {
   bool operator==(const dual_addresses&) const = default;
 };
 struct no_ipv6_options {};
+
+// Whether another program of this computer answers for the host's name, and when it is asked
+// again. For an observer with `echo_of`.
+struct guest_state {
+  bool active = false;
+  std::uint32_t ttl = 0; // of the other's records in seconds; 0: not heard yet
+  time::instant since{}; // when they were last heard
+  unsigned asks = 0;     // sent since then
+  time::instant due{};   // of the next one; after the last, when the name is taken
+};
+struct no_guest_state {};
 
 // Service records as a mask: four bits per service (PTR, SRV, TXT, and the enumeration
 // PTR), and the instance names that get an NSEC. Empty without services.
@@ -222,6 +250,11 @@ public:
   static constexpr bool dual_stack = std::is_same_v<endpoint, io::ipv6_endpoint>;
   static constexpr bool with_services = MaxServices > 0;
   static_assert(dual_stack || std::is_same_v<endpoint, io::ipv4_endpoint>);
+  // Whether the observer says that other programs of this computer use the port (no_observer).
+  static constexpr bool shares_computer =
+      requires(Observer& o, std::span<const std::byte> message, const endpoint& from) {
+        { o.echo_of(message, from) } -> std::same_as<echo>;
+      };
 
   // Over an IPv4 socket.
   responder(Socket& s, Timers& t, buffer_pool& pool, address_fn addr, void* ctx, const config& c,
@@ -260,6 +293,13 @@ public:
 
   [[nodiscard]] const char* hostname() const noexcept { return label_; } // current, without .local
   [[nodiscard]] state current() const noexcept { return state_; }
+  // Whether another program of this computer answers for the name's addresses (no_observer).
+  [[nodiscard]] bool guest() const noexcept {
+    if constexpr (shares_computer)
+      return guest_.active;
+    else
+      return false;
+  }
   [[nodiscard]] decltype(auto) coroutine_frame_allocator() const noexcept { return frames_.get(); }
   [[nodiscard]] const responder_stats& stats() const noexcept { return stats_; }
 
@@ -435,8 +475,10 @@ private:
   // say), and a response came from port 5353 (6).
   static bool is_for_querier(std::span<const std::byte> message, const endpoint& from,
                              const address_type& to) noexcept {
-    const bool response = message.size() > 2 && (message[2] & std::byte{0x80}) != std::byte{0};
-    return (to.is_any() || is_group(to)) && (!response || from.port() == port);
+    return (to.is_any() || is_group(to)) && (!is_response(message) || from.port() == port);
+  }
+  static bool is_response(std::span<const std::byte> message) noexcept {
+    return message.size() > 2 && (message[2] & std::byte{0x80}) != std::byte{0};
   }
   // An observer with `probe_sent(round, rounds, hostname)` is told of each probe sent.
   static constexpr bool observes_probes =
@@ -545,6 +587,10 @@ private:
   vtr::task<bool> emit_to(endpoint to, unsigned fams, filler fill);
 
   enum class verdict : std::uint8_t { none, rename, rename_service, reprobe, defer, announce };
+  // What run() does next after a verdict that changes no name; `next` is what it had planned.
+  time::instant keep_names(verdict means, time::instant next) noexcept;
+  // Until when run() waits for a message: the next thing that is due.
+  time::instant wake_time(time::instant next, time::instant now) const noexcept;
 
   // What an answer holds: host records (`recs`) with the host's NSEC and `extra` as
   // additional data, or the host's NSEC alone (`nsec`, when `recs` is empty); and the
@@ -603,6 +649,55 @@ private:
   // Processes one message and says what it means for our names.
   vtr::task<verdict> handle(std::allocator_arg_t, step_frames&, std::span<const std::byte> msg,
                             endpoint from, address_type to);
+
+  // --- another responder on this computer (detail/responder_guest.hpp) ---------------------
+
+  // What another program of this computer says of our host name: nothing, all of the addresses
+  // that we have for it, others of this computer or not all, one of another machine, or that it
+  // gives the name up.
+  enum class holder : std::uint8_t { nobody, same, differs, stranger, leaves };
+  struct holding {
+    holder who = holder::nobody;
+    std::uint32_t ttl = 0; // the shortest of its records
+  };
+  holding who_holds(std::span<const std::byte> msg) noexcept;
+  // From port 5353 of this computer, and not our own message.
+  bool from_here(const endpoint& from) noexcept {
+    if constexpr (shares_computer)
+      return from.port() == port && observer_.is_own(from.address());
+    else
+      return false;
+  }
+  static address_type address_in_record(const dns::reader::record& rr) noexcept {
+    if constexpr (dual_stack) {
+      if (rr.type == dns::type_aaaa) {
+        io::ipv6_address six;
+        std::memcpy(six.bytes.data(), rr.rdata.data(), six.bytes.size());
+        return six;
+      }
+      return io::ipv6_address::mapped(io::ipv4_address{load_be32(rr.rdata.data())});
+    } else {
+      return io::ipv4_address{load_be32(rr.rdata.data())};
+    }
+  }
+  // Whether a message is one that we sent; then it is dropped. One of another program of this
+  // computer is judged first, and may make us its guest, or end that. `next`: run()'s.
+  bool own_message(std::span<const std::byte> msg, const endpoint& from,
+                   time::instant& next) noexcept;
+  void judge_other(std::span<const std::byte> msg, time::instant& next) noexcept;
+  // Whether a guest asks now. When it has asked in vain, it is one no longer.
+  bool guest_asks(time::instant now, time::instant& next) noexcept;
+  void leave_guest() noexcept {
+    if constexpr (shares_computer)
+      guest_.active = false;
+  }
+  // The other's records were heard, and live for `ttl` seconds (0: it is still probing).
+  void become_guest(std::uint32_t ttl) noexcept;
+  [[nodiscard]] unsigned last_ask() const noexcept { return guest_.ttl == 0 ? 2 : 4; }
+  void plan_ask() noexcept;
+  vtr::task<void> ask_holder(std::allocator_arg_t, step_frames&);
+  // The host's records that are ours to publish.
+  mask host_records() const noexcept { return guest() ? mask{0} : records_of(address_); }
 
   // Our service record with the name and the data of a received one, whatever its TTL, or 0.
   svc_mask our_service(std::span<const std::byte> msg,
@@ -686,9 +781,12 @@ private:
   [[no_unique_address]] svc_storage svc_;
   svc_mask announced_services_ = 0;
   std::size_t conflict_service_ = 0;
+  [[no_unique_address]] std::conditional_t<shares_computer, detail::guest_state,
+                                           detail::no_guest_state> guest_;
 };
 
 } // namespace vtr::mdns
 
 #include <vtr/mdns/detail/responder_answer.hpp> // IWYU pragma: export
+#include <vtr/mdns/detail/responder_guest.hpp>  // IWYU pragma: export
 #include <vtr/mdns/detail/responder_impl.hpp>   // IWYU pragma: export

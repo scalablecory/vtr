@@ -267,7 +267,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
         }
         shortened = shortened || (short_lived && our_service(msg, rr) != 0);
       }
-      if (!equal(rr.rname, name_))
+      if (guest() || !equal(rr.rname, name_))
         continue;
       const std::optional<mask> mine = ours(rr);
       if (!mine && rr.ttl != 0)
@@ -279,7 +279,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
     co_return verdict::none;
   }
   ++stats_.queries;
-  const mask all = records_of(address_);
+  const mask all = host_records();
   mask asked = 0;
   svc_mask svc_asked = 0;
   std::uint8_t svc_nsec = 0;
@@ -295,7 +295,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
     if (cls != dns::class_in && cls != dns::class_any)
       continue;
     bool ours_q = false;
-    if (equal(q.qname, name_)) {
+    if (!guest() && equal(q.qname, name_)) {
       ours_q = true;
       if (q.type == dns::type_any) {
         asked |= all;
@@ -374,7 +374,7 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
           probe = true;
     const bool address = (rr.type == dns::type_a && rr.rdata.size() == 4) ||
                          (rr.type == dns::type_aaaa && rr.rdata.size() == 16);
-    if (address && equal(rr.rname, name_) && nrival < rivals.size()) {
+    if (address && !guest() && equal(rr.rname, name_) && nrival < rivals.size()) {
       rivals[nrival].type = rr.type;
       rivals[nrival].size = static_cast<std::uint8_t>(rr.rdata.size());
       std::memcpy(rivals[nrival].data, rr.rdata.data(), rr.rdata.size());
@@ -465,8 +465,8 @@ auto responder<Socket, Timers, Observer, Frames, MaxServices>::handle(
   if constexpr (with_services)
     shared = (p.svc.recs & svc_shared) != 0;
   // A QU question gets a unicast answer only if the records were multicast within a quarter
-  // of their TTL; otherwise the answer is multicast to refresh every cache (5.4).
-  qu = qu && near && multicast_recently(fam, p, timers_->now());
+  // of their TTL (5.4), and on this computer never: it may reach another program (15.1).
+  qu = qu && near && !from_here(from) && multicast_recently(fam, p, timers_->now());
   if (!probe && (truncated || h->qdcount > 1 || shared)) {
     const time::duration d = truncated
                                  ? random_between(time::milliseconds(400), time::milliseconds(500))
@@ -636,7 +636,7 @@ vtr::task<void> responder<Socket, Timers, Observer, Frames, MaxServices>::send_d
   deferred_answer d = deferred_;
   deferred_.active = false;
   plan p = d.p;
-  const mask have = records_of(address_);
+  const mask have = host_records();
   p.recs &= have;
   p.extra = static_cast<mask>(p.extra & have & ~p.recs);
   if (p.recs != 0)

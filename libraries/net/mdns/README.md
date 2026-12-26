@@ -21,9 +21,10 @@ API:
 
 - `vtr/mdns/responder.hpp`:
   `mdns::responder<Socket, Timers, Observer, Frames, MaxServices>`: `set_services`,
-  `message_size`, `run`, `hostname`, `instance_name`, `current`, `stats`,
+  `message_size`, `run`, `hostname`, `instance_name`, `current`, `guest`, `stats`,
   `address_changed`, `link_changed`; `config`, `service`, `ipv6_options`, `state`,
   `address_change`, `responder_stats`.
+- `vtr/mdns/own_messages.hpp`: `own_messages`, which of the messages heard are our own.
 - `vtr/mdns/browse.hpp`: `mdns::browse_table<Memory>`: `heard`, `write_question`,
   `take_news`, `next_due`, `each`, `stats`; `browse_config`, `service_news`,
   `service_change`, `browse_stats`.
@@ -49,6 +50,9 @@ Compliance matrices (`research/protocols/compliance/`): `rfc6762.md`, `rfc6763.m
 - `include/vtr/mdns/detail/split_writer.hpp`: one message as several datagrams.
 - `include/vtr/mdns/detail/responder_answer.hpp`: the bodies of `responder`'s handling of
   a received message: conflicts, tie-breaks, known answers, rate limits, deferred answers.
+- `include/vtr/mdns/detail/responder_guest.hpp`: the bodies of what `responder` does
+  beside other programs of its computer.
+- `include/vtr/mdns/own_messages.hpp`: `own_messages`, the list of what was sent.
 - `include/vtr/mdns/browse.hpp`: `browse_table` and what it tells, declared with their
   contracts; `include/vtr/mdns/detail/browse_impl.hpp`: the bodies.
 - `include/vtr/mdns/detail/shown_text.hpp`: a stranger's name as text that is safe to show.
@@ -117,6 +121,25 @@ sent.
   responses that do not answer our QU probe of the last 2 s, and, with `config::on_link`,
   unicast messages from off the subnet. Records of another class and addresses of the
   wrong size are no conflict.
+
+### Beside other programs of the computer
+
+On a system, a program shares port 5353 with others, the system's own responder among
+them, and hears its own messages. Its observer says so with `echo_of`, `sent` and `is_own`
+(`responder.hpp`), and keeps an `own_messages`. Then:
+
+- Another program's messages are heard, though they have our address: when one gives up
+  the name that we have too, we announce it again (6.6).
+- Two programs that say the same of the name both answer for it (9). When another one says
+  other addresses of this computer than we do, or not all, `guest()` is true: it alone
+  answers for the name, and our services point at it. Another machine's address is a
+  conflict as always.
+- A guest asks for the name at 80, 85, 90 and 95 % of the life of the other's records, and
+  takes it when nobody answers, or a second after a goodbye.
+- No probe asks for a unicast answer, and a program of this computer that asks for one
+  gets it by the group (15.1).
+- When two links turn out to be one cable, each link's addresses are announced again
+  unless they were a second ago (14).
 
 ### Following a service
 
@@ -258,15 +281,17 @@ constructor and `set_services` do not throw.
   floods, no memory, hostile names, cut messages; and `address_in` (35 cases).
 - `mdns_heard_test`: a `browse_table` on a responder's socket finds another responder's
   service on the simulated network (2 cases).
+- `mdns_shared_test`: several programs of one computer on one cable, and two links that
+  are one: own messages, equals, guests, and when a guest takes the name (29 cases).
 - `mdns_first_runs`: Avahi finds the guide's first program, its service, and nobody after
   its goodbye, over a TAP device. The other examples run on the simulated network.
 - The web-app twin (`m1_sim`) browses through its faults; the interop tests have Avahi
   and `dig` find the service and the name on the native stack and on io_uring sockets.
 - `mdns_responder_fuzz` (`fuzz/responder_fuzz.cpp`) drives the responder's `handle()` with
-  two services, IPv4 or dual stack, over time, from the seeds in `fuzz/corpus/`; the codec
-  is fuzzed in `dns`. `mdns_browse_fuzz` (`fuzz/browse_fuzz.cpp`, seeds in
-  `fuzz/browse_corpus/`) holds a `browse_table` to its places and to readable questions, and
-  reads each message with `address_in`.
+  two services, IPv4 or dual stack, alone on its computer or beside other programs, over
+  time, from the seeds in `fuzz/corpus/`; the codec is fuzzed in `dns`. `mdns_browse_fuzz`
+  (`fuzz/browse_fuzz.cpp`, seeds in `fuzz/browse_corpus/`) holds a `browse_table` to its
+  places and to readable questions, and reads each message with `address_in`.
 - Per-test evidence is in `tests/README.md`; the mutation specs are in
   `tests/mutations.json`, without the DNS-SD logic's (`tests/README.md` says what was
   lost).

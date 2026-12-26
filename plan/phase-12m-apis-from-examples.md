@@ -128,10 +128,10 @@ stack) go together.
       - [ ] It does not tell its `machine_name` that the cable is back: a machine that
             returns with the same address does not ask again whether its name is taken,
             unless the program calls `cable_in()` (RFC 6762 10.2, a MUST). Goes with G.
-      - [ ] `mdns`: when a second program on the same computer gives up the name that this
-            one has too, its goodbye makes the neighbors forget it. The one that stays has
-            to announce it again (RFC 6762 6.6, a MUST), and `responder::from_self` drops
-            that goodbye unread. Read, not tested. Goes with G.
+      - [x] `mdns`: when a second program on the same computer gives up the name that this
+            one has too, the one that stays announces it again within the goodbye's second
+            (RFC 6762 6.6, a MUST; `mdns_shared_test`). It needs an observer that tells its
+            own messages apart. A bare stack has none, and no second program.
     - [ ] Slice 5: platform::pc in `platforms/x86_64-uefi/`: clock, interrupts, entropy
           and PCI bus in one object, where each image's `main` makes six parts by hand.
           The Linux lead's files. What it has to hold is `examples/fridge/pc_board.hpp`,

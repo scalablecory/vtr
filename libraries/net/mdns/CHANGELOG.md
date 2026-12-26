@@ -7,9 +7,15 @@ Versions follow [decision 0003](../../../design/decisions/0003-versioning-and-re
 - Fixed: another responder's goodbye for a record of ours is answered by announcing it
   again, twice, and so is any record of ours that it gives less than half of its time (RFC
   6762 6.6, a MUST). It was so for the host's addresses alone, not for a goodbye nor for a
-  service, and not within a second of our own last message, when it was dropped. Not yet
-  for a responder that has our own address. `responder_stats::refreshed` counts the
-  messages that caused it.
+  service, and not within a second of our own last message, when it was dropped.
+  `responder_stats::refreshed` counts the messages that caused it.
+- Added: a responder beside other programs of its computer on port 5353 (RFC 6762 14, 15).
+  An observer with `echo_of`, `sent` and `is_own` says so; `own_messages`
+  (`own_messages.hpp`) tells our own messages from the others'. When another program, such
+  as the system's responder, gives the computer's name other addresses than we do, the
+  responder is its guest (`guest()`): it keeps its services and leaves the name's
+  addresses to it, until nobody answers for them. An observer without these costs nothing.
+  Usage guide unchanged: its programs have the port for themselves.
 - Fixed: after a probe is answered, the next announcement waits a second from that answer
   (RFC 6762 6, a MUST NOT).
   Usage guide unchanged: a program does nothing for either.
