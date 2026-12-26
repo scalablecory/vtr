@@ -206,5 +206,10 @@
  {"file": "examples/website/routes.py", "from": "steps.append(', '.join(told))", "to": "steps.append(' or '.join(told))", "test": "website_page_test", "preset": "wasm", "why": "without a script the example has other words"},
  {"file": "examples/website/page/parts/head.html", "from": "frame-src 'self'; ", "to": "", "test": "website_page_test", "preset": "wasm", "why": "the page's own policy refuses the error page"},
  {"file": "examples/website/page/index.html", "from": "loading=\"lazy\" sandbox title", "to": "loading=\"lazy\" sandbox=\"allow-scripts\" title", "test": "website_page_test", "preset": "wasm", "why": "a script could run in the error page"},
- {"file": "examples/website/page/site.css", "from": "height: min(27rem, 65vh); border: 0; }", "to": "height: 60rem; border: 0; }", "test": "website_page_test", "preset": "wasm", "why": "the error page is higher than the window"}
+ {"file": "examples/website/page/site.css", "from": "height: min(27rem, 65vh); border: 0; }", "to": "height: 60rem; border: 0; }", "test": "website_page_test", "preset": "wasm", "why": "the error page is higher than the window"},
+ {"file": "examples/website/routes.py", "from": "('<i>%s</i>' if word in decides else '%s')", "to": "('<i>%s</i>' if False else '%s')", "test": "website_routes_test", "why": "the method or the type that tells two routes apart is not marked"},
+ {"file": "examples/website/routes.py", "from": "    if len(dict(out)) < len(out):", "to": "    if False:", "test": "website_make_test", "why": "routes told apart by the method and the type get steps that name one of them twice"},
+ {"file": "examples/website/routes.py", "from": "    if not told:", "to": "    if False:", "test": "website_make_test", "why": "an example with one route ends with an empty step"},
+ {"file": "examples/website/page/routes.js", "from": "    if (same && deciders(only).length) say(...alone);", "to": "    if (false) say(...alone);", "test": "website_page_test", "preset": "wasm", "why": "the steps of /items do not say why no other path is looked at"},
+ {"file": "examples/website/page/routes.js", "from": "[input.value, ...twice, ", "to": "[input.value, ", "test": "website_page_test", "preset": "wasm", "why": "the path with a route for each method is not among the examples"}
 ]
